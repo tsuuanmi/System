@@ -10,6 +10,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { dirname, join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { fakeAgent, repo, systemCli } from '../support/cli.ts'
+import { stringify } from 'yaml'
 import { git, makeRepo } from '../support/repo.ts'
 
 const cli = systemCli('system-verify')
@@ -41,6 +42,24 @@ const show = async (workId: string) =>
   }
 const artifact = async (id: string) =>
   JSON.parse((await system(['artifact', 'show', id])).stdout) as { envelope: { kind: string; content: Record<string, unknown> } }
+
+/**
+ * `.system/items/<id>.yaml` for an Item anchored on the README `base` the repositories here start with. A file Item's Task carries its YAML as the
+ * Worker's instructions, so the fake agent's `FAKE:` markers go in `goal`.
+ */
+const itemFile = (id: string, title: string, goal: string, more: Record<string, unknown> = {}): Record<string, string> => ({
+  [`.system/items/${id}.yaml`]: stringify({
+    id,
+    title,
+    goal,
+    anchors: [{ path: 'README.md', excerpt: 'base' }],
+    files: [{ path: 'README.md', why: 'already there' }],
+    tests: [],
+    entryNone: 'smoke fixture',
+    doneWhen: [{ text: 'it runs' }],
+    ...more,
+  }),
+})
 
 function gitRepo(checks?: string, files: Record<string, string> = {}): string {
   const dir = mkdtempSync(join(home, 'repo-'))
@@ -237,10 +256,10 @@ describe('verify', { concurrency: true }, () => {
   test('Software Engineering: a Worker that writes `satisfied` on a base that already holds ends the Work Satisfied; the named tests ran on the base, and `system status` counts the Item done', async () => {
     const repository = gitRepo('checks:\n  - name: install\n    run: "true"\n  - name: unit\n    run: "false"\n', {
       't/ok.test.mjs': "import { test } from 'node:test'\ntest('holds', () => {})\n",
-      'STATUS.md': 'Aim: a project\n- [ ] p-1 Already true `STATUS.md`: "Aim:"\n',
+      ...itemFile('p-1', 'Already true', 'FAKE:satisfied'),
     })
     git(repository, 'branch', '-m', 'dev')
-    const made = await system(['task', 'new', '--text', 'FAKE:satisfied', '--repo', repository, '--ref', 'dev', '--item', 'p-1'])
+    const made = await system(['task', 'new', '--text', 'unused: a file Item carries its YAML', '--repo', repository, '--ref', 'dev', '--item', 'p-1'])
     assert.equal(made.status, 0, made.stderr)
     const ran = await system(['work', 'submit', '--workflow', SE, '--input', made.stdout.trim()])
     assert.equal(ran.status, 0, ran.stderr)
@@ -258,7 +277,7 @@ describe('verify', { concurrency: true }, () => {
       ['integrate.checks', 'accept'],
     )
     const line = (await system(['status', '--repo', repository])).stdout.split('\n')[0]
-    assert.match(line!, /^\[x\] p-1 Already true \`STATUS.md\`: "Aim:" - done, satisfied; last work:/)
+    assert.match(line!, /^\[x\] p-1 Already true - done, satisfied; last work:/)
   })
 
   test('a Workflow file using checks.yaml, not beside it, gets it from workflows/ at the base commit of its input task', async () => {
@@ -347,10 +366,13 @@ describe('verify', { concurrency: true }, () => {
   })
 
   test('retry --held verifies again every Work held on a step of the repository, with one confirmation', async () => {
-    const repository = gitRepo(undefined, { 'STATUS.md': 'Aim: held\n- [ ] rh-1 One `STATUS.md`: "Aim:"\n- [ ] rh-2 Two `STATUS.md`: "Aim:"\n' })
+    const repository = gitRepo(undefined, {
+      ...itemFile('rh-1', 'One', `FAKE:outputs FAKE:cite=${site}/gone`),
+      ...itemFile('rh-2', 'Two', `FAKE:outputs FAKE:cite=${site}/gone`),
+    })
     git(repository, 'branch', '--quiet', 'dev')
     const itemTask = async (item: string) => {
-      const made = await system(['task', 'new', '--text', `FAKE:outputs FAKE:cite=${site}/gone`, '--repo', repository, '--ref', 'HEAD', '--item', item])
+      const made = await system(['task', 'new', '--text', 'unused: a file Item carries its YAML', '--repo', repository, '--ref', 'HEAD', '--item', item])
       assert.equal(made.status, 0, made.stderr)
       return made.stdout.trim().split('\n').at(-1)!
     }
@@ -431,22 +453,29 @@ describe('verify', { concurrency: true }, () => {
 
   // donetest-1: the change must touch each entry test the Item's Done when names.
   describe('an Item whose Done when names a test under entryTests', () => {
-    const itemRepo = (line: string) =>
+    const itemRepo = (goal: string) =>
       makeRepo({
         tmp: home,
         branch: 'dev',
         files: {
           '.system/checks.yaml': 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n',
           '.system/repository.yaml': 'entryTests: [t/]\n',
-          'STATUS.md': `Aim: smoke\n\n- [ ] d-1 ${line}\n`,
+          'README.md': 'base\n',
+          ...itemFile('d-1', 'Do', goal, {
+            files: [{ path: 't/d.test.ts', why: 'the test that goes red first', new: true }],
+            tests: [{ path: 't/d.test.ts', name: 'd', redFirst: true }],
+            entryNone: undefined,
+            entry: 't/d.test.ts',
+            doneWhen: [{ text: 'a test goes red first', test: { path: 't/d.test.ts', name: 'd' } }],
+          }),
         },
       })
-    const item = async (dir: string, text: string) =>
-      (await system(['task', 'new', '--text', text, '--repo', dir, '--item', 'd-1'])).stdout.trim().split('\n').at(-1)!
+    const item = async (dir: string) =>
+      (await system(['task', 'new', '--text', 'unused: a file Item carries its YAML', '--repo', dir, '--item', 'd-1'])).stdout.trim().split('\n').at(-1)!
 
     test('a change that leaves the named test as it is fails the implement attempt with cause entry-test-unchanged, naming the file', async () => {
-      const made = itemRepo('Do `STATUS.md`: "Aim:" Done when: a test `new t/d.test.ts` goes red first')
-      const ran = await system(['work', 'submit', '--workflow', SE, '--input', await item(made.dir, 'FAKE:edit')])
+      const made = itemRepo('FAKE:edit')
+      const ran = await system(['work', 'submit', '--workflow', SE, '--input', await item(made.dir)])
       assert.equal(ran.status, 1)
       const record = (await show(ran.stdout.trim())) as unknown as {
         events: { type: string; stepId?: string; status?: string; reason?: string; failure?: { kind: string; cause?: string } }[]
@@ -458,8 +487,8 @@ describe('verify', { concurrency: true }, () => {
     })
 
     test('a change that adds the named test is not refused', async () => {
-      const made = itemRepo('Do `STATUS.md`: "Aim:" Done when: a test `new t/d.test.ts` goes red first')
-      const ran = await system(['work', 'submit', '--workflow', SE, '--input', await item(made.dir, 'FAKE:edit FAKE:write=t/d.test.ts')])
+      const made = itemRepo('FAKE:edit FAKE:write=t/d.test.ts')
+      const ran = await system(['work', 'submit', '--workflow', SE, '--input', await item(made.dir)])
       assert.equal(ran.status, 0, ran.stderr)
     })
   })
