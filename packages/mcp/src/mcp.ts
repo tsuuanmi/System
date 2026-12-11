@@ -116,6 +116,7 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    instead of exploring: Goal (what and why); Files to change and why (the
    files the Worker reads first); Tests to add or update; Invariants not to
    change; Out of scope; Done when (what shows it is finished).
+   \`item_new\` gives an Item without \`id\` the next \`i-<n>\`: leave \`id\` out.
    Read the skill \`item-line\` before writing or rewriting an Item line
    (system init and system update
    install it): a claim about the code rests on an

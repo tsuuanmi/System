@@ -103,3 +103,34 @@ test('itemf-5: a claim then item.release leaves the Item todo and a second relea
   const none = await itemRelease({ repository: project, item: 'w-1' })
   assert.equal(none.isError, true)
 })
+
+const noId = () => {
+  const { id: _id, ...rest } = item()
+  return rest
+}
+const itemsDir = () => join(project, '.system', 'items')
+
+test("i-1: item.new without an id gives i-1, then i-2; a deleted uncommitted file's ID is not given again; two calls at once get different IDs", async () => {
+  const first = done(await itemNew({ repository: project, item: noId() }))
+  assert.equal(first.id, 'i-1')
+  assert.equal(first.path, '.system/items/i-1.yaml')
+  assert.equal((parse(readFileSync(join(itemsDir(), 'i-1.yaml'), 'utf8')) as { id: string }).id, 'i-1')
+  const second = done(await itemNew({ repository: project, item: noId() }))
+  assert.equal(second.id, 'i-2')
+  rmSync(join(itemsDir(), 'i-2.yaml'))
+  assert.equal(done(await itemNew({ repository: project, item: noId() })).id, 'i-3')
+  const both = await Promise.all([itemNew({ repository: project, item: noId() }), itemNew({ repository: project, item: noId() })])
+  const ids = both.map((r) => done(r).id)
+  assert.equal(new Set(ids).size, 2)
+  for (const id of ids) assert.match(id as string, /^i-[0-9]+$/)
+  assert.equal((await itemUpdate({ repository: project, item: noId() })).isError, true)
+})
+
+test('i-1: item.new with an id is as before, and a hand-picked i-<n> raises the count', async () => {
+  assert.equal(done(await itemNew({ repository: project, item: item({ id: 'lockkind-5' }) })).id, 'lockkind-5')
+  assert.equal(done(await itemNew({ repository: project, item: item({ id: 'i-20' }) })).id, 'i-20')
+  const again = await itemNew({ repository: project, item: item({ id: 'i-20' }) })
+  assert.equal(again.isError, true)
+  assert.match(again.text, /i-20.*exists/i)
+  assert.equal(done(await itemNew({ repository: project, item: noId() })).id, 'i-21')
+})

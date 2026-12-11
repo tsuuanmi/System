@@ -18,6 +18,7 @@ import {
   CLASSIFICATIONS,
   ITEM_ID,
   itemSchema,
+  newItemSchema,
   type ItemFile,
   WorkError,
   WorkflowError,
@@ -53,7 +54,7 @@ export interface Services {
   /** ckt-8: the Task of the integration Work of milestone branch `branch` (base: `origin/dev`), and the Items merged into the branch since it was cut. */
   milestoneTask(repository: string, branch: string, caller: Caller): Promise<{ task: string; base?: string; items: string[] }>
   /** `item.new` / `item.update`: write `.system/items/<id>.yaml` into the repository's checkout (nothing committed). */
-  writeItem(repository: string, file: ItemFile, mode: 'new' | 'update'): Promise<{ path: string; yaml: string }>
+  writeItem(repository: string, file: Omit<ItemFile, 'id'> & { id?: string }, mode: 'new' | 'update'): Promise<{ path: string; yaml: string; id: string }>
   /** The operator's records: Intents, confirmations, Escaped defects and their withdrawals, release approvals. */
   operatorRecords: OperatorRecords
   /** A Workflow file a Workflow uses: `workflows/<name>` at the base commit of the `input` Task, else beside the Host's own code; undefined when neither has it. */
@@ -624,17 +625,17 @@ export function operations(services: Services) {
     }),
     'item.new': row({
       authority: 'caller',
-      result: z.looseObject({ path: z.string(), yaml: z.string() }),
+      result: z.looseObject({ path: z.string(), yaml: z.string(), id: z.string() }),
       summary:
-        "Write a new Item file `.system/items/<id>.yaml` (ADR-0033) into the repository's checkout: `item` is checked against `item@1` (a refusal names each field) and its Anchors at the tip of the integration branch (fetched now). Returns `{ path, yaml }`. Refused when the ID exists (as a file or a STATUS.md line). It commits and pushes nothing: the caller commits it, and the repository check checks it.",
-      params: z.object({ repository: z.string().min(1), item: itemSchema, commandId }).strict(),
+        "Write a new Item file `.system/items/<id>.yaml` (ADR-0033, ADR-0041) into the repository's checkout: `item` is checked against `item@1` (a refusal names each field) and its Anchors at the tip of the integration branch (fetched now). Leave `id` out: the Host gives the Item `i-<n>`, one more than the highest the repository has had, and never gives one twice. Returns `{ path, yaml, id }`. An `id` you give is kept; it is refused when it exists (as a file or a STATUS.md line), and a hand-picked `i-<n>` raises the count to at least `n`. It commits and pushes nothing: the caller commits it, and the repository check checks it.",
+      params: z.object({ repository: z.string().min(1), item: newItemSchema, commandId }).strict(),
       handler: (_host, p) => services.writeItem(p.repository, p.item, 'new'),
     }),
     'item.update': row({
       authority: 'caller',
-      result: z.looseObject({ path: z.string(), yaml: z.string() }),
+      result: z.looseObject({ path: z.string(), yaml: z.string(), id: z.string() }),
       summary:
-        'Replace the file `.system/items/<id>.yaml` of an existing Item with `item`, checked as `item.new` checks it. Returns `{ path, yaml }`. Refused when the Item has no file. It commits and pushes nothing.',
+        'Replace the file `.system/items/<id>.yaml` of an existing Item with `item`, checked as `item.new` checks it. Returns `{ path, yaml, id }`. `item` needs its `id`. Refused when the Item has no file. It commits and pushes nothing.',
       params: z.object({ repository: z.string().min(1), item: itemSchema, commandId }).strict(),
       handler: (_host, p) => services.writeItem(p.repository, p.item, 'update'),
     }),

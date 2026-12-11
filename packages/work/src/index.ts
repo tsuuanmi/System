@@ -3,9 +3,10 @@
  * registry) and `ctx.work` (what the Host core is built over) over the DSH
  * storage domain `system_work`, one key per Work (ADR-0004 decision 9).
  */
-import { existsSync } from 'node:fs'
+import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { mkdir, writeFile } from 'node:fs/promises'
-import { dirname, join } from 'node:path'
+import { dirname, join, resolve as resolvePath } from 'node:path'
+import { z } from 'zod'
 import type { Context } from '@deepseek-ai/cordis'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import Schema from '@deepseek-ai/schemastery'
@@ -99,11 +100,30 @@ export { type ResolvedSpec, directTask, parseWorkflow, resolve } from './workflo
 export const name = 'system-work'
 export const inject = ['storageDomain', 'artifacts']
 
+/** The highest `i-<n>` the Host allocated for a repository (ADR-0041), by repository identity (`repositoryIdentity`). */
+const itemIdsSchema = z.object({ n: z.number().int().nonnegative() }).strict()
+interface ItemIdsTable {
+  get(key: string): { n: number } | undefined
+  put(key: string, value: { n: number }): Promise<void>
+}
 const workDomain = defineDomain({
   name: 'system_work',
   version: 1,
-  tables: { work: domainTable(workRecordSchema), claims: domainTable(claimSchema) },
+  tables: { work: domainTable(workRecordSchema), claims: domainTable(claimSchema), item_ids: domainTable(itemIdsSchema) },
 })
+
+const AUTO_ID = /^i-([0-9]+)$/
+
+/** The identity a repository's count is kept under, shared by its checkouts: the URL of its remote, else its git common directory. */
+async function repositoryIdentity(top: string, remote: string): Promise<string> {
+  try {
+    const url = (await git(top, ['config', '--get', `remote.${remote}.url`])).trim()
+    if (url) return url
+  } catch {
+    // no such remote: the common directory identifies the repository
+  }
+  return realpathSync(resolvePath(top, (await git(top, ['rev-parse', '--git-common-dir'])).trim()))
+}
 
 /** The row's configuration. */
 export interface Config {
@@ -162,6 +182,7 @@ export const Config: Schema<Config> = Schema.object({
 interface HostStorage {
   table: WorkTable
   claims: ClaimTable
+  itemIds: ItemIdsTable
   specs: SpecStore
 }
 
@@ -234,12 +255,78 @@ export class WorkService {
     return { task: made.task, base: made.base, items }
   }
 
+  /** Writes of new Items go one at a time: two `item.new` calls never read the same count. */
+  private writing: Promise<unknown> = Promise.resolve()
+
   /**
    * `item.new` and `item.update` (ADR-0033 decision 5): check `file` against `itemSchema` (the caller did) and its Anchors at the tip of the
    * integration branch, then write `.system/items/<id>.yaml` into the repository's checkout. It commits and pushes nothing.
+   * ADR-0041: `item.new` given an Item without `id` gives it `i-<n>`, one more than the highest the repository has had (see `highestItemNumber`).
    */
-  async writeItem(repository: string, file: ItemFile, mode: 'new' | 'update'): Promise<{ path: string; yaml: string }> {
+  async writeItem(
+    repository: string,
+    file: Omit<ItemFile, 'id'> & { id?: string },
+    mode: 'new' | 'update',
+  ): Promise<{ path: string; yaml: string; id: string }> {
+    if (mode === 'update') {
+      if (file.id === undefined) throw new WorkError('item.update needs the id of the Item to replace')
+      return this.write(repository, file as ItemFile, mode)
+    }
+    const run = this.writing.then(() => this.write(repository, file, mode))
+    this.writing = run.catch(() => undefined)
+    return run
+  }
+
+  private async write(
+    repository: string,
+    given: Omit<ItemFile, 'id'> & { id?: string },
+    mode: 'new' | 'update',
+  ): Promise<{ path: string; yaml: string; id: string }> {
     const status = await readStatus(repository, { fetchAfterMs: 0 })
+    const key = await repositoryIdentity(status.repository, (await repoRef(status.repository)).config.remote)
+    const id = given.id ?? `i-${(await this.highestItemNumber(status, key)) + 1}`
+    const file = { ...given, id } as ItemFile
+    const path = `.system/items/${id}.yaml`
+    const target = join(status.repository, path)
+    const listed = status.items.some((i) => i.id === id)
+    if (mode === 'new' && (listed || existsSync(target)))
+      throw new WorkError(`Item ${id} exists already (${path} or STATUS.md on ${status.ref}); item.update replaces it`)
+    if (mode === 'update' && !status.itemFiles?.has(id) && !existsSync(target)) throw new WorkError(`Item ${id} has no file ${path}; item.new makes one`)
+    const problems = await anchorProblemsAt(status.repository, status.commit, file)
+    if (problems.length) throw new AnchorError(id, problems)
+    const yaml = stringifyYaml(file)
+    await mkdir(dirname(target), { recursive: true })
+    await writeFile(target, yaml)
+    const n = Number(AUTO_ID.exec(id)?.[1] ?? 0)
+    if (mode === 'new' && n > (this.storage.itemIds.get(key)?.n ?? 0)) await this.storage.itemIds.put(key, { n })
+    return { path, yaml, id }
+  }
+
+  /** The highest `n` of an `i-<n>` among the tip's Item files and STATUS.md lines, the checkout's files, this repository's Works and earlier allocations. */
+  private async highestItemNumber(status: Awaited<ReturnType<typeof readStatus>>, key: string): Promise<number> {
+    const ids: string[] = [...status.items.map((i) => i.id), ...(status.itemFiles?.keys() ?? [])]
+    const dir = join(status.repository, '.system', 'items')
+    if (existsSync(dir))
+      ids.push(
+        ...readdirSync(dir)
+          .filter((f) => f.endsWith('.yaml'))
+          .map((f) => f.slice(0, -'.yaml'.length)),
+      )
+    for (const workId of this.storage.table.keys()) {
+      const named = this.storage.table.get(workId)?.events[0]
+      const item = named?.type === 'admitted' ? named.item : undefined
+      if (item && (item.repository === undefined || item.repository === status.repository)) ids.push(item.id)
+    }
+    return Math.max(this.storage.itemIds.get(key)?.n ?? 0, ...ids.map((id) => Number(AUTO_ID.exec(id)?.[1] ?? 0)))
+  }
+
+  private async place(
+    status: Awaited<ReturnType<typeof readStatus>>,
+    key: string,
+    file: ItemFile,
+    mode: 'new' | 'update',
+    allocated: boolean,
+  ): Promise<{ path: string; yaml: string; id: string }> {
     const path = `.system/items/${file.id}.yaml`
     const target = join(status.repository, path)
     const listed = status.items.some((i) => i.id === file.id)
@@ -252,7 +339,10 @@ export class WorkService {
     const yaml = stringifyYaml(file)
     await mkdir(dirname(target), { recursive: true })
     await writeFile(target, yaml)
-    return { path, yaml }
+    const n = Number(AUTO_ID.exec(file.id)?.[1] ?? 0)
+    if (mode === 'new' && n > (this.storage.itemIds.get(key)?.n ?? 0)) await this.storage.itemIds.put(key, { n })
+    void allocated
+    return { path, yaml, id: file.id }
   }
 
   /**
@@ -494,6 +584,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   const capabilities = new Capabilities()
   const table = domain.table('work') as unknown as WorkTable
   const claims = domain.table('claims') as unknown as ClaimTable
+  const itemIds = domain.table('item_ids') as unknown as ItemIdsTable
   const specs = specStore(artifacts, dispose)
   ctx.effect(
     () => () => {
@@ -502,5 +593,5 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     'work kinds',
   )
   ctx.provide('capabilities', capabilities)
-  ctx.provide('work', new WorkService(capabilities, artifacts, { table, claims, specs }, config))
+  ctx.provide('work', new WorkService(capabilities, artifacts, { table, claims, itemIds, specs }, config))
 }

@@ -50,7 +50,7 @@ export {
   type WorkTrace,
 } from './trace.ts'
 export { ITEM_ID } from './status-parse.ts'
-export { itemSchema, type ItemFile } from './item.ts'
+export { itemSchema, newItemSchema, type ItemFile } from './item.ts'
 export { WorkError, AnchorError, ItemFinishedError } from './errors.ts'
 export { WorkflowError } from './workflow.ts'
 export { pin, fetchOrigin } from './git.ts'
