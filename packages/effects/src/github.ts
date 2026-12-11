@@ -48,8 +48,6 @@ import {
   CHECKS_FILE,
   CLOCKS,
   disjointChecks,
-  gatedFiles,
-  gatesOf,
   GIT_TREE_KIND,
   localRef,
   pin,
@@ -58,6 +56,7 @@ import {
   type EffectPort,
 } from '@system/work/contract'
 import type { EffectIntent, EffectOutcome, FailureFields, GitTreeContent, Reconciled } from '@system/work'
+import { gatedFiles, gatesOf } from './gates.ts'
 
 /** What the merge queue's re-check says of a merge commit: `pass` merges, `hold` waits for an operator's Approval of that commit, anything else is refused. `verdicts` are the stored verdict Artifacts. */
 export interface MergeCheck {

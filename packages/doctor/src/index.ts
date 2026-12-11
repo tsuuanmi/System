@@ -9,7 +9,7 @@ import Schema from '@deepseek-ai/schemastery'
 import type { Storage } from '@deepseek-ai/dsh-storage'
 import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { z } from 'zod'
-import { profileMigrationOfFiles } from '@system/work/contract'
+import { profileMigrationOfFiles } from './profile-migration.ts'
 import { REQUIRED_BACKEND, REQUIRED_ROWS, type DoctorService, type RowStatus, type StorageStatus } from './contract.ts'
 import { checkStore } from './store-check.ts'
 
