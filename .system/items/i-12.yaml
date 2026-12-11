@@ -1,0 +1,85 @@
+id: i-12
+title: An Item is done when a Work of it succeeded on a Workflow with no effect step
+goal: "ADR-0042 decision 1
+  (docs/decisions/ADR-0042-an-item-is-done-by-a-work-that-merges-nothing.md,
+  Intent 63c001471aba). Today an Item is done when it is ticked by hand, a Work
+  of it was merged, or one ended Satisfied. A Work on `investigate`, `review` or
+  `brainstorm` merges nothing, so its Item stays todo for ever: an Item after it
+  stays Blocked, and a Pass of the Scheduled session carries it out again. New
+  rule, wherever an Item's state is derived (`status`, `items.query`, the
+  Blocked rule of `task.new` and `work.submit`, the Ready Items a Pass picks):
+  an Item is also done when a Work whose Task names it ended succeeded and the
+  spec that Work pinned has no effect step. Cases, each by name: (1) a succeeded
+  Work on a Workflow with an effect step whose effect was not applied does not
+  finish the Item by this rule (merge and Satisfied decide, as today); (2) a
+  failed, cancelled or held Work on a Workflow with no effect step does not
+  finish it; (3) such an Item has nothing to release: where the state says
+  `done, not yet released` or an Item waits by `released:`, it is treated as a
+  Satisfied Item is today; (4) `status` shows the Item done with its last
+  succeeded Work and that Work's result Artifacts; (5) `task.new` for the Item
+  is refused as for an Item already finished, naming the Work, unless `force`.
+  The GLOSSARY entry Item says what finishes an Item."
+anchors:
+  - path: packages/work/src/status.ts
+    excerpt: "const isDone = (item: Item, works: WorkRecord[]): boolean => item.done
+      || works.some((r) => wasMerged(r) || factsOf(r).satisfied)"
+  - path: packages/work/src/status.ts
+    excerpt: "    if (!works.some(wasMerged)) return works.some((r) =>
+      factsOf(r).satisfied)"
+  - path: GLOSSARY.md
+    excerpt: after a failure); Works carry them out, and the change that finishes it
+  - path: packages/workflows/investigate.yaml
+    excerpt: "id: investigate"
+  - path: packages/testing/smoke/items-carry.test.ts
+    excerpt: "test('sch-1: system items carry carries a Ready Item through a real
+      Host and skips a Blocked Item', () => {"
+files:
+  - path: packages/work/src/status.ts
+    why: the done rule and what counts as released for such an Item
+  - path: packages/work/tests/status.test.ts
+    why: the cases of the rule
+  - path: packages/testing/smoke/items-carry.test.ts
+    why: an investigate Item is done after its Work, and the Item after it becomes
+      Ready, through a real Host
+  - path: GLOSSARY.md
+    why: what finishes an Item
+  - path: packages/work/README.md
+    why: the done rule
+  - path: docs/operations/using-system.md
+    why: what `status` shows for an Item finished by a Work that merges nothing
+tests:
+  - path: packages/testing/smoke/items-carry.test.ts
+    name: "i-12: an Item with workflow: investigate is done after its Work
+      succeeded, the Item after it is Ready, and a second Pass does not carry it
+      out again"
+    redFirst: true
+  - path: packages/work/tests/status.test.ts
+    name: "i-12: done by a succeeded Work with no effect step; not by a failed one,
+      nor by a succeeded Work whose Workflow has an effect step that was not
+      applied"
+    redFirst: true
+entry: packages/testing/smoke/items-carry.test.ts
+doneWhen:
+  - text: "Through a real Host: after a Pass carried out an Item with `workflow:
+      investigate`, `system status` shows it done with its Work, an Item `after`
+      it is Ready, and a second Pass starts no Work for the first Item"
+    test:
+      path: packages/testing/smoke/items-carry.test.ts
+      name: "i-12: an Item with workflow: investigate is done after its Work
+        succeeded, the Item after it is Ready, and a second Pass does not carry
+        it out again"
+  - text: The state of an Item follows the five cases above
+    test:
+      path: packages/work/tests/status.test.ts
+      name: "i-12: done by a succeeded Work with no effect step; not by a failed one,
+        nor by a succeeded Work whose Workflow has an effect step that was not
+        applied"
+intent: 63c001471aba
+tier: standard
+invariants:
+  - An Item done by a merge, by Satisfied or by a hand tick is decided as before
+  - State is derived from Works and never stored; `item@1` gets no field
+  - A stored Work record is read as it is
+outOfScope:
+  - Adding the result Artifacts to the Task of the Item after it (i-13)
+  - The Workflow synthesise (i-14)

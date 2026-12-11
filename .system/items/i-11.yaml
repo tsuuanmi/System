@@ -1,0 +1,98 @@
+id: i-11
+title: A change that sits on the tip is checked on the merge_group event before
+  it is merged
+goal: "Intent 63c001471aba; Escaped defect of lockkind-4 (recorded 2026-12-11).
+  The Work of lockkind-4 passed `ship.checks` with `smoke-full` skipped and was
+  merged, although its change broke a test that only `smoke-full` runs
+  (packages/testing/smoke/agents.test.ts); `dev` stayed red and the next Works
+  were held as inconclusive. Why: `.system/checks.yaml` selects `smoke-full`
+  (and `upgrade`) only `on: [merge_group, release]`; the checks step adds the
+  `merge_group` tier only when the change had to be merged with the base's tip
+  (`merged.kind === 'merged'`); a change whose commit already contains the tip
+  is `{ kind: 'alone' }`, is checked on the step's own event (`pull_request`)
+  alone, and publish then merges it without a merge check, because there is no
+  merge commit to check. New behaviour: a change that is to be merged into its
+  base (a verify step with `merge: true`) is checked on the `merge_group` tier
+  as well as the step's own event whether it had to be merged with the tip or
+  already contains it, so no change reaches the integration branch without the
+  checks of the `merge_group` event that select its files. Cases, each by name:
+  (1) the change contains the tip (`alone`): the `merge_group` checks that
+  select its files run in the checks step; (2) the change is merged with the tip
+  (`merged`): as today; (3) a conflict: as today; (4) a verify step without
+  `merge: true` (the `verify` Workflow on a commit as it is) is unchanged; (5) a
+  check that passed on byte-identical inputs is still reused (chk-reuse-1), so
+  the merge check at publish does not run `smoke-full` a second time on the same
+  tree. packages/verifiers/README.md (\"Merge\") and ADR-0027's account of what
+  a merge is checked on say the rule; the time a develop Work takes grows by the
+  `merge_group` checks its files select, and PLAN.md's trend records that."
+anchors:
+  - path: packages/verifiers/src/checks.ts
+    excerpt: "const selection = { checks: checks.checks, event, ...(merged.kind ===
+      'merged' ? { alsoOn: 'merge_group' as const } : {}), touched, asItIs,
+      failedBefore }"
+  - path: packages/verifiers/src/merge-with-base.ts
+    excerpt: "  if (!tip || (await isAncestor(repository, tip, change.commit)))
+      return { kind: 'alone' }"
+  - path: .system/checks.yaml
+    excerpt: "    on: [merge_group, release]"
+  - path: packages/workflows/integrate.yaml
+    excerpt: "      merge: true # ADR-0027: the checks judge the change merged with
+      the base's current tip; publish merges the same way"
+  - path: packages/testing/smoke/publish.test.ts
+    excerpt: "test('a Work with merge: true moves main to exactly the checked commit
+      through the merge queue; running again changes nothing', async () => {"
+files:
+  - path: packages/verifiers/src/checks.ts
+    why: the merge_group tier is selected for a change that contains the tip too
+  - path: packages/verifiers/tests/repo-checks.test.ts
+    why: the selection for a change that contains the tip
+  - path: packages/testing/smoke/publish.test.ts
+    why: a change on the tip that fails a merge_group-only check is not merged,
+      through a real Host
+  - path: packages/verifiers/README.md
+    why: what a change to be merged is checked on
+  - path: docs/decisions/ADR-0027-a-work-checks-its-merge-with-the-integration-tip.md
+    why: decision 1 covers a change that contains the tip
+  - path: PLAN.md
+    why: "the trend: what a develop Work's checks now run"
+tests:
+  - path: packages/testing/smoke/publish.test.ts
+    name: "i-11: a change that sits on the tip and fails a check selected only on
+      merge_group is not merged; one that passes it is"
+    redFirst: true
+  - path: packages/verifiers/tests/repo-checks.test.ts
+    name: "i-11: with merge: true a change that contains the tip runs the
+      merge_group checks that select its files; without merge: true it does not"
+    redFirst: true
+entry: packages/testing/smoke/publish.test.ts
+doneWhen:
+  - text: "Through a real Host, in a repository whose `.system/checks.yaml` has a
+      check `on: [merge_group]` that fails, a develop-style Work whose change
+      sits on the tip of its base ends failed (or reopens its Worker step) and
+      the base does not move; with the check passing the base moves to the
+      checked commit"
+    test:
+      path: packages/testing/smoke/publish.test.ts
+      name: "i-11: a change that sits on the tip and fails a check selected only on
+        merge_group is not merged; one that passes it is"
+  - text: "The verifier runs the `merge_group` checks that select the change's files
+      when the verify step has `merge: true` and the change contains the tip,
+      and not when the step has no `merge: true`"
+    test:
+      path: packages/verifiers/tests/repo-checks.test.ts
+      name: "i-11: with merge: true a change that contains the tip runs the
+        merge_group checks that select its files; without merge: true it does
+        not"
+intent: 63c001471aba
+tier: standard
+invariants:
+  - "A check is selected by its `paths` as before: a change that touches no
+    selected file runs no merge_group check"
+  - A passed check on byte-identical inputs is reused, not run twice
+  - The criteria version `repo-checks-v2` and what a stored verdict means are
+    unchanged
+  - The `verify` Workflow on a commit as it is runs what it ran before
+outOfScope:
+  - Which checks `.system/checks.yaml` puts on which event
+  - The release event
+  - Making smoke-full faster

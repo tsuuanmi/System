@@ -1,0 +1,97 @@
+id: i-13
+title: The Task of an Item carries the results of the Items it comes after that
+  merged nothing
+goal: "ADR-0042 decision 2
+  (docs/decisions/ADR-0042-an-item-is-done-by-a-work-that-merges-nothing.md,
+  Intent 63c001471aba). Today the Task `task.new` makes for an Item has, in
+  `context`, the Item's `item@1` Artifact and its Intent, plus what the caller
+  gives; nothing of another Item. An Item that merges the reports of 10 to 20
+  `investigate` Items (it names them in `after`) therefore cannot read them
+  unless a caller adds their Artifact IDs by hand, and the Scheduled session,
+  which makes Tasks too, would not. New behaviour of `task.new` with `item` (the
+  Host operation, so the CLI, the MCP tool and a Pass get the same Task): for
+  each Item named directly in the Item's `after`, in the order `after` gives,
+  that is done by a succeeded Work on a Workflow with no effect step (the rule
+  of i-12; when several such Works exist, the last one), the Artifacts of that
+  Work's result (the `results` of its terminal event, in the order of the
+  Workflow's steps and of each step's `outputs`) are added to the Task's
+  `context`, and the Task's instructions get one line per such Item: its ID, its
+  title, and each result as `<step>.<output>: <Artifact ID>`. Cases, each by
+  name: (1) an `after` Item done by a merge, by Satisfied or by a hand tick adds
+  nothing, and no line; (2) an `after` Item not done leaves the Task refused as
+  Blocked, as today, and with `force` it adds nothing; (3) an Artifact the
+  caller already gave in `context` is not added twice; (4) an Item with no
+  `after` gets the Task it gets today, byte for byte, so its Artifact ID does
+  not change; (5) Items reached only through another Item's `after` add nothing.
+  The Worker's prompt lists context Artifacts by ID and kind already; the lines
+  in the instructions are what tells it which report belongs to which Item."
+anchors:
+  - path: packages/work/src/index.ts
+    excerpt: "    if (itemArtifact && !context.includes(itemArtifact)) context =
+      [...context, itemArtifact]"
+  - path: packages/schedule/src/carry.ts
+    excerpt: "    ...(priorVerdict ? { context: [priorVerdict] } : {}),"
+  - path: packages/runtime-web/src/prompt.ts
+    excerpt: "'Each context file is listed with its Artifact ID and kind. Cite that
+      ID exactly; never guess or invent one.',"
+  - path: packages/testing/smoke/items-carry.test.ts
+    excerpt: "test('itemf-3: a Pass over a file Item gives the Worker a Task whose
+      context holds the item@1 Artifact of that file, at the commit it was read
+      at', async"
+files:
+  - path: packages/work/src/index.ts
+    why: newTask adds the results of the after-Items and names them in the
+      instructions
+  - path: packages/host-protocol/src/operations.ts
+    why: the summary of task.new
+  - path: packages/work/tests/host.test.ts
+    why: the cases of the Task's context and instructions
+  - path: packages/testing/smoke/items-carry.test.ts
+    why: a Pass gives the Item after two investigate Items a Task that holds their
+      results, through a real Host
+  - path: packages/work/README.md
+    why: what the Task of an Item holds
+  - path: docs/operations/using-system.md
+    why: how a caller runs Items whose results feed another Item
+tests:
+  - path: packages/testing/smoke/items-carry.test.ts
+    name: "i-13: the Task of an Item after two investigate Items holds their report
+      and sources Artifacts in after order and names them by Item; an Item with
+      no after gets the same Task as before"
+    redFirst: true
+  - path: packages/work/tests/host.test.ts
+    name: "i-13: an after-Item done by a merge adds nothing, a given Artifact is not
+      added twice, and only direct after-Items count"
+    redFirst: true
+entry: packages/testing/smoke/items-carry.test.ts
+doneWhen:
+  - text: "Through a real Host: with two Items `workflow: investigate` done by their
+      Works and a third Item `after` both, the Task a Pass (and `system task new
+      --item`) makes for the third has the four result Artifacts in its context,
+      in `after` order, and instructions naming each by Item ID, title and
+      `<step>.<output>`"
+    test:
+      path: packages/testing/smoke/items-carry.test.ts
+      name: "i-13: the Task of an Item after two investigate Items holds their report
+        and sources Artifacts in after order and names them by Item; an Item
+        with no after gets the same Task as before"
+  - text: The five cases above hold
+    test:
+      path: packages/work/tests/host.test.ts
+      name: "i-13: an after-Item done by a merge adds nothing, a given Artifact is not
+        added twice, and only direct after-Items count"
+after:
+  - i-12
+intent: 63c001471aba
+tier: standard
+invariants:
+  - The Task of an Item with no `after`, or whose after-Items all merged, is
+    byte for byte what it is today
+  - "A Task is immutable: results of Works that end later are not added to a
+    stored Task"
+  - The Blocked rule and `force` are unchanged
+  - "No Artifact is copied: the context names IDs"
+outOfScope:
+  - The Workflow synthesise (i-14)
+  - A limit on how many results a Task may carry
+  - Results of Items reached through another Item

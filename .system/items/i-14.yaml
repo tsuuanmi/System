@@ -1,0 +1,104 @@
+id: i-14
+title: "A bundled Workflow synthesise: one checked report from the reports in a
+  Task's context"
+goal: 'Intent 63c001471aba: a research of 10 to 20 searches ends in one Item
+  that merges their reports and is checked. New bundled Workflow
+  `packages/workflows/synthesise.yaml` (`id: synthesise`, version 1): a Worker
+  step `synthesise` with capabilities `research.synthesis` and `tier.frontier`
+  (the Role and Tier of the `synthesis` step of `research-lanes.yaml`, held by
+  Claude Code Accounts; no `web.search`), input `question: $work.input`, outputs
+  `report` and `sources`, `retry: { onFail: [synthesise, citations], max: 1 }`;
+  a verify step `citations` (`research.citation-check`, criteria `citations-v5`,
+  subject the `sources`, input the `report`); an accept step requiring
+  `citations`. The instructions are a file `prompts/synthesise.md`, written from
+  the instructions of the `synthesis` step of `research-lanes.yaml` for any
+  number of reports: the Task names, by Item, the `report` and `sources`
+  Artifacts in its context (i-13 writes those lines); the Worker does not browse
+  and adds no source of its own; it writes one answer to the question of the
+  Task that keeps what the reports support, then a last section "Where the
+  reports differ"; `sources` has the shape `research-lanes.yaml` gives, each
+  `url` and `quote` copied character for character from a context `sources`
+  file, ids numbered anew from s1, one page listed once, no source the report
+  does not cite; the bracket rules of citations-v5 as `research-lanes.yaml`
+  states them. When the input `failure` says a quotation was not found at its
+  page, the further attempt drops that source and what rested on it alone, and
+  does not browse. A Task with no report in its context is answered with
+  `"answered": "none"`, which fails the citation check, not with an invented
+  report. `research-lanes.yaml` is unchanged. The name is bundled;
+  `packages/workflows/README.md` and the caller instructions of `system mcp`
+  list it.'
+anchors:
+  - path: packages/workflows/research-lanes.yaml
+    excerpt: "    capabilities: [research.synthesis, tier.frontier]"
+  - path: packages/workflows/research-lanes.yaml
+    excerpt: "    retry: { onFail: [synthesis, citations], max: 1 }"
+  - path: packages/workflows/research-lanes.yaml
+    excerpt: '      Take each source from "sources-a" or "sources-b" with its "url" and'
+  - path: packages/workflows/research-lanes.yaml
+    excerpt: "      criteria: citations-v5"
+  - path: packages/workflows/investigate.yaml
+    excerpt: "id: investigate"
+  - path: packages/bundle/cordis.patch.yml
+    excerpt: "capabilities: [develop.implement, research, research.synthesis,
+      brainstorm.idea, brainstorm.synthesis, critique.finding,
+      critique.synthesis]"
+files:
+  - path: packages/workflows/synthesise.yaml
+    why: the new Workflow
+    new: true
+  - path: packages/workflows/prompts/synthesise.md
+    why: the instructions of its Worker step
+    new: true
+  - path: packages/workflows/prompts/README.md
+    why: the new instructions file
+  - path: packages/work/tests/workflow.test.ts
+    why: the bundled list and that synthesise.yaml compiles
+  - path: packages/testing/smoke/synthesise.test.ts
+    why: a synthesise Work through a real Host
+    new: true
+  - path: packages/testing/smoke/README.md
+    why: the new test file
+  - path: packages/mcp/src/mcp.ts
+    why: the caller instructions list synthesise
+  - path: packages/mcp/tests/mcp.test.ts
+    why: the list of bundled names
+  - path: packages/workflows/README.md
+    why: the entry and the list of bundled Workflows
+tests:
+  - path: packages/testing/smoke/synthesise.test.ts
+    name: "i-14: `--workflow synthesise` on a Task whose context holds two reports
+      with their sources ends succeeded on the citation check; a failing
+      citation check reopens the Worker step once"
+    redFirst: true
+  - path: packages/work/tests/workflow.test.ts
+    name: "i-14: synthesise.yaml compiles to a Worker step on research.synthesis and
+      the frontier tier, a citations step and an accept step"
+    redFirst: true
+entry: packages/testing/smoke/synthesise.test.ts
+doneWhen:
+  - text: Through a real Host with the test stand-ins, `system work submit
+      --workflow synthesise` on a Task whose context holds two `report` and two
+      `sources` Artifacts ends succeeded, accepted on `citations`, with the
+      outputs `report` and `sources`; when the citation check fails, the Worker
+      step runs once more with the input `failure`
+    test:
+      path: packages/testing/smoke/synthesise.test.ts
+      name: "i-14: `--workflow synthesise` on a Task whose context holds two reports
+        with their sources ends succeeded on the citation check; a failing
+        citation check reopens the Worker step once"
+  - text: "`synthesise.yaml` resolves to the three steps named, and its Worker step
+      asks for no `web.search`"
+    test:
+      path: packages/work/tests/workflow.test.ts
+      name: "i-14: synthesise.yaml compiles to a Worker step on research.synthesis and
+        the frontier tier, a citations step and an accept step"
+intent: 63c001471aba
+tier: standard
+invariants:
+  - "`research-lanes.yaml`, `research.yaml` and `investigate.yaml` are unchanged"
+  - No new capability, Role or criteria version
+  - Every quotation of the merged report is one a context `sources` file holds
+outOfScope:
+  - How the reports reach the Task's context (i-13)
+  - Rewriting research-lanes.yaml to share the instructions file
+  - A check of the investigate reports themselves
