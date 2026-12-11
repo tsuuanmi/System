@@ -1,0 +1,111 @@
+id: i-9
+title: integrate runs on its own and takes the place of land; land is refused
+  naming it
+goal: "Intent 79907bcfe599: `land.yaml` is `integrate.yaml` (the shared tail of
+  a code change: `checks`, then `publish`) plus one accept step. Since i-3 a
+  Workflow with an accept step can be used as a Sub-workflow, so one file does
+  both. `integrate.yaml` gets its own accept step requiring its `checks` step,
+  so that submitted on its own (`system work submit --workflow integrate --input
+  <change>`) it does what `land` does today: it runs the repository's
+  `pull_request` checks on the exact `git-tree` change given as input, merges it
+  into its base only when they pass, and is accepted on that verdict, with no
+  Worker. On its own the Workflow has no using step to pass `with: { event }`,
+  and today a `$with` value outside a Sub-workflow is refused at admission:
+  decide how the event is given then and say it in the Item's result (required
+  behaviour: alone, the `pull_request` checks run, as `land.yaml` passes today;
+  develop, maintain and merge still pass their own event, `merge.yaml` its
+  `merge_group`). Used by `develop.yaml`, `maintain.yaml` and `merge.yaml`, its
+  accept step is dropped at the join and each keeps its own accept, so their
+  resolved specs are unchanged. `packages/workflows/land.yaml` is deleted and
+  `land` joins the old names: a bare `land` is refused with `workflow \"land\"
+  is now \"integrate\"`. The Work report counts a Land Work by its Workflow
+  file: it recognises a Work submitted on `integrate.yaml` and still recognises
+  a stored Work submitted on `land.yaml` (a stored Work record stays readable).
+  The GLOSSARY term Land keeps its meaning; packages/workflows/README.md,
+  docs/operations/using-system.md and the caller instructions say `--workflow
+  integrate`."
+anchors:
+  - path: packages/workflows/land.yaml
+    excerpt: "    uses: integrate.yaml"
+  - path: packages/workflows/land.yaml
+    excerpt: "    with: { event: pull_request }"
+  - path: packages/workflows/integrate.yaml
+    excerpt: "      event: $with.event"
+  - path: packages/work/src/workflow.ts
+    excerpt: "throw new WorkflowError([...unread].map((name) => `$with.${name}: only
+      a Sub-workflow reads \\`with\\` values, and this Workflow is not used by a
+      step`))"
+  - path: packages/workflows/src/index.ts
+    excerpt: "const RENAMED: Record<string, string> = { hygiene: 'maintain', ship:
+      'integrate', 'plan-items': 'plan', 'code-checks': 'checks', critique:
+      'review' }"
+  - path: packages/work/src/summary.ts
+    excerpt: "      if (event.source.path &&
+      /(^|[\\\\/])land\\.yaml$/.test(event.source.path)) acts.push('land')"
+  - path: packages/testing/smoke/land.test.ts
+    excerpt: test('landing a change that passed elsewhere merges it into its base
+      with no Worker attempt; one that fails a check merges nothing', async ()
+      => {
+  - path: GLOSSARY.md
+    excerpt: To take a change that already exists through the checks and the publish,
+files:
+  - path: packages/workflows/integrate.yaml
+    why: its own accept step; how the event is given when it runs alone
+  - path: packages/workflows/land.yaml
+    why: deleted
+  - path: packages/workflows/src/index.ts
+    why: land joins the old names
+  - path: packages/work/src/workflow.ts
+    why: only if giving the event to a Workflow run alone needs it
+  - path: packages/work/src/summary.ts
+    why: a Land Work is one submitted on integrate.yaml, or a stored one on
+      land.yaml
+  - path: packages/work/tests/workflow.test.ts
+    why: the bundled list; develop, maintain and merge resolve as before
+  - path: packages/testing/smoke/land.test.ts
+    why: the same cases through `--workflow integrate`, and `land` refused
+  - path: packages/workflows/README.md
+    why: the entry of integrate on its own; land's entry goes
+  - path: docs/operations/using-system.md
+    why: how a caller lands a change
+  - path: docs/architecture/workflow-composition.md
+    why: how a Workflow run alone gets a `with` value, if that changes
+tests:
+  - path: packages/testing/smoke/land.test.ts
+    name: "i-9: `--workflow integrate` on a change merges it with no Worker attempt,
+      a failing check merges nothing, and `--workflow land` is refused naming
+      integrate"
+    redFirst: true
+  - path: packages/work/tests/workflow.test.ts
+    name: "i-9: develop, maintain and merge resolve to the same steps with
+      integrate.yaml's accept dropped"
+    redFirst: true
+entry: packages/testing/smoke/land.test.ts
+doneWhen:
+  - text: Through a real Host `system work submit --workflow integrate --input
+      <change>` merges a change that passes its checks into its base with no
+      Worker attempt and ends succeeded; one that fails a check merges nothing;
+      `--workflow land` is refused with `workflow "land" is now "integrate"`
+    test:
+      path: packages/testing/smoke/land.test.ts
+      name: "i-9: `--workflow integrate` on a change merges it with no Worker attempt,
+        a failing check merges nothing, and `--workflow land` is refused naming
+        integrate"
+  - text: The resolved specs of develop, maintain and merge are what they were
+      before this Item
+    test:
+      path: packages/work/tests/workflow.test.ts
+      name: "i-9: develop, maintain and merge resolve to the same steps with
+        integrate.yaml's accept dropped"
+  - text: The Work report shows the act `land` for a Work submitted on
+      integrate.yaml and for a stored Work submitted on land.yaml
+intent: 79907bcfe599
+tier: standard
+invariants:
+  - Criteria are pinned from the change's parent commit, as for land today
+  - A failing check merges nothing
+  - The resolved specs of develop, maintain and merge are unchanged
+  - A stored Land Work is read and counted as before
+outOfScope:
+  - Renaming merge.yaml
+  - Renaming checks.yaml (i-8)
