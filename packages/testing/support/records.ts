@@ -40,7 +40,14 @@ export class RecordBuilder {
 
   constructor(
     id: string,
-    admission: { at?: string; item?: { id: string; repository?: string }; forced?: true; worker?: string; source?: Kind<'admitted'>['source'] },
+    admission: {
+      at?: string
+      item?: { id: string; repository?: string }
+      forced?: true
+      worker?: string
+      source?: Kind<'admitted'>['source']
+      effectless?: true
+    },
   ) {
     this.id = id
     this.clock = Date.parse(admission.at ?? '2026-11-28T00:00:00.000Z')
@@ -52,6 +59,7 @@ export class RecordBuilder {
       ...(admission.item ? { item: admission.item } : {}),
       ...(admission.forced ? { forced: admission.forced } : {}),
       ...(admission.worker ? { worker: admission.worker } : {}),
+      ...(admission.effectless ? { effectless: admission.effectless } : {}),
     })
   }
 
@@ -186,7 +194,15 @@ type Distribute = WorkEvent extends infer E ? (E extends WorkEvent ? Omit<E, 'se
 /** A Work record admitted at `at` (default 2026-11-28T00:00:00Z), for `item` if given; chain events, then `.build()`. */
 export const workRecord = (
   id = 'work:1',
-  admission: { at?: string; item?: { id: string; repository?: string }; forced?: true; worker?: string; source?: Kind<'admitted'>['source'] } = {},
+  admission: {
+    at?: string
+    item?: { id: string; repository?: string }
+    forced?: true
+    worker?: string
+    source?: Kind<'admitted'>['source']
+    /** The pinned spec has no effect step. */
+    effectless?: true
+  } = {},
 ): RecordBuilder => new RecordBuilder(id, admission)
 
 /** A Work that ran one Worker step on `account` and merged its change into `dev` as `mergeCommit`. */
