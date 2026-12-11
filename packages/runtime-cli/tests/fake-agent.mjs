@@ -30,6 +30,7 @@
 //   FAKE:no-result       (claude, codex, agy) omit the structured final result
 //   FAKE:invalid-result  (claude) end with a structured result that is not {status: done|blocked, reason}
 //   FAKE:empty-reads  add an empty `reads` list (which the checks-file schema refuses) to the last check of .system/checks.yaml
+//   FAKE:rename-check=OLD:NEW  rename the check OLD to NEW in .system/checks.yaml (a valid change to a Gate path)
 //   FAKE:env      write the environment's variable names to ENV.json
 //   FAKE:followup (claude) emit two results with different usage, as a background command's notification starts a second turn
 //   FAKE:noise    with FAKE:followup, print 400 KiB of other events between the results
@@ -203,6 +204,11 @@ if (merged)
   }
 if (has('empty-reads')) appendFileSync(join(cwd, '.system', 'checks.yaml'), '    reads: []\n')
 if (has('edit')) (has('append') ? appendFileSync : writeFileSync)(join(cwd, 'NOTE.md'), `edited by ${codex ? 'codex' : agy ? 'agy' : 'claude'}\n`)
+const renamed = prompt.match(/FAKE:rename-check=([\w-]+):([\w-]+)/)
+if (renamed) {
+  const file = join(cwd, '.system', 'checks.yaml')
+  writeFileSync(file, readFileSync(file, 'utf8').replace(`- name: ${renamed[1]}\n`, `- name: ${renamed[2]}\n`))
+}
 const writes = prompt.match(/FAKE:write=(\S+)/)
 if (writes) {
   mkdirSync(dirname(join(cwd, writes[1])), { recursive: true })

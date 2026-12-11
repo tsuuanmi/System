@@ -14,7 +14,7 @@
 # same verify step failed earlier in the Work; a change to docs alone runs
 # `docs`. How the verifier selects checks: packages/verifiers/README.md.
 # `on:` (ADR-0014, docs/decisions/ADR-0014-checks-in-tiers-by-event.md; the selection is in packages/verifiers/README.md "Events"):
-# a check without `on:` runs on every event (docs, statusmd, install, build, typecheck, unit); secrets, lint, smoke and web run on
+# a check without `on:` runs on every event (docs, items, install, build, typecheck, unit); secrets, lint, smoke and web run on
 # `pull_request` (a Work's checks step) and `release` (`system update`), not on the merge re-check (`merge_group`); smoke-full, upgrade and
 # install-guide run on `merge_group` and `release` (inst-4: a Batch that breaks the update path fails before a Release). `on:` and `paths` both must select a check.
 # One list for all of them, so `install` and `build` run whenever a later
@@ -52,15 +52,14 @@ checks:
     setup: true
     timeoutSeconds: 1200
     paths: &code [packages/**, patches/**, .system/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, eslint.config.js, '!**/*.md', docs/requirements/purpose.md]
-  - name: statusmd
+  - name: items
     preflight: true
-    # Item cm-4: STATUS.md has no problem (bad line, duplicate ID, unknown `after:` ID, cycle). Item itemf-4: it also checks `.system/items/*.yaml` (the zod schema of
-    # `item@1`, so it runs after `install`: `check-items.ts` is loaded only when that directory exists).
-    # Item anchor-1: the Anchor rule (ADR-0029) for the open lines added or changed against SYSTEM_CHECK_BASE.
-    run: node packages/work/bin/check-status.ts STATUS.md
+    # Items itemf-4, anchor-1, i-29: `.system/items/*.yaml` against the zod schema of `item@1` (so it runs after `install`), duplicates, unknown `after:` IDs, cycles,
+    # and the Anchor rule (ADR-0029) for the Item files added or changed against SYSTEM_CHECK_BASE. STATUS.md is not checked.
+    run: node packages/work/bin/check-items.ts
     reads: [base]
     timeoutSeconds: 300
-    paths: [STATUS.md, .system/items/**, .system/item.schema.json, packages/work/bin/check-status.ts, packages/work/bin/check-items.ts, packages/work/src/status-parse.ts, packages/work/src/anchors.ts, packages/work/src/item.ts, .system/checks.yaml]
+    paths: [.system/items/**, .system/item.schema.json, packages/work/bin/check-items.ts, packages/work/src/anchors.ts, packages/work/src/item.ts, .system/checks.yaml]
   - name: build
     run: corepack pnpm build
     setup: true

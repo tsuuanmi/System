@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { fakeAgent, repo, systemCli } from '../support/cli.ts'
 import { stringify } from 'yaml'
+import { createPublishEnv } from '../support/publish.ts'
 import { git, makeRepo } from '../support/repo.ts'
 
 const cli = systemCli('system-verify')
@@ -491,5 +492,37 @@ describe('verify', { concurrency: true }, () => {
       const ran = await system(['work', 'submit', '--workflow', SE, '--input', await item(made.dir)])
       assert.equal(ran.status, 0, ran.stderr)
     })
+  })
+})
+
+/** i-29: the checks file is a Gate path, so a change to it is held for the operator after its checks pass; an agent cannot approve it. */
+describe('gate', () => {
+  const g = createPublishEnv('system-verify-gate')
+  before(() => g.init())
+  after(() => g.close())
+
+  test('a checks-file rename remains held at the Gate until the operator approves through a real Host', async () => {
+    // The merge goes through the merge queue onto main; a change to a gate path waits for `system approve`.
+    const checks = 'gates:\n  - .system/checks.yaml\nchecks:\n  - name: statusmd\n    run: test -f NOTE.md\n'
+    const p = g.project(checks)
+    const task = g.system(['task', 'new', '--text', 'FAKE:edit FAKE:rename-check=statusmd:items', '--repo', p.work]).stdout.trim().split('\n').at(-1)!
+    const gh = await g.github('--bare', p.bare)
+    g.profile(gh.url, '[main]')
+    await g.restart()
+    const ran = g.system(['work', 'submit', '--workflow', g.SE_MERGE, '--input', task])
+    assert.equal(ran.status, 3, ran.stdout + ran.stderr)
+    const record = g.show(ran.stdout.trim())
+    assert.equal(record.state.status, 'held')
+    assert.match(record.state.reason!, /\.system\/checks\.yaml/)
+    assert.equal(git(p.work, 'show', 'main:.system/checks.yaml').includes('name: statusmd'), true)
+    assert.ok(
+      record.events.some((e) => e.type === 'verified'),
+      'the checks ran and passed first',
+    )
+    assert.equal(git(p.bare, 'rev-parse', 'refs/heads/main'), git(p.work, 'rev-parse', 'main'), 'main did not move')
+    const piped = g.system(['approve', ran.stdout.trim(), '--reason', 'agent'])
+    assert.equal(piped.status, 1)
+    assert.match(piped.stderr, /needs a human at a terminal/)
+    assert.equal(g.show(ran.stdout.trim()).state.status, 'held')
   })
 })
