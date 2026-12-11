@@ -32,7 +32,9 @@ import type { Item } from './status-parse.ts'
 import { DEFAULT_STALL_MINUTES } from './live.ts'
 import { DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, gitTreeSchema, taskSchema, verdictSchema, type GitTreeContent, type Task, type Verdict } from './kinds.ts'
-import type { Caller } from './record.ts'
+import type { Caller, WorkRecord } from './record.ts'
+import { factsOf } from './facts.ts'
+import { worksIndex } from './status.ts'
 import { claimSchema, workRecordSchema } from './record.ts'
 import { Capabilities } from './registry.ts'
 import type { ResolvedSpec } from './workflow.ts'
@@ -393,6 +395,24 @@ export class WorkService {
     return { path, yaml, id: file.id }
   }
 
+  /** i-13: for each Item named in `after`, in order, done by a succeeded Work with no effect step (the last one), that Work's results in the order its record gives. */
+  private afterResults(items: Item[], after: string[], repository: string): { id: string; title: string; results: [string, string][] }[] {
+    const records: WorkRecord[] = []
+    for (const key of this.storage.table.keys()) {
+      const record = this.storage.table.get(key)
+      if (record) records.push(record)
+    }
+    const works = worksIndex(records)
+    const found: { id: string; title: string; results: [string, string][] }[] = []
+    for (const id of after) {
+      const line = items.find((i) => i.id === id)
+      const work = works({ id, repository }).findLast((r) => factsOf(r).finishedItem)
+      const results = work ? Object.entries(work.state.results) : []
+      if (line && results.length) found.push({ id, title: line.title, results })
+    }
+    return found
+  }
+
   /**
    * Store a `task@1` input; with a repository, first snapshot `ref` there as a
    * `git-tree@1` Artifact the task starts from.
@@ -413,6 +433,8 @@ export class WorkService {
     let branch: string | undefined
     let note: string | undefined
     let fromStatus = false
+    // i-13: the results of the Items this Item comes after that were done by a Work that merges nothing.
+    let carried: { id: string; title: string; results: [string, string][] }[] = []
     // The repository is resolved once for this request: its root and `.system/repository.yaml`.
     const repo = repository ? await repoRef(repository) : undefined
     if (item) {
@@ -456,6 +478,7 @@ export class WorkService {
           throw new WorkError(`Item ${item} names intent ${line.intent}, which matches ${found.length} stored intent@1 Artifacts (needs exactly one)`)
         intent = found[0]
       }
+      if (line.after?.length) carried = this.afterResults(status.items, line.after, status.repository)
       if (itemFile) {
         // ADR-0033 decision 6: the Task of a file Item carries its `item@1` Artifact (at the commit it was read at) and its YAML in instructions.
         itemArtifact = (
@@ -468,6 +491,11 @@ export class WorkService {
           })
         ).id
         instructions = `Carry out Item ${item} (.system/items/${item}.yaml):\n\n${stringifyYaml(itemFile).trimEnd()}`
+      }
+      if (carried.length) {
+        // i-13: one line for each such Item, so the Worker knows which report belongs to which Item; the Artifacts join `context` below.
+        const lines = carried.map((c) => `Item ${c.id} (${c.title}) results: ${c.results.map(([name, id]) => `${name}: ${id}`).join(', ')}`)
+        instructions = `${instructions}\n\nResults of the Items this one comes after:\n${lines.join('\n')}`
       }
     }
     if (repository) {
@@ -501,6 +529,7 @@ export class WorkService {
       ).id
     }
     if (itemArtifact && !context.includes(itemArtifact)) context = [...context, itemArtifact]
+    for (const c of carried) for (const [, id] of c.results) if (!context.includes(id)) context = [...context, id]
     if (intent && !context.includes(intent)) context = [...context, intent]
     const task = await this.artifacts.put({
       ...TASK_KIND,

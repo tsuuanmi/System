@@ -898,3 +898,106 @@ test('a verifier that gives no check environment records none, so no key unknown
   assert.equal('environment' in verdict, false)
   await host.close()
 })
+
+test('i-13: an after-Item done by a merge adds nothing, a given Artifact is not added twice, and only direct after-Items count', async () => {
+  const { Artifacts } = await import('@system/artifacts')
+  const { memoryBlobStore, memoryRecordTable } = await import('../../testing/support/memory.ts')
+  const { makeRepo } = await import('../../testing/support/repo.ts')
+  const { WorkService } = await import('../src/index.ts')
+  const { readStatus } = await import('../src/gate.ts')
+  const { GIT_TREE_KIND, TASK_KIND, gitTreeSchema, taskSchema } = await import('../src/kinds.ts')
+  const { mergedWork, workRecord } = await import('../../testing/support/records.ts')
+  const seed = makeRepo({
+    branch: 'dev',
+    remote: true,
+    files: {
+      'STATUS.md': [
+        'Aim: x',
+        '- [ ] r-1 First report `STATUS.md`: "Aim:"',
+        '- [ ] r-2 Second report `STATUS.md`: "Aim:"',
+        '- [ ] m-1 Merged `STATUS.md`: "Aim:"',
+        '- [ ] n-1 Not done `STATUS.md`: "Aim:"',
+        '- [ ] m-2 Middle `STATUS.md`: "Aim:" (after: r-1)',
+        '- [ ] t-1 Top `STATUS.md`: "Aim:" (after: r-2, m-1)',
+        '- [ ] f-1 Far `STATUS.md`: "Aim:" (after: m-2)',
+        '- [ ] l-1 Blocked `STATUS.md`: "Aim:" (after: r-1, n-1)',
+        '- [ ] o-1 Alone `STATUS.md`: "Aim:"',
+        '',
+      ].join('\n'),
+    },
+  })
+  try {
+    const local = seed.clone('local').dir
+    const artifacts = new Artifacts(memoryRecordTable(), memoryBlobStore())
+    artifacts.registerKind({ ...TASK_KIND, content: taskSchema })
+    artifacts.registerKind({ ...GIT_TREE_KIND, content: gitTreeSchema })
+    const file = async (text: string) =>
+      (
+        await artifacts.putBytes({
+          kind: 'file',
+          schemaVersion: 1,
+          data: Buffer.from(text),
+          mediaType: 'text/plain',
+          classification: 'local-private',
+          producer: { type: 'operator', ref: 'tan' },
+        })
+      ).id
+    const [a, b, c, d] = [await file('a'), await file('b'), await file('c'), await file('d')]
+    const repository = (await readStatus(local)).repository
+    const records = new Map<string, WorkRecord>()
+    const effectless = (id: string, item: string, results: Record<string, string>) =>
+      records.set(
+        id,
+        workRecord(id, { item: { id: item, repository }, effectless: true })
+          .dispatch('investigate')
+          .observe('investigate')
+          .finish('succeeded', { results })
+          .build(),
+      )
+    effectless('work:r1-old', 'r-1', { 'investigate.report': d })
+    effectless('work:r1', 'r-1', { 'investigate.report': a, 'investigate.sources': b })
+    effectless('work:r2', 'r-2', { 'investigate.report': c })
+    records.set('work:m1', mergedWork('work:m1', { item: { id: 'm-1', repository } }))
+    const table = { keys: () => records.keys(), get: (k: string) => records.get(k) }
+    const work = new WorkService(undefined as never, artifacts, { table } as never)
+    const content = (id: string) => (artifacts.get(id) as { envelope: { content: { instructions: string; context?: string[] } } }).envelope.content
+    const who = { type: 'human', operatorId: 'tan' } as const
+
+    // (1), (3): m-1 (a merge) adds nothing and has no line; the Artifact c the caller gave is not added twice.
+    const top = content((await work.newTask('x', local, 'origin/dev', who, [c], 't-1')).task)
+    assert.deepEqual(top.context, [c])
+    assert.equal(
+      top.instructions,
+      `x\n\nResults of the Items this one comes after:\nItem r-2 (Second report \`STATUS.md\`: "Aim:") results: investigate.report: ${c}`,
+    )
+
+    // The last Work of an Item counts; its results come in the order the record gives.
+    const mid = content((await work.newTask('x', local, 'origin/dev', who, [], 'm-2')).task)
+    assert.deepEqual(mid.context, [a, b])
+    assert.equal(
+      mid.instructions,
+      `x\n\nResults of the Items this one comes after:\nItem r-1 (First report \`STATUS.md\`: "Aim:") results: investigate.report: ${a}, investigate.sources: ${b}`,
+    )
+
+    // (5): far comes after mid only; r-1 is reached only through mid, so nothing is added.
+    {
+      const t = content((await work.newTask('x', local, 'origin/dev', who, [], 'f-1')).task)
+      assert.equal(t.instructions, 'x')
+      assert.equal(t.context, undefined)
+    }
+
+    // (4): an Item with no after gets the Task it got before.
+    {
+      const t = content((await work.newTask('x', local, 'origin/dev', who, [], 'o-1')).task)
+      assert.equal(t.instructions, 'x')
+      assert.equal(t.context, undefined)
+    }
+
+    // (2): with the gate skipped (`force`), a not-done after-Item adds nothing; the done one still does.
+    const forced = content((await work.newTask('x', local, 'origin/dev', who, [], 'l-1')).task)
+    assert.deepEqual(forced.context, [a, b])
+    assert.doesNotMatch(forced.instructions, /Item n-1/)
+  } finally {
+    seed.cleanup()
+  }
+})

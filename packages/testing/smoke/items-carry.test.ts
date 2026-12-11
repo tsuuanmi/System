@@ -326,3 +326,77 @@ test('pass-1: bad `at` in Schedule and a Host that never answers each notify a l
     rmSync(emptyHome, { recursive: true, force: true })
   }
 })
+
+test('i-13: the Task of an Item after two investigate Items holds their report and sources Artifacts in after order and names them by Item; an Item with no after gets the same Task as before', async () => {
+  const dir = mkdtempSync(join(home, 'results-repo-'))
+  const git = (...args: string[]) => gitIn(dir, args)
+  git('init', '--quiet', '-b', 'dev')
+  writeFileSync(
+    join(dir, 'STATUS.md'),
+    [
+      '# Results',
+      '',
+      'Aim: smoke test',
+      '',
+      '## Items',
+      '',
+      '- [ ] w-1 First question `STATUS.md`: "smoke test" (workflow: investigate)',
+      '- [ ] w-2 Second question `STATUS.md`: "smoke test" (workflow: investigate)',
+      '- [ ] w-3 Merge them `STATUS.md`: "smoke test" (after: w-2, w-1)',
+      '- [ ] w-4 Alone `STATUS.md`: "smoke test"',
+      '',
+    ].join('\n'),
+  )
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'init')
+  const realHost = hostClient({ open: (who, opts) => openCurrent(home, who, opts), err: () => undefined })
+  const resultsOf = async (item: string) => {
+    const works = (await realHost.call('work.list', {})).filter((w) => w.item === item)
+    assert.equal(works.length, 1)
+    const work = await realHost.call('work.show', { workId: works[0]!.id })
+    const terminal = work.events.findLast((e) => e.type === 'terminal') as { results: Record<string, string> }
+    return Object.entries(terminal.results)
+  }
+  const taskOf = async (stdout: string) => {
+    const shown = (await realHost.call('artifact.show', { id: stdout.trim() })) as {
+      envelope: { content: { instructions: string; context?: string[] } }
+    }
+    return shown.envelope.content
+  }
+  assert.equal(JSON.parse(system(['items', 'carry', 'w-1', '--repo', dir]).stdout).outcome, 'succeeded')
+  assert.equal(JSON.parse(system(['items', 'carry', 'w-2', '--repo', dir]).stdout).outcome, 'succeeded')
+  const first = await resultsOf('w-1')
+  const second = await resultsOf('w-2')
+  assert.deepEqual(
+    first.map(([name]) => name),
+    ['investigate.report', 'investigate.sources'],
+  )
+
+  const made = system(['task', 'new', '--text', 'merge', '--repo', dir, '--item', 'w-3'])
+  assert.equal(made.status, 0, made.stderr)
+  const task = await taskOf(made.stdout)
+  // `after` order: w-2 first, then w-1; each result by Item, step and output.
+  assert.deepEqual(
+    task.context,
+    [...second, ...first].map(([, id]) => id),
+  )
+  const lines = task.instructions.split('\n').filter((l) => l.startsWith('Item w-'))
+  assert.deepEqual(
+    lines.map((l) => l.slice(0, 11)),
+    ['Item w-2 (S', 'Item w-1 (F'],
+  )
+  for (const [item, results] of [
+    ['w-2', second],
+    ['w-1', first],
+  ] as const)
+    for (const [name, id] of results)
+      assert.ok(
+        task.instructions.split('\n').some((l) => l.startsWith(`Item ${item} `) && l.includes(`${name}: ${id}`)),
+        `${item} ${name}`,
+      )
+
+  // An Item with no after: its Task has no result lines and no context.
+  const alone = await taskOf(system(['task', 'new', '--text', 'alone', '--repo', dir, '--item', 'w-4']).stdout)
+  assert.equal(alone.instructions, 'alone')
+  assert.equal(alone.context, undefined)
+})

@@ -50,7 +50,7 @@ one Satisfied with no change does, and so does one finished by a succeeded Work 
 (either order, each once) names the `intent@1` Artifact the Item carries out, by
 the first 12 hex characters of its ID: `status` shows it, and `task new --item`
 adds that Intent to the Task's `context` (refused when the prefix is not exactly
-one stored `intent@1`). `(branch: m/<name>)` beside them (ADR-0021 decision 4) makes
+one stored `intent@1`). For an Item that comes after Items done by a Work that merges nothing (an `investigate` Item), `task new --item` also adds the Artifacts of those Works' results to `context` and names them in the instructions (`Item <id> (<title>) results: <step>.<output>: <Artifact ID>`), in `after` order, so one Item can merge their reports. `(branch: m/<name>)` beside them (ADR-0021 decision 4) makes
 the Item's Work take its base from and merge into that Batch branch instead of `dev`:
 `task new --item` creates the branch from `origin/dev` when the origin has none, and
 records it in the Task; `status` shows it; any other branch name is refused. The check

@@ -123,7 +123,7 @@ A Worker attempt is not an external effect; external effects are never re-run bl
 ### Input kinds
 
 [src/kinds.ts](src/kinds.ts): `task@1` (`instructions`, optional `base`, optional `context`: Artifacts the Worker
-reads as data, also listed as the task's inputs, optional `item`: the Item of the repository's `STATUS.md`) and
+reads as data, also listed as the task's inputs, optional `item`: the Item of the repository's `STATUS.md`; i-13: the Task of an Item also carries, in `context` and by one line each in its instructions, the results of the Items it names directly in `after` that a succeeded Work on a Workflow with no effect step finished) and
 `git-tree@1` (`repository`, `commit`, `tree`, `parent`), registered by this row.
 
 [src/operator-records.ts](src/operator-records.ts): the operator's records: `intent@1` (`title`, Markdown `body`, optional `supersedes`: a stored `intent@1`), what the operator settled with a
