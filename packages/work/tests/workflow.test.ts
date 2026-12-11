@@ -568,6 +568,25 @@ test('develop.yaml declares the retry on the checks of its Sub-workflow', () => 
   assert.deepEqual(implement && 'retry' in implement && implement.retry, { onFail: ['integrate.checks', 'integrate.publish'], max: 1, rerunUnchanged: true })
 })
 
+test("i-4: canary.yaml resolves to research.yaml's steps under `research` and an accept with inconclusive: fail", () => {
+  const canary = parseWorkflow(fixture('canary.yaml'))
+  assert.deepEqual(
+    canary.steps.filter((s) => !('accept' in s)).map((s) => s.id),
+    ['research'],
+  )
+  const steps = resolve(canary, available, fixture).steps as Record<string, any>[]
+  const research = resolve(parseWorkflow(fixture('research.yaml')), available, fixture).steps as Record<string, any>[]
+  assert.deepEqual(
+    steps.map((s) => s.id),
+    ['research.investigate', 'research.citations', 'accept'],
+  )
+  const investigate = steps.find((s) => s.id === 'research.investigate')
+  assert.deepEqual(investigate?.capabilities, research.find((s) => s.id === 'investigate')?.capabilities)
+  assert.deepEqual(investigate?.retry, { onFail: ['research.investigate', 'research.citations'], max: 1 })
+  assert.equal(steps.find((s) => s.id === 'research.citations')?.verify.criteria, 'citations-v5')
+  assert.deepEqual(steps.find((s) => s.id === 'accept')?.accept, { requires: ['research.citations'], inconclusive: 'fail' })
+})
+
 test('maintain.yaml declares the retry with rerunUnchanged on its implement step', () => {
   const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
   const spec = resolve(parseWorkflow(fixture('maintain.yaml')), caps, fixture)

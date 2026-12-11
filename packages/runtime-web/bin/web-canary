@@ -30,9 +30,12 @@ const OLDER_QUESTIONS = ['What is the capital of France? Cite one page that says
 // is told by the target the run chose (its evidence's `powerTarget`, else the tier its step was dispatched with):
 // runs at another target, or before there was one, are an older series.
 const SERIES_TARGET = 'standard'
-// The Worker step of packages/workflows/canary.yaml; the verifier step is `citations`.
-const WORKER_STEP = 'investigate'
-const VERIFIER_STEP = 'citations'
+// The Worker step of packages/workflows/canary.yaml (`uses: research.yaml`, so `research.investigate`) and its verifier step.
+// A stored Work run before i-4 has the steps `investigate` and `citations`: they are read as before.
+const WORKER_STEPS = ['research.investigate', 'investigate']
+const VERIFIER_STEPS = ['research.citations', 'citations']
+/** The step of this record that has one of `ids`: the joined ID for a new run, else the old one. */
+const stepOf = (record, ids) => ids.find((id) => record.state.steps[id]) ?? ids[0]
 // The WW gate: at least this many runs over both Accounts, at least this share accepted.
 const GATE_RUNS = 50
 const GATE_RATE = 0.95
@@ -121,6 +124,8 @@ const eventReason = (record, type, stepId) => record.events.findLast((e) => e.ty
  */
 function classify(record, evidence) {
   const { status, steps, reason } = record.state
+  const WORKER_STEP = stepOf(record, WORKER_STEPS)
+  const VERIFIER_STEP = stepOf(record, VERIFIER_STEPS)
   const worker = steps[WORKER_STEP]
   const workerOk = worker?.state === 'succeeded' && Object.keys(worker.outputs ?? {}).length > 0
   const accepted = status === 'succeeded'
@@ -129,11 +134,11 @@ function classify(record, evidence) {
   const stage = Object.entries(steps).find(([, s]) => s.state === 'failed')?.[0]
   if (!workerOk) {
     const why = eventReason(record, 'observed', WORKER_STEP) ?? reason ?? status
-    return { ...run, kind: 'worker-failed', site: evidence?.siteError === true, detail: `${WORKER_STEP}: ${why}` }
+    return { ...run, kind: 'worker-failed', site: evidence?.siteError === true, detail: `${WORKER_STEPS[1]}: ${why}` }
   }
   const verifier = steps[VERIFIER_STEP]
   if (verifier && (verifier.state === 'failed' || (verifier.verdict && verifier.verdict !== 'pass'))) {
-    return { ...run, kind: 'verifier', detail: eventReason(record, 'verified', VERIFIER_STEP) ?? reason ?? `${VERIFIER_STEP} ${verifier.verdict ?? verifier.state}` }
+    return { ...run, kind: 'verifier', detail: eventReason(record, 'verified', VERIFIER_STEP) ?? reason ?? `${VERIFIER_STEPS[1]} ${verifier.verdict ?? verifier.state}` }
   }
   return { ...run, kind: 'other', detail: reason ? `${stage ?? status}: ${reason}` : (stage ?? status) }
 }
@@ -175,10 +180,10 @@ function runsOf(input, since) {
     const admitted = record.events[0]
     if (admitted.input !== input || record.state.status === 'running') continue
     if (since && Date.parse(admitted.at) < since) continue
-    const evidenceId = record.state.steps[WORKER_STEP]?.partial?.evidence
+    const evidenceId = record.state.steps[stepOf(record, WORKER_STEPS)]?.partial?.evidence
     const read = evidenceId ? (evidenceReads.get(evidenceId) ?? evidenceReads.set(evidenceId, sys(['artifact', 'cat', evidenceId])).get(evidenceId)) : undefined
     const evidence = read?.status === 0 ? JSON.parse(read.stdout) : undefined
-    const asked = record.events.findLast((e) => e.type === 'dispatched' && e.stepId === WORKER_STEP)?.capability?.split(',').find((c) => c.startsWith('tier.'))
+    const asked = record.events.findLast((e) => e.type === 'dispatched' && e.stepId === stepOf(record, WORKER_STEPS))?.capability?.split(',').find((c) => c.startsWith('tier.'))
     runs.push({ workId, at: admitted.at, account: accountOf(admitted.worker ?? 'unknown'), evidence, target: evidence?.powerTarget ?? asked?.slice('tier.'.length), ...classify(record, evidence) })
   }
   return runs.sort((a, b) => (a.at < b.at ? -1 : a.at > b.at ? 1 : 0))
