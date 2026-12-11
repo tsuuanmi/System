@@ -35,7 +35,7 @@ test('marking the pull request ready waits for a human at a terminal; an agent o
   const ready = join(home, 'ready.yaml')
   writeFileSync(
     join(home, 'ship-ready.yaml'),
-    readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
+    readFileSync(join(repo, 'packages', 'workflows', 'integrate.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
   )
   writeFileSync(ready, readFileSync(SE, 'utf8').replace('uses: ship-draft.yaml', 'uses: ship-ready.yaml'))
   const held = system(['work', 'submit', '--workflow', ready, '--input', p.task])
@@ -85,7 +85,7 @@ test('a human can deny instead; the Work fails and nothing is published', { skip
   const ready = join(home, 'ready-deny.yaml')
   writeFileSync(
     join(home, 'ship-ready.yaml'),
-    readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
+    readFileSync(join(repo, 'packages', 'workflows', 'integrate.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
   )
   writeFileSync(ready, readFileSync(SE, 'utf8').replace('uses: ship-draft.yaml', 'uses: ship-ready.yaml'))
   const workId = system(['work', 'submit', '--workflow', ready, '--input', p.task]).stdout.trim()
@@ -103,7 +103,7 @@ test('a caller may cancel a held Work it no longer needs; nothing is published',
   const ready = join(home, 'ready-cancel.yaml')
   writeFileSync(
     join(home, 'ship-ready.yaml'),
-    readFileSync(join(repo, 'packages', 'workflows', 'ship.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
+    readFileSync(join(repo, 'packages', 'workflows', 'integrate.yaml'), 'utf8').replace('params: { merge: true }', 'params: { ready: true }'),
   )
   writeFileSync(ready, readFileSync(SE, 'utf8').replace('uses: ship-draft.yaml', 'uses: ship-ready.yaml'))
   const held = system(['work', 'submit', '--workflow', ready, '--input', p.task])

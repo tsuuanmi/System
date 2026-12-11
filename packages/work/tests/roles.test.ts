@@ -57,7 +57,7 @@ test('no shipped Workflow outputs a checkout without repo.write', () => {
       'tier.frontier',
     ]),
   }
-  for (const file of readdirSync(join(repo, 'packages', 'workflows')).filter((name) => name.endsWith('.yaml') && name !== 'ship.yaml')) {
+  for (const file of readdirSync(join(repo, 'packages', 'workflows')).filter((name) => name.endsWith('.yaml') && name !== 'integrate.yaml')) {
     const spec = resolve(parseWorkflow(fixture(file)), available, fixture)
     for (const step of spec.steps) {
       if ('capabilities' in step && step.outputs.includes('checkout')) {

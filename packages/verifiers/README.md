@@ -162,7 +162,7 @@ check chosen needs them. A run where no check is chosen is `inconclusive`. Which
 
 ### Merge
 
-(ADR-0027 decisions 1 and 3, Item speed-3) A verify step with `merge: true` (`ship.yaml`'s `checks`, the step before an effect that merges) judges the
+(ADR-0027 decisions 1 and 3, Item speed-3) A verify step with `merge: true` (`integrate.yaml`'s `checks`, the step before an effect that merges) judges the
 change merged with the base's current tip, not the change alone. The verifier fetches the base (the Batch branch the Task names, else the integration
 branch of `.system/repository.yaml`), builds the same merge the publish step builds (`mergeTree` of `@system/git`: a commit whose parents are the tip, then
 the change), stores it as a `git-tree` Artifact whose parent is the tip and puts that Artifact first in the verdict's evidence; every check runs on that

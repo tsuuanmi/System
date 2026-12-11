@@ -37,7 +37,7 @@ test('both repository Workflow files parse and resolve with the same schema', ()
   const research = resolve(parseWorkflow(fixture('research.yaml')), available, fixture)
   assert.deepEqual(
     se.steps.map((s) => s.id),
-    ['implement', 'satisfied-check', 'ship.checks', 'ship.publish', 'accept'],
+    ['implement', 'satisfied-check', 'integrate.checks', 'integrate.publish', 'accept'],
   )
   assert.deepEqual(
     research.steps.map((s) => s.id),
@@ -147,6 +147,7 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
       'canary.yaml',
       'checks.yaml',
       'develop.yaml',
+      'integrate.yaml',
       'investigate.yaml',
       'land.yaml',
       'maintain.yaml',
@@ -155,7 +156,6 @@ test("the bundled Workflows directory holds exactly the canonical Workflow files
       'research-lanes.yaml',
       'research.yaml',
       'review.yaml',
-      'ship.yaml',
     ],
   )
   assert.deepEqual(
@@ -299,8 +299,8 @@ test('capabilities no enabled Worker or verifier provides are refused before any
     'step implement needs Worker capability develop.implement, which no enabled Worker provides',
     'step implement needs Worker capability tier.standard, which no enabled Worker provides',
     'step satisfied-check needs verifier code.required-checks, which no enabled verifier provides',
-    'step ship.checks needs verifier code.required-checks, which no enabled verifier provides',
-    'step ship.publish needs effect git.publish, which no enabled effect provider offers',
+    'step integrate.checks needs verifier code.required-checks, which no enabled verifier provides',
+    'step integrate.publish needs effect git.publish, which no enabled effect provider offers',
   ])
 })
 
@@ -566,25 +566,25 @@ for (const flag of ['false', '1', '"true"']) {
 test('develop.yaml declares the retry on the checks of its Sub-workflow', () => {
   const spec = resolve(parseWorkflow(fixture('develop.yaml')), available, fixture)
   const implement = spec.steps.find((s) => s.id === 'implement')
-  assert.deepEqual(implement && 'retry' in implement && implement.retry, { onFail: ['ship.checks', 'ship.publish'], max: 1, rerunUnchanged: true })
+  assert.deepEqual(implement && 'retry' in implement && implement.retry, { onFail: ['integrate.checks', 'integrate.publish'], max: 1, rerunUnchanged: true })
 })
 
 test('maintain.yaml declares the retry with rerunUnchanged on its implement step', () => {
   const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
   const spec = resolve(parseWorkflow(fixture('maintain.yaml')), caps, fixture)
   const implement = spec.steps.find((s) => s.id === 'implement')
-  assert.deepEqual(implement && 'retry' in implement && implement.retry, { onFail: ['ship.checks', 'ship.publish'], max: 1, rerunUnchanged: true })
+  assert.deepEqual(implement && 'retry' in implement && implement.retry, { onFail: ['integrate.checks', 'integrate.publish'], max: 1, rerunUnchanged: true })
 })
 
 test('every shipped Workflow with a repo.write step judged by checks declares the retry on those checks', () => {
   const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
   let judged = 0
   for (const file of readdirSync(join(repo, 'packages', 'workflows')).filter(
-    (f) => f !== 'merge.yaml' && f.endsWith('.yaml') && fixture(f).includes('uses: ship.yaml'),
+    (f) => f !== 'merge.yaml' && f.endsWith('.yaml') && fixture(f).includes('uses: integrate.yaml'),
   )) {
     const steps = resolve(parseWorkflow(fixture(file)), caps, fixture).steps as Record<string, any>[]
     for (const step of steps.filter((s) => s.capabilities?.includes('repo.write') && s.outputs?.includes('change'))) {
-      const checks = steps.filter((s) => s.id.endsWith('ship.checks') && s.verify?.subject === `$steps.${step.id}.change`).map((s) => s.id)
+      const checks = steps.filter((s) => s.id.endsWith('integrate.checks') && s.verify?.subject === `$steps.${step.id}.change`).map((s) => s.id)
       if (!checks.length) continue
       judged++
       for (const id of checks) assert.ok(step.retry?.onFail.includes(id), `${file}: ${step.id} must retry on ${id}`)
@@ -618,7 +618,7 @@ for (const file of ['develop.yaml', 'maintain.yaml']) {
     const caps = { ...available, workers: new Set([...available.workers, 'tier.economy']) }
     const spec = resolve(parseWorkflow(fixture(file)), caps, fixture)
     const implement = spec.steps.find((s) => s.id === 'implement')
-    assert.ok(implement && 'retry' in implement && implement.retry?.onFail.includes('ship.publish'))
+    assert.ok(implement && 'retry' in implement && implement.retry?.onFail.includes('integrate.publish'))
   })
 }
 
@@ -671,7 +671,7 @@ test("a using step's `when` or `unless` applies to every step of its Sub-workflo
   const spec = resolve(parseWorkflow(fixture('develop.yaml')), available, fixture)
   const by = (id: string) => spec.steps.find((s) => s.id === id) as { when?: string; unless?: string }
   assert.deepEqual(
-    ['satisfied-check', 'ship.checks', 'ship.publish', 'accept'].map((id) => [by(id).when, by(id).unless]),
+    ['satisfied-check', 'integrate.checks', 'integrate.publish', 'accept'].map((id) => [by(id).when, by(id).unless]),
     [
       ['$steps.implement.satisfied', undefined],
       [undefined, '$steps.implement.satisfied'],
@@ -746,7 +746,7 @@ const withTail = (using: string) => `${base}  - id: implement
     capabilities: [repo.write]
     inputs: { task: $work.input }
     outputs: [change]
-  - id: ship
+  - id: integrate
     dependsOn: [implement]
     uses: tail.yaml
     inputs: { input: $steps.implement.change }
@@ -754,10 +754,10 @@ ${using}`
 
 test('a uses step passes `with` values that the Sub-workflow reads as $with.<name>', () => {
   const spec = resolve(parseWorkflow(withTail('    with: { event: merge_group, merge: true }\n')), available, files({ 'tail.yaml': tail }))
-  const checks = spec.steps.find((s) => s.id === 'ship.checks') as { verify: { event: string; criteria: string } }
+  const checks = spec.steps.find((s) => s.id === 'integrate.checks') as { verify: { event: string; criteria: string } }
   assert.equal(checks.verify.event, 'merge_group')
   assert.equal(checks.verify.criteria, 'checks on merge_group')
-  const publish = spec.steps.find((s) => s.id === 'ship.publish') as { effect: { params: unknown } }
+  const publish = spec.steps.find((s) => s.id === 'integrate.publish') as { effect: { params: unknown } }
   assert.deepEqual(publish.effect.params, { merge: true, note: 'x' })
 })
 
@@ -771,9 +771,9 @@ test('an unknown $with name, an unused `with` key and a bad event are refused na
     }
     return ''
   }
-  assert.match(run('    with: { event: merge_group }\n'), /ship uses tail\.yaml: \$with\.merge is not given by the using step/)
-  assert.match(run('    with: { event: merge_group, merge: true, extra: 1 }\n'), /ship passes with\.extra, which tail\.yaml does not read/)
-  assert.match(run('    with: { event: nope, merge: true }\n'), /ship\.checks|event/)
+  assert.match(run('    with: { event: merge_group }\n'), /integrate uses tail\.yaml: \$with\.merge is not given by the using step/)
+  assert.match(run('    with: { event: merge_group, merge: true, extra: 1 }\n'), /integrate passes with\.extra, which tail\.yaml does not read/)
+  assert.match(run('    with: { event: nope, merge: true }\n'), /integrate\.checks|event/)
   assert.match(run('    with: { event: merge_group, merge: true }\n', tail.replace('$with.merge', '$with.other')), /\$with\.other/)
 })
 

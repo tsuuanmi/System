@@ -699,7 +699,7 @@ test('a settled Worker attempt with an effect found absent at start is not dispa
   const home = newHome()
   const first = await f.startHost(home)
   const admission = f.admission('develop.yaml')
-  admission.spec.steps.push({ ...f.admission('brainstorm.yaml').spec.steps[1]!, dependsOn: ['ship.checks'] })
+  admission.spec.steps.push({ ...f.admission('brainstorm.yaml').spec.steps[1]!, dependsOn: ['integrate.checks'] })
   const { id } = await first.submit(admission)
   f.hold('idea-b')
   const running = first.run(id)
