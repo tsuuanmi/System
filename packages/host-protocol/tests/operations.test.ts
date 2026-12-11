@@ -224,7 +224,7 @@ test('every method of the table round-trips over the socket', async () => {
   assert.equal(both[0]!.count, 1)
   assert.equal(both[1]!.count, undefined)
   assert.ok(both[1]!.error)
-  // A claimed Item is `doing` (as `item.list` shows it), so it is not Ready; a dev without STATUS.md is an error, not 0.
+  // A claimed Item is `doing` (as `item.list` shows it), so it is not Ready; a dev without .system/items/ is an error, not 0.
   await call('item.claim', { repository: statusRepo, item: 'rm-1', commandId: 'c-ready' })
   assert.deepEqual(((await call('workers.list', { repository: statusRepo })) as { room: { ready: unknown } }).room.ready, [
     { repository: realpathSync(statusRepo), count: 0 },
@@ -234,7 +234,7 @@ test('every method of the table round-trips over the socket', async () => {
   const bare = emptyDev.dir
   const none = ((await call('workers.list', { repository: bare })) as { room: { ready: { count?: number; error?: string }[] } }).room.ready
   assert.equal(none[0]!.count, undefined)
-  assert.match(none[0]!.error!, /no STATUS\.md/)
+  assert.match(none[0]!.error!, /no \.system\/items\//)
   // A Runtime without sign-in or recheck is refused by name (ADR-0018 decision 2); the working path is in the test below.
   for (const method of ['workers.login', 'workers.loginRemote', 'workers.loginWait', 'workers.recheck']) {
     await assert.rejects(call(method, { ref: 'fake/claude' }), /not supported by runtime/, method)
@@ -294,7 +294,7 @@ test('every method of the table round-trips over the socket', async () => {
   )
   assert.equal(queried.totals.items.todo, 2)
   assert.equal(data.notes[1], lines[4]!.slice('note: '.length))
-  // A claim before a Work: status shows who and since when; an Item that is not in STATUS.md cannot be claimed.
+  // A claim before a Work: status shows who and since when; an Item without a file cannot be claimed.
   const claimed = (await call('item.claim', { repository: project, item: 'p-2', commandId: 'c-claim' })) as { who: string; at: string }
   assert.equal(claimed.who, 'tan')
   assert.equal(
@@ -309,7 +309,7 @@ test('every method of the table round-trips over the socket', async () => {
   await new Promise((resolve) => setTimeout(resolve, 25))
   assert.deepEqual(await call('item.claim', { repository: project, item: 'p-3', commandId: 'c-twice' }), first)
   await assert.rejects(call('item.claim', { repository: project, item: 'p-2', commandId: 'c-twice' }), /different arguments/)
-  await assert.rejects(call('item.claim', { repository: project, item: 'p-9' }), /p-9 has no line in STATUS\.md/)
+  await assert.rejects(call('item.claim', { repository: project, item: 'p-9' }), /p-9 has no file \.system\/items\/p-9\.yaml/)
   // item.release ends the claim; with none left it is refused (the smoke test items.test.ts drives it through MCP).
   await assert.rejects(call('item.release', { repository: project, item: 'p-2', who: 'scheduled/other' }), /claimed by scheduled\/daily/)
   assert.equal(((await call('item.release', { repository: project, item: 'p-2', force: true })) as { who: string }).who, 'scheduled/daily')
@@ -355,13 +355,13 @@ test('every method of the table round-trips over the socket', async () => {
   // A Blocked Item's Task is refused, naming what blocks it, unless `force`; the refusal for work.submit is the controller's.
   await assert.rejects(call('task.new', { instructions: 'x', repository: project, ref: 'dev', item: 'p-3' }), /Item p-3 is blocked by p-2/)
   await call('task.new', { instructions: 'x', repository: project, ref: 'dev', item: 'p-3', force: true })
-  // An unreadable STATUS.md refuses both calls alike, unless `force`.
+  // Unreadable Items refuse both calls alike, unless `force`.
   const nogit = realpathSync(mkdtempSync(join(dir, 'nogit-')))
-  const unreadable = new RegExp(`STATUS\\.md of ${nogit} could not be read.*force`)
+  const unreadable = new RegExp(`Items of ${nogit} could not be read.*force`)
   await assert.rejects(call('task.new', { instructions: 'x', repository: nogit, item: 'p-2' }), unreadable)
   await assert.rejects(call('item.claim', { repository: nogit, item: 'p-2' }), unreadable)
   await call('task.new', { instructions: 'x', repository: nogit, item: 'p-2', force: true })
-  await assert.rejects(call('task.new', { instructions: 'x', repository: project, ref: 'dev', item: 'p-9' }), /p-9 has no line in STATUS\.md/)
+  await assert.rejects(call('task.new', { instructions: 'x', repository: project, ref: 'dev', item: 'p-9' }), /p-9 has no file \.system\/items\/p-9\.yaml/)
   const status = (await call('host.status')) as { works: number; recordBytes: number }
   assert.equal(status.works, 6)
   assert.ok(status.recordBytes > 0)

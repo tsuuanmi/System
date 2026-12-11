@@ -38,13 +38,13 @@ The importer is `@system/cli` (`lib/client.js` runs `bootstrapMain(args, out)`; 
   - `guard`: some check has no `paths`, or one beyond `*.md` and `docs/**`, else a code change would pass with no
     check run;
   - `status`: each Item file of `.system/items/` on it passes the Item schema and is named by its ID; a
-    `.system/items/` with no Item (only `.gitkeep`) passes; without the directory, `STATUS.md` passes the strict
-    parser (`parseStatus`, N-1);
+    `.system/items/` with no Item (only a tracked `.gitkeep`) passes whatever `STATUS.md` holds; without the
+    directory at the tip the item fails with one problem naming it (`STATUS.md` is never read);
   - `docs`: when the branch has `scripts/docs.py` (or, N-1, `tools/docs.py`), its `check` runs in a temporary
     worktree of that branch; a repository with neither passes.
 - `system bootstrap plan [--repo path]` (`bootstrapPlan`): prints, as four sections, the file plan of
   `scripts/bootstrap_docs.py --plan` of the running release, the `check` lines, a draft `.system/checks.yaml` and the
-  commands the human runs (create `dev` from `main`, commit the checks file and `STATUS.md` on `dev`, push, `check`).
+  commands the human runs (create `dev` from `main`, commit the checks file and the Item files on `dev`, push, `check`).
   It writes no file and creates no branch or commit.
 
 ### Observable outcomes and failures

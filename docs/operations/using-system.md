@@ -2,7 +2,7 @@
 type: operations
 status: active
 reviewed: 2026-11-27
-summary: Following a Work, the STATUS.md of a project, and using System from an agent.
+summary: Following a Work, the Item files of a project, and using System from an agent.
 covers: [packages/cli/src/row.ts, packages/cli/src/client.ts]
 ---
 
@@ -35,11 +35,18 @@ The client loads `system items` and the Schedule commands as an extension from t
 
 ## The status of a project
 
-A repository lists its planned work in a `STATUS.md` at its root: one line per
-Item, `- [ ] <id> <title>` (`- [x]` when done), with an id such as `df-3`
-(Item and Blocked: [GLOSSARY](../../GLOSSARY.md)). A line that does not parse is skipped and
-reported by `system status` as a `note:`. `(after: id, id)` at the end of a
-line (with the colon) makes the Item Blocked until each named Item is done;
+A repository lists its planned work as one `.system/items/<id>.yaml` file per Item, with an id such
+as `df-3` (Item and Blocked: [GLOSSARY](../../GLOSSARY.md)); `STATUS.md` is never read to decide
+a live Item, whatever it holds. Live reads (`status`, `status.items`, `workers.list`, `task new`, `item.claim`, work
+admission, Pass and `bootstrap check`) take the Items from the tip of the integration branch. A
+directory absent at that tip is a missing list with one problem naming `.system/items/` and the ref
+read, and every entry refuses with that one problem (`force` goes past a gate refusal, never past
+a broken Anchor). A tracked `.system/items/.gitkeep` with no YAML is a valid empty list; a merely untracked
+empty directory is absent at the tip. `item.new` creates the first real file in a repository
+with no directory. A stored Task or Work keeps working from its own record and Artifacts, never from
+today's Item file or `STATUS.md`. The text below describes the markers of the Item
+list; a file Item holds them as `after`, `released`, `intent`, `workflow` and `branch` fields. A file that
+does not parse is skipped and reported by `system status` as a `note:`. `after` makes the Item Blocked until each named Item is done;
 `status` then reads `todo (blocked by <ids>)`, and a cycle or an ID with no line
 is a problem (`cycle: a -> b -> a`, `unknown id`). `(released: id, id)` beside
 it makes the Item Blocked (`todo (blocked until released: <ids>)`, refused by
@@ -94,9 +101,9 @@ refused, naming both commits, when the branch lacks commits of the origin (use
 `--ref origin/<branch>`); a failed fetch is reported on stderr as a `note:`. An
 `origin/...` ref or a commit is not checked. `work report --since` with a date
 that has no zone reads it as UTC and prints that instant (`sinceUtc`, and on
-stderr). `task new --item` is refused when the Item has no line in
-`STATUS.md` on `dev`; it and `work submit` are refused for a Blocked Item unless
-`--force`. Works do not edit `STATUS.md`: done is derived.
+stderr). `task new --item` is refused when the Item has no file in
+`.system/items/` on `dev`; it and `work submit` are refused for a Blocked Item unless
+`--force`. Works do not edit Item files: done is derived.
 
 ## Preflight
 
@@ -114,7 +121,7 @@ optional and an absent file means the defaults, which are what System used befor
 the file existed:
 
 ```yaml
-integrationBranch: dev   # Works merge here; STATUS.md is read from <remote>/<integrationBranch>
+integrationBranch: dev   # Works merge here; Item files are read from <remote>/<integrationBranch>
 releaseBranch: main      # the operator releases here
 batchPrefix: m/          # a Batch branch is <batchPrefix><name>; ends in "/"
 remote: origin

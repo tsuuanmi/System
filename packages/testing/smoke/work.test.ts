@@ -12,6 +12,8 @@ import { stringify } from 'yaml'
 import { repo, systemCli } from '../support/cli.ts'
 import { withFakes } from '../support/fakes.ts'
 import { gitIn, makeRepo } from '../support/repo.ts'
+import { seedTask } from '../support/seed-task.ts'
+import { mergedWork } from '../support/records.ts'
 
 const cli = systemCli('system-work', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
@@ -439,4 +441,80 @@ test('a three-step Work record stays small', () => {
   const ran = system(['work', 'submit', '--workflow', join(repo, 'packages', 'workflows', 'develop.yaml'), '--input', input])
   const bytes = Buffer.byteLength(system(['work', 'show', ran.stdout.trim()]).stdout)
   assert.ok(bytes < 16 * 1024, `record is ${bytes} bytes`)
+})
+
+test('YAML-only entries refuse STATUS-only repositories and accept an empty tracked Item directory', () => {
+  const STATUS_LINE = '# Project\n\nAim: x.\n\n- [ ] s-1 A line only STATUS.md has\n'
+  const cases: Record<string, Record<string, string>> = {
+    'STATUS-only': { 'README.md': 'hello world\n', 'STATUS.md': STATUS_LINE },
+    'neither file': { 'README.md': 'hello world\n' },
+  }
+  for (const [name, files] of Object.entries(cases)) {
+    const seed = makeRepo({ branch: 'dev', remote: true, files })
+    try {
+      const local = seed.clone('local')
+      const status = system(['status', '--repo', local.dir])
+      assert.equal(
+        status.stdout.match(/no \.system\/items\/ on origin\/dev/g)?.length,
+        1,
+        `${name}: one directory-naming problem\n${status.stdout}${status.stderr}`,
+      )
+      assert.doesNotMatch(status.stdout, /s-1/, name)
+      for (const extra of [[], ['--force']]) {
+        const made = system(['task', 'new', '--text', 'do s-1', '--repo', local.dir, '--ref', 'dev', '--item', 's-1', ...extra])
+        assert.equal(made.status, 1, `${name} ${extra}: ${made.stdout}`)
+        assert.match(made.stderr, /no \.system\/items\/ on origin\/dev/)
+        assert.doesNotMatch(made.stderr, /no (line|file)/)
+      }
+    } finally {
+      seed.cleanup()
+    }
+  }
+  // A tracked .gitkeep is a valid empty list, whatever STATUS.md says.
+  const kept = makeRepo({ branch: 'dev', remote: true, files: { 'README.md': 'hello world\n', '.system/items/.gitkeep': '', 'STATUS.md': 'junk ((\n' } })
+  try {
+    const local = kept.clone('local')
+    const status = system(['status', '--repo', local.dir])
+    assert.equal(status.status, 0, status.stderr)
+    assert.doesNotMatch(status.stdout, /no \.system\/items\/|STATUS/)
+    const made = system(['task', 'new', '--text', 'do s-1', '--repo', local.dir, '--ref', 'dev', '--item', 's-1'])
+    assert.equal(made.status, 1)
+    assert.match(made.stderr, /Item s-1 has no file \.system\/items\/s-1\.yaml/)
+  } finally {
+    kept.cleanup()
+  }
+})
+
+test('a stored STATUS-derived Task and Work replay after Host restart and work show preserves their record', async () => {
+  const repoDir = makeRepo({ branch: 'dev', files: { 'README.md': 'hello world\n', 'STATUS.md': '- [ ] old-1 An old line\n' } })
+  try {
+    const commit = repoDir.git('rev-parse', 'HEAD')
+    const tree = repoDir.git('rev-parse', 'HEAD^{tree}')
+    await cli.stop()
+    const stored = mergedWork('work:old1', { item: { id: 'old-1', repository: realpathSync(repoDir.dir) } })
+    const oldTask = await seedTask(home, {
+      repository: realpathSync(repoDir.dir),
+      commit,
+      tree,
+      instructions: 'Carry out Item old-1 of STATUS.md: - [ ] old-1 An old line',
+      item: 'old-1',
+      work: stored,
+    })
+
+    await host()
+    const shown = system(['work', 'show', 'work:old1'])
+    assert.equal(shown.status, 0, shown.stderr)
+    const first = JSON.parse(shown.stdout) as { events: { type: string; input?: string; item?: { id: string } }[]; state: { status: string; input?: string } }
+    assert.equal(first.events[0]!.input, oldTask)
+    assert.equal(first.events[0]!.item?.id, 'old-1')
+    assert.equal(first.state.status, 'succeeded')
+    // The Task is immutable and still readable; no Item file or STATUS.md on any tip is needed.
+    const task = JSON.parse(system(['artifact', 'show', oldTask]).stdout) as { envelope: { content: { item: string; base: string } } }
+    assert.equal(task.envelope.content.item, 'old-1')
+    await cli.stop()
+    await host()
+    assert.equal(system(['work', 'show', 'work:old1']).stdout, shown.stdout, 'the record is the same after another restart')
+  } finally {
+    repoDir.cleanup()
+  }
 })

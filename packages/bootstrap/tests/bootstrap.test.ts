@@ -117,18 +117,17 @@ test('item 4: a check without paths, or with a path that reaches code, passes th
 
 const NO_ITEMS = { '.system/items/bs-1.yaml': null }
 
-test('item 5: STATUS.md alone still passes (compatibility until i-27 refuses it)', async () => {
-  assert.deepEqual(await failures(repository({ files: { ...NO_ITEMS, 'STATUS.md': STATUS } })), [])
-})
-
-test('item 5: a STATUS.md with a problem, or none, fails', async () => {
-  for (const text of [null, '# S\nAim: x.\n- [ ] bs-1 A\n- [ ] bs-1 B\n', '# S\nAim: x.\n- [ ] bs-1 A (after: bs-9)\n', 'junk line\n']) {
+test('bootstrap refuses absent .system/items/ and accepts tracked .gitkeep regardless of STATUS.md', async () => {
+  for (const text of [null, STATUS, 'junk line\n']) {
     const failed = await failures(repository({ files: { ...NO_ITEMS, 'STATUS.md': text } }))
     assert.deepEqual(
       failed.map((r) => r.name),
       ['status'],
       String(text),
     )
+    assert.match(failed[0]!.problem!, /^no \.system\/items\/ on /)
+    assert.doesNotMatch(failed[0]!.problem!, /STATUS/)
+    assert.deepEqual(await failures(repository({ files: { ...NO_ITEMS, '.system/items/.gitkeep': '', 'STATUS.md': text } })), [], String(text))
   }
 })
 
@@ -147,7 +146,7 @@ test('item 5: Item files under .system/items/ stand in for STATUS.md; a bad one 
   )
 })
 
-test('item 5: a .system/items/ holding no Item (only .gitkeep, every Item done and pruned) passes without STATUS.md', async () => {
+test('item 5: a .system/items/ holding no Item (only .gitkeep, every Item done and pruned) passes', async () => {
   const files = { '.system/items/bs-1.yaml': null, '.system/items/.gitkeep': '' }
   assert.deepEqual(await failures(repository({ files })), [])
 })

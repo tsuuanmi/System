@@ -110,20 +110,20 @@ test('gate: an Item with a running or held Work is busy: refused naming the Work
   assert.ok(await decide('a-1'), 'another Item is not affected')
 })
 
-test('gate: an unreadable STATUS.md refuses an Item, naming the repository; force goes on, without a line in the note', async () => {
+test('gate: unreadable Items refuse an Item, naming the repository; force goes on, without a line in the note', async () => {
   const { decide } = setup(new Error('not a git repository'))
   await assert.rejects(
     decide('a-2'),
-    (error: Error) => error.message === `STATUS.md of ${REPO} could not be read: not a git repository; to go on without it, give force`,
+    (error: Error) => error.message === `Items of ${REPO} could not be read: not a git repository; to go on without it, give force`,
   )
   assert.match((await decide('a-2', true))!.note, /not in STATUS\.md/)
 })
 
-test('gate: an Item with no line is refused, unless force', async () => {
+test('gate: an Item with no file is refused, unless force', async () => {
   const { decide } = setup()
   await assert.rejects(
     decide('a-9'),
-    (error: Error) => error.message === `Item a-9 has no line in STATUS.md on dev of ${REPO}; to go on without it, give force`,
+    (error: Error) => error.message === `Item a-9 has no file .system/items/a-9.yaml on dev of ${REPO}; to go on without it, give force`,
   )
   assert.ok(await decide('a-9', true))
 })
@@ -172,13 +172,13 @@ test("gate: a claim may carry who scheduled/<name>; any other who is refused; a 
   await assert.rejects(gate.claim(REPO, 'a-2', caller('session-a')), /claimed by scheduled\/daily/)
 })
 
-test('gate: item.claim needs a readable STATUS.md with a line for the Item; force goes on and names the repository as it is', async () => {
+test('gate: item.claim needs readable Items with a file for the Item; force goes on and names the repository as it is', async () => {
   const { gate } = setup()
   assert.equal(await gate.claimTarget(REPO, 'a-2'), REPO)
-  await assert.rejects(gate.claimTarget(REPO, 'a-9'), /Item a-9 has no line in STATUS\.md on dev/)
+  await assert.rejects(gate.claimTarget(REPO, 'a-9'), /Item a-9 has no file \.system\/items\/a-9\.yaml on dev/)
   assert.equal(await gate.claimTarget('/elsewhere', 'a-9', true), REPO, 'force: the top level of a readable repository')
   const gone = setup(new Error('boom'))
-  await assert.rejects(gone.gate.claimTarget('/x', 'a-2'), /STATUS\.md of \/x could not be read: boom; to go on without it, give force/)
+  await assert.rejects(gone.gate.claimTarget('/x', 'a-2'), /Items of \/x could not be read: boom; to go on without it, give force/)
   assert.equal(await gone.gate.claimTarget('/x', 'a-2', true), '/x')
 })
 
@@ -366,4 +366,35 @@ test('itemf-2: readStatus reads .system/items/ when present, names bad files by 
   } finally {
     rmSync(r.root, { recursive: true, force: true })
   }
+})
+
+test('YAML-only reads refuse an absent .system/items/ once and ignore STATUS.md', async () => {
+  const absent = (statusMd?: string) => makeRepo({ branch: 'dev', files: statusMd === undefined ? { 'README.md': 'x\n' } : { 'STATUS.md': statusMd } }).dir
+  for (const statusMd of [undefined, '# S\nAim: A.\n- [ ] s-1 Valid line\n', '- [ ] not a valid line ((\n']) {
+    const read = await readStatus(absent(statusMd))
+    assert.equal(read.missing, true)
+    assert.deepEqual(read.items, [])
+    assert.equal(read.problems.length, 1)
+    assert.match(read.problems[0]!, /no \.system\/items\/ on dev/)
+    assert.doesNotMatch(read.problems[0]!, /STATUS/)
+  }
+  // Admission, claim and task all surface that one root problem, not a second no-file refusal; force goes on.
+  const dir = absent('# S\n- [ ] s-1 Valid line\n')
+  const gate = new ItemGate({ records: () => [] })
+  const root = /no \.system\/items\/ on dev .*; to go on without it, give force$/
+  await assert.rejects(gate.claimTarget(dir, 's-1'), root)
+  await assert.rejects(gate.checkTask('s-1', dir), root)
+  const decide = await gate.deciding({ id: 's-1', repository: dir })
+  assert.throws(() => decide!({ id: 's-1', repository: dir }), root)
+  assert.equal(await gate.claimTarget(dir, 's-1', true), dir)
+  // A tracked .gitkeep is a valid empty list; STATUS.md beside Item YAML is ignored.
+  const kept = makeRepo({ branch: 'dev', files: { '.system/items/.gitkeep': '', 'STATUS.md': '- [ ] bad ((\n' } }).dir
+  const empty = await readStatus(kept)
+  assert.equal(empty.missing, undefined)
+  assert.deepEqual([empty.items, empty.problems], [[], []])
+  const withYaml = makeRepo({ branch: 'dev', files: { '.system/items/i-1.yaml': 'not: an item\n', 'STATUS.md': '- [ ] s-1 Valid line\n' } }).dir
+  const parsed = await readStatus(withYaml)
+  assert.deepEqual(parsed.items, [])
+  assert.equal(parsed.problems.length, 1)
+  assert.match(parsed.problems[0]!, /^\.system\/items\/i-1\.yaml:/)
 })

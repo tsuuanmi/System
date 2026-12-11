@@ -60,3 +60,40 @@ test('bootstrap check prints one line per item, exits 0 when all pass and non-ze
   )
   assert.equal(git('status', '--porcelain') + git('for-each-ref') + git('worktree', 'list'), before)
 })
+
+test('bootstrap CLI refuses an absent Item directory once and accepts tracked .gitkeep with the real Host running', async () => {
+  const other = mkdtempSync(join(tmpdir(), 'bootstrap-absent-'))
+  const at = (...args: string[]) => gitIn(other, args)
+  assert.equal(cli.run(['init']).status, 0)
+  await cli.start()
+  at('init', '-q', '-b', 'dev')
+  at('remote', 'add', 'origin', 'https://github.com/o/r.git')
+  try {
+    mkdirSync(join(other, '.system'), { recursive: true })
+    writeFileSync(join(other, '.system', 'checks.yaml'), 'checks:\n  - name: unit\n    run: "true"\n')
+    writeFileSync(join(other, 'STATUS.md'), '# S\nAim: x.\n- [ ] bs-1 First\n')
+    // An untracked, empty working-tree directory is absent at the tip.
+    mkdirSync(join(other, '.system', 'items'))
+    at('add', '-A')
+    at('commit', '-q', '-m', 'x')
+    const absent = cli.run(['bootstrap', 'check', '--repo', other])
+    assert.equal(absent.status, 1, absent.stdout)
+    assert.equal(absent.stdout.match(/no \.system\/items\//g)?.length, 1, absent.stdout)
+    assert.equal(
+      absent.stdout
+        .trimEnd()
+        .split('\n')
+        .filter((line) => line.includes('fail:')).length,
+      1,
+      absent.stdout,
+    )
+    writeFileSync(join(other, '.system', 'items', '.gitkeep'), '')
+    at('add', '-A')
+    at('commit', '-q', '-m', 'keep')
+    const kept = cli.run(['bootstrap', 'check', '--repo', other])
+    assert.equal(kept.status, 0, kept.stdout + kept.stderr)
+  } finally {
+    await cli.stop()
+    rmSync(other, { recursive: true, force: true })
+  }
+})

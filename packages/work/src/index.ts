@@ -19,13 +19,12 @@ import { changedTests } from './changed-tests.ts'
 import { exists, remoteRef } from './refs.ts'
 import { git, readAt, resolve } from '@system/git'
 import { ensureOriginBranch, fetchOrigin, freshBranch, milestoneItems, snapshot } from './git.ts'
-import { parseStatus } from './status-parse.ts'
 import { batchPattern, parseRepositoryConfig } from './repository.ts'
 import { repoRef } from './refs.ts'
 import { OperatorRecords, recordKind, registerRecordKinds } from './operator-records.ts'
 import { readStatus, type ClaimTable, type GateOptions } from './gate.ts'
 import { AnchorError, WorkError } from './errors.ts'
-import { anchorProblems, doneWhenFileTests, doneWhenTests, itemFileAnchorProblems, pathsOf } from './anchors.ts'
+import { doneWhenFileTests, itemFileAnchorProblems } from './anchors.ts'
 import { Host, type HostOptions } from './host.ts'
 import { ITEM_KIND, itemSchema, type ItemFile } from './item.ts'
 import type { Item } from './status-parse.ts'
@@ -39,13 +38,10 @@ import { claimSchema, workRecordSchema } from './record.ts'
 import { Capabilities } from './registry.ts'
 import type { ResolvedSpec } from './workflow.ts'
 
-/** The Anchor rule over an Item (a STATUS.md line or an `item@1` file) at `commit` of the repository at `top`. */
-async function anchorProblemsAt(top: string, commit: string, item: ItemFile | Item): Promise<string[]> {
+/** The Anchor rule over an `item@1` file at `commit` of the repository at `top`. */
+async function anchorProblemsAt(top: string, commit: string, file: ItemFile): Promise<string[]> {
   const files = new Map<string, string | undefined>()
-  const file = 'anchors' in item ? item : undefined
-  const paths = file
-    ? [...new Set([...file.anchors.map((a) => a.path), ...file.files.filter((f) => !f.new).map((f) => f.path)])]
-    : pathsOf((item as Item).title)
+  const paths = [...new Set([...file.anchors.map((a) => a.path), ...file.files.filter((f) => !f.new).map((f) => f.path)])]
   for (const path of paths) files.set(path, await readAt(top, commit, path))
   const entryText = await readAt(top, commit, '.system/repository.yaml')
   let entryTests: string[] = []
@@ -54,7 +50,7 @@ async function anchorProblemsAt(top: string, commit: string, item: ItemFile | It
   } catch {
     // a file this release cannot read turns rule 4 off; the repository's own config read has already refused an invalid one
   }
-  return file ? itemFileAnchorProblems(file, (path) => files.get(path), entryTests) : anchorProblems(item as Item, (path) => files.get(path), entryTests)
+  return itemFileAnchorProblems(file, (path) => files.get(path), entryTests)
 }
 
 /** What other packages import from `@system/work` (everything else is reached through `@system/work/contract` or stays inside the row). */
@@ -291,8 +287,7 @@ export class WorkService {
     const path = `.system/items/${id}.yaml`
     const target = join(status.repository, path)
     const listed = status.items.some((i) => i.id === id)
-    if (mode === 'new' && (listed || existsSync(target)))
-      throw new WorkError(`Item ${id} exists already (${path} or STATUS.md on ${status.ref}); item.update replaces it`)
+    if (mode === 'new' && (listed || existsSync(target))) throw new WorkError(`Item ${id} exists already (${path} on ${status.ref}); item.update replaces it`)
     if (mode === 'update' && !status.itemFiles?.has(id) && !existsSync(target)) throw new WorkError(`Item ${id} has no file ${path}; item.new makes one`)
     const problems = await anchorProblemsAt(status.repository, status.commit, file)
     if (problems.length) throw new AnchorError(id, problems)
@@ -352,7 +347,7 @@ export class WorkService {
     return warnings
   }
 
-  /** The highest `n` of an `i-<n>` among the tip's Item files and STATUS.md lines, the checkout's files, this repository's Works and earlier allocations. */
+  /** The highest `n` of an `i-<n>` among the tip's Item files, the checkout's files, this repository's Works and earlier allocations. */
   private async highestItemNumber(status: Awaited<ReturnType<typeof readStatus>>, key: string): Promise<number> {
     const ids: string[] = [...status.items.map((i) => i.id), ...(status.itemFiles?.keys() ?? [])]
     const dir = join(status.repository, '.system', 'items')
@@ -381,7 +376,7 @@ export class WorkService {
     const target = join(status.repository, path)
     const listed = status.items.some((i) => i.id === file.id)
     if (mode === 'new' && (listed || existsSync(target)))
-      throw new WorkError(`Item ${file.id} exists already (${path} or STATUS.md on ${status.ref}); item.update replaces it`)
+      throw new WorkError(`Item ${file.id} exists already (${path} on ${status.ref}); item.update replaces it`)
     if (mode === 'update' && !status.itemFiles?.has(file.id) && !existsSync(target))
       throw new WorkError(`Item ${file.id} has no file ${path}; item.new makes one`)
     const problems = await anchorProblemsAt(status.repository, status.commit, file)
@@ -439,11 +434,14 @@ export class WorkService {
     const repo = repository ? await repoRef(repository) : undefined
     if (item) {
       // Every Worker is told the Item's line, so an Item without one is refused here.
-      if (!repository) throw new WorkError(`Item ${item} needs a repository: its line is read from STATUS.md of its integration branch`)
+      if (!repository) throw new WorkError(`Item ${item} needs a repository: its file is read from .system/items/ of its integration branch`)
       // carrybase-3: a fresh read (the Gate's reuse of a fetch would start the Item without another Item's merge); line and base stay one commit.
       const status = await readStatus(repository, { fetchAfterMs: 0 })
+      if (status.missing) throw new WorkError(`${status.problems[0]}`)
       const line = status.items.find((i) => i.id === item)
-      if (!line) throw new WorkError(`Item ${item} has no line in STATUS.md on ${status.ref} of ${status.repository}; add the line first`)
+      const itemFile = status.itemFiles?.get(item)
+      if (!line || !itemFile)
+        throw new WorkError(`Item ${item} has no file .system/items/${item}.yaml on ${status.ref} of ${status.repository}; add the file first`)
       if (line.branch !== undefined) {
         const { batchPrefix } = repo!.config
         // ckt-7: the Item's Work takes its base from, and merges into, a Batch branch of the remote, made from its integration branch when missing.
@@ -453,12 +451,11 @@ export class WorkService {
       }
       // anchor-2: the line must rest on Anchors that hold at the commit it was read at; `force` does not lift it. anchorfix-1: checked before ensureOriginBranch,
       // so a refused Item leaves no Batch branch on the remote; a line with a branch the remote does not hold yet is checked at the commit the line was read at.
-      const itemFile = status.itemFiles?.get(item)
       {
         const tracked = branch !== undefined ? await resolve(repo!.top, `refs/remotes/${repo!.config.remote}/${branch}`) : undefined
         const commit = tracked ?? status.commit
         if (commit === undefined) throw new WorkError(`Item ${item}: the commit its line is checked at cannot be resolved`)
-        const problems = await anchorProblemsAt(repo!.top, commit, itemFile ?? line)
+        const problems = await anchorProblemsAt(repo!.top, commit, itemFile)
         if (problems.length) throw new AnchorError(item, problems)
       }
       if (branch !== undefined) {
@@ -479,7 +476,7 @@ export class WorkService {
         intent = found[0]
       }
       if (line.after?.length) carried = this.afterResults(status.items, line.after, status.repository)
-      if (itemFile) {
+      {
         // ADR-0033 decision 6: the Task of a file Item carries its `item@1` Artifact (at the commit it was read at) and its YAML in instructions.
         itemArtifact = (
           await this.artifacts.put({
@@ -592,17 +589,10 @@ export function specStore(artifacts: Artifacts, dispose?: (() => void)[]): SpecS
       }
       const entryTests = config?.entryTests ?? []
       if (!entryTests.length) return []
-      // The Item as the Task's base holds it: its file, else (N-1, ADR-0033 decision 7) its STATUS.md line.
+      // The Item as the Task's base holds it: its file. A base without one (an old STATUS.md base) names no tests; STATUS.md is never read.
       const file = await readAt(repository, base, `.system/items/${task.item}.yaml`)
-      let named: string[]
-      if (file !== undefined) {
-        const parsed = itemSchema.safeParse(parseYaml(file))
-        named = parsed.success ? doneWhenFileTests(parsed.data, entryTests) : []
-      } else {
-        const text = await readAt(repository, base, 'STATUS.md')
-        const line = text === undefined ? undefined : parseStatus(text, { batchPrefix: config!.batchPrefix }).items.find((i) => i.id === task.item)
-        named = line ? doneWhenTests(line.title, entryTests) : []
-      }
+      const parsed = file === undefined ? undefined : itemSchema.safeParse(parseYaml(file))
+      const named = parsed?.success ? doneWhenFileTests(parsed.data, entryTests) : []
       if (!named.length) return []
       const touched = new Set((await git(repository, ['diff', '--name-only', '--no-renames', '-z', base, tree.commit])).split('\0'))
       return named.filter((path) => !touched.has(path))

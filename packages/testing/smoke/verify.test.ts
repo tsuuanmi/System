@@ -6,12 +6,13 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { after, before, describe, test } from 'node:test'
 import { fakeAgent, repo, systemCli } from '../support/cli.ts'
 import { stringify } from 'yaml'
 import { git, makeRepo } from '../support/repo.ts'
+import { seedTask } from '../support/seed-task.ts'
 
 const cli = systemCli('system-verify')
 const home = cli.home
@@ -484,6 +485,31 @@ describe('verify', { concurrency: true }, () => {
       assert.equal(observed.status, 'failed')
       assert.deepEqual(observed.failure, { kind: 'no-change', cause: 'entry-test-unchanged' })
       assert.match(observed.reason!, /t\/d\.test\.ts/)
+    })
+
+    test('unchangedEntryTests reads YAML bases and does not read STATUS for stored legacy bases', async () => {
+      // A stored Task from before Item files: its base holds only a STATUS.md line whose Done when names t/d.test.ts. STATUS.md is never read, so no test is named.
+      const made = makeRepo({
+        tmp: home,
+        branch: 'dev',
+        files: {
+          '.system/checks.yaml': 'checks:\n  - name: note-exists\n    run: test -f NOTE.md\n',
+          '.system/repository.yaml': 'entryTests: [t/]\n',
+          'README.md': 'base\n',
+          'STATUS.md': '- [ ] d-1 Do `README.md`: "base" (Done when: `t/d.test.ts`)\n',
+        },
+      })
+      await cli.stop()
+      const old = await seedTask(home, {
+        repository: realpathSync(made.dir),
+        commit: made.git('rev-parse', 'HEAD'),
+        tree: made.git('rev-parse', 'HEAD^{tree}'),
+        instructions: 'FAKE:edit Carry out Item d-1 of STATUS.md',
+        item: 'd-1',
+      })
+      await cli.start()
+      const ran = await system(['work', 'submit', '--workflow', SE, '--input', old, '--force'])
+      assert.equal(ran.status, 0, ran.stdout + ran.stderr)
     })
 
     test('a change that adds the named test is not refused', async () => {

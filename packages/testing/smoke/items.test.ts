@@ -159,3 +159,18 @@ test('i-2: item.new warns naming a todo Item that shares a file, not a done one 
   assert.equal((updated.warnings as string[]).length, 1)
   assert.ok((updated.warnings as string[])[0]!.includes(otherId))
 })
+
+test('item.new can write the first real Item when .system/items/ is absent', async () => {
+  const fresh = realpathSync(mkdtempSync(join(home, 'fresh-')))
+  const git = (...args: string[]) => gitIn(fresh, args)
+  git('init', '--quiet', '-b', 'dev')
+  writeFileSync(join(fresh, 'README.md'), 'hello world\n')
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'init')
+  assert.equal(existsSync(join(fresh, '.system')), false)
+  const made = done(await itemNew({ repository: fresh, item: item() }))
+  assert.equal(made.id, 'w-1')
+  assert.equal(existsSync(join(fresh, '.system', 'items', 'w-1.yaml')), true)
+  const auto = done(await itemNew({ repository: fresh, item: (({ id: _id, ...rest }) => rest)(item()) }))
+  assert.equal(auto.id, 'i-1')
+})

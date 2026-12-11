@@ -50,8 +50,8 @@ const DONE_ARTIFACT = `sha256:${'b'.repeat(64)}`
 /** A Work merged into dev for `id` in `repository`: what makes an Item done now that no checkbox does. */
 const doneWork = (id: string, repository: string): WorkRecord => mergedWork(`work:done-${id}`, { item: { id, repository }, at: '2026-11-01T00:00:00.000Z' })
 
-// RETIRING (i-27, i-30): the STATUS.md grammar and the STATUS.md read path. Everything that uses `LEGACY_STATUS`,
-// `legacyRepository` or `AFTER` below tests the parser or the fallback read while they exist; delete it with them.
+// RETIRING (i-27, i-30): the STATUS.md grammar. Everything that uses `LEGACY_STATUS`,
+// or `AFTER` below tests the parser while it exists; delete it with them.
 const LEGACY_STATUS = [
   '# Status',
   '',
@@ -63,14 +63,6 @@ const LEGACY_STATUS = [
   '- [ ] df-4 The MCP instructions',
   '',
 ].join('\n')
-const LEGACY_TICKED = LEGACY_STATUS.replace('- [ ] df-3', '- [x] df-3')
-
-/** A repository whose `dev` tip says `onDev` as STATUS.md, with a working tree that says `workingTree`. */
-function legacyRepository(onDev: string, workingTree = onDev): string {
-  const repo = makeRepo({ branch: 'dev', files: { 'STATUS.md': onDev } })
-  repo.write('STATUS.md', workingTree)
-  return repo.dir
-}
 
 // RETIRING (i-27, i-30): parser grammar.
 test('STATUS.md is parsed leniently: the aim, the Items, and a one-line reason per malformed line', () => {
@@ -126,18 +118,19 @@ test('.system/items is read from the dev tip, not the working tree', async () =>
   assert.deepEqual(read.problems, [])
 })
 
-// RETIRING (i-30): the STATUS.md fallback and the missing-directory policy.
-test('STATUS.md is read from the dev tip, not the working tree; a repository without one says so', async () => {
-  const dir = legacyRepository(LEGACY_STATUS, LEGACY_TICKED)
+test('Item files are read from the dev tip, not the working tree; a repository without them says so', async () => {
+  const dir = repository()
+  writeFileSync(join(dir, '.system/items/df-3.yaml'), 'broken: [\n')
   const read = await readStatus(dir)
   assert.equal(read.repository, dir)
   assert.equal(read.items.find((i) => i.id === 'df-3')!.done, false)
+  assert.deepEqual(read.problems, [])
 
   const none = makeRepo({ branch: 'dev' })
   none.commit('x')
   const absent = await readStatus(none.dir)
   assert.deepEqual(absent.items, [])
-  assert.match(absent.problems[0]!, /no STATUS\.md on dev/)
+  assert.match(absent.problems[0]!, /no \.system\/items\/ on dev/)
 })
 
 test('.system/items is read from origin/dev when it exists, though the local dev lacks it; the note says which and does not fetch', async () => {
@@ -158,7 +151,7 @@ test('.system/items is read from origin/dev when it exists, though the local dev
   git(dir, 'update-ref', '-d', 'refs/remotes/origin/dev')
   const local = await readStatus(dir)
   assert.equal(local.ref, 'dev')
-  assert.match(local.problems[0]!, /no STATUS\.md on dev/)
+  assert.match(local.problems[0]!, /no \.system\/items\/ on dev/)
   assert.match(local.note, /^read dev \(/)
 })
 
@@ -1044,18 +1037,18 @@ test('in-2: status shows `intent: <prefix>` for an Item that has one, and nothin
   assert.deepEqual(itemLines(status, undefined, []), ['[ ] a-1 One - todo: nobody', '[ ] a-2 Two (intent: abc123def456) - todo (blocked by a-1)'])
 })
 
-test('admitting a Work whose Task names an Item needs a readable STATUS.md with a line for it, unless force; no Item, no check', async () => {
+test('admitting a Work whose Task names an Item needs readable Items with a file for it, unless force; no Item, no check', async () => {
   const dir = repository()
   const { task, admit } = setup()
   const gone = realpathSync(mkdtempSync(join(tmpdir(), 'system-nogit-')))
   await assert.rejects(
     admit(task(gone, 'df-3')),
-    (error: Error) => error.message.includes(`STATUS.md of ${gone} could not be read`) && error.message.includes('force') && !error.message.includes('\n'),
+    (error: Error) => error.message.includes(`Items of ${gone} could not be read`) && error.message.includes('force') && !error.message.includes('\n'),
   )
   assert.equal((await admit(task(gone, 'df-3'), true)).state.status, 'running')
   await assert.rejects(
     admit(task(dir, 'df-9')),
-    (error: Error) => /df-9 has no line in STATUS\.md on dev/.test(error.message) && error.message.includes('force'),
+    (error: Error) => /df-9 has no file \.system\/items\/df-9\.yaml on dev/.test(error.message) && error.message.includes('force'),
   )
   assert.equal((await admit(task(dir, 'df-9'), true)).state.status, 'running')
   assert.equal((await admit(task(gone))).state.status, 'running')

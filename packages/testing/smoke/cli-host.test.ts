@@ -309,7 +309,7 @@ test('status shows an Item as todo, then doing while its Work runs; a second Wor
   assert.match(system('status', '--repo', project, '--state', 'bogus').stderr, /--state is todo, doing or done/)
   const noLine = system('task', 'new', '--text', 'do p-9', '--repo', project, '--ref', 'dev', '--item', 'p-9')
   assert.equal(noLine.status, 1)
-  assert.match(noLine.stderr, /Item p-9 has no line in STATUS\.md/)
+  assert.match(noLine.stderr, /Item p-9 has no file \.system\/items\/p-9\.yaml/)
   assert.equal(system('task', 'new', '--text', 'no repo', '--item', 'p-2').status, 1)
   const blocked = system('task', 'new', '--text', 'do p-3', '--repo', project, '--ref', 'dev', '--item', 'p-3')
   assert.equal(blocked.status, 1)
