@@ -175,6 +175,13 @@ evade policy.
    release scope is frozen, used and released when its declared gate
    passes; a feature without a real blocking use case belongs to a
    later version. The gate is the [stable release page](stability.md).
+15. **Build for a smarter model** (operator, 2026-12-12): System's
+   value does not rest on what today's models cannot do. It invests in
+   what grows in value as models improve (records, evidence,
+   authority, the operator's Intent and measures) and treats what makes
+   up for a model's weakness as scaffolding to remove once a newer
+   model no longer needs it. [ADR-0044](../decisions/ADR-0044-build-for-a-smarter-model.md)
+   says how.
 
 ## Success means
 
