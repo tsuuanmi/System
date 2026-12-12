@@ -73,7 +73,12 @@ Every command but `system work wait` (and `system items carry --schedule <file>`
 which waits up to 5 minutes for the Host at the start of a pass before notifying
 and exiting 1; see [scheduled session](scheduled-session.md)) fails at once with
 this. `system work wait` keeps waiting with a backoff for as long as the Host takes to
-come back; at its `--timeout` (the only bound it has) while the Host is
+come back. A follower that acts (`submit`, `run`, `retry`, `approve`, `deny`,
+`milestone merge`) waits the same way while the Host's systemd unit is starting,
+restarting or active, and exits **6** (the Work was not lost) when the unit is
+`failed` or `inactive` on two looks in a row: start it, then
+`system work wait <id>`. With no unit for this home (a Host run by hand) it fails at
+once, as above. `system work wait`, at its `--timeout` (the only bound it has) while the Host is
 unreachable it exits **6**, never a success, and the Works
 may still be running: run it again or `system work list`. Its exits are in the
 [cli README](../../packages/cli/README.md#commands).

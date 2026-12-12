@@ -50,6 +50,18 @@ export function errorLine(error: unknown): string {
 }
 
 /** Error class checks that also match instances from another release's `host-protocol` module (returned by `openCurrent`). */
+/** The Host's unit as a follower sees it: on its way (`coming`), stopped (`gone`) or not known (`unknown`: no unit for this home). */
+export type Away = 'coming' | 'gone' | 'unknown'
+
+/** The Host's unit stayed stopped while a follower waited for it: the Work is not lost, it is the unit that is down. Exit 6 (`work wait`'s too). */
+export class HostGone extends NotRunning {
+  readonly workId: string
+  constructor(message: string, workId: string) {
+    super(message)
+    this.workId = workId
+  }
+}
+
 const isNotRunning = (error: unknown): error is NotRunning => error instanceof NotRunning || (error instanceof Error && error.constructor.name === 'NotRunning')
 const isNotAnswering = (error: unknown): error is NotAnswering =>
   error instanceof NotAnswering || (error instanceof Error && error.constructor.name === 'NotAnswering')
@@ -58,6 +70,11 @@ const isRpcError = (error: unknown): error is RpcError =>
 
 /** The operator-facing error for what the transport reports, or the error itself. */
 export function explain(error: unknown, home: string): unknown {
+  if (error instanceof HostGone)
+    return new Error(
+      `the System Host for ${home} is stopped; ${error.workId} was not lost and goes on when it is back: systemctl --user start system, then system work wait ${error.workId}`,
+      { cause: error },
+    )
   if (isNotRunning(error)) return new Error(`the System Host is not running for ${home}: systemctl --user start system (or run: system host)`, { cause: error })
   if (isNotAnswering(error))
     return new Error(`the System Host for ${home} is not answering (${error.message}): see docs/operations/recovery.md, "The Host is not answering"`, {
@@ -179,6 +196,8 @@ export interface Remote {
   reconnectMs?: number
   /** Replaces `POLL_MS` as the first wait between retries of a patient read; for tests. */
   retryMs?: number
+  /** Where the Host's unit stands; asked at each failed try of a follower. Absent, or `unknown`: the follower fails at once. */
+  away?(): Promise<Away>
   /** Notes for the operator, such as that a Work was left running. */
   err(text: string): void
 }
@@ -238,6 +257,8 @@ export function hostClient(remote: Remote): HostClient {
   const reread = async (method: string, params?: object, patient = false, signal?: AbortSignal, outage?: (down: boolean) => void): Promise<unknown> => {
     let since: number | undefined
     let delay = remote.retryMs ?? POLL_MS
+    let gone = 0
+    let said = false
     for (let tries = 0; ; tries++) {
       try {
         const answer = await read(method, params)
@@ -248,6 +269,21 @@ export function hostClient(remote: Remote): HostClient {
         if (!transient) throw error
         outage?.(true)
         since ??= Date.now()
+        // A follower that acts waits while the unit is coming; two looks at `gone` in a row, a backoff apart, end it.
+        const away = !patient && isNotRunning(error) ? await remote.away?.() : undefined
+        if (away === 'coming' || away === 'gone') {
+          gone = away === 'gone' ? gone + 1 : 0
+          if (gone >= 2) throw new HostGone(error.message, String((params as { workId?: unknown } | undefined)?.workId ?? ''))
+          if (away === 'coming' && !said) {
+            said = true
+            remote.err('system: the Host is away (its unit is starting or restarting); the Work goes on, waiting for it\n')
+          }
+          session = undefined
+          reading = undefined
+          await new Promise<void>((done) => setTimeout(done, delay))
+          delay = Math.min(delay * 2, Math.max(BACKOFF_CAP_MS, remote.retryMs ?? 0))
+          continue
+        }
         if (patient ? (remote.reconnectMs !== undefined && Date.now() - since > remote.reconnectMs) || signal?.aborted : tries >= 1) throw error
         session = undefined
         reading = undefined
