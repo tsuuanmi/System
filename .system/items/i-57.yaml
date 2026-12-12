@@ -1,0 +1,280 @@
+title: Claude Code offers web.search; research runs through a Host with
+  runtime-web disabled
+goal: |
+  Carry out only ADR-0044 decision 9's first stop condition, from Intent
+  sha256:5eec6f5551cf33a2b86c4f5c83d350ee0900604a5a1b33af249ec9120f19bf60.
+  Declare web.search on Claude Code, alongside repo.read and repo.write. Keep
+  web.search on runtime-web. Claude Code is the supported CLI choice because
+  its invocation already explicitly allows WebSearch and WebFetch and records
+  both in scope.allowedTools; no new tool permission or network switch is
+  needed. Do not declare it on Codex or Antigravity in this Item.
+
+  Explain the alternatives in runtime-cli's Abilities and grants: Codex's
+  current invocation ignores user config and passes no explicit search option.
+  The upstream CLI supports live search via --search (see the OpenAI source,
+  https://github.com/openai/codex/blob/main/codex-rs/cli/src/main.rs).
+  Declaring Codex's Ability would require verifying the installed version's
+  exec invocation, explicitly selecting suitable search behavior under
+  --ignore-user-config, recording the resulting tool scope, and proving it
+  produces the same report/sources contract. A vendor default is not that
+  proof. Codex's shell sandbox is workspace-write without System's Sandbox and
+  danger-full-access inside it; hosted search and shell network access are
+  separate boundaries. Leave that adapter and its declaration unchanged.
+
+  Treat restoring the Ability as an explicit change of routing authority:
+  existing Claude Code Accounts become eligible for web research, can send
+  queries to the provider and fetch untrusted public pages. Disclose that
+  change to the operator in the runbook and PLAN, with system workers --json
+  showing the same capability list that admission and dispatch use. System's
+  sandbox:true filesystem boundary already keeps the network; it is not an
+  egress allowlist. Preserve its hidden homes, credentials boundary, read-only
+  checkout for a step without repo.write, and writable output directory. Do not
+  widen mounts, disable confinement, add credentials, or invent a new authority
+  format or approval mechanism. Use the existing Ability registry, invocation
+  scope and operator-controlled release/configuration mechanisms.
+
+  Keep routing generic. In research, capable web Accounts of their existing
+  Providers remain candidates beside Claude Code; readable CLI headroom ranks
+  before unreadable web quota, with web fallback when the CLI cannot take the
+  step. Do not pin research to Anthropic or add a Runtime preference. In
+  research-lanes, retain preferOtherProvider, comparing Provider identity, not
+  Runtime or Account identity, before headroom within the preferred pool.
+  Document that research.lane may be granted to an eligible CLI Account and
+  research.synthesis plus tier.frontier is still required for synthesis.
+  With runtime-web off and suitable CLI Roles/Tiers configured, research,
+  investigate and research-lanes must all be admissible and routable without
+  changing their Workflow criteria or prompts. Same-Provider fallback remains
+  possible when no other Provider can take a lane, with the existing reason.
+
+  Deliver the declaration, replacement of the exclusive-web assertions, docs,
+  routing regressions and real-Host smoke in one Work: these are one behavior.
+  Retain the dated 2026-12-07 decision as history in PLAN, explicitly superseded
+  by this change; correct its present-tense consequences without reviving the
+  retired research-source Workflow. Keep one authoritative explanation of the
+  boundary in runtime-cli's README and link to it from operational guidance.
+anchors:
+  - path: docs/decisions/ADR-0044-build-for-a-smarter-model.md
+    excerpt: at least one CLI Runtime declares `web.search` too;
+  - path: packages/runtime-cli/src/runtimes.ts
+    excerpt: "'claude-code': ['repo.read', 'repo.write'],"
+  - path: packages/runtime-cli/src/adapters/claude-code.ts
+    excerpt: const allowed = ['Bash', 'WebSearch', 'WebFetch']
+  - path: packages/runtime-cli/src/adapters/claude-code.ts
+    excerpt: "scope: { permissionMode: 'acceptEdits', allowedTools: allowed,
+      disallowedTools: denied, sandbox: Boolean(sandbox) },"
+  - path: packages/runtime-cli/src/adapters/codex.ts
+    excerpt: "const mode = sandbox ? 'danger-full-access' : 'workspace-write'"
+  - path: packages/runtime-cli/src/adapters/codex.ts
+    excerpt: "'--ignore-user-config',"
+  - path: packages/attempt/src/sandbox.ts
+    excerpt: "* The network is kept."
+  - path: packages/runtime-cli/src/index.ts
+    excerpt: "capabilities: [...new Set([...abilitiesOf(account.runtime),
+      ...account.capabilities])],"
+  - path: packages/runtime-cli/tests/index.test.ts
+    excerpt: assert.ok(!a!.capabilities.includes('web.search') &&
+      !b!.capabilities.includes('web.search'), 'no CLI Account has web.search')
+  - path: packages/work/tests/abilities.test.ts
+    excerpt:
+      "test('web.search is the web Runtime alone: a Claude Code Account does
+      not take it and nothing provides web.browse', () => {"
+  - path: packages/work/src/registry.ts
+    excerpt:
+      "const others = otherThan.size ? pool.filter((w) => !(w.provider !==
+      undefined && otherThan.has(w.provider))) : []"
+  - path: packages/workflows/research.yaml
+    excerpt: "capabilities: [web.search, tier.standard]"
+  - path: packages/workflows/research-lanes.yaml
+    excerpt: "preferOtherProvider: [lane-b]"
+  - path: packages/workflows/prompts/investigate.md
+    excerpt: Each "quote" is a sentence copied word for word from the page at "url"
+  - path: docs/operations/accounts-and-workers.md
+    excerpt:
+      The web Runtime alone declares `web.search`, so the `research` Workflow
+      needs the web Runtime enabled and one web Account signed in; a Host with
+      none refuses a `research` Work at admission, naming `web.search`.
+  - path: PLAN.md
+    excerpt: "Headroom before it once the preferred ones are full: accepted.
+      `web.search` becomes an Ability of the web Runtime alone (Claude Code"
+  - path: packages/workflows/README.md
+    excerpt:
+      "Abilities used here: `repo.read`, `repo.write`, `web.search` (the web
+      Runtime's alone); Roles: `develop.implement`,"
+  - path: packages/testing/smoke/web-worker-off.test.ts
+    excerpt: test('the runtime-web row is off in the bundle', () => {
+files:
+  - path: packages/runtime-cli/src/runtimes.ts
+    why: Add web.search to Claude Code's declared abilities only.
+  - path: packages/runtime-cli/tests/index.test.ts
+    why: Replace the declaration assertion, the no-CLI-search assertion and the
+      canonical status-list expectation together.
+  - path: packages/work/tests/abilities.test.ts
+    why:
+      Replace exclusive-web routing expectations and use actual Runtime abilities
+      for CLI fixtures; keep web.browse unavailable.
+  - path: packages/work/tests/other-provider.test.ts
+    why: Cover mixed CLI/web candidates, distinct Providers, quota ordering and
+      fallback without altering generic routing policy.
+  - path: packages/work/tests/controller.test.ts
+    why: Extend research-lanes coverage with CLI/web and CLI-only configurations
+      while retaining exact citation-subject checks.
+  - path: packages/testing/smoke/web-worker-off.test.ts
+    why: Submit the bundled research Work through the CLI and real Host using an
+      actual runtime-cli registration, fake executable and real citation
+      verifier.
+  - path: packages/testing/smoke/real-agents.test.ts
+    why: Add credential-gated real Claude Code research evidence in an isolated
+      profile with runtime-web off and sandbox true.
+  - path: packages/runtime-cli/README.md
+    why:
+      Document the restored Ability, CLI choice, invocation evidence, authority
+      change and Sandbox/network boundary.
+  - path: packages/workflows/README.md
+    why: Remove exclusive-web admission claims and describe eligible CLI lane
+      Role/Tier grants without changing Workflow files.
+  - path: docs/operations/accounts-and-workers.md
+    why:
+      Make the operator-visible authority change and configuration for research
+      without web Accounts explicit.
+  - path: PLAN.md
+    why: Record decision 9's first condition, supersede the exclusive-web
+      consequence in the dated history, retain research-source retirement.
+tests:
+  - path: packages/runtime-cli/tests/index.test.ts
+    name: "cliweb-1: Claude Code declares web.search; Codex and Antigravity do not"
+    redFirst: true
+  - path: packages/runtime-cli/tests/index.test.ts
+    name:
+      a CLI Account registers with its Runtime abilities and what its profile
+      grants; status lists the one set dispatch matches
+    redFirst: true
+  - path: packages/work/tests/abilities.test.ts
+    name:
+      "cliweb-1: Claude Code and web Accounts route web.search; web.browse stays
+      unavailable"
+    redFirst: true
+  - path: packages/runtime-cli/tests/runtimes.test.ts
+    name: the Claude Code Runtime asks for acceptEdits, allows Bash and the web
+      tools, and denies git push and gh
+  - path: packages/runtime-cli/tests/runtimes.test.ts
+    name:
+      the recorded scope is what the Claude Code argv used, and says whether the
+      layer was on
+  - path: packages/work/tests/other-provider.test.ts
+    name:
+      "cliweb-1: mixed CLI and web search keeps all Providers eligible, ranks
+      headroom and falls back to web"
+    redFirst: true
+  - path: packages/work/tests/controller.test.ts
+    name: "cliweb-1: research-lanes prefers another Provider across CLI and web
+      Accounts and retains same-Provider fallback"
+    redFirst: true
+  - path: packages/work/tests/controller.test.ts
+    name:
+      "research-lanes: each citation check judges the sources and the report of
+      the step that produced them"
+  - path: packages/testing/smoke/web-worker-off.test.ts
+    name: "cliweb-1: research is admitted, dispatched to Claude Code and
+      citation-checked through a real Host with runtime-web off"
+    redFirst: true
+  - path: packages/testing/smoke/web-worker-off.test.ts
+    name: "cliweb-1: investigate and research-lanes run with CLI Role and Tier
+      grants and runtime-web off"
+    redFirst: true
+  - path: packages/testing/smoke/real-agents.test.ts
+    name: "cliweb-1: sandboxed real Claude Code searches and delivers research
+      accepted by citations-v5 with runtime-web off"
+    redFirst: true
+entry: "packages/testing/smoke/web-worker-off.test.ts: cliweb-1: research is
+  admitted, dispatched to Claude Code and citation-checked through a real Host
+  with runtime-web off"
+doneWhen:
+  - text: Claude Code's Runtime declaration and registered/status capabilities
+      include web.search; Codex and Antigravity retain their two repository
+      Abilities. Tests replace both old exclusivity assertions and every
+      affected expected list in the same change.
+    test:
+      path: packages/runtime-cli/tests/index.test.ts
+      name:
+        a CLI Account registers with its Runtime abilities and what its profile
+        grants; status lists the one set dispatch matches
+  - text: The smoke fails at admission before the declaration change. Afterward,
+      with runtime-web disabled, no profile-granted web.search and no
+      replacement Worker registry, system work submit --workflow research uses
+      runtime-cli's Claude Code registration; recorded dispatch names it, report
+      and sources are file Artifacts, the real citation verifier passes against
+      a deterministic local HTTP page, and replay matches. Assert structured
+      records and workers JSON.
+    test:
+      path: packages/testing/smoke/web-worker-off.test.ts
+      name: "cliweb-1: research is admitted, dispatched to Claude Code and
+        citation-checked through a real Host with runtime-web off"
+  - text:
+      With explicit CLI research.lane/research.synthesis and standard/frontier
+      grants, the unchanged investigate and research-lanes Workflows run without
+      web Accounts. Investigate still has no verifier; research-lanes still has
+      all three citation checks. With no eligible search Account, admission
+      still refuses the Work.
+    test:
+      path: packages/testing/smoke/web-worker-off.test.ts
+      name: "cliweb-1: investigate and research-lanes run with CLI Role and Tier
+        grants and runtime-web off"
+  - text:
+      Mixed routing retains web Accounts from their existing Providers, chooses
+      a readable under-ceiling CLI Account by existing headroom policy, and uses
+      web when it is unavailable, full, limited or over ceiling. research-lanes
+      chooses a different Provider when one can take the lane even with less
+      headroom, treats two Accounts of one Provider as the same Provider, and
+      retains recorded same-Provider fallback otherwise. No Workflow is pinned
+      to a CLI Provider.
+    test:
+      path: packages/work/tests/controller.test.ts
+      name:
+        "cliweb-1: research-lanes prefers another Provider across CLI and web
+        Accounts and retains same-Provider fallback"
+  - text: Run the credential-gated test with a real Claude Code CLI through an
+      isolated real Host, runtime-web off and sandbox:true. Evidence includes
+      the Work ID, CLI version, recorded WebSearch/WebFetch tool use,
+      report/sources Artifact IDs and a passing citations-v5 verdict for
+      publicly readable URLs. The scope records confinement and web tool
+      permissions. Do not use the fake-agent smoke as proof of real search or
+      claim a skipped live check passed; if credentials are unavailable, record
+      that evidence as outstanding in the Work result.
+    test:
+      path: packages/testing/smoke/real-agents.test.ts
+      name: "cliweb-1: sandboxed real Claude Code searches and delivers research
+        accepted by citations-v5 with runtime-web off"
+  - text:
+      The runtime README, workflows README, runbook and PLAN describe the new
+      authority and eligibility in this same change. The runbook shows the
+      capability via workers JSON, the required Roles/Tiers, and links to the
+      existing network/Filesystem boundary; no live operational claim still says
+      web alone. The 2026-12-07 history is explicitly superseded and
+      research-source remains retired.
+  - text: Run python3 scripts/docs.py check, sync --check and impact against the
+      Work base, corepack pnpm check, applicable .system/checks.yaml checks and
+      format:check; format before any commit. Report any check not run and
+      distinguish deterministic Host verification from live provider evidence.
+intent: 5eec6f5551cf
+tier: frontier
+invariants:
+  - ADR-0044 is not edited; only decision 9's first stop condition is
+    implemented.
+  - runtime-web keeps web.search, remains optional and is not removed.
+  - No Workflow criteria, prompts, parsed specifications or versions change.
+  - Research citation checks remain bound to the exact sources Artifact with its
+    paired report and pinned criteria.
+  - No new stored-record or public configuration keys; previous-release records
+    remain readable.
+  - No new network access, tool permissions, mounts or credentials are granted
+    by this declaration.
+outOfScope:
+  - ADR-0044 decisions 4 and 7, completed by i-55 and i-56, and the decision 6
+    trial elsewhere.
+  - The other two stop conditions of decision 9, new Sites, runtime-web removal
+    or a new runtime service.
+  - Codex or Antigravity web.search declarations and changes to their invocation
+    flags.
+  - A new routing policy, egress proxy, authority schema, approval mechanism or
+    revived research-source Workflow.
+id: i-57
