@@ -1,0 +1,61 @@
+title: The MCP caller instructions say an Item is clear, not small (ADR-0044
+  decision 7)
+goal: "ADR-0044 decision 7 retired the rule \"one Item fits one Worker attempt
+  (about an hour)\"; i-55 replaced it in PLAN.md, packages/workflows/README.md
+  and the skill item-line, but the instructions `system mcp` gives every caller
+  session still state it. Replace that sentence in INSTRUCTIONS of
+  packages/mcp/src/mcp.ts with the rule of ADR-0044 decision 7, in the words
+  i-55 used: an Item is split only where its parts are independent; a good Item
+  is one whose requirement is clear, not one that is small (ADR-0044). Keep the
+  pointer to the template (packages/workflows/README.md of System). Change
+  nothing else of the instructions. A grep of the repository finds no other live
+  copy: PLAN.md's line on No Item caps (\"each Item is still one Worker attempt
+  with a test that fails first\") is about one Work per Item, not about size,
+  and stays; research documents and older ADRs are evidence of their day and are
+  not edited."
+anchors:
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "One Item fits one Worker attempt (about an hour): split a Done when with"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: packages/workflows/README.md of System.
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    excerpt: "test('mcpdoc-1: through a real system mcp, the instructions name the
+      skill item-line and no path under ~/.claude', async () => {"
+  - path: packages/workflows/README.md
+    excerpt: An Item is split only where its parts are independent; a good Item is
+      one whose requirement is clear, not one
+  - path: docs/decisions/ADR-0044-build-for-a-smarter-model.md
+    excerpt: 7. **An Item is clear, not small.**
+files:
+  - path: packages/mcp/src/mcp.ts
+    why: the INSTRUCTIONS sentence on Item size replaced by ADR-0044 decision 7
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    why: a smoke test that reads the instructions through a real system mcp
+tests:
+  - path: packages/testing/smoke/mcp-2026.test.ts
+    name: "i-56: through a real system mcp, the instructions say a good Item is one
+      whose requirement is clear (ADR-0044) and no longer say an Item fits one
+      Worker attempt"
+    redFirst: true
+entry: packages/testing/smoke/mcp-2026.test.ts
+doneWhen:
+  - text: The new smoke test, written beside mcpdoc-1 and reading the instructions
+      the same way, fails before the change and passes after it
+    test:
+      path: packages/testing/smoke/mcp-2026.test.ts
+      name: "i-56: through a real system mcp, the instructions say a good Item is one
+        whose requirement is clear (ADR-0044) and no longer say an Item fits one
+        Worker attempt"
+  - text: "`git grep -n 'fits one Worker attempt'` finds nothing outside
+      .system/items/ and docs/decisions/ADR-0044-build-for-a-smarter-model.md"
+  - text: The checks of .system/checks.yaml pass, among them format
+intent: 5eec6f5551cf
+tier: economy
+invariants:
+  - The rest of the MCP instructions text is unchanged
+  - ADR-0044, research documents and older ADRs are not edited
+  - No tool, schema or Workflow changes
+outOfScope:
+  - The sandbox read access reported for DNA's census Work work:d770c53c
+  - Any other ADR-0044 follow-up (decisions 6 and 9)
+id: i-56
