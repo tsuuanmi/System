@@ -4,7 +4,7 @@
  * stored; each stored Artifact is verified by `Artifacts.verify` (a blob read in full, inline content re-hashed).
  */
 import type { Artifacts } from '@system/artifacts/contract'
-import type { WorkRecord, WorkTable } from '@system/work'
+import type { NewerWork, WorkRecord, WorkTable } from '@system/work'
 
 export interface StoreReport {
   ok: boolean
@@ -13,11 +13,15 @@ export interface StoreReport {
   blobs: number
   bytes: number
   problems: string[]
+  /** The IDs of the Works a newer release wrote (a key or event this release does not know); a field of this report, not of a stored record. */
+  unreadable: string[]
 }
 
 interface StoreSources {
   works: Pick<WorkTable, 'keys' | 'get'>
   artifacts: Pick<Artifacts, 'ids' | 'get' | 'verify'>
+  /** The Works a newer release wrote (`WorkService.newer`): named as problems, never read. */
+  newer?: NewerWork[]
 }
 
 /** Every Artifact ID a Work's events and folded state name, with the place that names it. */
@@ -79,8 +83,8 @@ function namedArtifacts(record: WorkRecord): { id: string; role: string }[] {
   return named
 }
 
-export async function checkStore({ works, artifacts }: StoreSources): Promise<StoreReport> {
-  const report: StoreReport = { ok: true, works: 0, artifacts: 0, blobs: 0, bytes: 0, problems: [] }
+export async function checkStore({ works, artifacts, newer = [] }: StoreSources): Promise<StoreReport> {
+  const report: StoreReport = { ok: true, works: 0, artifacts: 0, blobs: 0, bytes: 0, problems: [], unreadable: [] }
   const problem = (text: string) => {
     report.problems.push(text)
   }
@@ -96,6 +100,11 @@ export async function checkStore({ works, artifacts }: StoreSources): Promise<St
       present.set(id, stored)
     }
     return stored
+  }
+  for (const { id, kind, details } of newer) {
+    report.works += 1
+    report.unreadable.push(id)
+    problem(`Work ${id}: written by a newer release (${kind === 'dropped-keys' ? 'frozen' : 'unreadable'}: ${details})`)
   }
   for (const key of [...works.keys()]) {
     report.works += 1

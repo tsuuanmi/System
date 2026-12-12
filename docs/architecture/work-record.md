@@ -82,3 +82,9 @@ redacted Attempt log as `log` (truncated only at the spawner's 64 MiB capture
 limit, with a marker in its last line) and may carry an optional `prompt`
 Artifact ID holding the redacted prompt given to the Worker. Earlier records
 stored without `prompt` parse and fold unchanged.
+
+## A record a newer release wrote (i-39)
+
+The `work`, `claims` and `item_ids` tables of `system_work` read through `readStored` (`@system/artifacts/contract`): the strict schema parses the stored document, and while the only issues are unknown keys, those keys are dropped from a copy and it parses again. Any other issue (an unknown event `type`, an enum value, a wrong type, a missing field) makes the row an `UnreadableRecord`; the Host still starts. Writers stay strict. A Work read with a dropped key is frozen and an unreadable one is hidden from `keys()`: `get` of it, and `put` or `update` of either, throw `NewerReleaseError` before anything is written, so its stored bytes are never rewritten and no event is appended (an append would erase the dropped keys). `system doctor --store` names each such Work by ID as a problem and lists the IDs in the `unreadable` array of its `--json` report.
+
+This reader protects only a revert from the release after the one that ships it: a revert from the release that ships it to the one before still meets the strict reader. The rule that no new key or event type enters a stored record therefore stays until then.

@@ -91,7 +91,7 @@ export function apply(ctx: Context, _config: Config): void {
       const work = ctx.get('work')
       const artifacts = ctx.get('artifacts')
       if (!work || !artifacts) throw new Error('the work and artifacts services are not available (run `system doctor`)')
-      return checkStore({ works: work.records(), artifacts })
+      return checkStore({ works: work.records(), artifacts, newer: work.newer() })
     },
     profileProblem: () => profileProblem(ctx),
   })

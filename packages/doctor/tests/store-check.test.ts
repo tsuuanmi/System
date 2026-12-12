@@ -77,3 +77,16 @@ test('a Work record that does not read is reported and the walk goes on', async 
   assert.equal(report.works, 2)
   assert.ok(report.problems.some((p) => p.includes('work:bad') && p.includes('invalid record')))
 })
+
+test('a Work a newer release wrote is named by ID in `unreadable`, and the rest is still walked', async () => {
+  const { artifacts } = memoryArtifacts(NOTE)
+  const works = memoryWorkTable()
+  works.rows.set('work:ok', record('work:ok'))
+  const report = await checkStore({ works, artifacts, newer: [{ id: 'work:new', kind: 'unreadable', details: 'events.1.type' }] })
+  assert.equal(report.ok, false)
+  assert.equal(report.works, 2)
+  assert.deepEqual(report.unreadable, ['work:new'])
+  assert.ok(report.problems.some((p) => p.includes('work:new') && p.includes('newer release')))
+  const clean = await checkStore({ works: memoryWorkTable(), artifacts })
+  assert.deepEqual([clean.ok, clean.unreadable], [true, []])
+})
