@@ -1236,13 +1236,14 @@ test("System's own checks: a change to docs alone runs only docs; code, tests or
   assert.deepEqual(run(['packages/bundle/src/index.ts']), ordered([...main, 'references', 'install-guide']))
   for (const file of ['docs/operations/install-and-update.md', 'scripts/install.sh'])
     assert.deepEqual(run([file]), file === 'scripts/install.sh' ? ['docs', 'tools', 'install-guide'] : ['docs', 'install-guide'], file)
-  // The format check (Biome, biome.json) also covers the scripts' TypeScript, so a scripts test runs it beside `tools`; a change to biome.json runs it.
-  assert.deepEqual(run(['scripts/tests/docs.test.ts', 'docs/research/review-evalset/st-1.json']), ['docs', 'format', 'tools'])
+  // The format and typecheck checks (Biome, tsconfig.json) also cover the scripts' TypeScript, so a scripts test runs them beside `tools` (Item i-35); a change to biome.json runs it.
+  assert.deepEqual(run(['scripts/tests/docs.test.ts', 'docs/research/review-evalset/st-1.json']), ['docs', 'typecheck', 'format', 'tools'])
   assert.ok(run(['biome.json']).includes('format') && run(['scripts/lint-affected.ts']).includes('format') && !run(['scripts/install.sh']).includes('format'))
   // Item speed-3: `upgrade` selects the install, Host and update-path files only (the Host and its protocol, the install, the bundle's profile), no longer all of work, verifiers, cli and workflows.
   assert.deepEqual(run(['packages/host-protocol/src/host.ts']), withUpgrade([...main, 'references', 'install-guide']))
-  for (const file of ['packages/work/src/controller.ts', 'packages/verifiers/src/checks.ts'])
-    assert.deepEqual(run([file]), ordered([...main, 'references']), file)
+  assert.deepEqual(run(['packages/work/src/controller.ts']), ordered([...main, 'references']))
+  // Item i-35: a file that defines a stored schema selects `upgrade` (packages/testing/tests/checks-paths-guard.test.ts).
+  assert.deepEqual(run(['packages/verifiers/src/checks.ts']), withUpgrade([...main, 'references']))
   assert.deepEqual(run(['packages/workflows/checks.yaml']), main)
   // Item refchk-1: a change to an import or a build reference runs the test that reads them (att-1's import of @system/git without its reference broke `build` on dev).
   for (const file of ['packages/runtime-cli/src/reopen.ts', 'packages/runtime-cli/tsconfig.build.json', 'packages/runtime-cli/package.json'])

@@ -186,6 +186,8 @@ non-pass verdicts) runs again whatever the diff selects, marked `(failed earlier
 is (`checks.yaml` on its own) runs every check. A skipped check has no `check-run@1`. The verdict's reason lists what
 ran, with its time, and what was skipped: `run: docs 0.4 s, unit 38.0 s; skipped: smoke`.
 
+A file that defines a stored schema (a `domainTable` or `registerKind` argument) must be in the `upgrade` paths, and every file tsconfig.json includes in the `typecheck` paths: `packages/testing/tests/checks-paths-guard.test.ts` fails otherwise.
+
 ### Parallel
 
 (Item chk-par-2; `make -j <n>`, with GitHub Actions' `needs` for the order) The top-level `parallel: <n>` (an integer
