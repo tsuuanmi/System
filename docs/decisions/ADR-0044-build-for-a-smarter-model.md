@@ -3,7 +3,7 @@ id: ADR-0044
 type: decision
 status: proposed
 date: 2026-12-12
-summary: "Proposed: System invests in what grows in value as models get smarter (the Work and Artifact ledger, exact-subject verification, effects, the operator's authority, the Intent and the headline measure, a provider-neutral Worker registry) and treats what makes up for a model's weakness today (procedural prompts, caller-written context packs, the one-Item-per-attempt rule, multi-model ensembles; the web Runtime gets no new features) as scaffolding that says what it makes up for and is removed when a newer model no longer needs it; authority does not grow with a model's capability."
+summary: "Proposed: System invests in what grows in value as models get smarter (the Work and Artifact ledger, exact-subject verification, effects, the operator's authority, the Intent and the headline measure, a provider-neutral Worker registry) and treats what makes up for a model's weakness today (procedural prompts, caller-written context packs, the one-Item-per-attempt rule, multi-model ensembles) as scaffolding that says what it makes up for and is removed when a newer model no longer needs it; authority does not grow with a model's capability; the web Runtime is a durable channel to what providers' websites offer."
 related: [ADR-0003, ADR-0012, ADR-0013, ADR-0018, ADR-0026, RES-0033, RES-0035]
 ---
 
@@ -56,11 +56,13 @@ more?**
 6. **What is not built.** No deterministic planner, multi-agent graph, memory layer or tool wrapper for a model. Of
    the three graphs of the [Vision](../requirements/vision.md), the evidence graph comes first; a decomposition is an
    Artifact a model proposes (`plan.yaml`), and the execution graph stays as thin as `(after:)`.
-7. **The web Runtime is not the place to grow.** `runtime-web` (ADR-0026) is in use: today it is the only Runtime
-   that declares `web.search`, so the `research` Workflows depend on it. It rests, though, on a gap in price and
-   access and on a Site's UI staying still, not on a durable need. It gets fixes and no new features. A CLI Runtime
-   whose model searches the web itself is compared with it on recorded `research` Works, and the web Runtime keeps
-   `web.search` only while it is better there.
+7. **The web Runtime is a durable channel, not scaffolding** (operator, 2026-12-12). `runtime-web` (ADR-0026) does
+   not make up for a model's weakness: it reaches what the providers' websites offer, which grows (new models and
+   features such as deep research often reach the Site first) and is a source of quota the operator already pays
+   for. Today it is the only Runtime that declares `web.search`. It grows by data, a UI map per Site, not by code
+   per Site; a Site that changed is repaired by the map check and the `site-map` skill, a repair a smarter model
+   does better. A Site's feature enters as a capability in its map and is compared with other Workers on recorded
+   Works like any Worker.
 
 ## Considered
 
@@ -75,5 +77,5 @@ more?**
 
 - Each new ADR and Item that adds Worker-facing guidance or structure says in one line whether it is durable or
   scaffolding.
-- Items carry out decisions 3, 4 and 7; decision 5 begins as an Intent for a `plan` Work. None of them blocks the
+- Items carry out decisions 3 and 4; decision 5 begins as an Intent for a `plan` Work. None of them blocks the
   stable release gate (Charter philosophy 14).
