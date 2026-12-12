@@ -34,7 +34,7 @@ import { DEFAULT_MAX_CPU_PRESSURE, type PressureReader } from './pressure.ts'
 import { GIT_TREE_KIND, TASK_KIND, VERDICT_KIND, gitTreeSchema, taskSchema, verdictSchema, type GitTreeContent, type Task, type Verdict } from './kinds.ts'
 import type { Caller, WorkRecord } from './record.ts'
 import { factsOf } from './facts.ts'
-import { worksIndex } from './status.ts'
+import { isDone, statusContext, worksIndex } from './status.ts'
 import { claimSchema, workRecordSchema } from './record.ts'
 import { Capabilities } from './registry.ts'
 import type { ResolvedSpec } from './workflow.ts'
@@ -331,9 +331,12 @@ export class WorkService {
    */
   private overlapWarnings(status: Awaited<ReturnType<typeof readStatus>>, file: ItemFile): string[] {
     const known = new Map<string, ItemFile>(status.itemFiles ?? [])
-    for (const done of status.items) if (done.done) known.delete(done.id)
+    // done as `status` derives it (a merged Work, Satisfied, no change, or the hand mark), from the same function
+    const records = [...this.storage.table.keys()].flatMap((key) => this.storage.table.get(key) ?? [])
+    const works = statusContext(status, records).works
+    const doneIds = new Set(status.items.filter((i) => isDone(i, works({ id: i.id, repository: status.repository }))).map((i) => i.id))
+    for (const id of doneIds) known.delete(id)
     const dir = join(status.repository, '.system', 'items')
-    const doneIds = new Set(status.items.filter((i) => i.done).map((i) => i.id))
     if (existsSync(dir))
       for (const name of readdirSync(dir).filter((f) => f.endsWith('.yaml'))) {
         const id = name.slice(0, -'.yaml'.length)

@@ -6,10 +6,12 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { after, before, test } from 'node:test'
+import { DatabaseSync } from 'node:sqlite'
 import { parse } from 'yaml'
 import { connectMcp, type McpClient } from '../support/mcp.ts'
 import { entryOf, repo, systemCli } from '../support/cli.ts'
 import { gitIn } from '../support/repo.ts'
+import { mergedWork } from '../support/records.ts'
 
 const cli = systemCli('system-items', { SYSTEM_OPERATOR_ID: 'tester' })
 const home = cli.home
@@ -173,4 +175,28 @@ test('item.new can write the first real Item when .system/items/ is absent', asy
   assert.equal(existsSync(join(fresh, '.system', 'items', 'w-1.yaml')), true)
   const auto = done(await itemNew({ repository: fresh, item: (({ id: _id, ...rest }) => rest)(item()) }))
   assert.equal(auto.id, 'i-1')
+})
+
+test('through a real Host, item.new does not warn about an Item that shares a file and was done by a merged Work, and still warns about one that is todo', async () => {
+  const repoDir = realpathSync(mkdtempSync(join(home, 'overlap-')))
+  const git = (...args: string[]) => gitIn(repoDir, args)
+  git('init', '--quiet', '-b', 'dev')
+  writeFileSync(join(repoDir, 'README.md'), 'hello world\n')
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'init')
+  const files = (...paths: string[]) => paths.map((path) => ({ path, why: 'edited', new: true }))
+  for (const id of ['a-1', 'b-1']) done(await itemNew({ repository: repoDir, item: item({ id, files: files('src/shared.ts') }) }))
+  git('add', '.')
+  git('commit', '--quiet', '-m', 'items')
+  // a-1 is done by a merged Work, not by a mark in its file: the Host is stopped while the record is written.
+  await cli.stop()
+  const db = new DatabaseSync(join(home, 'system', 'state.sqlite'))
+  const merged = mergedWork('work:a1', { item: { id: 'a-1', repository: repoDir } })
+  db.prepare('INSERT OR REPLACE INTO u_system_work_work (key, value) VALUES (?, ?)').run(merged.id, JSON.stringify(merged))
+  db.close()
+  await cli.start()
+  const made = done(await itemNew({ repository: repoDir, item: item({ id: 'c-1', files: files('src/shared.ts') }) }))
+  const warnings = made.warnings as string[]
+  assert.equal(warnings.length, 1, warnings.join('\n'))
+  assert.ok(warnings[0]!.includes('b-1') && !warnings[0]!.includes('a-1'), warnings[0])
 })
