@@ -127,3 +127,62 @@ test('a cancelled Claude Code attempt is taken over by Codex from its partial tr
   assert.deepEqual([observed[1]!.worker?.tier, observed[1]!.worker?.model], ['economy', 'gpt-6-luna'])
   assert.equal(system(['work', 'replay', workId]).status, 0)
 })
+
+// cliweb-1: Claude Code's own search, with runtime-web off. Its own isolated profile, the token from CLAUDE_CODE_OAUTH_TOKEN, sandbox true.
+const realSearch = enabled && Boolean(process.env.CLAUDE_CODE_OAUTH_TOKEN)
+const isolated = systemCli('system-real-cliweb', { SYSTEM_OPERATOR_ID: 'tester' })
+test('cliweb-1: sandboxed real Claude Code searches and delivers research accepted by citations-v5 with runtime-web off', {
+  skip: !realSearch && 'set SYSTEM_REAL_AGENTS=1 and CLAUDE_CODE_OAUTH_TOKEN',
+  timeout: 1_800_000,
+}, async () => {
+  const run = (args: string[]) => isolated.run(args, { timeoutMs: 1_500_000 })
+  try {
+    assert.equal(run(['init']).status, 0)
+    writeFileSync(
+      join(isolated.home, 'profiles', 'system', 'cordis.patch.yml'),
+      `- id: runtime-cli\n  config:\n    $patch: replace\n    accounts:\n      - {ref: claude-code/1, runtime: claude-code, capabilities: [research], tokenRef: CLAUDE_CODE_OAUTH_TOKEN, sandbox: true, models: {standard: sonnet}}\n`,
+    )
+    await isolated.start()
+    assert.equal(
+      isolated.run(['credentials', 'set', 'CLAUDE_CODE_OAUTH_TOKEN'], { input: `${process.env.CLAUDE_CODE_OAUTH_TOKEN}\n`, terminal: true }).status,
+      0,
+    )
+    await isolated.start()
+    const accounts = (JSON.parse(run(['workers', '--json']).stdout) as { accounts: { ref: string; capabilities: string[] }[] }).accounts
+    assert.ok(accounts.find((a) => a.ref === 'claude-code/1')!.capabilities.includes('web.search'))
+    const question = run([
+      'task',
+      'new',
+      '--text',
+      'Using web search, find the IANA page for the .example top-level domain reservation (RFC 2606) and report what it reserves. Cite only publicly readable pages.',
+    ])
+      .stdout.trim()
+      .split('\n')
+      .at(-1)!
+    const ran = run(['work', 'submit', '--workflow', 'research', '--input', question])
+    assert.equal(ran.status, 0, ran.stderr + ran.stdout)
+    const workId = ran.stdout.trim().split('\n')[0]!
+    const record = JSON.parse(run(['work', 'show', workId]).stdout) as {
+      events: {
+        type: string
+        stepId?: string
+        verdict?: string
+        worker?: { ref: string; version?: string; scope?: { sandbox?: unknown; allowedTools?: string[] } }
+        summary?: { toolCalls: unknown }
+      }[]
+      state: { status: string; steps: Record<string, { outputs: Record<string, string> }> }
+    }
+    assert.equal(record.state.status, 'succeeded')
+    const observed = record.events.find((e) => e.type === 'observed' && e.worker?.ref === 'claude-code/1')!
+    assert.equal(observed.worker!.scope?.sandbox, true)
+    assert.ok(observed.worker!.scope?.allowedTools?.includes('WebSearch') && observed.worker!.scope.allowedTools.includes('WebFetch'))
+    const tools = observed.summary?.toolCalls as Record<string, number> | undefined
+    assert.ok(tools && (tools.WebSearch ?? 0) + (tools.WebFetch ?? 0) > 0, `recorded web tool use: ${JSON.stringify(tools)}`)
+    assert.equal(record.events.filter((e) => e.type === 'verified').at(-1)!.verdict, 'pass')
+    // Evidence for the Work result.
+    console.log(`cliweb-1 evidence: work ${workId}, claude ${observed.worker!.version}, outputs ${JSON.stringify(record.state.steps.investigate!.outputs)}`)
+  } finally {
+    await isolated.stop()
+    rmSync(isolated.home, { recursive: true, force: true })
+  }
+})

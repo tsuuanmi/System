@@ -83,10 +83,38 @@ row itself refuses it as `unknown runtime web`.
 ### Abilities and grants
 
 A Runtime's **abilities** are declared in code (`RUNTIME_ABILITIES` in `src/runtimes.ts`), not in the profile: Claude
-Code `repo.read`, `repo.write` (`web.search` is the web Runtime's alone); Codex and Antigravity `repo.read`, `repo.write`. An Account's capabilities
+Code `repo.read`, `repo.write`, `web.search`; Codex and Antigravity `repo.read`, `repo.write`. An Account's capabilities
 are its Runtime's abilities plus the Roles and Tiers its `capabilities:` and `models:` grant. `system workers` and
 `workers.list` show that one list, the one a step is matched against. A pinned spec that names a capability that no
 longer exists still replays, as replay does not route; a new step needing it is refused at admission.
+
+#### `web.search` on Claude Code (ADR-0044 decision 9, first stop condition)
+
+This is the one explanation of the boundary; the runbook and the Workflows README link here.
+
+- **Why Claude Code.** Its invocation already allows `WebSearch` and `WebFetch` explicitly (`allowedTools` in
+  `src/adapters/claude-code.ts`) and records both in the attempt's `scope.allowedTools`, next to `sandbox` (whether the
+  layer was on). Declaring the Ability adds no tool permission, mount, credential or network switch. The web Runtime
+  keeps `web.search` too; `runtime-web` stays optional and off by default.
+- **Authority change (2026-12-12, supersedes the 2026-12-07 decision in [PLAN.md](../../PLAN.md)).** Every Claude Code
+  Account is now eligible for a step needing `web.search`. Its queries go to the provider and it can fetch untrusted
+  public pages. `system workers --json` shows the same capability list admission and dispatch match. To keep a Claude
+  Code Account out of research, the operator removes its `tier.*` models or Roles in the profile; the Ability itself is
+  not granted per Account.
+- **Sandbox.** `sandbox: true` keeps the network ([`packages/attempt/src/sandbox.ts`](../attempt/src/sandbox.ts)): it is a
+  filesystem boundary (hidden homes, credentials boundary, a read-only checkout for a step without `repo.write`, a writable
+  output directory), not an egress allowlist.
+- **Codex is unchanged.** Its invocation passes `--ignore-user-config` and no search option; the upstream CLI has a live
+  search flag (`--search`, [OpenAI's source](https://github.com/openai/codex/blob/main/codex-rs/cli/src/main.rs)). Declaring
+  the Ability there needs the installed version's `exec` invocation verified, search chosen explicitly under
+  `--ignore-user-config`, the resulting tool scope recorded and the same report/sources contract shown; a vendor default is
+  not that proof. Its shell is `workspace-write` outside System's Sandbox and `danger-full-access` inside it, and hosted
+  search and shell network access are separate boundaries. Antigravity is unchanged too.
+- **Routing stays generic.** A research step's candidates are every Account with `web.search`, CLI or web, of any
+  Provider; readable CLI headroom ranks before unreadable web quota, and web is used when the CLI cannot take the step.
+  `research-lanes` keeps `preferOtherProvider` (it compares Providers, not Runtimes or Accounts) and falls back to the same
+  Provider, with the recorded reason, when no other can take a lane. `research.lane` may be granted to a CLI Account;
+  `research.synthesis` and `tier.frontier` are still required for the merge.
 
 ### Model tiers
 

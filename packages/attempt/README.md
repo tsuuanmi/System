@@ -15,7 +15,7 @@ the bundle. It holds what runs one attempt of an external process, whichever Run
 (confined check runs) import it; it imports only [artifacts](../artifacts/README.md), [git](../git/README.md),
 [work](../work/README.md) and the DSH subprocess types, never a row. What stays in runtime-cli: the Accounts, the
 adapters of each CLI, `agentWorker` (which uses all of the above) and the Runtimes' abilities. The web Runtime's
-ability (`web.search`, which no CLI Runtime has) is runtime-web's, not an attempt's.
+ability `web.search` is declared by Claude Code in runtime-cli and by runtime-web, not by an attempt.
 
 ## Table of Contents
 

@@ -1687,7 +1687,8 @@ test("a Worker's failure is recorded with its failed attempt, and only a failed 
 })
 
 /** `failing` names the checks to fail once; `producers` maps a check to the step whose sources it must judge to fail: a check wired to another step's answer then passes. */
-function lanesHarness(failing: Set<string>, producers: Record<string, string> = {}) {
+type LaneWorker = [ref: string, provider: string, capabilities: string[]]
+function lanesHarness(failing: Set<string>, producers: Record<string, string> = {}, workers?: LaneWorker[]) {
   const specs = memorySpecs()
   const sourcesOf = new Map<string, Set<string>>()
   const dispatched: { stepId: string; ref: string }[] = []
@@ -1723,9 +1724,12 @@ function lanesHarness(failing: Set<string>, producers: Record<string, string> = 
       return { status: 'succeeded', outputs }
     },
   })
-  h.capabilities.registerWorker(worker('web/chatgpt/1', 'openai', ['research.lane', 'web.search', 'tier.standard']))
-  h.capabilities.registerWorker(worker('web/gemini/1', 'google', ['research.lane', 'web.search', 'tier.standard']))
-  h.capabilities.registerWorker(worker('claude-code/1', 'anthropic', ['research.synthesis', 'tier.frontier']))
+  for (const [ref, provider, capabilities] of workers ?? [
+    ['web/chatgpt/1', 'openai', ['research.lane', 'web.search', 'tier.standard']],
+    ['web/gemini/1', 'google', ['research.lane', 'web.search', 'tier.standard']],
+    ['claude-code/1', 'anthropic', ['research.synthesis', 'tier.frontier']],
+  ])
+    h.capabilities.registerWorker(worker(ref, provider, capabilities))
   const controller = new WorkController(h.table, specs, h.capabilities, undefined, new Slots(h.capabilities))
   return { ...h, controller, dispatched, verified }
 }
@@ -1739,6 +1743,37 @@ test('research-lanes: the lanes run on two Providers and the Work is accepted wi
   assert.deepEqual(new Set([chosen.get('lane-a'), chosen.get('lane-b')]), new Set(['web/chatgpt/1', 'web/gemini/1']))
   assert.equal(chosen.get('synthesis'), 'claude-code/1')
   assert.equal(h.controller.replay(done.id).matches, true)
+})
+
+test('cliweb-1: research-lanes prefers another Provider across CLI and web Accounts and retains same-Provider fallback', async () => {
+  const cli = ['research.lane', 'research.synthesis', 'web.search', 'tier.standard', 'tier.frontier']
+  const chosenIn = async (workers: LaneWorker[]) => {
+    const h = lanesHarness(new Set(), {}, workers)
+    const done = await runFixture(h, 'research-lanes.yaml')
+    assert.equal(done.state.status, 'succeeded')
+    assert.equal(h.controller.replay(done.id).matches, true)
+    return { chosen: new Map(h.dispatched.map((d) => [d.stepId, d.ref])), done }
+  }
+  // A CLI Account and a web Account of another Provider: the lanes use both Providers, and synthesis still needs the frontier grant.
+  const mixed = await chosenIn([
+    ['claude-code/1', 'anthropic', cli],
+    ['web/chatgpt/1', 'openai', ['research.lane', 'web.search', 'tier.standard']],
+  ])
+  assert.deepEqual(new Set([mixed.chosen.get('lane-a'), mixed.chosen.get('lane-b')]), new Set(['claude-code/1', 'web/chatgpt/1']))
+  assert.equal(mixed.chosen.get('synthesis'), 'claude-code/1')
+  // Two Accounts of one Provider are the same Provider: with no other Provider the lanes fall back to the same one, and say why.
+  const same = await chosenIn([
+    ['claude-code/1', 'anthropic', cli],
+    ['claude-code/2', 'anthropic', cli],
+  ])
+  for (const lane of ['lane-a', 'lane-b']) assert.match(same.chosen.get(lane)!, /^claude-code\//, lane)
+  // With the CLI Account granted only synthesis, the lanes run on web alone.
+  const webOnly = await chosenIn([
+    ['claude-code/1', 'anthropic', ['research.synthesis', 'tier.frontier']],
+    ['web/chatgpt/1', 'openai', ['research.lane', 'web.search', 'tier.standard']],
+    ['web/gemini/1', 'google', ['research.lane', 'web.search', 'tier.standard']],
+  ])
+  assert.equal(webOnly.chosen.get('synthesis'), 'claude-code/1')
 })
 
 test('research-lanes: each citation check judges the sources and the report of the step that produced them', async () => {

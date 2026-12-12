@@ -132,7 +132,9 @@ The `system` commands `defect add`, `defect withdraw`, `claim`, `confirm` and `i
 
 `Artifacts.supersededBy` is deleted (operator, 2026-12-02): it had no caller outside its own test (lineage is read from the envelope). The `red:` note of `code.required-checks` is gone too: the key is only accepted, for DNA's checks file, until DNA's Item that drops it.
 
-The Workflow `research-source` is retired (operator, 2026-12-07; 11 Works, the last on 2026-11-30): it needed `web.search` and `repo.read` together, which no Account has once `web.search` belongs to the web Runtime alone; questions about a repository's source go to `critique` (critique-1) and web questions to `research`.
+Item i-57 (2026-12-12; ADR-0044 decision 9, first stop condition) supersedes the 2026-12-07 consequence below that `web.search` belongs to the web Runtime alone: Claude Code declares `web.search` again, on the tools its invocation already allowed, and `research`, `investigate` and `research-lanes` run with `runtime-web` off. Existing Claude Code Accounts become eligible for web research (queries to the provider, untrusted public pages; `sandbox: true` is a filesystem boundary, not an egress allowlist); `system workers --json` shows it. Codex and Antigravity are unchanged ([why](packages/runtime-cli/README.md#abilities-and-grants)). The live Claude Code evidence is a credential-gated smoke (`SYSTEM_REAL_AGENTS=1`, `CLAUDE_CODE_OAUTH_TOKEN`) and is outstanding until run.
+
+The Workflow `research-source` is retired (operator, 2026-12-07; 11 Works, the last on 2026-11-30): it needed `web.search` and `repo.read` together, which no Account had once `web.search` belonged to the web Runtime alone (superseded 2026-12-12 above: a Claude Code Account now has both, but the Workflow stays retired, as its questions are served better by `critique`); questions about a repository's source go to `critique` (critique-1) and web questions to `research`.
 
 The `system items migrate` command, `migrateItems` and `migrateStatus` are retired (operator, Item i-28): the migration to Item files is done, nothing else called them, and `plan.yaml` now proposes Item YAML only (a base without a tracked `.system/items/` is refused); the stored `status-lines` criteria of earlier plan Works are still decoded by `packages/verifiers/src/pinned-item-lines.ts`.
 
@@ -341,7 +343,7 @@ CT log) are in [PLAN.md at `4f6cb24`](https://github.com/tsuuanmi/System/blob/4f
   found two more: a session disposed before it started its Chrome, and a sign-in, did not wait for the profile's old Chrome to end (#803); on
   a map with no running marker, text that still grew without its done marker did not restart the `answer` clock (#804).
   Decided with the operator after it (2026-12-07). A web Account has no quota reader, so routing ranks every Account with a readable
-  Headroom before it once the preferred ones are full: accepted. `web.search` becomes an Ability of the web Runtime alone (Claude Code
+  Headroom before it once the preferred ones are full: accepted. `web.search` becomes an Ability of the web Runtime alone (superseded 2026-12-12 by Item i-57: Claude Code declares it again) (Claude Code
   loses it, `web.browse` is folded into it, `research` loses its `prefer`), so a research step waits for a web Account. `research-source`,
   which needs `web.search` and `repo.read` together, is retired (11 Works, the last on 2026-11-30) for `critique`: four Workers of three
   Providers read a repository at a ref, each from its own angle, a frontier Worker writes one summary from their findings, and the caller
