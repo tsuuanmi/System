@@ -11,7 +11,8 @@ import type { Context } from '@deepseek-ai/cordis'
 import { parse as parseYaml, stringify as stringifyYaml } from 'yaml'
 import Schema from '@deepseek-ai/schemastery'
 import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
-import type { Artifacts, Envelope } from '@system/artifacts/contract'
+import { isUnreadable, readStored, type Artifacts, type Envelope } from '@system/artifacts/contract'
+import { guardedWorkTable, type GuardedWorkTable, type NewerWork, type RawWorkTable } from './tolerant.ts'
 import { SPEC_KIND, SPEC_SCHEMA_VERSION, resolvedSpecSchema, type SpecStore, type WorkTable } from './controller.ts'
 import { putVerdict } from './verification.ts'
 import { CONVERSATION_KIND, conversationSchema } from './conversation.ts'
@@ -57,6 +58,7 @@ async function anchorProblemsAt(top: string, commit: string, file: ItemFile): Pr
 export { type Admission, type SpecStore, type WorkChange, WorkController, type WorkTable, resolvedSpecSchema } from './controller.ts'
 export { CONVERSATION_KIND, type Conversation, NOTICE, addConversation, conversationSchema } from './conversation.ts'
 export { type FailureFields } from './failure.ts'
+export { NewerReleaseError, type NewerWork } from './tolerant.ts'
 export { pin, snapshot } from './git.ts'
 export { type QuotaReading } from './headroom.ts'
 export { Host, type HostOptions } from './host.ts'
@@ -104,11 +106,30 @@ interface ItemIdsTable {
   get(key: string): { n: number } | undefined
   put(key: string, value: { n: number }): Promise<void>
 }
-const workDomain = defineDomain({
+export const workDomain = defineDomain({
   name: 'system_work',
   version: 1,
-  tables: { work: domainTable(workRecordSchema), claims: domainTable(claimSchema), item_ids: domainTable(itemIdsSchema) },
+  // Every table reads through `readStored` (Item i-39): a key this release does not know is dropped, anything else is an `UnreadableRecord`, so no stored row stops the open.
+  tables: { work: domainTable(readStored(workRecordSchema)), claims: domainTable(readStored(claimSchema)), item_ids: domainTable(readStored(itemIdsSchema)) },
 })
+
+/** A table whose unreadable rows count as absent (the claims and the Item counts: a newer release's row is ignored, not fatal). */
+function readable(table: {
+  get(key: string): unknown
+  put(key: string, value: never): Promise<void>
+  delete(key: string): Promise<boolean>
+  keys(): IterableIterator<string>
+}) {
+  return {
+    get: (key: string) => {
+      const value = table.get(key)
+      return isUnreadable(value) ? undefined : value
+    },
+    put: (key: string, value: never) => table.put(key, value),
+    delete: (key: string) => table.delete(key),
+    keys: () => [...table.keys()].filter((key) => !isUnreadable(table.get(key)))[Symbol.iterator](),
+  }
+}
 
 const AUTO_ID = /^i-([0-9]+)$/
 
@@ -178,7 +199,7 @@ export const Config: Schema<Config> = Schema.object({
 
 /** What the Host core is built over: the row's own table and specs. */
 interface HostStorage {
-  table: WorkTable
+  table: GuardedWorkTable
   claims: ClaimTable
   itemIds: ItemIdsTable
   specs: SpecStore
@@ -232,6 +253,11 @@ export class WorkService {
   /** The Work table's keys and records, read-only, for the operator's store walk (`system doctor --store`). */
   records(): Pick<WorkTable, 'keys' | 'get'> {
     return this.storage.table
+  }
+
+  /** The Works a newer release wrote: frozen (read without keys this release does not know) or unreadable. */
+  newer(): NewerWork[] {
+    return this.storage.table.newer()
   }
 
   /**
@@ -649,9 +675,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     artifacts.registerKind({ ...CONVERSATION_KIND, content: conversationSchema }),
   ]
   const capabilities = new Capabilities()
-  const table = domain.table('work') as unknown as WorkTable
-  const claims = domain.table('claims') as unknown as ClaimTable
-  const itemIds = domain.table('item_ids') as unknown as ItemIdsTable
+  const table = guardedWorkTable(domain.table('work') as unknown as RawWorkTable)
+  const claims = readable(domain.table('claims') as never) as unknown as ClaimTable
+  const itemIds = readable(domain.table('item_ids') as never) as unknown as ItemIdsTable
   const specs = specStore(artifacts, dispose)
   ctx.effect(
     () => () => {

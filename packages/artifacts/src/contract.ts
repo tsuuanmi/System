@@ -11,6 +11,7 @@ import type { Artifacts } from './artifacts.ts'
 export { canonicalJson, CONTENT_ID_RE, hashDomain, type ContentId } from './canonical.ts'
 export { CLASSIFICATIONS, contentIdSchema, type ArtifactRecord, type Classification, type Envelope, type Producer } from './envelope.ts'
 export { describeIssues } from './issues.ts'
+export { droppedKeys, isTolerantReader, isUnreadable, readStored, type UnreadableRecord } from './tolerant.ts'
 export type { Artifacts, ReadResult } from './artifacts.ts'
 
 /**
