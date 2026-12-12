@@ -17,9 +17,10 @@
  * a conversation as its manifest and part files, any other Artifact as its
  * bytes or its JSON content. Each listing names the file's Artifact ID and kind.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Artifacts, Envelope } from '@system/artifacts/contract'
+import { readSafe, type RefusalCause } from './safe-read.ts'
 import { linkDependencies, type Dependencies } from './dependencies.ts'
 import { addWorktree, captureTree, git, removeWorktree } from '@system/git'
 import type { Conversation, GitTreeContent, Task, WorkerRequest } from '@system/work'
@@ -176,6 +177,8 @@ interface Captured {
   missing: string[]
   /** Declared outputs written with no content (0 bytes or only whitespace); they fail the attempt like a missing one, and an optional one is not written. */
   empty?: string[]
+  /** Slots whose path was present but unsafe to read (a link, a non-regular file, a path outside `out/`); a required one is also in `missing`. Provisional: counted as missing, retry policy unsettled. */
+  refused?: { slot: string; cause: RefusalCause }[]
 }
 
 const SUBJECT_MAX = 72
@@ -210,6 +213,7 @@ export async function capture(artifacts: Artifacts, ws: Workspace, request: Work
   const outputs: Record<string, string> = {}
   const missing: string[] = []
   const empty: string[] = []
+  const refused: { slot: string; cause: RefusalCause }[] = []
   const common = {
     inputs: Object.values(request.inputs),
     classification: 'local-private' as const,
@@ -225,19 +229,20 @@ export async function capture(artifacts: Artifacts, ws: Workspace, request: Work
       outputs[slot] = (await artifacts.put({ ...GIT_TREE_KIND, ...common, content: captured, subject: { type: 'git-commit', ref: captured.commit } })).id
       continue
     }
-    const path = join(ws.outputs, slot)
-    if (!existsSync(path) || !statSync(path).isFile()) {
+    const read = readSafe(ws.outputs, slot)
+    if (read.state !== 'read') {
+      if (read.state === 'refused' && !optional) refused.push({ slot, cause: read.cause })
       if (!optional) missing.push(slot)
       continue
     }
-    const data = readFileSync(path)
+    const data = read.data
     if (!data.toString('utf8').trim()) {
       if (!optional) empty.push(slot)
       continue
     }
     outputs[slot] = (await artifacts.putBytes({ kind: 'file', schemaVersion: 1, ...common, data, mediaType: mediaTypeOf(data) })).id
   }
-  return { outputs, missing, empty }
+  return { outputs, missing, empty, ...(refused.length ? { refused } : {}) }
 }
 
 export function mediaTypeOf(data: Buffer): string {

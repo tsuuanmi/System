@@ -20,6 +20,7 @@ export {
   type HostRelease,
   type SandboxHost,
 } from './sandbox.ts'
+export { readSafe, type RefusalCause, type SafeRead } from './safe-read.ts'
 export { CAPTURE_CUT_MARKER, lazyVersion, subprocessSpawner } from './spawner.ts'
 export { minutesToMs, runAttempt, type Turn, type TurnContext } from './lifecycle.ts'
 export { capture, checkSize, cleanup, mediaTypeOf, prepare, treeSlot, type Reopen, type Workspace } from './workspace.ts'
