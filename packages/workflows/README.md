@@ -66,8 +66,8 @@ that is small (ADR-0044 decision 7).
 ### Capabilities used
 
 A step's `capabilities` are of three kinds, defined in the [GLOSSARY](../../GLOSSARY.md) (Ability, Role, Tier).
-Abilities used here: `repo.read`, `repo.write`, `web.search` (the web Runtime's alone); Roles: `develop.implement`,
-`brainstorm.*`, `research.lane` (the two lanes of `research-lanes.yaml`, on `web` Accounts of two Providers) and `research.synthesis` (its merge, on a Claude Code Account), `critique.finding` (the four angles of `critique.yaml`, on Accounts of several Providers) and `critique.synthesis` (its summary, on a Claude Code Account); Tiers: `tier.economy`, `tier.standard`, `tier.frontier`. `repo.write` is also what makes the working
+Abilities used here: `repo.read`, `repo.write`, `web.search` (a Claude Code or a web Account; [the boundary](../runtime-cli/README.md#abilities-and-grants)); Roles: `develop.implement`,
+`brainstorm.*`, `research.lane` (the two lanes of `research-lanes.yaml`, on any Accounts granted it, CLI or web, of two Providers when the Host has them) and `research.synthesis` (its merge, on a Claude Code Account), `critique.finding` (the four angles of `critique.yaml`, on Accounts of several Providers) and `critique.synthesis` (its summary, on a Claude Code Account); Tiers: `tier.economy`, `tier.standard`, `tier.frontier`. `repo.write` is also what makes the working
 tree a step's output. The old names (`code-write`, `web-search`, `research.web`, `code.develop`) are unknown
 capabilities: a step needing one is refused at admission.
 
@@ -123,7 +123,7 @@ The canonical Workflows are `develop.yaml`, `maintain.yaml`, `research.yaml`, `c
 - [research.yaml](research.yaml) — `investigate` (`web.search`, `tier.standard`, one `retry` after
   its own failure and one after a failing `citations`;
   outputs `report`, `sources`) → `citations` (`research.citation-check` on `sources`, with the `report` as an input;
-  criteria `citations-v5`) → `accept`. `investigate` needs `web.search`, which only a `web` Account has: a Host with no web Account refuses a `research` Work at admission, naming `web.search`.
+  criteria `citations-v5`) → `accept`. `investigate` needs `web.search`, which a Claude Code Account and a `web` Account have: a Host with neither refuses a `research` Work at admission, naming `web.search`; with `runtime-web` off a Claude Code Account takes it.
 - [canary.yaml](canary.yaml) — `research.yaml` (a step `research` that `uses` it, so `research.investigate` and `research.citations`) with its own `accept` that has `inconclusive: fail`: the web canary's Workflow, whose
   inconclusive citation check fails the Work instead of holding it (an accept without the field holds).
 - [research-lanes.yaml](research-lanes.yaml) — research in two lanes (Scientific Research): `lane-a` and `lane-b`

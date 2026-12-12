@@ -64,7 +64,7 @@ _Avoid_: model size, level
 
 **Ability**:
 A capability that says what an Account's Runtime can do, such as write to a
-repository checkout or search the web (`web.search`, the web Runtime's alone); declared by the Runtime, not granted
+repository checkout or search the web (`web.search`, Claude Code's and the web Runtime's); declared by the Runtime, not granted
 per Account.
 _Avoid_: permission, feature
 

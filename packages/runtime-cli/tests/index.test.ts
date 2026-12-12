@@ -347,9 +347,10 @@ test('a Claude account reads the last rate_limit_event even when the CLI version
 })
 
 // nm-1: abilities come from the Runtime's adapter in code, not from the profile.
-test('each Runtime declares its abilities: Claude Code repo.read, repo.write; Codex repo.read, repo.write', () => {
-  assert.deepEqual(RUNTIME_ABILITIES['claude-code'], ['repo.read', 'repo.write'])
+test('cliweb-1: Claude Code declares web.search; Codex and Antigravity do not', () => {
+  assert.deepEqual(RUNTIME_ABILITIES['claude-code'], ['repo.read', 'repo.write', 'web.search'])
   assert.deepEqual(RUNTIME_ABILITIES.codex, ['repo.read', 'repo.write'])
+  assert.deepEqual(RUNTIME_ABILITIES.antigravity, ['repo.read', 'repo.write'])
 })
 
 test('a CLI Account registers with its Runtime abilities and what its profile grants; status lists the one set dispatch matches', async () => {
@@ -379,13 +380,14 @@ test('a CLI Account registers with its Runtime abilities and what its profile gr
   const [a, b] = ports
   for (const need of ['repo.read', 'repo.write', 'develop.implement', 'research', 'tier.standard']) assert.ok(a!.capabilities.includes(need), `claude ${need}`)
   assert.ok(b!.capabilities.includes('repo.write') && b!.capabilities.includes('research'))
-  assert.ok(!a!.capabilities.includes('web.search') && !b!.capabilities.includes('web.search'), 'no CLI Account has web.search')
+  assert.ok(a!.capabilities.includes('web.search'), 'a Claude Code Account has web.search')
+  assert.ok(!b!.capabilities.includes('web.search'), 'a Codex Account does not')
   // One canonical list: what `workers.list` shows is what a step is matched against (the 2026-12-01 pass found no Account for repo.write).
   const status = (await viewOf(services.capabilities as never).accounts()) as { ref: string; abilities?: string[]; capabilities: string[] }[]
   assert.deepEqual(
     status.map((s) => [s.ref, s.abilities, s.capabilities]),
     [
-      ['claude-code/a', undefined, ['repo.read', 'repo.write', 'develop.implement', 'research', 'tier.standard']],
+      ['claude-code/a', undefined, ['repo.read', 'repo.write', 'web.search', 'develop.implement', 'research', 'tier.standard']],
       ['codex/b', undefined, ['repo.read', 'repo.write', 'research']],
     ],
   )

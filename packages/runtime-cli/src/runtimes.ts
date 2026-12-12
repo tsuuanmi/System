@@ -13,7 +13,7 @@ export type Runtime = 'claude-code' | 'codex' | 'antigravity'
  * Tiers its profile entry grants. The web Runtime's are declared by runtime-web.
  */
 export const RUNTIME_ABILITIES = {
-  'claude-code': ['repo.read', 'repo.write'],
+  'claude-code': ['repo.read', 'repo.write', 'web.search'],
   codex: ['repo.read', 'repo.write'],
   antigravity: ['repo.read', 'repo.write'],
 } as const satisfies Record<Runtime, readonly string[]>

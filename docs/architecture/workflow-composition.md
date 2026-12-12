@@ -106,7 +106,7 @@ only in capabilities, output slots, instructions and verifier; Brainstorm has
 none, and gives both of its independent proposals one Role (`brainstorm.idea`,
 held by any number of Accounts); each proposal's `preferOtherProvider` names the
 other, so the two run on Accounts of two Providers while the Host has them free. [`workflows/research-lanes.yaml`](../../packages/workflows/research-lanes.yaml) runs the same question in two lanes (`research.lane`, each preferring another Provider than the other's), checks each answer, and merges them in a `research.synthesis` step that says where they differ. [`workflows/review.yaml`](../../packages/workflows/review.yaml) has four Workers (`critique.finding`) read one repository or change, each from one angle and each preferring the other three's Providers, then a frontier `critique.synthesis` step checks their findings and writes the one summary; it has no Verifier. [`workflows/synthesise.yaml`](../../packages/workflows/synthesise.yaml) is one frontier `research.synthesis` step (no `web.search`) that merges the reports in the Task's context into one report, then a `citations` check. Research's `investigate` needs `web.search`, an
-[Ability](../../GLOSSARY.md) of the web Runtime alone, not a [Role](../../GLOSSARY.md) (see
+[Ability](../../GLOSSARY.md) of the Claude Code and web Runtimes, not a [Role](../../GLOSSARY.md) (see
 [workflows/README.md](../../packages/workflows/README.md)). Since the B3 evaluation (RES-0008,
 [retired](../governance/retired.md)) the two proposals also take
 different stances (pragmatist and skeptic) through their step instructions;

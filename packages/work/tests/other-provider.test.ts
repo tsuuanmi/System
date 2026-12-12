@@ -130,3 +130,44 @@ steps:
     ],
   )
 })
+
+test('cliweb-1: mixed CLI and web search keeps all Providers eligible, ranks headroom and falls back to web', () => {
+  const NEED = ['web.search', 'tier.standard']
+  const capabilities = new Capabilities()
+  const port = (ref: string, provider: string): WorkerPort => ({ ref, provider, capabilities: NEED, run: async () => ({ status: 'succeeded', outputs: {} }) })
+  for (const [ref, provider] of [
+    ['claude-code/1', 'anthropic'],
+    ['claude-code/2', 'anthropic'],
+    ['web/chatgpt/1', 'openai'],
+    ['web/gemini/1', 'google'],
+  ] as const)
+    capabilities.registerWorker(port(ref, provider))
+  const pick = (free?: (w: WorkerPort) => boolean, otherThan: ReadonlySet<string> = new Set()) =>
+    Reflect.apply(capabilities.routeWorker, capabilities, [
+      NEED,
+      undefined,
+      free,
+      new Map(),
+      new Set(),
+      new Map(),
+      new Set(),
+      undefined,
+      otherThan,
+    ]) as ReturnType<Capabilities['routeWorker']>
+  // Every Account of every Provider is a candidate beside Claude Code.
+  assert.deepEqual(
+    pick()
+      .candidates.map((c) => c.ref)
+      .sort(),
+    ['claude-code/1', 'claude-code/2', 'web/chatgpt/1', 'web/gemini/1'],
+  )
+  // Naming anthropic: any Provider but Anthropic, whichever Runtime it is on.
+  assert.match(pick(undefined, new Set(['anthropic'])).selected!.ref, /^web\//)
+  // Two Accounts of Anthropic are one Provider: naming it passes both over while another Provider is free.
+  const passed = pick(undefined, new Set(['anthropic'])).candidates.filter((c) => c.ref.startsWith('claude-code/'))
+  assert.equal(passed.length, 2)
+  // The CLI cannot take the step: web does.
+  assert.match(pick((w) => !w.ref.startsWith('claude-code/')).selected!.ref, /^web\//)
+  // Nothing but anthropic can take it: the same Provider is used, not refused.
+  assert.match(pick((w) => w.provider === 'anthropic', new Set(['anthropic'])).selected!.ref, /^claude-code\//)
+})
