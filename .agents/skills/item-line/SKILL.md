@@ -40,7 +40,7 @@ names the defect that taught it.
 - **Name every test that pins the behaviour you change.** Search for the assertion, not only the fixture (webab-1).
 - **Keep tests enough, not redundant.** When a package is reworked, prune the tests another test already covers; keep
   one per behaviour.
-- **One Item fits one Worker attempt (about an hour).** Split a Done when with independent parts.
+- **An Item is clear, not small (ADR-0044).** Split a Done when only where its parts are independent.
 - **End the line with its markers:** `(intent: <12 hex>)`, `(after: <id>)` and `(workflow: <name>)` when not
   `develop`.
 

@@ -46,6 +46,8 @@ context pack is for a Task that names no Item.
 
 ### Context pack
 
+The context pack is scaffolding (ADR-0044).
+
 This is the template the MCP `instructions` ([packages/mcp/src/mcp.ts](../mcp/src/mcp.ts)) tell callers to write for a
 Task that names no Item. A develop Task that names no Item has instructions in prose under six headings, so the
 Worker reads the named files first instead of exploring (no Task field; a Task without them works as before):
@@ -58,8 +60,8 @@ Worker reads the named files first instead of exploring (no Task field; a Task w
 - `Done when`
 
 `develop.yaml`'s `implement` reads the files named first, widens only when they are not enough, and says in its
-result when the pack is wrong. An Item fits one Worker attempt (about an hour): a Done when with several independent
-parts is split into several Items by the caller.
+result when the pack is wrong. An Item is split only where its parts are independent; a good Item is one whose requirement is clear, not one
+that is small (ADR-0044 decision 7).
 
 ### Capabilities used
 
