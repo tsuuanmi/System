@@ -1,0 +1,110 @@
+title: tools/list answers while the Host does not, and the approval tools are
+  announced once it does
+goal: "Measured on 2026-12-12 with the installed release 99d7d6e6 (which has
+  i-37). (1) The real client does open a listen: every exec'd `system mcp` of a
+  Claude Code 2.1.341 session holds
+  `SYSTEM_MCP_LISTENS=[{\"id\":\"listen:0\",\"filter\":{\"toolsListChanged\":tr\
+  ue}}]` in its environment, which answers the question i-37 left out of scope.
+  (2) At the `system update` of 07:13 UTC six open sessions each logged
+  `Received tools/list_changed notification, refreshing tools`, then 30 s later
+  `Failed to fetch tools: Request timed out` and `tools/list failed after
+  list_changed — keeping previous tool set`; none heard a second list_changed,
+  so none has the approval tools although the Host answers again. (3)
+  Reproduced: a `system mcp` started with a handed listen against a home whose
+  `system/host.sock` and `system/operator/host.sock` accept a connection and
+  never answer announces once at 0.8 s and gives `tools/list` no answer in 75 s;
+  against a home with no socket it answers 31 tools in 0.8 s, and against the
+  live Host 36. Cause: the `tools/list` handler awaits `listing(meta)`, which
+  awaits the Host's `approval.policy` and a connection on the Operator socket
+  with no bound, and `checkAgain` starts only after that answer was short; a
+  client that gave up at its own request limit (30 s in Claude Code) is never
+  told. The existing tests (mcplist-1, mcprelisten-1) stop the Host, so its
+  socket refuses at once; none holds a socket that accepts and stays silent.
+  Wanted behaviour: `tools/list` waits for the Host's answer at most the
+  existing clock `connectRetryMs` (no new clock, no constant); past it, it
+  answers the tools of the code it has without the approval tools, counts that
+  list as short, and the existing background check goes on. When the background
+  check finds the complete list it announces one list_changed, to the SDK's
+  listens and to the handed ones (`toolsChanged`), also when the request that
+  started it got the short answer by the bound or was cancelled by the client. A
+  Host that answers within the bound gives the complete list in the first
+  answer, as today (a client with no listen open lists once and must still get
+  the approval tools). A refusal by policy (client not in `approval.clients`, a
+  switch off) is not short and announces nothing, as today. The case of two
+  lists in flight: one background check runs (`checking`), and one announcement
+  is sent per change."
+anchors:
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "    const { tools, short } = await listing(meta)"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "    if (short) void checkAgain(meta)"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "        if (again.tools.length > current.length) toolsChanged()"
+  - path: packages/work/src/clocks.ts
+    excerpt: "connectRetryMs: { ms: 3_000, kind: 'backstop', why: 'how long a client
+      keeps trying a Host that is starting or upgrading before it says so' },"
+  - path: packages/testing/smoke/mcp-exec.test.ts
+    excerpt: "test('mcprelisten-1: after system mcp execs into a new release, a
+      client that listened hears tools/list_changed once the Host is back, and
+      the approval tools are listed', {"
+files:
+  - path: packages/mcp/src/mcp.ts
+    why: the tools/list handler answers by the bound and the background check
+      announces the complete list
+  - path: packages/testing/smoke/mcp-exec.test.ts
+    why: the test through a real system mcp and a real Host
+  - path: packages/mcp/tests/mcp.test.ts
+    why: pins the list and checkAgain behaviour with a stand-in Host
+  - path: packages/mcp/README.md
+    why: says what a list answers while the Host does not, and when the client is
+      told
+tests:
+  - path: packages/testing/smoke/mcp-exec.test.ts
+    name: through a real system mcp with a handed listen, tools/list is answered
+      while the Host's sockets accept and do not answer, and one list_changed
+      follows once a real Host answers
+    redFirst: true
+  - path: packages/mcp/tests/mcp.test.ts
+    name: a list whose Host answers within connectRetryMs is complete in the first
+      answer; one that does not is short, and the complete list is announced
+      exactly once
+    redFirst: true
+entry: packages/testing/smoke/mcp-exec.test.ts
+doneWhen:
+  - text: Through a real `system mcp` started with a handed listen, while the home's
+      Host socket and Operator socket accept and never answer, `tools/list` is
+      answered with the tools of the code and no approval tool; after a real
+      Host listens on that home, exactly one `notifications/tools/list_changed`
+      carrying the handed listen's id arrives and the next `tools/list` holds
+      `approval.decide`
+    test:
+      path: packages/testing/smoke/mcp-exec.test.ts
+      name: through a real system mcp with a handed listen, tools/list is answered
+        while the Host's sockets accept and do not answer, and one list_changed
+        follows once a real Host answers
+  - text: A Host that answers within the bound gives the approval tools in the first
+      answer and no announcement; a refusal by policy announces nothing
+    test:
+      path: packages/mcp/tests/mcp.test.ts
+      name: a list whose Host answers within connectRetryMs is complete in the first
+        answer; one that does not is short, and the complete list is announced
+        exactly once
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - "No new clock and no constant bound: the wait is the existing
+    `connectRetryMs` of packages/work/src/clocks.ts"
+  - No sleep or retry is added to a test; the tests wait on the message they
+    expect
+  - No key is added to a stored record or a public file
+  - "A tool call (not a list) keeps its present waiting: only `tools/list` is
+    bounded"
+outOfScope:
+  - "A client that has no listen open: it is told nothing and reconnects, as
+    today"
+  - "The sessions already open on a release before this one: they lost the
+    announcement and need `/mcp reconnect` once"
+  - Why the Host accepts and does not answer for more than 30 s during `system
+    update`
+  - The Claude Code client's own 30 s limit of a request
+id: i-58
