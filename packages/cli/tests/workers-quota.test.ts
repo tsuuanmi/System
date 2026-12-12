@@ -3,7 +3,31 @@ import { test } from 'node:test'
 import * as cli from '../src/cli.ts'
 import { quotaLine } from '../src/cli.ts'
 import { fakeHost } from './fake-host.ts'
-import type { QuotaReport } from '../../runtime-cli/src/quota.ts'
+
+async function runWorkers(view: Record<string, unknown>, args: string[] = [], onParams?: (params: unknown) => void) {
+  let output = ''
+  let run: cli.Run | undefined
+  const program = cli.buildProgram(
+    fakeHost({
+      'workers.list': (params) => {
+        onParams?.(params)
+        return view
+      },
+    }),
+    {
+      out: (text: string) => {
+        output += text
+      },
+    } as Parameters<typeof cli.buildProgram>[1],
+    (selected) => {
+      run = selected
+    },
+  )
+  program.exitOverride()
+  await program.parseAsync(['node', 'system', 'workers', ...args])
+  assert.equal(await run!(), 0)
+  return output
+}
 
 const now = new Date(2026, 10, 10, 12).getTime()
 const observedAt = new Date(now - 120_000).toISOString()
@@ -51,22 +75,7 @@ test('workers keeps account lines and prints exactly one quota line per account'
     },
     { ref: 'web/chatgpt/x', runtime: 'web', available: false, reason: 'disabled', quota: { unreadable: 'a web account has no quota reader' } },
   ]
-  let output = ''
-  let run: cli.Run | undefined
-  const program = cli.buildProgram(
-    fakeHost({ 'workers.list': () => ({ registered: ['codex/x1'], accounts }) }),
-    {
-      out: (text: string) => {
-        output += text
-      },
-    } as Parameters<typeof cli.buildProgram>[1],
-    (selected) => {
-      run = selected
-    },
-  )
-  program.exitOverride()
-  await program.parseAsync(['node', 'system', 'workers'])
-  assert.equal(await run!(), 0)
+  const output = await runWorkers({ registered: ['codex/x1'], accounts })
   assert.match(output, /^registered: codex\/x1\n/)
   assert.ok(output.includes(`${'codex/x1'.padEnd(22)} available   0.166.0  [provider account: unknown] (codex)\n`))
   assert.ok(output.includes(`${'web/chatgpt/x'.padEnd(22)} unavailable  - disabled (web)\n`))
@@ -98,22 +107,7 @@ test("workers shows an Account's capabilities on one line", async () => {
   const accounts = [
     { ref: 'codex/x1', runtime: 'codex', available: true, reason: 'registered', capabilities: ['repo.read', 'repo.write', 'research', 'tier.standard'] },
   ]
-  let output = ''
-  let run: cli.Run | undefined
-  const program = cli.buildProgram(
-    fakeHost({ 'workers.list': () => ({ registered: ['codex/x1'], accounts }) }),
-    {
-      out: (text: string) => {
-        output += text
-      },
-    } as Parameters<typeof cli.buildProgram>[1],
-    (selected) => {
-      run = selected
-    },
-  )
-  program.exitOverride()
-  await program.parseAsync(['node', 'system', 'workers'])
-  assert.equal(await run!(), 0)
+  const output = await runWorkers({ registered: ['codex/x1'], accounts })
   assert.match(output, /\n  capabilities: repo\.read, repo\.write, research, tier\.standard\n/)
   assert.doesNotMatch(output, /^  abilities:/m)
 })
@@ -129,27 +123,11 @@ test('workers ends with the room line, after every account line, and passes --re
       { repository: '/w/Other', error: 'repository unreadable' },
     ],
   }
-  let output = ''
-  let run: cli.Run | undefined
-  const program = cli.buildProgram(
-    fakeHost({
-      'workers.list': (params) => {
-        seen.push(params)
-        return { registered: ['codex/x1'], accounts: [{ ref: 'codex/x1', runtime: 'codex', available: true, reason: 'registered' }], room }
-      },
-    }),
-    {
-      out: (text: string) => {
-        output += text
-      },
-    } as Parameters<typeof cli.buildProgram>[1],
-    (selected) => {
-      run = selected
-    },
+  const output = await runWorkers(
+    { registered: ['codex/x1'], accounts: [{ ref: 'codex/x1', runtime: 'codex', available: true, reason: 'registered' }], room },
+    ['--repo', '/w/System', '--repo', '/w/Other'],
+    (params) => seen.push(params),
   )
-  program.exitOverride()
-  await program.parseAsync(['node', 'system', 'workers', '--repo', '/w/System', '--repo', '/w/Other'])
-  assert.equal(await run!(), 0)
   assert.deepEqual(seen, [{ repository: ['/w/System', '/w/Other'] }])
   assert.ok(
     output.endsWith('room: 3 of 8 Accounts free (slot and Headroom under Ceiling); quota unknown: web/chatgpt/x; Ready Items: System 5, Other unknown\n'),
@@ -168,22 +146,7 @@ test('workers prints busy entries under busy Accounts and free under idle ones',
     { account: 'codex/x1', work: 'work:1', repository: '/w/System', item: 'busy-1', step: 'implement', since: '2026-11-28T05:00:00.000Z' },
     { account: 'claude-code/x2', work: 'work:2', step: 'task', since: '2026-11-28T05:01:00.000Z', uncertain: true as const },
   ]
-  let output = ''
-  let run: cli.Run | undefined
-  const program = cli.buildProgram(
-    fakeHost({ 'workers.list': () => ({ registered: accounts.map((a) => a.ref), accounts, busy }) }),
-    {
-      out: (text: string) => {
-        output += text
-      },
-    } as Parameters<typeof cli.buildProgram>[1],
-    (selected) => {
-      run = selected
-    },
-  )
-  program.exitOverride()
-  await program.parseAsync(['node', 'system', 'workers'])
-  assert.equal(await run!(), 0)
+  const output = await runWorkers({ registered: accounts.map((a) => a.ref), accounts, busy })
   const blocks = output
     .trimEnd()
     .split(/\n(?=\S)/)

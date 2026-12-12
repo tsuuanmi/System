@@ -10,7 +10,7 @@ import { git } from '@system/git'
 import { CHECKS_FILE, branchRef, checkSelected, parseChecksFile, repositoryConfig } from '@system/work/contract'
 
 /** The files that differ from `base`, as paths from the repository's top: committed, staged and unstaged changes, and untracked files (not ignored ones). */
-export async function changedFiles(top: string, base: string): Promise<string[]> {
+async function changedFiles(top: string, base: string): Promise<string[]> {
   const split = (text: string): string[] => text.split('\0').filter(Boolean)
   const tracked = split(await git(top, ['diff', '--name-only', '-z', '--no-renames', base, '--']))
   const untracked = split(await git(top, ['ls-files', '-z', '--others', '--exclude-standard']))
