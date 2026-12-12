@@ -181,7 +181,7 @@ evade policy.
    authority, the operator's Intent and measures) and treats what makes
    up for a model's weakness as scaffolding to remove once a newer
    model no longer needs it. [ADR-0044](../decisions/ADR-0044-build-for-a-smarter-model.md)
-   (proposed) says how.
+   says how.
 
 ## Success means
 

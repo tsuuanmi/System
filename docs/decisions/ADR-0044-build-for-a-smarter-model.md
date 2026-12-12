@@ -1,15 +1,15 @@
 ---
 id: ADR-0044
 type: decision
-status: proposed
+status: accepted
 date: 2026-12-12
-summary: "Proposed: System invests in what grows in value as models get smarter (the Work and Artifact ledger, exact-subject verification, effects, the operator's authority, the Intent and the headline measure, a provider-neutral Worker registry) and marks what makes up for a model's weakness as scaffolding, tried without on the next 20 real Works when a model changes and deleted when nothing is worse; authority has three levels and never grows with capability alone; an Item is clear, not small; no replay machine is built; the web Runtime is a durable channel with three stop conditions."
+summary: "System invests in what grows in value as models get smarter (the Work and Artifact ledger, exact-subject verification, effects, the operator's authority, the Intent and the headline measure, a provider-neutral Worker registry) and marks what makes up for a model's weakness as scaffolding, tried without on the next 20 real Works when a model changes and deleted when nothing is worse; authority has three levels and never grows with capability alone; an Item is clear, not small; no replay machine is built; the web Runtime is a durable channel with three stop conditions."
 related: [ADR-0003, ADR-0012, ADR-0013, ADR-0018, ADR-0019, ADR-0020, ADR-0026, ADR-0029, ADR-0031, RES-0033]
 ---
 
 # Build for a smarter model
 
-Proposed. The operator set the principle on 2026-12-12 (Charter philosophy 15) and settled the decisions below the
+Accepted 2026-12-12 by the operator, who set the principle (Charter philosophy 15) and settled the decisions below the
 same day in a grilling session; the analysis is the product-direction report of that day.
 
 ## Context
