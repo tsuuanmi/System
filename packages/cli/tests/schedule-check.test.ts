@@ -51,8 +51,6 @@ const fieldsFor = (reason: string) => ({
           ? { kind: 'adapter' }
           : { kind: 'check', check: 'unit' },
 })
-const NOW = Date.parse('2026-11-28T00:00:00.000Z')
-const day = (n: number) => new Date(NOW + n * 86_400_000).toISOString()
 const account = (ref: string, extra: Record<string, unknown> = {}) => ({ ref, runtime: 'claude', available: true, reason: 'ready', ...extra })
 
 /** A Host that answers `workers.list` with `view`, and fails the test on anything that would start something. */

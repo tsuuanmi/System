@@ -56,7 +56,6 @@ function makeRepo(workflows: Record<string, string> = {}) {
   return dir
 }
 
-/** Admitted just now, so the 7-day window of the two-failed-Works rule counts it whenever the tests run. */
 /** The failure fields a Runtime would have written for a reason these fixtures name: classification reads fields, never the words. */
 const fieldsFor = (reason: string) => ({
   failure: reason.includes('credits')
@@ -69,6 +68,7 @@ const fieldsFor = (reason: string) => ({
           ? { kind: 'adapter' }
           : { kind: 'check', check: 'unit' },
 })
+/** Admitted just now, so the 7-day window of the two-failed-Works rule counts it whenever the tests run. */
 const RECENT = new Date(Date.now() - 3_600_000).toISOString()
 const OLD = new Date(Date.now() - 9 * 86_400_000).toISOString()
 

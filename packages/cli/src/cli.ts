@@ -112,7 +112,7 @@ interface BusyAttempt {
   uncertain?: true
 }
 
-export interface WorkersView {
+interface WorkersView {
   registered: string[]
   /** How many Accounts could take one more parallel Work: see `workers.list`. */
   room?: { accounts: number; free: number; unknown: string[]; ready: { repository: string; count?: number; error?: string }[] }
@@ -125,8 +125,7 @@ export interface WorkersView {
     note?: string
     providerAccount?: string
     available: boolean
-    reason: string /** ISO time the Runtime says the sign-in ends, when it says. */
-    credentialExpiresAt?: string
+    reason: string
     version?: string
     capabilities?: string[]
     models?: Record<string, string>
@@ -769,11 +768,7 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
         }
         const escaped = options.escaped === undefined ? undefined : Number(options.escaped)
         if (escaped !== undefined && !(Number.isInteger(escaped) && escaped >= 0)) throw new Error('--escaped is a count')
-        const report = await host.call('work.report', {
-          since: options.since!,
-          ...(options.until === undefined ? {} : { until: options.until }),
-          ...(escaped === undefined ? {} : { escaped }),
-        })
+        const report = await host.call('work.report', given({ since: options.since!, until: options.until, escaped }))
         // A date with no zone is read as UTC, not as the caller's local time: say which instant that is.
         const sinceUtc = zonelessUtc(options.since!)
         if (sinceUtc) io.err(`system: --since ${options.since} has no zone and is read as UTC: ${sinceUtc}\n`)
@@ -947,6 +942,6 @@ const worst = (statuses: string[]): string => {
 export const EXIT_HOST_UNREACHABLE = 6
 
 /** succeeded 0, failed 1, held for the operator 3, not terminal 4, cancelled 5 (6 is `work wait`'s, not a Work status). */
-export function exitCode(status: string): number {
+function exitCode(status: string): number {
   return { succeeded: 0, failed: 1, held: 3, cancelled: 5 }[status] ?? 4
 }
