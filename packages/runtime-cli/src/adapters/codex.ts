@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write'
+import { readSafe } from '@system/attempt'
 import type { AttemptSummary, FailureFields, Progress } from '@system/work'
 import { jsonEvents, unknownSummary } from '../attempt-summary.ts'
 import { exclusiveHome } from '../exclusive-home.ts'
@@ -161,11 +162,16 @@ function summarize(output: string): AttemptSummary {
 
 const digest = (path: string) => (existsSync(path) ? createHash('sha256').update(readFileSync(path)).digest('hex') : '')
 
-/** Copy a refreshed `auth.json` back, one at a time for the Account's home: a later refresh replaces an earlier one, none is dropped (codexhome-1). */
-export function keepRefreshedAuth(auth: { attempt: string; account: string; before: string }): Promise<void> {
+/**
+ * Copy a refreshed `auth.json` back, one at a time for the Account's home: a later refresh replaces an earlier one, none is dropped (codexhome-1).
+ * The staged file is read once through `readSafe` under the trusted attempt directory; a missing or refused one (a link the Worker made, a
+ * replaced `codex-home`) leaves the Account's login untouched, and the digest and the written bytes are the same bytes.
+ */
+export function keepRefreshedAuth(auth: { dir: string; account: string; before: string }): Promise<void> {
   return exclusiveHome(resolve(dirname(auth.account)), async () => {
-    if (!existsSync(auth.attempt) || digest(auth.attempt) === auth.before) return
-    await writeFileAtomic(auth.account, readFileSync(auth.attempt), { mode: 0o600 })
+    const staged = readSafe(auth.dir, join('codex-home', 'auth.json'))
+    if (staged.state !== 'read' || createHash('sha256').update(staged.data).digest('hex') === auth.before) return
+    await writeFileAtomic(auth.account, staged.data, { mode: 0o600 })
   })
 }
 
@@ -184,7 +190,7 @@ export const codex: CliAdapter = {
         // A fresh CODEX_HOME per attempt holding only auth.json: no memories or history carry over (ADR-0005); the copy is not made while another copies the file back.
         return exclusiveHome(resolve(dirname(source)), async () => {
           copyFileSync(source, join(home, 'auth.json'))
-          const auth = { attempt: join(home, 'auth.json'), account: source, before: digest(source) }
+          const auth = { dir, account: source, before: digest(source) }
           return { env: { CODEX_HOME: home }, finish: () => keepRefreshedAuth(auth) }
         })
       },

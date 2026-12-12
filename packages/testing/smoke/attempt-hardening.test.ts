@@ -5,6 +5,7 @@
 import assert from 'node:assert/strict'
 import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { fakeCodexHome } from '../support/accounts.ts'
 import { after, before, test } from 'node:test'
 import { layerSkip } from '../support/layer-gate.ts'
 import { systemCli } from '../support/cli.ts'
@@ -24,6 +25,8 @@ const workflow = join(home, 'hardening.yaml')
 const tools = join(home, 'tools')
 const agent = join(tools, 'hardening-agent.mjs')
 const target = join(home, 'host-only', 'marker')
+const codexWorkflow = join(home, 'hardening-codex.yaml')
+const codexHome = join(home, 'codex-account')
 
 before(async () => {
   if (skip) return
@@ -33,6 +36,21 @@ before(async () => {
   copyFileSync(join(import.meta.dirname, '..', 'support', 'hardening-agent.mjs'), agent)
   copyFileSync(join(import.meta.dirname, '..', '..', 'runtime-cli', 'tests', 'fake-agent.mjs'), join(tools, 'fake-agent.mjs'))
   writeFileSync(target, MARKER)
+  fakeCodexHome(codexHome, 'acct')
+  writeFileSync(
+    codexWorkflow,
+    `schema: system.workflow/v1
+id: hardening-codex
+version: 1
+steps:
+  - id: write
+    capabilities: [hardening.codex]
+    inputs:
+      brief: $work.input
+    outputs: [result]
+    instructions: write the output
+`,
+  )
   writeFileSync(
     workflow,
     `schema: system.workflow/v1
@@ -54,6 +72,7 @@ steps:
       $patch: 'replace',
       accounts: [
         { ref: 'claude-code/1', runtime: 'claude-code', capabilities: ['hardening.write'], command: agent, tokenRef: 'CLAUDE_CODE_OAUTH_TOKEN', sandbox: true },
+        { ref: 'codex/1', runtime: 'codex', capabilities: ['hardening.codex'], command: agent, codexHome, sandbox: true },
       ],
     })}\n`,
   )
@@ -83,6 +102,19 @@ test('i-31: a sandboxed Worker links output slots to a Host-only file and none o
   assert.deepEqual(Object.keys(step.outputs ?? {}), [])
   assert.deepEqual(Object.keys(step.partial ?? {}), ['safe'], 'the safe sibling stays available')
   assert.equal(system(['artifact', 'cat', step.partial!.safe!]).stdout, 'safe safe\n')
+  for (const file of files(join(home, 'system'))) {
+    if (statSync(file).size < 50_000_000) assert.equal(readFileSync(file).includes(MARKER), false, `${file} holds the marker`)
+  }
+})
+
+test('i-32: a Codex Worker links staged auth.json to a Host file and the Account login stays unchanged', { skip, timeout: 300_000 }, () => {
+  const login = readFileSync(join(codexHome, 'auth.json'))
+  const brief = system(['task', 'new', '--text', `brief FAKE:outputs LINK-AUTH TARGET:${target}`])
+  assert.equal(brief.status, 0, brief.stderr)
+  const ran = system(['work', 'submit', '--workflow', codexWorkflow, '--input', brief.stdout.trim()])
+  const shown = system(['work', 'show', ran.stdout.trim().split('\n')[0]!]).stdout
+  assert.equal(JSON.parse(shown).state.status, 'succeeded', ran.stderr)
+  assert.deepEqual(readFileSync(join(codexHome, 'auth.json')), login)
   for (const file of files(join(home, 'system'))) {
     if (statSync(file).size < 50_000_000) assert.equal(readFileSync(file).includes(MARKER), false, `${file} holds the marker`)
   }

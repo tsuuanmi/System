@@ -1,6 +1,6 @@
 /** The Runtime adapters (adapters/): one per CLI Runtime, found by name, so no other module branches on a Runtime's name. */
 import assert from 'node:assert/strict'
-import { readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { linkSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fakeCodexHome, tempDir } from '../../testing/support/accounts.ts'
@@ -71,6 +71,48 @@ test('Codex preflight refuses without auth.json; staging copies it into a fresh 
   writeFileSync(join(staged.env.CODEX_HOME!, 'auth.json'), '{"refreshed":true}')
   await staged.finish()
   assert.equal(readFileSync(join(home, 'auth.json'), 'utf8'), '{"refreshed":true}')
+})
+
+test('i-32: refused staged auth leaves Account bytes unchanged and valid refreshed auth still copies back', async () => {
+  const adapter = adapterFor('codex')!
+  const home = fakeCodexHome(undefined, 'acct')
+  const original = readFileSync(join(home, 'auth.json'), 'utf8')
+  const outside = join(tempDir(), 'host-file')
+  writeFileSync(outside, 'HOST-ONLY')
+  const pre = await adapter.preflight(account('codex', { codexHome: home }))
+  assert.ok('stage' in pre)
+  const unchanged = () => assert.equal(readFileSync(join(home, 'auth.json'), 'utf8'), original)
+  const mutations: Record<string, (dir: string) => void> = {
+    absent: (dir) => rmSync(join(dir, 'codex-home', 'auth.json')),
+    symlink: (dir) => (rmSync(join(dir, 'codex-home', 'auth.json')), symlinkSync(outside, join(dir, 'codex-home', 'auth.json'))),
+    'hard link': (dir) => (rmSync(join(dir, 'codex-home', 'auth.json')), linkSync(outside, join(dir, 'codex-home', 'auth.json'))),
+    'non-regular': (dir) => (rmSync(join(dir, 'codex-home', 'auth.json')), mkdirSync(join(dir, 'codex-home', 'auth.json'))),
+    'linked home': (dir) => {
+      const real = tempDir()
+      writeFileSync(join(real, 'auth.json'), '{"refreshed":"elsewhere"}')
+      renameSync(join(dir, 'codex-home'), join(dir, 'moved'))
+      symlinkSync(real, join(dir, 'codex-home'))
+    },
+  }
+  for (const [name, mutate] of Object.entries(mutations)) {
+    const dir = tempDir()
+    const staged = await pre.stage(dir)
+    mutate(dir)
+    await staged.finish()
+    unchanged()
+    assert.equal(readFileSync(outside, 'utf8'), 'HOST-ONLY', name)
+  }
+  // Unchanged bytes are not rewritten.
+  const same = await pre.stage(tempDir())
+  utimesSync(join(home, 'auth.json'), 1, 1)
+  await same.finish()
+  assert.equal(statSync(join(home, 'auth.json')).mtimeMs, 1000)
+  // A legitimate refresh still copies back, with mode 0600.
+  const good = await pre.stage(tempDir())
+  writeFileSync(join(good.env.CODEX_HOME!, 'auth.json'), '{"refreshed":true}')
+  await good.finish()
+  assert.equal(readFileSync(join(home, 'auth.json'), 'utf8'), '{"refreshed":true}')
+  assert.equal(statSync(join(home, 'auth.json')).mode & 0o777, 0o600)
 })
 
 test('two Attempts of one Codex Account that end together both keep their refresh (codexhome-1)', async () => {
