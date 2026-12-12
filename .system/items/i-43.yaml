@@ -1,0 +1,123 @@
+id: i-43
+title: A change whose check fails once while the base passes is run once more,
+  and the flaky test is named
+goal: "Today `decide` goes on with `fail` as soon as the base passes the failed
+  check, so a flaky test fails the Work (the re-run of sc-13 happens only when
+  the base fails too). When every check that failed on the change passes on the
+  base, run those checks once more on the change: the evidence is change, base,
+  change. When the second run passes the verdict is `pass` with the existing
+  `flaky: { checks }` field and the reason's note (no new key); the first run's
+  `check-run@1` Artifact stays in the verdict's `evidence`, so the flaky test is
+  named there by the JUnit report. When it fails again the verdict is `fail` as
+  today, with the three runs as evidence. One recorded re-run, never a retry
+  until it passes; a check that passes on its first run is not run again; a
+  subject that is the base is not run twice. This Item comes after the Item of
+  this Intent that makes a failed unit check name its file and test from Node's
+  JUnit report: it reads the test names that Item records in the evidence of the
+  first run (find where it stores them; the first run's check-run@1 is already
+  in `evidence`, so no key is needed; if the names are in a new Artifact kind,
+  that Item adds it, and this one only keeps it in the evidence). `system work
+  report` lists the flaky test of a recovered Work by reading that evidence
+  Artifact at report time; if it cannot be named without a new key in
+  `flakySchema` (strict, in packages/work/src/failure.ts), stop at the evidence
+  and leave the key to release 2 (a stored key takes two releases: reader
+  first)."
+anchors:
+  - path: packages/verifiers/src/check-plan.ts
+    excerpt: "  if (baseFailed && failedNames.every((name) => baseFailed.has(name))) {"
+  - path: packages/verifiers/src/check-plan.ts
+    excerpt: "  return { kind: 'go-on', failed, baseNote, ...(flaky ? { flaky } : {}) }"
+  - path: packages/verifiers/src/checks.ts
+    excerpt: "        flaky = decision.flaky"
+  - path: packages/work/src/failure.ts
+    excerpt: "export const flakySchema = z.object({ firstRun: z.string().optional(),
+      checks: z.array(z.string()).optional() }).strict()"
+  - path: packages/work/src/failures.ts
+    excerpt: "  if (event.verdict === 'pass' && event.flaky) return 'rerun'"
+  - path: packages/verifiers/tests/check-plan.test.ts
+    excerpt: "test('decide: the base passes the failed check: go on with `fail` and
+      a note, no re-run', async () => {"
+  - path: packages/verifiers/tests/verifiers.test.ts
+    excerpt: test('a check that passes on the base keeps the fail verdict, and the
+      base was run', async () => {
+  - path: packages/testing/smoke/verify.test.ts
+    excerpt: "  test('Software Engineering: a change failing a check fails the Work
+      with the check named', async () => {"
+files:
+  - path: packages/verifiers/src/check-plan.ts
+    why: decide re-runs the change once when the base passes every failed check
+  - path: packages/verifiers/src/checks.ts
+    why: keep the first run in the evidence and give the pass the `flaky` field
+  - path: packages/work/src/failures.ts
+    why: work report lists the named flaky test of a recovered Work, from the
+      evidence
+  - path: packages/work/src/summary.ts
+    why: the report's flaky listing
+  - path: packages/verifiers/README.md
+    why: the re-run when the base passes, and that it is one
+  - path: docs/operations/recovery.md
+    why: the re-run rule
+  - path: packages/verifiers/tests/check-plan.test.ts
+    why: pins the decide tests 'the base passes the failed check ... no re-run' (it
+      changes) and 'the base fails only some' (it keeps)
+  - path: packages/verifiers/tests/verifiers.test.ts
+    why: pins 'a check that passes on the base keeps the fail verdict, and the base
+      was run', 'a failing verdict says per check whether the base fails it too
+      or the change broke it (reopen-1)', 'a change whose own helper breaks a
+      check is failed, not held, though the base passes it (vf-1)', 'basetip-1'
+      and 'reopentip-1' (the run counts and evidence change)
+  - path: packages/testing/smoke/verify.test.ts
+    why: "'a change failing a check fails the Work' now runs it twice"
+  - path: packages/work/tests/failures.test.ts
+    why: the one meaning of flaky
+tests:
+  - path: packages/verifiers/tests/check-plan.test.ts
+    name: "i-43: decide: the base passes the failed check, so the change runs once
+      more; a pass is flaky and a second failure is `fail`, with no third run"
+    redFirst: true
+  - path: packages/verifiers/tests/verifiers.test.ts
+    name: "i-43: a check that fails once on the change and passes on the base and on
+      a re-run passes with flaky, three runs in the evidence; failing again it
+      fails"
+    redFirst: true
+  - path: packages/testing/smoke/verify.test.ts
+    name: "i-43: through a real Host, a check that fails once and passes on its
+      re-run lets the Work succeed, and system work report lists the flaky test"
+    redFirst: true
+entry: packages/testing/smoke/verify.test.ts
+doneWhen:
+  - text: A check that fails on the change and passes on the base runs once more on
+      the change; the evidence holds both change runs and the base run in that
+      order; a second failure is `fail` as today, a pass is `pass` with the
+      `flaky` field naming the check, and no run is made a third time
+    test:
+      path: packages/verifiers/tests/verifiers.test.ts
+      name: "i-43: a check that fails once on the change and passes on the base and on
+        a re-run passes with flaky, three runs in the evidence; failing again it
+        fails"
+  - text: "`decide` re-runs only when the base passes every failed check, and the
+      checks that fail on the base too keep the sc-13 path"
+    test:
+      path: packages/verifiers/tests/check-plan.test.ts
+      name: "i-43: decide: the base passes the failed check, so the change runs once
+        more; a pass is flaky and a second failure is `fail`, with no third run"
+  - text: Through a real Host the Work of a check that fails once succeeds and
+      `system work report` lists the flaky test by its name
+    test:
+      path: packages/testing/smoke/verify.test.ts
+      name: "i-43: through a real Host, a check that fails once and passes on its
+        re-run lets the Work succeed, and system work report lists the flaky
+        test"
+after:
+  - i-42
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - One recorded re-run; never a retry until it passes, a sleep or a skipped test
+  - No new key in a stored record or a public file; the `flaky` field of a pass
+    keeps its shape
+  - Both runs are recorded in the evidence in order
+outOfScope:
+  - A new key in `flakySchema` for the test names (release 2, reader first)
+  - The JUnit report and the test names themselves (another Item of this Intent)
+  - Recording the flaky test as an Escaped defect automatically

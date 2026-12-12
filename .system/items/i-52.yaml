@@ -1,0 +1,181 @@
+id: i-52
+title: Five write operations honour commandId, also across a Host restart
+goal: "Prototype note
+  sha256:871744c6e5847dc85d53f905a94291db4173c898a9e9c52bfd3f0ef39963b457
+  (branch proto/command-id, reference only). Measured through a real Host: the
+  same `commandId` sent twice to `defect.add`, `defect.withdraw`,
+  `artifact.confirm` and `release.approve` gives two different Artifacts (the
+  content holds `date: input.date ?? now`, or `at: now`), and `item.new` gives
+  `i-1` then `i-2` and writes a second file. `work.*` and `approval.decide`
+  already do it once per id through the private `Host.once` in
+  packages/work/src/host.ts (in memory, plus the receipt in the Work record);
+  these five have nothing. Add a public `Host.command(commandId, op, args, act)`
+  that reuses the same hash-of-args check, the same \"different arguments\"
+  refusal and the same joining of an in-flight repeat, and, besides the memory,
+  puts the first successful result in a NEW table `commands` of the
+  `system_work` domain (key: the commandId; value: `{ args, result }`, strict
+  schema), read again after a Host restart. Route the five operations through
+  it; the hashed args are the params without `commandId` plus the caller's
+  `operatorId`. A repeat with the same id and args returns the first result,
+  also after a restart (the same `i-<n>`, no second file, the same Artifact ID);
+  the same id with other args is refused with the existing \"different
+  arguments\" error; two different ids with equal content still make two Items.
+  A refusal stays remembered in memory exactly as `Host.once` does today (i-54
+  changes that). If the table write fails after the act succeeded, the result
+  rejects (small window; say so in packages/work/README.md). `item.claim` and
+  `item.release` stay in memory only (operator decision), `intent.new`,
+  `item.update`, `artifact.put` are content-idempotent and untouched, `task.new`
+  is untouched. The table is new, no key is added to any existing record.
+  Whether the previous release opens a `system_work` store with an extra table
+  is NOT shown by the code (the domain library is the external
+  `@deepseek-ai/dsh-storage-domain`, whose `domain.table(name)` throws only for
+  a name the caller's own declaration lacks; nothing in this repository
+  exercises a store with an unknown table), so the upgrade rehearsal must prove
+  it: the rehearsal runs a `defect.add` with a commandId on the new release
+  before the revert, then after the revert the previous release's Host starts
+  and its `work show` still reads. `item_ids` was added the same way in e688b2e6
+  (i-1)."
+anchors:
+  - path: packages/work/src/host.ts
+    excerpt: private once<T>(
+  - path: packages/work/src/host.ts
+    excerpt: if (!commandId) return act(undefined, () => started?.())
+  - path: packages/work/src/index.ts
+    excerpt: "tables: { work: domainTable(workRecordSchema), claims:
+      domainTable(claimSchema), item_ids: domainTable(itemIdsSchema) },"
+  - path: packages/work/src/index.ts
+    excerpt: const itemIds = domain.table('item_ids') as unknown as ItemIdsTable
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "handler: (_host, { commandId: _id, ...p }, caller) =>
+      services.operatorRecords.add('defect', p, caller),"
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "handler: (_host, { commandId: _id, ...p }, caller) =>
+      services.operatorRecords.add('withdrawal', p, caller),"
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "handler: (_host, { commandId: _id, ...p }, caller) =>
+      services.operatorRecords.add('confirmation', p, caller),"
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "return services.operatorRecords.add('approval', { commit:
+      p.commit.toLowerCase() }, caller)"
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "handler: (_host, p) => services.writeItem(p.repository, p.item, 'new'),"
+  - path: .system/checks.yaml
+    excerpt: "paths: [packages/install/**, packages/host/**,
+      packages/host-protocol/**, packages/cli/src/bin.ts,
+      packages/cli/package.json, packages/doctor/src/profile-migration.ts,
+      packages/work/src/record.ts,"
+  - path: packages/install/bin/upgrade-rehearsal.mjs
+    excerpt: "log(`ok: the previous release read ${installWork} after the revert,
+      with its terminal event`)"
+files:
+  - path: packages/work/src/host.ts
+    why: public `command` over the same hash check and joining as `once`; the
+      durable read and write of a first successful result
+  - path: packages/work/src/index.ts
+    why: declare the `commands` table in `workDomain`, hand it to the Host, and
+      expose `command` to the services
+  - path: packages/host-protocol/src/operations.ts
+    why: the five handlers call it; the `Services`/`Host` types gain `command`
+  - path: packages/work/tests/host.test.ts
+    why: "unit tests of `command`: repeat, different args, in-flight join, restart"
+  - path: packages/testing/smoke/command-id.test.ts
+    why: "smoke through a real Host: each of the five twice with one commandId, and
+      item.new across a Host restart"
+    new: true
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    why: the rehearsal reverts with the `commands` table present and rows in it
+  - path: packages/install/bin/upgrade-rehearsal.mjs
+    why: before the revert, write a row with `defect.add` and a commandId through
+      the new Host; after it, the previous release starts and reads
+  - path: .system/checks.yaml
+    why: add packages/work/src/index.ts to the `upgrade` check's `paths` (it defines
+      the table); the value changes, no key
+  - path: packages/work/README.md
+    why: the `commands` table, one row per such write, never pruned
+  - path: docs/architecture/host.md
+    why: which operations the Host honours the commandId for, and that it survives a
+      restart
+tests:
+  - path: packages/testing/smoke/command-id.test.ts
+    name: defect.add, defect.withdraw, artifact.confirm, release.approve and
+      item.new with the same commandId twice give one result
+    redFirst: true
+  - path: packages/testing/smoke/command-id.test.ts
+    name: a repeat of item.new after a Host restart gives the same i-<n> and no
+      second file
+    redFirst: true
+  - path: packages/work/tests/host.test.ts
+    name: "command: a repeat returns the first result, different arguments are
+      refused, the result survives a restart"
+    redFirst: true
+  - path: packages/work/tests/host.test.ts
+    name: "a refusal is remembered: the same retry again gives the same error, a
+      different one is refused"
+  - path: packages/testing/smoke/items.test.ts
+    name: "itemf-5: a claim then item.release leaves the Item todo and a second
+      release is refused"
+  - path: packages/testing/smoke/defect.test.ts
+    name: defect.add supersedes and defect.withdraw correct a record; work report
+      counts neither
+  - path: packages/testing/smoke/confirm.test.ts
+    name: artifact.confirm stores a confirmation@1 and the report counts it, with a
+      settled Intent and not an unsettled one
+  - path: packages/testing/smoke/items.test.ts
+    name: "i-1: item.new without an id gives i-1, then i-2; a deleted uncommitted
+      file's ID is not given again; two calls at once get different IDs"
+  - path: packages/testing/smoke/intent.test.ts
+    name: intent.new returns an ID that artifact show reads as intent@1; supersedes
+      is checked and a body is required
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    name: an update from the last release keeps this commit as the release, with its
+      afterInstall Verdict passed
+entry: packages/testing/smoke/command-id.test.ts
+doneWhen:
+  - text: Through a real Host, the same commandId twice gives the same Artifact ID
+      (defect.add, defect.withdraw, artifact.confirm, release.approve) and the
+      same `i-<n>` with one file (item.new); it was red before
+    test:
+      path: packages/testing/smoke/command-id.test.ts
+      name: defect.add, defect.withdraw, artifact.confirm, release.approve and
+        item.new with the same commandId twice give one result
+  - text: After a Host restart the repeat of `item.new` gives the same `i-<n>` and
+      no second file
+    test:
+      path: packages/testing/smoke/command-id.test.ts
+      name: a repeat of item.new after a Host restart gives the same i-<n> and no
+        second file
+  - text: The same commandId with different arguments is refused; two ids with equal
+      content make two Items
+    test:
+      path: packages/work/tests/host.test.ts
+      name: "command: a repeat returns the first result, different arguments are
+        refused, the result survives a restart"
+  - text: The upgrade rehearsal, with the `commands` table present and a row in it written by the new release, reverts
+      to the previous release, whose Host starts and whose `work show` still reads; the rehearsal is run, not only
+      described (the existing test "an update from the last release keeps this commit as the release, with its afterInstall
+      Verdict passed" in packages/install/tests/upgrade-rehearsal.test.ts still passes)
+  - text: The `upgrade` check's `paths` in .system/checks.yaml names
+      packages/work/src/index.ts; PLAN.md or the README says the table grows one
+      row per such write and is not pruned
+after:
+  - i-51
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - no key is added to any stored record, .system/items, .system/checks.yaml or
+    .system/repository.yaml; the existing `work_*` tables and `item_ids` are
+    unchanged
+  - "`work.*`, `approval.decide`, `item.claim` and `item.release` behave as
+    before"
+  - the receipt in the Work record and the `Host.once` behaviour for Work
+    operations are unchanged
+outOfScope:
+  - "Pruning the `commands` table: it grows one row per item.new, defect.add,
+    defect.withdraw, artifact.confirm and release.approve, never removed; a
+    prune is a later decision"
+  - "Making `item.claim` and `item.release` survive a restart (operator: they
+    stay in memory only)"
+  - Making `date` and `at` in the records deterministic
+  - "A refusal of a command that began nothing: i-54"
+  - "Whether a store with an unknown table is read by a real previous release
+    beyond what the rehearsal runs: not verified in code"

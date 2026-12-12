@@ -4,6 +4,7 @@
 # and writes one summary, the only Artifact the caller reads. There is no
 # verifier: a finished Work means the five outputs exist, not that they are
 # right. Routing is by Role (critique.finding, critique.synthesis).
+# Scaffolding (ADR-0044): one Worker's answer is not trusted alone; removed when one Worker of the best tier is no worse over 20 real Works.
 schema: system.workflow/v1
 id: review
 version: 1

@@ -14,6 +14,7 @@ test('a step that runs node packages/ comes after pnpm install --frozen-lockfile
   })
 })
 
-test('no step passes STATUS.md to check-status.ts', () => {
-  for (const s of steps) assert.ok(!(s.run?.includes('check-status.ts') && s.run.includes('STATUS.md')), `${s.name}: passes STATUS.md`)
+test('the docs job runs check-items.ts and nothing of the retired check-status.ts', () => {
+  assert.ok(steps.some((s) => s.run?.includes('node packages/work/bin/check-items.ts')))
+  for (const s of steps) assert.ok(!s.run?.includes('check-status.ts'), `${s.name}: runs check-status.ts`)
 })

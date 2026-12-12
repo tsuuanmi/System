@@ -14,7 +14,7 @@
 # same verify step failed earlier in the Work; a change to docs alone runs
 # `docs`. How the verifier selects checks: packages/verifiers/README.md.
 # `on:` (ADR-0014, docs/decisions/ADR-0014-checks-in-tiers-by-event.md; the selection is in packages/verifiers/README.md "Events"):
-# a check without `on:` runs on every event (docs, statusmd, install, build, typecheck, unit); secrets, lint, smoke and web run on
+# a check without `on:` runs on every event (docs, items, install, build, typecheck, unit); secrets, lint, smoke and web run on
 # `pull_request` (a Work's checks step) and `release` (`system update`), not on the merge re-check (`merge_group`); smoke-full, upgrade and
 # install-guide run on `merge_group` and `release` (inst-4: a Batch that breaks the update path fails before a Release). `on:` and `paths` both must select a check.
 # One list for all of them, so `install` and `build` run whenever a later
@@ -52,15 +52,14 @@ checks:
     setup: true
     timeoutSeconds: 1200
     paths: &code [packages/**, patches/**, .system/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, eslint.config.js, '!**/*.md', docs/requirements/purpose.md]
-  - name: statusmd
+  - name: items
     preflight: true
-    # Item cm-4: STATUS.md has no problem (bad line, duplicate ID, unknown `after:` ID, cycle). Item itemf-4: it also checks `.system/items/*.yaml` (the zod schema of
-    # `item@1`, so it runs after `install`: `check-items.ts` is loaded only when that directory exists).
-    # Item anchor-1: the Anchor rule (ADR-0029) for the open lines added or changed against SYSTEM_CHECK_BASE.
-    run: node packages/work/bin/check-status.ts STATUS.md
+    # Items itemf-4, anchor-1, i-29: `.system/items/*.yaml` against the zod schema of `item@1` (so it runs after `install`), duplicates, unknown `after:` IDs, cycles,
+    # and the Anchor rule (ADR-0029) for the Item files added or changed against SYSTEM_CHECK_BASE. STATUS.md is not checked.
+    run: node packages/work/bin/check-items.ts
     reads: [base]
     timeoutSeconds: 300
-    paths: [STATUS.md, .system/items/**, .system/item.schema.json, packages/work/bin/check-status.ts, packages/work/bin/check-items.ts, packages/work/src/status-parse.ts, packages/work/src/anchors.ts, packages/work/src/item.ts, .system/checks.yaml]
+    paths: [.system/items/**, .system/item.schema.json, packages/work/bin/check-items.ts, packages/work/src/anchors.ts, packages/work/src/item.ts, .system/checks.yaml]
   - name: build
     run: corepack pnpm build
     setup: true
@@ -70,7 +69,8 @@ checks:
     preflight: true
     run: corepack pnpm typecheck
     timeoutSeconds: 900
-    paths: *code
+    # Item i-35: the `code` list plus what tsconfig.json also includes (scripts/*.ts, scripts/tests); packages/testing/tests/checks-paths-guard.test.ts pins it. Inline: packages/verifiers/tests/checks-paths.test.ts reads inline lists.
+    paths: [packages/**, patches/**, .system/**, package.json, pnpm-lock.yaml, pnpm-workspace.yaml, tsconfig.json, eslint.config.js, '!**/*.md', docs/requirements/purpose.md, scripts/*.ts, 'scripts/tests/**']
   - name: lint
     preflight: true
     on: [pull_request, release]
@@ -98,10 +98,11 @@ checks:
     timeoutSeconds: 1800
     paths: *code
   - name: tools
-    # Item tt-1: the scripts/tests/ tests that need no booted profile.
+    # Item tt-1: the scripts/tests/ tests that need no booted profile. No `paths` (Item i-36): those tests list every tracked file
+    # (no-mcp-sdk-v1) or walk every package (clocks, build-references, docs), and two read .github/workflows/docs.yml and
+    # packages/install/bin/upgrade-rehearsal.mjs, so no list of paths can be shown complete and it runs for every change.
     run: corepack pnpm test:tools
     timeoutSeconds: 900
-    paths: [scripts/**, package.json, .system/checks.yaml, '!**/*.md']
   - name: layers
     # ADR-0025: every package depends only on a lower layer, in its package.json and its imports (TypeScript's preprocessor). The code's
     # paths select it; a change to the test file alone runs it through `tools` (test:tools runs every scripts/tests file).
@@ -147,7 +148,7 @@ checks:
     # host-protocol (the Host the update drains and starts), packages/cli/src/bin.ts and its package.json (`init`, `update`),
     # packages/work's update-path files (profile migration, the Work record schema, which the previous release reads after a revert, releases, release map, the checks file format, the home), packages/verifiers/src/install-check.ts (the afterInstall Verdict)
     # and this file (the rehearsal reads it). Dropped: workflows, schedule, mcp and the rest of cli, verifiers and work.
-    paths: [packages/install/**, packages/host/**, packages/host-protocol/**, packages/cli/src/bin.ts, packages/cli/package.json, packages/doctor/src/profile-migration.ts, packages/work/src/record.ts, packages/work/src/releases.ts, packages/work/src/release-map.ts, packages/work/src/checks-file.ts, packages/work/src/home.ts, packages/verifiers/src/install-check.ts, .system/checks.yaml, '!**/*.md']
+    paths: [packages/install/**, packages/host/**, packages/host-protocol/**, packages/cli/src/bin.ts, packages/cli/package.json, packages/doctor/src/profile-migration.ts, packages/work/src/record.ts, packages/work/src/releases.ts, packages/work/src/release-map.ts, packages/work/src/checks-file.ts, packages/work/src/home.ts, packages/verifiers/src/install-check.ts, packages/artifacts/src/artifacts.ts, packages/artifacts/src/canonical.ts, packages/artifacts/src/envelope.ts, packages/artifacts/src/index.ts, packages/runtime-cli/src/index.ts, packages/verifiers/src/checks.ts, packages/verifiers/src/citations.ts, packages/verifiers/src/index.ts, packages/verifiers/src/plan-items.ts, packages/work/src/branch-names.ts, packages/work/src/controller-types.ts, packages/work/src/conversation.ts, packages/work/src/failure.ts, packages/work/src/index.ts, packages/work/src/item.ts, packages/work/src/kinds.ts, packages/work/src/operator-records.ts, packages/work/src/status-parse.ts, packages/work/src/workflow.ts, .system/checks.yaml, '!**/*.md']
   - name: install-guide
     on: [merge_group, release]
     # Item install-1: a new machine runs System from a clone with one guide. From an empty HOME and the commit under check it runs

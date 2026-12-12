@@ -1,0 +1,88 @@
+id: i-46
+title: An attempt that ends with no output records a failure
+goal: "34 failed attempts since 2026-12-06 ended with `outputs: {}` and no
+  `failure` (prototype note
+  sha256:8ad1afb651af8d45a1b9f3779147923c682f8735c2614944b310cf10a2af2050, group
+  3: 25 web investigate steps that `wrote no output block`, 3 where the Worker
+  threw). `failure@1` already has the kind `adapter` and a free-text `cause`,
+  and `observed` already stores `failure`, so no stored schema changes. Record
+  `{ kind: 'adapter', cause: 'no-output' }` where a Runtime attempt ends failed
+  with its declared outputs missing or empty (`lifecycle.ts`, the two branches
+  that say `wrote no output` and `wrote an empty output`) and `{ kind:
+  'adapter', cause: 'worker-threw' }` where the Worker threw
+  (`worker-attempt.ts`, the catch of the execution). A result that already
+  carries `failure` or `cause` keeps it. `adapter` is an Outside cause and
+  account-retryable (`isAccountRetryableOutside`), so before you write it read
+  how `fold` and the controller use it together with `retryable: true`: the test
+  at controller.test.ts line 1385 (a missing-output failure is tried once more
+  and the Work fails when the second attempt misses too) must stay green
+  unedited. If `adapter` changes that outcome or loops, stop and report in the
+  result rather than choosing another kind. i-44 must have landed: its smoke
+  test uses a Worker that fails with no fields, and this Item moves that fixture
+  to a stand-in that cannot have fields."
+anchors:
+  - path: packages/attempt/src/lifecycle.ts
+    excerpt: "reason: `${o.ref} wrote no output ${noun} for
+      ${captured.missing.join(', ')}`,"
+  - path: packages/attempt/src/lifecycle.ts
+    excerpt: "reason: `${o.ref} wrote an empty output ${noun}"
+  - path: packages/work/src/worker-attempt.ts
+    excerpt: "result: { status: abort.signal.aborted ? 'cancelled' : 'failed',
+      outputs: {}, reason: `the Worker threw: ${(error as Error).message}` },"
+  - path: packages/work/src/worker-attempt.ts
+    excerpt: "const failure: FailureFields | undefined ="
+files:
+  - path: packages/attempt/src/lifecycle.ts
+    why: the missing-output and empty-output results carry the failure
+  - path: packages/work/src/worker-attempt.ts
+    why: the thrown Worker's result carries the failure
+  - path: packages/attempt/tests/lifecycle.test.ts
+    why: asserts these results' reasons (lines 177, 182, 189); add the failure
+      assertion
+  - path: packages/work/tests/controller.test.ts
+    why: lines 353 (a Worker that throws) and 1385 (missing-output retry) pin the
+      behaviour around it
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    why: i-44's smoke test fixture and the report assertions
+tests:
+  - path: packages/attempt/tests/lifecycle.test.ts
+    name: "i-46: a missing or empty output result and a thrown Worker carry failure
+      kind adapter with cause no-output or worker-threw"
+    redFirst: true
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    name: "i-46: through a real Host, a Worker that ends with no output is recorded
+      with a failure and counted under the Outside cause adapter"
+    redFirst: true
+  - path: packages/work/tests/controller.test.ts
+    name: a missing-output failure marked retryable is tried once more, and the Work
+      fails when the second attempt misses too
+entry: packages/testing/smoke/failure-kinds.test.ts
+doneWhen:
+  - text: Through a real Host a Worker that ends with no output gives an attempt
+      with `failure` kind adapter, and `work report` counts it under the cause
+      `adapter`, unrecordedFailures 0
+    test:
+      path: packages/testing/smoke/failure-kinds.test.ts
+      name: "i-46: through a real Host, a Worker that ends with no output is recorded
+        with a failure and counted under the Outside cause adapter"
+  - text: The three producers (missing output, empty output, thrown Worker) write
+      the failure and the existing missing-output retry test passes unedited
+    test:
+      path: packages/attempt/tests/lifecycle.test.ts
+      name: "i-46: a missing or empty output result and a thrown Worker carry failure
+        kind adapter with cause no-output or worker-threw"
+after:
+  - i-44
+  - i-33
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - observed gains no key; the existing `failure` field is used
+  - A Worker's `cancelled` result is never given a failure
+outOfScope:
+  - A Worker-reported `blocked` (finalResult) writes no failure in release 1;
+    i-44 classes it `change-attempt:worker-blocked` at read time and the proper
+    typed field is for release 2
+  - Separating a Site that produced nothing (`site`) from an adapter fault; the
+    prototype note names it and no decision exists
+  - Attempts already stored; i-44 places them as `change-attempt:no-output`

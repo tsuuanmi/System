@@ -1,117 +1,18 @@
-/** in-2: the `statusmd` check and the Item's `(intent: ...)` marker. */
+/** The `items` check: the Anchor rule as a function, and `check-items.ts` as a command over a repository's `.system/items/`. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
 import { makeRepo } from '../../testing/support/repo.ts'
 
-const tool = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'check-status.ts')
-const dir = mkdtempSync(join(tmpdir(), 'check-status-'))
-const sha = (hex: string) => `sha256:${hex.padEnd(64, '0')}`
-const file = (name: string, text: string) => {
-  const p = join(dir, name)
-  writeFileSync(p, text)
-  return p
-}
-// The checks run these tests with SYSTEM_CHECK_BASE set; only the anchor test below sets it on purpose.
+const tool = join(dirname(fileURLToPath(import.meta.url)), '..', 'bin', 'check-items.ts')
+// The checks run these tests with SYSTEM_CHECK_BASE set; the tests that need it set it on purpose.
 const { SYSTEM_CHECK_BASE: _inherited, ...cleanEnv } = process.env
-const run = (...args: string[]) => spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8', env: cleanEnv })
-const STATUS = (...lines: string[]) => file('STATUS.md', ['Aim: x', ...lines, ''].join('\n'))
 
-test('statusmd: an intent prefix that is not exactly one stored intent@1 Artifact is a problem', () => {
-  const stored = file('intents.txt', [sha('abc123def456'), sha('abc123def457'), sha('777777777777')].join('\n') + '\n')
-  const ok = run(STATUS('- [ ] a-1 One (intent: 777777777777)'), '--intents', stored)
-  assert.equal(ok.status, 0, ok.stderr)
-  assert.match(ok.stdout, /no problems/)
-  assert.doesNotMatch(ok.stdout, /note:/)
-
-  const unknown = run(STATUS('- [ ] a-1 One (intent: 000000000000)'), '--intents', stored)
-  assert.equal(unknown.status, 1)
-  assert.match(unknown.stderr, /line 2: Item a-1 names intent 000000000000, which is not a stored intent@1 Artifact/)
-
-  const ambiguous = run(
-    STATUS('- [ ] a-1 One (intent: abc123def456)'),
-    '--intents',
-    file('amb.txt', [sha('abc123def456'), sha('abc123def456'.slice(0, 11) + '6' + 'f')].join('\n')),
-  )
-  assert.equal(ambiguous.status, 1)
-  assert.match(ambiguous.stderr, /intent abc123def456, which matches 2 stored Artifacts/)
-})
-
-test('statusmd: without a reachable store the intent check is skipped and says so; an Item without intent needs no store', () => {
-  const skipped = run(STATUS('- [ ] a-1 One (intent: 000000000000)'))
-  assert.equal(skipped.status, 0, skipped.stderr)
-  assert.match(skipped.stdout, /note: 1 intent prefix not checked/)
-  const plain = run(STATUS('- [ ] a-1 One', '- [ ] a-2 Two (after: a-1)'))
-  assert.equal(plain.status, 0, plain.stderr)
-  assert.doesNotMatch(plain.stdout, /note:/)
-  const bad = run(STATUS('- [ ] a-1 One (after: a-9)'))
-  assert.equal(bad.status, 1)
-  const relOk = run(STATUS('- [ ] a-1 One', '- [ ] a-2 Two (released: a-1)'))
-  assert.equal(relOk.status, 0, relOk.stderr)
-  const relBad = run(STATUS('- [ ] a-1 One (released: a-9)'))
-  assert.equal(relBad.status, 1)
-  assert.match(relBad.stderr, /unknown id a-9/)
-  const relCycle = run(STATUS('- [ ] a-1 One (released: a-2)', '- [ ] a-2 Two (after: a-1)'))
-  assert.equal(relCycle.status, 1)
-  assert.match(relCycle.stderr, /cycle: a-1 -> a-2 -> a-1/)
-})
-
-test('itemlint-1: warns on stderr for open Items missing a tracked path or red first/tests, without changing exit code', () => {
-  const missingBoth = run(STATUS('- [ ] bad-1 Make things better'))
-  assert.equal(missingBoth.status, 0, missingBoth.stderr)
-  assert.match(missingBoth.stdout, /no problems/)
-  const warnLines = missingBoth.stderr.trim().split('\n').filter(Boolean)
-  assert.equal(warnLines.length, 2, missingBoth.stderr)
-  assert.match(warnLines[0]!, /^warning: bad-1: /)
-  assert.match(warnLines[1]!, /^warning: bad-1: /)
-
-  const okRedFirst = run(STATUS('- [ ] ok-1 Update `packages/work/bin/check-status.ts`; red first: fixture warns'))
-  assert.equal(okRedFirst.status, 0, okRedFirst.stderr)
-  assert.equal(okRedFirst.stderr, '')
-
-  const okTests = run(STATUS('- [ ] ok-2 Update .system/checks.yaml and its tests'))
-  assert.equal(okTests.status, 0, okTests.stderr)
-  assert.equal(okTests.stderr, '')
-
-  const onlyPathMissing = run(STATUS('- [ ] miss-1 Fix the thing; red first: fails on base'))
-  assert.equal(onlyPathMissing.status, 0, onlyPathMissing.stderr)
-  assert.equal(onlyPathMissing.stderr.trim().split('\n').filter(Boolean).length, 1, onlyPathMissing.stderr)
-  assert.match(onlyPathMissing.stderr, /^warning: miss-1: /)
-
-  const onlyTestMissing = run(STATUS('- [ ] miss-2 Update packages/work/bin/check-status.ts'))
-  assert.equal(onlyTestMissing.status, 0, onlyTestMissing.stderr)
-  assert.equal(onlyTestMissing.stderr.trim().split('\n').filter(Boolean).length, 1, onlyTestMissing.stderr)
-  assert.match(onlyTestMissing.stderr, /^warning: miss-2: /)
-
-  const doneItem = run(STATUS('- [x] done-1 Already finished without paths or test cue'))
-  assert.equal(doneItem.status, 0, doneItem.stderr)
-  assert.equal(doneItem.stderr, '')
-})
-
-test('itemlint-1: uses git ls-files of the STATUS file repository when checking another repo', () => {
-  const repo = makeRepo({ files: { 'src/app.ts': 'export const x = 1\n' } }).dir
-  const statusFile = join(repo, 'STATUS.md')
-  writeFileSync(
-    statusFile,
-    [
-      'Aim: other repo',
-      '- [ ] other-1 Change src/app.ts; red first: fails on base',
-      '- [ ] foreign-1 Change packages/work/bin/check-status.ts; red first: fails on base',
-      '',
-    ].join('\n'),
-  )
-
-  const res = run(statusFile)
-  assert.equal(res.status, 0, res.stderr)
-  assert.doesNotMatch(res.stderr, /warning: other-1:/)
-  assert.match(res.stderr, /^warning: foreign-1: /m)
-})
-
-// anchor-1: the Anchor rule of ADR-0029, as a function and as the `statusmd` check on a repository.
+// anchor-1: the Anchor rule of ADR-0029, as a function.
 import { anchorProblems, entryTestsOf, pathsOf } from '../src/anchors.ts'
 import { parseRepositoryConfig } from '../src/repository.ts'
 
@@ -146,66 +47,6 @@ test('anchors: entryTests read without yaml agrees with parseRepositoryConfig', 
       parseRepositoryConfig(text).entryTests.map((d) => (d.endsWith('/') ? d : `${d}/`)),
       text,
     )
-  }
-})
-
-test('check-status: the Anchor rule applies to lines added or changed against SYSTEM_CHECK_BASE', () => {
-  const repo = makeRepo({
-    files: {
-      'src/a.ts': 'export const a = 1\n',
-      '.system/repository.yaml': 'entryTests: [tests/]\n',
-      'STATUS.md': 'Aim: x\n- [ ] a-1 Old line without anchor\n',
-    },
-  })
-  try {
-    const base = repo.git('rev-parse', 'HEAD')
-    const check = (status: string, env: Record<string, string> = { SYSTEM_CHECK_BASE: base }) => {
-      repo.write('STATUS.md', status)
-      return spawnSync(process.execPath, [tool, join(repo.dir, 'STATUS.md')], { encoding: 'utf8', env: { ...cleanEnv, ...env }, cwd: repo.dir })
-    }
-    const old = '- [ ] a-1 Old line without anchor'
-    const unchanged = check(`Aim: x\n${old}\n`)
-    assert.equal(unchanged.status, 0, unchanged.stderr)
-    const added = check(`Aim: x\n${old}\n- [ ] a-2 New line without one (entry: none — x)\n`)
-    assert.equal(added.status, 1)
-    assert.match(added.stderr, /a-2.*no Anchor/)
-    assert.doesNotMatch(added.stderr, /a-1.*Anchor/)
-    const wrong = check(`Aim: x\n${old}\n- [ ] a-2 Edit \`src/a.ts\`: "const a = 2" (entry: none — x)\n`)
-    assert.equal(wrong.status, 1)
-    assert.match(wrong.stderr, /a-2.*`src\/a\.ts` does not hold "const a = 2"/)
-    const fine = check(`Aim: x\n${old}\n- [ ] a-2 Edit \`src/a.ts\`: "const a = 1" (entry: none — x)\n`)
-    assert.equal(fine.status, 0, fine.stderr)
-    const unset = check(`Aim: x\n${old}\n- [ ] a-2 Nothing\n`, {})
-    assert.equal(unset.status, 0, unset.stderr)
-  } finally {
-    repo.cleanup()
-  }
-})
-
-test('anchorat-1: a line is read at the commit that wrote it, not in the tree under check', () => {
-  const repo = makeRepo({
-    files: { 'src/a.ts': 'export const a = 1\n', '.system/repository.yaml': 'entryTests: [tests/]\n', 'STATUS.md': 'Aim: x\n' },
-  })
-  try {
-    const base = repo.git('rev-parse', 'HEAD')
-    const line = (n: string, excerpt: string) => `- [ ] ${n} Edit \`src/a.ts\`: "${excerpt}" (entry: none — x)\n`
-    repo.commit('add a-1', { 'STATUS.md': `Aim: x\n${line('a-1', 'const a = 1')}` })
-    repo.commit('change the excerpt', { 'src/a.ts': 'export const a = 2\n' })
-    const check = () =>
-      spawnSync(process.execPath, [tool, join(repo.dir, 'STATUS.md')], { encoding: 'utf8', env: { ...cleanEnv, SYSTEM_CHECK_BASE: base }, cwd: repo.dir })
-    const held = check()
-    assert.equal(held.status, 0, held.stderr)
-    repo.commit('add a-2', { 'STATUS.md': `Aim: x\n${line('a-1', 'const a = 1')}${line('a-2', 'const a = 9')}` })
-    const never = check()
-    assert.equal(never.status, 1)
-    assert.match(never.stderr, /a-2.*`src\/a\.ts` does not hold "const a = 9"/)
-    assert.doesNotMatch(never.stderr, /a-1: Anchor/)
-    // anchorat-2: a directory (closing slash) is not a file at the writing commit: it reads as absent, it does not abort the check.
-    repo.commit('add a-3', { 'STATUS.md': `Aim: x\n${line('a-1', 'const a = 1')}- [ ] a-3 Edit \`src/a.ts\`: "const a = 2" in \`src/\` (entry: none — x)\n` })
-    const dir = check()
-    assert.equal(dir.status, 0, dir.stderr)
-  } finally {
-    repo.cleanup()
   }
 })
 
@@ -291,4 +132,42 @@ test('itemf-4: a broken file, a duplicate ID, a cycle and an Anchor that does no
   } finally {
     repo.cleanup()
   }
+})
+
+test('check-items executable validates YAML, refuses absent directory once, accepts .gitkeep and ignores STATUS.md', () => {
+  const repo = makeRepo({ files: { 'STATUS.md': 'this is not a valid status file\n- [ ] ???\n' } })
+  try {
+    const run = (...args: string[]) => spawnSync(process.execPath, [tool, ...args], { encoding: 'utf8', env: cleanEnv, cwd: repo.dir })
+    const absent = run()
+    assert.equal(absent.status, 1)
+    assert.equal(absent.stderr.trim().split('\n').length, 1, absent.stderr)
+    assert.match(absent.stderr, /\.system\/items\//)
+    assert.equal(absent.stdout, '')
+    repo.commit('keep', { '.system/items/.gitkeep': '' })
+    const empty = run()
+    assert.equal(empty.status, 0, empty.stderr)
+    assert.match(empty.stdout, /0 Items, no problems/)
+    mkdirSync(join(repo.dir, '.system/items'), { recursive: true })
+    writeFileSync(join(repo.dir, '.system/items/bad.yaml'), 'id: [unclosed\n')
+    const bad = run()
+    assert.equal(bad.status, 1)
+    assert.match(bad.stderr, /\.system\/items\/bad\.yaml/)
+    // An explicit root works from another directory.
+    const other = mkdtempSync(join(tmpdir(), 'check-items-cwd-'))
+    const explicit = spawnSync(process.execPath, [tool, repo.dir], { encoding: 'utf8', env: cleanEnv, cwd: other })
+    assert.equal(explicit.status, 1)
+    assert.match(explicit.stderr, /bad\.yaml/)
+  } finally {
+    repo.cleanup()
+  }
+})
+
+test('importing check-items has no CLI side effect', () => {
+  const r = spawnSync(process.execPath, ['--input-type=module', '-e', `await import(${JSON.stringify(tool)}); console.log('imported')`], {
+    encoding: 'utf8',
+    env: cleanEnv,
+    cwd: tmpdir(),
+  })
+  assert.equal(r.status, 0, r.stderr)
+  assert.equal(r.stdout.trim(), 'imported')
 })

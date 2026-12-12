@@ -5,9 +5,10 @@
  */
 import type { Caller } from '@system/work'
 import { VERSION, connectHello, type Client } from '@system/host-protocol'
-import { CONNECT_RETRY, errorLine, explain, hostClient, openCurrent, type Code } from '@system/host-protocol/client'
+import { CONNECT_RETRY, errorLine, explain, HostGone, hostClient, openCurrent, type Code } from '@system/host-protocol/client'
 import { operatorSocketPath } from '@system/host-protocol/socket'
-import { buildProgram, type Extension, type Run } from './cli.ts'
+import { buildProgram, EXIT_HOST_UNREACHABLE, type Extension, type Run } from './cli.ts'
+import { hostAway } from './outlook.ts'
 import { confirmHuman, readSecret } from './io.ts'
 
 /** `system mcp`'s runner, given by `system` (the MCP server is `@system/mcp`'s). */
@@ -35,6 +36,7 @@ export async function main(args: string[], home: string, runMcp?: RunMcp, extens
     said = true
     err('system: the Host is upgrading and finishing its attempts; waiting for it\n')
   }
+  const keepTrying = async () => (await hostAway(home)) === 'coming'
   const open = (who: Caller, { operator, ...options }: { readOnly?: boolean; operator?: boolean; retry?: number } = {}): Promise<Client> => {
     const shared = {
       retry,
@@ -42,7 +44,7 @@ export async function main(args: string[], home: string, runMcp?: RunMcp, extens
       ...(timeout === undefined ? {} : { timeout }),
       ...options,
     }
-    return operator ? connectHello(operatorSocketPath(home), { version: VERSION, caller: who, ...shared }) : openCurrent(home, who, shared)
+    return operator ? connectHello(operatorSocketPath(home), { version: VERSION, caller: who, ...shared }) : openCurrent(home, who, { ...shared, keepTrying })
   }
   if (args[0] === 'bootstrap') {
     try {
@@ -58,7 +60,9 @@ export async function main(args: string[], home: string, runMcp?: RunMcp, extens
     // The code version of this client, so a log shows which release serves a session (Item mcp-2: the front swaps it).
     err(`system mcp: client code ${VERSION}\n`)
     if (!runMcp) throw new Error('system mcp: no MCP server given to the client')
-    return runMcp(args.slice(1), home, (who, onCode, operator) => (operator ? open(who, { operator: true, retry: 0 }) : openCurrent(home, who, { onCode })))
+    return runMcp(args.slice(1), home, (who, onCode, operator) =>
+      operator ? open(who, { operator: true, retry: 0 }) : openCurrent(home, who, { onCode, keepTrying }),
+    )
   }
   let selected: Run | undefined
   const io = {
@@ -71,7 +75,7 @@ export async function main(args: string[], home: string, runMcp?: RunMcp, extens
     confirmHuman,
   }
   buildProgram(
-    hostClient({ open, err, reconnectMs: testMs('SYSTEM_WAIT_RECONNECT_MS'), retryMs: testMs('SYSTEM_WAIT_RETRY_MS') }),
+    hostClient({ open, err, reconnectMs: testMs('SYSTEM_WAIT_RECONNECT_MS'), retryMs: testMs('SYSTEM_WAIT_RETRY_MS'), away: () => hostAway(home) }),
     io,
     (run) => {
       selected = run
@@ -84,6 +88,6 @@ export async function main(args: string[], home: string, runMcp?: RunMcp, extens
     return await selected()
   } catch (error) {
     err(errorLine(explain(error, home)))
-    return 1
+    return error instanceof HostGone ? EXIT_HOST_UNREACHABLE : 1
   }
 }

@@ -53,7 +53,7 @@ this note authorizes no Work.
 - A task's context pack is written by the caller who read the code, not by a plan step (FL, 2026-11-15; `develop.yaml`).
 - Release boundary (RB, operator, 2026-11-16/17): the `upgrade` check (rb-1) rehearses the update from `main`, path-limited; a git `pre-push` hook (rb-2) covers hand pushes; TR's close criterion stays and RB is its path.
 - Q31: the failure-cause question gains `flaky` and `process` (cls-3). Q34: `docs` runs the impact check (dc-1). Q35: the headline measure and Escaped defects come from records (ms-1).
-- Q36: open work lives in STATUS, not in a session's chat. Q37: one Item fits one Worker attempt; the caller splits a Done when with independent parts. Q38: a `toolShare` above 1 is investigated (tool-1).
+- Q36: open work lives in STATUS, not in a session's chat. Q37 (replaced by ADR-0044 decision 7): an Item is split only where its parts are independent; a good Item is one whose requirement is clear. Q38: a `toolShare` above 1 is investigated (tool-1).
 - From the grilling of "Verified Feedback Loop v2" (2026-11-16): no new measures, no confidence in failure classes, no recovery-decision component in the core (a recovery rule is a Workflow declaration); a Task's Done when is guidance and only a Verifier's criteria gate. rb-3, rb-4, cls-4 and cls-5 are the fixes; `outside.test.ts` holds the b131dd34 and c6e7cba1 cases.
 - Dependencies and priority (2026-11-17): `after:` names only a real dependency; priority was the order of lines in STATUS.md (now the Item files); independent Items run in parallel, each in its own worktree. Intent is an Artifact (in-1 to in-3); the scheduled session runs on System only until DNA has open Items.
 

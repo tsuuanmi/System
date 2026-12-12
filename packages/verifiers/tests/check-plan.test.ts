@@ -1,7 +1,7 @@
 /** `planChecks` and `decide` are pure: tables and fakes, no git and no process. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { decide, planChecks, type PlanInput } from '../src/check-plan.ts'
+import { decide, planChecks, type PlanInput, type RunFacts } from '../src/check-plan.ts'
 import type { Check } from '../src/checks.ts'
 
 const check = (name: string, extra: Partial<Check> = {}): Check => ({ name, run: 'true', timeoutSeconds: 600, ...extra })
@@ -131,4 +131,39 @@ test('decide: the base passes on the re-run while the change still fails: `fail`
     check: 'a',
     reason: 'failed: a (exit 2) (the base passed on re-run once; the first run failed on both: a (exit 1))',
   })
+})
+
+const facts = (extra: Partial<RunFacts> = {}): RunFacts => ({ exitCode: 1, signal: null, timedOut: false, signature: 'sig-a', ...extra })
+
+test('i-38: decide: the same failure on the change, its re-run, the base and its re-run is base-broken, not load', async () => {
+  const same = { a: [facts(), facts(), facts(), facts()] }
+  const run = (runs: Record<string, RunFacts[]>) => {
+    const f = fakes({ base: [new Set(['a']), new Set(['a'])], again: { a: 'a (exit 1)' } })
+    return decide({ failedOnChange: fail('a'), base: 'b1', factsOf: (name) => runs[name] ?? [], ...f })
+  }
+  const d = await run(same)
+  assert.equal(d.kind === 'settled' && d.verdict, 'inconclusive')
+  assert.equal(d.kind === 'settled' && d.cause, 'base-broken')
+  assert.equal(d.kind === 'settled' && d.check, 'a')
+  // Any one run that differs, or that timed out, is not base-broken: it stays `load`.
+  for (const odd of [facts({ exitCode: 2 }), facts({ signal: 'SIGSEGV' }), facts({ signature: 'sig-b' }), facts({ timedOut: true })]) {
+    for (const at of [0, 1, 2, 3]) {
+      const runs = [facts(), facts(), facts(), facts()]
+      runs[at] = odd
+      const other = await run({ a: runs })
+      assert.equal(other.kind === 'settled' && other.cause, 'load', JSON.stringify([at, odd]))
+    }
+  }
+  // Fewer than four runs (the base could not be checked out again) is `load`.
+  const few = await run({ a: [facts(), facts(), facts()] })
+  assert.equal(few.kind === 'settled' && few.cause, 'load')
+  // Every failing check must agree.
+  const f2 = fakes({ base: [new Set(['a', 'b']), new Set(['a', 'b'])], again: { a: 'a (exit 1)', b: 'b (exit 1)' } })
+  const mixed = await decide({
+    failedOnChange: fail('a', 'b'),
+    base: 'b1',
+    factsOf: (name) => (name === 'a' ? same.a : [facts(), facts(), facts({ signature: 'x' }), facts()]),
+    ...f2,
+  })
+  assert.equal(mixed.kind === 'settled' && mixed.cause, 'load')
 })

@@ -17,9 +17,10 @@
  * a conversation as its manifest and part files, any other Artifact as its
  * bytes or its JSON content. Each listing names the file's Artifact ID and kind.
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Artifacts, Envelope } from '@system/artifacts/contract'
+import { readSafe, type RefusalCause } from './safe-read.ts'
 import { linkDependencies, type Dependencies } from './dependencies.ts'
 import { addWorktree, captureTree, git, removeWorktree } from '@system/git'
 import type { Conversation, GitTreeContent, Task, WorkerRequest } from '@system/work'
@@ -71,7 +72,14 @@ function envelopeOf(artifacts: Artifacts, id: string): Envelope {
 }
 
 /** Lay out the attempt directory and materialize its inputs. */
-export async function prepare(artifacts: Artifacts, request: WorkerRequest, root: string, dependencies?: Dependencies, reopen?: Reopen): Promise<Workspace> {
+export async function prepare(
+  artifacts: Artifacts,
+  request: WorkerRequest,
+  root: string,
+  dependencies?: Dependencies,
+  reopen?: Reopen,
+  signal?: AbortSignal,
+): Promise<Workspace> {
   rmSync(root, { recursive: true, force: true })
   const ws: Workspace = {
     root,
@@ -130,11 +138,17 @@ export async function prepare(artifacts: Artifacts, request: WorkerRequest, root
   }
   if (ws.base) {
     await addWorktree(ws.base.repository, ws.work, ws.base.commit)
-    if (dependencies) ws.dependencies = await linkDependencies(ws.work, dependencies)
-    if (carried && ws.base.repository === carried.repository && (names[0] === 'base' || fromTask) && reopen) {
-      const entry = ws.listed.find((i) => i.name === carried!.name)!
-      entry.where = await reopen.carried(ws, carried.commit)
-      ws.carried = carried.commit
+    // The caller has no workspace until prepare returns, so a failure from here on removes the worktree (registration, lock) and the directory itself.
+    try {
+      if (dependencies) ws.dependencies = await linkDependencies(ws.work, dependencies, signal)
+      if (carried && ws.base.repository === carried.repository && (names[0] === 'base' || fromTask) && reopen) {
+        const entry = ws.listed.find((i) => i.name === carried!.name)!
+        entry.where = await reopen.carried(ws, carried.commit)
+        ws.carried = carried.commit
+      }
+    } catch (error) {
+      await cleanup(ws).catch(() => undefined)
+      throw error
     }
   } else mkdirSync(ws.work, { mode: 0o700 })
   return ws
@@ -176,6 +190,8 @@ interface Captured {
   missing: string[]
   /** Declared outputs written with no content (0 bytes or only whitespace); they fail the attempt like a missing one, and an optional one is not written. */
   empty?: string[]
+  /** Slots whose path was present but unsafe to read (a link, a non-regular file, a path outside `out/`); a required one is also in `missing`. Provisional: counted as missing, retry policy unsettled. */
+  refused?: { slot: string; cause: RefusalCause }[]
 }
 
 const SUBJECT_MAX = 72
@@ -210,6 +226,7 @@ export async function capture(artifacts: Artifacts, ws: Workspace, request: Work
   const outputs: Record<string, string> = {}
   const missing: string[] = []
   const empty: string[] = []
+  const refused: { slot: string; cause: RefusalCause }[] = []
   const common = {
     inputs: Object.values(request.inputs),
     classification: 'local-private' as const,
@@ -225,19 +242,20 @@ export async function capture(artifacts: Artifacts, ws: Workspace, request: Work
       outputs[slot] = (await artifacts.put({ ...GIT_TREE_KIND, ...common, content: captured, subject: { type: 'git-commit', ref: captured.commit } })).id
       continue
     }
-    const path = join(ws.outputs, slot)
-    if (!existsSync(path) || !statSync(path).isFile()) {
+    const read = readSafe(ws.outputs, slot)
+    if (read.state !== 'read') {
+      if (read.state === 'refused' && !optional) refused.push({ slot, cause: read.cause })
       if (!optional) missing.push(slot)
       continue
     }
-    const data = readFileSync(path)
+    const data = read.data
     if (!data.toString('utf8').trim()) {
       if (!optional) empty.push(slot)
       continue
     }
     outputs[slot] = (await artifacts.putBytes({ kind: 'file', schemaVersion: 1, ...common, data, mediaType: mediaTypeOf(data) })).id
   }
-  return { outputs, missing, empty }
+  return { outputs, missing, empty, ...(refused.length ? { refused } : {}) }
 }
 
 export function mediaTypeOf(data: Buffer): string {

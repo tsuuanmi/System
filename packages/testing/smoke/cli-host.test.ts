@@ -4,7 +4,7 @@
  * keeps a Work running while the CLI that followed it goes away.
  */
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createConnection, createServer, type Socket } from 'node:net'
 import { dirname, join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -168,6 +168,81 @@ test('--cancel-on-interrupt cancels the Work at Ctrl-C and follows it to the end
   const ran = await run.done
   assert.equal(ran.status, 5, ran.stderr)
   assert.equal(status(workId), 'cancelled')
+})
+
+/** A `systemctl` on PATH that answers `show` for this home from the state in `file`; `bin` is put first on PATH. */
+function fakeUnit(file: string, bin: string): Record<string, string> {
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(
+    join(bin, 'systemctl'),
+    `#!/bin/sh\nprintf 'LoadState=loaded\\nActiveState=%s\\nEnvironment=DSH_HOME=%s PATH=/usr/bin\\n' "$(cat "${file}")" "$DSH_HOME"\n`,
+  )
+  chmodSync(join(bin, 'systemctl'), 0o755)
+  return { PATH: `${bin}:${process.env.PATH}`, SYSTEM_WAIT_RETRY_MS: '50', SYSTEM_CONNECT_RETRY_MS: '50' }
+}
+
+test('work submit keeps following its Work across a Host restart and exits with the Work outcome', { timeout: 120_000 }, async () => {
+  const state = join(home, 'unit-state')
+  writeFileSync(state, 'active')
+  rmSync(hold, { force: true })
+  const run = cli.runAsync(['work', 'submit', '--capability', 'repo.write'], { env: fakeUnit(state, join(home, 'fake-bin')) })
+  const workId = await admitted(run)
+  writeFileSync(state, 'activating')
+  process.kill(await cli.pid(), 'SIGKILL')
+  await new Promise((resolve) => setTimeout(resolve, 1000))
+  writeFileSync(hold, '')
+  await cli.start({ env: held })
+  writeFileSync(state, 'active')
+  const ran = await run.done
+  assert.equal(ran.status, 0, ran.stderr)
+  assert.match(ran.stderr, /the Host is away/)
+  assert.equal(status(workId), 'succeeded')
+})
+
+test('system status waits past the connect retry while the unit is activating and answers once the Host is back', { timeout: 120_000 }, async () => {
+  const state = join(home, 'unit-state')
+  writeFileSync(state, 'activating')
+  process.kill(await cli.pid(), 'SIGKILL')
+  const run = cli.runAsync(['status'], { env: fakeUnit(state, join(home, 'fake-bin')) })
+  await new Promise((resolve) => setTimeout(resolve, 1000))
+  await cli.start({ env: held })
+  writeFileSync(state, 'active')
+  const ran = await run.done
+  assert.equal(ran.status, 0, ran.stderr)
+  assert.doesNotMatch(ran.stderr, /not running/)
+})
+
+test('work submit exits 6 when the unit is inactive', { timeout: 120_000 }, async () => {
+  const state = join(home, 'unit-state')
+  writeFileSync(state, 'active')
+  rmSync(hold, { force: true })
+  const run = cli.runAsync(['work', 'submit', '--capability', 'repo.write'], { env: fakeUnit(state, join(home, 'fake-bin')) })
+  const workId = await admitted(run)
+  writeFileSync(state, 'inactive')
+  process.kill(await cli.pid(), 'SIGKILL')
+  const ran = await run.done
+  assert.equal(ran.status, 6, ran.stderr)
+  assert.match(ran.stderr, /systemctl --user start system/)
+  assert.ok(ran.stderr.includes(`system work wait ${workId}`), ran.stderr)
+  writeFileSync(hold, '')
+  await cli.start({ env: held })
+  await until('the Work to finish', () => status(workId) === 'succeeded')
+})
+
+test('work submit with no unit and no Host fails at once with exit 1', () => {
+  const empty = systemCli('system-no-unit')
+  try {
+    // systemd knows no unit `system`.
+    const bin = join(empty.home, 'fake-bin')
+    mkdirSync(bin, { recursive: true })
+    writeFileSync(join(bin, 'systemctl'), "#!/bin/sh\nprintf 'LoadState=not-found\\nActiveState=inactive\\nEnvironment=\\n'\n")
+    chmodSync(join(bin, 'systemctl'), 0o755)
+    const ran = empty.run(['work', 'submit', '--capability', 'repo.write'], { env: { PATH: `${bin}:${process.env.PATH}`, DSH_HOME: empty.home } })
+    assert.equal(ran.status, 1, ran.stderr)
+    assert.match(ran.stderr, /the System Host is not running for/)
+  } finally {
+    rmSync(empty.home, { recursive: true, force: true })
+  }
 })
 
 test('a write that is not a Work (MCP intent.new) reaches a real Host through the client and is stored', async () => {

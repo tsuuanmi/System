@@ -525,6 +525,18 @@ test('a hello with onUpgrading goes on while the Host answers UPGRADING, longer 
   assert.ok(host.hellos() > 2)
 })
 
+test('connectHello restarts its retry clock while keepTrying says the Host is coming', async () => {
+  const path = join(sockets, 'coming.sock')
+  let asked = 0
+  const started = Date.now()
+  await assert.rejects(connectHello(path, { version: VERSION, caller: human, retry: 100, keepTrying: async () => ++asked < 4 }), NotRunning)
+  assert.equal(asked, 4)
+  assert.ok(Date.now() - started >= 300)
+  asked = 0
+  await assert.rejects(connectHello(path, { version: VERSION, caller: human, retry: 100, keepTrying: async () => (asked++, false) }), NotRunning)
+  assert.equal(asked, 1)
+})
+
 test('a hello without onUpgrading gives the refusal once retry has passed, and a Host that is not running keeps that bound', async () => {
   const host = upgradingHost(600)
   await assert.rejects(

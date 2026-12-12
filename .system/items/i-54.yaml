@@ -1,0 +1,99 @@
+id: i-54
+title: A refusal of a command that began nothing is not remembered; a repeat is
+  decided again
+goal: 'Prototype note
+  sha256:871744c6e5847dc85d53f905a94291db4173c898a9e9c52bfd3f0ef39963b457, point
+  3 (operator decision). Today `Host.once` in packages/work/src/host.ts stores
+  the rejected promise under the commandId, so a repeat with the same id and
+  args returns the same error forever, and with the table of i-52 it must not be
+  stored either. The client makes a fresh id per call, so a reused id is a
+  resend after a lost reply or a caller who fixed the cause. When `act` rejects
+  and it had never called `started`/`begin` (it began nothing: no Work was
+  driven, nothing written), delete the entry from the in-memory map (and write
+  nothing to the `commands` table), so the repeat is decided again, and a
+  command that was refused for a reason that has gone (a Work now failed, a
+  missing file now present) then runs. A command that had begun driving a Work
+  keeps its failure remembered: effects may exist, so a replay is right. The
+  "different arguments" refusal itself is never stored (it is a refusal of the
+  second call, not a result of the first). Joiners of an in-flight repeat that
+  rejects get the same rejection once; only later repeats decide again. Rewrite
+  the existing test "a refusal is remembered" to the new rule: the same retry
+  again is decided again (a changed Work state makes it succeed), a different
+  one is still refused while the first is remembered only when it had begun.
+  Applies to `Host.once` and `Host.command` (i-52) alike, and after a restart
+  nothing is read for a refusal (matches what a restart did already: receipts
+  exist only for stored events). Smoke through a real Host: `work.retry` of a
+  succeeded Work refused, then the Work made retryable, the same commandId
+  succeeds.'
+anchors:
+  - path: packages/work/src/host.ts
+    excerpt: "const result = act({ id: commandId, args: hash }, begin)"
+  - path: packages/work/src/host.ts
+    excerpt: "this.commands.set(commandId, { args: hash, result: () => result, begun })"
+  - path: packages/work/src/host.ts
+    excerpt: return Promise.reject(new WorkError(`commandId ${commandId} was used
+      with different arguments; use a new commandId for a different command`))
+  - path: packages/work/tests/host.test.ts
+    excerpt: "test('a refusal is remembered: the same retry again gives the same
+      error, a different one is refused', async () => {"
+  - path: packages/work/tests/host.test.ts
+    excerpt: "assert.equal(await host.retry(id, args).catch((error: Error) =>
+      error), first)"
+files:
+  - path: packages/work/src/host.ts
+    why: drop the entry of a rejected command that never began, in `once` and in
+      `command`
+  - path: packages/work/tests/host.test.ts
+    why: rewrite the old refusal test to the new rule; add one for a command that
+      had begun
+  - path: packages/testing/smoke/command-id.test.ts
+    why: "Created by Item i-52, which this Item comes after (not new when this Item
+      is carried; marked new only because the file is absent until i-52 merges):
+      refused, then fixed, the same commandId runs"
+    new: true
+  - path: docs/architecture/host.md
+    why: the rule in one sentence beside the commandId text of i-52
+tests:
+  - path: packages/work/tests/host.test.ts
+    name: "a refusal that began nothing is not remembered: the same commandId is
+      decided again, one that had begun keeps its failure"
+    redFirst: true
+  - path: packages/work/tests/host.test.ts
+    name: "a refusal is remembered: the same retry again gives the same error, a
+      different one is refused"
+  - path: packages/testing/smoke/command-id.test.ts
+    name: a refused command with a commandId runs when the cause is fixed and the
+      same id is sent again
+    redFirst: true
+  - path: packages/work/tests/host.test.ts
+    name: a receipt is stored in the Work record, in the update of the event that
+      caused it, and survives a restart
+entry: packages/testing/smoke/command-id.test.ts
+doneWhen:
+  - text: A refusal before `begin` is decided again on a repeat of the same
+      commandId, in memory and after a restart; a failure after the command
+      began is still replayed
+    test:
+      path: packages/work/tests/host.test.ts
+      name: "a refusal that began nothing is not remembered: the same commandId is
+        decided again, one that had begun keeps its failure"
+  - text: Through a real Host, a command refused and then fixed succeeds with the
+      same commandId
+    test:
+      path: packages/testing/smoke/command-id.test.ts
+      name: a refused command with a commandId runs when the cause is fixed and the
+        same id is sent again
+  - text: The old test is rewritten, not deleted; the receipt-survives-a-restart test still passes (the existing test
+      "a receipt is stored in the Work record, in the update of the event that caused it, and survives a restart"
+      in packages/work/tests/host.test.ts still passes)
+after:
+  - i-53
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - no key or table is added; `commands` rows are written only for successful
+    results
+  - the Work record's receipt is unchanged
+outOfScope:
+  - Pruning the `commands` table (one row per honoured write, never removed)
+  - A deterministic `date`/`at` in the records

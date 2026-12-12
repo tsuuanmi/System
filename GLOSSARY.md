@@ -32,8 +32,16 @@ The share of a quota window above which an Account takes no new step.
 _Avoid_: limit, threshold
 
 **Outside failure**:
-A failure, hold or operator touch of a Work caused by its surroundings (a base that fails the same check too, or a broken check environment or Sandbox: the cause `load`; an Account's quota, a locked Account, a Host restart, a conflict with other work, a slow Host, a Worker that cannot start on one Account, a web Site that did not show the sent prompt or did not finish its answer), not by its change. A failure whose cause System cannot place is none of the three kinds (an Outside failure, a Process failure, a failure of the change): its cause is unknown. A failure is placed from its fields (`failure@1`: a kind, the check and test, a reset time), which its producer writes; no reader parses the English `reason`, and a record written before the fields classes `unrecorded`, counted apart from `unknown` and never recurring. A failure written after the fields without them is a defect of its producer, not `unrecorded` by right (operator, 2026-12-08).
+A failure, hold or operator touch of a Work caused by its surroundings (a base that fails the same check too, the same way on the change, its re-run, the base and its re-run: the cause `base-broken`; any other case of it, or a broken check environment or Sandbox: the cause `load`; an Account's quota, a locked Account, a Host restart, a conflict with other work, a slow Host, a Worker that cannot start on one Account, a web Site that did not show the sent prompt or did not finish its answer), not by its change. A failure whose cause System cannot place is none of the three kinds (an Outside failure, a Process failure, a failure of the change): its cause is unknown. A failure is placed from its fields (`failure@1`: a kind, the check and test, a reset time), which its producer writes; no reader parses the English `reason`, and a record written before the fields classes `unrecorded`, counted apart from `unknown` and never recurring. A failure written after the fields without them is a defect of its producer, not `unrecorded` by right (operator, 2026-12-08).
 _Avoid_: infra error, flake (a flake is one kind)
+
+**Base-broken**:
+An Outside failure in which the check fails on the Task's base the same way it fails on the change: the fault was there before the change. It is read from facts (the same exit code, signal and output signature in all four runs, none timed out), never from the text of the output.
+_Avoid_: load (that is a measured pressure of the machine), pre-existing failure, red base
+
+**Unstable**:
+An Outside failure in which runs of one check on one tree disagree, with no measured pressure of the machine to explain it.
+_Avoid_: flaky (a flaky test is one named test; Unstable is the verdict on a check run), load, intermittent
 
 **Process failure**:
 A failure caused by System itself - its Workflow, a Verifier, a Runtime adapter that does the wrong thing (a web UI map out of step with its Site among them), its install, or the caller's Task - not by the change and not by its surroundings. A Worker that cannot start on one Account is an Outside failure instead (operator, 2026-12-08). Examples: a Task that asks for `[verified]` tags the citation check rejects; a Verifier reading `?.[1]` inside code as a source id; a Runtime keeping a code block's "JSON" label in an output; "no change" after a correct change because `rerunUnchanged` was off; a retry from an already-finished base; an install repository that fetched only main.
@@ -143,8 +151,14 @@ and `items.query`, never ended or deleted by System; the Item is rewritten
 or dropped by its author.
 _Avoid_: idle (that is about Work, not about the code), outdated
 
+**Write set**:
+The `files` and `tests` an Item declares it will write; an entry that ends
+in `/` is a directory and covers everything under it. Two Write sets overlap
+when one names a path the other names or covers.
+_Avoid_: scope, footprint, touched files
+
 **Independent**:
-Two Items whose `files` do not intersect and of which neither comes after
+Two Items whose Write sets do not overlap and of which neither comes after
 the other; they can be carried out at the same time. Items that are not
 Independent may still run at once: a conflict reopens the later change on
 the new tip.

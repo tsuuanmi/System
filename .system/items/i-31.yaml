@@ -1,0 +1,139 @@
+id: i-31
+title: Refuse unsafe Worker output files before Artifact capture
+goal: "Implement the capture portion of prototype note
+  sha256:38f7770e299278314c1dd67176d9bd59c926e803c8752e4aaf3a1535395743c3,
+  independently of its branch. The checked entry chain is CLI work submit ->
+  host-protocol work.submit -> Host.run -> step-dispatch/executeWorker ->
+  agentWorker -> runAttempt -> capture. Add and export a reusable safe reader
+  from @system/attempt. Reuse POSIX lstat, open with O_NOFOLLOW|O_NONBLOCK,
+  fstat, link count and real-path checks on the opened descriptor through the
+  Linux /proc/self/fd ABI. Read that descriptor once and close it on every path;
+  never reopen the pathname. Refuse symlinks, parents escaping the trusted
+  attempt boundary, non-regular files and files with more than one link,
+  including hard links to the Worker's own files. Do not accept an out directory
+  replaced with an outside symlink by canonicalizing its new target as the
+  trusted root. Distinguish absence from refusal with internal typed causes.
+  Refused required slots fail capture; refused optional slots are omitted; safe
+  sibling outputs remain available as partial outputs. The prototype counts
+  refusal as missing, appends a refused: slot=cause suffix through existing
+  reason, and does not mark that refusal retryable; carry this provisional
+  behaviour without settling the retry policy. Ordinary missing and empty slots
+  retain their current behaviour."
+anchors:
+  - path: packages/attempt/src/workspace.ts
+    excerpt: const data = readFileSync(path)
+  - path: packages/attempt/src/workspace.ts
+    excerpt: if (!existsSync(path) || !statSync(path).isFile()) {
+  - path: packages/attempt/src/lifecycle.ts
+    excerpt: "retryable: true,"
+  - path: packages/runtime-cli/src/agent.ts
+    excerpt: runAttempt({
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "'work.submit': row({"
+files:
+  - path: packages/attempt/src/safe-read.ts
+    why: Reusable descriptor reader and typed internal outcomes.
+    new: true
+  - path: packages/attempt/src/index.ts
+    why: Export the reader for the auth copy-back follow-up.
+  - path: packages/attempt/src/workspace.ts
+    why: Safe file-slot capture and internal refusal information.
+  - path: packages/attempt/src/lifecycle.ts
+    why: Surface refusals through existing reason and retryable fields.
+  - path: packages/attempt/tests/capture.test.ts
+    why: Actual temporary-file, link and non-regular-file cases.
+    new: true
+  - path: packages/attempt/tests/lifecycle.test.ts
+    why: Existing missing and empty output semantics and new refusal cases.
+  - path: packages/runtime-cli/tests/agent.test.ts
+    why: Existing capture regressions through agentWorker.
+  - path: packages/testing/smoke/attempt-hardening.test.ts
+    why: Real Host and Sandbox capture regression with an offline executable.
+    new: true
+  - path: packages/testing/support/hardening-agent.mjs
+    why: Offline agent creates links without reading or logging target bytes.
+    new: true
+  - path: packages/attempt/README.md
+    why: Document safe capture and provisional refusal semantics once.
+tests:
+  - path: packages/testing/smoke/attempt-hardening.test.ts
+    name: "i-31: a sandboxed Worker links output slots to a Host-only file and none
+      of its bytes are stored"
+    redFirst: true
+  - path: packages/attempt/tests/capture.test.ts
+    name: "i-31: capture refuses symlinks, escaping parents, hard links, FIFOs and
+      directories and preserves safe outputs"
+    redFirst: true
+  - path: packages/attempt/tests/lifecycle.test.ts
+    name: a declared output the turn did not write fails the attempt, naming it; one
+      written is captured
+  - path: packages/attempt/tests/lifecycle.test.ts
+    name: an empty or whitespace-only declared output fails the attempt, naming it;
+      an optional one is not written
+  - path: packages/runtime-cli/tests/agent.test.ts
+    name: without a repository every output is a file the agent wrote; a missing one
+      fails the attempt
+  - path: packages/runtime-cli/tests/agent.test.ts
+    name: a step without repo.write stores its outputs as bytes, whatever the Task's
+      base
+  - path: packages/runtime-cli/tests/agent.test.ts
+    name: a step without repo.write that changes the checkout does not output the
+      change
+  - path: packages/runtime-cli/tests/agent.test.ts
+    name: an optional output is captured when the Worker writes it and is no failure
+      when it does not (Satisfied, ro-15)
+  - path: packages/runtime-cli/tests/agent.test.ts
+    name: a code change is captured from the working tree as one pinned commit on
+      the exact base
+entry: packages/testing/smoke/attempt-hardening.test.ts
+doneWhen:
+  - text: The entry test fails first on this base. With Sandbox enabled, a fake CLI
+      links required and optional output slots to a Host-readable marker outside
+      the attempt; neither slot becomes a file Artifact, and no stored attempt
+      Artifact contains the marker. A safe sibling is kept. Use the existing
+      layer gate and obtain an actual bwrap pass before claiming Sandbox
+      verification.
+    test:
+      path: packages/testing/smoke/attempt-hardening.test.ts
+      name: "i-31: a sandboxed Worker links output slots to a Host-only file and none
+        of its bytes are stored"
+  - text: "Regular non-empty files still capture; missing and whitespace-only
+      required outputs still fail as before. A refused required slot fails with
+      slot and cause in reason and without retryable: true; an optional refusal
+      is omitted. Symlinks at the leaf, a linked out directory, escaping
+      intermediate parents, hard links, FIFOs and directories are refused before
+      reading bytes. All opened descriptors close on success or failure."
+    test:
+      path: packages/attempt/tests/capture.test.ts
+      name: "i-31: capture refuses symlinks, escaping parents, hard links, FIFOs and
+        directories and preserves safe outputs"
+  - text: Run docs.py check, docs.py sync --check, docs.py impact against the Work
+      base, corepack pnpm check and applicable .system/checks.yaml checks;
+      format before committing and report anything not verified. The prototype
+      did not run the full suite or a real Host/Sandbox capture test; its counts
+      are not acceptance evidence for this change.
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - Release 1 adds no key to a stored record, existing Artifact kind or public
+    file; no new Artifact kind or table is needed.
+  - Keep the Sandbox enabled and the existing git-tree output contract.
+  - Introduce no size bound or allow-list; any later bound or allow-list comes
+    from Host config, never constants or .system/repository.yaml.
+outOfScope:
+  - Whether a refused slot should be retryable is unsettled; the prototype's
+    non-retryable behaviour above is provisional.
+  - A stored typed refusal/failure schema or output size bound.
+  - Privileged device creation and an adversarial parent-swap race test were not
+    verified by the prototype; do not claim such evidence from the descriptor
+    mechanism alone.
+  - Non-Linux guarantees without /proc were not verified; do not silently claim
+    the Linux guarantee for other platforms.
+  - Immutable byte snapshots against a process still writing the same regular
+    inode were not established by the prototype.
+  - Codex final-result.json is another unsafe reader identified by the note but
+    outside this assigned part; auth copy-back is i-32.
+  - Stream-offset activity (C1), log truncation, startup worktree sweep (B2),
+    and runtime-web-specific execution.
+  - Real provider CLI runs; integration acceptance here uses an offline
+    executable through a real Host and Sandbox.

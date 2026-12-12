@@ -151,7 +151,7 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
     10 minutes by default; the client pings with `host.alive` while a call is pending,
     so a long call on a live connection is never cut); a write never goes over the
     read-only connection a Host upgrading to other code serves reads on.
-  - Following, exit codes (0, 1, 3, 5), Ctrl-C detaching (or
+  - Following, exit codes (0, 1, 3, 5, 6), Ctrl-C detaching (or
     `--cancel-on-interrupt`) and the "not running" line are in the
     [runbook](../operations/using-system.md#following-a-work-and-detaching).
   - `approve` and `deny` keep the terminal confirmation and send

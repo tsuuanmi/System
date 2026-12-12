@@ -44,7 +44,7 @@ interface TurnOutcome {
   /** finish-1: structured final result when the Runtime reports one. */
   finalResult?: WorkerResult['finalResult']
   /** The outputs the turn stored itself; absent when the lifecycle captures `out/<slot>` files. */
-  captured?: { outputs: Record<string, string>; missing: string[]; empty?: string[] }
+  captured?: { outputs: Record<string, string>; missing: string[]; empty?: string[]; refused?: { slot: string; cause: string }[] }
   /** Extra partial outputs, kept whatever the status (and, alone, on success). */
   partial?: Record<string, string>
 }
@@ -135,7 +135,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     ).id
   let ws: Workspace | undefined
   try {
-    ws = await prepare(o.artifacts, request, o.dir, o.dependencies, o.reopen)
+    ws = await prepare(o.artifacts, request, o.dir, o.dependencies, o.reopen, stopper.signal)
     const ctx: TurnContext = {
       ws,
       signal: stopper.signal,
@@ -187,8 +187,9 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
           status: 'failed',
           outputs: {},
           ...kept,
-          reason: `${o.ref} wrote no output ${noun} for ${captured.missing.join(', ')}`,
-          retryable: true,
+          reason: `${o.ref} wrote no output ${noun} for ${captured.missing.join(', ')}${captured.refused?.length ? `; refused: ${captured.refused.map((r) => `${r.slot}=${r.cause}`).join(', ')}` : ''}`,
+          // Provisional (i-31): a refused slot is not marked retryable; the retry policy is unsettled.
+          ...(captured.refused?.length ? {} : { retryable: true }),
           ...common,
         }
       else if (captured?.empty?.length)

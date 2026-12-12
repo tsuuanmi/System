@@ -1,0 +1,204 @@
+id: i-34
+title: Hide session bus, gpg-agent and Docker sockets unless the Host allows
+  them by name
+goal: "Implement only the socket decision from runtime-cli review finding 2 in
+  RES-0048, under Intent
+  sha256:6cf392f22e29e1806e1b46a95d8b50ff27f03e28592ebb09ab837db3e3bf3d72.
+  Extend the existing pinned DSH sandbox-local patch rather than introducing
+  another Sandbox. Its LocalSandboxProvider Config, read by its constructor,
+  owns a per-machine named socket allow-list, empty by default, and explicit
+  endpoint overrides where discovery needs them. Use names session-bus,
+  gpg-agent and docker; allowing one grants only that name's resolved sockets,
+  never their parent directory. Discover addresses from Host facts before the
+  Worker's environment is constructed: DBUS_SESSION_BUS_ADDRESS and the XDG
+  runtime directory for the session bus, gpgconf --list-dirs for agent socket
+  locations, and DOCKER_HOST or the Host's Docker endpoint configuration for
+  Docker. Resolve a local default Docker endpoint through Docker's configuration
+  or an explicit Host endpoint override, not a literal socket path. Consider the
+  XDG Base Directory specification, D-Bus address grammar, gpgconf's
+  machine-readable directory output and Docker endpoint configuration before
+  defining configuration; do not parse human-readable command diagnostics. Mask
+  each denied filesystem socket after all policy binds so readOnlyRoots,
+  workspace mounts and writableFiles cannot expose it again. Hiding must work on
+  socket nodes, not just directories. Explicitly allowed sockets hidden by an
+  earlier home or tmpfs mount need an exact socket bind, without opening the
+  rest of that directory. Keep the Sandbox enabled and the network open. The
+  real call is CLI work submit -> work.submit's submit handler -> executeWorker
+  -> registered runtime-cli agentWorker -> attemptSandbox -> ctx.sandbox.confine
+  -> LocalSandboxProvider's mount builder. Existing sandbox-row smoke tests
+  prove mounting and profile validation only; runtime-cli/tests/sandbox.test.ts
+  runs the existing sandboxed attempt probe. Extend sandbox-row with a real
+  sandboxed attempt through the Host so this change is exercised through both
+  registration and the provider's Config."
+anchors:
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "handler: submit,"
+  - path: packages/work/src/worker-attempt.ts
+    excerpt: "result: await attempt.worker.run({"
+  - path: packages/runtime-cli/src/index.ts
+    excerpt: "sandbox: () => ctx.get('sandbox') as Confiner | undefined"
+  - path: packages/runtime-cli/src/agent.ts
+    excerpt: const confined = await confiner.confine(
+  - path: packages/attempt/src/sandbox.ts
+    excerpt: "hiddenRoots: [homesRoot(plan.home), plan.state],"
+  - path: patches/@deepseek-ai__dsh-sandbox-local@0.2.2-rc.5.patch
+    excerpt: for (const root of hidden) args.push("--tmpfs", root);
+  - path: patches/@deepseek-ai__dsh-sandbox-local@0.2.2-rc.5.patch
+    excerpt: /** Plugin config. All optional — `static Config` supplies the defaults. */
+  - path: packages/bundle/cordis.patch.yml
+    excerpt: "- id: sandbox-local"
+  - path: packages/bundle/tests/sandbox-patch.test.ts
+    excerpt: test('confine mounts hidden roots, then writable roots, then read-only
+      paths, then writable files'
+  - path: packages/runtime-cli/tests/sandbox.test.ts
+    excerpt: test('a Worker in the layer cannot read the Host store, reach its
+      socket, list ~/.ssh or write hooks and config; it commits, runs node
+      --test and reaches the network'
+  - path: packages/testing/smoke/sandbox-row.test.ts
+    excerpt: test('the booted Host has ctx.sandbox, and the profile validates with
+      the sandbox-local row'
+files:
+  - path: patches/@deepseek-ai__dsh-sandbox-local@0.2.2-rc.5.patch
+    why: Extend the installed provider's Config schema and type, constructor
+      configuration, endpoint discovery and final socket mounts.
+  - path: pnpm-workspace.yaml
+    why: Keep pnpm's patchedDependencies registration consistent when regenerating
+      the existing patch.
+  - path: pnpm-lock.yaml
+    why: Record the regenerated sandbox-local patch hash through pnpm.
+  - path: packages/bundle/tests/sandbox-patch.test.ts
+    why: Pin socket-node masking, exact allowed binds, validation and enforcement
+      alongside existing mount-order tests.
+  - path: packages/runtime-cli/tests/sandbox.test.ts
+    why: Preserve the real attempt probe for Host isolation, writable workspace and
+      open network under the changed provider.
+  - path: packages/testing/smoke/sandbox-row.test.ts
+    why: Add the red-first Host-configured sandboxed attempt probe and validate the
+      effective sandbox-local row.
+  - path: packages/runtime-cli/tests/sandbox-without-bwrap.test.ts
+    why: Register the extended smoke file with the layer guard and retain
+      pass-or-skip coverage without a working runner.
+  - path: patches/README.md
+    why: Document the patch's named allowances, endpoint discovery, configuration
+      and removal condition in its existing home.
+  - path: docs/decisions/ADR-0023-the-sandbox-is-dshs-sandbox-local-with-a-local-patch.md
+    why: Record the operator's amendment extending the existing Sandbox boundary to
+      these sockets while retaining network access.
+tests:
+  - path: packages/testing/smoke/sandbox-row.test.ts
+    name: "i-34: a sandboxed attempt cannot connect to protected stand-in sockets by
+      default and connects only to the name allowed in Host config"
+    redFirst: true
+  - path: packages/testing/smoke/sandbox-row.test.ts
+    name: the booted Host has ctx.sandbox, and the profile validates with the
+      sandbox-local row
+  - path: packages/testing/smoke/sandbox-row.test.ts
+    name: a profile with attemptData on the runtime-cli row validates
+  - path: packages/bundle/tests/sandbox-patch.test.ts
+    name: "i-34: socket discovery follows Host addresses, and final masks survive
+      later policy binds without exposing sibling paths"
+    redFirst: true
+  - path: packages/bundle/tests/sandbox-patch.test.ts
+    name: "i-34: absent sockets are harmless, invalid allowances are rejected and
+      unsupported protected endpoints never claim full enforcement"
+    redFirst: true
+  - path: packages/bundle/tests/sandbox-patch.test.ts
+    name: confine mounts hidden roots, then writable roots, then read-only paths,
+      then writable files
+  - path: packages/bundle/tests/sandbox-patch.test.ts
+    name: a bad entry throws rather than being dropped
+  - path: packages/bundle/tests/sandbox-patch.test.ts
+    name: a runner that cannot hide a path reports partial enforcement when the
+      fields are used
+  - path: packages/runtime-cli/tests/sandbox.test.ts
+    name: a Worker in the layer cannot read the Host store, reach its socket, list
+      ~/.ssh or write hooks and config; it commits, runs node --test and reaches
+      the network
+  - path: packages/runtime-cli/tests/sandbox.test.ts
+    name: "the same probe without the option sees and does it all: the layer is what
+      hides it"
+  - path: packages/runtime-cli/tests/sandbox-without-bwrap.test.ts
+    name: the list holds every test file that mentions bwrap
+entry: packages/testing/smoke/sandbox-row.test.ts
+doneWhen:
+  - text: The named entry test fails on this base before implementation. With a fake
+      CLI account configured sandbox true, submit a Task through the real CLI
+      and Host; its process tries net.connect against listening stand-ins for
+      all three names. Arrange addresses through Host environment,
+      machine-readable discovery stand-ins or Config overrides, and make the
+      fixture parent visible through an existing bind so the old tmpfs/home
+      hiding cannot make the test pass accidentally. An outside control connects
+      to each listener. The confined process cannot connect with no allowances;
+      after restarting the disposable Host with each individual name allowed it
+      connects to that socket while the other two stay denied. Assert actual
+      connection results and full enforcement, not just argv. The attempt still
+      reaches a local HTTP server. Never contact the real bus, agent or Docker
+      daemon.
+    test:
+      path: packages/testing/smoke/sandbox-row.test.ts
+      name: "i-34: a sandboxed attempt cannot connect to protected stand-in sockets by
+        default and connects only to the name allowed in Host config"
+  - text: Provider tests cover XDG and explicit D-Bus addresses including escaping
+      and multiple addresses, gpgconf's socket directory fields, Docker local
+      endpoint configuration and overrides, canonical paths and symlinked
+      parents, missing socket nodes, and two independent concurrent confine
+      calls. Denials remain effective when a policy rebinds the parent; an
+      allowance restores exactly the endpoint under a hidden parent and does not
+      reveal siblings. Discovery and mounts share resolved Host facts.
+    test:
+      path: packages/bundle/tests/sandbox-patch.test.ts
+      name: "i-34: socket discovery follows Host addresses, and final masks survive
+        later policy binds without exposing sibling paths"
+  - text: Unknown allow-list names and malformed explicit local endpoints are
+      rejected. Absent optional services do not prevent an attempt. A denied
+      endpoint that is present but cannot be hidden, including an abstract Unix
+      address or an incapable runner, fails preparation or reports partial
+      enforcement so the existing caller refuses it; it never silently runs
+      exposed. No network namespace is introduced to achieve socket hiding. Any
+      new discovery progress bound comes from the provider's Config, not a
+      constant. No failure classification or stored record changes.
+    test:
+      path: packages/bundle/tests/sandbox-patch.test.ts
+      name: "i-34: absent sockets are harmless, invalid allowances are rejected and
+        unsupported protected endpoints never claim full enforcement"
+  - text: "Follow .agents/skills/dsh-doc/SKILL.md and its plugin-development,
+      host-plugin and configuration references: verify the pinned rc.5 provider
+      source and runtime Config, update its exported type and Schemastery schema
+      together, add descriptions for new settings, and prove the effective row
+      validates and mounts in the disposable Host. Preserve existing metadata
+      that still describes the provider. Regenerate the dependency patch with
+      pnpm; do not edit node_modules or any live profile as the deliverable. No
+      installation into the operator's profile is needed."
+  - text: Run the existing provider and attempt layer tests, the new Host entry test
+      with SYSTEM_REQUIRE_SANDBOX=1 on a capable host, and the no-runner guard.
+      Run docs check, docs sync --check, docs impact against the Work's base,
+      corepack pnpm check and selected .system/checks.yaml checks; format before
+      committing. Report any unavailable verification. Record the settled socket
+      policy in ADR-0023 and its configuration in the patch README, without
+      promoting the research report to implementation truth.
+intent: 6cf392f22e29
+tier: frontier
+invariants:
+  - Release 1 adds no key to stored records, existing Artifact kinds, Items,
+    checks.yaml or repository.yaml; only the Host plugin's Config gains
+    settings.
+  - No new Artifact kind or table is needed, so neither a schema migration nor a
+    new upgrade-check path is introduced.
+  - No hardcoded user, runtime directory, service socket path, host or
+    executable location; tools resolve on PATH or through Host config.
+  - Allowances are machine configuration, never repository, Task, Workflow or
+    Worker-controlled authority.
+  - The Sandbox stays enabled, its existing filesystem isolation remains
+    effective, and the documented network access stays open.
+outOfScope:
+  - Other findings and prototypes in RES-0048, including capture symlinks and
+    writable git common directories.
+  - Blocking arbitrary unnamed Unix sockets or TCP endpoints; network access
+    remains the documented policy.
+  - Exercising real user-session, GPG or Docker operations, real agent CLIs, or
+    a production profile; the evidence for this Item uses stand-ins and real
+    confinement.
+  - Real macOS and Windows execution; unsupported socket hiding must not be
+    reported as full enforcement.
+  - A general-purpose socket broker, a new Sandbox implementation or a
+    plugin-management layer.

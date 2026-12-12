@@ -1,0 +1,4 @@
+{
+  "packages/doctor/src/index.ts": "its `probe` table holds a record the doctor writes and deletes within one call, so no update reads it",
+  "packages/testing/src/index.ts": "its kinds are fakes for tests and are not in the bundle, so no installed profile stores them"
+}

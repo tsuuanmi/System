@@ -1,0 +1,146 @@
+id: i-49
+title: A Work a newer release wrote shows as "needs a newer release", is not
+  driven or cancelled
+goal: "After i-39 a frozen Work (read with a dropped key, or unreadable) is
+  absent from `keys()`, so every reader built on `WorkService`'s table
+  (`controller.list`, `status`, the Item gate, drive's `notify`, `resume`, the
+  `itemIds` allocation in `highestItemNumber`) does not see it. The operator
+  settled: the Host starts; the Work is not driven and not cancelled; its Item
+  keeps its state; after an update forward it goes on. Make that true and show
+  it. (1) The Item gate: an Item whose Work is frozen is `doing`, never free (a
+  second Work for it is refused, naming the Work and \"needs a newer release\");
+  read the Work's Item and repository leniently from the raw `admitted` event
+  that i-39's list keeps (`newer()` gains `item?: { id, repository? }`); when
+  even that event is unreadable, only `notes` names the Work.
+  `highestItemNumber` counts a frozen Work's `i-<n>` so an Item ID is never
+  reused. (2) drive and Host start: a frozen Work is not resumed, not recovered
+  and not woken; `work.cancel`, `work.run` and `work.show` of its ID refuse with
+  the `NewerReleaseError` text naming the Work (\"needs a newer release\"; no
+  stack), and the Work stays `running` or `held` in the store. (3) Show it in
+  `status` without breaking a reader of the previous release: `status.items` and
+  `status` keep their shape. The Item stays `state: 'doing'` (an existing
+  value), `workId` is the frozen Work's ID, `line` ends `doing: <work> needs a
+  newer release` (a free text field that the operation's description says
+  callers must not decide from), `blocked` is untouched, and `notes` (strings,
+  printed as `note:` lines) gets one line `<work> needs a newer release`. No new
+  key in the `status.items` result, no new `state` value, so the previous
+  release's reader (the `schedule` check and the MCP schema read `id`, `state`,
+  `line`, `blocked`, `workId`) is unchanged; say that in the operation's
+  description and in docs. (4) After an update forward the Host reads the Work
+  whole, the Work is in `keys()` again, and drive's `resume` takes it as any
+  interrupted Work: a test restarts the Host over the same store with a reader
+  that knows the key. A frozen Work's `work list` row is absent; `notes` of
+  `status` is where the operator finds it."
+anchors:
+  - path: packages/work/src/controller.ts
+    excerpt: return [...this.table.keys()].map((key) => this.table.get(key)!)
+  - path: packages/work/src/drive.ts
+    excerpt: const order = [...core.table.keys()]
+  - path: packages/work/src/gate.ts
+    excerpt: return activeWork(this.options.records(), item)
+  - path: packages/work/src/status.ts
+    excerpt: "export function activeWork(records: WorkRecord[], item: ItemRef):
+      WorkRecord | undefined {"
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "return { items: status.items, notes: status.notes, ...(status.missing
+      ? { missing: true as const } : {}) }"
+files:
+  - path: packages/work/src/tolerant.ts
+    why: "Created by Item i-39, which this Item comes after (not new when this Item
+      is carried; marked new only because the file is absent until i-39 merges):
+      `newer()` entries carry the Item of the Work, read leniently from its raw
+      `admitted` event"
+    new: true
+  - path: packages/work/src/gate.ts
+    why: an Item with a frozen Work is busy; the refusal names the Work and "needs a
+      newer release"
+  - path: packages/work/src/status.ts
+    why: "`itemLines` shows the Item as `doing` with the frozen Work's ID in
+      `workId` and the `line` text"
+  - path: packages/work/src/project-status.ts
+    why: "`notes` gets one line per frozen Work"
+  - path: packages/work/src/index.ts
+    why: "`highestItemNumber` counts a frozen Work's Item ID; the frozen Works reach
+      the gate and `projectStatus`"
+  - path: packages/host-protocol/src/operations.ts
+    why: "`statusData` passes the frozen Works; the `status` and `status.items`
+      descriptions say how the state is shown and that no key is new"
+  - path: packages/work/src/controller.ts
+    why: "`work.cancel`, `work.run`, `work.show` of a frozen Work refuse with the
+      text, never a stack"
+  - path: packages/work/tests/gate.test.ts
+    why: pins the Item gate (busy, free, Blocked); add the frozen case
+  - path: packages/work/tests/status.test.ts
+    why: pins the lines `status` prints for done, doing and todo
+  - path: packages/work/tests/project-status.test.ts
+    why: pins `projectStatus`'s items and notes
+  - path: packages/work/tests/host.test.ts
+    why: pins start, resume and recover; a frozen Work is left alone and a readable
+      one goes on after restart
+  - path: packages/work/tests/controller.test.ts
+    why: pins cancel and run of a Work
+  - path: packages/testing/smoke/newer-release.test.ts
+    why: "Created by Item i-39, which this Item comes after (not new when this Item
+      is carried; marked new only because the file is absent until i-39 merges):
+      the real-Host cases of this Item (written by i-39)"
+    new: true
+  - path: packages/cli/tests/schedule-check.test.ts
+    why: pins that the schedule check reads `status.items` by `state`, `blocked` and
+      `workId`; it must read a frozen Item as doing
+tests:
+  - path: packages/testing/smoke/newer-release.test.ts
+    name: through a real Host, an Item whose Work a newer release wrote is doing, a
+      second Work for it is refused, status prints a note, and cancel refuses
+    redFirst: true
+  - path: packages/testing/smoke/newer-release.test.ts
+    name: after the store is readable again the Host resumes the Work that was frozen
+    redFirst: true
+  - path: packages/work/tests/gate.test.ts
+    name: an Item with a Work a newer release wrote is busy
+    redFirst: true
+  - path: packages/work/tests/project-status.test.ts
+    name: a frozen Work shows its Item as doing with the Work ID and one note, and
+      no new key
+    redFirst: true
+entry: packages/testing/smoke/newer-release.test.ts
+doneWhen:
+  - text: 'Through a real Host: the Item is `doing`, `status --json` has the same
+      keys as before (`workId` set, `notes` naming the Work), a second Work for
+      the Item is refused naming "needs a newer release", `work cancel` refuses
+      and the stored record is unchanged'
+    test:
+      path: packages/testing/smoke/newer-release.test.ts
+      name: through a real Host, an Item whose Work a newer release wrote is doing, a
+        second Work for it is refused, status prints a note, and cancel refuses
+  - text: After a restart over a store the Host can read whole, the Work is driven
+      again
+    test:
+      path: packages/testing/smoke/newer-release.test.ts
+      name: after the store is readable again the Host resumes the Work that was
+        frozen
+  - text: The gate treats a frozen Work's Item as busy
+    test:
+      path: packages/work/tests/gate.test.ts
+      name: an Item with a Work a newer release wrote is busy
+  - text: "`status.items` gains no key and no `state` value"
+    test:
+      path: packages/work/tests/project-status.test.ts
+      name: a frozen Work shows its Item as doing with the Work ID and one note, and
+        no new key
+after:
+  - i-39
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - The `status` and `status.items` result shapes, and the values of `state`,
+    are unchanged for a reader of the previous release
+  - A frozen Work is never appended to, cancelled or driven
+  - The `schedule` check keeps reading `status.items` by fields, not by `line`
+outOfScope:
+  - "A new `state` value, a new key of `status.items`, or a row in `work.list`
+    for an unreadable Work: a reader of the previous release would meet it;
+    revisit when the previous release is tolerant"
+  - "Releasing the frozen Work's slot or Account claim: its attempts belong to
+    the newer release; nothing is released by this release"
+  - "Telling the operator which release to install: the note names the Work
+    only; the release is not known from a record this release cannot read"

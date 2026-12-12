@@ -1,0 +1,165 @@
+id: i-40
+title: A failure is load only with a measured pressure over a config bound;
+  otherwise unstable
+goal: "Prototype note
+  sha256:6524cd81ac5dc4f3c8cbc0a05f27be043e3ea929a497e2ed08c449d86f97f0a1
+  (branch proto/base-broken, reference only). After i-38, `decide` still settles
+  every other four-run failure as cause `load`, with no measurement: the load
+  average was ~100 on 256 CPUs while pressure was 0.00. The operator settled:
+  `load` only with a measured pressure figure (Linux PSI,
+  `/proc/pressure/{cpu,io,memory}` line `some`, `avg10`) over a bound read from
+  the Host's config; otherwise `unstable`; `unstable` is an Outside cause like
+  `load` and `base-broken` and does not count toward an Item's two failed Works.
+  Add the optional Host config key `loadPressureMax` to the verifiers plugin
+  `Config` (packages/verifiers/src/index.ts; a Cordis schema, never a constant
+  and never .system/repository.yaml; unset means off, so no failure is `load`).
+  A reading is taken when the checks start and when `decide` decides; the
+  failure is `load` when either reading of any of the three resources is over
+  the bound, whether the four runs differ or timed out. New Artifact kind
+  `check-load@1` in new packages/verifiers/src/load-evidence.ts (the bound, both
+  readings, and the one-minute load average, which is recorded and never
+  decides), appended to the verdict's `evidence`; the release before reads
+  evidence with `artifacts.content(id, 'check-run')`, which returns undefined
+  for another kind, so it skips it. Without a measurement over the bound the
+  failure is `failure: { kind: 'check', check, cause: 'unstable' }`; kind `load`
+  is written only with the figure. Reading `/proc/pressure` is a kernel ABI
+  format (an allowed exception to the no-regex rule). A machine with no
+  `/proc/pressure` gives no reading, so `unstable`. The new file
+  packages/verifiers/src/load-evidence.ts defines a stored schema, so it is
+  added to the `upgrade` check's `paths` in .system/checks.yaml, and a Done when
+  runs packages/install/tests/upgrade-rehearsal.test.ts."
+anchors:
+  - path: packages/verifiers/src/check-plan.ts
+    excerpt: "          cause: 'load',"
+  - path: packages/verifiers/src/checks.ts
+    excerpt: "export const CHECK_RUN_KIND = { kind: 'check-run', schemaVersion: 1 }
+      as const"
+  - path: packages/verifiers/src/checks.ts
+    excerpt: "            await artifacts.put({ ...CHECK_RUN_KIND, content: run,
+      inputs: [request.subject, request.criteria], classification:
+      'local-private', producer })"
+  - path: packages/verifiers/src/index.ts
+    excerpt: "export const Config: Schema<Config> = Schema.object({"
+  - path: packages/work/src/outside.ts
+    excerpt: "  if (from === 'verdict') return failure.kind === 'load' ? 'load' :
+      undefined"
+  - path: packages/testing/tests/config-schema.test.ts
+    excerpt: "  { id: 'verifiers', config: { maxConcurrentChecks: 0 }, message:
+      /maxConcurrentChecks expected number >= 1 but got 0/ },"
+  - path: .system/checks.yaml
+    excerpt: "    paths: [packages/install/**, packages/host/**"
+files:
+  - path: packages/verifiers/src/load-evidence.ts
+    why: new kind check-load@1 and the reader of /proc/pressure and /proc/loadavg
+    new: true
+  - path: packages/verifiers/src/check-plan.ts
+    why: decide takes the readings, settles load only over the bound, else unstable
+  - path: packages/verifiers/src/checks.ts
+    why: take the two readings, append the check-load@1 Artifact, write the failure
+      fields
+  - path: packages/verifiers/src/index.ts
+    why: the Config key loadPressureMax and its schema; export the kind
+  - path: packages/work/src/outside.ts
+    why: unstable is an Outside cause read from kind check with cause unstable
+  - path: packages/work/src/failures.ts
+    why: failureClass gives unstable its own class
+  - path: .system/checks.yaml
+    why: add packages/verifiers/src/load-evidence.ts to the `paths` of the `upgrade`
+      check (no new key)
+  - path: packages/verifiers/README.md
+    why: say when a failure is load, base-broken or unstable and where the bound is
+      set
+  - path: GLOSSARY.md
+    why: Unstable, and Outside failure's cause load needs a measured figure
+  - path: docs/operations/recovery.md
+    why: the held verdict's classes
+  - path: packages/verifiers/tests/check-plan.test.ts
+    why: pins decide's inconclusive result and its cause
+  - path: packages/verifiers/tests/verifiers.test.ts
+    why: pins the four-run inconclusive verdict
+  - path: packages/work/tests/outside.test.ts
+    why: outsideCause of a verdict
+  - path: packages/testing/tests/config-schema.test.ts
+    why: the verifiers Config accepts loadPressureMax and refuses a non-number
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    why: runs the update with a check-load@1 Artifact in a stored verdict's evidence
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    why: work report through a real Host places unstable and load
+tests:
+  - path: packages/verifiers/tests/check-plan.test.ts
+    name: "i-40: decide: runs that differ are unstable without a pressure figure and
+      load only when a reading is over loadPressureMax; a timeout alone is not
+      load"
+    redFirst: true
+  - path: packages/verifiers/tests/load-evidence.test.ts
+    name: "i-40: pressure readings come from a fake /proc root, a missing
+      /proc/pressure gives no reading, and the kind round-trips"
+    redFirst: true
+  - path: packages/testing/tests/config-schema.test.ts
+    name: "i-40: verifiers config accepts loadPressureMax and refuses a value that
+      is not a number"
+    redFirst: true
+  - path: packages/work/tests/outside.test.ts
+    name: "i-40: a check failure with cause unstable on a verdict is an Outside
+      cause and has its own class"
+    redFirst: true
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    name: "i-40: through a real Host with loadPressureMax set, a failure with
+      pressure over it is reported as load and one without as unstable"
+    redFirst: true
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    name: the existing upgrade rehearsal, which must still pass with check-load@1
+      stored
+entry: packages/testing/smoke/failure-kinds.test.ts
+doneWhen:
+  - text: With `loadPressureMax` unset, no failure is `load`; set, a `some avg10`
+      over it at the start of the checks or at decision time gives `load`,
+      otherwise `unstable`; a timeout without pressure is `unstable`
+    test:
+      path: packages/verifiers/tests/check-plan.test.ts
+      name: "i-40: decide: runs that differ are unstable without a pressure figure and
+        load only when a reading is over loadPressureMax; a timeout alone is not
+        load"
+  - text: "`loadPressureMax` is read from the Host's config only and validated by
+      the verifiers Config schema"
+    test:
+      path: packages/testing/tests/config-schema.test.ts
+      name: "i-40: verifiers config accepts loadPressureMax and refuses a value that
+        is not a number"
+  - text: "`unstable` is an Outside cause with its own report class"
+    test:
+      path: packages/work/tests/outside.test.ts
+      name: "i-40: a check failure with cause unstable on a verdict is an Outside
+        cause and has its own class"
+  - text: Through a real Host with the bound set, `system work report` lists a
+      failure with measured pressure as `load` and one without as `unstable`,
+      and neither counts toward the Item's failed Works
+    test:
+      path: packages/testing/smoke/failure-kinds.test.ts
+      name: "i-40: through a real Host with loadPressureMax set, a failure with
+        pressure over it is reported as load and one without as unstable"
+  - text: The update path still reads a store with a check-load@1 Artifact in a
+      verdict's evidence; packages/verifiers/src/load-evidence.ts is in the
+      `paths` of the `upgrade` check
+    test:
+      path: packages/install/tests/upgrade-rehearsal.test.ts
+      name: the existing upgrade rehearsal, which must still pass with check-load@1
+        stored
+after:
+  - i-38
+  - i-39
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - The bound is never a constant and never in .system/repository.yaml; the load
+    average never decides
+  - No key is added to a stored record or a public file; check-run@1 and
+    failure@1 are unchanged
+  - "`load` is never claimed without a measured figure"
+outOfScope:
+  - Renaming the `load` cause of a refused Sandbox, left as is (a refusal, not a
+    measurement); the operator may name it later
+  - A reading of pressure during each run (the readings are at the start of the
+    checks and at decision time; a stall in the middle can be missed)
+  - Retrying an `unstable` failure automatically
+  - Works already stored stay under `load` in the report

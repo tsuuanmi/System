@@ -1,0 +1,109 @@
+id: i-48
+title: A plain command and the MCP front keep trying past the connect retry
+  while the unit is coming
+goal: "Prototype note
+  sha256:fe787fa5d56687eacd1f4220ef3cf5bd4f2a93ab94089feb6b749e8433a83cc9
+  (proto/client-restart; reference only). `connectHello` keeps trying a Host
+  that is away only for `retry` (CLOCKS.connectRetryMs, 3 s), but a unit restart
+  takes RestartSec=5 plus the start, so `system status` and the like, and the
+  `system mcp` session's `openCurrent`, fail with the not-running line during an
+  update. Add an optional `keepTrying?: () => Promise<boolean>` to
+  `HelloOptions` in packages/host-protocol/src/index.ts: when the retry time is
+  over and the Host is still away, `connectHello` asks it and, when true, starts
+  the retry clock again, so the wait is bounded by progress and not by a
+  constant; when it is false or absent the error is thrown as today. In
+  packages/cli/src/client.ts wire it to `hostAway(home) === 'coming'` (from
+  i-47) in the shared options of `open` and in the `openCurrent` call of `system
+  mcp`. Do NOT wire it into the operator-socket open of `system mcp` (`retry:
+  0`): that call feeds the approval-tool probe (`listing()`), which wants a fast
+  \"no\", and the note flags it as undecided. A unit that is `gone` or `unknown`
+  (no unit, the test Hosts) behaves as today, exit 1 with the not-running line;
+  exit 6 stays for followers (i-47). The explain text is shared with mcp
+  (`explain` is called by packages/mcp/src/mcp.ts), so it is not changed here.
+  Like i-47, this reads no Host config: the retry time is still
+  `CLOCKS.connectRetryMs`, and a stall bound for an active unit that never
+  listens is the open point of i-47 and is not built here. Pinned today and to
+  keep green: packages/host-protocol/tests/transport.test.ts (`a hello without
+  onUpgrading gives the refusal once retry has passed, and a Host that is not
+  running keeps that bound`), packages/testing/smoke/cli-host.test.ts line 104
+  (the exact not-running line with exit 1), and
+  packages/testing/smoke/mcp-update.test.ts."
+anchors:
+  - path: packages/host-protocol/src/index.ts
+    excerpt: "      if (!away || Date.now() >= until) throw error"
+  - path: packages/host-protocol/src/index.ts
+    excerpt: export interface HelloOptions extends ConnectOptions {
+  - path: packages/cli/src/client.ts
+    excerpt: "      onUpgrading,"
+  - path: packages/cli/src/client.ts
+    excerpt: "(operator ? open(who, { operator: true, retry: 0 }) :
+      openCurrent(home, who, { onCode }))"
+  - path: packages/host-protocol/tests/transport.test.ts
+    excerpt: test('a hello without onUpgrading gives the refusal once retry has
+      passed, and a Host that is not running keeps that bound', async () => {
+files:
+  - path: packages/host-protocol/src/index.ts
+    why: HelloOptions.keepTrying and the retry-clock restart in connectHello
+  - path: packages/cli/src/client.ts
+    why: wire keepTrying for normal commands and for openCurrent of system mcp, not
+      for the operator socket
+  - path: packages/host-protocol/tests/transport.test.ts
+    why: a keepTrying that answers true keeps the wait past retry, false or absent
+      keeps today's bound; the existing test at line 528 stays green
+  - path: packages/testing/smoke/cli-host.test.ts
+    why: a plain command (system status) survives a Host that returns after more
+      than the connect retry while a fake systemctl says activating
+  - path: packages/testing/smoke/mcp-update.test.ts
+    why: pins the mcp session across an update with SYSTEM_CONNECT_RETRY_MS; must
+      stay green
+  - path: docs/operations/recovery.md
+    why: one sentence that any command outlasts a unit restart
+tests:
+  - path: packages/testing/smoke/cli-host.test.ts
+    name: system status waits past the connect retry while the unit is activating
+      and answers once the Host is back
+    redFirst: true
+  - path: packages/host-protocol/tests/transport.test.ts
+    name: connectHello restarts its retry clock while keepTrying says the Host is
+      coming
+    redFirst: true
+  - path: packages/host-protocol/tests/transport.test.ts
+    name: a hello without onUpgrading gives the refusal once retry has passed, and a
+      Host that is not running keeps that bound
+  - path: packages/testing/smoke/mcp-update.test.ts
+    name: a running system mcp calls tools through the current release after two
+      real Host upgrades
+    redFirst: false
+entry: packages/testing/smoke/cli-host.test.ts
+doneWhen:
+  - text: with a fake unit saying `activating` and a Host that starts later than the
+      connect retry, `system status` answers instead of printing the not-running
+      line
+    test:
+      path: packages/testing/smoke/cli-host.test.ts
+      name: system status waits past the connect retry while the unit is activating
+        and answers once the Host is back
+  - text: with no unit, or a unit seen `inactive`, a plain command still fails at
+      once with the exact not-running line and exit 1
+    test:
+      path: packages/testing/smoke/cli-host.test.ts
+      name: system status waits past the connect retry while the unit is activating
+        and answers once the Host is back
+  - text: connectHello restarts its clock only while keepTrying answers true; with
+      it absent the bound is today's
+    test:
+      path: packages/host-protocol/tests/transport.test.ts
+      name: connectHello restarts its retry clock while keepTrying says the Host is
+        coming
+after:
+  - i-47
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - "the operator-socket open of `system mcp` keeps `retry: 0` and no keepTrying"
+  - no new timing constant and no key in any stored record or public file
+outOfScope:
+  - the stall bound for an active unit whose socket stays absent (config source
+    for a client is an open point, see i-47)
+  - the `onUpgrading` fix of the MCP front (independent, listed open in the note)
+  - whether the operator-socket probe should ever keep trying

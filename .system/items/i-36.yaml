@@ -1,0 +1,100 @@
+id: i-36
+title: The tools check runs on every change
+goal: "RES-0048 (prototype note Artifact
+  sha256:c12078dacb6f6748f9b3e63393145fb43f3e5a441940bf61fdfb40de0ec46cf9): the
+  `tools` check runs scripts/tests, and tests there list every tracked file
+  (no-mcp-sdk-v1) or walk every package (clocks, build-references, docs), one
+  reads .github/workflows/docs.yml and
+  packages/install/bin/upgrade-rehearsal.mjs (no-hardcoded, pre-push-hook). No
+  `paths` list can be shown complete, so remove the `paths` line of `tools` in
+  .system/checks.yaml (`paths` is optional in the schema:
+  packages/work/src/checks-file.ts has `.optional()`, and the `secrets` check
+  already has none; confirm that a check entry with no `paths` is accepted by
+  checksFileSchema and add the case to a test if none pins it). The operator
+  accepted about 57 s more for a docs-only Work (it then also pulls install and
+  build); a code Work pays about nothing, since `tools` runs beside `unit`.
+  Rewrite the comment above the check (it says why there is no list). This Item
+  changes .system/checks.yaml, a Gate path: the Work holds for the operator's
+  approval after its checks pass. It comes after i-35 because both write that
+  file. Known fault of the prototype: the existing test \"System's own checks: a
+  change to docs alone runs only docs; code, tests or the Charter run the main
+  checks; the web Runtime adds web\" in
+  packages/verifiers/tests/verifiers.test.ts fails afterwards, because `tools`
+  is now selected for a docs-only change. Change it so it asserts: a docs-only
+  change (docs/architecture/host.md, PLAN.md) runs `docs`, `tools` and the setup
+  checks `install` and `build` that `tools` needs (take the exact list from the
+  selection; `secrets` stays out as before), Markdown among code paths runs
+  `docs` and `tools`, and every other expectation adds `tools` (drop `tools`
+  from the `!== 'tools'` filters and from `withTools`, whose helper goes since
+  `tools` is in every list). Then search for other tests that pin the old
+  selection and fix those that fail: the Scheduled session's docs-only step
+  (packages/schedule/src/docs-in-step.ts and its tests) and the release check of
+  `system update` (the tests in packages/verifiers/tests/verifiers.test.ts that
+  build a releaseWorld, and packages/install/tests/update.test.ts); run those
+  packages' tests and name each one changed in the Item's result. Do not touch
+  behaviour of `checkSelected`."
+anchors:
+  - path: .system/checks.yaml
+    excerpt: "paths: [scripts/**, package.json, .system/checks.yaml, '!**/*.md']"
+  - path: .system/checks.yaml
+    excerpt: "run: corepack pnpm test:tools"
+  - path: packages/work/src/checks-file.ts
+    excerpt: "paths: z.array(z.string().min(1)).min(1).optional(),"
+  - path: packages/verifiers/tests/verifiers.test.ts
+    excerpt: assert.deepEqual(run(['docs/architecture/host.md', 'PLAN.md']), ['docs'])
+  - path: packages/verifiers/tests/verifiers.test.ts
+    excerpt: "const withTools = (names: string[]) => all.filter((name) =>
+      names.includes(name) || name === 'tools')"
+  - path: packages/verifiers/tests/verifiers.test.ts
+    excerpt: assert.deepEqual(run(['package.json']), withTools(main))
+  - path: package.json
+    excerpt: '"test:tools": "SYSTEM_NO_BROWSER=1 node --import
+      ./packages/testing/support/clean-git-env.mjs --test $(ls
+      scripts/tests/*.test.ts)",'
+files:
+  - path: .system/checks.yaml
+    why: the `paths` line of `tools` goes, its comment says why (Gate path, held for
+      approval)
+  - path: packages/verifiers/tests/verifiers.test.ts
+    why: the selection test of System's own checks asserts `tools` for every change
+  - path: packages/schedule/src/docs-in-step.ts
+    why: read to see whether the Scheduled session's docs-only step assumed a
+      docs-only selection; change only if a test shows it did
+  - path: packages/verifiers/README.md
+    why: the "Paths" text, if it names `tools` as filtered
+tests:
+  - path: packages/verifiers/tests/verifiers.test.ts
+    name: "System's own checks: a change to docs alone runs only docs; code, tests
+      or the Charter run the main checks; the web Runtime adds web"
+    redFirst: true
+  - path: packages/verifiers/tests/checks-paths.test.ts
+    name: every non-doc file under packages/install/bin/ and packages/install/src/
+      is selected by upgrade
+  - path: packages/testing/tests/checks-paths-guard.test.ts
+    name: every file tsconfig.json includes is selected by typecheck
+entryNone: a change to the check selection of this repository; no CLI command,
+  Host operation or MCP tool changes
+doneWhen:
+  - text: A docs-only change selects `tools` (and its setup checks) beside `docs`,
+      and the selection test asserts it; it failed first on the old assertion
+    test:
+      path: packages/verifiers/tests/verifiers.test.ts
+      name: "System's own checks: a change to docs alone runs only docs; code, tests
+        or the Charter run the main checks; the web Runtime adds web"
+  - text: checksFileSchema accepts the `tools` entry without `paths`, shown by the
+      same test parsing .system/checks.yaml
+  - text: No other test in packages/verifiers, packages/schedule, packages/install
+      or packages/work fails; each one changed is named in the result
+  - text: The Work holds for the operator's approval (Gate path)
+after:
+  - i-35
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - No key is added to .system/checks.yaml; one key is removed from one entry
+  - checkSelected and the `on:` selection are unchanged
+outOfScope:
+  - A `paths` filter that excludes Markdown for `tools` (docs.test.ts traces
+    real md files)
+  - The 57 s measured cost is accepted by the operator; no attempt to cache
+    install or build

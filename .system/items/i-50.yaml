@@ -1,0 +1,104 @@
+id: i-50
+title: An Artifact envelope with a key this release does not know no longer
+  stops the Host
+goal: "The `artifacts` domain has the same hole as the Work row:
+  `domainTable(recordSchema)` with a strict `recordSchema`, which DSH's `open`
+  parses for every stored envelope, so one envelope key this release does not
+  know stops the Host exactly like a Work (prototype note
+  sha256:ebbdc3df466aff12bc405bed89b09cb12e82d0087de45fb78d2a0d45cfed8691,
+  \"Artifacts envelope\"). A new Artifact KIND is not the hole (kind contents
+  are parsed lazily in `Artifacts.contentOf`, one use fails, the Host lives); a
+  new key on the envelope is. Read the table through `readStored` (i-39; the
+  envelope has no transform so it applies as is). `Artifacts.get` of an Artifact
+  read with a dropped key still returns it (the envelope's own fields are what
+  readers use); `Artifacts.get` of one that is unreadable returns a typed
+  `unreadable` result naming the ID and \"needs a newer release\" (extend
+  `ReadResult` the way its other refusals are returned; callers that cannot use
+  it fail that one Work, never the Host). Writers stay strict: `put` validates
+  as before, and `putRecord` of an Artifact read with a dropped key is refused
+  so that stored bytes are never rewritten (an Artifact is content-addressed and
+  immutable, so the guard only concerns adding an `occurrence`; `occurrences` is
+  the one field that is appended to). `Artifacts.ids()` omits unreadable ones; a
+  new `Artifacts.newer()` lists them and `system doctor --store` names them by
+  Artifact ID and adds them to the `unreadable` array i-39 made. Add
+  `packages/artifacts/src/envelope.ts` to the `upgrade` check's `paths` in
+  .system/checks.yaml (it defines a stored schema the previous release reads
+  after a revert). Kind contents stay strict (they fail per use). Release 1 adds
+  no key to the envelope. Like i-39 this protects only a revert from the release
+  after the one that ships it."
+anchors:
+  - path: packages/artifacts/src/index.ts
+    excerpt: "tables: { artifacts: domainTable(recordSchema) },"
+  - path: packages/artifacts/src/envelope.ts
+    excerpt: export const recordSchema = z
+  - path: packages/doctor/src/store-check.ts
+    excerpt: "the record does not read:"
+  - path: .system/checks.yaml
+    excerpt: "paths: [packages/install/**, packages/host/**, packages/host-protocol/**"
+files:
+  - path: packages/artifacts/src/index.ts
+    why: the `artifacts` table reads through `readStored`
+  - path: packages/artifacts/src/artifacts.ts
+    why: "`get`, `ids`, `newer()` and the typed unreadable result; the guard on
+      appending an occurrence to a frozen record"
+  - path: packages/artifacts/src/contract.ts
+    why: the `unreadable` result and `newer()` in the contract
+  - path: packages/doctor/src/store-check.ts
+    why: name unreadable Artifacts by ID and add them to `unreadable`
+  - path: packages/doctor/src/index.ts
+    why: pass the Artifacts' `newer` to `checkStore`
+  - path: packages/artifacts/tests/artifacts.test.ts
+    why: pins `get`, `ids`, `verify` and occurrences of stored Artifacts; add the
+      frozen cases
+  - path: packages/doctor/tests/store-check.test.ts
+    why: pins the walk over stored Artifacts
+  - path: packages/testing/smoke/newer-release.test.ts
+    why: "Created by Item i-39, which this Item comes after (not new when this Item
+      is carried; marked new only because the file is absent until i-39 merges):
+      add a real-Host case with an envelope holding an unknown key"
+    new: true
+  - path: .system/checks.yaml
+    why: "`packages/artifacts/src/envelope.ts` and `tolerant.ts` join the `upgrade`
+      check's `paths`"
+tests:
+  - path: packages/artifacts/tests/artifacts.test.ts
+    name: an envelope with an extra key reads without it and is not rewritten; one
+      with a wrong type is unreadable and does not stop the table
+    redFirst: true
+  - path: packages/testing/smoke/newer-release.test.ts
+    name: a Host starts on a home whose Artifact envelope holds a key it does not
+      know, and doctor --store names the Artifact
+    redFirst: true
+entry: packages/testing/smoke/newer-release.test.ts
+doneWhen:
+  - text: A real Host starts on a store with an envelope holding an unknown key;
+      `doctor --store` exits 1, names the Artifact ID and lists it in
+      `unreadable`; a Work that does not name it still runs
+    test:
+      path: packages/testing/smoke/newer-release.test.ts
+      name: a Host starts on a home whose Artifact envelope holds a key it does not
+        know, and doctor --store names the Artifact
+  - text: The table reads an extra key away, never rewrites the stored envelope, and
+      an unreadable envelope is a typed result for that Artifact only
+    test:
+      path: packages/artifacts/tests/artifacts.test.ts
+      name: an envelope with an extra key reads without it and is not rewritten; one
+        with a wrong type is unreadable and does not stop the table
+after:
+  - i-49
+  - i-40
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - No key is added to the envelope in release 1
+  - An Artifact's ID and bytes never change; a stored envelope is never
+    rewritten by the reader
+  - A new Artifact kind still needs one release
+outOfScope:
+  - "Kind contents (`task@1`, `verdict@1`, ...): parsed lazily in `contentOf`, a
+    new key breaks that one use and not the Host; a tolerant content reader is
+    its own Item after one night of use"
+  - "A new table or Artifact kind: none is added here, so no upgrade-rehearsal
+    change beyond the paths"
+  - "Item files and .system/repository.yaml: read per request, a problem on that
+    file; the two-releases rule covers their keys"

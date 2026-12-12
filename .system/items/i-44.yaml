@@ -1,0 +1,139 @@
+id: i-44
+title: Every failure of a stored record has a class at read time
+goal: "`system work report` counts 136 failures `unrecordedFailures` over the
+  live records since 2026-12-01 because `failuresOf` gives a class only to an
+  event that carries `failure@1` fields. Read-time only, nothing stored: place
+  an event without fields from the other typed fields it already holds
+  (prototype note
+  sha256:8ad1afb651af8d45a1b9f3779147923c682f8735c2614944b310cf10a2af2050, which
+  gave 0 over the same records; read it for the grouping, not as code to copy).
+  Cases, class string `change-<kind>:<what>` as `failureClass` already forms
+  `change-<kind>`: a failed attempt with `noChange` ->
+  `change-attempt:no-change`; with `finalResult.status === 'blocked'` (a
+  Worker-reported blocked) -> `change-attempt:worker-blocked`; with empty
+  `outputs` (threw, or ended with no output) -> `change-attempt:no-output`; any
+  other attempt without fields stays `unrecorded`. A failed or inconclusive
+  verdict without fields but with a pinned `verifier.ref` ->
+  `change-verdict:<ref>`, and the hold on an inconclusive verdict inherits it. A
+  failed publish with a typed `rejected` other than `conflict` (`conflict` stays
+  Outside) -> `change-publish:<rejected>`. A held Work with no `hold` marker, an
+  `awaiting` step, no fields and a passing last verdict is an Approval wait, not
+  a failure. An event with fields classes exactly as today. The class says where
+  a failure recurs, not why: a derived class counts as a failure of the change,
+  as `unrecorded` already does, and the writer fixes are i-45 and i-46. The
+  prototype also changed `attemptCause` so a `no-change` or a named `check`
+  attempt is a failure of the change and not `unknown` (bare `check` stays
+  `unknown`); that reverses a pinned assertion (outside.test.ts line 28) and is
+  in scope only if you confirm with `git log -S` that d890e567 introduced
+  `unknown` by mistake, else leave `attemptCause` alone and say so. GLOSSARY.md,
+  Outside failure: the sentence \"and a record written before the fields classes
+  `unrecorded`, counted apart from `unknown` and never recurring\" is replaced
+  by: a record written before the fields is placed at read time from the event's
+  other typed fields, and classes `unrecorded` only when none places it; the
+  next sentence (a failure written after the fields without them is a defect of
+  its producer) stays. Update the same statement in
+  docs/architecture/work-record.md and packages/work/README.md (Outside failure
+  causes) and nothing else."
+anchors:
+  - path: packages/work/src/failures.ts
+    excerpt: "const ofChange = (failure: FailureFields | undefined) => (failure ?
+      undefined : ('unrecorded' as const))"
+  - path: packages/work/src/failures.ts
+    excerpt: "(event.noChange || event.failure?.kind === 'no-change') &&
+      processAfterCorrectChange(index, event.stepId) ? 'process' :
+      attemptCause(event.failure),"
+  - path: packages/work/src/outside.ts
+    excerpt: "outsideCause(failure) ?? (failure ? 'unknown' : 'unrecorded')"
+  - path: GLOSSARY.md
+    excerpt: and a record written before the fields classes `unrecorded`, counted
+      apart from `unknown` and never recurring.
+files:
+  - path: packages/work/src/failures.ts
+    why: failuresOf derives the class of an event without fields; failureClass
+      prints it
+  - path: packages/work/src/outside.ts
+    why: attemptCause, only if the d890e567 check says so
+  - path: packages/work/tests/summary.test.ts
+    why: pins unrecorded for attempts and verdicts without fields (tests at lines
+      299, 357, 484, 500); edit to the new classes
+  - path: packages/work/tests/measures.test.ts
+    why: '"a record without failure fields is unrecorded..." (line 225,
+      unrecordedFailures 2) pins the old class'
+  - path: packages/work/tests/failures.test.ts
+    why: classify places a cause per failure incl. unrecorded (line 51)
+  - path: packages/work/tests/process-flaky.test.ts
+    why: pins unrecorded on legacy no-change cases (lines 45, 59)
+  - path: packages/work/tests/record.test.ts
+    why: asserts f.unrecorded for a legacy attempt (line 227)
+  - path: packages/work/tests/outside.test.ts
+    why: line 24-30 asserts attemptCause results
+  - path: packages/work/tests/failure-derived.test.ts
+    why: new unit tests, one per case of the goal
+    new: true
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    why: new real-Host test; the file's other tests assert unrecordedFailures 0
+  - path: GLOSSARY.md
+    why: the Outside failure sentence named in the goal
+  - path: docs/architecture/work-record.md
+    why: states that a record without fields classes unrecorded
+  - path: packages/work/README.md
+    why: Outside failure causes paragraph states the same
+tests:
+  - path: packages/work/tests/failure-derived.test.ts
+    name: an attempt without fields is placed by noChange, a blocked finalResult or
+      empty outputs; any other stays unrecorded
+    redFirst: true
+  - path: packages/work/tests/failure-derived.test.ts
+    name: a verdict without fields takes its pinned verifier ref, the hold on it
+      inherits it; a typed rejected places a failed publish; an Approval wait is
+      no failure
+    redFirst: true
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    name: "i-44: through a real Host, work report gives a class to a failed attempt
+      that wrote no failure fields"
+    redFirst: true
+  - path: packages/work/tests/summary.test.ts
+    name: a failed attempt is classed by its failure fields; one without fields is
+      unrecorded, whatever its reason says
+  - path: packages/work/tests/measures.test.ts
+    name: a record without failure fields is unrecorded, counted apart and neither
+      recurring nor unknown
+entry: packages/testing/smoke/failure-kinds.test.ts
+doneWhen:
+  - text: Through a real Host a Work whose Worker fails with empty outputs and no
+      fields shows in `system work report` with class
+      `change-attempt:no-output`, unrecordedFailures 0
+    test:
+      path: packages/testing/smoke/failure-kinds.test.ts
+      name: "i-44: through a real Host, work report gives a class to a failed attempt
+        that wrote no failure fields"
+  - text: Each case of the goal, including `change-attempt:worker-blocked`,
+      `change-verdict:<ref>`, the inherited hold and the Approval wait that is
+      no failure, holds in the unit tests
+    test:
+      path: packages/work/tests/failure-derived.test.ts
+      name: a verdict without fields takes its pinned verifier ref, the hold on it
+        inherits it; a typed rejected places a failed publish; an Approval wait
+        is no failure
+  - text: A failure that carries fields classes as before, and the assertions the
+      six pinned tests made about `unrecorded` are updated to the new classes
+      with the reason in the commit
+  - text: The GLOSSARY sentence, work-record.md and the work README say the new
+      rule, and `python3 scripts/docs.py check` passes
+after:
+  - i-43
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - Nothing is stored; no stored record, schema or Artifact gains a key or value
+  - No reader parses a reason's words
+outOfScope:
+  - Writing `failure` on any producer (i-45 and i-46 do the citation Verifier
+    and the no-output attempt; blocked reports are not done in release 1)
+  - Telling Outside causes apart inside `no-output` and `worker-blocked`
+    (bubblewrap missing, a Site that produced nothing); the class only says
+    where
+  - Counting `error` Verdicts in failuresOf, and `finish(..., 'failed',
+    failure)` in the controller
+  - Treating legacy rows before 2026-12-02 differently; the prototype note asks
+    the operator and none is decided, so all legacy rows are derived

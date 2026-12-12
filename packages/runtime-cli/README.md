@@ -308,7 +308,9 @@ The directory READMEs are [src/README.md](src/README.md), [src/adapters/README.m
 
 ADR-0005 decision 4: even with `--ephemeral`, Codex writes sqlite state, shell snapshots and logs into `CODEX_HOME`, so
 a shared directory would carry state between attempts. Each attempt therefore gets a fresh `CODEX_HOME` with only
-`auth.json`; a refreshed `auth.json` is copied back to the account directory unless that file changed meanwhile. The
+`auth.json`; a refreshed `auth.json` is copied back to the account directory unless that file changed meanwhile. It is read once
+through `readSafe` under the attempt directory; an absent, linked, hard-linked or non-regular file, or a replaced
+`codex-home`, leaves the account's login unchanged. The
 Host's slots decide how many attempts of an account run at once (`maxConcurrentAttempts`, default 1); the worker queues
 nothing itself.
 

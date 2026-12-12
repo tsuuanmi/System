@@ -1,0 +1,138 @@
+id: i-35
+title: A guard test fails when upgrade or typecheck paths miss a file; both
+  lists are completed
+goal: "RES-0048 found that the `upgrade` check's `paths` miss files that define
+  stored schemas, and that `typecheck` uses the `code` list, which leaves out
+  `scripts/*.ts` and `scripts/tests` that tsconfig.json includes. Build the
+  prototype's guard (note Artifact
+  sha256:c12078dacb6f6748f9b3e63393145fb43f3e5a441940bf61fdfb40de0ec46cf9, the
+  branch is not visible to you; everything needed is stated here). New
+  packages/testing/tests/checks-paths-guard.test.ts (unit; @system/testing has
+  every package as a devDependency, so any package change selects it) with two
+  guards. (a) `upgrade`: using the TypeScript compiler API, find the files under
+  packages/*/src that define a stored schema: the value expressions passed to
+  `domainTable(...)` and `registerKind({...})`, followed through identifiers,
+  spreads, property accesses and a callback parameter's receiver
+  (`Object.values(RECORDS).map((r) => ...)`), never into function bodies. Each
+  such file must be selected by the `upgrade` check on event `merge_group` (use
+  the verifier's own `checkSelected` from @system/work/contract, not a second
+  glob matcher), or be listed with a reason in new
+  packages/testing/tests/checks-paths-exemptions.json; a second test fails when
+  an exemption has gone stale (the file is selected or no longer defines a
+  schema), as entry-exemptions.json does. Today's uncovered files, found by the
+  prototype: artifacts/src/artifacts.ts, artifacts/src/envelope.ts,
+  runtime-cli/src/index.ts, verifiers/src/{checks,citations,plan-items}.ts,
+  work/src/{controller-types,conversation,failure,index,item,kinds,operator-rec\
+  ords,workflow}.ts. Add each of them to the `upgrade` paths in
+  .system/checks.yaml (append only: an entry added to an existing list is safe
+  for the previous release; no key is added). Exempt with a reason
+  doctor/src/index.ts (a probe record deleted within one call) and
+  testing/src/index.ts (fake kinds, not in the bundle). runtime-cli/src/index.ts
+  (agent quota and lock cache tables): select it, since no reader is shown to
+  tolerate a shape change. A stored shape built by a helper other than zod and
+  the kind specs is not found; today there is none, say so in the test's header.
+  (b) `typecheck`: resolve tsconfig.json `include` to files and require the
+  `typecheck` check to select each; give `typecheck` its own inline `paths`
+  list, the `code` list plus `scripts/*.ts` and `scripts/tests/**` (keep it
+  inline: packages/verifiers/tests/checks-paths.test.ts reads inline lists with
+  a regex). The guard must go red first on this tree before checks.yaml changes
+  (record the failing names in the Item's result). Add one line each to
+  packages/verifiers/README.md (\"Paths\") and packages/testing/tests/README.md.
+  This Item changes .system/checks.yaml, a Gate path: the Work holds for the
+  operator's approval after its checks pass. A new Artifact kind or table is not
+  added, so the upgrade rehearsal is unchanged; `upgrade` now selects this
+  Work's own files only through the list, so run
+  packages/install/tests/upgrade-rehearsal.test.ts once if the list change
+  touches how checks.yaml is read (it should not)."
+anchors:
+  - path: .system/checks.yaml
+    excerpt: "paths: [packages/install/**, packages/host/**,
+      packages/host-protocol/**, packages/cli/src/bin.ts"
+  - path: .system/checks.yaml
+    excerpt: "    paths: *code"
+  - path: .system/checks.yaml
+    excerpt: "  - name: typecheck"
+  - path: tsconfig.json
+    excerpt: '"include": ["packages/*/src", "packages/*/tests",
+      "packages/testing/smoke", "packages/testing/support", "scripts/*.ts",
+      "scripts/tests"]'
+  - path: packages/verifiers/tests/checks-paths.test.ts
+    excerpt: test('every non-doc file under packages/install/bin/ and
+      packages/install/src/ is selected by upgrade', () => {
+  - path: packages/testing/tests/README.md
+    excerpt: "- [entry-coverage.test.ts](entry-coverage.test.ts)"
+files:
+  - path: packages/testing/tests/checks-paths-guard.test.ts
+    why: the two guards (stored-schema files selected by upgrade, tsconfig files
+      selected by typecheck)
+    new: true
+  - path: packages/testing/tests/checks-paths-exemptions.json
+    why: the two exempted files with reasons
+    new: true
+  - path: .system/checks.yaml
+    why: upgrade paths gain the uncovered files; typecheck gets its own inline list
+      (Gate path, held for approval)
+  - path: packages/verifiers/README.md
+    why: the rule in "Paths"
+  - path: packages/testing/tests/README.md
+    why: one line for the guard
+  - path: packages/verifiers/tests/checks-paths.test.ts
+    why: pins the inline-list shape of upgrade and install-guide paths; must stay
+      green
+tests:
+  - path: packages/testing/tests/checks-paths-guard.test.ts
+    name: every file that defines a stored schema is selected by upgrade or exempted
+      with a reason
+    redFirst: true
+  - path: packages/testing/tests/checks-paths-guard.test.ts
+    name: an exemption that no longer applies fails
+    redFirst: true
+  - path: packages/testing/tests/checks-paths-guard.test.ts
+    name: every file tsconfig.json includes is selected by typecheck
+    redFirst: true
+  - path: packages/verifiers/tests/checks-paths.test.ts
+    name: every non-doc file under packages/install/bin/ and packages/install/src/
+      is selected by upgrade
+  - path: packages/verifiers/tests/verifiers.test.ts
+    name: "System's own checks: a change to docs alone runs only docs; code, tests
+      or the Charter run the main checks; the web Runtime adds web"
+entryNone: a change to the check selection of this repository and a unit test of
+  it; no CLI command, Host operation or MCP tool changes
+doneWhen:
+  - text: The guard is red on the base tree, naming the uncovered stored-schema
+      files and the typecheck gap, and green after the checks.yaml change
+    test:
+      path: packages/testing/tests/checks-paths-guard.test.ts
+      name: every file that defines a stored schema is selected by upgrade or exempted
+        with a reason
+  - text: A stale exemption fails
+    test:
+      path: packages/testing/tests/checks-paths-guard.test.ts
+      name: an exemption that no longer applies fails
+  - text: typecheck selects every file tsconfig.json includes, scripts included
+    test:
+      path: packages/testing/tests/checks-paths-guard.test.ts
+      name: every file tsconfig.json includes is selected by typecheck
+  - text: The existing selection test of System's own checks still passes (typecheck
+      and upgrade lists changed, no other check)
+    test:
+      path: packages/verifiers/tests/verifiers.test.ts
+      name: "System's own checks: a change to docs alone runs only docs; code, tests
+        or the Charter run the main checks; the web Runtime adds web"
+  - text: "`corepack pnpm check`-level checks pass; .system/checks.yaml gains no
+      key, only entries in `paths`; the Work holds for `system approve`"
+after:
+  - i-29
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - No key is added to .system/checks.yaml, .system/items or
+    .system/repository.yaml
+  - No bound or allow-list is a constant
+outOfScope:
+  - The same guard for layers, clocks, references, statusmd and web (listed in
+    the prototype note as open)
+  - "disjointChecks excluding docs from the overlap (a selection bug in code,
+    not a paths list): a separate Item"
+  - Whether a stored shape built by a helper other than zod is found; none
+    exists today

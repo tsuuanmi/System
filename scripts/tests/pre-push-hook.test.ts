@@ -36,7 +36,7 @@ describe('the hook runs the checks', () => {
     stub(
       nodeDir,
       'node',
-      `case "$1" in *check-status.ts) echo "check-status base=$SYSTEM_CHECK_BASE" >> "$UNITLOG";; esac\ncase "$1" in *unit-affected.ts|*lint-affected.ts) echo "$*" >> "$UNITLOG"; case "$1" in *"/$FAIL.ts") [ -n "$FAIL" ] && exit 1;; esac; exit 0;; esac\n${check}`,
+      `case "$1" in *check-items.ts) echo "check-items base=$SYSTEM_CHECK_BASE" >> "$UNITLOG";; esac\ncase "$1" in *unit-affected.ts|*lint-affected.ts) echo "$*" >> "$UNITLOG"; case "$1" in *"/$FAIL.ts") [ -n "$FAIL" ] && exit 1;; esac; exit 0;; esac\n${check}`,
     )
     stub(nodeDir, 'corepack', check) // corepack is run beside the chosen Node, not from PATH (Item ns-2)
     const remote = join(root, 'remote.git')
@@ -124,8 +124,8 @@ describe('the hook runs the checks', () => {
     assert.equal(r.status, 0, r.stderr)
     const head = sh(repo, 'git', ['rev-parse', 'HEAD']).stdout.trim()
     assert.equal(unitLog().length, 3)
-    // Item cistatus-1: the STATUS.md check gets the base, so the Anchor rule runs on the push.
-    assert.equal(unitLog()[0], 'check-status base=origin/dev')
+    // Item cistatus-1: the Item check gets the base, so the Anchor rule runs on the push.
+    assert.equal(unitLog()[0], 'check-items base=origin/dev')
     assert.match(unitLog()[1]!, new RegExp(`unit-affected\\.ts --base origin/dev --head ${head}$`))
     // A hand push skips the pull_request tier, where the `lint` check runs.
     assert.match(unitLog()[2]!, new RegExp(`lint-affected\\.ts --base origin/dev --head ${head}$`))

@@ -61,7 +61,7 @@ test('pull_request runs neither upgrade nor install-guide', () => {
 test('merge_group runs neither smoke, lint, secrets nor web', () => {
   const names = runsOn('merge_group')
   for (const name of ['smoke', 'lint', 'secrets', 'web']) assert.ok(!names.includes(name), name)
-  for (const name of ['docs', 'statusmd', 'install', 'build', 'typecheck', 'unit']) assert.ok(names.includes(name), name)
+  for (const name of ['docs', 'items', 'install', 'build', 'typecheck', 'unit']) assert.ok(names.includes(name), name)
 })
 
 test('inst-4: merge_group runs the update-path checks, upgrade and install-guide, so a Batch that breaks the update path fails before a Release', () => {

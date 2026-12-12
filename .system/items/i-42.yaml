@@ -1,0 +1,177 @@
+id: i-42
+title: "A failed unit check names its file and test: SYSTEM_CHECK_REPORT"
+goal: "Prototype note
+  sha256:d60309ec1ef2139d40ae12adaa096e4c03906fd1bcb295c4324639e5d9413645
+  (proto/junit-test-names). Today every unit failure is `change:unit:` in `work
+  report`: `failure.test` is never filled, the reason is the output tail, and
+  two README lines are false (the `failing tests` summary is not read; no `timed
+  out ... while running <file> \"<test>\"` is printed). Fix all of it without a
+  new key. (1) `runCheck` gives each check the environment variable
+  `SYSTEM_CHECK_REPORT`, a path `<home>/.system-check-reports/<check name>.xml`
+  inside the check's own HOME, the directory created and the file removed before
+  every run, so a re-run never reads the last run's file and the base run (its
+  own `base-home`) cannot clash. HOME is the one place the Sandbox lets a check
+  write (the existing test `a required check still writes its worktree and
+  scratch home inside the Sandbox` pins it); Done when proves the report path
+  works under the Sandbox, never assumes it. (2) `scripts/unit-affected.ts`,
+  when `SYSTEM_CHECK_REPORT` is set, adds `--test-reporter=spec
+  --test-reporter-destination=stdout --test-reporter=junit
+  --test-reporter-destination=<path>` to its ONE `node --test`, as arguments,
+  never `NODE_OPTIONS` (a nested `node --test` would inherit it). The spec text
+  stays on stdout. (3) After a non-zero, not timed-out exit, `runCheck` reads
+  the file with `failingTests` (i-41). With a result, the reason is `<check>:
+  <file relative to the worktree> \"<test>\": <first message line>`, with ` (and
+  <n> more)` when several failed, the Work's secrets masked like the tail is;
+  `fields = { kind: 'check', check, test: '<file> \"<test>\"' }` (a crashed
+  file: the file alone). `FailureFields` already has `test:
+  z.string().optional()` (`packages/work/src/failure.ts`, documented there as
+  `<file> \"<name>\"`), and `failureClass` already reads `failure.test`, so no
+  schema, no stored-record key and no `.system/checks.yaml` key changes (a key
+  there would be refused by the release before: Escaped defect 7); Done when
+  keeps `failureSchema` unchanged. A missing, unreadable, malformed or
+  no-failing-testcase report (and any check that does not set it up, `lint`,
+  `docs`) keeps today's output-tail reason and `{ kind: 'check', check }`, and
+  never throws. A timeout stays `<check> (timed out after <n> s)`. Update
+  `packages/verifiers/src/reasons.ts`'s header (it says no JUnit file is parsed)
+  and the verifiers README's Reasons paragraph to say what the code does,
+  removing both false lines. Consequence to state in the README and PLAN.md:
+  `work report` classes fragment, since a Recurring failure now needs the same
+  test to fail twice. The prototype did not verify a Host with the Sandbox on,
+  nor the cost of the junit reporter: measure the `unit` check's wall time on
+  this repository before and after (every package, the same machine) and write
+  both numbers in the Item's result."
+anchors:
+  - path: packages/verifiers/src/check-run.ts
+    excerpt: "    HOME: home,"
+  - path: packages/verifiers/src/check-run.ts
+    excerpt: "    fields = { kind: 'check', check: check.name }"
+  - path: packages/verifiers/src/check-run.ts
+    excerpt: import { failureLine } from './reasons.ts'
+  - path: packages/verifiers/src/reasons.ts
+    excerpt: " * The failing test is not read from the output: the check's own
+      reporter is not the verifier's to parse."
+  - path: packages/verifiers/README.md
+    excerpt: "  `<check>: <file> \"<test>\": <first error line>`, read from the
+      runner's `failing tests` summary. A check runs under"
+  - path: scripts/unit-affected.ts
+    excerpt: "  env: { ...process.env, SYSTEM_NO_BROWSER: '1' },"
+  - path: packages/work/src/failures.ts
+    excerpt: "  return f.failure?.check === undefined ? `change-${f.kind}` :
+      `change:${f.failure.check}:${f.failure.test ?? ''}`"
+  - path: packages/verifiers/tests/verifiers.test.ts
+    excerpt: "  assert.deepEqual(result.failure, { kind: 'check', check: 'docs' },
+      'a check names itself and no test')"
+files:
+  - path: packages/verifiers/src/check-run.ts
+    why: the env variable, the cleared report path, the read after a failed exit,
+      the reason and `fields.test`
+  - path: packages/verifiers/src/reasons.ts
+    why: header comment says no JUnit file is parsed; it now says the report is read
+      in check-run.ts and the tail is the fallback
+  - path: scripts/unit-affected.ts
+    why: the JUnit reporter arguments on its one `node --test` when
+      SYSTEM_CHECK_REPORT is set
+  - path: scripts/tests/unit-affected.test.ts
+    why: a test that the script writes the report beside the spec text, and none
+      when the variable is unset
+  - path: packages/verifiers/tests/verifiers.test.ts
+    why: the reason and `failure.test` of a check that writes a report; the
+      fallbacks; the existing tests that pin the tail and `{ kind, check }` stay
+      green
+  - path: packages/verifiers/tests/sandbox.test.ts
+    why: a confined check writes and the verifier reads the report under the Sandbox
+  - path: packages/testing/smoke/verify.test.ts
+    why: the entry, a real Host with the Sandbox on
+  - path: packages/verifiers/README.md
+    why: the Reasons paragraph says what the code does; the two false lines go
+  - path: PLAN.md
+    why: one line, with the unit check's time before and after
+tests:
+  - path: packages/testing/smoke/verify.test.ts
+    name: "i-42: a failed unit check reports its file and test through a real Host,
+      in the Sandbox"
+    redFirst: true
+  - path: packages/verifiers/tests/verifiers.test.ts
+    name: "i-42: a check that writes a JUnit report to SYSTEM_CHECK_REPORT fails
+      with its file, test and first message line, and failure.test is set"
+    redFirst: true
+  - path: packages/verifiers/tests/verifiers.test.ts
+    name: "i-42: a missing, empty or malformed report keeps the output tail and no
+      test; a stale report from an earlier run is never read"
+    redFirst: true
+  - path: packages/verifiers/tests/sandbox.test.ts
+    name: "i-42: a check in the Sandbox writes SYSTEM_CHECK_REPORT and the verifier
+      reads it"
+    redFirst: true
+  - path: scripts/tests/unit-affected.test.ts
+    name: "i-42: with SYSTEM_CHECK_REPORT set, unit-affected writes a JUnit report
+      and still prints spec text; unset, it writes none"
+    redFirst: true
+  - path: packages/verifiers/tests/verifiers.test.ts
+    name: a failed check's reason is the tail of its output, unfiltered, bounded and
+      masked; no test is read from reporter glyphs
+  - path: packages/verifiers/tests/verifiers.test.ts
+    name: a failing check that is not a test run puts the last lines of its stderr
+      (else stdout) into the reason
+  - path: packages/work/tests/summary.test.ts
+    name: "rewording a reason does not change the class: the fields decide"
+entry: packages/testing/smoke/verify.test.ts
+doneWhen:
+  - text: "Through a real Host with the Sandbox on (the Host the smoke tests start,
+      whose checks run confined): a repository whose `.system/checks.yaml` has a
+      check running `node --test --test-reporter=spec
+      --test-reporter-destination=stdout --test-reporter=junit
+      --test-reporter-destination=\"$SYSTEM_CHECK_REPORT\" <a failing test
+      file>` fails the Work; the verdict's reason is `<check>: <file>
+      \"<test>\": <message>`, and the verdict's `failure` is `{ kind: 'check',
+      check, test }`. The report lives in the path the Sandbox lets the check
+      write; a Sandbox that denied it would leave the output tail and fail this
+      test"
+    test:
+      path: packages/testing/smoke/verify.test.ts
+      name: "i-42: a failed unit check reports its file and test through a real Host,
+        in the Sandbox"
+  - text: "`runCheck` alone: the report gives reason and `failure.test`; a missing,
+      empty or malformed report and a report left by an earlier run give the
+      tail and no `test`"
+    test:
+      path: packages/verifiers/tests/verifiers.test.ts
+      name: "i-42: a missing, empty or malformed report keeps the output tail and no
+        test; a stale report from an earlier run is never read"
+  - text: "`scripts/unit-affected.ts` writes the report and the spec text, and
+      writes none without the variable"
+    test:
+      path: scripts/tests/unit-affected.test.ts
+      name: "i-42: with SYSTEM_CHECK_REPORT set, unit-affected writes a JUnit report
+        and still prints spec text; unset, it writes none"
+  - text: "`packages/work/src/failure.ts` and `.system/checks.yaml` are unchanged
+      (`git diff` of both is empty); `failureClass` of a unit failure now
+      carries the test"
+  - text: The README's Reasons paragraph and `reasons.ts` header match the code, and
+      the two false lines (`failing tests` summary, `timed out ... while
+      running`) are gone; PLAN.md has one line with the `unit` check's time
+      before and after
+after:
+  - i-41
+  - i-40
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - "`.system/checks.yaml`, `.system/repository.yaml`, `.system/items/` and
+    every stored record schema gain no key; the release before can read every
+    record this release writes"
+  - the base run and the change run read their own report; a re-run never reads
+    the last run's file
+  - a failed check with no usable report keeps today's reason and fields exactly
+  - the variable is not passed through `NODE_OPTIONS`
+  - no regex over the English output of the runner
+outOfScope:
+  - Naming more than the first failing test in `failure.test` (the count is in
+    the reason only)
+  - Reports from lint, docs, typecheck or other checks, and pytest `--junitxml`;
+    `install-check.ts`
+  - A `.system/checks.yaml` key for the report path (a new public key takes two
+    releases)
+  - Whether `work report` should merge the now finer classes; the operator reads
+    the result and decides
+  - The size and time cost of the junit reporter beyond the two wall-time numbers

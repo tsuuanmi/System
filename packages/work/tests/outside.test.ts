@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { FailureFields } from '../src/failure.ts'
+import { failureClass } from '../src/failures.ts'
 import { attemptCause, outsideCause, outsideNext, type OutsideRun } from '../src/outside.ts'
 import type { WorkEvent } from '../src/record.ts'
 
@@ -165,4 +166,12 @@ test("lockkind-1: locked is an Outside cause that excludes the failed Account an
     ],
   } as unknown as Parameters<typeof failedOutsideAccounts>[0]
   assert.deepEqual([...failedOutsideAccounts(record, 'implement', ['alpha/one', 'alpha/two', 'beta/one'])], ['alpha/one', 'alpha/two'])
+})
+
+test('i-38: a check failure with cause base-broken on a verdict is the Outside cause base-broken and has its own class', () => {
+  const failure = { kind: 'check', check: 'unit', cause: 'base-broken' } as const
+  assert.equal(outsideCause(failure, 'verdict'), 'base-broken')
+  assert.equal(outsideCause({ kind: 'check', check: 'unit', cause: 'timeout' }, 'verdict'), undefined)
+  assert.equal(outsideCause({ kind: 'check', check: 'unit' }, 'verdict'), undefined)
+  assert.equal(failureClass({ kind: 'verdict', failure, outside: 'base-broken' }), 'base-broken')
 })

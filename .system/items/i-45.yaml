@@ -1,0 +1,80 @@
+id: i-45
+title: The citation verifier records a failure on every verdict that is not a pass
+goal: "`research.citation-check` has returned a Verdict with no `failure` since
+  it was written; 35 failed or inconclusive Verdicts between 2026-12-06 and
+  12-10 are unplaced (prototype note
+  sha256:8ad1afb651af8d45a1b9f3779147923c682f8735c2614944b310cf10a2af2050, group
+  2). `VerifyResult` already has the optional `failure` (`FailureFields`, stored
+  in `verdict@1` and on the verified event; `install-check.ts` writes it the
+  same way through its `result` helper), so no stored schema changes and no new
+  key or kind. Every `fail` and `inconclusive` result of `citations.ts` carries
+  `{ kind: 'check', check: 'citations', cause: <code> }` with the code by case:
+  `sources-file` (problems in the sources file), `no-quote-words` (v5, a
+  readable source with none of its quote's words), `unreadable` (no source could
+  be read), `below-ratio` (confirmed ratio under the minimum). `test` is left
+  out. A `pass` carries none. A `kind: 'check'` verdict is a failure of the
+  change, not Outside, which matches GLOSSARY (a Task asking for `[verified]`
+  tags is a Process failure, but that is decided by no field here and is not
+  changed). Read the criteria/version paths: results with verdict `error` are
+  not changed."
+anchors:
+  - path: packages/verifiers/src/citations.ts
+    excerpt: "const result = (verdict: VerifyResult['verdict'], reason: string):
+      VerifyResult => ({"
+  - path: packages/verifiers/src/citations.ts
+    excerpt: "if (confirmedRatio === undefined) return result('inconclusive', `no
+      source could be read: ${unreadable.join(', ')}`)"
+  - path: packages/work/src/registry.ts
+    excerpt: /** Why the verdict is not a pass, as fields
+files:
+  - path: packages/verifiers/src/citations.ts
+    why: the `result` helper takes an optional failure code and the four non-pass
+      returns pass it
+  - path: packages/verifiers/tests/verifiers.test.ts
+    why: citation tests (lines 729, 1474, 1499) assert verdicts; add the failure
+      assertions here and keep their verdicts
+  - path: packages/testing/smoke/verify.test.ts
+    why: real-Host tests of citations (lines 350 hold, 400 citev5-1, 429 empty
+      sources, 435 partial answer); add the report assertion
+tests:
+  - path: packages/verifiers/tests/verifiers.test.ts
+    name: "i-45: every non-pass citation verdict carries failure kind check, check
+      citations and its cause code; a pass carries none"
+    redFirst: true
+  - path: packages/testing/smoke/verify.test.ts
+    name: "i-45: through a real Host, a failed citation check is a recorded failure
+      of class change:citations:, not unrecorded"
+    redFirst: true
+  - path: packages/verifiers/tests/verifiers.test.ts
+    name: "citev5-1: citations-v5 fails on a readable source with none of its
+      quote's words, passes as v4 otherwise, and citations-v4 keeps its verdict
+      on the same sources"
+entry: packages/testing/smoke/verify.test.ts
+doneWhen:
+  - text: Through a real Host a Work whose citation step fails or is inconclusive
+      shows in `system work report` with `unrecordedFailures` 0 for it and class
+      `change:citations:`
+    test:
+      path: packages/testing/smoke/verify.test.ts
+      name: "i-45: through a real Host, a failed citation check is a recorded failure
+        of class change:citations:, not unrecorded"
+  - text: The four causes (`sources-file`, `no-quote-words`, `unreadable`,
+      `below-ratio`) are each recorded and a pass records none; verdicts and
+      reasons are unchanged
+    test:
+      path: packages/verifiers/tests/verifiers.test.ts
+      name: "i-45: every non-pass citation verdict carries failure kind check, check
+        citations and its cause code; a pass carries none"
+after:
+  - i-43
+intent: 6cf392f22e29
+tier: economy
+invariants:
+  - verdict@1 and the verified event gain no key; the criteria pins and verifier
+    versions do not change
+outOfScope:
+  - Placing an unreadable source (HTTP 403) as Outside; no typed signal says so,
+    and the class stays a failure of the change until the operator decides
+    otherwise
+  - Citation verdicts already stored; i-44 places them by their pinned verifier
+    ref

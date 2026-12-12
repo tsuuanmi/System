@@ -1,0 +1,107 @@
+id: i-41
+title: "A strict JUnit reader: the first failing test of a Node 24 report"
+goal: "Prototype note
+  sha256:d60309ec1ef2139d40ae12adaa096e4c03906fd1bcb295c4324639e5d9413645
+  (proto/junit-test-names, not visible to you) wrote
+  `packages/verifiers/src/junit.ts`, about 140 lines, and chose it over a
+  dependency. Write it here, standing on this Item alone. Decision, made by this
+  Item: keep our own reader and do NOT add `saxes` (or any XML parser) to
+  `packages/verifiers/package.json`. Why: `saxes` is in the lockfile only under
+  jsdom; as a production dependency it would enter every Host install (a new
+  package for a Host that reads one file Node itself wrote), and the reader
+  needs only what Node's JUnit reporter emits. A reader that fails closed (any
+  input it does not understand is `undefined`, the check keeps today's
+  output-tail reason) is safe with fewer features; the cost is that it must be
+  pinned by a test for each thing Node 24 emits. Export `failingTests(xml:
+  string): { count: number, first: { file: string, test?: string, message:
+  string } } | undefined` (the one seam to swap for a real parser): `undefined`
+  for no failing testcase or any input outside what it accepts. Accepts XML 1.0
+  as Node writes it: an XML declaration, nested `<testsuite>` (subtests and
+  suites are suites with no failure element, only the failing leaf `<testcase>`
+  has a `<failure message=...>`), attributes decoded for the five predefined
+  entities and numeric references (`&#10;` newlines in `message`),
+  `<![CDATA[...]]>` sections, comments, an unescaped `>` inside attribute values
+  and text. Rejected (`undefined`): DOCTYPE, custom entities, a second root, a
+  tag mismatch, an unterminated construct. Element text is never read (the stack
+  is not wanted). A testcase whose `name` equals its `file` is a crashed file:
+  `test` is omitted, so the line names the file alone. `file` is absolute in
+  Node's report: the reader returns it as given and the wiring Item makes it
+  relative. `message` is its first line, whitespace collapsed. No regex over
+  English output: only XML structure is read. Standard: JUnit XML (Node's
+  built-in reporter) and XML 1.0. Measure and state in the test's header comment
+  the Node version the fixtures were captured from (Node 24; run the fixtures
+  with the `node` the repository's `engines` asks for)."
+anchors:
+  - path: packages/verifiers/package.json
+    excerpt: '"yaml": "2.9.1",'
+  - path: packages/verifiers/src/reasons.ts
+    excerpt: export function failureLine(
+  - path: packages/work/src/failure.ts
+    excerpt: "    test: z.string().optional(),"
+files:
+  - path: packages/verifiers/src/junit.ts
+    why: the strict reader and its documented limits
+    new: true
+  - path: packages/verifiers/tests/junit.test.ts
+    why: one test per thing Node 24 emits, plus the rejected inputs
+    new: true
+tests:
+  - path: packages/verifiers/tests/junit.test.ts
+    name: a failing leaf in nested suites is the first failing test, named by its
+      file and its own name
+    redFirst: true
+  - path: packages/verifiers/tests/junit.test.ts
+    name: a message with &#10; and entities decodes, and its first line is kept
+    redFirst: true
+  - path: packages/verifiers/tests/junit.test.ts
+    name: CDATA sections and comments are skipped, and an unescaped > in a name or
+      text is read
+    redFirst: true
+  - path: packages/verifiers/tests/junit.test.ts
+    name: a crashed file, whose testcase name is its file path, names the file alone
+    redFirst: true
+  - path: packages/verifiers/tests/junit.test.ts
+    name: several failures give the count and the first in document order
+    redFirst: true
+  - path: packages/verifiers/tests/junit.test.ts
+    name: no failure, a DOCTYPE, a custom entity, a second root, a tag mismatch and
+      a truncated file are undefined
+    redFirst: true
+entryNone: a pure reader with no caller yet; the next Item (i-42) wires it and
+  its Done when runs through a real Host
+doneWhen:
+  - text: "`failingTests` returns the first failing testcase of a report generated
+      by the repository's Node 24 `node --test --test-reporter=junit` over a
+      fixture with a nested suite, a failing subtest and a crashed file; the
+      fixture is a committed XML string, not generated at test time"
+    test:
+      path: packages/verifiers/tests/junit.test.ts
+      name: a failing leaf in nested suites is the first failing test, named by its
+        file and its own name
+  - text: "&#10;, the five predefined entities and numeric references decode"
+    test:
+      path: packages/verifiers/tests/junit.test.ts
+      name: a message with &#10; and entities decodes, and its first line is kept
+  - text: CDATA, comments and an unescaped `>` are read correctly
+    test:
+      path: packages/verifiers/tests/junit.test.ts
+      name: CDATA sections and comments are skipped, and an unescaped > in a name or
+        text is read
+  - text: every input outside the accepted subset is `undefined` and never throws
+    test:
+      path: packages/verifiers/tests/junit.test.ts
+      name: no failure, a DOCTYPE, a custom entity, a second root, a tag mismatch and
+        a truncated file are undefined
+  - text: "`packages/verifiers/package.json` has no new dependency; the file's
+      header comment lists the limits (no DOCTYPE, namespaces or custom
+      entities, UTF-8 only, element text never read, one root)"
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - no regex over English text; only the XML structure is read
+  - no new key in any stored record or public file
+outOfScope:
+  - Wiring the reader into `runCheck` (i-42)
+  - pytest `--junitxml` or any runner other than Node's, `install-check.ts` (the
+    release check also uses `failureLine` and has no report)
+  - Adding `saxes` or any XML dependency
