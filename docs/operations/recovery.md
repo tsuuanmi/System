@@ -69,7 +69,7 @@ that changes something (every write: `submit`, `run`, `retry`, `cancel`,
 `commandId` and is sent once more with the same one, so the Host does it once:
 look at `system work list` before sending it again yourself.
 
-Every command but `system work wait` (and `system items carry --schedule <file>`,
+Any command (and the `system mcp` session's connection) outlasts a unit restart: while the unit is starting or restarting it keeps trying past the connect retry. Every command but `system work wait` (and `system items carry --schedule <file>`,
 which waits up to 5 minutes for the Host at the start of a pass before notifying
 and exiting 1; see [scheduled session](scheduled-session.md)) fails at once with
 this. `system work wait` keeps waiting with a backoff for as long as the Host takes to

@@ -566,6 +566,11 @@ export interface HelloOptions extends ConnectOptions {
    * upgrade, which suits a caller that only asks whether a Host answers.
    */
   onUpgrading?: (message: string) => void
+  /**
+   * Asked when `retry` is over and the Host is still away: true (a unit that is coming up) starts the clock again, so
+   * the wait is bounded by progress, not by a constant. False or absent: the refusal is the error.
+   */
+  keepTrying?: () => Promise<boolean>
 }
 
 /**
@@ -592,7 +597,11 @@ export async function connectHello(path: string, options: HelloOptions): Promise
         until = Date.now() + (options.retry ?? 0)
       }
       const away = error instanceof NotRunning || upgrading
-      if (!away || Date.now() >= until) throw error
+      if (!away) throw error
+      if (Date.now() >= until) {
+        if (!(await options.keepTrying?.())) throw error
+        until = Date.now() + (options.retry ?? 0)
+      }
       await new Promise((resolve) => setTimeout(resolve, RETRY_EVERY))
     }
   }

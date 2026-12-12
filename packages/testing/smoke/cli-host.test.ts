@@ -199,6 +199,19 @@ test('work submit keeps following its Work across a Host restart and exits with 
   assert.equal(status(workId), 'succeeded')
 })
 
+test('system status waits past the connect retry while the unit is activating and answers once the Host is back', { timeout: 120_000 }, async () => {
+  const state = join(home, 'unit-state')
+  writeFileSync(state, 'activating')
+  process.kill(await cli.pid(), 'SIGKILL')
+  const run = cli.runAsync(['status'], { env: fakeUnit(state, join(home, 'fake-bin')) })
+  await new Promise((resolve) => setTimeout(resolve, 1000))
+  await cli.start({ env: held })
+  writeFileSync(state, 'active')
+  const ran = await run.done
+  assert.equal(ran.status, 0, ran.stderr)
+  assert.doesNotMatch(ran.stderr, /not running/)
+})
+
 test('work submit exits 6 when the unit is inactive', { timeout: 120_000 }, async () => {
   const state = join(home, 'unit-state')
   writeFileSync(state, 'active')
