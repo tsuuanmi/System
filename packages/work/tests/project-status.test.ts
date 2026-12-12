@@ -81,3 +81,30 @@ test('itemf-6: a Claim with no Work for more than the idle days is flagged, a yo
   assert.equal(old!.state, 'doing')
   assert.equal(young!.idleClaim, undefined)
 })
+
+test('a frozen Work shows its Item as doing with the Work ID and one note, and no new key', async () => {
+  const items = [
+    { id: 'a-1', title: 'First' },
+    { id: 'a-2', title: 'Second' },
+  ]
+  const newer = [
+    { id: 'work:frozen', kind: 'dropped-keys' as const, details: 'x', item: { id: 'a-1', repository: REPO } },
+    { id: 'work:blind', kind: 'unreadable' as const, details: 'y' },
+  ]
+  const before = await projectStatus(REPO, { records: [], read: status(items) })
+  const result = await projectStatus(REPO, { records: [], read: status(items), newer })
+  const first = result.items.find((i) => i.id === 'a-1')!
+  assert.equal(first.state, 'doing')
+  assert.equal(first.workId, 'work:frozen')
+  assert.match(first.line, /doing: work:frozen needs a newer release$/)
+  assert.equal(first.blocked, undefined)
+  assert.deepEqual(Object.keys(first).sort(), Object.keys(before.items[0]!).concat('workId').sort())
+  assert.equal(result.items.find((i) => i.id === 'a-2')!.state, 'todo')
+  assert.deepEqual(result.notes, ['read dev', 'work:frozen needs a newer release', 'work:blind needs a newer release'])
+  assert.equal(result.readyCount, 1)
+  const doing = await projectStatus(REPO, { records: [], read: status(items), newer, filter: { state: 'doing' } })
+  assert.deepEqual(
+    doing.items.map((i) => i.id),
+    ['a-1'],
+  )
+})

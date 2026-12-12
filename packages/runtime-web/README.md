@@ -67,8 +67,7 @@ The row in [packages/bundle/cordis.patch.yml](../bundle/cordis.patch.yml) is off
   code version hashes `ui/`, so a changed shipped map restarts the Host.
 - **Accounts** are this row's own `config.accounts`. At start the row checks each one and registers its Worker in the
   Worker registry; `system workers` shows a refused Account with its reason. The refusals are
-  in `register` of [src/index.ts](src/index.ts), each with its reason in the message, and every field, unit and default
-  is on `Config` there; `system workers` shows the reason.
+  in `register` of [src/index.ts](src/index.ts), and every field, unit and default is on `Config` there.
 - **Capabilities** of an Account: `site.<id>` (a Workflow step that lists `site.gemini` runs on an Account of that
   Site: this is how a step chooses the Site), the Site's `site.abilities` (ChatGPT and Gemini: `web.search`),
   the ones its entry lists and the tiers: `tier.economy`, `tier.standard` and `tier.frontier` when the map binds a
@@ -281,32 +280,8 @@ in a turn (`reloaded` in the evidence): a load does not always finish.
 
 ### Source map
 
-| File | Role |
-|---|---|
-| [`src/index.ts`](src/index.ts) | The Cordis row: `apply`, `name`, `inject`, `Config`; validates and registers the Accounts |
-| [`src/worker.ts`](src/worker.ts) | The Account as a `WorkerPort`; one attempt; `failureOf` |
-| [`src/ask.ts`](src/ask.ts) | The core: the request, the response, `AskErrorCode` |
-| [`src/turn.ts`](src/turn.ts) | The staged turn through the Procedures; `requireSignedIn`, `enterChat` |
-| [`src/prompt.ts`](src/prompt.ts) | The prompt in two parts |
-| [`src/outputs.ts`](src/outputs.ts) | `fillOutputs` and the parsing of labelled blocks |
-| [`src/config.ts`](src/config.ts) | Account settings and clocks |
-| [`src/sites.ts`](src/sites.ts) | The Site registry: shipped maps and the row's `sites` |
-| [`src/session.ts`](src/session.ts) | `BrowserSession`: one Chrome per Account, a tab per attempt, the compose lock |
-| [`src/launch.ts`](src/launch.ts) | Chrome on a profile |
-| [`src/chrome.ts`](src/chrome.ts) | Which Chrome; unpacks the pinned Google Chrome |
-| [`src/display.ts`](src/display.ts) | The private Xvfb; VNC server lookup |
-| [`src/login.ts`](src/login.ts) | Sign-in: cookie import, manual window |
-| [`src/remote-login.ts`](src/remote-login.ts) | `--remote` login: Xvfb, VNC and noVNC behind a token |
-| [`src/recheck.ts`](src/recheck.ts) | `workers.recheck`: the pre-send checks without sending |
-| [`src/health.ts`](src/health.ts) | The per-Account circuit breaker and its `state.json` |
-| [`src/evidence.ts`](src/evidence.ts) | The per-attempt evidence record |
-| [`src/failure.ts`](src/failure.ts) | The Runtime's own failure, with the error code it carries |
-| [`src/no-browser.ts`](src/no-browser.ts) | `SYSTEM_NO_BROWSER=1` refuses every browser launch |
-| [`src/driver/`](src/driver/README.md) | The Procedures, the UI engine and the map loader |
-| [`ui/`](ui/README.md) | The shipped Sites' maps and `ui-map.v1.json` (the format) |
-| [`bin/web-canary`](bin/README.md) | The Website Worker canary ([its timer](bin/README.md)) |
-
-[src/README.md](src/README.md) has one line per source file.
+[src/README.md](src/README.md) has one line per source file; [ui/README.md](ui/README.md) lists the shipped Sites' maps
+and the format, and [bin/README.md](bin/README.md) the Website Worker canary and its timer.
 
 ### The page logic and its origin
 
@@ -325,12 +300,9 @@ was not ported, and every change since, is in git history, not here.
 
 ### Tests
 
-The tests drive a real headed Chrome, so `corepack pnpm test:web` runs them (the `web` check of `.system/checks.yaml`);
-the rest run in `test`. [tests/README.md](tests/README.md) says which are which and describes them.
-Smoke tests through a real Host: [chatgpt-web.test.ts](../testing/smoke/chatgpt-web.test.ts) (the row on) and
-[web-worker-off.test.ts](../testing/smoke/web-worker-off.test.ts) (the row off). The real-site test is
-`SYSTEM_REAL_WEB=1 node --test packages/testing/smoke/real-web.test.ts`; [test support](../testing/support/README.md)
-holds the stand-ins.
+The tests that drive a real headed Chrome run in `corepack pnpm test:web` (the `web` check of `.system/checks.yaml`);
+the rest run in `test`. [tests/README.md](tests/README.md) says which are which, describes them and names the smoke
+tests through a real Host. The real-site test is `SYSTEM_REAL_WEB=1 node --test packages/testing/smoke/real-web.test.ts`.
 
 </details>
 

@@ -88,15 +88,12 @@ domain and the attachment store to them, so the invariants are testable with in-
 | [`src/artifacts.ts`](src/artifacts.ts) | the store, behind `RecordTable` and `BlobStore` seams |
 | [`src/contract.ts`](src/contract.ts) | the `./contract` subpath other packages import from (ADR-0017): the ID helpers, schemas, types and `Context.artifacts` |
 | [`src/issues.ts`](src/issues.ts) | `describeIssues`: a zod error as one line, `path.to.field: message` |
+| [`src/tolerant.ts`](src/tolerant.ts) | `readStored`: a stored record a newer release wrote, read with its unknown keys dropped (tested in [work](../work/tests/tolerant-read.test.ts)) |
 | [`src/index.ts`](src/index.ts) | the Cordis row: DSH storage domain and attachment adapters |
-
-[`src/README.md`](src/README.md) lists the same files.
 
 ### Tests
 
-[Unit tests](tests/README.md) with in-memory fakes of the DSH table and attachment store; the fake table, like DSH,
-applies a write in memory only after it is durable, so a missing per-ID write lock is caught. The booted store over
-real DSH storage is covered by the [smoke test](../testing/smoke/README.md).
+[Unit tests](tests/README.md) with in-memory fakes of the DSH table and attachment store.
 
 ### Reuse
 

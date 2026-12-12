@@ -6,7 +6,7 @@ import { directTask } from '../src/workflow.ts'
 const worker = (ref: string, capabilities: string[]): WorkerPort => ({ ref, capabilities, run: async () => ({ status: 'succeeded', outputs: {} }) })
 // The Accounts as the `agents` row builds them: the Runtime's abilities, plus what the profile grants.
 const web = worker('web/fake', ['web.search', 'research', 'tier.standard'])
-const claude = worker('claude-code/fake', ['repo.read', 'repo.write', 'develop.implement', 'research', 'tier.standard'])
+const claude = worker('claude-code/fake', ['repo.read', 'repo.write', 'web.search', 'develop.implement', 'research', 'tier.standard'])
 const registry = (...ports: WorkerPort[]) => {
   const capabilities = new Capabilities()
   for (const port of ports) capabilities.registerWorker(port)
@@ -25,11 +25,14 @@ test('a Claude Code Account takes a step needing repo.write or develop.implement
   for (const need of ['repo.write', 'develop.implement', 'repo.read']) assert.equal(routed(capabilities, [need]), claude.ref, need)
 })
 
-test('web.search is the web Runtime alone: a Claude Code Account does not take it and nothing provides web.browse', () => {
+test('cliweb-1: Claude Code and web Accounts route web.search; web.browse stays unavailable', () => {
   const capabilities = registry(claude, web)
-  assert.equal(routed(capabilities, ['web.search']), web.ref)
+  assert.equal(routed(capabilities, ['web.search']), claude.ref)
+  assert.equal(routed(registry(web), ['web.search']), web.ref)
+  assert.equal(routed(registry(claude), ['web.search']), claude.ref)
   assert.equal(routed(capabilities, ['web.browse']), undefined)
-  assert.equal(routed(registry(claude), ['web.search']), undefined)
+  const codex = worker('codex/fake', ['repo.read', 'repo.write'])
+  assert.equal(routed(registry(codex), ['web.search']), undefined)
 })
 
 test('an old name is an unknown capability: no Account serves it, even one granted the new name', () => {

@@ -90,7 +90,7 @@ test('rel-2: release approve asks for the 7 hex of the commit, then stores the a
         return { approval: 'sha256:appr' }
       },
     }),
-    async (prompt, expected) => {
+    async (_prompt, expected) => {
       prompts.push(expected)
       return 'tan'
     },
@@ -394,21 +394,10 @@ for (const verb of ['approve', 'deny'] as const) {
 test('the approve and deny prompt ends with the token alone, not the decision word', async () => {
   let prompt = ''
   const host = fakeHost({ 'work.show': ({ workId }) => heldRecord(workId) }, { decide: async () => ({ state: { status: 'failed' } }) as any })
-  const io = {
-    out() {},
-    err() {},
-    confirmHuman: async (p: string) => {
-      prompt = p
-      return 'tan'
-    },
-  } as any
-  let run: Run | undefined
-  const program = buildProgram(host, io, (r) => {
-    run = r
+  await system(['deny', 'work:abcdef0123', '--reason', 'no'], host, async (p) => {
+    prompt = p
+    return 'tan'
   })
-  program.exitOverride()
-  await program.parseAsync(['node', 'system', 'deny', 'work:abcdef0123', '--reason', 'no'])
-  await run!()
   assert.match(prompt, /^To deny ship of work:abcdef0123, type the Work's short ID and press Enter, exactly: [0-9a-f]+\n> $/)
 })
 

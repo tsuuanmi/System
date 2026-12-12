@@ -388,6 +388,8 @@ export class WorkService {
       const item = named?.type === 'admitted' ? named.item : undefined
       if (item && (item.repository === undefined || item.repository === status.repository)) ids.push(item.id)
     }
+    // a Work a newer release wrote still holds its Item's number, so an ID is never reused (i-49)
+    for (const { item } of this.storage.table.newer()) if (item && (item.repository === undefined || item.repository === status.repository)) ids.push(item.id)
     return Math.max(this.storage.itemIds.get(key)?.n ?? 0, ...ids.map((id) => Number(AUTO_ID.exec(id)?.[1] ?? 0)))
   }
 

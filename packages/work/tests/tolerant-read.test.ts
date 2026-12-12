@@ -46,10 +46,9 @@ test('a stored Work with an extra key reads without it and is frozen; one with a
     item_ids: { r: { n: 3, more: true } },
   })
   const table = guardedWorkTable(domain.table('work') as never)
-  assert.deepEqual([...table.keys()].sort(), ['work:eventkey', 'work:extra', 'work:ok'])
-  assert.equal((table.get('work:extra') as unknown as Record<string, unknown>).futureKey, undefined)
+  assert.deepEqual([...table.keys()], ['work:ok'])
   assert.equal(table.get('work:ok')?.id, 'work:ok')
-  for (const id of ['work:event', 'work:wrong']) assert.throws(() => table.get(id), NewerReleaseError)
+  for (const id of ['work:event', 'work:wrong', 'work:extra', 'work:eventkey']) assert.throws(() => table.get(id), NewerReleaseError)
   assert.deepEqual(
     table.newer().map((n) => [n.id, n.kind]),
     [
@@ -60,7 +59,7 @@ test('a stored Work with an extra key reads without it and is frozen; one with a
     ],
   )
   // frozen: nothing is written, the callback never runs
-  const record = table.get('work:extra')!
+  const record = table.get('work:ok')!
   await assert.rejects(table.put('work:extra', record), NewerReleaseError)
   let ran = false
   await assert.rejects(

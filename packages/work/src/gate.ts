@@ -18,6 +18,7 @@ import type { Caller, Claim, WorkRecord } from './record.ts'
 import { releaseMap } from './release-map.ts'
 import { factsOf, type ItemRef } from './facts.ts'
 import { activeWork, blockedText, itemBlockedBy, itemNote } from './status.ts'
+import type { NewerWork } from './tolerant.ts'
 
 const ITEMS_DIR = '.system/items/'
 
@@ -214,6 +215,8 @@ export type Decide = (item: ItemRef) => Decision
 export interface GateOptions {
   /** The Works, as they are now. */
   records: () => WorkRecord[]
+  /** The Works a newer release wrote (i-49): an Item one names is busy, whatever its record says. */
+  newer?: () => NewerWork[]
   claims?: ClaimTable
   /** Reads a repository's STATUS.md; default `readStatus` (git). */
   readStatus?: (path: string) => Promise<StatusFile>
@@ -261,6 +264,11 @@ export class ItemGate {
     if (why) throw new WorkError(`Item ${item} is ${blockedText(why)}; ${blockedEnd}`)
   }
 
+  /** A Work a newer release wrote that names `item` (read leniently from its `admitted` event): the Item is doing, never free. */
+  private frozenFor(item: ItemRef): NewerWork | undefined {
+    return this.options.newer?.().find((w) => w.item?.id === item.id && w.item.repository === item.repository)
+  }
+
   private busy(item: ItemRef): WorkRecord | undefined {
     return activeWork(this.options.records(), item)
   }
@@ -274,6 +282,9 @@ export class ItemGate {
     const reading: Reading = item.repository ? await this.reading(item.repository, item.id) : {}
     return (named) => {
       if (!force) {
+        const frozen = this.frozenFor(named)
+        if (frozen)
+          throw new WorkError(`Item ${named.id} already has Work ${frozen.id} (needs a newer release); to run another on purpose, give force (--force)`)
         const busy = this.busy(named)
         if (busy)
           throw new WorkError(
@@ -340,6 +351,8 @@ export class ItemGate {
   async claim(repository: string, item: string, caller: Caller, force = false, who?: string): Promise<Claim> {
     if (who !== undefined && !SCHEDULED_WHO.test(who)) throw new WorkError(`who must be scheduled/<name>, not ${who}`)
     const holder = who ?? caller.operatorId
+    const frozen = this.frozenFor({ id: item, repository })
+    if (frozen) throw new WorkError(`Item ${item} already has Work ${frozen.id} (needs a newer release)`)
     const busy = this.busy({ id: item, repository })
     if (busy) throw new WorkError(`Item ${item} already has Work ${busy.id} (${busy.state.status}, ${factsOf(busy).account ?? 'no Worker yet'})`)
     const held = this.claimed.get(claimKey(repository, item))

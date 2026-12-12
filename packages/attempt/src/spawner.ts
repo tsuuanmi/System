@@ -1,4 +1,4 @@
-/** The DSH subprocess service as the Spawner the agents use, and the lazy `--version` ask (ADR-0017: part of the `./contract`). */
+/** The DSH subprocess service as the Spawner the agents use, and the lazy `--version` ask. */
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { CLOCKS } from '@system/work/contract'
 import { recordingPid, type Spawner } from './process.ts'

@@ -3,10 +3,10 @@
  * over the DSH subprocess service, the process questions asked by ID, redaction of secrets and the Node a repository asks for. A library: no
  * `apply`, no `Config`, no row in the bundle. The agent CLIs ([runtime-cli](../../runtime-cli/README.md)), the web Runtime and the verifiers import it.
  */
-export { linkDependencies, type Dependencies } from './dependencies.ts'
-export { installedNodes, nodeBin, satisfies, type InstalledNode } from './node.ts'
+export type { Dependencies } from './dependencies.ts'
+export { nodeBin, satisfies, type InstalledNode } from './node.ts'
 export { exited, parentOf, processAlive, readIdentity, recordingPid, startOf, type Confiner, type SpawnSpec, type Spawner } from './process.ts'
-export { maskValues, redactLog, redactString, redactValue } from './redact.ts'
+export { maskValues, redactLog, redactString } from './redact.ts'
 export {
   SANDBOX_LAYER_UNAVAILABLE,
   attemptPolicy,

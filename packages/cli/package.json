@@ -10,8 +10,6 @@
   },
   "exports": {
     ".": "./lib/index.js",
-    "./client": "./lib/client.js",
-    "./io": "./lib/io.js",
     "./package.json": "./package.json",
     "./row": "./lib/row.js"
   },
