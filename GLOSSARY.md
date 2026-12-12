@@ -35,6 +35,14 @@ _Avoid_: limit, threshold
 A failure, hold or operator touch of a Work caused by its surroundings (a base that fails the same check too, or a broken check environment or Sandbox: the cause `load`; an Account's quota, a locked Account, a Host restart, a conflict with other work, a slow Host, a Worker that cannot start on one Account, a web Site that did not show the sent prompt or did not finish its answer), not by its change. A failure whose cause System cannot place is none of the three kinds (an Outside failure, a Process failure, a failure of the change): its cause is unknown. A failure is placed from its fields (`failure@1`: a kind, the check and test, a reset time), which its producer writes; no reader parses the English `reason`, and a record written before the fields classes `unrecorded`, counted apart from `unknown` and never recurring. A failure written after the fields without them is a defect of its producer, not `unrecorded` by right (operator, 2026-12-08).
 _Avoid_: infra error, flake (a flake is one kind)
 
+**Base-broken**:
+An Outside failure in which the check fails on the Task's base the same way it fails on the change: the fault was there before the change.
+_Avoid_: load (that is a measured pressure of the machine), pre-existing failure, red base
+
+**Unstable**:
+An Outside failure in which runs of one check on one tree disagree, with no measured pressure of the machine to explain it.
+_Avoid_: flaky (a flaky test is one named test; Unstable is the verdict on a check run), load, intermittent
+
 **Process failure**:
 A failure caused by System itself - its Workflow, a Verifier, a Runtime adapter that does the wrong thing (a web UI map out of step with its Site among them), its install, or the caller's Task - not by the change and not by its surroundings. A Worker that cannot start on one Account is an Outside failure instead (operator, 2026-12-08). Examples: a Task that asks for `[verified]` tags the citation check rejects; a Verifier reading `?.[1]` inside code as a source id; a Runtime keeping a code block's "JSON" label in an output; "no change" after a correct change because `rerunUnchanged` was off; a retry from an already-finished base; an install repository that fetched only main.
 _Avoid_: system error, internal error

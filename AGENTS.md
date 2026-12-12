@@ -89,11 +89,14 @@ vocabulary. Changes to this repository are checked by
     checks and the machine.
   - No regex over English text in the output of git, a CLI or an error
     message. Use machine-readable output: `--porcelain`, `-z`, JSON, exit
-    codes, structured fields. Only five exceptions: the ChatGPT UI text the
+    codes, structured fields. Only six exceptions: the ChatGPT UI text the
     web driver matches, kept in the UI map YAML; formats System itself
     specifies (`sha256:` IDs); secret redaction; kernel
     ABI formats (`/proc`); Chrome's protocol error `session closed`, which
-    has no code or name of its own (operator, 2026-12-08).
+    has no code or name of its own (operator, 2026-12-08); the sentences
+    Antigravity prints for a signed-out, locked or limited Account, which has
+    no typed signal or status command, kept in one data file (operator,
+    2026-12-12).
   - No hardcoded names, paths or hosts: branches and the remote come from
     `.system/repository.yaml`, tools are found on `PATH` or in config.
   - Every git call goes through `@system/git`.
@@ -102,6 +105,12 @@ vocabulary. Changes to this repository are checked by
     A stored Artifact or Work record is not under this rule: it stays readable
     for as long as it is stored, and its read path is not removed (operator,
     2026-12-07).
+  - A new key in a stored record or a public file (`.system/items/`,
+    `.system/checks.yaml`, `.system/repository.yaml`) takes two releases: the
+    release that reads it, then the release that writes it. Every such
+    schema is strict, so the previous release cannot read a key it does not
+    know and a revert stops at it. A new Artifact kind needs one release
+    (operator, 2026-12-12; [RES-0048](docs/research/RES-0048-overnight-plugin-review-20261212.md)).
 - **Standards and determinism** (Charter 8): before inventing a format or
   mechanism, name the existing standard you considered (git, JSON Schema,
   MCP, systemd...). What System records stays deterministic and
