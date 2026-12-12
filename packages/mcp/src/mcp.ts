@@ -123,8 +123,8 @@ Steps (the tools may be shown as status, item_claim, task_new, work_submit, with
    Anchor, \`<path>: "<verbatim excerpt>"\`, and task_new refuses a line
    that breaks the Anchor rule (force does not lift it); a Pass skips it as
    "needs Anchors".
-   One Item fits one Worker attempt (about an hour): split a Done when with
-   several independent parts into several Items. Template:
+   An Item is split only where its parts are independent; a good Item is one
+   whose requirement is clear, not one that is small (ADR-0044). Template:
    packages/workflows/README.md of System.
 3. \`work_submit\` with the Workflow name \`develop\` for any change to a repository
    (the Worker writes the tests first, then the code, and runs the checks);

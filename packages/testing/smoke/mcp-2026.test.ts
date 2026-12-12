@@ -160,6 +160,12 @@ test('mcpdoc-1: through a real system mcp, the instructions name the skill item-
   assert.doesNotMatch(instructions, /~\/\.claude/)
 })
 
+test('i-56: through a real system mcp, the instructions say a good Item is one whose requirement is clear (ADR-0044) and no longer say an Item fits one Worker attempt', async () => {
+  const instructions = (client.getInstructions() ?? '').replace(/\s+/g, ' ')
+  assert.match(instructions, /a good Item is one whose requirement is clear, not one that is small \(ADR-0044\)/)
+  assert.doesNotMatch(instructions, /fits one Worker attempt/)
+})
+
 /** A raw `system mcp` over stdio: the SDK client cannot offer the Tasks extension, so these tests send the 2026-07-28 envelope themselves. */
 function rawMcp() {
   const child = spawn(process.execPath, [entryOf(repo), 'mcp'], { env: cli.env as Record<string, string>, stdio: ['pipe', 'pipe', 'ignore'] })
