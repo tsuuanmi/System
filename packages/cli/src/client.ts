@@ -36,6 +36,7 @@ export async function main(args: string[], home: string, runMcp?: RunMcp, extens
     said = true
     err('system: the Host is upgrading and finishing its attempts; waiting for it\n')
   }
+  const keepTrying = async () => (await hostAway(home)) === 'coming'
   const open = (who: Caller, { operator, ...options }: { readOnly?: boolean; operator?: boolean; retry?: number } = {}): Promise<Client> => {
     const shared = {
       retry,
@@ -43,7 +44,7 @@ export async function main(args: string[], home: string, runMcp?: RunMcp, extens
       ...(timeout === undefined ? {} : { timeout }),
       ...options,
     }
-    return operator ? connectHello(operatorSocketPath(home), { version: VERSION, caller: who, ...shared }) : openCurrent(home, who, shared)
+    return operator ? connectHello(operatorSocketPath(home), { version: VERSION, caller: who, ...shared }) : openCurrent(home, who, { ...shared, keepTrying })
   }
   if (args[0] === 'bootstrap') {
     try {
@@ -59,7 +60,9 @@ export async function main(args: string[], home: string, runMcp?: RunMcp, extens
     // The code version of this client, so a log shows which release serves a session (Item mcp-2: the front swaps it).
     err(`system mcp: client code ${VERSION}\n`)
     if (!runMcp) throw new Error('system mcp: no MCP server given to the client')
-    return runMcp(args.slice(1), home, (who, onCode, operator) => (operator ? open(who, { operator: true, retry: 0 }) : openCurrent(home, who, { onCode })))
+    return runMcp(args.slice(1), home, (who, onCode, operator) =>
+      operator ? open(who, { operator: true, retry: 0 }) : openCurrent(home, who, { onCode, keepTrying }),
+    )
   }
   let selected: Run | undefined
   const io = {
