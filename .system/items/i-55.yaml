@@ -1,0 +1,76 @@
+id: i-55
+title: Mark ADR-0044 scaffolding where it is written; an Item is clear, not
+  small (Q37 goes)
+goal: "ADR-0044 decisions 4 and 7. Decision 4: scaffolding names, where it is
+  written, the weakness it makes up for and what would show it is no longer
+  needed. Add one comment line `# Scaffolding (ADR-0044): <weakness>; removed
+  when <condition>` at the end of the header comment of review.yaml and
+  maintain.yaml (the weakness: one Worker's answer is not trusted alone; removed
+  when one Worker of the best tier is no worse over 20 real Works). Do not mark
+  research-lanes.yaml or brainstorm.yaml: ADR-0044 says they are not
+  scaffolding. In prompts/README.md, give implement.md its own line that says
+  its procedure beyond the outputs and the Preflight checks is scaffolding
+  (ADR-0044), and say the same of the context pack in workflows/README.md.
+  Decision 7: the rule \"one Item fits one Worker attempt (about an hour)\"
+  goes. PLAN.md's Q37 line, workflows/README.md and the skill item-line say
+  instead that an Item is split only where its parts are independent and that a
+  good Item is one whose requirement is clear, citing ADR-0044. Comments and
+  docs only: no parsed Workflow, prompt text a Worker reads, schema or code
+  changes."
+anchors:
+  - path: packages/workflows/README.md
+    excerpt: "An Item fits one Worker attempt (about an hour): a Done when with
+      several independent"
+  - path: .agents/skills/item-line/SKILL.md
+    excerpt: "- **One Item fits one Worker attempt (about an hour).** Split a Done
+      when with independent parts."
+  - path: PLAN.md
+    excerpt: "Q37: one Item fits one Worker attempt; the caller splits a Done when
+      with independent parts."
+  - path: packages/workflows/prompts/README.md
+    excerpt: "- [synthesise.md](synthesise.md) — the instructions of
+      `synthesise.yaml`'s `synthesise`."
+  - path: packages/workflows/review.yaml
+    excerpt: "# Critique. Four Workers read one repository at a ref,"
+  - path: packages/workflows/maintain.yaml
+    excerpt: "# Repository maintain (operator, 2026-11-09). Three economy scouts
+      look at one"
+  - path: docs/decisions/ADR-0044-build-for-a-smarter-model.md
+    excerpt: 7. **An Item is clear, not small.**
+files:
+  - path: packages/workflows/review.yaml
+    why: one Scaffolding comment line in the header
+  - path: packages/workflows/maintain.yaml
+    why: one Scaffolding comment line in the header
+  - path: packages/workflows/prompts/README.md
+    why: implement.md's line, its procedure marked as scaffolding
+  - path: packages/workflows/README.md
+    why: the context pack marked as scaffolding; the one-attempt rule replaced
+  - path: .agents/skills/item-line/SKILL.md
+    why: the one-attempt rule replaced by clear, and split only where independent
+  - path: PLAN.md
+    why: Q37 replaced, with ADR-0044
+tests:
+  - path: packages/verifiers/tests/criteria-pins.test.ts
+    name: Workflows pin only criteria versions the last release knows (Q0 rule)
+    redFirst: false
+entryNone: comments and docs only; no System entry changes and no behaviour has
+  a test to turn red
+doneWhen:
+  - text: "`git grep -n 'Scaffolding (ADR-0044)' packages/workflows/*.yaml` finds
+      exactly review.yaml and maintain.yaml; the parsed Workflows are unchanged
+      (the workflow tests pass with no Workflow version bumped)"
+  - text: "`git grep -n 'fits one Worker attempt'` finds nothing outside
+      .system/items/; PLAN.md, workflows/README.md and the skill item-line state
+      the rule of ADR-0044 decision 7"
+  - text: Run python3 scripts/docs.py check, sync --check and impact against the
+      Work base, and corepack pnpm format:check
+intent: 5eec6f5551cf
+tier: economy
+invariants:
+  - No Workflow's parsed spec, version or prompt text a Worker reads changes
+  - ADR-0044 is not edited
+  - research-lanes.yaml and brainstorm.yaml are not changed
+outOfScope:
+  - Removing any scaffolding (ADR-0044 decision 6 tries it on real Works first)
+  - A CLI Runtime that declares web.search (ADR-0044 decision 9)
