@@ -1,5 +1,5 @@
 /**
- * The Anchor rule of ADR-0029 decision 2, a pure function over one Item line (Item anchor-1). No imports, so the `statusmd` check
+ * The Anchor rule of ADR-0029 decision 2, a pure function over one Item line (Item anchor-1). No imports, so the `items` check
  * runs it before an install, like `status-parse.ts`. An Anchor is a backticked path followed by `: "<excerpt>"`.
  */
 

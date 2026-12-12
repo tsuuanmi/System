@@ -1218,26 +1218,20 @@ test("System's own checks: a change to docs alone runs only docs; code, tests or
   // The upgrade rehearsal (Item rb-1) has its own `paths`: the release surface only, so it is not in `main` below.
   // The install guide check (Item install-1) has its own `paths` too: bin, the bundle, the runbook, the script.
   const main = all.filter(
-    (name) => name !== 'web' && name !== 'statusmd' && name !== 'upgrade' && name !== 'install-guide' && name !== 'tools' && name !== 'references',
+    (name) => name !== 'web' && name !== 'items' && name !== 'upgrade' && name !== 'install-guide' && name !== 'tools' && name !== 'references',
   )
   // The references check (Item refchk-1) has its own `paths`: a package's src, tsconfig.build.json or package.json (what build-references.test.ts reads).
   const ordered = (names: string[]) => all.filter((name) => names.includes(name))
   const withUpgrade = (names: string[]) => all.filter((name) => names.includes(name) || name === 'upgrade')
   // The tools check (Item tt-1) has its own `paths`: scripts/, the fixtures, the layer gate, package.json and the checks file; not the code in packages.
   const withTools = (names: string[]) => all.filter((name) => names.includes(name) || name === 'tools')
-  // The STATUS.md check (Item cm-4) runs for STATUS.md, its tool, its parser or the checks file, and needs no install.
-  assert.deepEqual(run(['STATUS.md']), ['docs', 'statusmd'])
-  assert.deepEqual(
-    run(['packages/work/src/status-parse.ts']),
-    all.filter((name) => name !== 'web' && name !== 'install-guide' && name !== 'upgrade' && name !== 'tools'),
-  )
   assert.deepEqual(
     run(['.system/checks.yaml']),
     all.filter((name) => name !== 'web' && name !== 'references'),
   )
   assert.deepEqual(
     run(['packages/install/bin/service.mjs']),
-    all.filter((name) => name !== 'web' && name !== 'statusmd' && name !== 'tools' && name !== 'references'),
+    all.filter((name) => name !== 'web' && name !== 'items' && name !== 'tools' && name !== 'references'),
   )
   assert.deepEqual(run(['packages/bundle/src/index.ts']), ordered([...main, 'references', 'install-guide']))
   for (const file of ['docs/operations/install-and-update.md', 'scripts/install.sh'])
@@ -2193,4 +2187,28 @@ test('reopentip-1: a failing merge verdict names the tip as its base; a failing 
   assert.equal(merged.verdict, 'fail', merged.reason)
   assert.ok(merged.base, 'the failing merge names its base')
   assert.equal(artifacts.requireContent<GitTreeContent>(merged.base!, GIT_TREE_KIND.kind).commit, tip)
+})
+
+test('items check is selected by YAML/schema/tool changes and not by STATUS.md', async () => {
+  const { readFileSync } = await import('node:fs')
+  const { parse } = await import('yaml')
+  const { checksFileSchema } = await import('../../work/src/checks-file.ts')
+  const { checkSelected: selected } = await import('@system/work/contract')
+  const own = checksFileSchema.parse(parse(readFileSync(new URL('../../../.system/checks.yaml', import.meta.url), 'utf8')))
+  assert.ok(!own.checks.some((c) => c.name === 'statusmd'))
+  const items = own.checks.find((c) => c.name === 'items')!
+  assert.equal(items.run, 'node packages/work/bin/check-items.ts')
+  assert.deepEqual(items.reads, ['base'])
+  assert.equal(items.preflight, true)
+  for (const touched of [
+    '.system/items/i-1.yaml',
+    '.system/item.schema.json',
+    'packages/work/bin/check-items.ts',
+    'packages/work/src/anchors.ts',
+    'packages/work/src/item.ts',
+    '.system/checks.yaml',
+  ])
+    assert.ok(selected(items, [touched], 'release'), touched)
+  assert.ok(!selected(items, ['STATUS.md'], 'release'))
+  assert.ok(!selected(items, ['packages/work/src/status-parse.ts'], 'release'))
 })

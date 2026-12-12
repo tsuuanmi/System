@@ -61,9 +61,7 @@ one stored `intent@1`). For an Item that comes after Items done by a Work that m
 the Item's Work take its base from and merge into that Batch branch instead of `dev`:
 `task new --item` creates the branch from `origin/dev` when the origin has none, and
 records it in the Task; `status` shows it; any other branch name is refused. The check
-`statusmd` fails a change whose `STATUS.md` has any problem; it cannot open the Artifact store,
-so it checks an intent prefix only against `--intents <file>` (stored `intent@1` IDs, one per line) and
-otherwise prints a `note:` that the prefixes were not checked.
+`items` fails a change whose `.system/items/*.yaml` has any problem (`node packages/work/bin/check-items.ts`); it does not read `STATUS.md`.
 
 **A milestone** (ADR-0021 decision 4) is opened by the first Item whose line ends `(branch: m/<name>)`: its `task
 new` cuts `m/<name>` from `origin/dev`, and each Work of such an Item runs its `pull_request` checks and merges

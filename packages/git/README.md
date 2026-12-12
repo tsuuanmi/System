@@ -61,7 +61,7 @@ Reads that tell "absent" from a failure by git's own exit status, never by messa
 - `toplevel(path)` is the repository top, realpath'd;
 - `isAncestor(repo, a, b)` is exit 0 true, 1 false.
 
-`readAtSync` and `toplevelSync` are the blocking forms for synchronous callers (the Host, check-status).
+`readAtSync` and `toplevelSync` are the blocking forms for synchronous callers (the Host, check-items).
 
 ### Worktrees and capture
 

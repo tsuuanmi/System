@@ -1,14 +1,15 @@
 /**
- * The `.system/items/` half of the `statusmd` check (Item itemf-4, ADR-0033 decision 5): every Item file against `itemSchema`, its
+ * The `items` check (Items itemf-4, i-29; ADR-0033 decision 5), run as `node packages/work/bin/check-items.ts [repository-root]` (the
+ * repository of the working directory by default; exit 1 on a problem): every Item file against `itemSchema`, its
  * file name and `id`, duplicate IDs, unknown `after`/`released` IDs and cycles, `.system/item.schema.json` against the generated
  * schema, a `develop` Item without `tests` or `files`, and the Anchor rule for the files added or changed against
- * `SYSTEM_CHECK_BASE`, read at the commit that last wrote the file. Imports `zod` (through `item.ts`), so it needs an install:
- * `check-status.ts` loads it only when `.system/items/` exists.
+ * `SYSTEM_CHECK_BASE`, read at the commit that last wrote the file. A missing `.system/items/` is one refusal; a directory holding only
+ * `.gitkeep` has no Items and passes. Imports `zod` (through `item.ts`), so it needs an install. Importing the module does not run the command.
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parse as parseYaml } from 'yaml'
-import { gitSync, readAtSync } from '../../git/src/index.ts'
+import { gitSync, readAtSync, toplevelSync } from '../../git/src/index.ts'
 import { entryTestsOf, itemFileAnchorProblems } from '../src/anchors.ts'
 import { itemJsonSchema, itemSchema, type ItemFile } from '../src/item.ts'
 import { dependencyProblems, type Item } from '../src/status-parse.ts'
@@ -91,5 +92,30 @@ function safeRead(top: string, p: string): string | undefined {
     return readFileSync(resolve(top, p), 'utf8')
   } catch {
     return undefined // a directory: the rule reads it as absent
+  }
+}
+
+/** The command: 0 and a count summary, or 1 with the problems (one line when the directory is missing). */
+function main(): number {
+  const top = process.argv[2] ? resolve(process.argv[2]) : toplevelSync(process.cwd())
+  if (!itemsDirExists(top)) {
+    console.error(`${DIR}/ is missing in ${top}`)
+    return 1
+  }
+  const { problems, count } = checkItems(top)
+  if (problems.length) {
+    console.error(`${DIR} has ${problems.length} problem${problems.length === 1 ? '' : 's'}:\n${problems.map((p) => `  ${p}`).join('\n')}`)
+    return 1
+  }
+  console.log(`${DIR}: ${count} Item${count === 1 ? '' : 's'}, no problems`)
+  return 0
+}
+
+if (import.meta.main) {
+  try {
+    process.exitCode = main()
+  } catch (error) {
+    console.error(`${DIR}: ${(error as Error).message}`)
+    process.exitCode = 1
   }
 }

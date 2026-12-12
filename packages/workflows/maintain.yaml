@@ -84,7 +84,7 @@ steps:
       `system checks preflight --base <base>`, where
       <base> is the commit the workspace lists as "the working directory starts
       from commit X" (the Task's base, or the new tip on a reopen), and fix the
-      change until it passes: it runs the cheap checks (docs, statusmd, format,
+      change until it passes: it runs the cheap checks (docs, items, format,
       lint, typecheck) that your files select, and its results are never evidence.
       A docs finding is fixed by updating the doc; waive one only with a reason the Task allows, as
       a git trailer `Docs-Unchanged: <path> — <reason>` of a commit you make in the working

@@ -223,7 +223,7 @@ export const checkSelected = (
 /**
  * ckt-6: the names of the `merge_group` checks that select a file the Work changed when no check selects both that and a file the target
  * changed since the Work's base (the re-check would judge nothing the two share); `undefined` when one does, so the re-check runs.
- * ckt-11: a check before the first setup check (`setup: true`) (docs, statusmd, secrets: it needs neither) is left out of the overlap, so a merge
+ * ckt-11: a check before the first setup check (`setup: true`) (docs, items, secrets: it needs neither) is left out of the overlap, so a merge
  * that is disjoint runs no check at all, those included; one without `paths` would otherwise make every merge overlap.
  */
 export function disjointChecks(

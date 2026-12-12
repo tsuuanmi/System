@@ -38,4 +38,4 @@ jobs:
       - name: Check Items
         env:
           SYSTEM_CHECK_BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || '' }}
-        run: node packages/work/bin/check-status.ts
+        run: node packages/work/bin/check-items.ts
