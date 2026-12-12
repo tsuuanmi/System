@@ -12,6 +12,7 @@ export type OutsideCause =
   | 'restart'
   | 'conflict'
   | 'load'
+  | 'base-broken'
   | 'slow-host'
   | 'attach'
   | 'flaky'
@@ -70,11 +71,15 @@ export function outsideNext(run: OutsideRun | undefined, event: WorkEvent, stepI
 
 /**
  * The Outside cause of a failure's fields, or `undefined` (a failure of the change, or no fields). `from: 'verdict'` is a verifier's
- * verdict: Outside only by `load`, so a check's own `timeout` or a test's name never makes it `quota` or `restart`.
+ * verdict: Outside only by `load` or a `check` with cause `base-broken`, so a check's own `timeout` or a test's name never makes it `quota` or `restart`.
  */
 export function outsideCause(failure: FailureFields | undefined, from?: 'verdict'): OutsideCause | undefined {
   if (!failure) return undefined
-  if (from === 'verdict') return failure.kind === 'load' ? 'load' : undefined
+  if (from === 'verdict') {
+    if (failure.kind === 'load') return 'load'
+    // i-38: the same failure on the change and on its base; no new FailureKind (failure@1 is a closed enum), so it is a `check` with this cause.
+    return failure.kind === 'check' && failure.cause === 'base-broken' ? 'base-broken' : undefined
+  }
   return OUTSIDE_OF_KIND[failure.kind]
 }
 

@@ -4,6 +4,7 @@
  * (the toolchain it records, the dependency order, the throwaway directory of an attempt).
  */
 import { TextRetainer } from '@deepseek-ai/dsh-output-retention'
+import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,6 +15,7 @@ import type { FailureFields } from '@system/work'
 import { confine, type EnvBind, type SandboxGetter } from './confine.ts'
 import { failureLine } from './reasons.ts'
 import type { Check, CheckRun } from './checks.ts'
+import type { RunFacts } from './check-plan.ts'
 
 const TAIL = 16 * 1024
 
@@ -174,6 +176,17 @@ export const outputTail = (text: string) => {
   return retainer.finish().text
 }
 
+/**
+ * The signature of a run's output (i-38): the SHA-256 of its last 20 lines with the run's own directories removed (literal split and join)
+ * and every ASCII digit dropped. It is only compared for equality with another run's, never read, so a difference it wrongly finds only
+ * downgrades a verdict from `base-broken` to `load`.
+ */
+export function outputSignature(output: string, dirs: readonly string[]): string {
+  let text = output.split('\n').slice(-20).join('\n')
+  for (const dir of [...dirs].sort((a, b) => b.length - a.length)) if (dir) text = text.split(dir).join('')
+  return createHash('sha256').update(text.replace(/[0-9]/g, '')).digest('hex')
+}
+
 /** What one check run needs from its verify: where it runs, what it sees, and how its reuse key is made. */
 export interface CheckRunDeps {
   spawner: Spawner
@@ -205,7 +218,7 @@ export async function runCheck(
   commit: string,
   home: string,
   alongside: boolean,
-): Promise<{ run: CheckRun; failed?: string; fields?: FailureFields }> {
+): Promise<{ run: CheckRun; facts: RunFacts; failed?: string; fields?: FailureFields }> {
   const { spawner, now, sandbox, givenEnv, extra, binds, checkBase, path, scratch, node, pnpmVersion, stopped } = deps
   const started = now()
   const key = isSetup(check) ? undefined : await deps.keyOf(check, commit)
@@ -268,5 +281,13 @@ export async function runCheck(
     failure = `${check.name} (left running: ${leftovers.join(', ')})`
     fields = { kind: 'check', check: check.name, cause: 'leftovers' }
   }
-  return { run, ...(failure ? { failed: failure, fields } : {}) }
+  // Kept in memory only (check-run@1 is unchanged): the stdout then the stderr, each without its trailing newline, so the last 20 lines are of both.
+  const output = [spawned.stdout(), spawned.stderr()].map((text) => text.replace(/\n+$/, '')).join('\n')
+  const facts = {
+    exitCode: run.exitCode,
+    signal: run.signal ?? null,
+    timedOut: run.timedOut,
+    signature: outputSignature(output, [cwd, home, scratch]),
+  }
+  return { run, facts, ...(failure ? { failed: failure, fields } : {}) }
 }

@@ -133,7 +133,10 @@ checks:
   now gives `pass` (the result carries `flaky: { checks }`, the one encoding the record's readers use; the reason also
   names the first failure, for people); the base passing now while the change still fails gives `fail`; only a check
   still failing on both is `inconclusive` (`also on a re-run once`). The evidence holds every run in order: change,
-  base, change, base. The bound is one re-run per verdict. A subject that is the base itself is not run twice. A check
+  base, change, base. When all four runs of every such check have the same exit code and signal, none timed out, and the same
+  output signature (i-38: the SHA-256 of the last 20 lines with the run's own directories removed and every digit dropped,
+  kept in memory and only compared for equality), the verdict is `base-broken`: `failure: { kind: 'check', check, cause:
+  'base-broken' }`; any other case stays `load`. The bound is one re-run per verdict. A subject that is the base itself is not run twice. A check
   that fails twice on the same change (`retry.rerunUnchanged`, sc-9) is also recorded `inconclusive`, with both runs'
   evidence. An `inconclusive` verdict does not reopen `implement` (retry `onFail` fires on `fail` only): the Work is
   held for an operator Approval before `publish`; approve lets it publish and merge, deny fails it.
@@ -377,7 +380,7 @@ is its scratch directory.
 ### Observable outcomes and failures
 
 A failed or inconclusive Verdict carries `failure` (`@system/work` `failure.ts`): `{ kind: 'check', check, cause? }`
-(`cause` is `timeout` or `leftovers`), or `{ kind: 'load', check }` when the base fails the check too. The named tests
+(`cause` is `timeout` or `leftovers`), `{ kind: 'check', check, cause: 'base-broken' }` when the check fails the same way on the change and on its base, or `{ kind: 'load', check }` for any other check the base fails too. The named tests
 of `satisfied-tests-v1` run with `--test-reporter=tap` and are named by their check (`<file> "<test>"`). A check's
 free-form output is quoted as its tail (the last lines, unfiltered, secrets masked): no reporter glyph or
 package-manager noise is parsed or filtered, and no reporter is injected into the check's environment (a NODE_OPTIONS

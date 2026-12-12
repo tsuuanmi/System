@@ -318,7 +318,9 @@ test('a check the base fails too is inconclusive, with the evidence of both runs
   assert.equal(result.verdict, 'inconclusive')
   assert.match(result.reason, /broken/)
   assert.match(result.reason, /the base fails it too/)
-  assert.equal(result.cause, 'load')
+  // i-38: `false` fails the same way in all four runs, so it is base-broken (a `check` failure with that cause), not `load`.
+  assert.equal(result.cause, undefined)
+  assert.deepEqual(result.failure, { kind: 'check', check: 'broken', cause: 'base-broken' })
   assert.match(result.reason, /also on a re-run/)
   assert.equal(result.evidence.length, 7)
   assert.notEqual(commits[0], base)

@@ -40,7 +40,7 @@ import type { FailureFields, GitTreeContent, Task, VerifyResult } from '@system/
 import { z } from 'zod'
 import { checkout } from './checkout.ts'
 import { SandboxRefused, envBinds, type SandboxGetter } from './confine.ts'
-import { decide, planChecks, wantedChecks } from './check-plan.ts'
+import { decide, planChecks, wantedChecks, type RunFacts } from './check-plan.ts'
 import {
   runCheck,
   anyWithHome,
@@ -186,12 +186,22 @@ export function requiredChecks({
   async function verifyChecks(request: Parameters<VerifierPort['verify']>[0]): Promise<VerifyResult> {
     /** The fields of each check's latest failure, set where the check ran (`runChecks`): the verdict names the first failed check's. */
     const fieldsByCheck = new Map<string, FailureFields>()
-    const verdict = (v: VerifyResult['verdict'], reason: string, evidence: string[], cause?: VerifyResult['cause'], failedCheck?: string): VerifyResult => ({
-      ...(cause === 'load'
-        ? { cause, failure: { kind: 'load' as const, ...(failedCheck ? { check: failedCheck } : {}) } }
-        : failedCheck && (v === 'fail' || v === 'inconclusive')
-          ? { failure: fieldsByCheck.get(failedCheck) ?? { kind: 'check' as const, check: failedCheck } }
-          : {}),
+    /** Each check's runs in this verify, in the order they ran, as facts (i-38): in memory only, for `decide`. */
+    const factsByCheck = new Map<string, RunFacts[]>()
+    const verdict = (
+      v: VerifyResult['verdict'],
+      reason: string,
+      evidence: string[],
+      cause?: VerifyResult['cause'] | 'base-broken',
+      failedCheck?: string,
+    ): VerifyResult => ({
+      ...(cause === 'base-broken' && failedCheck
+        ? { failure: { kind: 'check' as const, check: failedCheck, cause } }
+        : cause === 'load'
+          ? { cause, failure: { kind: 'load' as const, ...(failedCheck ? { check: failedCheck } : {}) } }
+          : failedCheck && (v === 'fail' || v === 'inconclusive')
+            ? { failure: fieldsByCheck.get(failedCheck) ?? { kind: 'check' as const, check: failedCheck } }
+            : {}),
       verdict: v,
       reason,
       subject: request.subject,
@@ -292,7 +302,8 @@ export function requiredChecks({
             await Promise.all(outcomes)
             throw outcome.reason
           }
-          const { run, failed, fields } = outcome.value
+          const { run, facts, failed, fields } = outcome.value
+          factsByCheck.set(run.name, [...(factsByCheck.get(run.name) ?? []), facts])
           // Only the change's runs name its failure; the base's re-run says whether the base fails it too.
           if (commit === tree.commit) {
             if (fields) fieldsByCheck.set(run.name, fields)
@@ -429,6 +440,7 @@ export function requiredChecks({
           base,
           runBase: failingOnBase,
           rerunChange: rerunOnChange,
+          factsOf: (name) => factsByCheck.get(name) ?? [],
         })
         if (decision.kind === 'settled') return verdict(decision.verdict, decision.reason, evidence, decision.cause, decision.check)
         failed.splice(0, failed.length, ...decision.failed)

@@ -65,6 +65,14 @@ export function planChecks(input: PlanInput): Plan {
   return { wanted, chosen, skipped, ranLabels }
 }
 
+/** What one check run did, by facts (i-38): kept in memory, never stored; `signature` is only compared for equality (`outputSignature`). */
+export interface RunFacts {
+  exitCode: number | null
+  signal: string | null
+  timedOut: boolean
+  signature: string
+}
+
 export interface DecideInput {
   /** The checks the change failed, in file order, with the failure each gave. */
   failedOnChange: readonly { name: string; failure: string }[]
@@ -74,11 +82,17 @@ export interface DecideInput {
   runBase: (names: string[]) => Promise<Set<string> | undefined>
   /** Run `names` once more on the change; each one's failure, undefined when it passes. */
   rerunChange: (names: string[]) => Promise<Map<string, string | undefined>>
+  /** The runs of one check in this verify, in the order they ran: the change, the base, the change again, the base again. */
+  factsOf?: (name: string) => readonly RunFacts[]
 }
 
+/** Whether every run of `name` has the same exit code, signal and signature and none timed out, over the four runs (i-38). */
+const failsAlike = (runs: readonly RunFacts[]): boolean =>
+  runs.length === 4 && runs.every((r) => !r.timedOut && r.exitCode === runs[0]!.exitCode && r.signal === runs[0]!.signal && r.signature === runs[0]!.signature)
+
 export type Decision =
-  /** The verdict is settled here: `inconclusive` (cause `load`) or `fail`, of the check `check`. */
-  | { kind: 'settled'; verdict: 'inconclusive' | 'fail'; reason: string; cause?: 'load'; check: string }
+  /** The verdict is settled here: `inconclusive` (cause `load`, or `base-broken` when all four runs failed alike) or `fail`, of the check `check`. */
+  | { kind: 'settled'; verdict: 'inconclusive' | 'fail'; reason: string; cause?: 'load' | 'base-broken'; check: string }
   /** The ordinary verdict goes on with these failures (the change's, or the re-run's), a note on the base and, when the re-run passed, the `flaky` field (the checks and the human note for the reason) when the re-run passed. */
   | { kind: 'go-on'; failed: string[]; baseNote: string; flaky?: { checks: string[]; note: string } }
 
@@ -87,7 +101,7 @@ export type Decision =
  * failing check fails on the base too, the failing checks run once more (sc-13), on the change and then on the base: the evidence is
  * change, base, change, base. The re-run passing gives the ordinary verdict (flaky); the base passing now, `fail`; still failing on both, `inconclusive`.
  */
-export async function decide({ failedOnChange, base, runBase, rerunChange }: DecideInput): Promise<Decision> {
+export async function decide({ failedOnChange, base, runBase, rerunChange, factsOf }: DecideInput): Promise<Decision> {
   const failedNames = failedOnChange.map((f) => f.name)
   let failed = failedOnChange.map((f) => f.failure)
   let baseNote = ''
@@ -111,7 +125,7 @@ export async function decide({ failedOnChange, base, runBase, rerunChange }: Dec
           kind: 'settled',
           verdict: 'inconclusive',
           reason: `${still.map((name) => `${name}: the base fails it too (base ${base})`).join('; ')}, also on a re-run once; failed on the change: ${firstFailed}; and again: ${failed.join('; ')}`,
-          cause: 'load',
+          cause: factsOf && baseAgain && still.every((name) => failsAlike(factsOf(name))) ? 'base-broken' : 'load',
           check: still[0]!,
         }
       }
