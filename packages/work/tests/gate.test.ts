@@ -398,3 +398,17 @@ test('YAML-only reads refuse an absent .system/items/ once and ignore STATUS.md'
   assert.equal(parsed.problems.length, 1)
   assert.match(parsed.problems[0]!, /^\.system\/items\/i-1\.yaml:/)
 })
+
+test('an Item with a Work a newer release wrote is busy', async () => {
+  const newer = [{ id: 'work:frozen', kind: 'dropped-keys' as const, details: 'keys this release does not know: x', item: { id: 'a-2', repository: REPO } }]
+  const done = [mergedWork('work:done-a-1', { item: { id: 'a-1', repository: REPO }, at: MERGED_AT })]
+  const gate = new ItemGate({ records: () => done, claims: memoryClaims(), readStatus: async () => reading(SPECS), newer: () => newer })
+  const decide = await gate.deciding({ id: 'a-2', repository: REPO })
+  assert.throws(() => decide!({ id: 'a-2', repository: REPO }), /work:frozen.*needs a newer release/)
+  assert.throws(() => decide!({ id: 'a-2', repository: REPO }), WorkError)
+  // `claim` refuses too, and an Item the frozen Work does not name is free
+  await assert.rejects(gate.claim(REPO, 'a-2', caller('s')), /work:frozen.*needs a newer release/)
+  const other = await gate.deciding({ id: 'a-3', repository: REPO }, true)
+  assert.ok(other!({ id: 'a-3', repository: REPO }))
+  assert.ok(await gate.claim(REPO, 'a-3', caller('s')))
+})

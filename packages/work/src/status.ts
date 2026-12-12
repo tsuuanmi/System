@@ -8,6 +8,7 @@ import type { LiveAttempt } from './live.ts'
 import type { Claim, WorkEvent, WorkRecord } from './record.ts'
 import { isChangeFailure, outsideFailureCount } from './failures.ts'
 import { factsOf, type ItemRef } from './facts.ts'
+import type { NewerWork } from './tolerant.ts'
 
 export { parseStatus, type BlockedReason, type Item, type ParsedStatus } from './status-parse.ts'
 export { blockedText }
@@ -56,10 +57,17 @@ export function worksIndex(records: WorkRecord[]): WorksIndex {
 export interface StatusContext {
   works: WorksIndex
   isCyclic: (id: string) => boolean
+  /** The Works a newer release wrote (i-49): their Items are `doing`; this release neither reads nor changes them. */
+  newer: NewerWork[]
 }
-export function statusContext(status: Pick<ParsedStatus, 'items'>, records: WorkRecord[], cyclicOf: (items: Item[]) => Set<string> = cyclic): StatusContext {
+export function statusContext(
+  status: Pick<ParsedStatus, 'items'>,
+  records: WorkRecord[],
+  cyclicOf: (items: Item[]) => Set<string> = cyclic,
+  newer: NewerWork[] = [],
+): StatusContext {
   let cycles: Set<string> | undefined
-  return { works: worksIndex(records), isCyclic: (id) => (cycles ??= cyclicOf(status.items)).has(id) }
+  return { works: worksIndex(records), isCyclic: (id) => (cycles ??= cyclicOf(status.items)).has(id), newer }
 }
 
 /** A Work for the Item that is running or held, if any. */
@@ -224,7 +232,7 @@ export function itemLines(
 /**
  * One Item as data, the same facts as its `itemLines` line (which is its `line`): readers decide from these fields, never by reading the line.
  * `blocked` is the reason text of a todo Item that is Blocked (`blocked by <ids>`, `blocked: cycle`...), absent when it is Ready.
- * A `doing` Item has `workId` and `since` of its first active Work, or only `claimedBy` and `since` when it is claimed with no active Work.
+ * A `doing` Item has `workId` and `since` of its first active Work, or only `claimedBy` and `since` when it is claimed with no active Work. An Item whose only Work a newer release wrote (i-49) is `doing` with that Work's ID as `workId` and no `since`; its line ends `<work> needs a newer release`.
  */
 export interface ItemState {
   id: string
@@ -263,7 +271,9 @@ export function itemStates(
   context: StatusContext = statusContext(status, records),
 ): ItemState[] {
   const listed = new Set(status.items.map((i) => i.id))
+  const frozenOf = (id: string) => context.newer.filter((w) => w.item?.id === id && w.item.repository === repository)
   const named = [
+    ...context.newer.flatMap((w) => (w.item && w.item.repository === repository ? [w.item.id] : [])),
     ...records.flatMap((r) => (factsOf(r).item?.repository === repository && isActive(r) ? [factsOf(r).item!.id] : [])),
     ...claims.filter((c) => c.repository === repository).map((c) => c.item),
   ]
@@ -279,7 +289,8 @@ export function itemStates(
     const satisfied = works.filter((r) => factsOf(r).satisfied)
     const answered = works.filter(finishesWithoutChange)
     const claim = claims.find((c) => c.item === item.id && c.repository === repository)
-    const state = isDone(item, works) ? 'done' : active.length || claim ? 'doing' : 'todo'
+    const frozen = frozenOf(item.id)
+    const state = isDone(item, works) ? 'done' : active.length || claim || frozen.length ? 'doing' : 'todo'
     if (filter.state && filter.state !== state) continue
     const idle = state === 'doing' ? idleSince(active, claim, live) : undefined
     const blocked = state === 'todo' ? itemBlockedBy(status, repository, records, item.id, released, context) : undefined
@@ -288,7 +299,7 @@ export function itemStates(
       state === 'done'
         ? `done${satisfied.length && !merged.length ? ', satisfied' : ''}${isNotYetReleased(works, released) ? ', not yet released' : ''}${last ? `; last ${[last.id, finalArtifactOf(last)].filter(Boolean).join(', ')}` : ''}${outsideNote(works)}`
         : state === 'doing'
-          ? `doing: ${[...active.map((r) => doing(r, live)), ...(claim ? [`claimed by ${claim.who} since ${claim.at}`] : [])].join(' | ')}${idle ? `; idle since ${idle}` : ''}`
+          ? `doing: ${[...active.map((r) => doing(r, live)), ...(claim ? [`claimed by ${claim.who} since ${claim.at}`] : []), ...frozen.map((w) => `${w.id} needs a newer release`)].join(' | ')}${idle ? `; idle since ${idle}` : ''}`
           : blocked
             ? `todo (${blockedText(blocked)})`
             : 'todo: nobody'
@@ -303,6 +314,7 @@ export function itemStates(
       ...(blocked ? { blocked: blockedText(blocked) } : {}),
       ...(state === 'doing' && !active.length && claim ? { claimedBy: claim.who, since: claim.at } : {}),
       ...(state === 'doing' && active.length ? { workId: active[0]!.id, since: admittedAt(active[0]!) } : {}),
+      ...(state === 'doing' && !active.length && frozen.length ? { workId: frozen[0]!.id } : {}),
       ...(idle ? { idleSince: idle } : {}),
     })
   }

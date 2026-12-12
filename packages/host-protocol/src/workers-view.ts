@@ -52,7 +52,7 @@ export async function workersView(
   const ready = await Promise.all(
     ([p.repository ?? []].flat(2) as string[]).map(async (path: string) => {
       try {
-        const status = await projectStatus(path, { records, claims: host.view.claims(), releaseHolds, filter: { state: 'todo' } })
+        const status = await projectStatus(path, { records, claims: host.view.claims(), newer: host.view.newer(), releaseHolds, filter: { state: 'todo' } })
         if (status.problems.length) return { repository: status.repository, error: status.problems.join('; ') }
         return { repository: status.repository, count: status.readyCount }
       } catch (error) {

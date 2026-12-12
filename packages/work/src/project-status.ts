@@ -12,6 +12,7 @@ import type { LiveAttempt } from './live.ts'
 import type { Claim, WorkRecord } from './record.ts'
 import type { Item } from './status-parse.ts'
 import { releaseMap, type ReleaseHolds } from './release-map.ts'
+import type { NewerWork } from './tolerant.ts'
 import { itemStates, readyCount, statusContext, type ItemState } from './status.ts'
 
 export interface ProjectStatusOptions {
@@ -23,6 +24,8 @@ export interface ProjectStatusOptions {
   live?: (workId: string) => LiveAttempt[]
   /** Reads the Item files; default `readStatus` (git). A test replaces it. */
   read?: (path: string) => Promise<StatusFile>
+  /** The Works a newer release wrote (`WorkService.newer`): their Items are `doing` and each Work is one note. */
+  newer?: NewerWork[]
   /** The Items that come after themselves; default `cyclic`. A test counts the calls. */
   cyclic?: (items: Item[]) => Set<string>
 }
@@ -84,16 +87,16 @@ export interface ProjectStatus {
 
 /** Read the Item files of the repository containing `repository` and derive its Items and Ready count from the Works, claims and the running release. */
 export async function projectStatus(repository: string, options: ProjectStatusOptions): Promise<ProjectStatus> {
-  const { records, claims = [], releaseHolds, filter = {}, live, read = readStatus, cyclic } = options
+  const { records, claims = [], releaseHolds, filter = {}, live, read = readStatus, cyclic, newer = [] } = options
   const status = await read(repository)
   const released = await releaseMap(status, records, releaseHolds)
-  const context = statusContext(status, records, cyclic)
+  const context = statusContext(status, records, cyclic, newer)
   const items = await flagged(status, itemStates(status, status.repository, records, live, filter, claims, released, context), Date.now())
   return {
     repository: status.repository,
     items,
     itemList: status.items,
-    notes: [status.note, ...status.problems],
+    notes: [status.note, ...newer.map((w) => `${w.id} needs a newer release`), ...status.problems],
     missing: !!status.missing,
     problems: status.problems,
     readyCount: readyCount(status, status.repository, records, claims, released, context),

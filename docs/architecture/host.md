@@ -253,6 +253,8 @@ terminal, so a held one stays held). A run of these (or of `resume`) that reject
 `inconclusive` verdict whose verifier's `environment()` differs from the `environment` the verdict recorded
 (see [workflow composition](workflow-composition.md)); the reopening's caller is `host`. A verifier without an `environment()` (the install and citation checks) is never asked again this way.
 
+**Implemented (i-49):** recovery and `resume` leave a Work a newer release wrote alone ([work record](work-record.md)): it is not recovered, resumed, woken, cancelled or run, and stays `running` or `held` in the store; its Item is `doing` for the Item gate and `status`. After an update forward the Host reads it whole and recovers it as any interrupted Work.
+
 On stop, the Host refuses new runs and exits. Whatever was cut short is the
 next start's recovery. It stops accepting, lets admitted calls finish for a
 short grace (2 s), then drops every connection, so a client that stays
