@@ -227,3 +227,81 @@ test('mcplist-1: through a real Host restarted under an open system mcp, a clien
     rmSync(cli.home, { recursive: true, force: true })
   }
 })
+
+test('mcprelisten-1: after system mcp execs into a new release, a client that listened hears tools/list_changed once the Host is back, and the approval tools are listed', {
+  timeout: 240_000,
+}, async () => {
+  const base = realpathSync(mkdtempSync('/tmp/sm-exec-relisten-'))
+  const home = join(base, 'home')
+  const current = join(base, 'current')
+  const cli = systemCli(
+    'mcp-relisten',
+    { HOME: home, SYSTEM_OPERATOR_ID: 'tester', SYSTEM_NO_SERVICE: '1', SYSTEM_MCP_POLL_MS: '100' },
+    join(home, '.dsh'),
+    entryOf(current),
+  )
+  delete cli.env.SYSTEM_CODE
+  let client: McpClient | undefined
+  const hasApproval = async () => (await client!.listTools()).tools.some((t) => t.name === 'approval.decide')
+  /** Waits on progress: lists again until the condition holds; each list is the progress, the bound is a backstop. */
+  const until = async (what: string, condition: () => boolean | Promise<boolean>) => {
+    for (const end = Date.now() + 120_000; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) if (await condition()) return
+    assert.fail(what)
+  }
+  try {
+    mkdirSync(join(base, 'releases'), { recursive: true })
+    for (const n of [1, 2]) {
+      const release = join(base, 'releases', `r${n}`)
+      copyRelease(release)
+      if (n > 1) {
+        const file = join(release, 'packages', 'cli', 'lib', 'client.js')
+        const original = readFileSync(file, 'utf8')
+        rmSync(file)
+        writeFileSync(file, `${original}\n// r${n}\n`)
+      }
+    }
+    symlinkSync('releases/r1', current)
+    assert.equal(cli.run(['init']).status, 0)
+    await cli.start()
+    const heard: string[] = []
+    const connected = await connectMcp({
+      args: [entryOf(current), 'mcp'],
+      env: cli.env as Record<string, string>,
+      name: 'claude-code',
+      stderr: 'pipe',
+      notifications: { 'notifications/tools/list_changed': () => heard.push('tools') },
+      listen: { toolsListChanged: true },
+    })
+    client = connected.client
+    const pid = connected.transport.pid
+    assert.ok(await hasApproval(), 'listed while the Host answers')
+    await cli.stop()
+    symlinkSync('releases/r2', join(base, 'current.tmp'))
+    renameSync(join(base, 'current.tmp'), current)
+    // The exec announces once at start; the Host is still down.
+    await until('the exec announces', () => heard.length === 1)
+    assert.equal(connected.transport.pid, pid, 'same process')
+    assert.ok(!(await hasApproval()), 'left out while the Host is down')
+    heard.length = 0
+    await cli.start()
+    await until('tools/list_changed after the Host is back', async () => {
+      await client!.listTools()
+      return heard.length > 0
+    })
+    assert.ok(await hasApproval(), 'the next list holds the approval tools')
+    assert.equal(heard.length, 1, 'one notice for the change')
+
+    // A cancelled listen hears nothing of the next change.
+    await connected.subscription!.close()
+    heard.length = 0
+    await cli.stop()
+    await until('the list drops the approval tools', async () => !(await hasApproval()))
+    await cli.start()
+    await until('the approval tools are back', hasApproval)
+    assert.equal(heard.length, 0, 'a cancelled listen hears nothing')
+  } finally {
+    await client?.close()
+    await cli.stop()
+    rmSync(base, { recursive: true, force: true })
+  }
+})

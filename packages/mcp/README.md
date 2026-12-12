@@ -146,7 +146,7 @@ A session outlives `system update`:
 
 - **The server replaces itself.** When the install's `current` link points to another release, `system mcp` execs into
   that release's `system mcp` once no request is open ([details](#design-concept)). A listen that asked for
-  `toolsListChanged` hears `notifications/tools/list_changed`.
+  `toolsListChanged` hears `notifications/tools/list_changed`, at the exec and at every later change of the tool list.
 - **A call survives a Host restart.** A call that finds the connection closed reconnects once with the version handshake
   and is sent again only when its repeat is idempotent: a read, or a write with a `commandId` (made here when the
   caller gave none, so the Host answers a repeat from its receipt). Any other write reports the error and the next call
@@ -192,7 +192,13 @@ stdin lines itself and looks at the install's `current` link on every request an
 `process.execve` into that release's `system mcp` in the same tick, with each open listen's id and filter in
 `SYSTEM_MCP_LISTENS`; otherwise it resumes stdin and tries again. The new process sends
 `notifications/tools/list_changed` on each handed listen that asked for `toolsListChanged`, and a later
-`notifications/cancelled` for its id ends it. A release with no `bin`, or an `execve` that throws, leaves the running server
+`notifications/cancelled` for its id ends it. It sends the notice again at every later change of the tool list (the
+approval tools appearing once the Operator socket answers) directly through its own stdio transport
+(`announceHanded`, stamped with the listen's `io.modelcontextprotocol/subscriptionId`), because the SDK's router knows
+only the listens it read itself: `sendToolListChanged` writes nothing for a handed one, and no public SDK API registers a
+listen id on the router `serveStdio` creates. No private SDK field is used. On an `@modelcontextprotocol/server` upgrade, the
+exact-count assertion of `mcprelisten-1` (`mcp-exec.test.ts`) fails if the SDK starts routing handed listens itself (a
+doubled notice) or drops them. A release with no `bin`, or an `execve` that throws, leaves the running server
 serving and writes `system: mcp: <why>` to stderr once for that release. Nothing restarts a server that crashed. The server never
 exits or execs with stdout bytes queued.
 
