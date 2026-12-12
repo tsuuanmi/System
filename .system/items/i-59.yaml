@@ -1,0 +1,61 @@
+title: item.new's overlap warning counts an Item done by a merged Work as done
+goal: "Measured on 2026-12-12: `item.new` for i-58 (which names
+  packages/mcp/src/mcp.ts) returned 20 warnings; 19 name Items that `system
+  status` shows `[x] ... done; last work:...` (i-37, mcplist-1, mcpcancel-1,
+  opsmcp-3, ...) and one names an Item that is really open (i-53).
+  `overlapWarnings` takes done from `status.items[].done` of `readStatus`, which
+  is only the Item file's own mark, while `status` derives done from the Item's
+  Works (`isDone(item, works)`: a merged Work, a Satisfied one, a Work that
+  finishes without a change, or the hand mark). The existing test passes because
+  its done Item is ticked in the file. Wanted behaviour: `item.new` and
+  `item.update` warn only about Items that `status` of the same repository
+  reports as todo or doing; the doneness comes from the same function `status`
+  uses (one home, no second rule). The warning text, the `after` rule and never
+  refusing stay as they are. The later Write-set hold (Intent 2) reads the same
+  list, so it must be right before that is built."
+anchors:
+  - path: packages/work/src/index.ts
+    excerpt: "    for (const done of status.items) if (done.done) known.delete(done.id)"
+  - path: packages/work/src/index.ts
+    excerpt: "    const doneIds = new Set(status.items.filter((i) => i.done).map((i)
+      => i.id))"
+  - path: packages/work/src/status.ts
+    excerpt: "    const state = isDone(item, works) ? 'done' : active.length ||
+      claim || frozen.length ? 'doing' : 'todo'"
+  - path: packages/testing/smoke/items.test.ts
+    excerpt: "test('i-2: item.new warns naming a todo Item that shares a file, not a
+      done one nor one it comes after, and still writes the file', async () =>
+      {"
+files:
+  - path: packages/work/src/index.ts
+    why: overlapWarnings takes done from the Works as status does
+  - path: packages/work/src/status.ts
+    why: home of the done rule that overlapWarnings calls (export what it needs, no
+      copy)
+  - path: packages/testing/smoke/items.test.ts
+    why: the test through a real Host with an Item done by a merged Work
+tests:
+  - path: packages/testing/smoke/items.test.ts
+    name: through a real Host, item.new does not warn about an Item that shares a
+      file and was done by a merged Work, and still warns about one that is todo
+    redFirst: true
+entry: packages/testing/smoke/items.test.ts
+doneWhen:
+  - text: Through a real Host, after a Work of Item A merged (A's file has no done
+      mark), `item.new` for an Item sharing a file with A and with a todo Item B
+      returns one warning, naming B
+    test:
+      path: packages/testing/smoke/items.test.ts
+      name: through a real Host, item.new does not warn about an Item that shares a
+        file and was done by a merged Work, and still warns about one that is
+        todo
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - "One rule for done: the function `status` uses; no second copy"
+  - item.new never refuses on an overlap and adds no `after`
+  - No key is added to an Item file or a stored record
+outOfScope:
+  - Holding a Work on a Write-set overlap (Intent 2)
+  - "An Item done but not yet released: it counts as done here"
+id: i-59
