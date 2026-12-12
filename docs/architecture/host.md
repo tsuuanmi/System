@@ -104,7 +104,7 @@ TCP-only, and DSH's own JSON-RPC server uses stdio framing.
   the Host. A Host that notices new code on disk restarts itself
   ([Upgrading](#upgrading-on-new-code-d)), and a hello from the code it is
   upgrading to is refused with `-32002` (`UPGRADING`), "retry in a moment",
-  which the thin client retries for a few seconds. For a file Item (`.system/items/<id>.yaml`), `task.new` stores the file as an `item@1` Artifact (at the commit it was read at), adds it to `context` beside any Intent, and writes instructions naming the Item and giving its YAML; an Item without a file at the tip is refused (`STATUS.md` is never read); a stored Task of an earlier format stays valid and replays from its own record. i-13: for each Item it names directly in `after` that a succeeded Work on a Workflow with no effect step finished, it also adds that Work's result Artifacts to `context` and one line per Item to the instructions. `task.new` answers an Item that breaks the Anchor rule with `-32003` (`ANCHORS_REQUIRED`, its `problems` in the error's `data`) and an Item ID a merged Work already finished with `-32004` (`ITEM_FINISHED`, the `work` in `data`), so a Pass skips the Item without reading the text. A `system` command passes
+  which the thin client retries for a few seconds. A `system` command passes
   `onUpgrading` to the hello: each `UPGRADING` answer is progress (the Host
   lives and finishes its attempts), so it starts the retry clock again and the
   command says once on stderr that it waits for the upgrade. A Host that is not
@@ -393,27 +393,7 @@ before the code (Charter 12, fixture first).
 | Version skew is caught | Held (H3a): `a Host of another version refuses the hello and names the fix` (packages/host-protocol/tests/transport.test.ts). |
 | Slots hold (R2) | Held (H5), in packages/work/tests/slots.test.ts: `Brainstorm: idea-a (Claude) and idea-b (Codex) are in execute at once`, `a synthesis step waits for both proposals`, `two Works on one Account never run two attempts at once with a limit of 1`, `two Works on one Account run two attempts at once with a limit of 2`, `a waiting step goes in Work admission order when its slot frees`, `a step whose first capable Account is full goes to the next capable Account with a free slot, and the record says why`, `a step waits when every capable Account is full; the time it waited is recorded and summed by the report`, `a cancel while two attempts run records both, then one terminal event`, and `seed 1` to `seed 50: three concurrent Brainstorms with random delays replay exactly, losing and repeating no event` (also never above the limit). Through the process: `the two proposals overlap in time: both are dispatched before either is observed, and the synthesis waits for both` (packages/testing/smoke/brainstorm.test.ts). The agent side: `the account's slots are the Host's: the worker offers its limit and never queues attempts itself` and `a lost attempt is gone when its pid file is absent or names no process, and not while the process runs` (packages/runtime-cli/tests/agent.test.ts). |
 
-A Task that names a Batch branch (`task.new` for an Item with `(branch: m/<name>)`, ckt-7) takes its base from
-`origin/<branch>`, which `task.new` creates from `origin/dev` when missing; the controller then publishes the Work's
-effects against that branch, not the configured base ([operations](../operations/using-system.md)). The integration Work
-of a milestone (`milestone.merge`, ckt-8) is the other way round: its Task's base is `origin/dev`, its verify step
-names the `merge_group` event, and its publish merges into the configured base.
-
-A Task for an Item with no `ref` and no Batch branch (carrybase-1 to carrybase-4) starts from the commit its file was read at (`readStatus` with a fetch of its own, never a reused one, and not fetched a second time; the Task's `note` is that read's), not the checkout's `HEAD`; a Task without an Item and without `ref` starts from the fetched tip of the remote integration branch (taskbase-1; `HEAD` when the repository has no such ref). The CLI and the handler pass an absent `ref` as absent (carrybase-4), so `newTask` alone decides; `--ref HEAD` is the checkout's `HEAD`.
-
-A verify step with `merge: true` checks the merge of the change with the tip of the Batch branch its Task names, else of
-the integration branch ([ADR-0027](../decisions/ADR-0027-a-work-checks-its-merge-with-the-integration-tip.md) decision 1). The effect intent carries that checked
-merge (`checkedMerge`, the first evidence of the last passing required verdict), and the publisher pushes it only while
-the tip is still its parent (decision 2).
-
-For an Item whose line ends `(released: <id>, ...)` (relmark-1), `ItemGate` checks whether each named Item's merge
-commit is in the running release (`releaseHolds`, passed from `Host` before the commit lane) and refuses `task.new` and
-`work.submit` without `force` while it is not (a named Item with no merged Work is not released unless it ended
-Satisfied); `status` and `workers.list` (`ready`) use the same check.
-
-itemid-1: `task.new` for an Item also refuses, without `force`, when a succeeded Work of that Item ID and repository
-merged, naming that Work; a new Item cannot take the ID of a finished one.
-
-itemf-6: `items.query` reads the Items the way `status` does and adds the Works of each Item and the totals (ended, accepted, success rate, cost,
-duration, as `work.report` defines them). `status` and `items.query` flag a `todo` Item with an Anchor that no longer holds at the integration
-tip as `stale`, and a Claim with no Work for `claimIdleDays` of `.system/repository.yaml` as idle; nothing is ended or deleted.
+How `task.new` builds a Task for an Item (its base, a Batch branch, the Blocked and finished-Item refusals) is the
+`task.new` row of the [operation table](../../packages/host-protocol/src/operations.ts); Batch branches and
+`(released: ...)` are in [using System](../operations/using-system.md), the checked merge in the
+[effects README](../../packages/effects/README.md), and `stale` and idle Claims in the [GLOSSARY](../../GLOSSARY.md).
