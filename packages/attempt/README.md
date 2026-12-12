@@ -42,6 +42,12 @@ prompt as Artifacts and captures the declared outputs.
 
 ### Workspace
 
+Capture reads each `out/<slot>` file with `readSafe` ([safe-read.ts](src/safe-read.ts)), which checks the opened
+descriptor (no symlink, nothing outside `out/`, a regular file with one link) through Linux `/proc/self/fd`, reads it
+once and closes it. A refused required slot fails the attempt as a missing one with `refused: slot=cause` in the reason
+and without `retryable` (provisional; the retry policy is unsettled); a refused optional slot is omitted; a missing or
+empty slot behaves as before. Other platforms are not verified.
+
 `Workspace`, `prepare`, `capture`, `cleanup`, `mediaTypeOf` ([workspace.ts](src/workspace.ts)): the attempt
 directory
 (`home/`, read-only `in/`, `out/`, and `work/`, a detached worktree of the input commit), and `linkDependencies`
