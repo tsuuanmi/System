@@ -95,12 +95,9 @@ doneWhen:
     test:
       path: packages/install/tests/update.test.ts
       name: a revert to a release that prints no unreadable field says so and goes on
-  - text: The upgrade rehearsal injects a future key, sees the refusal when the last
-      release can read it, and still passes the revert afterwards
-    test:
-      path: packages/install/tests/upgrade-rehearsal.test.ts
-      name: "revertstore-1: after the revert the previous release shows the Work the
-        new release wrote"
+  - text: 'The upgrade rehearsal injects a future key, sees the refusal when the last release can read it, and still
+      passes the revert afterwards (the existing test "revertstore-1: after the revert the previous release shows
+      the Work the new release wrote" in packages/install/tests/upgrade-rehearsal.test.ts still passes)'
 after:
   - i-50
 intent: 6cf392f22e29

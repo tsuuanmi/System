@@ -122,10 +122,8 @@ doneWhen:
     test:
       path: packages/work/tests/tolerant-read.test.ts
       name: every table schema of the Work row is a tolerant reader
-  - text: A healthy store still prints the report it printed before
-    test:
-      path: packages/testing/smoke/store-check.test.ts
-      name: doctor --store counts a healthy store, then names each damaged blob
+  - text: A healthy store still prints the report it printed before (the existing test "doctor --store counts a healthy
+      store, then names each damaged blob" in packages/testing/smoke/store-check.test.ts still passes)
 after:
   - i-36
 intent: 6cf392f22e29

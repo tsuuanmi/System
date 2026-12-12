@@ -150,14 +150,10 @@ doneWhen:
       path: packages/work/tests/host.test.ts
       name: "command: a repeat returns the first result, different arguments are
         refused, the result survives a restart"
-  - text: The upgrade rehearsal, with the `commands` table present and a row in it
-      written by the new release, reverts to the previous release, whose Host
-      starts and whose `work show` still reads; the rehearsal is run, not only
-      described
-    test:
-      path: packages/install/tests/upgrade-rehearsal.test.ts
-      name: an update from the last release keeps this commit as the release, with its
-        afterInstall Verdict passed
+  - text: The upgrade rehearsal, with the `commands` table present and a row in it written by the new release, reverts
+      to the previous release, whose Host starts and whose `work show` still reads; the rehearsal is run, not only
+      described (the existing test "an update from the last release keeps this commit as the release, with its afterInstall
+      Verdict passed" in packages/install/tests/upgrade-rehearsal.test.ts still passes)
   - text: The `upgrade` check's `paths` in .system/checks.yaml names
       packages/work/src/index.ts; PLAN.md or the README says the table grows one
       row per such write and is not pruned

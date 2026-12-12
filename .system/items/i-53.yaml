@@ -111,12 +111,9 @@ doneWhen:
       path: packages/testing/smoke/command-id.test.ts
       name: a lost reply to item.new is resent with the same id and gives one Item;
         item.claim is not resent
-  - text: "`system mcp` follows the same rule and gives `idempotentHint` for an
-      idempotent row; mcp-restart still passes"
-    test:
-      path: packages/testing/smoke/mcp-restart.test.ts
-      name: status and work.submit succeed at the first call after a Host restart, and
-        the submit makes one Work
+  - text: '`system mcp` follows the same rule and gives `idempotentHint` for an idempotent row; mcp-restart still
+      passes (the existing test "status and work.submit succeed at the first call after a Host restart, and the submit
+      makes one Work" in packages/testing/smoke/mcp-restart.test.ts still passes)'
 after:
   - i-52
   - i-48

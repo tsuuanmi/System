@@ -83,12 +83,9 @@ doneWhen:
       path: packages/testing/smoke/command-id.test.ts
       name: a refused command with a commandId runs when the cause is fixed and the
         same id is sent again
-  - text: The old test is rewritten, not deleted; the receipt-survives-a-restart
-      test still passes
-    test:
-      path: packages/work/tests/host.test.ts
-      name: a receipt is stored in the Work record, in the update of the event that
-        caused it, and survives a restart
+  - text: The old test is rewritten, not deleted; the receipt-survives-a-restart test still passes (the existing test
+      "a receipt is stored in the Work record, in the update of the event that caused it, and survives a restart"
+      in packages/work/tests/host.test.ts still passes)
 after:
   - i-53
 intent: 6cf392f22e29
