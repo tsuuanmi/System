@@ -50,7 +50,7 @@ empty slot behaves as before. Other platforms are not verified.
 
 `Workspace`, `prepare`, `capture`, `cleanup`, `mediaTypeOf` ([workspace.ts](src/workspace.ts)): the attempt
 directory
-(`home/`, read-only `in/`, `out/`, and `work/`, a detached worktree of the input commit), and `linkDependencies`
+(`home/`, read-only `in/`, `out/`, and `work/`, a detached worktree of the input commit), and the dependency cache
 ([dependencies.ts](src/dependencies.ts)): a sandboxed attempt's `node_modules`, linked from a cache keyed by the base's
 lockfile hash. `prepare` takes the attempt's abort signal and passes it to the install (the real `corepack` call and an
 `install` stand-in); a failure after the worktree was added (the install, a carried change) removes its registration,
@@ -80,13 +80,13 @@ calls.
 
 ### Redaction
 
-`maskValues`, `redactString`, `redactValue`, `redactLog` ([redact.ts](src/redact.ts)): secrets masked wherever an
+`maskValues`, `redactString`, `redactLog` ([redact.ts](src/redact.ts)): secrets masked wherever an
 attempt's log,
 prompt, reason and summary carry them.
 
 ### Node discovery
 
-`nodeBin`, `satisfies`, `installedNodes` ([node.ts](src/node.ts)): the Node a repository's `engines.node` asks for, for
+`nodeBin`, `satisfies` ([node.ts](src/node.ts)): the Node a repository's `engines.node` asks for, for
 the PATH of a
 check and of a Worker alike; `scripts/node-bin.ts` prints it.
 
@@ -98,22 +98,9 @@ check and of a Worker alike; `scripts/node-bin.ts` prints it.
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-### Source map
-
-| File | Role |
-|---|---|
-| [`src/lifecycle.ts`](src/lifecycle.ts) | `runAttempt`, `TurnContext` |
-| [`src/workspace.ts`](src/workspace.ts) | `Workspace`, `prepare`, `capture`, `cleanup`, `mediaTypeOf`, `Reopen` |
-| [`src/dependencies.ts`](src/dependencies.ts) | `linkDependencies` |
-| [`src/sandbox.ts`](src/sandbox.ts) | `attemptPolicy`, `attemptSandbox`, `hostRelease`, `liesIn`, `sandboxPolicy`, `startCommand`, `realHost` |
-| [`src/spawner.ts`](src/spawner.ts) | `subprocessSpawner`, `lazyVersion`, `CAPTURE_CUT_MARKER` |
-| [`src/process.ts`](src/process.ts) | `Spawner`, `SpawnSpec`, `Confiner`, `recordingPid`, `readIdentity`, `startOf`, `parentOf`, `processAlive`, `exited` |
-| [`src/redact.ts`](src/redact.ts) | `maskValues`, `redactString`, `redactValue`, `redactLog` |
-| [`src/node.ts`](src/node.ts) | `nodeBin`, `satisfies`, `installedNodes` |
-
 ### Tests
 
-[tests](tests/README.md) cover the lifecycle with a stand-in turn, the dependency cache, redaction, Node discovery and the process questions. The layer itself (a real Sandbox around a fake agent) is tested where the agent runs: [runtime-cli](../runtime-cli/tests/README.md) `sandbox.test.ts`.
+[tests](tests/README.md) says what each test file covers.
 
 </details>
 
