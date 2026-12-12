@@ -145,7 +145,7 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
     process.on(signal, onSignal)
     for (const listener of launcher) process.off(signal, listener)
   }
-  const host = await work.startHost(home, { releaseHolds: (repository, commit) => releaseHolds(repository, commit), logger })
+  const host = await work.startHost(home, { releaseHolds, logger })
   const credentials = credentialCommands(mounted)
   const pollOverride = Number(process.env.SYSTEM_UPGRADE_POLL_MS)
   const upgradePoll = Number.isFinite(pollOverride) && pollOverride > 0 ? pollOverride : undefined
@@ -175,7 +175,7 @@ async function runHost(ctx: Context, mounted: Mounted): Promise<number> {
       workflowFile: (name, input) => workflowFile(artifacts, name, input),
       credentials,
       workers: () => workersView(mounted),
-      releaseHolds: (repository, commit) => releaseHolds(repository, commit),
+      releaseHolds,
     },
   }).catch(async (error: unknown) => {
     logger.error(`serving failed: ${error instanceof Error ? error.message : String(error)}`)

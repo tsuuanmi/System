@@ -9,3 +9,8 @@
   its rows is on in the shipped composition.
 - [config-descriptions.test.ts](config-descriptions.test.ts) — every field of every
   System row's `Config` schema in `cordis.patch.yml` carries a `.description()`.
+- [roles.test.ts](roles.test.ts) — the Roles the shipped Accounts hold.
+- [sandbox-patch.test.ts](sandbox-patch.test.ts) — the local patch of `@deepseek-ai/dsh-sandbox-local`
+  ([patches](../../../patches/README.md)): hidden, read-only and writable-file mounts, and socket discovery.
+- [dsh-doc-skill.test.ts](dsh-doc-skill.test.ts) — `.agents/skills/dsh-doc/` is a copy of the DSH preset's skill
+  at the pinned DSH version.
