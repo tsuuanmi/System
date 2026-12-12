@@ -34,11 +34,12 @@ import { readWorkflowFile } from '@system/work/workflow-files'
 import { releaseEntry } from '@system/install/service'
 import { isWorkflowName } from '@system/workflows'
 
-export type { Code }
+/** A code's operation table, for its shapes only (no handler runs here). */
+const tableOfCode = ({ operations, tableOf }: Code): Methods => tableOf(operations({} as Services))
 
-/** The MCP tools of a code's table, for its shapes only (no handler runs here): one per row with `authority: 'caller'`. */
-export const toolsOf = ({ operations, tableOf }: Code) =>
-  Object.entries(tableOf(operations({} as Services)))
+/** The MCP tools of a code's table: one per row with `authority: 'caller'`. */
+export const toolsOf = (code: Code) =>
+  Object.entries(tableOfCode(code))
     .filter(([name, row]) => row.authority === 'caller' && !HOST_ONLY.has(name))
     .map(([name, row]) => ({
       name,
@@ -54,15 +55,9 @@ const HOST_ONLY = new Set(['approval.policy'])
 
 export const tools = toolsOf({ operations, tableOf })
 
-/** The call policy's rows of a code's table (which operations only read, which take a `commandId`), for its shapes only. */
-const rowsOfCode = ({ operations, tableOf }: Code): Map<string, Row> => rowsOf(tableOf(operations({} as Services)))
-/** A code's table, for the shape of each result (`structuredContent`). */
-const methodsOfCode = ({ operations, tableOf }: Code): Methods => tableOf(operations({} as Services))
+/** The table of the code this process runs: the shape of each result (`structuredContent`) and of the rows the approval tools forward. */
+const TABLE = tableOfCode({ operations, tableOf })
 
-/**
- * What a session is told when it connects (the MCP `instructions`), so that
- * it can use System from any repository without reading System's docs.
- */
 /** `work.submit`'s `workflow` as a bundled Workflow's name, or a path: one line ending in .yaml or .yml. The MCP server runs on the Host's machine, so it reads the file as the CLI does; anything else is contents. */
 function withWorkflowFile(method: string, args: Record<string, unknown>): Record<string, unknown> {
   // ckt-8: `milestone.merge` without a `workflow` runs the bundled integration Workflow.
@@ -81,6 +76,10 @@ function withWorkflowFile(method: string, args: Record<string, unknown>): Record
   }
 }
 
+/**
+ * What a session is told when it connects (the MCP `instructions`), so that
+ * it can use System from any repository without reading System's docs.
+ */
 export const INSTRUCTIONS = `System is the durable work control plane on this machine. This session is a
 caller: a Worker (a separate agent, in a clean worktree of the repository)
 makes the change, and results come back as Artifact IDs.
@@ -247,14 +246,15 @@ function boundText(text: string, tool: string): string {
 
 const DECIDE = 'approval.decide'
 
-/** The table's rows, for the shapes of the approval tools that forward one (`outputSchema`). */
-const ROWS = tableOf(operations({} as Services))
 /** The `outputSchema` of the row an approval tool forwards. */
-const outputOf = (name: string) => outputSchemaOf(ROWS[name]!)
-/** The `title` and `annotations` of an approval tool, derived as a table row's are: a write, not idempotent. */
+const outputOf = (name: string) => outputSchemaOf(TABLE[name]!)
+/**
+ * The `title` and `annotations` of an approval tool, derived as a table row's are (a write, not idempotent), and the `_meta` that has
+ * Claude Code ask the person at every call.
+ */
 const metaOf = (name: string) => {
   const annotations = annotationsOf(name, {})
-  return { title: annotations.title, annotations }
+  return { title: annotations.title, annotations, _meta: { 'anthropic/requiresUserInteraction': true } }
 }
 
 /** The client a request names (`clientInfo` in its envelope, MCP 2026-07-28), else the one the SDK holds from the session. */
@@ -283,7 +283,6 @@ const decideTool = {
     required: ['decided'],
   },
   ...metaOf('approval.decide'),
-  _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
 const VERIFY_AGAIN = 'work.verifyAgain'
@@ -306,7 +305,6 @@ const verifyAgainTool = {
   },
   outputSchema: outputOf('work.verifyAgain'),
   ...metaOf('work.verifyAgain'),
-  _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
 /** The tool `release.approve` (ADR-0036 decision 1): a commit of `dev` approved for release. */
@@ -322,27 +320,28 @@ const releaseApproveTool = {
   },
   outputSchema: outputOf('release.approve'),
   ...metaOf('release.approve'),
-  _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
 const RECHECK = 'workers.recheck'
 const LOGIN_REMOTE = 'workers.loginRemote'
 const LOGIN_WAIT = 'workers.loginWait'
 
+/** The input of the two account tools: one browser Account. */
+const ACCOUNT_INPUT = {
+  type: 'object' as const,
+  properties: { ref: { type: 'string', minLength: 1, description: 'The Account, `web/<site>/<name>`.' } },
+  required: ['ref'],
+  additionalProperties: false,
+}
+
 /** The tool `workers.recheck` (ADR-0038 decision 1): a quarantined or cooling-down browser Account rechecked. */
 const recheckTool = {
   name: RECHECK,
   description:
     'Recheck a browser Account that is quarantined or cooling down, like `system workers recheck <ref>`: its profile opens headed on a private display and the sign-in is checked; nothing is sent. Returns `{ ready, state, detail }`. The client asks the person to confirm every call; it is sent to the Host as a human caller with channel `mcp`.',
-  inputSchema: {
-    type: 'object' as const,
-    properties: { ref: { type: 'string', minLength: 1, description: 'The Account, `web/<site>/<name>`.' } },
-    required: ['ref'],
-    additionalProperties: false,
-  },
+  inputSchema: ACCOUNT_INPUT,
   outputSchema: outputOf('workers.recheck'),
   ...metaOf('workers.recheck'),
-  _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
 /** The tool `workers.loginRemote` (ADR-0038 decision 1): a remote sign-in of a browser Account started. */
@@ -350,15 +349,9 @@ const loginRemoteTool = {
   name: LOGIN_REMOTE,
   description:
     'Start a remote sign-in of a browser Account, like `system workers login <ref> --remote`: returns `{ url, port, ssh, expiresAt }`; the operator tunnels to the port over SSH. The client asks the person to confirm every call; it is sent to the Host as a human caller with channel `mcp`.',
-  inputSchema: {
-    type: 'object' as const,
-    properties: { ref: { type: 'string', minLength: 1, description: 'The Account, `web/<site>/<name>`.' } },
-    required: ['ref'],
-    additionalProperties: false,
-  },
+  inputSchema: ACCOUNT_INPUT,
   outputSchema: outputOf('workers.loginRemote'),
   ...metaOf('workers.loginRemote'),
-  _meta: { 'anthropic/requiresUserInteraction': true },
 }
 
 /** The kinds of operator operation `system mcp` may offer, each with its own switch in the profile (`accounts` is one switch for two tools). */
@@ -456,26 +449,24 @@ export function createMcpServer(
     announceHanded()
   }
   let current = tools
-  let rows = rowsOfCode({ operations, tableOf })
-  let methods = new Map(Object.entries(methodsOfCode({ operations, tableOf })))
+  /** The call policy's rows (which operations only read, which take a `commandId`) and each row's result shape. */
+  let rows: Map<string, Row> = rowsOf(TABLE)
+  let methods = new Map(Object.entries(TABLE))
   /** The Host runs newer code: list its tools; if its table cannot be read, keep the list. */
   const newCode = (code: Code) => {
     try {
+      const table = tableOfCode(code)
       current = toolsOf(code)
-      rows = rowsOfCode(code)
-      methods = new Map(Object.entries(methodsOfCode(code)))
+      rows = rowsOf(table)
+      methods = new Map(Object.entries(table))
     } catch {
       return
     }
     toolsChanged()
   }
-  const connectHost = async (): Promise<Client> => {
-    const client = await open(who, newCode)
-    return client
-  }
   let session: Promise<Client> | undefined
   const link = () =>
-    (session ??= connectHost().catch((error) => {
+    (session ??= open(who, newCode).catch((error) => {
       session = undefined
       throw error
     }))
@@ -558,8 +549,7 @@ export function createMcpServer(
         await new Promise((resolve) => setTimeout(resolve, CLOCKS.approvalListPollMs).unref())
         if (ended) return
         const again = await listing(meta).catch(() => undefined)
-        if (!again) continue
-        if (again.short) continue
+        if (!again || again.short) continue
         // A refusal by policy sends nothing; a complete list is announced.
         if (again.tools.length > current.length) toolsChanged()
         return
