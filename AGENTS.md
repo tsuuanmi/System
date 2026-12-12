@@ -110,7 +110,7 @@ vocabulary. Changes to this repository are checked by
     release that reads it, then the release that writes it. Every such
     schema is strict, so the previous release cannot read a key it does not
     know and a revert stops at it. A new Artifact kind needs one release
-    (operator, 2026-12-12; [RES-0048](docs/research/RES-0048-overnight-plugin-review-20261212.md)).
+    (operator, 2026-12-12; [RES-0048](docs/research/RES-0048-package-review-20261212.md)).
 - **Standards and determinism** (Charter 8): before inventing a format or
   mechanism, name the existing standard you considered (git, JSON Schema,
   MCP, systemd...). What System records stays deterministic and

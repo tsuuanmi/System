@@ -9,7 +9,7 @@ related: [RES-0022, RES-0044, RES-0045, RES-0048]
 
 # Protocols, telemetry and sandbox standards System could reuse (2026-12-12)
 
-**Research as of 2026-12-12; evidence for a decision, not the decision.** Written by one research agent of the overnight review ([RES-0048](RES-0048-overnight-plugin-review-20261212.md)) from the pages it names; it ran none of the external systems. Code Anchors are of `dev` at `be185aa4`.
+**Research as of 2026-12-12; evidence for a decision, not the decision.** Written by one research agent of the overnight review ([RES-0048](RES-0048-package-review-20261212.md)) from the pages it names; it ran none of the external systems. Code Anchors are of `dev` at `be185aa4`.
 
 Scope: ACP, vendor headless interfaces, A2A/AG-UI, OpenTelemetry, Linux sandboxing, scheduling.
 Method: upstream pages read with WebFetch/WebSearch on 2026-12-12; local facts from commands run on this machine

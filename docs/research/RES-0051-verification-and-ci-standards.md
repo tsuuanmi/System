@@ -9,7 +9,7 @@ related: [RES-0031, RES-0034, RES-0035, RES-0048, ADR-0027]
 
 # Verification, evidence and CI standards System could reuse (research, 2026-12-12)
 
-**Research as of 2026-12-12; evidence for a decision, not the decision.** Written by one research agent of the overnight review ([RES-0048](RES-0048-overnight-plugin-review-20261212.md)) from the pages it names; it ran none of the external systems. Code Anchors are of `dev` at `be185aa4`.
+**Research as of 2026-12-12; evidence for a decision, not the decision.** Written by one research agent of the overnight review ([RES-0048](RES-0048-package-review-20261212.md)) from the pages it names; it ran none of the external systems. Code Anchors are of `dev` at `be185aa4`.
 
 Scope: web research plus a reading of System's verifier code. Not run by me: every statement about another project is "upstream documents" (page read on 2026-12-12). Anything I could not read is marked unknown.
 

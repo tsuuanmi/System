@@ -9,7 +9,7 @@ related: [RES-0029, RES-0048, ADR-0002, ADR-0042]
 
 # Dynamic fan-out and result handoff in durable orchestrators, and what fits System
 
-**Research as of 2026-12-12; evidence for a decision, not the decision.** Written by one research agent of the overnight review ([RES-0048](RES-0048-overnight-plugin-review-20261212.md)) from the pages it names; it ran none of the external systems. Code Anchors are of `dev` at `be185aa4`.
+**Research as of 2026-12-12; evidence for a decision, not the decision.** Written by one research agent of the overnight review ([RES-0048](RES-0048-package-review-20261212.md)) from the pages it names; it ran none of the external systems. Code Anchors are of `dev` at `be185aa4`.
 
 Date of all web reads: 2026-12-12. "Upstream documents" means I read their description; I ran none of these systems.
 "Unknown" means the page I read did not say. Pages that did not answer are named under Gaps.

@@ -9,7 +9,7 @@ related: [RES-0025, RES-0026, RES-0030, RES-0048]
 
 # Research: tools that run many coding agents in parallel and merge safely (2026-12-12)
 
-**Research as of 2026-12-12; evidence for a decision, not the decision.** Written by one research agent of the overnight review ([RES-0048](RES-0048-overnight-plugin-review-20261212.md)) from the pages it names; it ran none of the external systems. Code Anchors are of `dev` at `be185aa4`.
+**Research as of 2026-12-12; evidence for a decision, not the decision.** Written by one research agent of the overnight review ([RES-0048](RES-0048-package-review-20261212.md)) from the pages it names; it ran none of the external systems. Code Anchors are of `dev` at `be185aa4`.
 
 Scope: gaps and mechanisms, not an inventory (RES-0025/0026/0030 cover the inventory). Web sources were read on 2026-12-12 through
 WebFetch/WebSearch; "upstream documents" means their description, not something I ran. System claims carry an Anchor read from the

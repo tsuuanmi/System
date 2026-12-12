@@ -9,7 +9,7 @@ related: [RES-0031, RES-0034, RES-0035, RES-0048]
 
 # Research agents, citation checks and provenance standards: what System's research path can take
 
-**Research as of 2026-12-12; evidence for a decision, not the decision.** Written by one research agent of the overnight review ([RES-0048](RES-0048-overnight-plugin-review-20261212.md)) from the pages it names; it ran none of the external systems. Code Anchors are of `dev` at `be185aa4`.
+**Research as of 2026-12-12; evidence for a decision, not the decision.** Written by one research agent of the overnight review ([RES-0048](RES-0048-package-review-20261212.md)) from the pages it names; it ran none of the external systems. Code Anchors are of `dev` at `be185aa4`.
 
 Date of reading: 2026-12-12. "Upstream documents" = I read their abstract or README through a fetch tool; I ran none of it.
 Fetch limits: several pages returned only an abstract; where a detail was not on the page I say "not confirmed".
