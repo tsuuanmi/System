@@ -434,7 +434,12 @@ const offersTasks = (message: Request): boolean => {
 }
 
 /** The MCP server of one connection: a client of the Host opened on its first call (`open`, as `home`'s caller). */
-export function createMcpServer(home: string, open: (who: Caller, onCode: (code: Code) => void, operator?: boolean) => Promise<Client>): McpSession {
+export function createMcpServer(
+  home: string,
+  open: (who: Caller, onCode: (code: Code) => void, operator?: boolean) => Promise<Client>,
+  /** Tells the listens an exec handed to this process that the tools changed: the SDK's router knows none of them (default: nothing handed). */
+  announceHanded: () => void = () => {},
+): McpSession {
   const who: Caller = { type: 'agent', operatorId: operatorId() }
 
   const server = new Server(
@@ -444,6 +449,11 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
   /** A notification the client never got: this server has no Context, so the line goes to stderr. */
   const noticeFailed = (what: string) => (error: unknown) => {
     process.stderr.write(`system: mcp: ${what} not sent: ${error instanceof Error ? error.message : String(error)}\n`)
+  }
+  /** The tool list changed: the SDK tells the listens it received, `announceHanded` the ones an exec handed over. */
+  const toolsChanged = () => {
+    void server.sendToolListChanged().catch(noticeFailed('tool list change'))
+    announceHanded()
   }
   let current = tools
   let rows = rowsOfCode({ operations, tableOf })
@@ -457,7 +467,7 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
     } catch {
       return
     }
-    void server.sendToolListChanged().catch(noticeFailed('tool list change'))
+    toolsChanged()
   }
   const connectHost = async (): Promise<Client> => {
     const client = await open(who, newCode)
@@ -551,7 +561,7 @@ export function createMcpServer(home: string, open: (who: Caller, onCode: (code:
         if (!again) continue
         if (again.short) continue
         // A refusal by policy sends nothing; a complete list is announced.
-        if (again.tools.length > current.length) void server.sendToolListChanged().catch(noticeFailed('tool list change'))
+        if (again.tools.length > current.length) toolsChanged()
         return
       }
     } finally {
@@ -858,9 +868,13 @@ export interface Follow {
  * no protocol version: -32602, reconnect; a `subscriptions/listen` naming `resourceSubscriptions`: -32602), and, when the `current` link
  * points to another release, replaces the process with that release's `system mcp` (ADR-0035).
  */
-function stdioTransport(onClosed: () => void, follow: Follow | undefined, tasks: (message: Request) => Promise<Answer | undefined>): Transport {
+function stdioTransport(
+  onClosed: () => void,
+  follow: Follow | undefined,
+  tasks: (message: Request) => Promise<Answer | undefined>,
+): Transport & { announceHanded(): void } {
   const { stdin, stdout } = process
-  const wrapper: Transport = {
+  const wrapper: Transport & { announceHanded(): void } = {
     start: async () => {
       stdin.on('data', onData)
       stdin.on('error', (error) => wrapper.onerror?.(error))
@@ -871,10 +885,7 @@ function stdioTransport(onClosed: () => void, follow: Follow | undefined, tasks:
         wrapper.onerror?.(error)
         close()
       })
-      // The listens a replaced process had open: tell each that asked for it that the tools may have changed.
-      for (const listen of handed)
-        if (listen.filter.toolsListChanged === true)
-          void wrapper.send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed', params: { _meta: { [SUBSCRIPTION_ID]: listen.id } } })
+      wrapper.announceHanded()
       if (follow) setInterval(attempt, follow.pollMs ?? 30_000).unref()
     },
     send: (message) => {
@@ -890,6 +901,15 @@ function stdioTransport(onClosed: () => void, follow: Follow | undefined, tasks:
       })
     },
     close: async () => close(),
+    /**
+     * Tell each listen a replaced process had open, still open and asking for it, that the tools may have changed. The SDK's router knows
+     * only the listens it read itself, so `sendToolListChanged` writes nothing for these; this writes through the wrapper (README).
+     */
+    announceHanded: () => {
+      for (const listen of handed)
+        if (listens.has(keyOf(listen.id)) && listen.filter.toolsListChanged === true)
+          void wrapper.send({ jsonrpc: '2.0', method: 'notifications/tools/list_changed', params: { _meta: { [SUBSCRIPTION_ID]: listen.id } } }).catch(() => {})
+    },
   }
   const keyOf = (id: unknown) => `${typeof id}:${String(id)}`
   const parseListens = (): Listen[] => {
@@ -1054,26 +1074,29 @@ export async function runMcp(
     return 2
   }
   const sessions: McpSession[] = []
+  let ended!: () => void
+  const closed = new Promise<void>((resolve) => {
+    ended = resolve
+  })
   /** The Tasks adapter answers through the newest session (one per connection); with none yet, a session of its own, closed with the others. */
   const tasks = (message: Request) => {
     let session = sessions.at(-1)
-    if (!session) sessions.push((session = createMcpServer(home, open)))
+    if (!session) sessions.push((session = createMcpServer(home, open, () => transport.announceHanded())))
     return session.tasks(message)
   }
-  const closed = new Promise<void>((resolve) => {
-    serveStdio(
-      () => {
-        const session = createMcpServer(home, open)
-        sessions.push(session)
-        return session.server
-      },
-      {
-        legacy: 'reject',
-        transport: stdioTransport(resolve, follow, tasks),
-        onerror: (error) => process.stderr.write(`system: mcp: ${error.message}\n`),
-      },
-    )
-  })
+  const transport = stdioTransport(ended, follow, tasks)
+  serveStdio(
+    () => {
+      const session = createMcpServer(home, open, () => transport.announceHanded())
+      sessions.push(session)
+      return session.server
+    },
+    {
+      legacy: 'reject',
+      transport,
+      onerror: (error) => process.stderr.write(`system: mcp: ${error.message}\n`),
+    },
+  )
   await closed
   await Promise.all(sessions.map((session) => session.close()))
   return 0
