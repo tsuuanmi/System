@@ -21,6 +21,17 @@ export interface NewerWork {
   id: string
   kind: 'dropped-keys' | 'unreadable'
   details: string
+  /** The Item its Task names, read leniently from the raw `admitted` event; absent when even that does not read. */
+  item?: { id: string; repository?: string }
+}
+
+/** The Item of a stored Work document, whatever else in it a newer release changed: the first event's `item`, if it has a string `id`. */
+function itemOfRaw(doc: unknown): NewerWork['item'] {
+  const events = typeof doc === 'object' && doc !== null ? (doc as { events?: unknown }).events : undefined
+  const first = Array.isArray(events) ? (events[0] as { type?: unknown; item?: { id?: unknown; repository?: unknown } } | undefined) : undefined
+  const item = first?.type === 'admitted' ? first.item : undefined
+  if (typeof item?.id !== 'string') return undefined
+  return { id: item.id, ...(typeof item.repository === 'string' ? { repository: item.repository } : {}) }
 }
 
 /** The row's table as the domain holds it: each value reads, or is an `UnreadableRecord`. */
@@ -36,24 +47,24 @@ export interface GuardedWorkTable extends WorkTable {
   newer(): NewerWork[]
 }
 
-/** Omits unreadable Works from `keys`, makes `get` of one throw, and refuses every write to a Work read with a dropped key or unreadable. */
+/** Omits the Works a newer release wrote (frozen or unreadable) from `keys`, makes `get` of one throw, and refuses every write to a Work read with a dropped key or unreadable. */
 export function guardedWorkTable(raw: RawWorkTable): GuardedWorkTable {
   const describe = (id: string): NewerWork | undefined => {
     const value = raw.get(id)
-    if (isUnreadable(value)) return { id, kind: 'unreadable', details: `does not read at ${value.paths.join(', ')}` }
+    const named = (item: NewerWork['item']) => (item ? { item } : {})
+    if (isUnreadable(value)) return { id, kind: 'unreadable', details: `does not read at ${value.paths.join(', ')}`, ...named(itemOfRaw(value.raw)) }
     const dropped = droppedKeys(value)
-    return dropped ? { id, kind: 'dropped-keys', details: `keys this release does not know: ${dropped.join(', ')}` } : undefined
+    return dropped ? { id, kind: 'dropped-keys', details: `keys this release does not know: ${dropped.join(', ')}`, ...named(itemOfRaw(value)) } : undefined
   }
   const refuse = (id: string): void => {
     const newer = describe(id)
     if (newer) throw new NewerReleaseError(id, newer.details)
   }
   return {
-    keys: () => [...raw.keys()].filter((id) => !isUnreadable(raw.get(id)))[Symbol.iterator](),
+    keys: () => [...raw.keys()].filter((id) => !describe(id))[Symbol.iterator](),
     get(key) {
-      const value = raw.get(key)
-      if (isUnreadable(value)) throw new NewerReleaseError(key, describe(key)!.details)
-      return value
+      refuse(key)
+      return raw.get(key) as WorkRecord | undefined
     },
     async put(key, value) {
       refuse(key)

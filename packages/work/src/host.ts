@@ -30,12 +30,14 @@ import { commitLane, type Lane } from './lane.ts'
 import { readCpuPressure, type PressureReader } from './pressure.ts'
 import type { Capabilities } from './registry.ts'
 import { Slots, type LostAttempt } from './slots.ts'
+import type { NewerWork } from './tolerant.ts'
 import { TERMINAL, type Caller, type Claim, type WorkRecord } from './record.ts'
 
 export interface HostOptions {
   /** `DSH_HOME`: the Host lock is named after its canonical path. */
   home: string
-  table: WorkTable
+  /** The Works; `newer` (the guarded table of the row) names those a newer release wrote, which this Host neither drives nor cancels. */
+  table: WorkTable & { newer?(): NewerWork[] }
   /** Session claims on Items; in memory when not given. */
   claims?: ClaimTable
   /** Reads a repository's STATUS.md for the Item gate; default git (a test replaces it). */
@@ -77,6 +79,8 @@ export class Host {
   /** Reads, `drain`, `holdWorkers` and `held`: not `run`, `cancel` or `decide`, which only the commit lane and `commandId` may reach. */
   readonly view: Pick<WorkController, 'get' | 'list' | 'live' | 'replay' | 'drain' | 'holdWorkers' | 'held'> & {
     claims(): Claim[]
+    /** The Works a newer release wrote (i-49). */
+    newer(): NewerWork[]
     /** The commit lane section that runs now and since when (epoch ms); absent when idle. Read-only: it answers while the lane is held. */
     lane(): { section: string; since: number } | undefined
   }
@@ -134,6 +138,7 @@ export class Host {
     const c = this.controller
     this.gate = new ItemGate({
       records: () => c.list(),
+      newer: () => options.table.newer?.() ?? [],
       claims: options.claims,
       readStatus: options.readStatus,
       commitOf: options.specs.commitOf?.bind(options.specs),
@@ -148,6 +153,7 @@ export class Host {
       holdWorkers: c.holdWorkers.bind(c),
       held: c.held.bind(c),
       claims: () => this.gate.claims(),
+      newer: () => options.table.newer?.() ?? [],
       lane: () => (this.running ? { ...this.running } : undefined),
     }
   }
