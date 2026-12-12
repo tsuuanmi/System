@@ -154,7 +154,7 @@ const finalArtifactOf = (record: WorkRecord): string | undefined => {
 const finishesWithoutChange = (record: WorkRecord): boolean => factsOf(record).satisfied || factsOf(record).finishedItem
 
 /** Whether an Item is done: ticked by hand (done outside System), a Work for it was merged into `dev`, or one ended Satisfied or succeeded with no effect step. */
-const isDone = (item: Item, works: WorkRecord[]): boolean => item.done || works.some((r) => wasMerged(r) || finishesWithoutChange(r))
+export const isDone = (item: Item, works: WorkRecord[]): boolean => item.done || works.some((r) => wasMerged(r) || finishesWithoutChange(r))
 
 /** Whether an Item's last merged Work is known not to be in the running release. */
 const isNotYetReleased = (works: WorkRecord[], released?: (mergeCommit: string) => boolean | undefined): boolean => {
