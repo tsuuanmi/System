@@ -1,15 +1,26 @@
 diff --git a/lib/index.js b/lib/index.js
-index 8820a6ddd83ea35c7df298b4a7e514a18aa9b121..cc809a4e82fe60416ee2fd012e4f80e0542d5248 100644
+index 8820a6ddd83ea35c7df298b4a7e514a18aa9b121..02ed9062f372f66e5af35d49e60de2631586941f 100644
 --- a/lib/index.js
 +++ b/lib/index.js
 @@ -1,5 +1,6 @@
- import { spawnSync } from "node:child_process";
- import { existsSync, mkdtempSync, rmSync } from "node:fs";
-+import { isAbsolute } from "node:path";
+-import { spawnSync } from "node:child_process";
+-import { existsSync, mkdtempSync, rmSync } from "node:fs";
++import { execFile, spawnSync } from "node:child_process";
++import { existsSync, lstatSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync } from "node:fs";
++import { dirname, isAbsolute, sep } from "node:path";
  import { tmpdir } from "node:os";
  import { join } from "node:path";
  import { fileURLToPath } from "node:url";
-@@ -31,12 +32,31 @@ function bwrapProfileArgs(policy) {
+@@ -19,7 +20,7 @@ import { assertNever } from "@deepseek-ai/dsh-util-values";
+ * @param policy - file-effect policy to express as bwrap mounts.
+ * @returns profile arguments before the trailing separator and command argv.
+ */
+-function bwrapProfileArgs(policy) {
++function bwrapProfileArgs(policy, sockets) {
+ 	const args = [
+ 		"--ro-bind",
+ 		"/",
+@@ -31,12 +32,238 @@ function bwrapProfileArgs(policy) {
  		"/proc",
  		"--die-with-parent"
  	];
@@ -24,8 +35,71 @@ index 8820a6ddd83ea35c7df298b4a7e514a18aa9b121..cc809a4e82fe60416ee2fd012e4f80e0
  	}
 +	for (const path of patchPaths(policy.readOnlyRoots, "readOnlyRoots")) args.push("--ro-bind", path, path);
 +	if (policy.mode === "workspace-write") for (const path of patchPaths(policy.writableFiles, "writableFiles")) args.push("--bind", path, path);
++	// System patch (sandbox-local-sockets): last, so no bind above can expose a denied socket again.
++	if (sockets !== void 0) args.push(...socketMounts(policy, sockets, hidden, patchPaths(policy.readOnlyRoots, "readOnlyRoots"), patchPaths(policy.writableFiles, "writableFiles")));
  	return args;
  }
++/** Whether `path` is `root` or lies under it. */
++function within(path, root) {
++	return path === root || path.startsWith(root === sep ? root : root + sep);
++}
++/**
++ * Mounts for the sockets (after every policy mount). bubblewrap cannot bind over an existing socket node (0.4.0: "Can't create
++ * file"), so a denied node is hidden by replacing its directory with an empty tmpfs and binding every other entry back read-only
++ * (the node itself never reappears; nothing else in the directory is lost or opened). A denied node that no mount of the policy
++ * exposes (it lies under a hidden root or /tmp tmpfs) needs nothing. Where the directory cannot be rebuilt faithfully (a node
++ * under a writable root, the root directory, an entry the policy hides or writes) the socket stays reachable and `sockets.partial`
++ * is set, so the caller never sees full enforcement. An allowed socket an earlier tmpfs hid is bound back as that exact node.
++ */
++function socketMounts(policy, sockets, hidden, readOnly, writableFiles) {
++	const args = [];
++	const writable = workspaceWritableRoots(policy);
++	const tmpfs = policy.mode === "workspace-write" ? [...hidden, "/tmp"] : hidden;
++	const rebound = [...writable, ...readOnly, ...writableFiles];
++	const exposed = (path) => !tmpfs.some((root) => within(path, root)) || rebound.some((root) => within(path, root));
++	const rebuilt = new Set();
++	const byDir = new Map();
++	for (const node of sockets.deny) {
++		if (!exposed(node)) continue;
++		const dir = dirname(node);
++		byDir.set(dir, [...byDir.get(dir) ?? [], node]);
++	}
++	// shallow first: a directory inside another is rebuilt over the outer one's rebinding of it
++	for (const [dir, nodes] of [...byDir].sort((a, b) => a[0].length - b[0].length)) {
++		const entries = dir === sep || writable.some((root) => within(dir, root)) ? void 0 : directoryEntries(dir, nodes, [...hidden, ...writable, ...writableFiles]);
++		if (entries === void 0) {
++			sockets.partial = true;
++			continue;
++		}
++		args.push("--tmpfs", dir, ...entries);
++		for (const node of sockets.allow) if (dirname(node) === dir) rebuilt.add(node);
++	}
++	// (a node the rebuild above bound back with its directory is mounted already; a second bind over a socket fails)
++	for (const node of sockets.allow) if (!rebuilt.has(node) && tmpfs.some((root) => within(node, root))) args.push("--bind", node, node);
++	return args;
++}
++/** The mounts that put every entry of `dir` but `skip` back read-only; undefined when an entry is or holds a path the policy hides or writes (it could not be rebound as it was). */
++function directoryEntries(dir, skip, special) {
++	const args = [];
++	let names;
++	try {
++		names = readdirSync(dir);
++	} catch {
++		return void 0;
++	}
++	for (const name of names) {
++		const entry = join(dir, name);
++		if (skip.includes(entry)) continue;
++		if (special.some((path) => within(path, entry))) return void 0;
++		try {
++			if (lstatSync(entry).isSymbolicLink()) args.push("--symlink", readlinkSync(entry), entry);
++			else args.push("--ro-bind", entry, entry);
++		} catch {
++			return void 0;
++		}
++	}
++	return args;
++}
 +/** System patch: absolute, NUL-free, existing, physical paths only; a bad entry throws rather than being dropped (the promise would silently shrink). */
 +function patchPaths(paths, field) {
 +	return (paths ?? []).map((path) => {
@@ -34,6 +108,150 @@ index 8820a6ddd83ea35c7df298b4a7e514a18aa9b121..cc809a4e82fe60416ee2fd012e4f80e0
 +		return canonicalPath(path);
 +	});
 +}
++// System patch (sandbox-local-sockets): the sockets of a session bus, a gpg-agent and a Docker daemon are hidden from a confined process
++// unless Config.allowSockets names them. Discovery reads the Host's own facts (environment, gpgconf and docker's machine-readable
++// output); allowing a name grants only the socket nodes it resolves to, never their directory.
++const SOCKET_NAMES = ["session-bus", "gpg-agent", "docker"];
++/** Percent-decoding of the D-Bus address grammar and of gpgconf's `--list-dirs` output (`%3a` is a colon). */
++function percentDecode(text, what) {
++	if (/%(?![0-9a-fA-F]{2})/.test(text)) throw new Error(`sandbox-local: bad percent escape in ${what}: ${JSON.stringify(text)}`);
++	return Buffer.from(text.replace(/%([0-9a-fA-F]{2})/g, (_, hex) => String.fromCharCode(parseInt(hex, 16))), "latin1").toString("utf8");
++}
++/**
++ * One D-Bus address list (`transport:key=value,key=value;...`, values escaped with `%xx`) as its local unix endpoints. `unix:path=`
++ * and `unix:runtime=yes` name a socket node, `unix:abstract=` a name in the abstract namespace; `tmpdir=`/`dir=` are for listening and
++ * other transports are network, so they name nothing here. Malformed text throws.
++ */
++function parseDbusAddress(address, xdg) {
++	const out = { paths: [], abstract: [] };
++	for (const entry of address.split(";")) {
++		if (entry === "") continue;
++		const colon = entry.indexOf(":");
++		if (colon < 1) throw new Error(`sandbox-local: malformed D-Bus address entry: ${JSON.stringify(entry)}`);
++		const keys = new Map();
++		for (const pair of entry.slice(colon + 1).split(",")) {
++			if (pair === "") continue;
++			const eq = pair.indexOf("=");
++			if (eq < 1) throw new Error(`sandbox-local: malformed D-Bus address entry: ${JSON.stringify(entry)}`);
++			keys.set(pair.slice(0, eq), percentDecode(pair.slice(eq + 1), "a D-Bus address"));
++		}
++		if (entry.slice(0, colon) !== "unix") continue;
++		const path = keys.get("path");
++		if (path !== undefined) {
++			if (!isAbsolute(path) || path.includes("\0")) throw new Error(`sandbox-local: a D-Bus unix path must be absolute: ${JSON.stringify(path)}`);
++			out.paths.push(path);
++		}
++		if (keys.has("abstract")) out.abstract.push(keys.get("abstract"));
++		if (keys.get("runtime") === "yes" && xdg !== undefined) out.paths.push(join(xdg, "bus"));
++	}
++	return out;
++}
++/** A Docker endpoint (`unix:///path`) as its socket path; undefined for any other scheme (a network or remote endpoint). */
++function dockerSocketPath(host, strict) {
++	if (typeof host === "string" && host.startsWith("unix://") && isAbsolute(host.slice(7)) && !host.includes("\0")) return host.slice(7);
++	if (strict) throw new Error(`sandbox-local: dockerEndpoints entries must be unix:///absolute/path: ${JSON.stringify(host)}`);
++	return undefined;
++}
++/** The agent socket locations out of `gpgconf --list-dirs` (`name:value` lines, values percent-escaped). */
++function gpgSocketsFromDirs(stdout) {
++	const out = [];
++	for (const line of stdout.split("\n")) {
++		const colon = line.indexOf(":");
++		if (colon < 1 || !/^agent-(?:[a-z]+-)?socket$/.test(line.slice(0, colon))) continue;
++		const path = percentDecode(line.slice(colon + 1), "gpgconf --list-dirs");
++		if (isAbsolute(path)) out.push(path);
++	}
++	return out;
++}
++/** A command's stdout, or undefined when it is absent or exits non-zero; one that does not answer within `timeoutMs` throws (a hidden socket must not depend on a guess). */
++function readCommand(file, args, env, timeoutMs) {
++	return new Promise((resolve, reject) => {
++		execFile(file, args, { env, timeout: timeoutMs, encoding: "utf8", maxBuffer: 1 << 20 }, (error, stdout) => {
++			if (error?.killed) reject(new Error(`sandbox-local: ${file} did not answer within ${timeoutMs} ms (discoveryTimeoutMs)`));
++			else resolve(error ? void 0 : stdout);
++		});
++	});
++}
++/** The physical socket node a path names, or undefined when nothing there is a socket (an absent service is not an error). */
++function socketNode(path) {
++	try {
++		const real = realpathSync(path);
++		return statSync(real).isSocket() ? real : void 0;
++	} catch {
++		return void 0;
++	}
++}
++/** Whether an abstract unix name is bound now (/proc/net/unix, kernel ABI); a table that cannot be read counts as bound on Linux. */
++function abstractBound(name, platform) {
++	if (platform !== "linux") return false;
++	try {
++		return readFileSync("/proc/net/unix", "utf8").split("\n").some((line) => line.endsWith(` @${name}`));
++	} catch {
++		return true;
++	}
++}
++/**
++ * Resolve, once per confine call, the sockets each name stands for on this Host: `{ deny, allow, partial }`. `deny` are the existing
++ * socket nodes of the names Config does not allow (minus any node an allowed name shares), `allow` those of the allowed names, and
++ * `partial` is true when a denied endpoint is present that a mount cannot hide (an abstract address).
++ */
++async function resolveSockets(settings, env, platform) {
++	const xdg = env.XDG_RUNTIME_DIR !== void 0 && isAbsolute(env.XDG_RUNTIME_DIR) ? env.XDG_RUNTIME_DIR : void 0;
++	const found = Object.fromEntries(SOCKET_NAMES.map((name) => [name, { paths: [], abstract: [] }]));
++	const bus = [settings.sessionBusAddress, env.DBUS_SESSION_BUS_ADDRESS].filter((a) => a !== void 0 && a !== "");
++	for (const address of bus) {
++		let parsed;
++		try {
++			parsed = parseDbusAddress(address, xdg);
++		} catch (error) {
++			if (address === settings.sessionBusAddress) throw error;
++			continue; // the environment's own text is not ours to refuse
++		}
++		found["session-bus"].paths.push(...parsed.paths);
++		found["session-bus"].abstract.push(...parsed.abstract);
++	}
++	if (xdg !== void 0) found["session-bus"].paths.push(join(xdg, "bus"));
++	const [gpg, docker] = await Promise.all([
++		readCommand("gpgconf", ["--list-dirs"], env, settings.discoveryTimeoutMs),
++		readCommand("docker", ["context", "inspect"], env, settings.discoveryTimeoutMs)
++	]);
++	found["gpg-agent"].paths.push(...settings.gpgAgentSockets, ...(gpg === void 0 ? [] : gpgSocketsFromDirs(gpg)));
++	const dockerHosts = [...settings.dockerEndpoints, env.DOCKER_HOST];
++	if (docker !== void 0) try {
++		for (const context of JSON.parse(docker)) dockerHosts.push(context?.Endpoints?.docker?.Host);
++	} catch {}
++	for (const host of dockerHosts) {
++		const path = dockerSocketPath(host, false);
++		if (path !== void 0) found.docker.paths.push(path);
++	}
++	// the rootless daemon's default socket sits in the XDG runtime directory
++	if (xdg !== void 0) found.docker.paths.push(join(xdg, "docker.sock"));
++	const nodes = (name) => new Set(found[name].paths.map(socketNode).filter((node) => node !== void 0));
++	const allowNames = SOCKET_NAMES.filter((name) => settings.allowSockets.includes(name));
++	const allow = new Set(allowNames.flatMap((name) => [...nodes(name)]));
++	const deny = new Set();
++	let partial = false;
++	for (const name of SOCKET_NAMES) {
++		if (allowNames.includes(name)) continue;
++		for (const node of nodes(name)) if (!allow.has(node)) deny.add(node);
++		if (found[name].abstract.some((abstract) => abstractBound(abstract, platform))) partial = true;
++	}
++	return { deny: [...deny], allow: [...allow], partial };
++}
++/** The socket settings of a Config, validated: unknown names and malformed explicit endpoints throw. */
++function socketSettings(config) {
++	const allowSockets = config.allowSockets ?? [];
++	for (const name of allowSockets) if (!SOCKET_NAMES.includes(name)) throw new Error(`sandbox-local: allowSockets names ${JSON.stringify(name)}; known names are ${SOCKET_NAMES.join(", ")}`);
++	const sessionBusAddress = config.sessionBusAddress ?? "";
++	if (sessionBusAddress !== "") parseDbusAddress(sessionBusAddress, void 0);
++	const gpgAgentSockets = config.gpgAgentSockets ?? [];
++	for (const path of gpgAgentSockets) if (!isAbsolute(path) || path.includes("\0")) throw new Error(`sandbox-local: gpgAgentSockets entries must be absolute paths: ${JSON.stringify(path)}`);
++	const dockerEndpoints = config.dockerEndpoints ?? [];
++	for (const endpoint of dockerEndpoints) dockerSocketPath(endpoint, true);
++	const discoveryTimeoutMs = config.discoveryTimeoutMs ?? config.probeTimeoutMs;
++	assertPositiveFinite("discoveryTimeoutMs", discoveryTimeoutMs);
++	return { allowSockets, sessionBusAddress, gpgAgentSockets, dockerEndpoints, discoveryTimeoutMs };
++}
 +/** System patch: whether the policy promises what only a mount namespace can keep (a hidden or read-only path), and Landlock or Seatbelt cannot express. */
 +function needsMountNamespace(policy) {
 +	return (policy.hiddenRoots?.length ?? 0) > 0 || (policy.readOnlyRoots?.length ?? 0) > 0 || (policy.writableFiles?.length ?? 0) > 0;
@@ -41,7 +259,7 @@ index 8820a6ddd83ea35c7df298b4a7e514a18aa9b121..cc809a4e82fe60416ee2fd012e4f80e0
  /**
  * Build the Landlock launcher grants for one file-effect policy.
  * @param policy - file-effect policy to express as Landlock allow-list grants.
-@@ -116,7 +136,9 @@ function defaultProbeBwrap(timeoutMs) {
+@@ -116,7 +343,9 @@ function defaultProbeBwrap(timeoutMs) {
  	return spawnSync("bwrap", [
  		...bwrapProfileArgs({
  			mode: "read-only",
@@ -52,18 +270,80 @@ index 8820a6ddd83ea35c7df298b4a7e514a18aa9b121..cc809a4e82fe60416ee2fd012e4f80e0
  		}),
  		"--",
  		"true"
-@@ -341,7 +363,8 @@ var LocalSandboxProvider = class extends SandboxProvider {
+@@ -267,13 +496,19 @@ var LocalSandboxProvider = class extends SandboxProvider {
+ 	static Config = z.object({
+ 		runnerCommand: z.array(z.string()).default([]),
+ 		runnerFailureSignatures: z.array(z.string()).default([]),
+-		probeTimeoutMs: z.natural().default(5e3)
++		probeTimeoutMs: z.natural().default(5e3),
++		allowSockets: z.array(z.string()).default([]).description("Per-machine allow-list of the sockets a confined process may reach; empty denies all. Names: session-bus, gpg-agent, docker. Allowing a name grants only the socket nodes it resolves to."),
++		sessionBusAddress: z.string().default("").description("Explicit D-Bus session bus address (unix:path=... or unix:abstract=...), used in addition to DBUS_SESSION_BUS_ADDRESS and the XDG runtime directory's bus."),
++		gpgAgentSockets: z.array(z.string()).default([]).description("Explicit absolute gpg-agent socket paths, used in addition to those gpgconf --list-dirs reports."),
++		dockerEndpoints: z.array(z.string()).default([]).description("Explicit local Docker endpoints (unix:///absolute/path), used in addition to DOCKER_HOST and docker's context configuration."),
++		discoveryTimeoutMs: z.natural().default(3e4).description("Wide backstop for gpgconf and docker answering during socket discovery; a command that makes no answer within it fails the confine call.")
+ 	});
+ 	/** Test hook (mirrors the bash executors' `internals`). */
+ 	internals = {};
+ 	runnerCommand;
+ 	configuredRunnerFailureSignatures;
+ 	probeTimeoutMs;
++	socketSettings;
+ 	/** Cached chain verdict; undefined until the first confined wrap needs it. */
+ 	selectedRunner;
+ 	/**
+@@ -296,6 +531,7 @@ var LocalSandboxProvider = class extends SandboxProvider {
+ 		this.configuredRunnerFailureSignatures = runnerFailureSignatures;
+ 		this.probeTimeoutMs = config.probeTimeoutMs;
+ 		assertPositiveFinite("probeTimeoutMs", this.probeTimeoutMs);
++		this.socketSettings = socketSettings(config);
+ 		/* v8 ignore next 3 -- Windows-only registration; the Linux coverage lane cannot take this branch */
+ 		if (process.platform === "win32" && this.runnerCommand === void 0) ctx.inject(["skills"], (skillsCtx) => {
+ 			registerAclDiagnosisSkill(skillsCtx);
+@@ -322,34 +558,36 @@ var LocalSandboxProvider = class extends SandboxProvider {
+ 			...policy,
+ 			workspaceRoot: canonicalPath(policy.workspaceRoot)
+ 		};
++		const sockets = await resolveSockets(this.socketSettings, this.internals.env ?? process.env, this.internals.platform ?? process.platform);
+ 		if (this.runnerCommand !== void 0) return Promise.resolve({
+ 			argv: [
+ 				...this.runnerCommand,
+-				...bwrapProfileArgs(policy),
++				...bwrapProfileArgs(policy, sockets),
+ 				"--",
+ 				...argv
+ 			],
+-			enforcement: "full",
++			enforcement: sockets.partial ? "partial" : "full",
+ 			denialSignatures: DENIAL_SIGNATURES.runnerCommand,
+ 			runnerFailureRules: [{ fatalSignatures: this.configuredRunnerFailureSignatures }]
+ 		});
+ 		const selected = this.selectRunner(policy.mode);
+-		const runnerArgv = this.runnerArgv(selected.runner, policy);
++		const runnerArgv = this.runnerArgv(selected.runner, policy, sockets);
+ 		return Promise.resolve({
+ 			argv: [
+ 				...runnerArgv,
  				"--",
  				...argv
  			],
 -			enforcement: selected.enforcement,
 +			// System patch: a policy that hides or pins paths is fully enforced only by bwrap.
-+			enforcement: selected.runner !== "bwrap" && needsMountNamespace(policy) ? "partial" : selected.enforcement,
++			enforcement: sockets.partial || selected.runner !== "bwrap" && (needsMountNamespace(policy) || sockets.deny.length > 0) ? "partial" : selected.enforcement,
  			denialSignatures: DENIAL_SIGNATURES[selected.runner],
  			runnerFailureRules: RUNNER_FAILURE_RULES[selected.runner]
  		});
+ 	}
+ 	/** The selected rung's runner invocation (program + profile arguments) for one policy. */
+-	runnerArgv(runner, policy) {
++	runnerArgv(runner, policy, sockets) {
+ 		switch (runner) {
+-			case "bwrap": return ["bwrap", ...bwrapProfileArgs(policy)];
++			case "bwrap": return ["bwrap", ...bwrapProfileArgs(policy, sockets)];
+ 			case "landlock": return [this.landlockLauncher(), ...landlockProfileArgs(policy)];
+ 			case "seatbelt": return [this.seatbeltExec(), ...seatbeltProfileArgs(policy)];
+ 			case "windows-acl": return this.windowsAclRunnerArgv(policy);
 diff --git a/lib/types/index.d.ts b/lib/types/index.d.ts
-index fd9b5b2b29314ef84890919fd2f4b8c48603b05e..c22b6ea84a133d5caf88b9d288097333b84c3664 100644
+index fd9b5b2b29314ef84890919fd2f4b8c48603b05e..a0910b42dae60b65ecfeee0a2a5938dcaf88e3a1 100644
 --- a/lib/types/index.d.ts
 +++ b/lib/types/index.d.ts
 @@ -24,6 +24,19 @@ import { Context } from '@deepseek-ai/cordis';
@@ -85,4 +365,38 @@ index fd9b5b2b29314ef84890919fd2f4b8c48603b05e..c22b6ea84a133d5caf88b9d288097333
 +}
  /** Plugin config. All optional — `static Config` supplies the defaults. */
  export interface Config {
+     /**
+@@ -46,9 +59,25 @@ export interface Config {
+     runnerFailureSignatures?: string[];
+     /** Positive timeout for each functional probe; zero would mean unbounded to Node. */
+     probeTimeoutMs?: number;
++    /**
++     * System patch: per-machine allow-list of the sockets a confined process may reach, by name: `session-bus`, `gpg-agent`,
++     * `docker`. Empty denies all three. Allowing a name grants only the socket nodes it resolves to, never their directory.
++     * Unknown names are rejected.
++     */
++    allowSockets?: string[];
++    /** System patch: explicit D-Bus session bus address (`unix:path=…`, `unix:abstract=…`), added to `DBUS_SESSION_BUS_ADDRESS` and the XDG runtime directory's `bus`. Malformed text is rejected. */
++    sessionBusAddress?: string;
++    /** System patch: explicit absolute gpg-agent socket paths, added to the agent sockets `gpgconf --list-dirs` reports. */
++    gpgAgentSockets?: string[];
++    /** System patch: explicit local Docker endpoints (`unix:///absolute/path`), added to `DOCKER_HOST`, docker's context configuration and the XDG runtime directory's `docker.sock`. */
++    dockerEndpoints?: string[];
++    /** System patch: wide backstop (ms) for `gpgconf` and `docker` answering during socket discovery; defaults to `probeTimeoutMs` when the Config is not schema-parsed. */
++    discoveryTimeoutMs?: number;
+ }
+ /** Test hook: inject probe verdicts / a fake launcher / a platform without real runners. */
+ export interface SandboxInternals {
++    /** System patch: replaces `process.env` for socket discovery (the Host's environment: addresses and PATH for gpgconf and docker). */
++    env?: NodeJS.ProcessEnv;
+     /** Replaces `process.platform` for chain selection (exercise any platform's chain from any host). */
+     platform?: string;
+     /** Replaces the platform's chain wholesale (walk mechanics — e.g. probing a rung the product chains only reach unprobed). */
+@@ -92,6 +121,7 @@ export declare class LocalSandboxProvider extends SandboxProvider {
+     private readonly runnerCommand;
+     private readonly configuredRunnerFailureSignatures;
+     private readonly probeTimeoutMs;
++    private readonly socketSettings;
+     /** Cached chain verdict; undefined until the first confined wrap needs it. */
+     private selectedRunner;
      /**

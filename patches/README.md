@@ -45,8 +45,17 @@ in [pnpm-workspace.yaml](../pnpm-workspace.yaml)) on every install.
   inside an earlier one). A bad entry (relative, NUL, missing) throws instead of
   being dropped. The bwrap probe exercises the new mount types. Only bwrap can
   hide a path: a runner that cannot (Landlock, Seatbelt) reports
-  `enforcement: 'partial'` when these fields are used. Tests:
-  `packages/bundle/tests/sandbox-patch.test.ts`, red on the unpatched package.
+  `enforcement: 'partial'` when these fields are used. Its Config also names the sockets a confined process may reach
+  ([ADR-0023](../docs/decisions/ADR-0023-the-sandbox-is-dshs-sandbox-local-with-a-local-patch.md) decision 5): the
+  session bus, the gpg-agent and the Docker daemon are hidden unless `allowSockets` (default empty) lists
+  `session-bus`, `gpg-agent` or `docker`; it takes effect when the Host starts, and an allowance grants that name's
+  socket nodes only. Addresses are discovered at each `confine` from `DBUS_SESSION_BUS_ADDRESS` and
+  `XDG_RUNTIME_DIR`, `gpgconf --list-dirs`, and `DOCKER_HOST`, `docker context inspect` and `XDG_RUNTIME_DIR`
+  (`sessionBusAddress`, `gpgAgentSockets` and `dockerEndpoints` add explicit ones; `discoveryTimeoutMs` bounds the
+  two commands). Unknown names and malformed endpoints are refused when the Host starts. Example, in the profile's
+  `cordis.patch.yml`: `- id: sandbox-local` with `config: { allowSockets: [gpg-agent] }`. Tests:
+  `packages/bundle/tests/sandbox-patch.test.ts` and, through a real Host,
+  `packages/testing/smoke/sandbox-row.test.ts`, red on the unpatched package.
   Drop it when DSH's policy has these fields itself. Still needed on rc.5: the
   policy has only `workspaceRoot` and `writableRoots`.
 

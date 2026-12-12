@@ -20,6 +20,8 @@ export const LAYER_TEST_FILES = [
   'packages/bundle/tests/sandbox-patch.test.ts',
   'packages/runtime-cli/tests/sandbox.test.ts',
   'packages/verifiers/tests/sandbox.test.ts',
+  'packages/testing/smoke/attempt-hardening.test.ts',
+  'packages/testing/smoke/sandbox-row.test.ts',
   'packages/testing/tests/layer-gate.test.ts',
 ]
 
@@ -93,7 +95,7 @@ test('the list holds every test file that mentions bwrap', () => {
       else if (/\.test\.ts$/.test(e.name) && path !== self && /bwrap/.test(readFileSync(join(repo, path), 'utf8'))) found.push(path)
     }
   }
-  for (const dir of ['tests', 'scripts/tests', ...readdirSync(join(repo, 'packages')).map((p) => `packages/${p}/tests`)]) {
+  for (const dir of ['tests', 'scripts/tests', 'packages/testing/smoke', ...readdirSync(join(repo, 'packages')).map((p) => `packages/${p}/tests`)]) {
     try {
       walk(dir)
     } catch {
