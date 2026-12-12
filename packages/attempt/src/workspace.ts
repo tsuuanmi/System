@@ -72,7 +72,14 @@ function envelopeOf(artifacts: Artifacts, id: string): Envelope {
 }
 
 /** Lay out the attempt directory and materialize its inputs. */
-export async function prepare(artifacts: Artifacts, request: WorkerRequest, root: string, dependencies?: Dependencies, reopen?: Reopen): Promise<Workspace> {
+export async function prepare(
+  artifacts: Artifacts,
+  request: WorkerRequest,
+  root: string,
+  dependencies?: Dependencies,
+  reopen?: Reopen,
+  signal?: AbortSignal,
+): Promise<Workspace> {
   rmSync(root, { recursive: true, force: true })
   const ws: Workspace = {
     root,
@@ -131,11 +138,17 @@ export async function prepare(artifacts: Artifacts, request: WorkerRequest, root
   }
   if (ws.base) {
     await addWorktree(ws.base.repository, ws.work, ws.base.commit)
-    if (dependencies) ws.dependencies = await linkDependencies(ws.work, dependencies)
-    if (carried && ws.base.repository === carried.repository && (names[0] === 'base' || fromTask) && reopen) {
-      const entry = ws.listed.find((i) => i.name === carried!.name)!
-      entry.where = await reopen.carried(ws, carried.commit)
-      ws.carried = carried.commit
+    // The caller has no workspace until prepare returns, so a failure from here on removes the worktree (registration, lock) and the directory itself.
+    try {
+      if (dependencies) ws.dependencies = await linkDependencies(ws.work, dependencies, signal)
+      if (carried && ws.base.repository === carried.repository && (names[0] === 'base' || fromTask) && reopen) {
+        const entry = ws.listed.find((i) => i.name === carried!.name)!
+        entry.where = await reopen.carried(ws, carried.commit)
+        ws.carried = carried.commit
+      }
+    } catch (error) {
+      await cleanup(ws).catch(() => undefined)
+      throw error
     }
   } else mkdirSync(ws.work, { mode: 0o700 })
   return ws

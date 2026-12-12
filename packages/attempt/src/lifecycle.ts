@@ -135,7 +135,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     ).id
   let ws: Workspace | undefined
   try {
-    ws = await prepare(o.artifacts, request, o.dir, o.dependencies, o.reopen)
+    ws = await prepare(o.artifacts, request, o.dir, o.dependencies, o.reopen, stopper.signal)
     const ctx: TurnContext = {
       ws,
       signal: stopper.signal,

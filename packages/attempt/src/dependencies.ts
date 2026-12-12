@@ -19,14 +19,15 @@ export interface Dependencies {
   /** The cache directory (outside every attempt, mounted read-only into the Sandbox). */
   cache: string
   /** Fill `dir` (an export of the base commit): by default `pnpm install --frozen-lockfile`; a test counts the calls. */
-  install?: (dir: string) => Promise<void>
+  install?: (dir: string, signal?: AbortSignal) => Promise<void>
 }
 
 /** No time limit: an install ends by itself (success, or a network error), and its length depends on the machine. The corepack beside this process's own Node, which also leads the install's PATH (a bare name takes whichever Node is first on PATH). */
-const pnpmInstall = async (dir: string) => {
+const pnpmInstall = async (dir: string, signal?: AbortSignal) => {
   const bin = dirname(process.execPath)
   await run(join(bin, 'corepack'), ['pnpm', 'install', '--frozen-lockfile'], {
     cwd: dir,
+    signal,
     maxBuffer: 64 * 1024 * 1024,
     env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ''}` },
   })
@@ -45,7 +46,7 @@ function nodeModulesDirs(root: string, rel = ''): string[] {
 }
 
 /** Make the cache entry of the worktree's lockfile (once), returning its directory, or undefined when the base has no lockfile. */
-async function fillCache(work: string, deps: Dependencies): Promise<string | undefined> {
+async function fillCache(work: string, deps: Dependencies, signal?: AbortSignal): Promise<string | undefined> {
   const lock = join(work, 'pnpm-lock.yaml')
   if (!existsSync(lock)) return undefined
   const key = createHash('sha256').update(readFileSync(lock)).digest('hex').slice(0, 32)
@@ -64,7 +65,7 @@ async function fillCache(work: string, deps: Dependencies): Promise<string | und
       if (st.isSymbolicLink()) symlinkSync(readlinkSync(from), join(tmp, 'tree', file))
       else if (st.isFile()) copyFileSync(from, join(tmp, 'tree', file))
     }
-    await (deps.install ?? pnpmInstall)(join(tmp, 'tree'))
+    await (deps.install ?? pnpmInstall)(join(tmp, 'tree'), signal)
     mkdirSync(join(tmp, 'done'))
     try {
       renameSync(tmp, entry)
@@ -79,8 +80,8 @@ async function fillCache(work: string, deps: Dependencies): Promise<string | und
 }
 
 /** Link the cached `node_modules` of every directory into the worktree. Returns the cache tree linked, if any. */
-export async function linkDependencies(work: string, deps: Dependencies): Promise<string | undefined> {
-  const tree = await fillCache(work, deps)
+export async function linkDependencies(work: string, deps: Dependencies, signal?: AbortSignal): Promise<string | undefined> {
+  const tree = await fillCache(work, deps, signal)
   if (!tree) return undefined
   for (const rel of nodeModulesDirs(tree)) {
     const from = join(tree, rel),

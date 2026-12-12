@@ -3,8 +3,10 @@
  * the Host can read. Neither slot becomes an Artifact, no stored byte holds the file's content, and a safe sibling output is kept as partial.
  */
 import assert from 'node:assert/strict'
-import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { execFileSync } from 'node:child_process'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { delimiter, dirname, join } from 'node:path'
+import { gitIn } from '../support/repo.ts'
 import { fakeCodexHome } from '../support/accounts.ts'
 import { after, before, test } from 'node:test'
 import { layerSkip } from '../support/layer-gate.ts'
@@ -117,5 +119,83 @@ test('i-32: a Codex Worker links staged auth.json to a Host file and the Account
   assert.deepEqual(readFileSync(join(codexHome, 'auth.json')), login)
   for (const file of files(join(home, 'system'))) {
     if (statSync(file).size < 50_000_000) assert.equal(readFileSync(file).includes(MARKER), false, `${file} holds the marker`)
+  }
+})
+
+/**
+ * i-33: the Host's real dependency install (`corepack pnpm install --frozen-lockfile`, no stand-in). The repository's `preinstall` script is the
+ * controlled installer: it creates a ready file, then waits for a release file the test writes at the end.
+ */
+test('i-33: failed dependency preparation removes its worktree and cancellation reaches an active installer', { skip, timeout: 300_000 }, async () => {
+  const bin = dirname(process.execPath)
+  const scratch = mkdtempSync(join(home, 'i33-'))
+  const ready = join(scratch, 'ready')
+  const release = join(scratch, 'release')
+  const hold = `import { existsSync, writeFileSync } from 'node:fs'
+writeFileSync(${JSON.stringify(ready)}, 'x')
+const end = Date.now() + 120_000
+while (!existsSync(${JSON.stringify(release)}) && Date.now() < end) await new Promise((r) => setTimeout(r, 100))
+`
+  const repository = (name: string, lockfile: string | undefined, script?: string) => {
+    const dir = join(scratch, name)
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({ name, version: '1.0.0', ...(script ? { scripts: { preinstall: 'node hold.mjs' } } : {}) }))
+    if (script) writeFileSync(join(dir, 'hold.mjs'), script)
+    if (lockfile !== undefined) writeFileSync(join(dir, 'pnpm-lock.yaml'), lockfile)
+    writeFileSync(join(dir, '.gitignore'), 'node_modules/\n')
+    gitIn(dir, ['init', '--quiet', '-b', 'main'])
+    if (lockfile === undefined) {
+      execFileSync(join(bin, 'corepack'), ['pnpm', 'install', '--lockfile-only', '--ignore-scripts'], {
+        cwd: dir,
+        stdio: 'pipe',
+        env: { ...process.env, PATH: `${bin}${delimiter}${process.env.PATH ?? ''}` },
+      })
+    }
+    gitIn(dir, ['add', '.'])
+    gitIn(dir, ['-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '--quiet', '-m', 'base'])
+    return dir
+  }
+  const attempts = join(home, 'system', 'attempts')
+  const before = existsSync(attempts) ? readdirSync(attempts) : []
+  const cache = join(home, 'system', 'node-modules-cache')
+  const settled = (repo: string) => {
+    assert.deepEqual(
+      gitIn(repo, ['worktree', 'list', '--porcelain', '-z'])
+        .split('\0')
+        .filter((l) => l.startsWith('worktree ')),
+      [`worktree ${repo}`],
+    )
+    assert.deepEqual(existsSync(attempts) ? readdirSync(attempts).filter((a) => !before.includes(a)) : [], [], 'no attempt directory stays')
+    assert.deepEqual(existsSync(cache) ? readdirSync(cache) : [], [], 'the cache holds no entry of the failed or cancelled fill')
+  }
+  const submit = (repo: string) => {
+    const brief = system(['task', 'new', '--text', 'brief FAKE:outputs', '--repo', repo])
+    assert.equal(brief.status, 0, brief.stderr)
+    return cli.runAsync(['work', 'submit', '--workflow', workflow, '--input', brief.stdout.trim()])
+  }
+  try {
+    // 1. The install fails: the Work fails and nothing of the attempt is left.
+    const broken = repository('broken', 'lockfileVersion: not-a-version\nimporters: [\n')
+    const failed = await submit(broken).done
+    assert.equal(failed.status, 1, failed.stderr)
+    const failure = JSON.parse(system(['work', 'show', failed.stdout.trim().split('\n')[0]!]).stdout) as View
+    assert.equal(failure.state.status, 'failed')
+    assert.match(JSON.stringify(failure.events), /the Worker threw/)
+    settled(broken)
+
+    // 2. The install is running (its script has written the ready file): a cancel reaches it.
+    const slow = repository('slow', undefined, hold)
+    const running = submit(slow)
+    for (let i = 0; i < 1200 && !existsSync(ready); i++) await new Promise((r) => setTimeout(r, 100))
+    assert.ok(existsSync(ready), 'the installer is running')
+    const workId = running.stdout().trim().split('\n')[0]!
+    assert.ok(workId, 'the submit printed its Work ID')
+    const cancel = cli.run(['work', 'cancel', workId, '--reason', 'stop the install', '--wait'], { terminal: true })
+    assert.equal(cancel.status, 0, cancel.stderr)
+    assert.equal((await running.done).status, 5, 'cancelled')
+    assert.equal((JSON.parse(system(['work', 'show', workId]).stdout) as View).state.status, 'cancelled')
+    settled(slow)
+  } finally {
+    writeFileSync(release, 'x') // let a script the cancel did not reach end
   }
 })
