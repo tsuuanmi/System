@@ -30,7 +30,7 @@ goal: "Prototype note
   runs packages/install/tests/upgrade-rehearsal.test.ts."
 anchors:
   - path: packages/verifiers/src/check-plan.ts
-    excerpt: "          cause: 'load',"
+    excerpt: "still.every((name) => failsAlike(factsOf(name))) ? 'base-broken' : 'load',"
   - path: packages/verifiers/src/checks.ts
     excerpt: "export const CHECK_RUN_KIND = { kind: 'check-run', schemaVersion: 1 }
       as const"
@@ -41,8 +41,7 @@ anchors:
   - path: packages/verifiers/src/index.ts
     excerpt: "export const Config: Schema<Config> = Schema.object({"
   - path: packages/work/src/outside.ts
-    excerpt: "  if (from === 'verdict') return failure.kind === 'load' ? 'load' :
-      undefined"
+    excerpt: "    if (failure.kind === 'load') return 'load'"
   - path: packages/testing/tests/config-schema.test.ts
     excerpt: "  { id: 'verifiers', config: { maxConcurrentChecks: 0 }, message:
       /maxConcurrentChecks expected number >= 1 but got 0/ },"

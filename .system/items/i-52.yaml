@@ -41,10 +41,9 @@ anchors:
   - path: packages/work/src/host.ts
     excerpt: if (!commandId) return act(undefined, () => started?.())
   - path: packages/work/src/index.ts
-    excerpt: "tables: { work: domainTable(workRecordSchema), claims:
-      domainTable(claimSchema), item_ids: domainTable(itemIdsSchema) },"
+    excerpt: "item_ids: domainTable(readStored(itemIdsSchema)) },"
   - path: packages/work/src/index.ts
-    excerpt: const itemIds = domain.table('item_ids') as unknown as ItemIdsTable
+    excerpt: "domain.table('item_ids') as never) as unknown as ItemIdsTable"
   - path: packages/host-protocol/src/operations.ts
     excerpt: "handler: (_host, { commandId: _id, ...p }, caller) =>
       services.operatorRecords.add('defect', p, caller),"

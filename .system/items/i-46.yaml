@@ -23,7 +23,7 @@ goal: "34 failed attempts since 2026-12-06 ended with `outputs: {}` and no
 anchors:
   - path: packages/attempt/src/lifecycle.ts
     excerpt: "reason: `${o.ref} wrote no output ${noun} for
-      ${captured.missing.join(', ')}`,"
+      ${captured.missing.join(', ')}"
   - path: packages/attempt/src/lifecycle.ts
     excerpt: "reason: `${o.ref} wrote an empty output ${noun}"
   - path: packages/work/src/worker-attempt.ts
