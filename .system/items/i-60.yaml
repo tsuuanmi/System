@@ -1,0 +1,103 @@
+title: A signed-out Account with no quota reader takes no step until a success
+  or a recheck
+goal: "Measured on 2026-12-12, Host up since 07:46 UTC without a restart:
+  between 08:36:09 and 08:43:27 UTC ten Works (i-40's among them) each ran one
+  attempt on `antigravity/2`, and each failed
+  `{\"kind\":\"signed-out\",\"cause\":\"vendor-text\"}` (`Eligibility check
+  failed: Your current account is not eligible for Antigravity. Verify your
+  account to continue.`); each Work was dispatched again on another Account 47 s
+  to 3.5 min later. All the while `system workers` showed `antigravity/2
+  unavailable - signed out`. Cause: the Attempt's outcome puts the Account in
+  the in-memory set `signedOut`, which only `statusOf` reads; routing reads the
+  quota answer (`headroom.ts` skips an Account whose reading is unreadable with
+  `signedOut`), and `quota()` for an Account without a quota cache answers from
+  the raw status, `no quota reader for <ref>`, with no `signedOut`. The existing
+  test checks the status, not the quota answer routing reads. Wanted behaviour:
+  while an Account is in the signed-out set (after the existing rules that clear
+  it ran: a changed credential, a readable quota report, a successful Attempt),
+  its quota answer is unreadable with `signedOut: true`, whether or not it has a
+  quota reader, so routing gives it no step; the step runs on another Account,
+  or waits when none is left, as for an Account whose quota read says signed
+  out. The way back for an Account that is never chosen: `workers.recheck` of a
+  CLI Account in the signed-out set removes it from the set, with nothing sent
+  to the provider and no CLI spawned (as lockkind-4 does for a lock): the
+  operator vouches, and if the provider still refuses, the next attempt puts it
+  back. The detail of the recheck says which mark it removed. Two attempts
+  already dispatched to the Account when the first fails still run and fail (not
+  changed here)."
+anchors:
+  - path: packages/runtime-cli/src/index.ts
+    excerpt: "    return { unreadable: status.available ? `no quota reader for
+      ${ref}` : `not registered: ${status.reason}` }"
+  - path: packages/runtime-cli/src/index.ts
+    excerpt: "              } else if (outcome === 'signed-out')
+      signedOut.set(account.ref, { byAttempt: true, digest: await
+      digestOf(account.ref) })"
+  - path: packages/runtime-cli/src/index.ts
+    excerpt: "            if (!lock) return { ready: true, state: 'ready', detail:
+      'not locked' }"
+  - path: packages/work/src/headroom.ts
+    excerpt: "    if (reading && 'unreadable' in reading && reading.signedOut) {"
+  - path: packages/runtime-cli/tests/signed-out-attempt.test.ts
+    excerpt: test('an Attempt of an Account with no tokenRef failing signed-out
+      leaves the set only on a later success', async (t) => {
+  - path: packages/testing/smoke/provider-retry.test.ts
+    excerpt: "  test('signretry-1: a signed-out failure runs again on another
+      Account and succeeds', () => {"
+files:
+  - path: packages/runtime-cli/src/index.ts
+    why: the quota answer carries the signed-out mark; recheck removes it
+  - path: packages/host-protocol/src/operations.ts
+    why: the description of workers.recheck names the signed-out mark of a CLI
+      Account
+  - path: packages/runtime-cli/tests/signed-out-attempt.test.ts
+    why: pins the quota answer of a signed-out Account without a reader and the
+      recheck
+  - path: packages/testing/smoke/provider-retry.test.ts
+    why: "through a real Host: the second Work is not dispatched to the signed-out
+      Account"
+  - path: packages/runtime-cli/README.md
+    why: says when a signed-out Account takes a step again
+tests:
+  - path: packages/runtime-cli/tests/signed-out-attempt.test.ts
+    name: after an Attempt fails signed-out, the quota answer of an Account with no
+      quota reader says signedOut, and a recheck removes the mark without
+      spawning a process
+    redFirst: true
+  - path: packages/testing/smoke/provider-retry.test.ts
+    name: through a real Host, a second Work is not dispatched to the Account whose
+      attempt failed signed-out
+    redFirst: true
+entry: packages/testing/smoke/provider-retry.test.ts
+doneWhen:
+  - text: "Through a real Host with two Accounts, after one Work's attempt on the
+      first fails signed-out, a second Work runs its attempt on the other
+      Account only: the fake agent's log holds one run on the signed-out
+      Account"
+    test:
+      path: packages/testing/smoke/provider-retry.test.ts
+      name: through a real Host, a second Work is not dispatched to the Account whose
+        attempt failed signed-out
+  - text: "The quota answer of a signed-out Account without a quota reader is
+      unreadable with `signedOut: true`; `recheck` removes the mark, spawns
+      nothing, and the answer is `no quota reader` again"
+    test:
+      path: packages/runtime-cli/tests/signed-out-attempt.test.ts
+      name: after an Attempt fails signed-out, the quota answer of an Account with no
+        quota reader says signedOut, and a recheck removes the mark without
+        spawning a process
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - "The signed-out set stays in memory: no new stored table and no new key in a
+    stored record"
+  - A lock (failure kind `locked`) and its recheck are unchanged
+  - "No text of a provider is matched here: the mark comes from the failure kind"
+  - A step waits, it does not fail, when the only capable Account is signed out
+outOfScope:
+  - Whether `not eligible ... Verify your account` should be `locked` and not
+    `signed-out` (the Antigravity sentences file)
+  - Keeping the signed-out mark over a Host restart
+  - Attempts already dispatched to the Account when the first one fails
+  - A browser Account's sign-in states
+id: i-60
