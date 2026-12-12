@@ -654,7 +654,7 @@ export function buildProgram(host: HostClient, io: CliIo, select: (run: Run) => 
   work
     .command('wait <workId...>')
     .description(
-      'return when every Work, or with --any the first, has ended, is held or awaits approval; one line per Work (or one JSON object per Work with --json). Exit: with --any the code of the first Work to end; otherwise the worst among the Works (failed, cancelled, held, succeeded; 0 succeeded, 1 failed, 3 held or awaiting the Operator, 5 cancelled), 4 on timeout, 6 when the Host stayed unreachable',
+      'return when every Work, or with --any the first, has ended, is held or awaits approval; one line per Work (or one JSON object per Work with --json). Exit: with --any the code of the first Work to end; otherwise the worst among the Works (failed, cancelled, held, succeeded; 0 succeeded, 1 failed, 3 held or awaiting the Operator, 5 cancelled), 4 on timeout, 6 when the Host stayed unreachable (the code a follower such as submit also has when the Host unit is stopped)',
     )
     .option('--any', 'return at the first Work that ended, not when all have')
     .option(
@@ -943,8 +943,8 @@ const worst = (statuses: string[]): string => {
   return rank.find((status) => statuses.includes(status)) ?? 'succeeded'
 }
 
-/** `work wait` exit code when the Host stayed unreachable for the bound: not a Work's status, never 0. */
-const EXIT_HOST_UNREACHABLE = 6
+/** Exit code when the Host stayed unreachable (`work wait`'s bound) or its unit stayed stopped under a follower: not a Work's status, never 0. */
+export const EXIT_HOST_UNREACHABLE = 6
 
 /** succeeded 0, failed 1, held for the operator 3, not terminal 4, cancelled 5 (6 is `work wait`'s, not a Work status). */
 export function exitCode(status: string): number {

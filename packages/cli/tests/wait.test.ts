@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { Client } from '@system/host-protocol'
 import { buildProgram, type Run } from '../src/cli.ts'
-import { hostClient, type WaitOptions, type Waited } from '@system/host-protocol/client'
+import { hostClient, HostGone, type WaitOptions, type Waited } from '@system/host-protocol/client'
 import { fakeHost } from './fake-host.ts'
 import { NotAnswering, NotRunning } from '@system/host-protocol'
 
@@ -305,4 +305,24 @@ test('waitFor reconnects after repeated Host startup failures', { timeout: 120_0
   const waited = await fakeRemote({ 'work:a': 'succeeded' }, { readOnly: [] }, 4).waitFor(['work:a'], { any: false })
   assert.equal(waited.decided, 'work:a')
   assert.equal(waited.records[0]!.state.status, 'succeeded')
+})
+
+test('a follower waits through a Host that is away while its unit says it is coming, and ends with HostGone once the unit stays stopped', async () => {
+  const looks = ['coming', 'gone', 'coming', 'coming', 'gone', 'gone'] as const
+  let look = 0
+  const said: string[] = []
+  const calls: string[] = []
+  let down = 100
+  const open = async (): Promise<Client> => {
+    if (down-- > 0) throw new NotRunning('the System Host is not running')
+    return { call: async (method: string) => (calls.push(method), { events: [], status: 'succeeded' }), close: () => {} } as unknown as Client
+  }
+  const away = async () => looks[Math.min(look++, looks.length - 1)]!
+  const work = hostClient({ open: open as any, err: (t) => said.push(t), retryMs: 2, away })
+  await assert.rejects(work.wait('work:a'), (error) => error instanceof HostGone && error instanceof NotRunning && error.workId === 'work:a')
+  assert.equal(look, 6, 'a single gone look between two coming looks did not end it')
+  assert.equal(said.filter((t) => /away/.test(t)).length, 1, 'said once')
+  // An unknown unit: today's behaviour, one retry then NotRunning.
+  const plain = hostClient({ open: open as any, err: () => {}, retryMs: 2, away: async () => 'unknown' })
+  await assert.rejects(plain.wait('work:a'), (error) => error instanceof NotRunning && !(error instanceof HostGone))
 })

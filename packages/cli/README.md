@@ -131,7 +131,7 @@ silence bound, 10 minutes; a long call on a live connection is not cut). `approv
 to type the exact prefix, then send `approval.decide` as a human. An error is one line, `system: <message>`;
 `SYSTEM_DEBUG=1` adds the stack.
 
-Work exit codes: `0` succeeded, `1` failed or refused, `3` held for the operator, `4` not terminal, `5` cancelled.
+Work exit codes: `0` succeeded, `1` failed or refused, `3` held for the operator, `4` not terminal, `5` cancelled, `6` the Host is unreachable (`work wait` past its bound) or its systemd unit is stopped or failed under a follower (`submit`, `run`, `retry`, `approve`, `deny`, `milestone merge`: the Work was not lost, `systemctl --user start system` then `system work wait <id>`). While the unit is starting or restarting a follower waits; with no unit for this home (a Host run by hand) it fails at once with `1`.
 Each call records its caller: `human` when stdin is a terminal, otherwise `agent`; `SYSTEM_CALLER=agent` lowers a
 terminal to `agent`, nothing raises a pipe to `human`
 ([ADR-0011](../../docs/decisions/ADR-0011-human-caller-needs-a-terminal.md)). `system work wait` has its own codes
