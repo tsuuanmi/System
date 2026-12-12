@@ -71,6 +71,7 @@ failure of the doctor.
 | [`src/contract.ts`](src/contract.ts) | What other rows and the app read: the report, its formats and `DoctorService` (ADR-0017); exported as `@system/doctor/contract` |
 | [`src/doctor.ts`](src/doctor.ts) | `RowStatus`, `REQUIRED_ROWS`, `REQUIRED_BACKEND`, `runDoctor`, `formatReport` |
 | [`src/store-check.ts`](src/store-check.ts) | `checkStore`: reading a Work through its record schema re-folds its state; each Artifact ID its events name must be stored; each stored Artifact is verified |
+| [`src/profile-migration.ts`](src/profile-migration.ts) | rt-4 (ADR-0018): `profileMigration` reads a profile's patches and, when one still patches the rows `agents` or `web-worker` or lists a `runtime: web` Account under `runtime-cli`, returns the refusal with the exact rows to write instead (never rewritten); `profileProblem` of the `doctor` service, which `system host` and `system doctor` call. The how-to is in the [runbook](../../docs/operations/accounts-and-workers.md#moving-the-accounts-to-runtime-cli-and-runtime-web). |
 
 ### Data model and lifecycle
 
@@ -80,8 +81,7 @@ and a shared key let another process's write land between the write and the read
 
 ### Tests
 
-[tests](tests) ([tests README](tests/README.md)). The booted profile is covered by the smoke tests `doctor-rows.test.ts`,
-`smoke.test.ts` and `store-check.test.ts` in [`@system/testing`](../testing/smoke/README.md).
+[tests](tests) ([tests README](tests/README.md), which names the smoke tests of the booted profile).
 
 </details>
 

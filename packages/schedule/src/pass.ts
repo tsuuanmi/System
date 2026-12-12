@@ -132,6 +132,18 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
       results.push(record)
       settled.add(item.key)
     }
+    const follow = (item: ParsedStatusItem, workId: string, mode: 'run' | 'wait', failedCount: number) => {
+      const carried = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, workId, mode, failedCount, true)
+      inFlight.set(
+        item.key,
+        carried.then((result) => ({ key: item.key, result })),
+      )
+    }
+    /** Follow a running Work a killed pass left, without submitting anything twice; a Work with only its admission event is still to start. */
+    const adopt = async (item: ParsedStatusItem, active: WorkRecord, records: WorkRecord[]) => {
+      await pathsOf(item)
+      follow(item, active.id, active.events.length === 1 ? 'run' : 'wait', countedFailedWorks(records, nowMs()).length)
+    }
 
     try {
       for (;;) {
@@ -197,21 +209,12 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
             for (const item of candidates.filter((c) => c.kind === 'active')) {
               const records = await recordsFor(item)
               let active = records.find((r) => r.state.status === 'running' || r.state.status === 'held')
-              if (!active) {
-                if (item.workId) active = await showWork(item.workId)
-              }
+              if (!active && item.workId) active = await showWork(item.workId)
               if (!active || active.state.status !== 'running') {
                 settled.add(item.key)
                 continue
               }
-              await pathsOf(item)
-              const failedCount = countedFailedWorks(records, nowMs()).length
-              const mode = active.events.length === 1 ? 'run' : 'wait'
-              const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, active.id, mode, failedCount, true).then((result) => ({
-                key: item.key,
-                result,
-              }))
-              inFlight.set(item.key, promise)
+              await adopt(item, active, records)
             }
 
             // Start Ready (and our own claimed-only) Items up to room and --max-parallel.
@@ -231,18 +234,8 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                 const records = await recordsFor(item)
                 const active = records.find((r) => r.state.status === 'running' || r.state.status === 'held')
                 if (active) {
-                  if (active.state.status === 'running') {
-                    await pathsOf(item)
-                    const failedCount = countedFailedWorks(records, nowMs()).length
-                    const mode = active.events.length === 1 ? 'run' : 'wait'
-                    const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, active.id, mode, failedCount, true).then((result) => ({
-                      key: item.key,
-                      result,
-                    }))
-                    inFlight.set(item.key, promise)
-                  } else {
-                    settled.add(item.key)
-                  }
+                  if (active.state.status === 'running') await adopt(item, active, records)
+                  else settled.add(item.key)
                   continue
                 }
                 const failed = countedFailedWorks(records, nowMs())
@@ -289,11 +282,7 @@ export async function carryPass(host: HostClient, repoPaths: string[], options: 
                   settled.add(item.key)
                   continue
                 }
-                const promise = runAndMaybeRetry(host, item.repository, item.id, item.itemLine, firstWorkId, 'wait', failed.length, true).then((result) => ({
-                  key: item.key,
-                  result,
-                }))
-                inFlight.set(item.key, promise)
+                follow(item, firstWorkId, 'wait', failed.length)
                 canStart -= 1
               }
 
