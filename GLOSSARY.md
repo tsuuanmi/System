@@ -143,8 +143,14 @@ and `items.query`, never ended or deleted by System; the Item is rewritten
 or dropped by its author.
 _Avoid_: idle (that is about Work, not about the code), outdated
 
+**Write set**:
+The `files` and `tests` an Item declares it will write; an entry that ends
+in `/` is a directory and covers everything under it. Two Write sets overlap
+when one names a path the other names or covers.
+_Avoid_: scope, footprint, touched files
+
 **Independent**:
-Two Items whose `files` do not intersect and of which neither comes after
+Two Items whose Write sets do not overlap and of which neither comes after
 the other; they can be carried out at the same time. Items that are not
 Independent may still run at once: a conflict reopens the later change on
 the new tip.
