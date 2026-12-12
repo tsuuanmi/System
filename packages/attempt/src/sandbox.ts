@@ -131,10 +131,10 @@ export const liesIn = (dir: string, path: string): boolean => {
 }
 
 /** Whether `path` lies strictly inside `dir` (comparing whole path components, never `dir` itself). */
-export const under = (dir: string, path: string): boolean => liesIn(dir, path) && relative(dir, path) !== ''
+const under = (dir: string, path: string): boolean => liesIn(dir, path) && relative(dir, path) !== ''
 
 /** What the Sandbox hides of the homes (ADR-0032): the directory that holds the passwd home (`/home`), the passwd home alone when that directory is `/`. */
-export const homesRoot = (home: string): string => (dirname(home) === '/' ? home : dirname(home))
+const homesRoot = (home: string): string => (dirname(home) === '/' ? home : dirname(home))
 
 /** What the Sandbox hides from the attempt: strictly under the directory of the homes or `/tmp`. `home` is the passwd home. */
 const hidden = (home: string, path: string) => under(homesRoot(home), path) || under('/tmp', path)
