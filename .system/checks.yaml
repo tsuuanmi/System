@@ -98,10 +98,11 @@ checks:
     timeoutSeconds: 1800
     paths: *code
   - name: tools
-    # Item tt-1: the scripts/tests/ tests that need no booted profile.
+    # Item tt-1: the scripts/tests/ tests that need no booted profile. No `paths` (Item i-36): those tests list every tracked file
+    # (no-mcp-sdk-v1) or walk every package (clocks, build-references, docs), and two read .github/workflows/docs.yml and
+    # packages/install/bin/upgrade-rehearsal.mjs, so no list of paths can be shown complete and it runs for every change.
     run: corepack pnpm test:tools
     timeoutSeconds: 900
-    paths: [scripts/**, package.json, .system/checks.yaml, '!**/*.md']
   - name: layers
     # ADR-0025: every package depends only on a lower layer, in its package.json and its imports (TypeScript's preprocessor). The code's
     # paths select it; a change to the test file alone runs it through `tools` (test:tools runs every scripts/tests file).

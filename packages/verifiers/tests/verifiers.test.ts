@@ -1211,31 +1211,28 @@ test("System's own checks: a change to docs alone runs only docs; code, tests or
     assert.ok(selected(secrets, touched, 'release'), touched.join())
   // `paths` are checked on the `release` event here, which `on:` leaves every check (ADR-0014; the per-event selection is tests/repo-checks.test.ts).
   const run = (touched: string[]) => own.checks.filter((c) => c.name !== 'secrets' && selected(c, touched, 'release')).map((c) => c.name)
-  assert.deepEqual(run(['docs/architecture/host.md', 'PLAN.md']), ['docs'])
+  // The tools check (Item i-36) has no `paths`: its tests list every tracked file or walk every package, so a docs-only change runs it beside `docs` (the setup checks `install` and `build` are added when a selected check needs them, not by `paths`).
+  assert.deepEqual(run(['docs/architecture/host.md', 'PLAN.md']), ['docs', 'tools'])
   // Markdown among code paths runs no code check (2026-11-17), unless the check names it (the runbook, the Charter).
-  assert.deepEqual(run(['packages/runtime-web/README.md', 'packages/runtime-web/ui/README.md']), ['docs'])
+  assert.deepEqual(run(['packages/runtime-web/README.md', 'packages/runtime-web/ui/README.md']), ['docs', 'tools'])
   const all = own.checks.map((c) => c.name).filter((name) => name !== 'secrets')
   // The upgrade rehearsal (Item rb-1) has its own `paths`: the release surface only, so it is not in `main` below.
   // The install guide check (Item install-1) has its own `paths` too: bin, the bundle, the runbook, the script.
-  const main = all.filter(
-    (name) => name !== 'web' && name !== 'items' && name !== 'upgrade' && name !== 'install-guide' && name !== 'tools' && name !== 'references',
-  )
+  const main = all.filter((name) => name !== 'web' && name !== 'items' && name !== 'upgrade' && name !== 'install-guide' && name !== 'references')
   // The references check (Item refchk-1) has its own `paths`: a package's src, tsconfig.build.json or package.json (what build-references.test.ts reads).
   const ordered = (names: string[]) => all.filter((name) => names.includes(name))
   const withUpgrade = (names: string[]) => all.filter((name) => names.includes(name) || name === 'upgrade')
-  // The tools check (Item tt-1) has its own `paths`: scripts/, the fixtures, the layer gate, package.json and the checks file; not the code in packages.
-  const withTools = (names: string[]) => all.filter((name) => names.includes(name) || name === 'tools')
   assert.deepEqual(
     run(['.system/checks.yaml']),
     all.filter((name) => name !== 'web' && name !== 'references'),
   )
   assert.deepEqual(
     run(['packages/install/bin/service.mjs']),
-    all.filter((name) => name !== 'web' && name !== 'items' && name !== 'tools' && name !== 'references'),
+    all.filter((name) => name !== 'web' && name !== 'items' && name !== 'references'),
   )
   assert.deepEqual(run(['packages/bundle/src/index.ts']), ordered([...main, 'references', 'install-guide']))
   for (const file of ['docs/operations/install-and-update.md', 'scripts/install.sh'])
-    assert.deepEqual(run([file]), file === 'scripts/install.sh' ? ['docs', 'tools', 'install-guide'] : ['docs', 'install-guide'], file)
+    assert.deepEqual(run([file]), file === 'scripts/install.sh' ? ['docs', 'tools', 'install-guide'] : ['docs', 'tools', 'install-guide'], file)
   // The format and typecheck checks (Biome, tsconfig.json) also cover the scripts' TypeScript, so a scripts test runs them beside `tools` (Item i-35); a change to biome.json runs it.
   assert.deepEqual(run(['scripts/tests/docs.test.ts', 'docs/research/review-evalset/st-1.json']), ['docs', 'typecheck', 'format', 'tools'])
   assert.ok(run(['biome.json']).includes('format') && run(['scripts/lint-affected.ts']).includes('format') && !run(['scripts/install.sh']).includes('format'))
@@ -1256,7 +1253,7 @@ test("System's own checks: a change to docs alone runs only docs; code, tests or
   for (const file of ['packages/testing/smoke/chatgpt-web.test.ts', 'packages/testing/support/headed.ts']) assert.deepEqual(run([file]), [...main, 'web'], file)
   // The lint check (Item fl-10) runs for a change to the ESLint config as for any code.
   for (const file of ['packages/testing/support/fixture.ts', 'pnpm-lock.yaml', 'eslint.config.js']) assert.deepEqual(run([file]), main, file)
-  assert.deepEqual(run(['package.json']), withTools(main))
+  assert.deepEqual(run(['package.json']), main)
 })
 
 test('a commit checked as it is (checks.yaml on its own) runs every check, paths or not', async () => {
