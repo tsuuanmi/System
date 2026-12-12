@@ -1,0 +1,149 @@
+id: i-39
+title: A Work record with a key or shape this release does not know no longer
+  stops the Host, and is frozen
+goal: "Port the reader of the prototype note
+  sha256:ebbdc3df466aff12bc405bed89b09cb12e82d0087de45fb78d2a0d45cfed8691 (the
+  prototype branch is not visible to you; build it from this text). Today DSH's
+  `open` parses every stored record with the table's strict schema, so one
+  record with a key this release does not know rejects the whole `system_work`
+  domain and the Host does not start. Write a generic reader
+  `readStored(schema)` in new `packages/artifacts/src/tolerant.ts` (exported
+  from `@system/artifacts/contract`, so Item i-50 reuses it; `work` already
+  depends on `artifacts`): it parses with the same strict zod schema and, while
+  the ONLY issues are zod `unrecognized_keys`, deletes those keys from a clone
+  and re-parses; any other issue (an unknown event `type`, an enum value, a
+  wrong type, a missing field) returns an `UnreadableRecord` (the raw document
+  and the issue paths), never throws. The tables `work`, `claims` and `item_ids`
+  of `system_work` read through it; no schema of record.ts is edited and writers
+  stay strict (`workRecordSchema.parse` at admission is untouched). A wrapper
+  table (`guardedWorkTable`) omits unreadable Works from `keys()`, makes `get`
+  of one throw `NewerReleaseError` (\"written by a newer release\"), and makes
+  `put`/`update` of a Work read with a dropped key, or of an unreadable one,
+  throw `NewerReleaseError` before anything is written: stored bytes are never
+  rewritten, an append to such a Work never happens (an `update` callback
+  receives the in-memory object without the dropped keys, so an append would
+  erase them). `WorkService.newer()` lists them as `{ id, kind, details }`.
+  `system doctor --store` names each by Work ID as a problem and, in its
+  `--json` report, lists the IDs in a new `unreadable` array (a field of CLI
+  output, not of a stored record; Item i-51 reads it). Writers of stored data
+  are unchanged, so release 1 adds no key to any record. Say in
+  docs/architecture/work-record.md, in the paragraph that now says the previous
+  release must not meet a new key, that this reader protects only a revert FROM
+  the release after the one that ships it: a revert from the release that ships
+  it to the one before is unprotected, so the \"no new key or event type in a
+  stored record\" rule stays until then. Add `packages/work/src/tolerant.ts`
+  (the Work-specific part: guard, `NewerReleaseError`) and the generic reader to
+  the `upgrade` check's `paths` in .system/checks.yaml, since they decide what
+  the previous release reads after a revert. A test walks `workDomain.tables`
+  and asserts every `valueSchema` is a tolerant reader, so a strict table cannot
+  be added by accident. Out of this Item: what `status`, the Item gate and drive
+  do with a frozen Work (i-49), the Artifact envelope table (i-50), `system
+  update --to` (i-51)."
+anchors:
+  - path: packages/work/src/index.ts
+    excerpt: "tables: { work: domainTable(workRecordSchema), claims:
+      domainTable(claimSchema), item_ids: domainTable(itemIdsSchema) },"
+  - path: packages/work/src/index.ts
+    excerpt: "records(): Pick<WorkTable, 'keys' | 'get'> {"
+  - path: packages/doctor/src/store-check.ts
+    excerpt: "the record does not read:"
+  - path: packages/cli/src/host-program.ts
+    excerpt: const report = await host.checkStore()
+  - path: .system/checks.yaml
+    excerpt: "paths: [packages/install/**, packages/host/**, packages/host-protocol/**"
+files:
+  - path: packages/artifacts/src/tolerant.ts
+    why: the generic `readStored` reader and `UnreadableRecord`
+    new: true
+  - path: packages/artifacts/src/contract.ts
+    why: export the reader for `work` and `doctor`
+  - path: packages/work/src/tolerant.ts
+    why: "`guardedWorkTable`, `NewerReleaseError`, the list of Works a newer release
+      wrote"
+    new: true
+  - path: packages/work/src/index.ts
+    why: the three tables of `system_work` read through the reader, the table is
+      wrapped, `WorkService.newer()`
+  - path: packages/doctor/src/store-check.ts
+    why: name each Work of `newer()` by ID, add `unreadable` to the report and its
+      JSON
+  - path: packages/doctor/src/index.ts
+    why: pass `newer` to `checkStore`
+  - path: packages/work/tests/tolerant-read.test.ts
+    why: DSH `DomainFacility.open` over raw documents (extra key, extra event type,
+      wrong type), the guard, the walk of the tables
+    new: true
+  - path: packages/doctor/tests/store-check.test.ts
+    why: pins that an unreadable Work is reported and the walk goes on; extend with
+      `unreadable`
+  - path: packages/testing/smoke/newer-release.test.ts
+    why: a real Host started on a home whose Work row holds a future key and a
+      future event type
+    new: true
+  - path: packages/testing/smoke/store-check.test.ts
+    why: pins `doctor --store` output and exit codes through a real Host; a healthy
+      store must still print the same
+  - path: docs/architecture/work-record.md
+    why: the reader and the rollout limit (protects from the release after it ships)
+  - path: .system/checks.yaml
+    why: the two tolerant.ts files join the `upgrade` check's `paths`
+tests:
+  - path: packages/work/tests/tolerant-read.test.ts
+    name: a stored Work with an extra key reads without it and is frozen; one with
+      an unknown event type or a wrong type is unreadable and does not stop the
+      row
+    redFirst: true
+  - path: packages/work/tests/tolerant-read.test.ts
+    name: every table schema of the Work row is a tolerant reader
+    redFirst: true
+  - path: packages/testing/smoke/newer-release.test.ts
+    name: a Host starts on a home whose Work row holds a key and an event type it
+      does not know, and doctor --store names both Works
+    redFirst: true
+  - path: packages/doctor/tests/store-check.test.ts
+    name: a Work record that does not read is reported and the walk goes on
+entry: packages/testing/smoke/newer-release.test.ts
+doneWhen:
+  - text: A real Host starts on a store with a Work holding an unknown key and a
+      Work holding an unknown event type; `doctor --store` exits 1 and names
+      both Work IDs, and its `--json` report lists them in `unreadable`
+    test:
+      path: packages/testing/smoke/newer-release.test.ts
+      name: a Host starts on a home whose Work row holds a key and an event type it
+        does not know, and doctor --store names both Works
+  - text: An append or put to a Work read with a dropped key throws before anything
+      is written, and the stored bytes are unchanged
+    test:
+      path: packages/work/tests/tolerant-read.test.ts
+      name: a stored Work with an extra key reads without it and is frozen; one with
+        an unknown event type or a wrong type is unreadable and does not stop
+        the row
+  - text: Every table of the `system_work` domain is a tolerant reader
+    test:
+      path: packages/work/tests/tolerant-read.test.ts
+      name: every table schema of the Work row is a tolerant reader
+  - text: A healthy store still prints the report it printed before
+    test:
+      path: packages/testing/smoke/store-check.test.ts
+      name: doctor --store counts a healthy store, then names each damaged blob
+after:
+  - i-36
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - No stored record, public file or existing Artifact kind gains a key; writers
+    stay strict
+  - Stored bytes of a Work are never rewritten by the reader
+  - Replay of a Work that reads fully still matches
+outOfScope:
+  - "What status, the Item gate, drive and cancel do with a frozen Work: Item
+    i-49"
+  - "The Artifact envelope table (artifacts domain): Item i-50"
+  - "The tables of runtime-cli (quota, lock) and doctor (probe): they hold
+    derived or disposable data; a bad row stops only that row"
+  - "A DSH patch (`backupRecord`, `invalidRecords: report`): not needed, the
+    reader never throws; an upstream ask is optional"
+  - "A rule change in AGENTS.md: Item i-51's release notes and the two-releases
+    rule of the Intent cover it"
+  - "A test that adds an extra key to a sample of each of the 41 event shapes:
+    needs a fixture library that does not exist; the table walk is the guard"

@@ -1,0 +1,105 @@
+id: i-32
+title: Read Codex refreshed credentials through the safe attempt-file reader
+goal: Implement the auth-copy-back portion of prototype note
+  sha256:38f7770e299278314c1dd67176d9bd59c926e803c8752e4aaf3a1535395743c3,
+  reusing i-31's reader. The checked entry chain is work.submit -> executeWorker
+  -> agentWorker -> adapter.preflight -> stage -> adapter.parse -> staged.finish
+  -> keepRefreshedAuth -> exclusiveHome -> writeFileAtomic. Read staged auth
+  once through a descriptor confined to the trusted attempt directory; compute
+  the refresh digest and write back from those same bytes. Do not trust a newly
+  canonicalized codex-home if the Worker replaced that directory with a link. If
+  the staged file is absent or refused, leave the Account login byte-for-byte
+  unchanged. Continue serializing by Account home and atomically writing
+  legitimate changed credentials with mode 0600. Both concurrent refreshes must
+  still be kept. This follows i-31 for the reader and shared smoke-test fixture.
+anchors:
+  - path: packages/runtime-cli/src/adapters/codex.ts
+    excerpt: if (!existsSync(auth.attempt) || digest(auth.attempt) === auth.before)
+      return
+  - path: packages/runtime-cli/src/adapters/codex.ts
+    excerpt: "await writeFileAtomic(auth.account, readFileSync(auth.attempt), {
+      mode: 0o600 })"
+  - path: packages/runtime-cli/src/adapters/codex.ts
+    excerpt: return exclusiveHome(resolve(dirname(auth.account)), async () => {
+  - path: packages/runtime-cli/src/agent.ts
+    excerpt: await staged.finish()
+files:
+  - path: packages/runtime-cli/src/adapters/codex.ts
+    why: One safe read, transient trusted attempt boundary, digest and write-back
+      from the same bytes.
+  - path: packages/runtime-cli/tests/adapters.test.ts
+    why: Unsafe staged paths and existing refresh serialization regressions.
+  - path: packages/runtime-cli/tests/agent.test.ts
+    why: Existing end-to-end fresh-home and refresh regression.
+  - path: packages/testing/smoke/attempt-hardening.test.ts
+    why: "Created by Item i-31, which this Item comes after (not new when this Item
+      is carried; marked new only because the file is absent until i-31 merges):
+      Real Host Codex copy-back regression, extending i-31's file."
+    new: true
+  - path: packages/testing/support/hardening-agent.mjs
+    why: "Created by Item i-31, which this Item comes after (not new when this Item
+      is carried; marked new only because the file is absent until i-31 merges):
+      Add Codex credential-link mode without reading target bytes."
+    new: true
+  - path: packages/runtime-cli/README.md
+    why: Document refusal at the existing credential copy-back home.
+tests:
+  - path: packages/testing/smoke/attempt-hardening.test.ts
+    name: "i-32: a Codex Worker links staged auth.json to a Host file and the
+      Account login stays unchanged"
+    redFirst: true
+  - path: packages/runtime-cli/tests/adapters.test.ts
+    name: "i-32: refused staged auth leaves Account bytes unchanged and valid
+      refreshed auth still copies back"
+    redFirst: true
+  - path: packages/runtime-cli/tests/adapters.test.ts
+    name: Codex preflight refuses without auth.json; staging copies it into a fresh
+      home, and a refreshed login is kept
+  - path: packages/runtime-cli/tests/adapters.test.ts
+    name: two Attempts of one Codex Account that end together both keep their
+      refresh (codexhome-1)
+  - path: packages/runtime-cli/tests/agent.test.ts
+    name: each Codex attempt gets a fresh CODEX_HOME with only auth.json; a refresh
+      is copied back
+entry: packages/testing/smoke/attempt-hardening.test.ts
+doneWhen:
+  - text: "The entry test fails first: after a configured fake Codex Worker replaces
+      staged auth.json with a symlink, the real Host finishes without copying
+      the target into the Account login. Assert original Account bytes and
+      absence of the target marker in stored attempt Artifacts. Exercise this
+      through a Sandbox-enabled Account with the existing layer gate."
+    test:
+      path: packages/testing/smoke/attempt-hardening.test.ts
+      name: "i-32: a Codex Worker links staged auth.json to a Host file and the
+        Account login stays unchanged"
+  - text: Absent, symlinked, hard-linked and non-regular staged auth, or codex-home
+      linked outside the attempt, never modify the Account. A legitimate changed
+      regular auth file copies back atomically with mode 0600; unchanged bytes
+      are not rewritten. Existing fresh-home and concurrent-refresh tests pass.
+    test:
+      path: packages/runtime-cli/tests/adapters.test.ts
+      name: "i-32: refused staged auth leaves Account bytes unchanged and valid
+        refreshed auth still copies back"
+  - text: Run docs.py check, docs.py sync --check, docs.py impact against the Work
+      base, corepack pnpm check and applicable .system/checks.yaml checks;
+      format before committing and report anything not verified. Prototype
+      package tests alone did not establish live Host or real CLI behaviour.
+after:
+  - i-31
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - Release 1 adds no key to a stored record, existing Artifact kind or public
+    file; no new Artifact kind or table is needed.
+  - Keep per-Account serialization and legitimate refreshed-credential
+    persistence.
+  - Keep the Sandbox enabled; no new bound or allow-list is introduced.
+outOfScope:
+  - Checking that regular JSON credentials identify the same provider Account;
+    the note explicitly says that swapped-account JSON is not fixed.
+  - Codex final-result.json safe reading, vendor parsing, quota and account
+    signals.
+  - Real provider refresh/sign-in and runtime-web-specific execution were not
+    verified by the prototype.
+  - The reader limitations and unsettled refused-output retry policy in i-31
+    remain unchanged.

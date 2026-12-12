@@ -1,0 +1,154 @@
+id: i-37
+title: After system mcp execs into a new release, the approval tools stay listed
+goal: "Today, after `system update` moves the install's `current` link, `system
+  mcp` execves into the new release and the client that had a
+  `subscriptions/listen` open (toolsListChanged) hears one tools/list_changed
+  from the new process at start. Every later change of the tool list is dropped:
+  the approval tools (approval.decide, ...) are listed only once the Operator
+  socket of the restarted Host answers, and the client is never told, so they
+  vanish from its list until it reconnects. Root cause proven in prototype note
+  sha256:f40fb01fb85746d427aa44ec07efb3104174e01554554ca7e300e1b3779ed8c2 from
+  SDK @modelcontextprotocol/server 2.5.0 lines: `StdioListenRouter._subs`
+  (listenRouter-Bd_k7n68.mjs:289) is filled only by `serve()` for listens the
+  process read itself; in the exec'd process it is empty, `routeOutbound`
+  returns [] and the stdio outbound intercept treats the notice as handled, so
+  `server.sendToolListChanged()` writes nothing. Fix: the stdio transport
+  wrapper in packages/mcp/src/mcp.ts gets `announceHanded()`, which sends
+  `notifications/tools/list_changed` directly through `wrapper.send`, stamped
+  with the handed listen's id (`io.modelcontextprotocol/subscriptionId`, MCP
+  2026-07-28 subscriptions/listen), for each handed listen that is still open
+  (`listens.has(keyOf(id))`) and asked for toolsListChanged. The start path
+  (which already announces once) calls it, and `createMcpServer` takes it as a
+  third parameter (default a no-op) and calls it next to `sendToolListChanged()`
+  in one `toolsChanged()` used by both the Operator-socket path (`newCode`) and
+  the complete-list path (`checkAgain`, when the list grew). `runMcp` passes `()
+  => transport.announceHanded()` to the sessions it creates. No retry loop, no
+  sleep, no new key in any stored record or public file, no new constant bound.
+  SDK dependency: this reaches into NO private field of the MCP SDK; it bypasses
+  the SDK's router and writes through our own transport wrapper, because no
+  public SDK API registers a listen id on the router that `serveStdio` creates
+  internally. What breaks on an SDK upgrade: if a later SDK restores or hands
+  listens to its router, a notice for a handed listen would be sent twice (once
+  by the router, once by announceHanded), or the wrapper's `send` contract could
+  change. The new smoke test must therefore assert the exact count (one notice
+  per change, not at-least-one), so an SDK upgrade that doubles or drops the
+  notice fails loudly in the smoke check; the README of packages/mcp says why
+  the direct path exists. Also tidy the bare `{ serveStdio(...) }` block that
+  removing the Promise wrapper in runMcp would leave."
+anchors:
+  - path: packages/mcp/src/mcp.ts
+    excerpt: void server.sendToolListChanged().catch(noticeFailed('tool list change'))
+  - path: packages/mcp/src/mcp.ts
+    excerpt: if (again.tools.length > current.length) void
+      server.sendToolListChanged().catch(noticeFailed('tool list change'))
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "export function createMcpServer(home: string, open:"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "const wrapper: Transport = {"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: if (listen.filter.toolsListChanged === true)
+  - path: packages/mcp/src/mcp.ts
+    excerpt: const handed = parseListens()
+  - path: packages/mcp/src/mcp.ts
+    excerpt: if (!session) sessions.push((session = createMcpServer(home, open)))
+  - path: packages/mcp/package.json
+    excerpt: '"@modelcontextprotocol/server": "2.5.0"'
+  - path: packages/testing/smoke/mcp-exec.test.ts
+    excerpt: "test('mcpexec-3: after the install moves to a second release, system
+      mcp keeps its pid, serves its next call from the new release, and its open
+      toolsListChanged listen hears tools/list_changed', {"
+files:
+  - path: packages/mcp/src/mcp.ts
+    why: "`announceHanded` on the stdio transport; `toolsChanged()` in
+      createMcpServer calling `sendToolListChanged()` and `announceHanded()`;
+      `runMcp` wires the transport's `announceHanded` into the sessions it
+      creates (both `createMcpServer(home, open)` call sites)"
+  - path: packages/mcp/README.md
+    why: the exec paragraph says every later tool-list change reaches a handed
+      listen, why `sendToolListChanged` alone drops it (the SDK router knows
+      only listens it received), and that no private SDK field is used
+  - path: packages/testing/smoke/mcp-exec.test.ts
+    why: new test mcprelisten-1 through a real Host; mcpexec-3 in the same file pins
+      the start announcement and must stay green
+  - path: packages/mcp/tests/mcp.test.ts
+    why: pins tools/list_changed through the SDK's own listen (around its
+      `notifications/tools/list_changed` handler); must stay green, no duplicate
+      on a listen the SDK received
+tests:
+  - path: packages/testing/smoke/mcp-exec.test.ts
+    name: "mcprelisten-1: after system mcp execs into a new release, a client that
+      listened hears tools/list_changed once the Host is back, and the approval
+      tools are listed"
+    redFirst: true
+  - path: packages/testing/smoke/mcp-exec.test.ts
+    name: "mcpexec-3: after the install moves to a second release, system mcp keeps
+      its pid, serves its next call from the new release, and its open
+      toolsListChanged listen hears tools/list_changed"
+  - path: packages/testing/smoke/mcp-exec.test.ts
+    name: "mcplist-1: through a real Host restarted under an open system mcp, a
+      client named claude-code that listed while the Operator socket was down
+      gets tools/list_changed and then the approval tools, with no reconnect"
+  - path: packages/mcp/tests/mcp.test.ts
+    name: an MCP session refreshes its tools and notifies after recovering on newer
+      Host code
+entry: packages/testing/smoke/mcp-exec.test.ts
+doneWhen:
+  - text: "mcprelisten-1: a client named claude-code with an open toolsListChanged
+      listen (SDK client); the Host stops, the `current` link moves to a second
+      release, `system mcp` execs (same pid) and announces once, with
+      `approval.decide` missing from tools/list while the Host is down; the Host
+      restarts; then tools/list_changed arrives on that listen after the Host is
+      back, EXACTLY once for that change (a count, so an SDK that doubles or
+      drops the notice fails), and the next tools/list holds `approval.decide`.
+      It is red before the change (no notice arrives; the prototype measured 75
+      s waiting its bound) and the wait ends on the notice, not on a fixed
+      sleep"
+    test:
+      path: packages/testing/smoke/mcp-exec.test.ts
+      name: "mcprelisten-1: after system mcp execs into a new release, a client that
+        listened hears tools/list_changed once the Host is back, and the
+        approval tools are listed"
+  - text: A listen cancelled by `notifications/cancelled` after the exec gets no
+      later list_changed (announceHanded skips closed listens), and a handed
+      listen whose filter lacks toolsListChanged gets none; asserted in
+      mcprelisten-1 or a case of mcpexec-3
+    test:
+      path: packages/testing/smoke/mcp-exec.test.ts
+      name: "mcpexec-3: after the install moves to a second release, system mcp keeps
+        its pid, serves its next call from the new release, and its open
+        toolsListChanged listen hears tools/list_changed"
+  - text: "The start announcement and the listen the SDK received itself are
+      unchanged: mcpexec-3, mcplist-1 and the mcp.test.ts test named `an MCP
+      session refreshes its tools and notifies after recovering on newer Host
+      code` stay green with no duplicate notice"
+    test:
+      path: packages/testing/smoke/mcp-exec.test.ts
+      name: "mcplist-1: through a real Host restarted under an open system mcp, a
+        client named claude-code that listed while the Operator socket was down
+        gets tools/list_changed and then the approval tools, with no reconnect"
+  - text: packages/mcp/README.md states the direct path, why it exists, and that on
+      an @modelcontextprotocol/server upgrade the exact-count assertion of
+      mcprelisten-1 is what fails if the SDK starts routing handed listens
+      itself
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - No key is added to any stored record or public file (.system/items,
+    .system/checks.yaml, .system/repository.yaml, a Work record, an existing
+    Artifact kind); no new Artifact kind or table, so no upgrade-rehearsal
+    change
+  - No private field of @modelcontextprotocol/server is read or written
+  - No retry loop, no sleep and no new constant bound in product code; a test's
+    wait ends on progress
+  - The exec conditions (no partial line, nothing queued on stdin or stdout,
+    SYSTEM_MCP_LISTENS) are unchanged
+outOfScope:
+  - "Whether a real Claude Code client opens `subscriptions/listen` at all: not
+    tested. If it does not, no list_changed path helps and only `/mcp reconnect`
+    works; the test uses the SDK client"
+  - "Part (a) of the prototype: the Host draining with -32002 UPGRADING and
+    `connectHello`'s 3 s `connectRetryMs` (cli/src/client.ts,
+    host-protocol/src/client.ts); a separate Item together with the 3 s
+    backstop"
+  - The test stops the Host fully, not a drain with UPGRADING
+  - An upstream SDK request for registering a listen id on `serveStdio`'s router

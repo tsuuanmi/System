@@ -1,0 +1,145 @@
+id: i-33
+title: Clean failed worktree preparation and forward cancellation to dependency
+  installation
+goal: "Implement B1 of prototype note
+  sha256:38f7770e299278314c1dd67176d9bd59c926e803c8752e4aaf3a1535395743c3. The
+  checked entry chain is work.submit -> Host.run -> executeWorker -> agentWorker
+  -> runAttempt -> prepare -> linkDependencies -> fillCache -> install/corepack.
+  runAttempt assigns ws only after prepare returns, so its finally cannot clean
+  a prepare rejection. Once preparation has added a worktree, failure in
+  dependency installation or carried-change preparation must remove its worktree
+  registration, lock and attempt directory using cleanup/removeWorktree, then
+  propagate the error. Pass stopper.signal through prepare, linkDependencies and
+  fillCache to the optional install callback and the real corepack execFile
+  call, using AbortSignal rather than a new time limit. An aborted install must
+  remove its temporary cache directory and must not publish a completed cache
+  entry. Keep other attempts and completed cache entries intact. Retain
+  prepare's thrown-error contract: executeWorker already maps a throw with an
+  aborted request to cancelled. No controller result or schema change is needed.
+  This follows i-32 because all three Items extend the same smoke-test file; it
+  also shares workspace.ts, lifecycle.ts and the attempt README with i-31."
+anchors:
+  - path: packages/attempt/src/lifecycle.ts
+    excerpt: ws = await prepare(o.artifacts, request, o.dir, o.dependencies, o.reopen)
+  - path: packages/attempt/src/lifecycle.ts
+    excerpt: if (ws) await cleanup(ws)
+  - path: packages/attempt/src/workspace.ts
+    excerpt: await addWorktree(ws.base.repository, ws.work, ws.base.commit)
+  - path: packages/attempt/src/workspace.ts
+    excerpt: if (dependencies) ws.dependencies = await linkDependencies(ws.work,
+      dependencies)
+  - path: packages/attempt/src/dependencies.ts
+    excerpt: await (deps.install ?? pnpmInstall)(join(tmp, 'tree'))
+  - path: packages/attempt/src/dependencies.ts
+    excerpt: "install?: (dir: string) => Promise<void>"
+  - path: packages/work/src/worker-attempt.ts
+    excerpt: "result: { status: abort.signal.aborted ? 'cancelled' : 'failed',
+      outputs: {}, reason: `the Worker threw: ${(error as Error).message}` },"
+files:
+  - path: packages/attempt/src/workspace.ts
+    why: Clean prepare failures after worktree creation and forward the lifecycle
+      signal.
+  - path: packages/attempt/src/lifecycle.ts
+    why: Pass stopper.signal into prepare.
+  - path: packages/attempt/src/dependencies.ts
+    why: Forward abort to cache filling, install callback and actual subprocess;
+      keep failed-cache cleanup.
+  - path: packages/attempt/tests/prepare-failure.test.ts
+    why: Real git worktrees and controlled abort/failure regressions through
+      runAttempt.
+    new: true
+  - path: packages/attempt/tests/dependencies.test.ts
+    why: Existing cache reuse and workspace-link coverage.
+  - path: packages/attempt/tests/lifecycle.test.ts
+    why: Existing cancellation and teardown semantics.
+  - path: packages/work/tests/controller.test.ts
+    why: Existing thrown-worker and cancellation mapping regressions.
+  - path: packages/testing/smoke/attempt-hardening.test.ts
+    why: "Created by Item i-31, which this Item comes after (not new when this Item
+      is carried; marked new only because the file is absent until i-31 merges):
+      Real Host failure and cancel while dependency preparation is active."
+    new: true
+  - path: packages/attempt/README.md
+    why: Document failed-prepare cleanup and signal propagation.
+tests:
+  - path: packages/testing/smoke/attempt-hardening.test.ts
+    name: "i-33: failed dependency preparation removes its worktree and cancellation
+      reaches an active installer"
+    redFirst: true
+  - path: packages/attempt/tests/prepare-failure.test.ts
+    name: "i-33: runAttempt cleans failed preparation and forwards an
+      already-aborted or in-flight signal to install"
+    redFirst: true
+  - path: packages/attempt/tests/dependencies.test.ts
+    name: two Attempts on one base install no package the second time; their
+      worktrees link the built node_modules, workspace links stay in the
+      worktree
+  - path: packages/attempt/tests/lifecycle.test.ts
+    name: settle runs before the log is read, and what it returns joins the partial
+      outputs; the teardown and the workspace cleanup always run
+  - path: packages/attempt/tests/lifecycle.test.ts
+    name: a cancel before the turn starts still reaches it as an aborted signal
+  - path: packages/attempt/tests/lifecycle.test.ts
+    name: a cancel is cancelled, not failed, with the partial outputs and the
+      Runtime's reason
+  - path: packages/work/tests/controller.test.ts
+    name: a Worker that throws or reports failure fails the Work with the reason
+  - path: packages/work/tests/controller.test.ts
+    name: a cancel during an attempt keeps its partial output, and retry hands it on
+      as previous
+entry: packages/testing/smoke/attempt-hardening.test.ts
+doneWhen:
+  - text: Show red first through a real Host with a Sandbox-enabled Account and a
+      repository whose controlled dependency install fails, then an install with
+      an observable started barrier cancelled through work.cancel. The agent
+      turn never runs on failed preparation; its worktree, lock and attempt
+      directory disappear. The cancelled Work ends cancelled. Use explicit
+      readiness barriers rather than sleeps or retry-until-pass, and obtain a
+      real bwrap pass before claiming Sandbox verification.
+    test:
+      path: packages/testing/smoke/attempt-hardening.test.ts
+      name: "i-33: failed dependency preparation removes its worktree and cancellation
+        reaches an active installer"
+  - text: Through runAttempt with real temporary git repositories, install rejection
+      and carried-change rejection after addWorktree leave neither directory nor
+      registered locked worktree. Inspect registration with @system/git using
+      worktree list --porcelain -z, never prune. An already-aborted or in-flight
+      signal reaches install; rejection removes temporary cache state without a
+      done entry and does not enter the turn. Preserve the original error when
+      cleanup succeeds.
+    test:
+      path: packages/attempt/tests/prepare-failure.test.ts
+      name: "i-33: runAttempt cleans failed preparation and forwards an
+        already-aborted or in-flight signal to install"
+  - text: Concurrent attempts sharing a cache retain successful cache reuse;
+      aborting one fill removes neither another attempt nor a completed entry.
+      Existing cancellation-before-turn coverage remains valid when preparation
+      has no blocking install. The existing controller throw-to-cancel mapping
+      remains unchanged and its named regressions pass.
+  - text: Run docs.py check, docs.py sync --check, docs.py impact against the Work
+      base, corepack pnpm check and applicable .system/checks.yaml checks;
+      format before committing and report anything not verified. The prototype
+      did not run the whole check suite or a live Host cancellation test.
+after:
+  - i-32
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - Release 1 adds no key to a stored record, existing Artifact kind or public
+    file; no new Artifact kind or table is needed.
+  - No repository-wide worktree prune or hardcoded preparation time limit.
+  - Keep the Sandbox enabled and the controller's existing cancellation contract.
+  - Any later bounds come from Host config, never constants or
+    .system/repository.yaml.
+outOfScope:
+  - Startup sweep of abandoned worktrees (B2).
+  - Failures before addWorktree, such as input/context materialization, can
+    still leave an attempt directory as in the prototype; broader cleanup is
+    separate.
+  - Killing every pnpm/corepack descendant or process group was not verified by
+    the prototype, which signals the direct child; report this limit explicitly.
+  - Returning a direct cancelled WorkerResult from runAttempt when prepare
+    throws; retain its throw and existing executeWorker mapping.
+  - Real provider CLI execution and runtime-web-specific preparation were not
+    verified by the prototype.
+  - C1 stream-offset activity and its time-based 4.5-second prototype test.

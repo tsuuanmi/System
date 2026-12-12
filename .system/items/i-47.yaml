@@ -1,0 +1,178 @@
+id: i-47
+title: A follower waits while the Host's systemd unit is coming, and exits 6
+  when the unit is stopped
+goal: "Prototype note
+  sha256:fe787fa5d56687eacd1f4220ef3cf5bd4f2a93ab94089feb6b749e8433a83cc9
+  (proto/client-restart; reference only, the branch is not visible to you).
+  Today a follower other than `work wait` (`work submit`, `run`, `retry`,
+  `approve`/`deny`, `milestone merge`) reads with `reread(..., patient =
+  false)`, so one NotRunning ends it after one retry and `main` returns 1: a
+  restart of the unit (RestartSec=5) reads as a failed Work. Operator decision:
+  a follower waits while the Host's systemd user unit is `activating` or
+  `active`, exits 6 when the unit is `failed` or `inactive`, and exit 1 means
+  only a failed Work. Add `packages/cli/src/outlook.ts`: `hostAway(home)` runs
+  `systemctl --user show system --property=LoadState --property=ActiveState
+  --property=Environment` (exit codes and property identifiers only, no English
+  text) and maps active/activating/deactivating/reloading to `coming`,
+  inactive/failed to `gone`, and no unit, a unit whose `DSH_HOME` is not this
+  home, no `systemctl` or any other value to `unknown`. Give `Remote` in
+  packages/host-protocol/src/client.ts an optional `away` and let `reread` ask
+  it at each failed try of a follower: `coming` keeps retrying (with the
+  existing backoff, saying once on stderr that the Host is away and the Work
+  goes on); `gone` on two looks in a row (one backoff apart, so a `systemctl
+  restart` gap does not count) throws `HostGone` (extends NotRunning, carries
+  the workId); `main` maps HostGone to the existing exit 6 and `explain` names
+  `systemctl --user start system` and `system work wait <id>` and says the Work
+  was not lost. NO UNIT (a Host started by hand, every test Host: `hostAway`
+  answers `unknown`): keep today's behaviour exactly. `work wait` (explicit
+  `patient: true`) waits as it does now, ended only by its `--timeout`; the
+  other followers fail at once with NotRunning and exit 1. The prototype instead
+  made hand-run followers wait unbounded, and its note says it did not test a
+  killed hand-run Host; do not copy that. EXIT CODE 6 IS NOT FREE: it is already
+  `work wait`'s code for \"Host unreachable\" (`EXIT_HOST_UNREACHABLE` in
+  cli.ts, never 0, not a Work status). Reuse it with the same meaning; export
+  the constant. Pinned today, keep green: packages/cli/tests/wait.test.ts (`work
+  wait exits 6 when the Host stayed unreachable, never 0`, the `--json` test
+  with `exitCode: 6`), packages/testing/smoke/cli-host.test.ts (`work wait on a
+  silent Host exits 6 after the bound`); documented in packages/cli/README.md
+  (Work exit codes line and the `work wait` row), docs/operations/recovery.md
+  (the `work wait` paragraph near \"it exits **6**\"), docs/architecture/host.md
+  (\"exit codes (0, 1, 3, 5)\"; docs/operations/using-system.md only links to
+  the README) and the help text of `work wait` in cli.ts. Update each in the
+  same change; the README line is the one home of the codes. HOW A CLIENT
+  PROCESS READS THE HOST'S CONFIG: it does not. The client finds the socket from
+  `DSH_HOME` alone (`socketPath(home)` in packages/host-protocol/src/socket.ts)
+  and its only timing inputs are the constants in `CLOCKS` plus the test-only
+  `SYSTEM_*_MS` environment variables of cli/src/client.ts; the Host's config
+  (`cordis.patch.yml` under the profile) is read by the Host process only. OPEN
+  POINT for the operator, not invented here: the wide no-progress bound for
+  \"the unit is active but the socket stays absent\" needs a config source a
+  client can read; this Item builds no such bound (a unit seen `coming` is
+  waited for, as in the prototype) and the bound is the next Item once the
+  operator names the source. The unit name `system` is the one constant (as in
+  packages/install update.mjs); no new key in any stored record or public file,
+  so the `upgrade` check is not touched."
+anchors:
+  - path: packages/cli/src/cli.ts
+    excerpt: const EXIT_HOST_UNREACHABLE = 6
+  - path: packages/cli/src/client.ts
+    excerpt: "    return 1"
+  - path: packages/cli/src/client.ts
+    excerpt: "    hostClient({ open, err, reconnectMs:
+      testMs('SYSTEM_WAIT_RECONNECT_MS'), retryMs:
+      testMs('SYSTEM_WAIT_RETRY_MS') }),"
+  - path: packages/host-protocol/src/client.ts
+    excerpt: "  const reread = async (method: string, params?: object, patient =
+      false, signal?: AbortSignal, outage?: (down: boolean) => void):
+      Promise<unknown> => {"
+  - path: packages/host-protocol/src/client.ts
+    excerpt: "        if (patient ? (remote.reconnectMs !== undefined && Date.now()
+      - since > remote.reconnectMs) || signal?.aborted : tries >= 1) throw
+      error"
+  - path: packages/host-protocol/src/client.ts
+    excerpt: "        const followed = await follow(workId, { signal: stop.signal,
+      patient: true, outage })"
+  - path: packages/host-protocol/src/client.ts
+    excerpt: "export function explain(error: unknown, home: string): unknown {"
+  - path: packages/cli/tests/wait.test.ts
+    excerpt: test('non-patient reads still fail at once', async () => {
+  - path: docs/operations/recovery.md
+    excerpt: unreachable it exits **6**, never a success, and the Works
+  - path: docs/architecture/host.md
+    excerpt: "  - Following, exit codes (0, 1, 3, 5), Ctrl-C detaching (or"
+files:
+  - path: packages/cli/src/outlook.ts
+    why: new; hostAway (systemctl --user show, property identifiers) and its pure
+      mapping awayOf
+    new: true
+  - path: packages/cli/tests/outlook.test.ts
+    why: new; awayOf for each ActiveState, no unit, another home, empty output
+    new: true
+  - path: packages/host-protocol/src/client.ts
+    why: Away, HostGone, Remote.away, the check in reread, the explain branch
+  - path: packages/cli/src/client.ts
+    why: pass away to hostClient; map HostGone to the exit code 6
+  - path: packages/cli/src/cli.ts
+    why: export EXIT_HOST_UNREACHABLE; help text of the follower commands and work
+      wait
+  - path: packages/cli/tests/wait.test.ts
+    why: the test 'non-patient reads still fail at once' keeps its meaning for a
+      unit-less Host; add the HostGone unit test
+  - path: packages/host-protocol/tests/client.test.ts
+    why: pins that a wait with no bound and a NotRunning Host ends with 'not
+      running' (line 33); must stay green with away unset
+  - path: packages/testing/smoke/cli-host.test.ts
+    why: new smoke tests with a fake systemctl on PATH; the existing exit-6 and
+      not-running tests (lines 104, 256) stay green
+  - path: packages/cli/README.md
+    why: the exit code line and the work wait row; the one home of the codes
+  - path: docs/operations/recovery.md
+    why: a follower during an update waits; exit 6 when the unit stays stopped
+  - path: docs/architecture/host.md
+    why: the exit code list names 6
+tests:
+  - path: packages/testing/smoke/cli-host.test.ts
+    name: work submit keeps following its Work across a Host restart and exits with
+      the Work outcome
+    redFirst: true
+  - path: packages/testing/smoke/cli-host.test.ts
+    name: work submit exits 6 when the unit is inactive
+    redFirst: true
+  - path: packages/testing/smoke/cli-host.test.ts
+    name: work submit with no unit and no Host fails at once with exit 1
+    redFirst: false
+  - path: packages/cli/tests/outlook.test.ts
+    name: "awayOf: a unit that is active, starting, restarting or stopping is
+      coming; stopped or failed is gone"
+    redFirst: true
+  - path: packages/cli/tests/wait.test.ts
+    name: a follower waits through a Host that is away while its unit says it is
+      coming, and ends with HostGone once the unit stays stopped
+    redFirst: true
+  - path: packages/cli/tests/wait.test.ts
+    name: work wait exits 6 when the Host stayed unreachable, never 0
+  - path: packages/testing/smoke/cli-host.test.ts
+    name: work wait on a silent Host exits 6 after the bound
+entry: packages/testing/smoke/cli-host.test.ts
+doneWhen:
+  - text: with a fake `systemctl` on PATH reporting `activating` then `active`, a
+      `work submit` whose Host is killed and restarted keeps following and exits
+      with the Work's outcome, not 1
+    test:
+      path: packages/testing/smoke/cli-host.test.ts
+      name: work submit keeps following its Work across a Host restart and exits with
+        the Work outcome
+  - text: with the fake unit `inactive` or `failed` on two looks in a row, the
+      follower exits 6 and its stderr names `systemctl --user start system` and
+      `system work wait <id>`; exit 1 is not used
+    test:
+      path: packages/testing/smoke/cli-host.test.ts
+      name: work submit exits 6 when the unit is inactive
+  - text: with no unit (no `systemctl` answer for this DSH_HOME) a follower other
+      than `work wait` still fails at once with the not-running line and exit 1,
+      and `work wait` is unchanged
+    test:
+      path: packages/testing/smoke/cli-host.test.ts
+      name: work submit with no unit and no Host fails at once with exit 1
+  - text: the unit state is read only from `systemctl show` properties; no regex
+      over English text, and a single `gone` look between two `coming` looks
+      does not end the wait
+    test:
+      path: packages/cli/tests/wait.test.ts
+      name: a follower waits through a Host that is away while its unit says it is
+        coming, and ends with HostGone once the unit stays stopped
+  - text: README, recovery.md and host.md name 6 for a follower whose unit is
+      stopped, and `python3 scripts/docs.py check` passes
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - exit 0, 1, 3, 4, 5 keep their meaning; `work wait`'s exit 6 and its
+    `--timeout` behaviour are unchanged
+  - no key is added to any stored record, `.system/items`, `.system/checks.yaml`
+    or `.system/repository.yaml`
+  - no new timing constant; a Host with no unit behaves as before
+outOfScope:
+  - the wide no-progress bound for an active unit whose socket stays absent,
+    until the operator names the config source a client can read
+  - a hand-run Host that is killed ending a follower (kept as today)
+  - "`work submit`'s first write (admit) when the Host is away at that instant"

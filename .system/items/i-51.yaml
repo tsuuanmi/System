@@ -1,0 +1,119 @@
+id: i-51
+title: system update --to asks the target release whether it can read the store
+  before it switches
+goal: "`system update --to <release>` (revert in
+  packages/install/bin/update.mjs) switches `current` after checking only that
+  the release is kept; a revert to a release that cannot read a newer record
+  stops its Host (the failure `revertstore-1`'s rehearsal does not inject).
+  Before `switchLink`, and after the kept release is found, run the TARGET
+  release's own read-only store check: `doctor --store --json` of
+  `<install>/releases/<commit>` (its entry is the `bin` field of its
+  packages/cli/package.json, the way the launcher runs a release; `run` is the
+  injected spawn, so update.test.ts can fake it). `doctor --store` opens SQLite
+  read-only and is safe beside a running Host. Read its structured answer, no
+  regex over English: the JSON `unreadable` array i-39 and i-50 added. If the
+  array is non-empty, refuse: log the Work and Artifact IDs and \"needs a newer
+  release\", leave `current` as it was, return 1 (the same as an unknown release
+  today); the Host keeps running. A damaged blob, or any problem the release
+  would also have with its own writes, is not a reason to refuse (only
+  `unreadable` is), so a pre-existing bad blob never blocks a revert. If the
+  target prints no JSON with an `unreadable` field (a release from before this
+  check shipped), or the process cannot run, say so in one log line (\"the
+  release cannot say whether it reads the store; going on\") and go on: a
+  refusal there would block every revert to the release before this one, and an
+  unprotected revert is the status quo. THIS CHECK PROTECTS ONLY FROM THE
+  RELEASE AFTER THE ONE THAT SHIPS IT: only a target that already contains the
+  check answers; reverting to the release that ships it, or earlier, is
+  unprotected, so docs/operations/releases.md (\"Rollback\") says it, and says
+  what a refusal means (update forward, or wait for the Work to end on the newer
+  release). A forward update (`upgrade`) is unchanged. Add the rehearsal step to
+  packages/install/bin/upgrade-rehearsal.mjs: after the update and before the
+  revert, when the last release's tree holds `packages/work/src/tolerant.ts`
+  (`existsSync`), write `\"futureKey\": true` into the `admitted` event of one
+  Work row of the new release's store (sqlite, `node:sqlite`) and run
+  `updateTo(old)`; assert it is refused with `current` unchanged, undo the edit,
+  run the revert again and assert it succeeds and the previous release's `work
+  show` still reads the Work (`revertstore-1`); when the last release has no
+  `tolerant.ts`, log \"skipped: the last release cannot read a newer store yet\"
+  and nothing else changes. The step rides the existing run (no new build, one
+  more Host restart). Name packages/install/tests/upgrade-rehearsal.test.ts in
+  Done when; the file defines no stored schema, so no `paths` change."
+anchors:
+  - path: packages/install/bin/update.mjs
+    excerpt: const kept = releases().filter((name) => name === to || (to.length >= 7
+      && name.startsWith(to)))
+  - path: packages/install/bin/update.mjs
+    excerpt: const pending = (await hasAfterInstall(listed)) && before !== undefined
+  - path: packages/install/bin/upgrade-rehearsal.mjs
+    excerpt: const reverted = await updateTo(old)
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    excerpt: "revertstore-1: after the revert the previous release shows the Work
+      the new release wrote"
+  - path: packages/cli/src/host-program.ts
+    excerpt: const report = await host.checkStore()
+files:
+  - path: packages/install/bin/update.mjs
+    why: the target release's `doctor --store --json` before `switchLink` in
+      `revert`; refuse on a non-empty `unreadable`, go on with a line when it
+      cannot say
+  - path: packages/install/bin/upgrade-rehearsal.mjs
+    why: the injected `futureKey` step before the revert, skipped when the last
+      release has no `tolerant.ts`
+  - path: packages/install/tests/update.test.ts
+    why: pins `revert` (kept release, afterInstall, skill and launcher); add refuse,
+      go-on and cannot-say cases with a faked `run`
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    why: pins `revertstore-1` and the two rehearsals; add the refused-revert
+      assertion
+  - path: docs/operations/releases.md
+    why: "the Rollback section: a revert asks the target release, and protects only
+      from the release after it ships"
+tests:
+  - path: packages/install/tests/update.test.ts
+    name: a revert to a release whose store check lists unreadable Works is refused
+      and current stays
+    redFirst: true
+  - path: packages/install/tests/update.test.ts
+    name: a revert to a release that prints no unreadable field says so and goes on
+    redFirst: true
+  - path: packages/install/tests/upgrade-rehearsal.test.ts
+    name: "revertstore-1: after the revert the previous release shows the Work the
+      new release wrote"
+entryNone: "`update --to` needs two kept releases, a unit and a restart; its
+  real entry is the upgrade rehearsal
+  (packages/install/tests/upgrade-rehearsal.test.ts, the `upgrade` check), which
+  lies outside the entryTests of .system/repository.yaml"
+doneWhen:
+  - text: A revert whose target's store check names an unreadable Work or Artifact
+      is refused, `current` and the running Host are unchanged, and the log
+      names the IDs
+    test:
+      path: packages/install/tests/update.test.ts
+      name: a revert to a release whose store check lists unreadable Works is refused
+        and current stays
+  - text: A target that prints no `unreadable` field does not block the revert
+    test:
+      path: packages/install/tests/update.test.ts
+      name: a revert to a release that prints no unreadable field says so and goes on
+  - text: The upgrade rehearsal injects a future key, sees the refusal when the last
+      release can read it, and still passes the revert afterwards
+    test:
+      path: packages/install/tests/upgrade-rehearsal.test.ts
+      name: "revertstore-1: after the revert the previous release shows the Work the
+        new release wrote"
+after:
+  - i-50
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - A forward update is unchanged
+  - A revert to a kept release that reads the store is as before
+  - The check reads the JSON `unreadable` array, never English text
+outOfScope:
+  - "Protecting a revert to the release that ships this check or any release
+    before it: it cannot answer; stated in docs/operations/releases.md"
+  - "Making `doctor --store` fail on a damaged blob during a revert: only
+    `unreadable` decides"
+  - "A `--force` for a refused revert: the operator updates forward or ends the
+    Work on the newer release; revisit if it is wanted in use"
+  - "The AGENTS.md two-releases rule: a separate item of the Intent"

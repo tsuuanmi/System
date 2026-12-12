@@ -1,0 +1,128 @@
+id: i-38
+title: A check that fails the same way on the change and on its base is
+  base-broken, an Outside cause
+goal: "Prototype note
+  sha256:6524cd81ac5dc4f3c8cbc0a05f27be043e3ea929a497e2ed08c449d86f97f0a1
+  (branch proto/base-broken, reference only). Today `decide` settles a check
+  that still fails on the change, its re-run, the base and its re-run as
+  `inconclusive` with cause `load`, so 23 deterministic environment faults (`No
+  module named 'encodings'`, `git: 'remote-https' is not a git command`, a
+  read-only cache) read as machine load in `system work report`. Name them for
+  what they are, from facts and never from English text. Each check run keeps,
+  in memory only (check-run@1 is strict and is not changed), its exit code, its
+  signal, `timedOut` and a signature: the SHA-256 of the last 20 lines of its
+  output with the run's own directories (cwd, HOME, scratch) removed by literal
+  split and join and every ASCII digit dropped; the signature is only compared
+  for equality, never read. When all four runs (change, base, change, base) have
+  the same exit code, the same signal and the same signature and none timed out,
+  `decide` settles `inconclusive` with `failure: { kind: 'check', check, cause:
+  'base-broken' }` (no new FailureKind: failure@1 is a closed enum and the
+  release before refuses a record with an unknown kind). `outsideCause` reads
+  kind `check` with cause `base-broken` on a verdict as a new Outside cause
+  `base-broken`, so `failureClass` gives it its own class in `work report` and
+  it does not count toward an Item's two failed Works (same path as `load`).
+  Every other case of four failures stays as today in this Item (`load`); i-40
+  changes it. GLOSSARY.md `Outside failure` and docs/operations/recovery.md name
+  the new cause."
+anchors:
+  - path: packages/verifiers/src/check-plan.ts
+    excerpt: "          cause: 'load',"
+  - path: packages/verifiers/src/check-plan.ts
+    excerpt: "  | { kind: 'settled'; verdict: 'inconclusive' | 'fail'; reason:
+      string; cause?: 'load'; check: string }"
+  - path: packages/verifiers/src/checks.ts
+    excerpt: "        if (decision.kind === 'settled') return
+      verdict(decision.verdict, decision.reason, evidence, decision.cause,
+      decision.check)"
+  - path: packages/verifiers/src/check-run.ts
+    excerpt: "    timedOut: backstop.aborted || outcome.exitCode === 124,"
+  - path: packages/work/src/outside.ts
+    excerpt: "  if (from === 'verdict') return failure.kind === 'load' ? 'load' :
+      undefined"
+  - path: packages/verifiers/tests/verifiers.test.ts
+    excerpt: test('the re-run is bounded to one', async () => {
+files:
+  - path: packages/verifiers/src/check-run.ts
+    why: keep exit code, signal, timedOut and the signature of each run (not stored)
+  - path: packages/verifiers/src/check-plan.ts
+    why: decide compares the four runs by facts and settles base-broken
+  - path: packages/verifiers/src/checks.ts
+    why: pass the runs' facts to decide and write the failure fields of the verdict
+  - path: packages/work/src/outside.ts
+    why: outsideCause reads kind check with cause base-broken as an Outside cause
+  - path: packages/work/src/failures.ts
+    why: failureClass names the class base-broken
+  - path: packages/verifiers/README.md
+    why: say why a check fails on both and what base-broken is
+  - path: GLOSSARY.md
+    why: Outside failure names the cause base-broken
+  - path: docs/operations/recovery.md
+    why: the held inconclusive verdict names the class
+  - path: packages/verifiers/tests/check-plan.test.ts
+    why: pins decide's inconclusive result (still failing on both is inconclusive
+      with the evidence order change, base, change, base)
+  - path: packages/verifiers/tests/verifiers.test.ts
+    why: pins the four-run inconclusive verdict ('the re-run is bounded to one',
+      'still inconclusive after the re-run is held with all four runs as
+      evidence')
+  - path: packages/work/tests/outside.test.ts
+    why: outsideCause of a verdict
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    why: work report through a real Host places the new class
+tests:
+  - path: packages/verifiers/tests/check-plan.test.ts
+    name: "i-38: decide: the same failure on the change, its re-run, the base and
+      its re-run is base-broken, not load"
+    redFirst: true
+  - path: packages/work/tests/outside.test.ts
+    name: "i-38: a check failure with cause base-broken on a verdict is the Outside
+      cause base-broken and has its own class"
+    redFirst: true
+  - path: packages/testing/smoke/failure-kinds.test.ts
+    name: "i-38: through a real Host, a Work whose check fails the same way on its
+      base is reported as base-broken and does not count toward the Item's
+      failed Works"
+    redFirst: true
+entry: packages/testing/smoke/failure-kinds.test.ts
+doneWhen:
+  - text: Four runs with the same exit code, signal and signature, none timed out,
+      settle `inconclusive` with the failure kind `check` and cause
+      `base-broken`; a run that differs in exit code, signal or signature, or
+      that timed out, does not
+    test:
+      path: packages/verifiers/tests/check-plan.test.ts
+      name: "i-38: decide: the same failure on the change, its re-run, the base and
+        its re-run is base-broken, not load"
+  - text: "`outsideCause` places that failure as `base-broken`, `failureClass` gives
+      the class `base-broken`, and no stored record is refused by the release
+      before (failure@1 and check-run@1 are unchanged)"
+    test:
+      path: packages/work/tests/outside.test.ts
+      name: "i-38: a check failure with cause base-broken on a verdict is the Outside
+        cause base-broken and has its own class"
+  - text: Through a real Host a Work whose check fails the same way on the base is
+      held `inconclusive`, `system work report` lists it under `base-broken`,
+      and it is not counted as a failed Work of its Item
+    test:
+      path: packages/testing/smoke/failure-kinds.test.ts
+      name: "i-38: through a real Host, a Work whose check fails the same way on its
+        base is reported as base-broken and does not count toward the Item's
+        failed Works"
+after:
+  - i-36
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - No regex or substring match over the English text of any output; the
+    signature is compared for equality only
+  - check-run@1, failure@1 and every stored record are unchanged (no key, no
+    kind)
+  - A wrong "different" signature only downgrades the verdict, never claims
+    base-broken
+outOfScope:
+  - "`load` and `unstable` (i-40)"
+  - Renaming the `load` cause of a refused Sandbox (SandboxRefused in
+    checks.ts); the prototype note leaves it for the operator
+  - A toolchain probe before the checks (needs a `toolchain:` key in
+    .system/checks.yaml, two releases)
+  - Works already stored stay under `load` in the report

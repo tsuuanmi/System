@@ -1,0 +1,133 @@
+id: i-53
+title: Each write says once or idempotent; the client resends only those
+goal: "Prototype note
+  sha256:871744c6e5847dc85d53f905a94291db4173c898a9e9c52bfd3f0ef39963b457. Today
+  the client `mutate` in packages/host-protocol/src/client.ts resends once after
+  `NotAnswering` any write that carries a `commandId` (`repeatable`: `row?.read
+  === true || typeof commandId === 'string'`), and the MCP server does the same
+  (packages/mcp/src/mcp.ts \"sent again only if its repeat is idempotent: a
+  read, or a write with a `commandId`\"). That is wrong for a row that takes the
+  id but does nothing with it (before i-52: the five rows; still: `item.claim`,
+  `item.release` in memory only, `task.new`, the Worker sign-in rows), because a
+  resend can write twice. Add to `Method` (packages/host-protocol/src/index.ts)
+  two optional flags: `once` (the Host honours the commandId, memory or table)
+  and `idempotent` (a repeat gives the same result by content). Set `once` on
+  `work.submit`, `work.run`, `work.retry`, `work.verifyAgain`, `work.cancel`,
+  `approval.decide`, `item.new`, `defect.add`, `defect.withdraw`,
+  `artifact.confirm`, `release.approve`, and on the other rows that already go
+  through `Host.once` (read `operations.ts` for each; do not guess);
+  `idempotent` on `intent.new`, `item.update`, `artifact.put`,
+  `credentials.set`. `item.claim` and `item.release` carry neither flag: after a
+  lost connection the client does not resend them (the caller sees the error).
+  The client resends after `NotAnswering` only a row that is `read`, `once` or
+  `idempotent`, and the same for MCP; a write with neither flag is sent once.
+  MCP gives `idempotentHint` for an `idempotent` row. A test over the whole
+  table, `every write says how a repeat is handled`, fails for any write that
+  sets none of `read`, `once`, `idempotent` and is not in a `NOT_ONCE` list with
+  one reason each (the prototype listed `task.new` and the Worker sign-in,
+  re-check and login rows; confirm each against the code). The list is in the
+  test, not in a config file. `system schema` printing the flag is outOfScope. A
+  Host does not need the flags to be stored anywhere: no stored record or public
+  file changes."
+anchors:
+  - path: packages/host-protocol/src/client.ts
+    excerpt: "row?.read === true || typeof (params as { commandId?: unknown
+      }).commandId === 'string'"
+  - path: packages/host-protocol/src/client.ts
+    excerpt: if (!isNotAnswering(error) || !repeatable(rows.get(method), given))
+      throw error
+  - path: packages/host-protocol/src/client.ts
+    excerpt: "takesId: 'commandId' in ((row.params as unknown as { shape?: object }
+      | undefined)?.shape ?? {}),"
+  - path: packages/host-protocol/src/index.ts
+    excerpt: export interface Method {
+  - path: packages/host-protocol/src/index.ts
+    excerpt: "read?: boolean"
+  - path: packages/mcp/src/mcp.ts
+    excerpt: "return await offered.client.call(name, kind === 'accounts' ? args : {
+      ...args, commandId: `mcp-${randomUUID()}` })"
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "handler: (host, p, caller) => host.cancel(p.workId, { reason:
+      p.reason, caller, commandId: p.commandId }),"
+  - path: packages/host-protocol/src/operations.ts
+    excerpt: "return host.claim(p.repository, p.item, caller, p.force, { commandId:
+      p.commandId }, p.who)"
+files:
+  - path: packages/host-protocol/src/index.ts
+    why: "`once` and `idempotent` on `Method` and `row`"
+  - path: packages/host-protocol/src/operations.ts
+    why: set the flag on each write row
+  - path: packages/host-protocol/src/client.ts
+    why: "`repeatable` resends only read, once and idempotent rows"
+  - path: packages/mcp/src/mcp.ts
+    why: the resend rule and `idempotentHint` follow the flags
+  - path: packages/host-protocol/tests/operations.test.ts
+    why: the test over the whole table
+  - path: packages/host-protocol/tests/client.test.ts
+    why: a write without a flag is not resent after NotAnswering; a once row is
+  - path: packages/testing/smoke/command-id.test.ts
+    why: "Created by Item i-52, which this Item comes after (not new when this Item
+      is carried; marked new only because the file is absent until i-52 merges):
+      a lost reply to an `item.new` is resent and gives one Item; a lost reply
+      to `item.claim` is not resent"
+    new: true
+  - path: packages/mcp/tests/mcp.test.ts
+    why: the hints and the resend rule
+  - path: packages/testing/smoke/mcp-restart.test.ts
+    why: pins the MCP resend after a lost connection
+  - path: packages/testing/tests/entry-exemptions.json
+    why: may lose entries when the smoke drives more operations; the count is
+      checked
+  - path: docs/architecture/host.md
+    why: one place that says once versus idempotent and the client rule
+tests:
+  - path: packages/host-protocol/tests/operations.test.ts
+    name: every write says how a repeat is handled
+    redFirst: true
+  - path: packages/host-protocol/tests/client.test.ts
+    name: a write that is neither once nor idempotent is not sent again after
+      NotAnswering
+    redFirst: true
+  - path: packages/testing/smoke/command-id.test.ts
+    name: a lost reply to item.new is resent with the same id and gives one Item;
+      item.claim is not resent
+    redFirst: true
+  - path: packages/testing/smoke/mcp-restart.test.ts
+    name: status and work.submit succeed at the first call after a Host restart, and
+      the submit makes one Work
+  - path: packages/testing/tests/entry-coverage.test.ts
+    name: every Host operation is driven by a smoke test, or listed with a reason in
+      entry-exemptions.json
+entry: packages/testing/smoke/command-id.test.ts
+doneWhen:
+  - text: Every write row has `once` or `idempotent` or is in `NOT_ONCE` with a
+      reason; the test fails for a new write with none
+    test:
+      path: packages/host-protocol/tests/operations.test.ts
+      name: every write says how a repeat is handled
+  - text: After `NotAnswering` the client resends only a read, once or idempotent
+      row; a lost reply to item.new gives one Item, item.claim is not resent
+    test:
+      path: packages/testing/smoke/command-id.test.ts
+      name: a lost reply to item.new is resent with the same id and gives one Item;
+        item.claim is not resent
+  - text: "`system mcp` follows the same rule and gives `idempotentHint` for an
+      idempotent row; mcp-restart still passes"
+    test:
+      path: packages/testing/smoke/mcp-restart.test.ts
+      name: status and work.submit succeed at the first call after a Host restart, and
+        the submit makes one Work
+after:
+  - i-52
+  - i-48
+  - i-37
+intent: 6cf392f22e29
+tier: standard
+invariants:
+  - no stored record, public file or Artifact kind changes
+  - the wire format of every operation is unchanged
+outOfScope:
+  - "`system schema` printing `once` and `idempotent` (the prototype did not)"
+  - Persisting item.claim and item.release across a restart
+  - Any change to what `task.new` does on a repeat (a repeat after `dev` moved
+    is another harmless Task)
