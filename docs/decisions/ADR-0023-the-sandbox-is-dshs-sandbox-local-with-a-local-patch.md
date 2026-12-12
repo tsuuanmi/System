@@ -38,6 +38,22 @@ and binds); its decisions 1, 3 and 4 stand. The moves are Items sbx-1 to sbx-4 i
 4. **`partial` is refused.** A runner that cannot hide a path (Landlock, Seatbelt) reports `partial` when the new
    fields are used; the Attempt then fails with cause `load` and the Runtime never runs, as when the Sandbox is
    missing or fails to prepare (ADR-0016 decision 3).
+5. **Three named sockets are hidden unless the Host allows them (operator amendment, Item i-34).** The session bus, the
+   gpg-agent and the Docker daemon each give their caller the Operator's authority, and the network is kept, so a Worker
+   that reaches one can act outside the Attempt. The patch's Config (`LocalSandboxProvider`, read by its constructor)
+   holds `allowSockets`, a per-machine list of the names `session-bus`, `gpg-agent` and `docker`, empty by default
+   (machine configuration, never a repository, Task, Workflow or Worker setting). Allowing a name grants only the socket
+   nodes it resolves to, never their directory. Addresses come from Host facts when `confine` is called, before the
+   Worker's environment exists: `DBUS_SESSION_BUS_ADDRESS` (D-Bus address grammar) and the XDG runtime directory's
+   `bus`; `gpgconf --list-dirs` (machine-readable `name:value`); `DOCKER_HOST`, `docker context inspect` (JSON) and the
+   XDG runtime directory's `docker.sock`; plus explicit overrides (`sessionBusAddress`, `gpgAgentSockets`,
+   `dockerEndpoints`) for what discovery cannot see. A denied socket is hidden after every policy mount. bubblewrap
+   0.4.0 cannot bind over a socket node, so the node's directory is replaced by an empty tmpfs and every other entry is
+   bound back read-only; an allowed socket that an earlier tmpfs hid is bound back as that exact node. What a mount
+   cannot hide (a bound abstract D-Bus address, a node under a writable root, the root directory) or a runner that
+   cannot mount reports `partial`, which decision 4 refuses. An absent service is not an error; a discovery command that
+   makes no answer within `discoveryTimeoutMs` fails the call. The Sandbox stays enabled and the network stays open: no
+   network namespace, and any other Unix socket or TCP endpoint is not blocked.
 
 ## Alternatives not taken
 
