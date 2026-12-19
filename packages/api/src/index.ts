@@ -96,6 +96,20 @@ export const checkVerdict = z
   .strict()
 export type CheckVerdict = z.infer<typeof checkVerdict>
 
+/** Pinned workspace destination; both fields are required together. */
+export const pullRequestDestination = z.object({ remote: z.string().min(1).regex(/^[^\s-][^\s]*$/), base: z.string().min(1).regex(/^[^\s-][^\s]*$/) }).strict()
+export const publicationAttempt = z.object({
+  at: z.string(), outcome: z.enum(['opened', 'found', 'failed']), reason: z.string().optional(),
+  commit: sha.optional(), number: count.optional(), url: z.string().optional(),
+}).strict()
+export const publicationView = z.object({
+  destination: pullRequestDestination.optional(), owner: id.optional(),
+  attempts: z.array(publicationAttempt), number: count.optional(), url: z.string().optional(),
+  repository: z.string().optional(),
+  /** Observed only for this response, never stored. */
+  state: z.enum(['open', 'draft', 'closed', 'merged', 'unknown']).optional(), reason: z.string().optional(),
+}).strict()
+
 export const workView = z
   .object({
     id,
@@ -120,6 +134,8 @@ export const workView = z
     candidate: gitTree.optional(),
     result: id.optional(),
     check: checkVerdict.optional(),
+    repairs: id.optional(),
+    publication: publicationView.optional(),
     /** `none` for prose; `blocked` when the Check failed; `done` when the candidate is on `branch`. */
     integration: z.object({ state: z.enum(['none', 'pending', 'blocked', 'done']), branch: z.string().optional() }).strict(),
     /** No Verifier has judged the outcome. A passing Check is not a verified outcome. */
@@ -187,6 +203,12 @@ export const operations = {
     summary: 'Reopen a Work by ID: its status, what it waits for, its Attempts, the candidate or text result, the Check Verdict and its Artifacts.',
     read: true,
     params: z.object({ work: id.describe('The Work ID from the receipt.') }).strict(),
+    result: workView,
+  }),
+  'work.publish': operation({
+    summary: 'Try publishing a finished Work’s passed candidate to its recorded pull request destination, safely finding an existing pull request first.',
+    read: false,
+    params: z.object({ work: id.describe('The Work ID to publish.') }).strict(),
     result: workView,
   }),
   'work.list': operation({

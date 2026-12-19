@@ -38,6 +38,7 @@ function handlers(seen: unknown[] = []): Handlers {
       if (work !== 'work:1') throw new ApiError('not_found', `no Work ${work}`)
       return view
     },
+    'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
     'work.list': () => ({ works: [] }),
     'worker.list': () => ({ workers: [] }),
     'artifact.read': () => {
@@ -174,7 +175,7 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
-  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.list', 'worker.list', 'artifact.read'])
+  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.publish', 'work.list', 'worker.list', 'artifact.read'])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)

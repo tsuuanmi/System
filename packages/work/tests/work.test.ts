@@ -148,7 +148,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.status, 'succeeded')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 3 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 4 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -219,7 +219,7 @@ test('a Project\'s Memory is pinned at admission, bounded, and given to every At
   rmSync(file, { recursive: true })
 })
 
-test('two workspaces with one name, and a name that is no directory name, are refused when the row starts', async () => {
+test('workspace names and incomplete pull request destinations are refused when the row starts', async () => {
   const other = join(scratch, 'elsewhere', 'repo')
   // A row that fails to start is logged and provides nothing.
   const refusedRow = async (workspaces: unknown[]): Promise<string> => {
@@ -234,6 +234,7 @@ test('two workspaces with one name, and a name that is no directory name, are re
   const twins = await refusedRow([{ path: repo, check: CHECK }, { path: other, check: CHECK }])
   assert.ok(twins.includes(repo) && twins.includes(other), 'the message names both paths')
   assert.match(await refusedRow([{ path: repo, name: '../outside', check: CHECK }]), /Project name/)
+  for (const pullRequest of [{ remote: 'origin' }, { base: 'dev' }]) assert.match(await refusedRow([{ path: repo, check: CHECK, pullRequest }]), /pullRequest/)
 })
 
 test('a failing Check blocks integration: the Work fails, the Verdict names the exact commit, and no branch is made', async () => {
@@ -834,8 +835,8 @@ test('Task refusal lists all wrong paths and declared fields without admitting a
   const count = work.counts().total
   await assert.rejects(work.submit({ repository: repo, workflow: 'development', task: { title: ' ', repairs: 'x', acceptance: [{ id: 'repeat', requirement: 'one' }, { id: 'repeat', requirement: 'two' }, { id: 'Not slug', requirement: 'three' }] } }), (error: unknown) => {
     assert.ok(error instanceof Error)
-    for (const [path, why] of [['goal', 'missing'], ['title', 'empty'], ['repairs', 'not a field of this Workflow'], ['acceptance[1].id', 'repeated'], ['acceptance[2].id', 'not a slug']]) assert.ok(error.message.includes(`${path}: ${why}`), error.message)
-    assert.match(error.message, /Declared fields: title \(line, required\), goal \(text, required\), context \(text\), constraints \(list\), acceptance \(criteria, required\)/)
+    for (const [path, why] of [['goal', 'missing'], ['title', 'empty'], ['acceptance[1].id', 'repeated'], ['acceptance[2].id', 'not a slug']]) assert.ok(error.message.includes(`${path}: ${why}`), error.message)
+    assert.match(error.message, /Declared fields: title \(line, required\), goal \(text, required\), context \(text\), constraints \(list\), repairs \(line\), acceptance \(criteria, required\)/)
     return true
   })
   for (const [fields, reason] of [

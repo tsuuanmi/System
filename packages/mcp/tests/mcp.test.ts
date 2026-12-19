@@ -17,7 +17,8 @@ const handlers: Handlers = {
   'work.show': ({ work }) => {
     throw new ApiError('not_found', `no Work ${work}`)
   },
-  'work.list': () => ({ works: [] }),
+  'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
+    'work.list': () => ({ works: [] }),
   'worker.list': () => ({ workers: [] }),
   'artifact.read': () => ({ id: 'a', kind: 'text', bytes: 0, offset: 0, text: '', more: false }),
 }

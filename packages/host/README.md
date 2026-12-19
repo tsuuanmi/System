@@ -144,3 +144,9 @@ else (the store, the attachments and `accounts/` are never read or changed):
 
 It prints `{"release": "<commit>", "previous": "<commit>" | null, "restarted": true | false}`
 on success; progress and errors go to stderr. The update never writes a unit file.
+
+For a workspace with an explicit pull request destination, the Host publishes a
+passed candidate after recording the Work's final result. `work.publish` retries
+that Effect and `work.show` reads live GitHub state without changing the result.
+The Host needs git access and a signed-in `gh`; unavailable `gh` fails publishing,
+not startup. See [workspace setup](../../docs/operations/setup.md#carry-a-work).

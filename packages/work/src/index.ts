@@ -10,7 +10,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { ApiError, type Params, type Quota, type Receipt, type Result, type WorkView } from '@system/api'
+import { ApiError, pullRequestDestination, type Params, type Quota, type Receipt, type Result, type WorkView } from '@system/api'
 import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
@@ -18,6 +18,7 @@ import { rankByHeadroom } from './headroom.ts'
 import type { CheckPort, Registry, WorkerPort, WorkerResult } from './ports.ts'
 import { checkSchema, fold, nextMove, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { workflows } from './workflows.ts'
+import { destinationRepository, findPullRequest, readPullRequest, publishCandidate, publicationBody, repairHead } from './publish.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
 export type { Check, CheckPort, CheckRequest, CheckResult, Registry, WorkerPort, WorkerRequest, WorkerResult } from './ports.ts'
@@ -39,6 +40,7 @@ const configSchema = z
               .string()
               .regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/, 'a Project name is letters, digits, ".", "_" and "-", and does not start with a dot')
               .optional(),
+            pullRequest: pullRequestDestination.optional(),
             check: checkSchema.extend({ timeoutSeconds: checkSchema.shape.timeoutSeconds.default(600) }),
           })
           .strict(),
@@ -54,6 +56,8 @@ export interface WorkService extends Registry {
   /** Admit a Work, or find the one this request already admitted. */
   submit(params: Params<'work.submit'>): Promise<Receipt>
   show(id: string): WorkView | undefined
+  inspect(id: string): Promise<WorkView | undefined>
+  publish(id: string): Promise<WorkView>
   list(): Result<'work.list'>['works']
   /** The registered Workers, in the order they registered, with what routing knows about each. */
   workers(): Result<'worker.list'>['workers']
@@ -455,6 +459,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
           await append(id, { type: 'terminal', at: now(), status: move.status, ...(move.reason === undefined ? {} : { reason: move.reason }) })
+          if (move.status === 'succeeded' && work.admitted.destination) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
           return true
         }
         if (stopping.signal.aborted) continue
@@ -564,6 +569,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     let repository: string | undefined
     let base: GitTree | undefined
     let approved: typeof config.workspaces[number] | undefined
+    let repair: Admitted['repair']
+    let destination: Admitted['destination']
     if (prose) {
       if (params.repository !== undefined || params.ref !== undefined) throw new ApiError('refused', `the Workflow ${workflow.id} changes no repository`)
       if (params.project !== undefined) {
@@ -584,8 +591,31 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (!approved) {
         throw new ApiError('refused', `the repository ${repository} is not a workspace of this Host; the operator approves one by listing it, with its Check, under workspaces in the work row of the Profile`)
       }
+      destination = approved.pullRequest
+      if (typeof params.task.repairs === 'string') {
+        const refuse = (why: string): never => { throw new ApiError('refused', `repairs: ${why}`) }
+        if (params.ref !== undefined) refuse('ref cannot be given with repairs')
+        const parent = state(params.task.repairs)
+        if (!parent) refuse(`unknown Work ${params.task.repairs}`)
+        const original = parent!
+        if (original.admitted.repair) refuse(`Work ${original.view.id} is itself a repair; name Work ${original.admitted.repair.work} instead`)
+        if (!original.admitted.repository || await repositoryKey(original.admitted.repository) !== await repositoryKey(repository)) refuse(`Work ${original.view.id} belongs to another repository`)
+        if (!original.admitted.destination) refuse(`Work ${original.view.id} has no open pull request`)
+        destination = original.admitted.destination!
+        try {
+          const target = original.view.publication!.repository ?? await destinationRepository(repository, destination)
+          const pr = await findPullRequest(target, `system/${original.view.id}`, destination.base)
+          if (!pr || pr.state !== 'OPEN') refuse(`Work ${original.view.id} has no open pull request`)
+          const branch = `system/${original.view.id}`
+          base = await repairHead(repository, destination.remote, branch)
+          repair = { work: original.view.id, branch, number: pr!.number, url: pr!.url, repository: target }
+        } catch (error) {
+          if (error instanceof ApiError) throw error
+          refuse(message(error))
+        }
+      }
       try {
-        base = await snapshot(repository, params.ref ?? 'HEAD')
+        base ??= await snapshot(repository, params.ref ?? 'HEAD')
       } catch (error) {
         throw new ApiError('refused', `the ref ${params.ref ?? 'HEAD'} names no commit in ${repository}: ${message(error)}`)
       }
@@ -622,13 +652,60 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const memory = remembered.trim() === '' ? undefined : await artifacts.putText({ kind: 'memory', text: bounded(remembered), work: id })
     await inLane(() => table.put(id, {
       id,
-      events: [{ type: 'admitted', at: now(), key, request, workflow, ...(repository === undefined ? {} : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
+      events: [{ type: 'admitted', at: now(), key, request, workflow, ...(repository === undefined ? {} : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
     }))
     kick()
     return { work: id, status: 'running', ...(base === undefined ? {} : { base }), key, duplicate: false }
   }
 
+  const publishing = new Map<string, Promise<WorkView>>()
+  const inspect = async (id: string): Promise<WorkView | undefined> => {
+    const view = service.show(id)
+    if (!view?.publication?.number) return view
+    const publication = { ...view.publication }
+    try {
+      const pr = await readPullRequest(publication.repository!, publication.number!)
+      publication.state = pr.state === 'MERGED' ? 'merged' : pr.state === 'CLOSED' ? 'closed' : pr.isDraft ? 'draft' : 'open'
+    } catch (error) {
+      publication.state = 'unknown'
+      publication.reason = message(error)
+    }
+    return { ...view, publication }
+  }
+  const publish = (id: string): Promise<WorkView> => {
+    const active = publishing.get(id)
+    if (active) return active
+    const work = state(id)
+    if (!work) return Promise.reject(new ApiError('not_found', `this Host holds no Work ${id}`))
+    const { view, admitted } = work
+    if (view.status !== 'succeeded' || !view.candidate || view.check?.verdict !== 'pass' || view.check.subject !== view.candidate.commit || view.integration.state !== 'done') {
+      return Promise.reject(new ApiError('refused', 'no finished candidate that passed its Check is available to publish'))
+    }
+    if (!admitted.destination) return Promise.reject(new ApiError('refused', 'the workspace names no pull request destination'))
+    const task = Promise.resolve().then(async () => {
+      let outcome: Extract<WorkEvent, { type: 'published' }>
+      try {
+        const target = admitted.repair?.repository ?? view.publication?.repository ?? await destinationRepository(admitted.repository!, admitted.destination!)
+        const task = await artifacts.readText(view.task)
+        if (!task) throw new Error('the Task Artifact is missing')
+        const prompts = await Promise.all(view.steps.flatMap(step => step.attempts).map(async attempt => attempt.prompt ? (await artifacts.readText(attempt.prompt))?.text ?? '' : ''))
+        const structured = JSON.parse(task.text) as Task
+        const body = publicationBody(work, structured, prompts)
+        const result = await publishCandidate(work, target, body, String(structured.title))
+        outcome = { type: 'published', at: now(), ...result, repository: target }
+      } catch (error) {
+        outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
+      }
+      await inLane(() => append(id, outcome))
+      return (await inspect(id))!
+    }).finally(() => publishing.delete(id))
+    publishing.set(id, task)
+    return task
+  }
+
   const service: WorkService = {
+    inspect,
+    publish,
     registerWorker(worker) {
       if (workers.some((known) => known.ref === worker.ref)) throw new Error(`a Worker named ${worker.ref} is already registered`)
       workers.push(worker)
@@ -698,6 +775,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       await admitting
       kick()
       await pumping
+      await Promise.allSettled(publishing.values())
       while (executing.size) {
         await Promise.all(executing.values())
         kick()
@@ -717,5 +795,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     await close()
   }, 'work controller')
   ctx.provide('work', service)
+  for (const [, record] of table.entries()) {
+    const work = fold(record)
+    if (work.view.status === 'succeeded' && work.admitted.destination && !work.view.publication?.attempts.length) void publish(work.view.id).catch(error => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
+  }
   kick()
 }
