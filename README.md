@@ -6,7 +6,7 @@ System is designed to keep long-running work independent of the chat, device, or
 
 **[Build less. Reuse more. Verify outcomes. Stay replaceable. Do not build the wheel.](docs/requirements/philosophy.md)**
 
-**Product status:** Design only. This repository contains documentation and a checker; it does not ship a System runtime, CLI or MCP endpoint.
+**Product status:** Design, plus a workspace that boots an empty Host ([setup](docs/operations/setup.md)). It carries no Work yet: there is no Worker, caller route or MCP endpoint.
 
 ## Start here
 

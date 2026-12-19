@@ -1,11 +1,46 @@
 # Agent instructions
 
-1. Read [README.md](README.md) and follow the [documentation router](docs/README.md).
-2. Read the [local profile](docs/governance/documentation.md) and the governing document; use `python3 scripts/docs.py trace <path-or-ID>` to find connected docs.
-3. When source exists, read its nearest README, implementation and tests. Distinguish verified implementation from design intent.
+System is a durable work control plane built on DSH and Cordis. It is in its
+[Development phase](docs/architecture/component-boundaries.md#profile-and-the-development-phase):
+one Check gates a merge, and direct sessions build System until it can carry its
+own Work ([Plan](PLAN.md)).
 
-Keep one canonical home per fact. Update it with behavior changes, link related docs, and never hand-edit generated blocks. Research and proposals do not establish requirements. Add a documentation area or ID prefix only with real content. Report what was verified and what was not.
+## Read first
+
+1. [README.md](README.md), then the [documentation router](docs/README.md). [GLOSSARY.md](GLOSSARY.md) is the vocabulary: use its terms in code, tests and documents.
+2. The [local profile](docs/governance/documentation.md) and the governing document of what you change; `python3 scripts/docs.py trace <path-or-ID>` finds the connected docs.
+3. For source: the package's README, the implementation and its tests. Distinguish verified implementation from design intent.
+
+## Work in the workspace
+
+- Commands, where tests live and what proves a claim: [.agents/project.md](.agents/project.md). A new machine: the [setup guide](docs/operations/setup.md). Which skill fits a task: [.agents/README.md](.agents/README.md).
+- **The Check** is `pnpm check`: typecheck, then every test. It is the one gate on a pull request to `dev`, so run it before every push.
+- A change of behaviour starts with a test seen red for the predicted reason. A test of the Host boots a real one in a temporary home, with `SYSTEM_HOME` set by the test.
+- Facts about DSH, Cordis or a plugin's shape come from the installed version through the `dsh-doc` skill, not from memory.
+- Sources are TypeScript that Node runs directly: erasable syntax only, relative imports with the `.ts` extension, no build output.
+- A stack version is chosen once, in the catalog of `pnpm-workspace.yaml`; a `package.json` says `catalog:`. A new dependency with an install script gets an explicit `allowBuilds` answer, `false` unless the script is needed. The install is trimmed by `.pnpmfile.cjs`; a package DSH's launcher newly imports is added there.
+
+## Reuse before building
+
+Reuse, evaluate, integrate, build, replace, in that order ([Philosophy](docs/requirements/philosophy.md)).
 
 For unfamiliar or complex features, research existing open-source projects on GitHub before implementing. Compare their approaches, architecture, licenses, and trade-offs. Choose the most suitable solution for the current project instead of reinventing the wheel.
 
-Before opening or updating a PR, run the checks in the [bootstrap guide](docs/governance/bootstrap.md#check-a-change).
+System v1 (`tsuuanmi/system-version-1`) is switched off and is read-only source material. To port from it:
+
+1. Read the part at a named commit of v1's `dev`, with its README and tests.
+2. Copy what the slice in hand needs, close to verbatim. Leave out what the Development phase turns off and what nothing calls yet. v1's tests stay behind.
+3. Name the v1 path and commit in the file's header and the package README.
+4. Prove the port with one end-to-end run through the real Host.
+
+## Boundaries
+
+- Development Work stays in this repository and in workspaces the operator approved as holding no sensitive data ([ADR-0009](docs/decisions/ADR-0009-development-phase.md)).
+- The operator's Host home is `~/.system` ([host](packages/host/README.md#the-host-home)). Anything you boot to try or test gets its own `SYSTEM_HOME`. Leave `~/.dsh` alone: it is DSH's default home and System v1's.
+- `dev` is the integration branch and every pull request targets it. `main` is the release branch, and the operator merges into it.
+
+## Documents
+
+Keep one canonical home per fact. Update it with behavior changes, link related docs, and never hand-edit generated blocks. Research and proposals do not establish requirements. Add a documentation area or ID prefix only with real content. Report what was verified and what was not.
+
+Before opening or updating a PR, run the Check and the documentation checks in the [bootstrap guide](docs/governance/bootstrap.md#check-a-change).

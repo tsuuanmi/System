@@ -178,13 +178,14 @@ Work does not prove its entire Intent.
 
 System builds on DSH, Cordis and the official MCP SDK, and reuses an existing
 tool before writing its own ([ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md)).
-Setup candidates are [DSH 0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4)
+The workspace pins [DSH 0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4)
 (a pre-release), [`@deepseek-ai/cordis` 4.2.1](https://www.npmjs.com/package/@deepseek-ai/cordis?activeTab=versions)
-and the [MCP TypeScript server SDK 2.6.0](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/packages/server/CHANGELOG.md#260).
-Their publication does not establish compatibility or Host qualification.
-Check the resolved versions together and re-evaluate each local patch.
-A clean patch application does not show that the patch is still needed
-or that its fix works.
+and the [MCP TypeScript server SDK 2.6.0](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/packages/server/CHANGELOG.md#260);
+the catalog in `pnpm-workspace.yaml` is where a version is chosen.
+[RES-0010](../research/RES-0010-dsh-0-3-stack-qualification.md) records what was
+qualified: they resolve together and boot an empty Host with no local patch. It
+does not qualify a Host that carries Work. A clean patch application does not
+show that a patch is still needed or that its fix works.
 
 The MCP SDK implements the caller protocol, not the Host's deployment model.
 A working stdio session does not prove that sockets, background services or

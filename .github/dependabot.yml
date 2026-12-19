@@ -1,0 +1,30 @@
+# Proposes new versions of the stack as pull requests to `dev`; the Check qualifies each one.
+# GitHub reads this file from the default branch, so it takes effect once `main` holds it.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 3
+    groups:
+      # DSH's packages share one version and move together.
+      dsh:
+        patterns:
+          - '@deepseek-ai/*'
+      tools:
+        patterns:
+          - '*'
+        exclude-patterns:
+          - '@deepseek-ai/*'
+  - package-ecosystem: github-actions
+    directory: /
+    target-branch: dev
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 1
+    groups:
+      actions:
+        patterns:
+          - '*'

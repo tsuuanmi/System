@@ -1,0 +1,31 @@
+name: docs
+
+# Documentation checks on a pull request that touches documents or the checker.
+# They report; the Check of the Development phase is the `check` workflow (ADR-0009).
+on:
+  pull_request:
+    paths:
+      - '**.md'
+      - scripts/docs.py
+      - .github/workflows/docs.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  docs:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: python3 scripts/docs.py check
+      - run: python3 scripts/docs.py sync --check
+      - run: python3 scripts/docs.py impact "origin/$GITHUB_BASE_REF"
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}

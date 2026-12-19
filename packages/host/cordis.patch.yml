@@ -1,0 +1,33 @@
+# The rows every System Host mounts. All but `host` are DSH's own plugins, reused
+# as supplied. docs/architecture/component-boundaries.md owns which rows are
+# enabled in the Development phase; README.md says what each row is for.
+- insert:
+    - id: storage
+      name: '@deepseek-ai/dsh-storage'
+
+    - id: storage-sqlite
+      name: '@deepseek-ai/dsh-storage-sqlite'
+      config:
+        path: !!js dshHomePath('state.sqlite')
+
+    - id: storage-domain
+      name: '@deepseek-ai/dsh-storage-domain'
+      config:
+        backend: sqlite
+
+    - id: attachment-local
+      name: '@deepseek-ai/dsh-attachment-local'
+
+    - id: subprocess
+      name: '@deepseek-ai/dsh-subprocess-local'
+
+    - id: credentials
+      name: '@deepseek-ai/dsh-credentials-local'
+
+    # Disabled, not removed: enabling it is this one setting (ADR-0009).
+    - id: sandbox
+      name: '@deepseek-ai/dsh-sandbox-local'
+      disabled: true
+
+    - id: host
+      name: '@system/host'
