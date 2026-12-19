@@ -82,7 +82,7 @@ gives the rationale. Three separate rows decide how much is checked and isolated
 | --- | --- | --- |
 | `checks` | Enabled with one Check: build and tests of the changed part, a few minutes long, blocking the merge | The full set of Checks: before concurrent Workers can submit candidates for the same integration branch; branch updates remain serialized |
 | `verifiers` | Disabled | Before the benefit is measured ([Plan](../../PLAN.md), checkpoint 3) |
-| `sandbox` | Disabled | Last in this sequence; qualify isolation in the target environment before admitting sensitive Work |
+| `sandbox` | Disabled, and the `sandbox` setting of the `claude-code` and `checks` rows is off | Last in this sequence; qualify isolation in the target environment before admitting sensitive Work |
 
 "Disabled" is a Profile setting, as in DSH config: the row stays and its plugin is
 not loaded. Nothing is deleted.
@@ -91,11 +91,11 @@ not loaded. Nothing is deleted.
   for its exact candidate and criteria. It does not verify the wider outcome or
   count toward the Verifier-based comparison. The operator decides acceptance;
   anything with no Verdict stays unverified, not passed.
-- **Restricted Development scope.** Limit this phase to the approved System
-  workspace with no sensitive data. Use actual CLI confinement for the Worker;
-  a write restriction does not prevent reads. Run candidate Check commands with
-  bounded access too, without Host/operator credentials or protected write
-  access. If those controls cannot be established, do not admit the run. An
+- **Restricted Development scope, no sandbox.** Limit this phase to approved
+  workspaces with no sensitive data. The sandbox of a Worker's commands and the
+  containment of the Check are off; `sandbox: true` on the `claude-code` and
+  `checks` rows turns each on. With them off both run with the operator's own
+  access, so nothing sensitive may be within reach of a workspace's Work. An
   enabled Sandbox row is not evidence that sensitive-data isolation works.
 - **No operator Approval yet.** Every operation of the caller contract runs when
   it is called, through MCP or the command line, without a confirmation, a hold

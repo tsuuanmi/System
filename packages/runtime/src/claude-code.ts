@@ -48,6 +48,8 @@ const configSchema = z
     timeoutMinutes: z.number().positive().max(Math.floor((2 ** 31 - 1) / 60_000)).default(60),
     /** Where Attempt directories go: outside the Host home, so the Host home can be denied. */
     root: absolute.default(join(tmpdir(), 'system-attempts')),
+    /** The CLI's own sandbox for the Worker's commands. Off in the Development phase (ADR-0009); true turns it on. */
+    sandbox: z.boolean().default(false),
     /** Paths the Worker may not read, besides the Host home and the CLI's login file. */
     denyRead: z.array(absolute).default([]),
     /** Paths the Worker's commands may write besides the worktree, for example a package manager's store. */
@@ -127,21 +129,24 @@ function hostPaths(): string[] {
 }
 
 /**
- * The CLI's per-run settings: its own sandbox on and required, reads of the Host home and any `denyRead` refused for the
- * sandboxed commands and for the Read and Edit tools, writes allowed in the worktree and `allowWrite` only, no network but
- * `allowedDomains`, and no push, stash or GitHub CLI. `denyWrite` takes back the parts of the repository's git directory that
- * would change the operator's repository (see `gitGuards`).
+ * The CLI's per-run settings. Always: the Read and Edit tools are refused the Host home and any `denyRead`, and there is no
+ * push, stash or GitHub CLI. With `sandbox` on, the CLI's own sandbox is on and required for every command: the same reads
+ * refused, writes in the worktree and `allowWrite` only, no network but `allowedDomains`, and `denyWrite` takes back the
+ * parts of the repository's git directory that would change the operator's repository (see `gitGuards`). With it off, a
+ * command the Worker runs has the operator's own access.
  */
-function settingsFor(config: Pick<Settled, 'allowWrite' | 'allowedDomains'>, worktree: string, denied: string[], denyWrite: string[]) {
+function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains'>, worktree: string, denied: string[], denyWrite: string[]) {
   return {
-    sandbox: {
-      enabled: true,
-      failIfUnavailable: true,
-      autoAllowBashIfSandboxed: true,
-      allowUnsandboxedCommands: false,
-      filesystem: { denyRead: denied, allowWrite: [worktree, ...config.allowWrite], denyWrite },
-      network: { allowedDomains: config.allowedDomains },
-    },
+    sandbox: config.sandbox
+      ? {
+          enabled: true,
+          failIfUnavailable: true,
+          autoAllowBashIfSandboxed: true,
+          allowUnsandboxedCommands: false,
+          filesystem: { denyRead: denied, allowWrite: [worktree, ...config.allowWrite], denyWrite },
+          network: { allowedDomains: config.allowedDomains },
+        }
+      : { enabled: false },
     permissions: {
       deny: [...denied.flatMap((p) => [...rules('Read', p), ...rules('Edit', p)]), 'Bash(git push *)', 'Bash(git stash *)', 'Bash(gh *)'],
     },
@@ -343,7 +348,7 @@ async function turnOf(
     writeFileSync(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', { mode: 0o600 })
     Object.assign(login, { CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token!, CLAUDE_ENV_FILE: envFile })
   }
-  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, await gitGuards(request.base.repository)), null, 2)}\n`, { mode: 0o600 })
+  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, config.sandbox ? await gitGuards(request.base.repository) : []), null, 2)}\n`, { mode: 0o600 })
   const started = Date.now()
   let outcome: { exitCode: number | null; signal: string | null }
   const handle = (() => {

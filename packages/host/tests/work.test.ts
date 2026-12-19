@@ -1,7 +1,7 @@
 /**
  * The slice through the real Host: `host serve` in a temporary home, callers through the real MCP server, the command
- * line and the socket, the real Worker adapter with a stand-in for the `claude` CLI, and the real Check runner under
- * bubblewrap, on a real git repository.
+ * line and the socket, the real Worker adapter with a stand-in for the `claude` CLI, and the real Check runner, on a
+ * real git repository.
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'

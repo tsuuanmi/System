@@ -65,5 +65,5 @@ is called or is the package's contract.
 ## What stays
 
 The guards of a boundary stay even where they overlap: the Check gating
-integration, containment of the Worker and of the Check, one Work per request,
+integration, the sandbox of the Worker and of the Check while its code is there, one Work per request,
 and the Host home. One test each at the widest seam, through the real Host.

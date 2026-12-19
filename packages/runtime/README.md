@@ -62,9 +62,10 @@ row should have.
 | `model` | the CLI's default | `--model`, where an Account maps no model. |
 | `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. |
+| `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement). |
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home. |
-| `allowWrite` | `[]` | Absolute paths its commands may write, besides the worktree. |
-| `allowedDomains` | `[]` | Domains its commands may reach. None: no network. |
+| `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
+| `allowedDomains` | `[]` | With the sandbox on: domains its commands may reach. None: no network. |
 | `accounts` | `[]` | The logins to run on, one Worker each: [Accounts](#accounts). |
 
 ### Accounts
@@ -98,24 +99,29 @@ it reports none. A `tokenRef` that holds no value is `signed-out` too.
 
 ## Confinement
 
-It is the CLI's own: its sandbox for the Bash tool, and permission rules for the
-Read and Edit tools, which run outside that sandbox. Both come from a settings file
-written for the one run in the Attempt directory (not in the worktree, so it is
-never captured). The `sandbox` row of the Profile stays disabled.
+The CLI's own sandbox for the Bash tool is **off** in the Development phase
+([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)): a command the
+Worker runs has the operator's own access to the disk and the network, which is
+what lets it install and run a repository's toolchain. `sandbox: true` on the row
+turns it on. The permission rules for the Read and Edit tools, which run outside
+that sandbox, apply either way. Both come from a settings file written for the one
+run in the Attempt directory (not in the worktree, so it is never captured). The
+`sandbox` row of the Profile stays disabled.
 
 | What | How |
 | --- | --- |
-| Reads of the Host home, `~/.dsh`, the CLI's login file and `denyRead` | Denied to sandboxed commands and to the Read and Edit tools. |
-| Writes | Only the worktree and `allowWrite`. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `hooks` and `info` are denied again, because the CLI opens the git directory so that a worktree can commit. |
-| Network | None but `allowedDomains`. |
+| Reads of the Host home, `~/.dsh`, the CLI's login file and `denyRead` | Denied to the Read and Edit tools; with the sandbox on, to commands too. |
+| Writes, with the sandbox on | Only the worktree and `allowWrite`. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `hooks` and `info` are denied again, because the CLI opens the git directory so that a worktree can commit. |
+| Network, with the sandbox on | None but `allowedDomains`. |
 | The operator's own setup | `--setting-sources project`, an empty MCP configuration and no slash commands: none of the operator's hooks, plugins, skills or MCP servers. The repository's own `AGENTS.md` is read. |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
 | Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and System's commit identity. Nothing else of the Host's. |
-| An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get neither: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets the token before each command, and the directory is denied like the Host home. `HOME` stays the operator's, so a command finds the same toolchain on every Account. |
+| An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get neither: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets the token before each command, and the Read and Edit tools are refused the directory. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` stays the operator's, so a command finds the same toolchain on every Account. |
 
 ### Seen with the real CLI
 
-Claude Code 2.1.353, `--model haiku`, throwaway repositories, 2026-12-19:
+Claude Code 2.1.353, `--model haiku`, throwaway repositories, 2026-12-19, with the
+sandbox on:
 
 - Edits, `node --test` and `git status` work in the linked worktree. Compound Bash
   commands were refused without `--allowedTools Bash`.
@@ -144,16 +150,20 @@ Claude Code 2.1.353, `--model haiku`, throwaway repositories, 2026-12-19:
 
 ### Known limits
 
+- **With the sandbox off, a command the Worker runs can read and write whatever
+  the operator can**, the Host home and the credentials file included. Only
+  approved workspaces that hold nothing sensitive.
 - **With no Account the Worker uses the operator's own Claude Code login.** `HOME`
-  is the operator's home either way. The Worker cannot read the login file, and
-  the CLI process itself is not sandboxed.
+  is the operator's home either way. The Read and Edit tools are refused the login
+  file, and the CLI process itself is never sandboxed.
 - The CLI's documentation says its sandbox is not a hard security boundary. Only
   Bash commands are sandboxed; the rules for the other tools match text.
 - Sandboxed commands can **read** most of the disk that is not denied: other
   projects, other Attempts' worktrees, `~/.claude`. Put secrets in `denyRead`.
 - The objects of the git directory stay writable.
-- Network is off by default, so a Worker cannot install packages: dependencies come
-  from the checkout or from a store in `allowWrite`.
+- With the sandbox on, the network is off unless `allowedDomains` names a domain, so
+  a Worker cannot install packages: dependencies come from the checkout or from a
+  store in `allowWrite`.
 
 Not verified: an Attempt on a real Account (the token path ran only against the
 stand-in CLI), that the env file removes the token itself and not only a stand-in
