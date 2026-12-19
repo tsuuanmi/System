@@ -193,6 +193,14 @@ times out, then reports 1 and finally 0. No switch, prune or success before
 zero is confirmed; confirmed absence is a separate positive control. This is
 source-inferred, not an observed failed update. Reuse the current updater.
 
+Orca's [compiler parity checks keep diagnostics for failed jobs](https://github.com/stablyai/orca/blob/d8e18b489961a8b84e99ed5946c591ed0d8b5a7e/.github/workflows/windows-typecheck-parity.yml#L27-L61).
+Adapt the diagnostic principle, not the workflow: System's [trial runner](https://github.com/tsuuanmi/System/blob/8704b2f21ba2174fdb68b0166a5a0f97da23fcf0/packages/host/src/release.ts#L115-L127)
+[discards stdout](https://github.com/tsuuanmi/System/blob/8704b2f21ba2174fdb68b0166a5a0f97da23fcf0/packages/host/src/release.ts#L73-L83), where [`host check` writes readiness](https://github.com/tsuuanmi/System/blob/8704b2f21ba2174fdb68b0166a5a0f97da23fcf0/packages/host/bin/host.ts#L83-L88).
+Extend the existing failed-trial fixture: exit 1 with a single readiness row
+on stdout and no stderr. Report only that check's ID and state, without
+configuration or raw output; the installed pointer and running Host stay put.
+[T3 Code's study](RES-0008-t3-code.md#running-independent-works-in-parallel) covers failure after the switch.
+
 **Reject a stale workspace choice.** Orca
 [applies an async repo switch only if its original prompt is still current](https://github.com/stablyai/orca/blob/7bdb4c9cd6a7d04bd64c5d421a24a43a3079dbc2/mobile/src/new-workspace/source-selection/presentation/SmartWorkspaceSourceDrawer.tsx#L171-L199).
 In a caller-only test two approved repos both have issue #7. Hold the lookup

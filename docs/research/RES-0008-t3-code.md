@@ -327,6 +327,11 @@ while its loaded restart target names Home B. The [preflight currently tests
 the running Host before restart](https://github.com/tsuuanmi/System/blob/301131ed4a89654bea32b20953240eb0be0899d9/packages/host/src/release.ts#L229-L255).
 Require the loaded target to match before switching or restarting; unknown
 or mismatched targets stop with a reason. No Windows fallback or process scan.
+T3's [doctor reports completed maintenance before restarting](https://github.com/pingdotgg/t3code/blob/0d2622efb04d8b2d99113557932d4c02452ca098/apps/server/src/cli/doctor.ts#L171-L195).
+Adapt that separation for System's [post-restart readiness probe](https://github.com/tsuuanmi/System/blob/8704b2f21ba2174fdb68b0166a5a0f97da23fcf0/packages/host/src/release.ts#L151-L168):
+in the existing rollback test, distinguish a ready answer from the wrong
+release from no ready answer. Report the initial reason separately from
+rollback's result, without changing the gate or adding a logging service.
 
 **Order follows the System Plan.** [Steps 11–13](https://github.com/tsuuanmi/System/blob/e24454127c7ac0a5089c8020256b9fd740e83f53/PLAN.md#L26-L28)
 separate the bounded two-slot trial from normal second-slot operation. First
