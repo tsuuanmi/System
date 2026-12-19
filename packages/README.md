@@ -21,7 +21,8 @@ that enable them; this page does not repeat them.
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger, with explicit internal boundaries. | `work`, which provides the controller. An authority: the row is how Cordis wires a service, and no other implementation can be selected. |
 
 The `sandbox` row of the Profile is DSH's own Sandbox plugin, reused; it is not a
-System package.
+System package. See [the current architecture inventory](../docs/architecture/current-stack.md#dsh-plugins-in-the-default-host-profile)
+for the DSH rows and their consumers.
 
 ## Built on
 
@@ -37,7 +38,7 @@ someone else. The last column is the part System writes itself.
 | `git` | The `git` executable | A safe way to call it, and five operations |
 | `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses, credentials and the Sandbox | The Profile, the launcher, the readiness report, the locks and the install with its update |
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk), for the protocol and the stdio transport; the operation table of `api` | A loop that registers one tool per operation |
-| `runtime` | The Claude Code CLI: the agent, its own sandbox and permission rules, its structured result; the DSH subprocess service for process groups, signals and bounded output; the DSH credentials service for the token of each Account; `git` | The lifecycle of one Attempt and the settings of one run |
+| `runtime` | Claude Code and Codex CLI; DSH subprocess for process groups, signals and bounded output; DSH credentials for configured Claude tokens, while Codex uses its own CLI login home; `git` | The lifecycle of one Attempt and the settings of one run |
 | `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git` | The containment policy and the record of a run |
 | `work` | The DSH storage domain for durable records; zod for the record's schema; the `yaml` parser, which DSH's boot library also reads the Profile with, for Workflow files; `artifacts` and `git` | Admission, the event record with its fold, and the controller |
 
