@@ -68,7 +68,10 @@ criterion IDs follow the Workflow's declared order, unchanged; its title is
 already the pull request title and is the first field in a repair comment.
 Worker statements are inert fenced text: mentions, issue references and markup
 cannot act on GitHub. Only Worker statements have paths mapped to repository
-paths or redacted for other absolute paths. Memory is excluded. The Check gives
+paths or redacted for other absolute paths; a path under the home or the temporary
+directory is redacted wherever it stands, and so is one in the title. Memory is excluded:
+a line of it that a Worker's statement quotes verbatim (at least 20 characters) is posted
+as `[line of the Memory]`; a paraphrase is not caught. The Check gives
 its name, Verdict, commit, command and seconds; Work gives the ID, Workflow and
 version, tier, base commit, and each Attempt's Worker and usage in tokens,
 minutes and cost when supplied.

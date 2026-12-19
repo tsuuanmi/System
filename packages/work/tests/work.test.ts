@@ -6,14 +6,14 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { after, before, beforeEach, test, type TestContext } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, workView, type Input, type WorkView } from '@system/api'
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
-import { inertMentions, publicationBody } from '../src/publish.ts'
+import { inertMentions, publicationBody, rendersMention, repositoryPaths } from '../src/publish.ts'
 import { fold } from '../src/record.ts'
 import { workflows } from '../src/workflows.ts'
 import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService } from '../src/index.ts'
@@ -1102,6 +1102,26 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   assert.match(refusedPush.publication!.attempts[0]!.reason!, /branch moved.*new repair is needed/)
   assert.equal(await git(repo, ['ls-remote', 'origin', `refs/heads/system/${original.id}`]).then(s => s.split(/\s/)[0]), moved.commit)
   assert.equal(github().prs.find((p: any) => p.number === pr.number).comments.length, 2)
+  // A line of the Memory in a Worker's report is not posted in a body or in a repair comment; a Task field is posted as written. A title is mapped like the body.
+  const memoryFile = join(home, 'projects', 'named', 'memory.md')
+  mkdirSync(join(home, 'projects', 'named'), { recursive: true })
+  writeFileSync(memoryFile, '- Never push to main directly.\n')
+  const quoting = { ...report, reason: 'I recall: Never push to main directly.', criteria: [{ ...report.criteria[0]!, evidence: 'Never push to main directly. at added.txt:1' }] }
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: quoting })
+  behave.check = async request => passing(request)
+  const quoted = await publication((await submit({ task: { ...taskObject('Never push to main directly.'), title: `Fix ${homedir()}/secret now` } })).work)
+  const quotedPr = github().prs.find((p: any) => p.headRefName === `system/${quoted.id}`)
+  const quotedReport = quotedPr.body.split("## Worker's report")[1].split('## Check')[0]
+  assert.ok(quotedReport.includes('I recall: [line of the Memory]') && quotedReport.includes('[line of the Memory] at added.txt:1'), quotedReport)
+  assert.ok(!quotedReport.includes('Never push'))
+  assert.ok(quotedPr.body.includes('**goal**\n\nNever push to main directly.'), 'a Task field is posted as written')
+  assert.equal(quotedPr.title, 'Fix [path outside repository] now')
+  const quotedRepair = await publication((await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, goal: 'Never push to main directly.' } })).work)
+  assert.equal(quotedRepair.publication!.attempts[0]!.outcome, 'found', quotedRepair.publication!.attempts[0]!.reason)
+  const quotedComment: string = github().prs.find((p: any) => p.number === pr.number).comments.at(-1).body
+  assert.ok(quotedComment.includes(`System Host: Work ${quotedRepair.id}`) && quotedComment.includes('I recall: [line of the Memory]') && quotedComment.includes('**goal**\n\nNever push to main directly.'), quotedComment)
+  rmSync(memoryFile)
+  behave.worker = normalWorker
   const calls = github().calls.length
   for (const failCheck of [true, false]) {
     behave.worker = async request => failCheck ? normalWorker(request, 'fake/1') : { status: 'failed', reason: 'blocked' }
@@ -1112,6 +1132,35 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(await resolve(remote, `refs/heads/system/${v.id}`), undefined)
   }
   assert.equal(github().calls.length, calls)
+
+  // A `gh` that exits before it reads its input fails that one call and does not stop the process.
+  setGithub(s => { s.mode = 'exit-before-read' })
+  let uncaught = 0
+  const listeners = process.listeners('uncaughtException')
+  process.removeAllListeners('uncaughtException')
+  process.on('uncaughtException', () => { uncaught++ })
+  try {
+    await assert.rejects(rendersMention('test/project', 'x'.repeat(300_000)), /gh auth login/)
+    await new Promise(done => setTimeout(done, 100))
+  } finally {
+    process.removeAllListeners('uncaughtException')
+    for (const listener of listeners) process.on('uncaughtException', listener)
+  }
+  assert.equal(uncaught, 0, 'no EPIPE reaches the process')
+  setGithub(s => { delete s.mode })
+})
+
+test('repositoryPaths maps a path of the machine wherever it stands and leaves a path in the repository and a URL', () => {
+  const out = '[path outside repository]'
+  const machine = [homedir(), tmpdir()]
+  for (const root of machine) {
+    for (const [before, after] of [['**', '**'], ['a,', ''], ['ran;', ''], ['|', '|'], ['file://', ''], ['at ', '']]) {
+      assert.equal(repositoryPaths(`${before}${root}/x/y${after}`, []), `${before}${out}${after}`, `${before}${root}`)
+    }
+  }
+  assert.equal(repositoryPaths(`${join(scratch, 'repo')}/a.ts and ${join(scratch, 'w')}/b.ts`, ['Your working directory is ' + join(scratch, 'w') + '.\n'], join(scratch, 'repo')), 'a.ts and b.ts')
+  assert.equal(repositoryPaths('https://example.org/a/b', []), 'https://example.org/a/b')
+  assert.equal(repositoryPaths(`https://example.org${tmpdir()}/b`, []), `https://example.org${tmpdir()}/b`)
 })
 
 test('inertMentions puts a mention in running text in a code span and leaves code spans and fenced blocks as written', () => {
@@ -1245,11 +1294,15 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   await git(repo, ['push', 'origin', `${pushed.commit}:system/${original.id}`])
   const memory = join(home, 'projects', 'named', 'memory.md')
   mkdirSync(join(home, 'projects', 'named'), { recursive: true })
-  writeFileSync(memory, 'Reviewers read the tests first.\n')
+  writeFileSync(memory, 'Reviewers read the tests first.\n- Short line\n- Always run the tests for real.\n')
+  behave.worker = async () => ({ status: 'succeeded', text: 'Quote: Reviewers read the tests first. And "Always run the tests for real." too.\nShort line stays.\nreviewers read the tests first.\n', model: 'm' })
   const newer = await review({ context: 'Look at the tests.' })
   assert.notEqual(newer.work, done.id)
   assert.equal((await finished(newer.work)).reviews!.head, pushed.commit)
-  assert.equal(seen.worker.findLast(r => r.work === newer.work)!.memory, 'Reviewers read the tests first.\n')
+  assert.equal(seen.worker.findLast(r => r.work === newer.work)!.memory, 'Reviewers read the tests first.\n- Short line\n- Always run the tests for real.\n')
+  await posted(newer.work)
+  assert.equal(mine(newer.work)[0].body.split('\n\n')[1].trimEnd(), 'Quote: [line of the Memory] And "[line of the Memory]" too.\nShort line stays.\nreviewers read the tests first.', 'a line of the Memory is not posted; a short line and a lookalike are')
+  assert.ok((await read(work.show(newer.work)!.result))!.includes('Quote: Reviewers read the tests first.'), 'the record keeps the Worker text')
   rmSync(memory)
 
   // A lost answer, a failed post and a failed review.
