@@ -1,8 +1,9 @@
-/** The report is a pure function of the views of the Works, the state of each pull request and the declared criteria. */
+/** The report is a pure function of the views of the Works and the state of each pull request. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { WorkView } from '@system/api'
-import { report, type PullRequestState } from '../src/report.ts'
+import { operations } from '@system/api'
+import { opensPullRequest, report as build, type PullRequestState } from '../src/report.ts'
 
 const SHA = 'a'.repeat(40)
 type Step = WorkView['steps'][number]
@@ -17,16 +18,19 @@ const view = (id: string, over: Partial<WorkView> = {}): WorkView => ({
 const opened = (id: string, number: number, over: Partial<WorkView> = {}) => view(id, { publication: { attempts: [], number, url: `https://github.com/o/r/pull/${number}`, repository: 'o/r' }, ...over })
 const usage = (n: number) => ({ inputTokens: n, outputTokens: 2 * n, costUsd: n / 10, durationMs: 1000 * n })
 const none = new Map<string, PullRequestState>()
+const BASE = { repository: '/r', commit: SHA, tree: SHA }
+const first = (id: string, over: Partial<WorkView> = {}) => view(id, { base: BASE, ...over })
+const report = ({ views, pullRequests, all }: { views: WorkView[]; pullRequests: Map<string, PullRequestState>; all?: WorkView[] }) => build({ views, all: all ?? views, pullRequests })
+const met = (...statuses: Array<'met' | 'unmet' | 'blocked'>) => ({ status: 'done' as const, reason: '', criteria: statuses.map((status, i) => ({ id: `c${i}`, status, evidence: 'e' })) })
 
-test('pull requests, repairs, accepted outcomes, criteria and time to merge come from the groups', () => {
-  const criterion = (status: 'met' | 'unmet') => ({ status: 'done' as const, reason: '', criteria: [{ id: 'a', status: 'met' as const, evidence: 'e' }, { id: 'b', status: status, evidence: 'e' }, { id: 'c', status: 'met' as const, evidence: 'e' }] })
+test('pull requests, repairs, accepted outcomes and time to merge come from the groups', () => {
   const views = [
-    // A: merged after two repairs; its first Work reported one criterion of three unmet, and one Attempt reported no usage.
-    opened('A', 1, { steps: [worker({ usage: usage(1), report: criterion('unmet') }), check('succeeded')] }),
+    // A: merged after two repairs; one Attempt reported no usage.
+    opened('A', 1, { steps: [worker({ usage: usage(1) }), check('succeeded')] }),
     view('A1', { repairs: 'A', steps: [worker({ usage: usage(2) }), check('succeeded')] }),
     view('A2', { repairs: 'A', steps: [worker({ usage: usage(3) }, 'failed'), { ...worker({ usage: usage(4) }), id: 'again' }, check('succeeded')] }),
     // B: merged without a repair; a first Work whose Runtime reported nothing.
-    opened('B', 2, { admittedAt: '2026-12-02T00:00:00.000Z', steps: [worker({ report: criterion('met') }), check('succeeded')] }),
+    opened('B', 2, { admittedAt: '2026-12-02T00:00:00.000Z', steps: [worker(), check('succeeded')] }),
     // C: still open. It cost something, and is no accepted outcome.
     opened('C', 3, { steps: [worker({ usage: usage(100) }), check('succeeded')] }),
     view('R', { workflow: { id: 'review', version: 1 }, reviews: { work: 'A', number: 1, url: 'u', head: SHA, mergeBase: SHA }, publication: { attempts: [], number: 1 }, steps: [worker({ usage: usage(50) })] }),
@@ -37,22 +41,60 @@ test('pull requests, repairs, accepted outcomes, criteria and time to merge come
     ['B', { state: 'merged', mergedAt: '2026-12-02T02:00:00.000Z' }],
     ['C', { state: 'open' }],
   ])
-  const criteria = new Map([['A', ['a', 'b', 'c']], ['B', ['a', 'b', 'c']], ['C', ['a']]])
-  const result = report({ views, pullRequests: states, criteria })
+  const result = report({ views, pullRequests: states })
   assert.deepEqual(result.works, { total: 7, byWorkflow: { development: 5, review: 1, brainstorm: 1 }, byStatus: { succeeded: 6, failed: 0, running: 1 } })
   assert.deepEqual(result.pullRequests, { recorded: 3, open: 1, merged: 2, closed: 0, mergedWithoutRepair: 1, repairWorks: 2, repairsPerPullRequest: 2 / 3, unknown: [] })
   assert.deepEqual(result.acceptedOutcomes, { count: 2, inputTokens: 1 + 2 + 3 + 4, outputTokens: 2 * (1 + 2 + 3 + 4), costUsd: 1, durationMs: 10_000, attempts: 5, attemptsWithoutUsage: 1 })
-  assert.deepEqual(result.criteria, { declared: 7, met: 2 + 3 + 0 }, 'A: two of three met, B: three, C: none reported')
   assert.deepEqual(result.timeToMerge, { count: 2, medianMs: 6 * 3600_000, longestMs: 10 * 3600_000 })
 })
 
 test('a pull request the git host could not give is listed with the reason and is in no count of a state', () => {
   const views = [opened('A', 1), opened('B', 2), opened('C', 3), view('D', { steps: [worker()], integration: { state: 'none' } })]
   const states = new Map<string, PullRequestState>([['A', { state: 'closed' }], ['B', { state: 'unknown', reason: 'gh auth login' }]])
-  const result = report({ views, pullRequests: states, criteria: new Map() })
+  const result = report({ views, pullRequests: states })
   assert.deepEqual(result.pullRequests.unknown, [{ work: 'B', url: 'https://github.com/o/r/pull/2', reason: 'gh auth login' }, { work: 'C', url: 'https://github.com/o/r/pull/3', reason: 'the pull request was not read' }])
   assert.deepEqual([result.pullRequests.recorded, result.pullRequests.closed, result.pullRequests.merged, result.acceptedOutcomes.count, result.timeToMerge.count], [3, 1, 0, 0, 0])
-  assert.deepEqual(report({ views: [], pullRequests: none, criteria: new Map() }).timeToMerge, { count: 0 })
+  assert.deepEqual(report({ views: [], pullRequests: none }).timeToMerge, { count: 0 })
+})
+
+test('a Host with no recorded pull request gives no repairs per pull request, and the result fits the contract', () => {
+  for (const views of [[], [view('D', { steps: [worker()], integration: { state: 'none' } })]]) {
+    const result = report({ views, pullRequests: none })
+    assert.equal(result.pullRequests.repairsPerPullRequest, 0)
+    operations['work.report'].result.parse(result)
+  }
+})
+
+test('the median of an odd number of times is the middle one', () => {
+  const views = [opened('A', 1), opened('B', 2), opened('C', 3)]
+  const hours = (h: number) => ({ state: 'merged' as const, mergedAt: new Date(Date.parse('2026-12-01T00:00:00.000Z') + h * 3600_000).toISOString() })
+  const result = report({ views, pullRequests: new Map([['A', hours(10)], ['B', hours(2)], ['C', hours(3)]]) })
+  assert.deepEqual(result.timeToMerge, { count: 3, medianMs: 3 * 3600_000, longestMs: 10 * 3600_000 })
+})
+
+test('criteria are counted over the first Works, from the last report each gave', () => {
+  const views = [
+    view('review', { workflow: { id: 'review', version: 1 }, steps: [worker({ report: met('met', 'met') })] }),
+    view('brainstorm', { workflow: { id: 'brainstorm', version: 1 }, steps: [worker({ report: met('met') })] }),
+    opened('opened', 1, { base: BASE, steps: [worker({ report: met('met', 'met', 'met') }), check('succeeded')] }),
+    first('unmet', { status: 'failed', integration: { state: 'pending' }, steps: [worker({ report: met('met', 'unmet', 'met') }, 'failed')] }),
+    first('silent', { status: 'failed', integration: { state: 'pending' }, steps: [worker({}, 'failed')] }),
+    first('repair', { repairs: 'opened', steps: [worker({ report: met('met', 'met') })] }),
+  ]
+  assert.deepEqual(report({ views, pullRequests: none }).criteria, { declared: 6, met: 5, worksWithoutReport: 1 })
+})
+
+test('a pull request keeps every repair that names its Work, whenever the repair was admitted', () => {
+  const all = [opened('A', 1), view('A1', { repairs: 'A', admittedAt: '2026-12-09T00:00:00.000Z', steps: [worker({ usage: usage(2) }), check('succeeded')] })]
+  const result = report({ views: [all[0]!], all, pullRequests: new Map([['A', { state: 'merged', mergedAt: '2026-12-01T10:00:00.000Z' }]]) })
+  assert.deepEqual([result.works.total, result.pullRequests.repairWorks, result.pullRequests.mergedWithoutRepair, result.acceptedOutcomes.inputTokens], [1, 1, 0, 2])
+})
+
+test('opensPullRequest is false for a review Work and a repair, and true for the Work that opened one', () => {
+  assert.equal(opensPullRequest(opened('A', 1)), true)
+  assert.equal(opensPullRequest(opened('R', 1, { reviews: { work: 'A', number: 1, url: 'u', head: SHA, mergeBase: SHA } })), false)
+  assert.equal(opensPullRequest(opened('X', 1, { repairs: 'A' })), false)
+  assert.equal(opensPullRequest(view('N')), false)
 })
 
 test('a failed Work falls in the class its record shows, whatever its reason says', () => {
@@ -70,7 +112,7 @@ test('a failed Work falls in the class its record shows, whatever its reason say
     failed('crash-too', { steps: [worker({ reason: 'the Worker could not be run: boom' }, 'failed')], reason: 'the Worker could not be run: boom' }),
     view('fine'),
   ]
-  assert.deepEqual(report({ views, pullRequests: none, criteria: new Map() }).failures, [
+  assert.deepEqual(report({ views, pullRequests: none }).failures, [
     { class: 'criterion-not-met', works: ['criterion'] },
     { class: 'check-failed', works: ['check-fail'] },
     { class: 'check-no-verdict', works: ['check-none'] },

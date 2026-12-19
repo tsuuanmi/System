@@ -230,8 +230,8 @@ export const operations = {
   }),
   'work.report': operation({
     summary:
-      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, which acceptance criteria the first Work did not meet, how long a Task took to reach its merge, and why Works failed. ' +
-      'Computed from the Work records and the git host when asked; nothing is stored. A Work is in the period by its admission time.',
+      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, and why Works failed. ' +
+      'Computed from the Work records and the git host when asked; nothing is stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
     read: true,
     params: z.object({ since: time.optional().describe('Include Works admitted at or after this time (ISO 8601).'), until: time.optional().describe('Include Works admitted before this time (ISO 8601).') }).strict(),
     result: z
@@ -247,7 +247,7 @@ export const operations = {
         acceptedOutcomes: z
           .object({ count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attempts: count, attemptsWithoutUsage: count })
           .strict(),
-        criteria: z.object({ declared: count, met: count }).strict(),
+        criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
         timeToMerge: z.object({ count, medianMs: z.number().optional(), longestMs: z.number().optional() }).strict(),
         failures: z.array(
           z.object({ class: z.enum(['criterion-not-met', 'check-failed', 'check-no-verdict', 'attempt-lost', 'no-worker', 'branch-not-made', 'other']), works: z.array(id), reason: z.string().optional() }).strict(),

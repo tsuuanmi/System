@@ -19,7 +19,7 @@ import type { CheckPort, Registry, WorkerPort, WorkerResult } from './ports.ts'
 import { checkSchema, fold, nextMove, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { workflows } from './workflows.ts'
 import { destinationRepository, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, repairHead, repositoryPaths, reviewHead, reviewLine } from './publish.ts'
-import { report as buildReport, type PullRequestState } from './report.ts'
+import { report as buildReport, opensPullRequest, type PullRequestState } from './report.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
 export type { Check, CheckPort, CheckRequest, CheckResult, Registry, WorkerPort, WorkerRequest, WorkerResult } from './ports.ts'
@@ -861,11 +861,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     async report({ since, until }) {
       const from = since === undefined ? -Infinity : Date.parse(since)
       const to = until === undefined ? Infinity : Date.parse(until)
-      const states = [...table.entries()].map(([, record]) => fold(record)).filter(({ view }) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
-      const opened = states.filter(({ view }) => view.publication?.number !== undefined && view.repairs === undefined && view.reviews === undefined)
+      const all = [...table.entries()].map(([, record]) => fold(record).view)
+      const views = all.filter((view) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
       const pullRequests = new Map<string, PullRequestState>()
-      const criteria = new Map<string, string[]>()
-      for (const { view, admitted } of opened) {
+      for (const view of views.filter(opensPullRequest)) {
         const { repository, number } = view.publication!
         try {
           const pr = await readPullRequest(repository!, number!)
@@ -873,10 +872,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         } catch (error) {
           pullRequests.set(view.id, { state: 'unknown', reason: message(error) })
         }
-        const task = await artifacts.readText(admitted.task)
-        if (task && admitted.workflow.task) criteria.set(view.id, taskCriteria(JSON.parse(task.text) as Task, admitted.workflow.task).map((criterion) => criterion.id))
       }
-      return buildReport({ views: states.map(({ view }) => view), pullRequests, criteria })
+      return buildReport({ views, all, pullRequests })
     },
     workers() {
       const { states } = rank(workers)

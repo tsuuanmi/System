@@ -141,8 +141,12 @@ A pull request and the Works on it are one group: the Work that opened it and ea
 - `acceptedOutcomes`: the groups whose pull request is merged, and the input tokens, output tokens, cost and
   Worker time of every Worker Attempt of those groups, failed ones and repairs included. A figure a Runtime did
   not report is not guessed: `attemptsWithoutUsage` says how many Attempts reported nothing.
-- `criteria`: the acceptance criteria the Tasks of the Works that opened a pull request declared, and how many
-  of them the first Work's report said `met`.
+- `criteria`: counted over the first Works of the period, the Works that start from a commit of a repository and
+  are no repair. For each, the criteria of the report of its last Worker Attempt that gave one: `declared` is how
+  many, `met` how many say `met`. A first Work without any report is in `worksWithoutReport`, and its criteria are
+  in neither figure. It is the Workers' own statement, not a Verdict, and it moves only with the Works that failed
+  on a criterion: the Host fails a Work whose report says a criterion is not met, and that Work opens no pull
+  request.
 - `timeToMerge`: for merged groups, from the first Work's admission to the merge time the git host gives
   (`count`, `medianMs`, `longestMs`).
 - `failures`: the failed Works by class, with their IDs: `criterion-not-met`, `check-failed`,
@@ -153,8 +157,9 @@ A pull request and the Works on it are one group: the Work that opened it and ea
 A `review` Work is counted in `works` and in no group, and its cost is not a group's. What the report cannot know:
 a Work without a pull request (a prose Work, or a workspace without a destination) is counted as a Work and
 nowhere else, because the Host does not know whether its result was used; and Operator acts are not in it,
-because no record holds them yet: a Coordinator counts them at each release. A repair counts when the Work it
-names is in the period too.
+because no record holds them yet: a Coordinator counts them at each release. A group is in the period by the Work that opened its pull
+request and holds every repair that names that Work, whenever it was admitted; `works` counts each Work by its own
+admission, so a repair in the period whose first Work is before it is in `works` and in no group.
 
 ## Client compatibility
 

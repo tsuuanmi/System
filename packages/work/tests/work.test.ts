@@ -1342,7 +1342,7 @@ test('publication renders a summary without criteria as inert text', () => {
 
 test('the report reads each recorded pull request from the git host once, stores nothing, and gives every one as unknown when gh is signed out', { timeout: 90_000 }, async t => {
   await gitHost(t)
-  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), usage: { inputTokens: 7, outputTokens: 3 } })
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria: [{ id: 'add-file', status: 'met', evidence: 'x.txt:1' }] }, usage: { inputTokens: 7, outputTokens: 3 } })
   const first = await publication((await submit()).work)
   const since = first.admittedAt
   const second = await publication((await submit()).work)
@@ -1354,21 +1354,40 @@ test('the report reads each recorded pull request from the git host once, stores
   const puts: unknown[] = []
   const put = ctx.artifacts.putText
   ctx.artifacts.putText = (input) => { puts.push(input); return put(input) }
-  t.after(() => { ctx.artifacts.putText = put })
+  const reads: unknown[] = []
+  const read = ctx.artifacts.readText
+  ctx.artifacts.readText = (...input: Parameters<typeof read>) => { reads.push(input); return read(...input) }
+  t.after(() => { ctx.artifacts.putText = put; ctx.artifacts.readText = read })
   const events = () => work.list().map(one => [one.id, work.show(one.id)!.events])
   const before = events()
   const calls = () => github().calls.filter((c: any) => c.args[1] === 'view').length
   const viewed = calls()
   const result = await work.report(period)
-  assert.deepEqual([calls() - viewed, puts.length, events()], [2, 0, before], 'two reads of the git host, and no event or Artifact written')
+  assert.deepEqual([calls() - viewed, puts.length, reads.length, events()], [2, 0, 0, before], 'two reads of the git host, no Task read, and no event or Artifact written')
   assert.equal(result.works.total, 3)
   assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
-  assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.criteria.declared, result.timeToMerge.count], [1, 7, 2, 1])
+  assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.timeToMerge.count], [1, 7, 1])
+  assert.deepEqual(result.criteria, { declared: 2, met: 2, worksWithoutReport: 0 }, 'the two first Works; the repair is no first Work')
   assert.equal(result.timeToMerge.longestMs, Date.parse('2026-12-05T00:00:00Z') - Date.parse(second.admittedAt))
   // Bounds: a Work is in the period by its admission time.
   assert.deepEqual((await work.report({ ...period, since: repair.admittedAt })).works.byWorkflow, { development: 1 })
   assert.equal((await work.report({ ...period, until: repair.admittedAt })).works.total, result.works.total - 1, 'the end of the period is excluded')
   assert.equal((await work.report({ until: '2000-01-01T00:00:00Z' })).works.total, 0)
+
+  // A group keeps its repairs whatever the period: the repair is admitted after the end, and the merged pull request still holds it.
+  setGithub(s => { const pr = s.prs.find((p: any) => p.number === first.publication!.number); pr.state = 'MERGED'; pr.mergedAt = '2026-12-04T00:00:00Z' })
+  const cut = await work.report({ since, until: repair.admittedAt })
+  assert.equal(cut.works.total, 2, 'the repair is not a Work of the period')
+  assert.deepEqual(cut.pullRequests, { recorded: 2, open: 0, merged: 2, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
+  assert.deepEqual([cut.acceptedOutcomes.count, cut.acceptedOutcomes.inputTokens], [2, 21], 'the repair costs into the accepted outcome of the first Work')
+  // A repair in the period whose first Work is before it is in the Works and in no group.
+  const late = await work.report({ since: second.admittedAt, until: period.until })
+  assert.equal(late.works.total, 2)
+  assert.deepEqual([late.pullRequests.recorded, late.pullRequests.repairWorks, late.pullRequests.unknown], [1, 0, []])
+  // A pull request the git host gives as closed is closed, and no accepted outcome.
+  setGithub(s => { s.prs.find((p: any) => p.number === second.publication!.number).state = 'CLOSED' })
+  const closed = await work.report(period)
+  assert.deepEqual([closed.pullRequests.open, closed.pullRequests.closed, closed.pullRequests.merged, closed.acceptedOutcomes.count], [0, 1, 1, 1])
 
   setGithub(s => { s.mode = 'signed-out' })
   const unread = await work.report(period)
