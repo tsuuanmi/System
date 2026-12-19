@@ -63,9 +63,9 @@ const passing = (request: CheckRequest, over: Partial<CheckResult> = {}): CheckR
   ...over,
 })
 
-async function start(slots?: number): Promise<void> {
+async function start(slots?: number, listed: string[] = []): Promise<void> {
   process.env.DSH_HOME = home
-  ctx = await boot('work-test', profile, [{ id: 'work', config: { ...(slots === undefined ? {} : { slots }), workspaces: [{ path: repo, name: 'named', check: CHECK }, { path: stranger, check: CHECK }, { path: thirdRepo, check: CHECK }] } }])
+  ctx = await boot('work-test', profile, [{ id: 'work', config: { ...(slots === undefined ? {} : { slots }), workspaces: [{ path: repo, name: 'named', check: CHECK }, { path: stranger, check: CHECK }, { path: thirdRepo, check: CHECK }, ...listed.map(path => ({ path, check: CHECK }))] } }])
   const mounted = ctx.get('work')
   assert.ok(mounted, 'the work row provides ctx.work')
   work = mounted
@@ -403,9 +403,12 @@ test('Works take their turn one at a time, and each says what it is waiting for'
 
 test('two slots run independent Works, hold repositories through Checks, serialize Checks, and skip blocked Works', { timeout: 30_000 }, async () => {
   await ctx.fiber.dispose()
-  await start(2)
   const linked = join(scratch, 'linked')
   await addWorktree(repo, linked, (await head())!)
+  const unlisted = join(scratch, 'unlisted')
+  await addWorktree(repo, unlisted, (await head())!)
+  await start(2, [linked])
+  await assert.rejects(submit({ repository: unlisted }), refused(/is not a workspace of this Host/))
   const workerReleases = new Map<string, () => void>()
   const checkReleases = new Map<string, () => void>()
   const original = behave.worker
@@ -471,6 +474,8 @@ test('two slots run independent Works, hold repositories through Checks, seriali
     const aliasA = port('alias-a')
     const loginFirst = await submit()
     await until(() => !!releaseShared)
+    const dispatched = (ctx.storageDomain.get('system_work')!.table('work').get(loginFirst.work) as import('../src/record.ts').WorkRecord).events.find(event => event.type === 'dispatched')
+    assert.equal(dispatched?.type === 'dispatched' ? dispatched.login : undefined, 'one-login', 'the record carries the login the Attempt holds')
     const aliasB = port('alias-b')
     const askedBefore = quotaAsked
     const loginSecond = await submit({ repository: stranger })

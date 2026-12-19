@@ -2,11 +2,9 @@ import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { test } from 'node:test'
-import { isolatedProcesses } from './support/processes.ts'
 import { settleAttempt } from '../src/processes.ts'
 
-test('settling ends marked processes with TERM then KILL, leaves an unmarked process alone, and refuses unreadable environments', { timeout: 10_000 }, async t => {
-  if (await isolatedProcesses(import.meta.filename, t.name)) return
+test('settling ends marked processes with TERM then KILL, leaves an unmarked process alone, and does not look at an unreadable environment', { timeout: 10_000 }, async t => {
   const code = "process.on('SIGTERM', () => {}); console.log('ready'); setInterval(() => {}, 1000)"
   const mark = `test-${process.pid}`
   const marked = spawn(process.execPath, ['-e', code], { env: { PATH: process.env.PATH, SYSTEM_ATTEMPT: mark } })
@@ -27,5 +25,8 @@ test('settling ends marked processes with TERM then KILL, leaves an unmarked pro
   const unreadableExit = once(unreadable, 'exit')
   t.after(async () => { unreadable.kill('SIGKILL'); await unreadableExit })
   await once(unreadable.stdout!, 'data')
-  assert.equal(await settleAttempt(mark), false, 'an unreadable environment cannot confirm settlement')
+  assert.equal(await settleAttempt(mark), true, 'a process that hides its environment is not seen')
+  assert.equal(unreadable.exitCode, null, 'and is left alone')
+  assert.equal(unreadable.signalCode, null)
+  assert.equal(await settleAttempt('w-none.implement.1'), true, 'an Attempt without a process is confirmed beside it')
 })

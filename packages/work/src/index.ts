@@ -542,10 +542,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return blocked(work, move) ?? 'the Host to carry out its next move'
   }
 
-  const workspace = async (repository: string) => {
+  const workspace = (repository: string) => {
     for (const candidate of config.workspaces) {
       try {
-        if (await repositoryKey(realpathSync(candidate.path)) === repositories.get(repository)) return candidate
+        if (realpathSync(candidate.path) === repository) return candidate
       } catch {
         // An unavailable approved workspace cannot admit this Work.
       }
@@ -580,7 +580,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         throw new ApiError('refused', `${params.repository} is not a git repository: ${message(error)}`)
       }
       await repositoryKey(repository)
-      approved = await workspace(repository)
+      approved = workspace(repository)
       if (!approved) {
         throw new ApiError('refused', `the repository ${repository} is not a workspace of this Host; the operator approves one by listing it, with its Check, under workspaces in the work row of the Profile`)
       }

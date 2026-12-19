@@ -11,7 +11,6 @@ import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Result } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
-import { isolatedProcesses } from '../../work/tests/support/processes.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
@@ -207,7 +206,6 @@ test('a candidate that fails the Check is not integrated: the Work fails and no 
 })
 
 test('a Host killed under a running Attempt comes back with the same Work, its Attempt marked lost, and carries on with the next Work', { timeout: 240_000 }, async (t) => {
-  if (await isolatedProcesses(import.meta.filename, t.name)) return
   const { dir, home, repo } = site(t, [], 2)
   const pids = join(dir, 'pids')
   const first = await serve(t, home)

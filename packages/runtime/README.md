@@ -196,8 +196,8 @@ sandbox on:
 ### Known limits
 
 - A process that clears its environment is invisible to the Attempt mark. Settlement
-  requires Linux `/proc` and readable environments for this user's processes;
-  without that visibility it returns false. The mark is cleanup identity, not
+  requires Linux `/proc`; without it the answer is false. A process that hides its
+  environment from its own user is not seen. The mark is cleanup identity, not
   containment against a hostile process.
 
 - **With the sandbox off, a command the Worker runs can read and write whatever
@@ -334,9 +334,11 @@ Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by
 its children. Quota reads carry no Attempt mark. The ports implement
 `settle(attempt)` using the shared helper in `work/src/processes.ts`: scan this
 user's `/proc/<pid>/environ`, send TERM to marked processes, then KILL after a
-one-second grace, and confirm only when a fresh scan finds none. An unreadable
-process environment prevents confirmation; the controller retains ownership and
-retries. The helper still ends marked processes it can see.
+one-second grace, and confirm only when a fresh scan finds none. Only
+processes whose environment this user can read are looked at: a process that
+hides its environment from its own user is not seen and never keeps an Attempt
+unconfirmed. Where the processes cannot be listed at all, the answer is false and
+the controller retains ownership and retries.
 
 
 The Codex Worker's `login` is the resolved login directory. Claude Code uses the

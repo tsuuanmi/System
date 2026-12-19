@@ -147,8 +147,9 @@ time. `WorkerPort.login` names it, defaulting to the Worker's `ref`. A running
 login is never asked for quota.
 
 A repository Work holds its repository from its first dispatch until it ends,
-including its Check and branch creation. Repository identity is the resolved git
-common directory, so a linked worktree holds the same repository. An unstarted
+including its Check and branch creation. A path is approved only when it is listed. Repository identity,
+used only here, is the resolved git common directory, so a listed linked
+worktree holds the same repository as the one it was added to. An unstarted
 Work holds nothing, and a newer Work may start ahead of it on the same repository;
 each base remains pinned at admission. A prose Work holds no repository.
 
@@ -172,7 +173,9 @@ port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfir
 Attempt remains. There is no manual release. Only `true` records it lost; its Work
 then fails with its lost-Attempt reason (`the Host stopped while the Attempt was
 running` for a Worker; no Verdict for a Check) and never repeats the step. A Host with one Slot therefore waits until an orphaned Worker Attempt
-is confirmed stopped. Stopping the Host cancels every active Attempt and waits
+is confirmed stopped. The confirmation looks at the processes whose environment
+it can read; a process that hides its environment from its own user is not seen
+and never keeps an Attempt unconfirmed. Stopping the Host cancels every active Attempt and waits
 for all their outcomes to be recorded.
 
 ## Workflows
