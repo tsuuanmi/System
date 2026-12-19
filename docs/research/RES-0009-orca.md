@@ -179,6 +179,24 @@ attention again as B, then deliver A's delayed dismissal. B remains actionable;
 opening it re-reads Work and dismissal neither mutates Work nor grants
 approval. Learn the versioned dismissal rule, not a push service or mailbox.
 
+**Do not mistake a status timeout for quiescence.** Orca
+[treats an unverifiable terminal count as a blocker](https://github.com/stablyai/orca/blob/7bdb4c9cd6a7d04bd64c5d421a24a43a3079dbc2/src/shared/remote-runtime/orcad-lifecycle/orcad-managed-runtime.ts#L201-L210)
+and [retains release generations still in use](https://github.com/stablyai/orca/blob/7bdb4c9cd6a7d04bd64c5d421a24a43a3079dbc2/src/main/orcad/updates/orcad-remote-updater-staging.ts#L117-L166).
+In System, [an unanswered status can look absent](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/host/src/release.ts#L60-L67),
+which can [end the wait before switching the installed release pointer](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/host/src/release.ts#L223-L264).
+Extend the existing `host` updater fixture: same live Host reports 1 Work,
+times out, then reports 1 and finally 0. No switch, prune or success before
+zero is confirmed; confirmed absence is a separate positive control. This is
+source-inferred, not an observed failed update. Reuse the current updater.
+
+**Reject a stale workspace choice.** Orca
+[applies an async repo switch only if its original prompt is still current](https://github.com/stablyai/orca/blob/7bdb4c9cd6a7d04bd64c5d421a24a43a3079dbc2/mobile/src/new-workspace/source-selection/presentation/SmartWorkspaceSourceDrawer.tsx#L171-L199).
+In a caller-only test two approved repos both have issue #7. Hold the lookup
+for B, switch to A and complete B's older lookup. It must not initiate Work
+or change selection; the next explicit submit targets A. Host allowlisting
+cannot recover a caller's changed intent when both targets are authorized.
+Do not add a workspace discovery service or import the mobile UI.
+
 ## Action plan for System
 
 [System's existing Worktree helper](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/git/src/index.ts#L139-L154)

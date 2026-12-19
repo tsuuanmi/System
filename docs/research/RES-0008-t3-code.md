@@ -220,6 +220,23 @@ If this cost matters, maintain a small derived live set in the current
 controller; permit a rebuild on startup and leave full history reads
 explicit. No new store or context export.
 
+**Separate the requested model from the observed model.** T3
+[returns a model reported by the provider only for the matching Attempt](https://github.com/pingdotgg/t3code/blob/b5b9a38d6a9fbbc04cdb7313ba2cee4e079ac2d5/apps/server/src/mcp/OrchestratorMcpService.ts#L1253-L1276).
+System's [Attempt view](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/api/src/index.ts#L51-L67)
+does not make a selected CLI model proof of what ran. Extend T5 with a fake
+request for A whose provider reports B. Two clients reopening that Work see
+the same A/B attribution; a replacement Attempt without a provider observation
+stays unknown. Do not infer the root model from aggregate usage, copy a prior
+Attempt's observation or change routing to expose this distinction.
+
+**Distinguish unavailable runtime from missing metadata.** T3
+[bounds an optional default-model lookup separately from its catalog](https://github.com/pingdotgg/t3code/blob/b5b9a38d6a9fbbc04cdb7313ba2cee4e079ac2d5/packages/provider-opencode/src/server/openCode2Catalog.ts#L18-L38).
+For `runtime`/`work`, test an absent fake executable beside a present
+runtime whose optional quota read times out. The first is unavailable with
+an actionable reason; the second remains quota-unknown and can run if
+otherwise eligible. Reuse the existing Worker view. Do not auto-install or
+copy a model fallback.
+
 ## Action plan for System
 
 The [existing Host fixtures](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/host/tests/work.test.ts#L85-L124)
