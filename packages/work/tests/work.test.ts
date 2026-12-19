@@ -1172,7 +1172,7 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   assert.equal(pr().comments.length, before, 'posting again posts nothing')
 
   // A mention the rewriting cannot make inert, which the git host renders as a link, is posted fenced as written; a failed rendering posts nothing.
-  const live = 'A stray `tick.\n\n@alice look\n\nAnother stray `tick.\n'
+  const live = 'A block:\n\n```ts\nconst x = 1\n```\n\nA stray `tick.\n\n@alice look\n\nAnother stray `tick.\n'
   behave.worker = async () => { setGithub(s => { s.mode = 'fail-render' }); return { status: 'succeeded', text: live, model: 'm' } }
   const fenceLive = await finished((await review({ context: 'Fenced.' })).work)
   const unposted0 = await posted(fenceLive.id)
@@ -1186,7 +1186,7 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   const fencedBody: string = mine(fenceLive.id)[0].body
   assert.equal(fencedBody.split('\n')[0], `Reviewer: reviewer/1, model m; review Work ${fenceLive.id}; head ${human.commit}`)
   assert.ok(fencedBody.includes('shown as written, because rendered it would notify'))
-  assert.ok(fencedBody.endsWith(`\n\n\`\`\`\n${live.trim()}\n\`\`\`\n`), 'the text as written, fenced')
+  assert.ok(fencedBody.endsWith(`\n\n\`\`\`\`\n${live.trim()}\n\`\`\`\`\n`), 'the text as written, inside a fence longer than any in it')
   await work.publish(fenceLive.id)
   assert.equal(mine(fenceLive.id).length, 1)
   const rendered = (await import('../src/publish.ts')).rendersMention
