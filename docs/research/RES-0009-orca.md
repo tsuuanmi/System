@@ -243,8 +243,11 @@ distinguishes timeout, but reports a close before the reply as disconnected.
 Extend T1 through `api`/`mcp`: refusal before connection is unavailable;
 a fake Host that reads and admits a request, then closes without replying,
 leaves the outcome unknown to the caller. Keep the original key and reconcile
-through the same authority; no implicit submit, and an earlier completed call
-must not be reversed. No relay or transport change is needed to prove this.
+through the same authority. Orca [keeps the original uncertainty if its replay
+cannot be sent](https://github.com/stablyai/orca/blob/45d40dc55e8ae4dc8aeea70992bcb63ac1174f30/mobile/src/new-workspace/creation/replay-on-ambiguous-delivery.test.ts#L8-L23).
+In the same fixture, a reconciliation read refused before send leaves the
+original submit unknown. It does not prove non-admission or allow a new key.
+Earlier completed calls stay complete. No replay helper or transport change.
 
 O1/O2 are offline inputs to [Plan step 11](https://github.com/tsuuanmi/System/blob/e24454127c7ac0a5089c8020256b9fd740e83f53/PLAN.md#L26-L28),
 not permission to enable parallel production Work. Keep the default one slot;

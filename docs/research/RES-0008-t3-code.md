@@ -281,8 +281,10 @@ is local to a Linux network namespace. For T6 keep the writable System home
 private to its Host; shared homes across machines or namespaces are unqualified.
 No local listener is not proof that a shared home has no owner. Do not port SSH.
 
-For the existing [release rehearsal](../operations/recovery-and-releases.md),
-learn from T3's [packaged-app smoke opening an older build's seeded data](https://github.com/pingdotgg/t3code/blob/290357719a7cc4c71c41de7bd84706f89471e794/scripts/smoke-desktop-app.ts#L13-L38):
+The [machine rehearsal added in #22](https://github.com/tsuuanmi/System/blob/fbfb20c1f9e63beca994f1fad9490479f379656f/docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine)
+qualifies enabled runtimes on a dedicated Home. A snapshot of Account idleness
+does not reserve a login across Hosts; if reusing one, keep it exclusive through
+cleanup. The separate offline state-compatibility check can learn from T3's [packaged-app smoke opening an older build's seeded data](https://github.com/pingdotgg/t3code/blob/290357719a7cc4c71c41de7bd84706f89471e794/scripts/smoke-desktop-app.ts#L13-L38):
 pin two installed builds. The previous build writes a synthetic terminal Work;
 the candidate opens a disposable copy and reads the same Work ID, Artifact
 bytes and exact Check subject through CLI/MCP. To claim rollback after new
