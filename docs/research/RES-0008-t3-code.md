@@ -211,8 +211,9 @@ and [lists files the model did not summarize](https://github.com/pingdotgg/t3cod
 Extend T4 in a read-only Coordinator fixture: the exact diff contains a
 modified file, a deletion and a binary; a summary names only the first and an
 invented path. Reject the invented link and list both omissions as
-“not summarized,” not “unreviewed.” If the manifest is unavailable, coverage
-is unknown. T3 [distinguishes path, diff side and line](https://github.com/pingdotgg/t3code/blob/039fc2cd3a33308ae9b4aef161d0ee85bf8c0e49/apps/mobile-nitro/src/features/pull-requests/pullRequestDiffComments.ts#L50-L138):
+“not summarized,” not “unreviewed.” Coverage is unknown if the manifest is
+missing or not known complete. T3's [staged submodule regression](https://github.com/pingdotgg/t3code/blob/e1fb84274ca983cd3eeefce822d928f12085af5a/apps/server/src/vcs/GitVcsDriverCore.test.ts#L9383-L9403)
+is a commit-context test, not proof of PR review coverage. T3 [distinguishes path, diff side and line](https://github.com/pingdotgg/t3code/blob/039fc2cd3a33308ae9b4aef161d0ee85bf8c0e49/apps/mobile-nitro/src/features/pull-requests/pullRequestDiffComments.ts#L50-L138):
 deleted lines link to the comparison's pinned merge base and added lines to the
 pinned head. T3 [tests a target tip that has moved past the merge base](https://github.com/pingdotgg/t3code/blob/108dedb4647f799153be3f24018633f7fcec9658/packages/source-control-github/src/server/GitHubPullRequestApi.test.ts#L2839-L2864).
 In the same T4 fixture, move `dev` without moving the head: the deleted line
