@@ -601,11 +601,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     const chain = [root, ...[...table.entries()].map(([, record]) => fold(record)).filter(other => other.admitted.repair?.work === root.view.id).sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : 1))]
     const landed = chain.filter(work => work.view.publication?.attempts.some(attempt => attempt.outcome !== 'failed'))
-    const text = await artifacts.readText(reviewed.view.task)
-    if (!text) throw new ApiError('refused', `reviews: the Task of Work ${named} is missing from the Artifact store`)
-    const declaration = reviewed.admitted.workflow.task
     const reports = await Promise.all(landed.map(async work => {
-      const lines = [`Work ${work.view.id}${work.admitted.repair ? ` (a repair of Work ${work.admitted.repair.work})` : ''}:`]
+      const text = await artifacts.readText(work.view.task)
+      if (!text) throw new ApiError('refused', `reviews: the Task of Work ${work.view.id} is missing from the Artifact store`)
+      const declaration = work.admitted.workflow.task
+      const lines = [`Work ${work.view.id}${work.admitted.repair ? ` (a repair of Work ${work.admitted.repair.work})` : ''}:`, `Task of Work ${work.view.id}, in full:`, declaration ? taskInstructions(JSON.parse(text.text) as Task, declaration).trimEnd() : text.text, '']
       for (const step of work.view.steps) for (const attempt of step.attempts) {
         if (step.kind !== 'worker') continue
         lines.push(`- Attempt ${attempt.id} by ${attempt.worker ?? 'unknown Worker'}: ${attempt.status}${attempt.reason ? `: ${attempt.reason}` : ''}`)
@@ -624,10 +624,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       `The change between them: git diff ${found.mergeBase} ${found.head.commit}`,
       ...(workspaceCheck ? [`The Check command of the workspace: ${workspaceCheck.run}`] : []),
       '',
-      `Task of the reviewed Work ${named}, in full:`,
-      declaration ? taskInstructions(JSON.parse(text.text) as Task, declaration).trimEnd() : text.text,
-      '',
-      'Reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:',
+      `You review the pull request of Work ${named}. Each Work below gives its Task, as a Worker was given it, then its report.`,
+      'Tasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:',
       ...reports,
     ].join('\n')
     return {

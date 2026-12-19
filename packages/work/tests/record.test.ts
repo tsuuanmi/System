@@ -118,6 +118,12 @@ test('prose Workflows refuse mixed steps and reads that are not unique earlier t
   assert.throws(() => parse([a, { ...a, reads: ['a'] }]), /reads/i, 'a step cannot read itself even if its id also appeared earlier')
 })
 
+test('only a step that produces a text reads a repository', () => {
+  const parse = (step: unknown) => parseWorkflow(JSON.stringify({ id: 'read', version: 1, task: { title: { kind: 'line', required: true } }, steps: [step] }), 'read.yml')
+  assert.equal(parse({ id: 'a', kind: 'worker', capability: 'x', produces: 'text', repository: 'read' }).steps.length, 1)
+  for (const produces of [{ produces: 'change' }, {}]) assert.throws(() => parse({ id: 'a', kind: 'worker', capability: 'x', ...produces, repository: 'read' }), /read\.yml[^]*produces a text[^]*steps\[0\]\.repository/)
+})
+
 test('Workflow Task declarations are required and refuse unknown kinds, duplicate criteria and prose criteria by filename', () => {
   const task = { title: { kind: 'line', required: true }, acceptance: { kind: 'criteria', required: true } }
   const parse = (task: unknown, text = false) => parseWorkflow(JSON.stringify({ id: 'task', version: 1, task, steps: [{ id: 'a', kind: 'worker', capability: 'a', ...(text ? { produces: 'text' } : {}) }] }), '/w/task.yml')

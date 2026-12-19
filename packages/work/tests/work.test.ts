@@ -8,12 +8,12 @@ import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
-import { after, before, beforeEach, test } from 'node:test'
+import { after, before, beforeEach, test, type TestContext } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, type Input, type WorkView } from '@system/api'
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
-import { publicationBody } from '../src/publish.ts'
+import { inertMentions, publicationBody } from '../src/publish.ts'
 import { fold } from '../src/record.ts'
 import { workflows } from '../src/workflows.ts'
 import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService } from '../src/index.ts'
@@ -871,22 +871,35 @@ async function publication(id: string): Promise<WorkView> {
   throw new Error(`Work ${id} did not publish`)
 }
 
-// Uses the same controller, storage, Worker and Check ports as the other Work tests.
-test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 90_000 }, async t => {
-  const remote = join(scratch, 'remote.git')
-  await git(repo, ['init', '--bare', remote])
-  await git(repo, ['remote', 'add', 'origin', 'https://github.com/test/project.git'])
-  await git(repo, ['config', `url.${remote}.insteadOf`, 'https://github.com/test/project.git'])
-  await git(repo, ['push', 'origin', 'main:dev'])
-  mkdirSync(join(home, 'bin'))
-  symlinkSync(resolvePath(import.meta.dirname, 'fixtures/gh.mjs'), join(home, 'bin/gh'))
-  writeFileSync(join(home, 'github.json'), JSON.stringify({ remote, prs: [], calls: [] }))
+/** The remote, the stand-in `gh` and its state file, made once for the file; each test that publishes asks for them and gets `gh` on its PATH and a Host that publishes. */
+let hosted: Promise<string> | undefined
+async function gitHost(t: TestContext): Promise<string> {
+  hosted ??= (async () => {
+    const remote = join(scratch, 'remote.git')
+    await git(repo, ['init', '--bare', remote])
+    await git(repo, ['remote', 'add', 'origin', 'https://github.com/test/project.git'])
+    await git(repo, ['config', `url.${remote}.insteadOf`, 'https://github.com/test/project.git'])
+    await git(repo, ['push', 'origin', 'main:dev'])
+    mkdirSync(join(home, 'bin'))
+    symlinkSync(resolvePath(import.meta.dirname, 'fixtures/gh.mjs'), join(home, 'bin/gh'))
+    writeFileSync(join(home, 'github.json'), JSON.stringify({ remote, prs: [], calls: [] }))
+    return remote
+  })()
+  const remote = await hosted
   const oldPath = process.env.PATH
   process.env.PATH = `${join(home, 'bin')}:${oldPath}`
   process.env.FAKE_GH_STATE = join(home, 'github.json')
   t.after(() => { process.env.PATH = oldPath; delete process.env.FAKE_GH_STATE })
+  setGithub(s => { delete s.mode })
   await ctx.fiber.dispose()
   await start(undefined, [], true)
+  return remote
+}
+
+// Uses the same controller, storage, Worker and Check ports as the other Work tests.
+test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 90_000 }, async t => {
+  const remote = await gitHost(t)
+  const oldPath = process.env.PATH!.slice(join(home, 'bin').length + 1)
   const attemptRoot = '/tmp/publication-attempt'
   const statement = `${attemptRoot}/added.txt:1 ${repo}/tracked.txt /private/elsewhere @someone #12 fixes #12 [link](https://example.com/path) <b>hello</b>\n\`\`\`\nfixes #12`
   behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: statement, criteria: [{ ...report.criteria[0]!, evidence: statement }] }, prompt: `PRIVATE MEMORY NEVER PUBLISHED\nYour working directory is ${attemptRoot}.\n`, usage: { inputTokens: 10, outputTokens: 20, durationMs: 120000, costUsd: 0.25 } })
@@ -1031,11 +1044,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
 })
 
 test('a review pins the head of a recorded open pull request, goes to a Worker that did not write the change, and is posted once as one signed comment', { timeout: 90_000 }, async t => {
-  const oldPath = process.env.PATH
-  process.env.PATH = `${join(home, 'bin')}:${oldPath}`
-  process.env.FAKE_GH_STATE = join(home, 'github.json')
-  t.after(() => { process.env.PATH = oldPath; delete process.env.FAKE_GH_STATE })
-  setGithub(s => { delete s.mode })
+  await gitHost(t)
 
   const shape = workflows.review!
   assert.deepEqual(shape.steps.map(({ id, kind, capability, produces, repository }: any) => ({ id, kind, capability, produces, repository })), [{ id: 'review', kind: 'worker', capability: 'review.finding', produces: 'text', repository: 'read' }])
@@ -1048,6 +1057,9 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   const human = await change(original.candidate!, 'human.txt', 'human contribution')
   await git(repo, ['push', 'origin', `${human.commit}:system/${original.id}`])
   const base = original.base!.commit
+  // The base branch moves on after the pull request's branch was made: the merge base is where the branch started, not the tip.
+  const tip = await change(original.base!, 'dev-moved.txt')
+  await git(repo, ['push', 'origin', `${tip.commit}:dev`])
   const branches = await git(repo, ['branch', '--list'])
   const worktrees = await git(repo, ['worktree', 'list'])
   const remove = registerWorker('reviewer/1', ['review.finding'])
@@ -1110,6 +1122,20 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   await Promise.all([work.publish(done.id), work.publish(done.id)])
   assert.equal(pr().comments.length, before, 'posting again posts nothing')
 
+  // The same review of the same head is the same Work; after a push it is a new review of the new head, and its Worker is given the Memory of the reviewed Work's Project.
+  const same = await review({ context: 'Look at the tests.' })
+  assert.deepEqual([same.work, same.duplicate], [done.id, true])
+  const pushed = await change(human, 'pushed.txt')
+  await git(repo, ['push', 'origin', `${pushed.commit}:system/${original.id}`])
+  const memory = join(home, 'projects', 'named', 'memory.md')
+  mkdirSync(join(home, 'projects', 'named'), { recursive: true })
+  writeFileSync(memory, 'Reviewers read the tests first.\n')
+  const newer = await review({ context: 'Look at the tests.' })
+  assert.notEqual(newer.work, done.id)
+  assert.equal((await finished(newer.work)).reviews!.head, pushed.commit)
+  assert.equal(seen.worker.findLast(r => r.work === newer.work)!.memory, 'Reviewers read the tests first.\n')
+  rmSync(memory)
+
   // A lost answer, a failed post and a failed review.
   behave.worker = async () => { setGithub(s => { s.mode = 'lost-comment' }); return { status: 'succeeded', text: 'Second.', model: 'm' } }
   const lost = await finished((await review({ context: 'Again.' })).work)
@@ -1135,22 +1161,46 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   await assert.rejects(work.publish(broken.id), /only a review that succeeded/)
   assert.equal(pr().comments.length, count)
 
-  // Independence: a login that wrote the change is passed over; alone, it fails the Work and says why.
+  // A pull request with a repair by another Worker: both writers are barred, a review may name the repair, and the reviewer reads both Tasks and reports in the order they ran.
   unregister.worker()
-  const both = registerWorker('both/1', ['develop.implement', 'review.finding'])
-  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'both.txt'), report })
-  const written = await publication((await submit()).work)
-  const other = registerWorker('other/1', ['review.finding'])
-  behave.worker = async (request, ref) => ({ status: 'succeeded', text: `Read by ${ref}.`, model: 'm' })
-  const second = await finished((await review({ reviews: written.id })).work)
-  assert.equal(second.steps[0]!.attempts[0]!.worker, 'other/1')
-  other()
   remove()
-  const alone = await finished((await review({ reviews: written.id, context: 'Alone.' })).work)
-  assert.equal(alone.status, 'failed')
-  assert.match(alone.reason!, /both\/1 \(wrote the change/)
-  both()
-  unregister.worker = registerWorker('fake/1')
+  const both = ['develop.implement', 'review.finding']
+  const firstWriter = registerWorker('first/1', both)
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'first.txt'), report })
+  const written = await publication((await submit({ task: taskObject('Written by the first Worker.') })).work)
+  firstWriter()
+  const secondWriter = registerWorker('second/1', both)
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'second.txt'), report: { ...report, criteria: [{ id: 'fix-it', status: 'met', evidence: 'fixed.txt:1' }] } })
+  const repairTask = { title: 'Repair it.', goal: 'Repair what the review found.', acceptance: [{ id: 'fix-it', requirement: 'Fix what the review found.' }], repairs: written.id }
+  const repaired = await publication((await work.submit({ workflow: 'development', repository: repo, task: repairTask })).work)
+  assert.equal(repaired.status, 'succeeded')
+  const firstAgain = registerWorker('first/1', both)
+  behave.worker = async (request, ref) => ({ status: 'succeeded', text: `Read by ${ref}.`, model: 'm' })
+  const barred = await finished((await review({ reviews: repaired.id, context: 'Barred.' })).work)
+  assert.equal(barred.status, 'failed')
+  assert.match(barred.reason!, /first\/1 \(wrote the change/)
+  assert.match(barred.reason!, /second\/1 \(wrote the change/)
+  assert.deepEqual([barred.reviews!.work, barred.reviews!.number], [repaired.id, written.publication!.number], 'a review that names the repair reads the pull request of the Work it repaired')
+  const reader = registerWorker('third/1', ['review.finding'])
+  const clear = await finished((await review({ reviews: repaired.id, context: 'Clear.' })).work)
+  assert.equal(clear.steps[0]!.attempts[0]!.worker, 'third/1')
+  const evidence = seen.worker.findLast(r => r.work === clear.id)!.evidence!
+  for (const part of ['Written by the first Worker.', 'add-file: Add the file.', 'Repair what the review found.', 'fix-it: Fix what the review found.', 'added.txt:1', 'fixed.txt:1', 'first/1', 'second/1']) assert.ok(evidence.includes(part), `${part}\n${evidence}`)
+  const order = [`Work ${written.id}:`, 'added.txt:1', `Work ${repaired.id} (a repair of Work ${written.id}):`, 'fixed.txt:1'].map(part => evidence.indexOf(part))
+  assert.deepEqual(order, [...order].sort((x, y) => x - y), 'the Work, then its repair')
+  assert.ok(!order.includes(-1))
+  reader()
+  firstAgain()
+  secondWriter()
+
+  // A review that succeeded and whose comment was not posted before the Host stopped is posted when it starts again.
+  const record = ctx.storageDomain.get('system_work')!.table('work').get(done.id) as { events: { type: string }[] }
+  const unposted = 'w-unposted-review'
+  await ctx.storageDomain.get('system_work')!.table('work').put(unposted, { id: unposted, events: record.events.filter(event => event.type !== 'published') })
+  await ctx.fiber.dispose()
+  await start(undefined, [], true)
+  assert.equal((await posted(unposted)).publication!.attempts[0]!.outcome, 'opened')
+  assert.equal(mine(unposted).length, 1)
 })
 
 test('destination reasons describe only a publishable candidate and name an unpublished repair target', async () => {

@@ -52,13 +52,53 @@ export async function reviewHead(repository: string, remote: string, branch: str
   return { head, mergeBase }
 }
 
-/** A mention of a user or team notifies them: put each one outside a code block in a code span, where it is shown and notifies nobody. */
+/** A mention of a user or team notifies them: put each one outside a code block and a code span in a code span, where it is shown and notifies nobody. A fenced block ends at a fence of its own character at least as long as the one that opened it; a code span ends at the next run of backticks of exactly its length. */
 export function inertMentions(text: string): string {
-  let fenced = false
-  return text.split('\n').map(line => {
-    if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; return line }
-    return fenced ? line : line.replace(/(^|[^\w`@/])(@[A-Za-z0-9][\w-]*(?:\/[\w.-]+)?)/g, '$1`$2`')
-  }).join('\n')
+  const mention = /(?<![\w@/])@[A-Za-z0-9][\w-]*(?:\/[\w.-]+)?/g
+  const inline = (chunk: string): string => {
+    const parts: { text: string; code: boolean }[] = []
+    const loose: number[] = []
+    let plain = ''
+    for (let at = 0; at < chunk.length;) {
+      if (chunk[at] !== '`') { plain += chunk[at++]; continue }
+      const run = /^`+/.exec(chunk.slice(at))![0].length
+      let close = -1
+      for (let from = at + run, next; (next = chunk.indexOf('`', from)) !== -1; from = next + (/^`+/.exec(chunk.slice(next))![0].length)) {
+        if (/^`+/.exec(chunk.slice(next))![0].length === run) { close = next; break }
+      }
+      if (close === -1) { plain += '`'.repeat(run); loose.push(run); at += run; continue }
+      if (plain) parts.push({ text: plain, code: false })
+      plain = ''
+      parts.push({ text: chunk.slice(at, close + run), code: true })
+      at = close + run
+    }
+    if (plain) parts.push({ text: plain, code: false })
+    let width = 1
+    while (loose.includes(width)) width++
+    const tick = '`'.repeat(width)
+    return parts.map((part, index) => part.code ? part.text : part.text.replace(mention, (found, offset: number) => {
+      const before = offset > 0 ? part.text[offset - 1] === '`' : index > 0
+      const after = offset + found.length < part.text.length ? part.text[offset + found.length] === '`' : index < parts.length - 1
+      return `${before ? ' ' : ''}${tick}${found}${tick}${after ? ' ' : ''}`
+    })).join('')
+  }
+  const out: string[] = []
+  let pending: string[] = []
+  let fence: { char: string; length: number } | undefined
+  const flush = () => { if (pending.length) out.push(inline(pending.join('\n'))); pending = [] }
+  for (const line of text.split('\n')) {
+    if (fence) {
+      out.push(line)
+      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
+      if (close && close[1]![0] === fence.char && close[1]!.length >= fence.length) fence = undefined
+      continue
+    }
+    const open = /^\s*(`{3,}(?=[^`]*$)|~{3,})/.exec(line)
+    if (open) { flush(); out.push(line); fence = { char: open[1]![0]!, length: open[1]!.length }; continue }
+    pending.push(line)
+  }
+  flush()
+  return out.join('\n')
 }
 
 /** The first line of a review's comment: the role, the Worker and its model, the review Work and the head it read. */

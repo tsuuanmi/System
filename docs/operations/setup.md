@@ -252,8 +252,9 @@ recommends one course.
 
    A Codex Account takes the same field. Restart the Host; `worker list` shows
    what each Worker offers. For a [review](work-and-clients.md#ask-for-a-review), give
-   the capability `review.finding` to an Account that does not write the changes: a
-   review goes only to a login that wrote no Attempt of the change it reads.
+   the capability `review.finding` to at least two Accounts, or to one that never
+   writes: every Account of a Host may write, and a review goes only to a login that
+   wrote no Attempt of the change it reads.
 
 2. **Submit**, with no repository. Write `brainstorm.yml`:
 

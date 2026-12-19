@@ -299,9 +299,9 @@ is about that head, whatever is pushed later. The Work holds no repository: it t
 slot like any Worker step, and it makes no branch, commit or Check. The Project
 defaults to the reviewed Work's, so its Memory is the one the Worker gets.
 
-**What the Worker is given**, besides the Task of the review: the Task of the reviewed
-Work in full; the report, the Check Verdict and the Worker of that Work and of each
-repair that landed on the pull request, in order; the pull request's number and URL;
+**What the Worker is given**, besides the Task of the review: for the Work and for each
+repair that landed on the pull request, in order, its Task in full as a Worker is given
+it, its report, its Check Verdict and its Worker; the pull request's number and URL;
 the head, the merge base and the `git diff` command between them; the Check command
 of the workspace. This evidence is an Artifact pinned at admission
 (`WorkerRequest.evidence`), and the worktree is at the head.
