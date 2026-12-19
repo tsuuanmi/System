@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { WorkerPort } from '@system/work'
+import { runAttempt } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { bootTree, fakeClaude, git, makeRepo, makeRequest, scratch } from './support/index.ts'
 
@@ -195,7 +196,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
 })
 
-test('how the CLI ends decides the Attempt: only a done result is captured, and every other end is failed with its reason', { timeout: 60_000 }, async (t) => {
+test('how the CLI ends decides the Attempt: final blocked and unmet results keep a pinned change, and other failures keep nothing', { timeout: 60_000 }, async (t) => {
   const { repo, root, worker, instructions } = await setup(t)
   const run = async (plan: Record<string, unknown>) => worker.run(await makeRequest(repo, { instructions: instructions(plan) }))
   const base = (await makeRequest(repo)).base.commit
@@ -204,7 +205,6 @@ test('how the CLI ends decides the Attempt: only a done result is captured, and 
   assert.deepEqual([unchanged.status, unchanged.change?.commit], ['succeeded', base], 'an unchanged worktree is the base itself')
   // The last column: a login that is out of quota or refused says nothing about the Task, so another Worker may take the step.
   const ends: [string, RegExp, string?][] = [
-    ['blocked', /^the Worker is blocked: the schema is missing$/],
     ['exit3', /exited with status 3: boom: the fake CLI crashed/],
     ['nostructured', /missing structured final result/],
     ['quota', /usage limit/, 'quota'],
@@ -214,9 +214,47 @@ test('how the CLI ends decides the Attempt: only a done result is captured, and 
     const result = await run({ mode, criteria: [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }] })
     assert.deepEqual([result.status, result.change, result.unavailable], ['failed', undefined, unavailable], mode)
     assert.match(result.reason!, reason, mode)
-    if (mode === 'blocked') assert.deepEqual(result.report, { status: 'blocked', reason: 'the schema is missing', criteria: [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }] })
     assert.ok(result.log !== undefined && result.prompt !== undefined, `${mode}: what the CLI printed and was given is kept`)
   }
+  const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }]
+  for (const [mode, file, content, reason] of [
+    ['blocked', 'half.txt', 'half done\n', 'the Worker is blocked: the schema is missing'],
+    ['edit', 'new.txt', 'a new file\n', 'the Worker is blocked'],
+  ]) {
+    const result = await run({ mode, criteria })
+    assert.equal(result.status, 'failed')
+    assert.equal(result.reason, reason)
+    assert.deepEqual(result.report, {
+      status: mode === 'blocked' ? 'blocked' : 'done',
+      reason: mode === 'blocked' ? 'the schema is missing' : 'edited README and added new.txt',
+      criteria,
+    })
+    assert.equal(result.unavailable, undefined)
+    assert.ok(result.log !== undefined && result.prompt !== undefined, `${mode}: what the CLI printed and was given is kept`)
+    assert.ok(result.change, 'a final result keeps the change')
+    assert.equal(git(repo, 'rev-list', '--parents', '-1', result.change.commit).trim(), `${result.change.commit} ${base}`)
+    assert.equal(git(repo, 'show', `${result.change.commit}:${file}`), content)
+    assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change.commit}`).trim(), result.change.commit)
+  }
+  // A CLI that did not end normally was interrupted, whatever it printed: nothing is kept.
+  const badExit = await run({ mode: 'blocked', criteria, exit: 2 })
+  assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
+  assert.match(badExit.reason!, /the Worker is blocked: the schema is missing/)
+  const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
+  assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
+  const captureRequest = await makeRequest(repo)
+  const captureFailed = await runAttempt({
+    root,
+    request: captureRequest,
+    turn: async () => {
+      // Preparation succeeded, but the base is unavailable when capture starts.
+      captureRequest.base.commit = 'f'.repeat(40)
+      return { completed: true, failure: 'the Worker is blocked: needs a decision' }
+    },
+  })
+  assert.equal(captureFailed.status, 'failed')
+  assert.equal(captureFailed.change, undefined)
+  assert.match(captureFailed.reason!, /^the Worker is blocked: needs a decision; could not capture the change:/)
   const extra = await run({ mode: 'text', text: 'a text nobody asked for' })
   assert.deepEqual([extra.status, extra.change], ['failed', undefined], 'a change step cannot return text in place of criteria')
   assert.match(extra.reason!, /invalid structured final result/)
