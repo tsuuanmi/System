@@ -35,9 +35,9 @@ someone else. The last column is the part System writes itself.
 | `artifacts` | DSH attachments for content-addressed bytes and the DSH storage domain for records, both on SQLite; SHA-256 of `node:crypto` | The identity of an Artifact and its occurrences |
 | `cli` | The operation table of `api`; zod's JSON Schema for flags and help | A flag reader. No command-line framework |
 | `git` | The `git` executable | A safe way to call it, and five operations |
-| `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses and the Sandbox | The Profile, the launcher, the readiness report and the Host lock |
+| `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses, credentials and the Sandbox | The Profile, the launcher, the readiness report and the Host lock |
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk), for the protocol and the stdio transport; the operation table of `api` | A loop that registers one tool per operation |
-| `runtime` | The Claude Code CLI: the agent, its own sandbox and permission rules, its structured result; the DSH subprocess service for process groups, signals and bounded output; `git` | The lifecycle of one Attempt and the settings of one run |
+| `runtime` | The Claude Code CLI: the agent, its own sandbox and permission rules, its structured result; the DSH subprocess service for process groups, signals and bounded output; the DSH credentials service for the token of each Account; `git` | The lifecycle of one Attempt and the settings of one run |
 | `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git` | The containment policy and the record of a run |
 | `work` | The DSH storage domain for durable records; zod for the record's schema; `artifacts` and `git` | Admission, the event record with its fold, and the controller |
 
@@ -89,7 +89,7 @@ Worker adapter, the Check runner under bubblewrap, and git. Only the `claude`
 executable is replaced, by a stand-in that the row's `command` setting selects and
 that does what a line in the Task tells it. It needs no account and no network, so
 it runs in CI on every pull request: when it passes, the path from a caller to a
-checked candidate works. The same adapter code runs the real CLI; that run is
+checked candidate works, across two Accounts when the first is out of quota. The same adapter code runs the real CLI; that run is
 [`runtime/tests/real-cli.test.ts`](runtime/tests/real-cli.test.ts), on request.
 
 ## Naming and new packages

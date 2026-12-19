@@ -6,79 +6,66 @@ import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
+import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerPort, WorkerRequest, WorkerResult } from '@system/work'
 import { runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { VENDOR_PHRASE, vendorFailure } from './vendor-text.ts'
+import { z } from 'zod'
 
 export const name = 'claude-code'
-export const inject = ['work', 'subprocess']
+export const inject = ['work', 'subprocess', 'credentials']
 
-export interface ClaudeCodeConfig {
-  /** The CLI to run. Default `claude`. */
-  command?: string
-  /** Passed as `--model`; absent, the CLI's own default. */
-  model?: string
-  /** The backstop for one Attempt. Default 60. */
-  timeoutMinutes?: number
-  /** Where Attempt directories go. Default `<tmpdir>/system-attempts`, outside the Host home so the Host home can be denied whole. */
-  root?: string
-  /** Absolute paths the Worker may not read, besides the Host home and the CLI's login file. */
-  denyRead?: string[]
-  /** Absolute paths the Worker's commands may write besides the worktree, for example a package manager's store. */
-  allowWrite?: string[]
-  /** Domains the Worker's commands may reach. Default none: no network. */
-  allowedDomains?: string[]
-}
-
-const KEYS = ['command', 'model', 'timeoutMinutes', 'root', 'denyRead', 'allowWrite', 'allowedDomains']
-/** Names the Worker in records. One row, one Worker, until Accounts give a row its own name. */
+/** The Worker on the operator's own login, when the row lists no Account. */
 const REF = 'claude-code/1'
+const TIERS = ['economy', 'standard', 'frontier'] as const
+const absolute = z.string().refine(isAbsolute, 'must be an absolute path')
 
-interface Settled {
-  command: string
-  model: string | undefined
-  timeoutMs: number
-  root: string
-  denyRead: string[]
-  allowWrite: string[]
-  allowedDomains: string[]
-}
+/** One login of the CLI. It keeps its state in a directory of its own and signs in with the token the credentials service holds under `tokenRef`. */
+const accountSchema = z
+  .object({
+    /** How records name the Worker: `claude-code/<number>`. A number is not given to another login later. */
+    ref: z.string().regex(/^claude-code\/[1-9][0-9]*$/, 'an Account is named claude-code/<number>'),
+    /** The name of the credential that holds this login's token, as `claude setup-token` prints it. */
+    tokenRef: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a credential name is a shell identifier'),
+    /** The CLI's config directory for this login (`CLAUDE_CONFIG_DIR`). Default `accounts/<ref>` in the Host home; a relative path is taken from `accounts` there. */
+    configDir: z.string().min(1).optional(),
+    /** The model of each tier this Account offers. A step that asks for a tier goes only to an Account that maps it. */
+    models: z.object({ economy: z.string().min(1).optional(), standard: z.string().min(1).optional(), frontier: z.string().min(1).optional() }).strict().default({}),
+    /** The steps this Account may take. */
+    capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
+  })
+  .strict()
 
-function strings(config: Record<string, unknown>, key: string, absolute: boolean): string[] {
-  const value = config[key] ?? []
-  if (!Array.isArray(value) || value.some((v) => typeof v !== 'string' || v === '')) throw new Error(`claude-code config: ${key} must be a list of non-empty strings`)
-  if (absolute && value.some((v) => !isAbsolute(v))) throw new Error(`claude-code config: ${key} must hold absolute paths, got ${JSON.stringify(value.find((v) => !isAbsolute(v)))}`)
-  return value as string[]
-}
+const configSchema = z
+  .object({
+    /** The CLI to run. */
+    command: z.string().min(1).default('claude'),
+    /** `--model` when an Account maps no model; absent, the CLI's own default. */
+    model: z.string().min(1).optional(),
+    /** The backstop for one Attempt, not a budget. Node reduces an out-of-range timer to 1 ms, so the range is checked. */
+    timeoutMinutes: z.number().positive().max(Math.floor((2 ** 31 - 1) / 60_000)).default(60),
+    /** Where Attempt directories go: outside the Host home, so the Host home can be denied. */
+    root: absolute.default(join(tmpdir(), 'system-attempts')),
+    /** Paths the Worker may not read, besides the Host home and the CLI's login file. */
+    denyRead: z.array(absolute).default([]),
+    /** Paths the Worker's commands may write besides the worktree, for example a package manager's store. */
+    allowWrite: z.array(absolute).default([]),
+    /** Domains the Worker's commands may reach. None: no network. */
+    allowedDomains: z.array(z.string().min(1)).default([]),
+    /** The logins to run on, one Worker each. None: one Worker, `claude-code/1`, on the operator's own login. */
+    accounts: z.array(accountSchema).default([]),
+  })
+  .strict()
+export type ClaudeCodeConfig = z.input<typeof configSchema>
+type Settled = z.output<typeof configSchema>
+/** An Account with its config directory settled. */
+type Signed = Settled['accounts'][number] & { configDir: string }
 
-/** Checks a row's config by hand and fills in the defaults; a wrong field is an error that names it. */
-function settle(input: unknown): Settled {
-  if (input !== undefined && (typeof input !== 'object' || input === null || Array.isArray(input))) throw new Error('claude-code config must be an object')
-  const config = (input ?? {}) as Record<string, unknown>
-  for (const key of Object.keys(config)) if (!KEYS.includes(key)) throw new Error(`claude-code config: unknown field ${key} (known: ${KEYS.join(', ')})`)
-  const text = (key: string, fallback: string | undefined): string | undefined => {
-    const value = config[key]
-    if (value === undefined) return fallback
-    if (typeof value !== 'string' || value === '') throw new Error(`claude-code config: ${key} must be a non-empty string`)
-    return value
-  }
-  const minutes = config.timeoutMinutes ?? 60
-  const ms = typeof minutes === 'number' ? minutes * 60_000 : NaN
-  // Node reduces an out-of-range timer to 1 ms, turning a wide backstop into an immediate stop.
-  if (!(ms >= 1 && ms <= 2 ** 31 - 1)) throw new Error(`claude-code config: timeoutMinutes must be a number of minutes up to ${Math.floor((2 ** 31 - 1) / 60_000)}, got ${JSON.stringify(minutes)}`)
-  const root = text('root', join(tmpdir(), 'system-attempts'))!
-  if (!isAbsolute(root)) throw new Error(`claude-code config: root must be an absolute path, got ${JSON.stringify(root)}`)
-  return {
-    command: text('command', 'claude')!,
-    model: text('model', undefined),
-    timeoutMs: ms,
-    root,
-    denyRead: strings(config, 'denyRead', true),
-    allowWrite: strings(config, 'allowWrite', true),
-    allowedDomains: strings(config, 'allowedDomains', false),
-  }
+/** The credentials service, as far as this row uses it. */
+export interface Credentials {
+  resolve(ref: CredentialRef): Promise<{ value: string } | undefined>
 }
 
 /** The structured result the Worker ends with. */
@@ -163,6 +150,8 @@ function settingsFor(config: Pick<Settled, 'allowWrite' | 'allowedDomains'>, wor
 
 interface ClaudeResult {
   is_error?: boolean
+  /** The HTTP status of the API error behind a failed result: 401 for a login the API refuses, 429 for a limit. */
+  api_error_status?: number | null
   result?: unknown
   structured_output?: unknown
   subtype?: string
@@ -217,6 +206,7 @@ interface Parsed {
   message: string
   /** The CLI printed no `result` event at all. */
   noResult?: true
+  apiStatus?: number
   summary?: string
   usage?: { inputTokens: number; outputTokens: number; costUsd?: number }
 }
@@ -241,7 +231,10 @@ function parse(stdout: string): Parsed {
   const byModel = results.every((r) => r.modelUsage && Object.keys(r.modelUsage).length > 0)
   const usage = totalUsage(results, byModel)
   const base = { ...(usage ? { usage } : {}) }
-  if (last.is_error !== false) return { ...base, ok: false, message: String(last.result ?? last.subtype ?? 'Claude Code reported an error') }
+  if (last.is_error !== false) {
+    const apiStatus = typeof last.api_error_status === 'number' ? { apiStatus: last.api_error_status } : {}
+    return { ...base, ...apiStatus, ok: false, message: String(last.result ?? last.subtype ?? 'Claude Code reported an error') }
+  }
   const final = finalResult(last.structured_output)
   if (typeof final === 'string') return { ...base, ok: false, message: final }
   if (final.status === 'blocked') return { ...base, ok: false, message: `the Worker is blocked: ${final.reason || 'no reason given'}` }
@@ -259,14 +252,14 @@ function finalResult(value: unknown): { status: 'done' | 'blocked'; reason: stri
 }
 
 /** The command line of one run: the prompt is on stdin, not here. */
-function argvFor(config: Pick<Settled, 'command' | 'model'>, settingsFile: string): string[] {
+function argvFor(command: string, model: string | undefined, settingsFile: string): string[] {
   return [
-    config.command,
+    command,
     '-p',
     '--output-format',
     'stream-json',
     '--verbose',
-    ...(config.model ? ['--model', config.model] : []),
+    ...(model ? ['--model', model] : []),
     '--permission-mode',
     'acceptEdits',
     '--settings',
@@ -290,36 +283,74 @@ function argvFor(config: Pick<Settled, 'command' | 'model'>, settingsFile: strin
   ]
 }
 
-/** The Worker, ready to run Attempts. `deps.subprocess` is the DSH subprocess service. */
-export function claudeCodeWorker(input: unknown, deps: { subprocess: SubprocessRuntime }): WorkerPort {
-  const config = settle(input)
-  return {
-    ref: REF,
+/** The Host home, which the launcher sets for every row. */
+const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
+
+/**
+ * The Workers of the row, ready to run Attempts: one for each Account, or one on the operator's own login when the row
+ * lists no Account. `deps.subprocess` and `deps.credentials` are the DSH services.
+ */
+export function claudeCodeWorkers(input: unknown, deps: { subprocess: SubprocessRuntime; credentials?: Credentials }): WorkerPort[] {
+  const parsed = configSchema.safeParse(input ?? {})
+  if (!parsed.success) throw new Error(`the config of the claude-code row is not valid: ${z.prettifyError(parsed.error)}`)
+  const config = parsed.data
+  const worker = (ref: string, capabilities: string[], account?: Signed): WorkerPort => ({
+    ref,
     runtime: 'claude-code',
-    capabilities: ['develop.implement'],
+    capabilities,
     run(request) {
       mkdirSync(config.root, { recursive: true, mode: 0o700 })
       const root = realpathSync(config.root)
-      return runAttempt({ request, root, timeoutMs: config.timeoutMs, turn: (turn) => turnOf(config, deps.subprocess, request, turn) })
+      return runAttempt({ request, root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, request, turn, account) })
     },
-  }
+  })
+  if (config.accounts.length === 0) return [worker(REF, ['develop.implement'])]
+  if (!deps.credentials) throw new Error('the claude-code row lists Accounts, and no credentials service holds their tokens')
+  const refs = config.accounts.map((account) => account.ref)
+  const twice = refs.find((ref, index) => refs.indexOf(ref) !== index)
+  if (twice !== undefined) throw new Error(`the config of the claude-code row lists the Account ${twice} twice`)
+  return config.accounts.map((account) => {
+    const given = account.configDir ?? account.ref
+    const dir = isAbsolute(given) ? given : join(hostHome(), 'accounts', given)
+    mkdirSync(dir, { recursive: true, mode: 0o700 })
+    const tiers = TIERS.filter((tier) => account.models[tier] !== undefined).map((tier) => `tier.${tier}`)
+    return worker(account.ref, [...account.capabilities, ...tiers], { ...account, configDir: realpathSync(dir) })
+  })
 }
 
-async function turnOf(config: Settled, subprocess: SubprocessRuntime, request: WorkerRequest, { worktree, dir, signal }: TurnContext): Promise<TurnOutcome> {
+async function turnOf(
+  config: Settled,
+  deps: { subprocess: SubprocessRuntime; credentials?: Credentials },
+  request: WorkerRequest,
+  { worktree, dir, signal }: TurnContext,
+  account?: Signed,
+): Promise<TurnOutcome> {
   const text = prompt(request, worktree)
-  const denied = [...new Set([...hostPaths(), ...config.denyRead])]
+  // The token is read for each Attempt, so a token the operator replaced is used by the next one.
+  const token = account && (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
+  if (account && !token) return { failure: `the credential ${account.tokenRef} of the Account ${account.ref} is not set`, unavailable: 'signed-out', prompt: text }
+  const model = account ? ((request.tier ? account.models[request.tier] : account.models.standard) ?? config.model) : config.model
+  const denied = [...new Set([...hostPaths(), ...(account ? [account.configDir] : []), ...config.denyRead])]
   const inside = denied.find((p) => worktree === p || worktree.startsWith(`${p}/`))
   if (inside !== undefined) return { failure: `the attempt root ${config.root} is inside ${inside}, which a Worker may not read: set root elsewhere`, prompt: text }
   const settingsFile = join(dir, 'settings.json')
+  // The CLI signs in with the token and keeps its state in the Account's directory. Its commands get neither: the CLI
+  // sources CLAUDE_ENV_FILE before each one, which takes the token out of their environment, and the directory is denied.
+  const login: Record<string, string> = {}
+  if (account) {
+    const envFile = join(dir, 'env.sh')
+    writeFileSync(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', { mode: 0o600 })
+    Object.assign(login, { CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token!, CLAUDE_ENV_FILE: envFile })
+  }
   writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, await gitGuards(request.base.repository)), null, 2)}\n`, { mode: 0o600 })
   const started = Date.now()
   let outcome: { exitCode: number | null; signal: string | null }
   const handle = (() => {
     try {
-      return spawn(subprocess, {
-        argv: argvFor(config, settingsFile),
+      return spawn(deps.subprocess, {
+        argv: argvFor(config.command, model, settingsFile),
         cwd: worktree,
-        env: { ...workerEnv(), CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
+        env: { ...workerEnv(), ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
         stdin: text,
         signal,
       })
@@ -343,14 +374,16 @@ async function turnOf(config: Settled, subprocess: SubprocessRuntime, request: W
   if (!parsed.ok) {
     // The CLI's own account, when it gave one; without a result event its exit status and the end of stderr are all there is.
     if (parsed.noResult) return { ...kept, failure: clip(`${config.command} ${exited ? status : 'printed no result event'}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
-    const kind = vendorFailure(parsed.message)
-    return { ...kept, failure: clip(kind ? `${VENDOR_PHRASE[kind]}: ${parsed.message}` : parsed.message) }
+    // The HTTP status the CLI reports says it first; its words are read only where it gives none.
+    const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message)
+    // Out of quota or signed out is about the login, not the Task: the controller may ask another Worker.
+    const unavailable = kind === 'quota' || kind === 'signed-out' ? { unavailable: kind } : {}
+    return { ...kept, ...unavailable, failure: clip(kind ? `${VENDOR_PHRASE[kind]}: ${parsed.message}` : parsed.message) }
   }
   if (exited) return { ...kept, failure: clip(`${config.command} ${status}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
   return { ...kept, ...(parsed.summary === undefined ? {} : { summary: parsed.summary }) }
 }
 
 export function apply(ctx: Context, config: unknown): void {
-  const worker = claudeCodeWorker(config, { subprocess: ctx.subprocess })
-  ctx.effect(() => ctx.work.registerWorker(worker))
+  for (const worker of claudeCodeWorkers(config, { subprocess: ctx.subprocess, credentials: ctx.credentials })) ctx.effect(() => ctx.work.registerWorker(worker))
 }

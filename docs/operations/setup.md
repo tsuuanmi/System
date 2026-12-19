@@ -101,10 +101,49 @@ with one entry for each row the
    the repository, at the candidate; nothing is pushed or merged, and its
    `acceptance` stays `unverified`.
 
+## Add an Account
+
+A Worker runs on the operator's own Claude Code login until the Profile lists
+Accounts. Each Account is another login, and a step moves on to the next one when
+an Account is out of quota.
+
+1. **Get the token.** Signed in to that login, `claude setup-token` prints a
+   long-lived token.
+
+2. **Store it** in `.credentials.yaml` in the Host home, readable by you alone
+   (`chmod 600`), under a name you choose:
+
+   ```yaml
+   version: 1
+   refs:
+     CLAUDE_CODE_OAUTH_TOKEN_2: <the token>
+   ```
+
+3. **List the Account** in `cordis.patch.yml`, with the model of each tier it
+   offers:
+
+   ```yaml
+   - id: claude-code
+     config:
+       accounts:
+         - ref: claude-code/2
+           tokenRef: CLAUDE_CODE_OAUTH_TOKEN_2
+           models: { economy: haiku, standard: sonnet, frontier: opus }
+   ```
+
+4. **Restart the Host and look.** `pnpm --silent system worker list` names each
+   Worker, what it offers, and whether it was last seen out of quota or signed
+   out. `work submit --tier economy` asks for a tier; without one a Worker runs
+   its `standard` model.
+
+The [`runtime`](../../packages/runtime/README.md#accounts) package owns the fields,
+and [`work`](../../packages/work/README.md#routing) how a step finds its Worker.
+
 ## Where a Host keeps its state
 
 In the Host home: `SYSTEM_HOME`, or `~/.system`. A Host creates `state.sqlite`,
-its attachments and `host.sock` there and leaves anything else in it alone. Set
+its attachments, `host.sock` and a directory for each Account there, and leaves
+anything else in it alone. Set
 `SYSTEM_HOME` to a scratch directory to try something without touching that home;
 the tests always do. The launcher never uses `~/.dsh` or a `DSH_HOME` from the
 environment, so a DSH installation on the same machine is left alone. The

@@ -25,7 +25,7 @@ let ctx: Context
 let work: WorkService
 let seen: { worker: WorkerRequest[]; check: CheckRequest[] }
 let unregister: { worker(): void; check(): void }
-let behave: { worker(request: WorkerRequest): Promise<WorkerResult>; check(request: CheckRequest): Promise<CheckResult> }
+let behave: { worker(request: WorkerRequest, ref: string): Promise<WorkerResult>; check(request: CheckRequest): Promise<CheckResult> }
 
 async function repository(path: string): Promise<void> {
   mkdirSync(path, { recursive: true })
@@ -70,14 +70,14 @@ async function start(): Promise<void> {
   unregister = { worker: registerWorker(), check: registerCheck() }
 }
 
-const registerWorker = () =>
+const registerWorker = (ref = 'fake/1', capabilities = ['develop.implement']) =>
   work.registerWorker({
-    ref: 'fake/1',
+    ref,
     runtime: 'fake',
-    capabilities: ['develop.implement'],
+    capabilities,
     run: (request) => {
       seen.worker.push(request)
-      return behave.worker(request)
+      return behave.worker(request, ref)
     },
   })
 const registerCheck = () =>
@@ -224,7 +224,7 @@ test('admission refuses what the Host could not carry out, and records nothing f
   await assert.rejects(submit({ ref: 'no-such-branch' }), refused(/the ref no-such-branch names no commit/))
   unregister.worker()
   const other = work.registerWorker({ ref: 'fake/2', runtime: 'fake', capabilities: ['research.answer'], run: () => Promise.reject(new Error('never asked')) })
-  await assert.rejects(submit(), refused(/no Worker with capability develop.implement is ready/))
+  await assert.rejects(submit(), refused(/no Worker with develop.implement is ready/))
   other()
   unregister.worker = registerWorker()
   unregister.check()
@@ -291,9 +291,9 @@ test('Works take their turn one at a time, and each says what it is waiting for'
   let release!: () => void
   const held = new Promise<void>((done) => (release = done))
   const original = behave.worker
-  behave.worker = async (request) => {
+  behave.worker = async (request, ref) => {
     await held
-    return original(request)
+    return original(request, ref)
   }
   const first = await submit()
   const second = await submit()
@@ -335,3 +335,29 @@ test('stopping the Host cancels the running Attempt, and a restart finds every W
   const again = await submit({ task: 'Finished before the restart.' })
   assert.deepEqual({ work: again.work, status: again.status, duplicate: again.duplicate }, { work: done.id, status: 'succeeded', duplicate: true }, 'the request still finds its Work')
 })
+
+test('a step goes to the Worker used least recently, moves on when that Worker is out of quota, and fails when none is left', async () => {
+  const second = registerWorker('fake/2', ['develop.implement', 'tier.economy'])
+  const succeed = behave.worker
+  const attempts = (view: WorkView) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.status, attempt.unavailable])
+  const run = async (over: Partial<Input<'work.submit'>> = {}) => finished((await submit(over)).work)
+
+  assert.equal(new Set([await run(), await run()].map((view) => attempts(view)[0]![0])).size, 2, 'two Works in a row use two Workers')
+  // A tier narrows the choice to the Workers that offer it, whoever's turn it is, and the Worker is told the tier.
+  for (const _ of [1, 2]) assert.deepEqual(attempts(await run({ tier: 'economy' })), [['fake/2', 'succeeded', undefined]])
+  assert.equal(seen.worker.at(-1)!.tier, 'economy')
+  await assert.rejects(submit({ tier: 'frontier' }), refused(/no Worker with develop.implement, tier.frontier is ready/))
+
+  behave.worker = async (request, ref) => (ref === 'fake/1' ? { status: 'failed', reason: 'the Account is out of quota', unavailable: 'quota' } : succeed(request, ref))
+  const moved = await run()
+  assert.deepEqual([moved.status, attempts(moved)], ['succeeded', [['fake/1', 'failed', 'quota'], ['fake/2', 'succeeded', undefined]]], 'the same Work goes on with the next Worker')
+  assert.deepEqual(work.workers().map((worker) => [worker.ref, worker.limited?.kind]), [['fake/1', 'quota'], ['fake/2', undefined]])
+  assert.deepEqual(attempts(await run()), [['fake/2', 'succeeded', undefined]], 'a Worker known to be out of quota is asked last')
+
+  behave.worker = async () => ({ status: 'failed', reason: 'the Account is out of quota', unavailable: 'quota' })
+  const none = await run()
+  assert.equal(none.status, 'failed')
+  assert.match(none.reason ?? '', /^step implement failed: no Worker is left for develop.implement: fake\/2 \(quota\), fake\/1 \(quota\)$/)
+  second()
+})
+

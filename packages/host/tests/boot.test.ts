@@ -36,6 +36,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox and Verifiers 
       { id: 'attachment-local', name: '@deepseek-ai/dsh-attachment-local', state: 'mounted' },
       { id: 'subprocess', name: '@deepseek-ai/dsh-subprocess-local', state: 'mounted' },
       { id: 'sandbox', name: '@deepseek-ai/dsh-sandbox-local', state: 'disabled' },
+      { id: 'credentials', name: '@deepseek-ai/dsh-credentials-local', state: 'mounted' },
       { id: 'artifacts', name: '@system/artifacts', state: 'mounted' },
       { id: 'work', name: '@system/work', state: 'mounted' },
       { id: 'claude-code', name: '@system/runtime/claude-code', state: 'mounted' },

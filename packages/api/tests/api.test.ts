@@ -39,6 +39,7 @@ function handlers(seen: unknown[] = []): Handlers {
       return view
     },
     'work.list': () => ({ works: [] }),
+    'worker.list': () => ({ workers: [] }),
     'artifact.read': () => {
       throw new Error('the store is on fire')
     },
@@ -145,7 +146,7 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
 })
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
-  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.list', 'artifact.read'])
+  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.list', 'worker.list', 'artifact.read'])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)

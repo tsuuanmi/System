@@ -6,7 +6,8 @@ implements the `WorkerPort` of [`work`](../work/README.md).
 
 Built on the Claude Code CLI, which is the agent and brings its own sandbox,
 permission rules and structured result; on the DSH subprocess service, which owns
-the process group, the signals and the bounded output; and on
+the process group, the signals and the bounded output; on the DSH credentials
+service, which holds the token of each Account; and on
 [`git`](../git/README.md) for the worktree and the capture.
 
 ## What is here
@@ -37,23 +38,62 @@ pass, and ends with a structured result: `done`, or `blocked` with the reason.
 - id: claude-code
   name: '@system/runtime/claude-code'
   config:
-    model: sonnet
     allowWrite: [/home/me/.local/share/pnpm/store]
     allowedDomains: [registry.npmjs.org]
+    accounts:
+      - ref: claude-code/2
+        tokenRef: CLAUDE_CODE_OAUTH_TOKEN_2
+        models: { economy: haiku, standard: sonnet, frontier: opus }
+      - ref: claude-code/3
+        tokenRef: CLAUDE_CODE_OAUTH_TOKEN_3
+        models: { standard: sonnet }
 ```
 
-It registers one Worker, `claude-code/1`, for the step `develop.implement`. Every
-field is optional; an unknown or wrong field stops the row and names the field.
+It registers one Worker for each Account. With no Account it registers one Worker,
+`claude-code/1`, on the operator's own login, for the step `develop.implement`.
+Every field is optional; an unknown or wrong field stops the row and names the
+field. A patch replaces the whole config of a row, so it carries every field the
+row should have.
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `command` | `claude` | The CLI. |
-| `model` | the CLI's default | `--model`. |
+| `model` | the CLI's default | `--model`, where an Account maps no model. |
 | `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. |
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home. |
 | `allowWrite` | `[]` | Absolute paths its commands may write, besides the worktree. |
 | `allowedDomains` | `[]` | Domains its commands may reach. None: no network. |
+| `accounts` | `[]` | The logins to run on, one Worker each: [Accounts](#accounts). |
+
+### Accounts
+
+An Account is one login of the CLI other than the operator's own.
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `ref` | required | `claude-code/<number>`: how a Work record and `worker.list` name the Worker. |
+| `tokenRef` | required | The name under which the credentials service holds the login's token. |
+| `models` | `{}` | The model of each tier: `economy`, `standard`, `frontier`. The Worker offers `tier.<name>` for each tier mapped, and a Work submitted with a tier goes only to a Worker that offers it. Without a tier the Worker runs `standard`, else the row's `model`. |
+| `capabilities` | `[develop.implement]` | The steps the Account may take. |
+| `configDir` | `accounts/<ref>` in the Host home | The CLI's own directory for this login (`CLAUDE_CONFIG_DIR`): its sessions and settings. |
+
+The token is the one `claude setup-token` prints for that login. It goes in
+`.credentials.yaml` in the Host home, which the `credentials` row of the Profile
+reads and which only its owner may read. It is read again for each Attempt, so a
+token that was replaced is used by the next one.
+
+```yaml
+version: 1
+refs:
+  CLAUDE_CODE_OAUTH_TOKEN_2: <the token>
+```
+
+An Attempt whose login is out of quota, rate limited or refused ends `failed` with
+`unavailable` set to `quota` or `signed-out`, which tells
+[`work`](../work/README.md#routing) to give the step to another Worker. The HTTP
+status the CLI reports (429, 401) decides it; the CLI's wording is read only where
+it reports none. A `tokenRef` that holds no value is `signed-out` too.
 
 ## Confinement
 
@@ -70,6 +110,7 @@ never captured). The `sandbox` row of the Profile stays disabled.
 | The operator's own setup | `--setting-sources project`, an empty MCP configuration and no slash commands: none of the operator's hooks, plugins, skills or MCP servers. The repository's own `AGENTS.md` is read. |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
 | Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and System's commit identity. Nothing else of the Host's. |
+| An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get neither: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets the token before each command, and the directory is denied like the Host home. `HOME` stays the operator's, so a command finds the same toolchain on every Account. |
 
 ### Seen with the real CLI
 
@@ -87,12 +128,24 @@ Claude Code 2.1.353, `--model haiku`, throwaway repositories, 2026-12-19:
   operator's hooks; with them none.
 - The CLI's own temporary directory (`/tmp/claude-<uid>`) is writable, so a probe of
   "outside" placed there proves nothing; the test uses `/var/tmp`.
+- `CLAUDE_CONFIG_DIR` set to an empty directory, with no token: "Not logged in ·
+  Please run /login", exit status 1, no cost. The operator's login is not used.
+- A token the API refuses: `api_error_status: 401`, "Failed to authenticate. API
+  Error: 401 Invalid bearer token".
+- A variable that the `CLAUDE_ENV_FILE` unsets is absent from a Bash command's
+  environment, and present without the file. A command sees four processes in
+  `/proc`, none of them the CLI. Tried with a stand-in variable on the operator's
+  login.
+- Bash commands run with the CLI's config directory denied; `ls` shows it empty.
+- `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, the CLI's own switch for keeping its login
+  from its commands, broke its sandbox here (`bwrap: Can't create file at
+  /run/docker.sock`, bubblewrap 0.4.0), so it is not used.
 
 ### Known limits
 
-- **The Worker uses the operator's own Claude Code login**, so `HOME` is the real
-  home. The Worker cannot read the login file, and the CLI process itself is not
-  sandboxed. Accounts with a home of their own remove this.
+- **With no Account the Worker uses the operator's own Claude Code login.** `HOME`
+  is the operator's home either way. The Worker cannot read the login file, and
+  the CLI process itself is not sandboxed.
 - The CLI's documentation says its sandbox is not a hard security boundary. Only
   Bash commands are sandboxed; the rules for the other tools match text.
 - Sandboxed commands can **read** most of the disk that is not denied: other
@@ -101,8 +154,10 @@ Claude Code 2.1.353, `--model haiku`, throwaway repositories, 2026-12-19:
 - Network is off by default, so a Worker cannot install packages: dependencies come
   from the checkout or from a store in `allowWrite`.
 
-Not verified: a run that meets the real quota or a sign-out (the wording is tested
-only on a stand-in message), `allowedDomains` with a real domain, macOS.
+Not verified: an Attempt on a real Account (the token path ran only against the
+stand-in CLI), that the env file removes the token itself and not only a stand-in
+variable, a run that meets the real quota (its wording is tested on a stand-in
+message), `allowedDomains` with a real domain, macOS.
 
 ## Tests
 

@@ -22,6 +22,8 @@ export interface TurnContext {
 /** What the adapter found. A `failure` is the one-line reason the turn failed; without one the turn is taken as done. */
 export interface TurnOutcome {
   failure?: string
+  /** With a failure: the Worker itself could not work (out of quota, signed out), so another Worker may take the step. */
+  unavailable?: WorkerResult['unavailable']
   summary?: string
   log?: string
   prompt?: string
@@ -93,7 +95,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     }
     if (request.signal.aborted) return cancelled()
     if (timedOut) return { ...carry(outcome), status: 'failed', reason: `attempt timed out after ${describe(o.timeoutMs!)}` }
-    if (failure !== undefined) return { ...carry(outcome), status: 'failed', reason: failure }
+    if (failure !== undefined) return { ...carry(outcome), status: 'failed', reason: failure, ...(outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }) }
     try {
       const subject = request.step
       const change = await captureTree(repository, worktree, commit, `system: ${subject} of ${request.work}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`)

@@ -24,8 +24,8 @@ function git(cwd: string, ...args: string[]): string {
 }
 const branchOf = (repo: string, work: string) => spawnSync('git', ['rev-parse', '--verify', '--quiet', `refs/heads/system/${work}`], { cwd: repo, encoding: 'utf8' }).stdout.trim()
 
-/** A Host home and a repository it may work in, whose Check is its tests. The Worker's CLI is the stand-in. */
-function site(t: TestContext): { dir: string; home: string; repo: string } {
+/** A Host home and a repository it may work in, whose Check is its tests. The Worker's CLI is the stand-in, on the `accounts` given. */
+function site(t: TestContext, accounts: object[] = []): { dir: string; home: string; repo: string } {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-e2e-')))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const home = join(dir, 'home')
@@ -39,7 +39,7 @@ function site(t: TestContext): { dir: string; home: string; repo: string } {
   // The operator's settings: YAML, of which JSON is a part.
   const settings = [
     { id: 'work', config: { workspaces: [{ path: repo, check: { name: 'tests', run: 'node --test', timeoutSeconds: 120 } }] } },
-    { id: 'claude-code', config: { command: fakeClaude, root: join(dir, 'attempts') } },
+    { id: 'claude-code', config: { command: fakeClaude, root: join(dir, 'attempts'), accounts } },
   ]
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
   return { dir, home, repo }
@@ -121,6 +121,40 @@ test('a caller submits a Task through MCP: a Worker changes a worktree, the Chec
   assert.match((await call(socketPath(home), 'artifact.read', { artifact: view.check!.stdout! })).text, /pass 1/)
   const status = await call(socketPath(home), 'host.status', {})
   assert.deepEqual([status.ready, status.works], [true, { total: 1, running: 0 }])
+})
+
+test('a Work whose Account is out of quota goes on with the next Account, each signed in with its own token, and the next Work starts where there is quota', { timeout: 240_000 }, async (t) => {
+  const { dir, home, repo } = site(t, [
+    { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE' },
+    { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', models: { economy: 'haiku' } },
+  ])
+  // The operator's credentials file, as the credentials row reads it.
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_ONE: token-one\n  TOKEN_TWO: token-two\n', { mode: 0o600 })
+  await serve(t, home)
+  const out = join(dir, 'seen.json')
+  const run = async (words: string) => finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, out, quotaTokens: ['token-one'] }) })).work)
+  const attempts = (view: Result<'work.show'>) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.status, attempt.unavailable])
+
+  const first = await run('Add sum with a test.')
+  assert.equal(first.status, 'succeeded', first.reason)
+  assert.deepEqual(attempts(first), [
+    ['claude-code/1', 'failed', 'quota'],
+    ['claude-code/2', 'succeeded', undefined],
+  ])
+  assert.match(first.steps[0]!.attempts[0]!.reason ?? '', /out of quota or rate limited/)
+  assert.equal(first.integration.branch, `system/${first.id}`, 'the Work a second Account finished is checked and integrated like any other')
+  const { env } = JSON.parse(readFileSync(out, 'utf8'))
+  assert.deepEqual([env.CLAUDE_CODE_OAUTH_TOKEN, env.CLAUDE_CONFIG_DIR], ['token-two', join(home, 'accounts', 'claude-code', '2')])
+
+  const listed = JSON.parse(system(home, 'worker', 'list').stdout).workers
+  assert.deepEqual(
+    listed.map((worker: Result<'worker.list'>['workers'][number]) => [worker.ref, worker.capabilities, worker.limited?.kind]),
+    [
+      ['claude-code/1', ['develop.implement'], 'quota'],
+      ['claude-code/2', ['develop.implement', 'tier.economy'], undefined],
+    ],
+  )
+  assert.deepEqual(attempts(await run('Add sum once more.')), [['claude-code/2', 'succeeded', undefined]], 'no Attempt is spent on the Account known to be out of quota')
 })
 
 test('a candidate that fails the Check is not integrated: the Work fails and no branch is made', { timeout: 240_000 }, async (t) => {

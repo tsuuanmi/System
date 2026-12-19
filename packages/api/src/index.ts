@@ -17,6 +17,12 @@ export type GitTree = z.infer<typeof gitTree>
 
 /** `running` covers a Work that waits; `waiting` on the Work then says for what. */
 export const workStatus = z.enum(['running', 'succeeded', 'failed'])
+/** How strong a model a step asks for. An Account maps each tier it offers to a model. */
+export const tier = z.enum(['economy', 'standard', 'frontier'])
+export type Tier = z.infer<typeof tier>
+/** Why a Worker could not take an Attempt although nothing is wrong with the Task: another Worker may. */
+export const unavailable = z.enum(['quota', 'signed-out'])
+export type Unavailable = z.infer<typeof unavailable>
 export type WorkStatus = z.infer<typeof workStatus>
 
 /** What a Runtime reported an Attempt used. Each figure is absent when the Runtime did not report it. */
@@ -32,6 +38,8 @@ export const attemptView = z
     status: z.enum(['running', 'succeeded', 'failed', 'cancelled', 'lost']),
     worker: z.string().optional(),
     reason: z.string().optional(),
+    /** Set when the Worker was out of quota or signed out: the step went on to another Worker. */
+    unavailable: unavailable.optional(),
     summary: z.string().optional(),
     /** Artifacts: what the Worker printed, and the prompt it was given. */
     log: id.optional(),
@@ -143,6 +151,7 @@ export const operations = {
         task: z.string().min(1).describe('The instructions for the Worker: what to change, and what shows it is done.'),
         workflow: z.literal('develop').default('develop').describe('The Workflow. `develop` is the one bundled so far.'),
         ref: z.string().min(1).default('HEAD').describe('The commit, branch or tag the Task starts from. It is pinned to a commit at admission.'),
+        tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),
         key: z.string().min(1).optional().describe('An idempotency key. Without one, the request itself is the key; pass a new key to run the same Task again.'),
       })
       .strict(),
@@ -159,6 +168,20 @@ export const operations = {
     read: true,
     params: z.object({}).strict(),
     result: z.object({ works: z.array(z.object({ id, status: workStatus, repository: z.string(), admittedAt: z.string(), reason: z.string().optional() }).strict()) }).strict(),
+  }),
+  'worker.list': operation({
+    summary: 'List the Workers ready on this Host, each with what it can do and whether it was last seen out of quota or signed out.',
+    read: true,
+    params: z.object({}).strict(),
+    result: z
+      .object({
+        workers: z.array(
+          z
+            .object({ ref: z.string(), runtime: z.string(), capabilities: z.array(z.string()), limited: z.object({ kind: unavailable, at: z.string() }).strict().optional() })
+            .strict(),
+        ),
+      })
+      .strict(),
   }),
   'artifact.read': operation({
     summary: 'Read an Artifact as text, such as a Task, a Worker log or the output of the Check. A long one is read in parts with offset.',

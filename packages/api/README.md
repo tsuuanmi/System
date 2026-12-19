@@ -11,9 +11,10 @@ generated from this table, so the two always offer the same operations. Built on
 | Operation | Changes state | What it does |
 | --- | --- | --- |
 | `host.status` | No | Whether the Host is ready, the rows its Profile mounted, how many Works it holds. |
-| `work.submit` | Yes | Admits a Work on a repository: `repository`, `task`, `workflow` (default `develop`), `ref` (default `HEAD`), `key`. The receipt names the Work and the exact base commit. The same request again returns the same Work with `duplicate: true`. |
+| `work.submit` | Yes | Admits a Work on a repository: `repository`, `task`, `workflow` (default `develop`), `ref` (default `HEAD`), `tier` (`economy`, `standard` or `frontier`), `key`. The receipt names the Work and the exact base commit. The same request again returns the same Work with `duplicate: true`. |
 | `work.show` | No | One Work by its ID: status, what it waits for, its steps and Attempts, the candidate, the Check result, the integration and the events. |
-| `work.list` | No | Every Work, oldest first. |
+| `work.list` | No | Every Work, newest first. |
+| `worker.list` | No | The Workers ready on the Host: what each offers, and whether it was last seen out of quota or signed out. |
 | `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. |
 
 No operation asks for a confirmation or an Approval: the Development phase lets a

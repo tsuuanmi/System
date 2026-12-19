@@ -10,6 +10,7 @@
     "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/dsh-app-boot": "catalog:",
     "@deepseek-ai/dsh-attachment-local": "catalog:",
+    "@deepseek-ai/dsh-credentials-local": "catalog:",
     "@deepseek-ai/dsh-sandbox-local": "catalog:",
     "@deepseek-ai/dsh-storage": "catalog:",
     "@deepseek-ai/dsh-storage-domain": "catalog:",

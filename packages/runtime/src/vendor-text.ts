@@ -1,7 +1,7 @@
 /**
  * THE VENDOR-TEXT EXCEPTION. Where the Claude Code CLI offers no machine-readable error (a code, an HTTP status, a typed
  * event) its message is read here, and nowhere else; a reword by the vendor is fixed in this one file. The result is a
- * phrase for the Attempt's reason, since a `WorkerResult` has no failure fields yet.
+ * phrase for the Attempt's reason and, for a quota or a sign-out, the `unavailable` of the `WorkerResult`.
  */
 
 /** The messages that mean the login is out of quota or credits, or rate limited. */

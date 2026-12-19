@@ -40,15 +40,15 @@ approved as holding no sensitive data
 
 ## How a Work moves
 
-1. **Admission.** The repository must be an approved workspace, and a Worker and
-   the Check runner must be registered. The ref is resolved to an exact commit,
+1. **Admission.** The repository must be an approved workspace, and a Worker that
+   can take each step and the Check runner must be registered. The ref is resolved to an exact commit,
    and that commit, the Task, the Workflow's steps and the Check are pinned in the
    first event. The Work ID is derived from the idempotency key (the caller's
    `key`, or one made of the repository, the Task, the Workflow and the base
    commit), so the same request finds its Work. One key for two different requests
    is refused.
-2. **Worker step.** The Worker gets the pinned base and the Check it will have to
-   pass. Its change is accepted only as exactly one commit on the base, present in
+2. **Worker step.** A Worker is chosen ([Routing](#routing)). It gets the pinned
+   base and the Check it will have to pass. Its change is accepted only as exactly one commit on the base, present in
    the repository. An unchanged worktree is a failed step.
 3. **Check step.** The Check runs on that exact commit and the result must name it.
    A failure or a time-out is a `fail` Verdict.
@@ -59,10 +59,28 @@ approved as holding no sensitive data
 Works run one at a time, in the order they were admitted. Nothing else about a
 Work is stored than its events; status, steps and `waiting` are read off them.
 
+## Routing
+
+A Worker step asks for its capability, and for `tier.<name>` as well when the Work
+was submitted with a `tier`. Of the registered Workers that offer all of them, the
+one used least recently takes the step.
+
+A Worker can end an Attempt as `unavailable`: its Account is out of quota
+(`quota`) or its login is refused (`signed-out`). That says nothing about the Task,
+so the step is open again and goes to the next Worker that has not tried it. The
+Work is not submitted again, and each Attempt stays in the record with its Worker.
+When every such Worker has tried, the Work fails and its reason names each one. Any
+other failure of a Worker ends the Work.
+
+A Worker that was unavailable is asked after the others, the one marked longest ago
+first, until it completes an Attempt. The marks are kept in memory: a Host that
+restarts asks every Worker afresh. `worker.list` shows each Worker, what it offers
+and its mark.
+
 ## Not here yet
 
-Approvals and holds (off in the Development phase), retries and substitute
-Workers, several Works at once, Verifier steps and Effects. A Host that stops
+Approvals and holds (off in the Development phase), a second try of a failed Task,
+routing by measured quota, several Works at once, Verifier steps and Effects. A Host that stops
 under a running Attempt marks it `lost` and the Work `failed` when it starts
 again; resuming such a Work is checkpoint 2 of the [Plan](../../PLAN.md).
 

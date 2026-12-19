@@ -9,9 +9,11 @@
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/dsh-credentials": "catalog:",
     "@deepseek-ai/dsh-subprocess": "catalog:",
     "@system/git": "workspace:*",
-    "@system/work": "workspace:*"
+    "@system/work": "workspace:*",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-app-boot": "catalog:",

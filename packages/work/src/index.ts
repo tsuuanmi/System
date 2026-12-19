@@ -10,7 +10,7 @@ import { realpathSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { ApiError, type Params, type Receipt, type Result, type WorkView } from '@system/api'
+import { ApiError, type Params, type Receipt, type Result, type Unavailable, type WorkView } from '@system/api'
 import { hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
@@ -45,6 +45,8 @@ export interface WorkService extends Registry {
   submit(params: Params<'work.submit'>): Promise<Receipt>
   show(id: string): WorkView | undefined
   list(): Result<'work.list'>['works']
+  /** The registered Workers, in the order they registered, with what routing knows about each. */
+  workers(): Result<'worker.list'>['workers']
   counts(): { total: number; running: number }
   /** Stop starting moves, cancel the Attempt that is running, and wait until its outcome is recorded. */
   stop(): Promise<void>
@@ -99,7 +101,22 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       .filter((work) => work.view.status === 'running')
       .sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : a.view.admittedAt > b.view.admittedAt ? 1 : a.view.id < b.view.id ? -1 : 1))
 
-  const workerFor = (capability: string) => workers.find((worker) => worker.capabilities.includes(capability))
+  /** What routing remembers of each Worker, by its ref. In memory: a restart asks every Worker afresh. */
+  const limited = new Map<string, { kind: Unavailable; at: string }>()
+  const used = new Map<string, number>()
+  let turn = 0
+  /**
+   * The Workers that can take a step, best first: one not known to be out of quota or signed out before one that is, then
+   * the one used least recently. A Worker that already tried the step is never asked again.
+   */
+  const candidates = (required: readonly string[], tried: readonly string[] = []): WorkerPort[] =>
+    workers
+      .filter((worker) => required.every((capability) => worker.capabilities.includes(capability)) && !tried.includes(worker.ref))
+      .sort((a, b) => {
+        const [la, lb] = [limited.get(a.ref), limited.get(b.ref)]
+        if (la || lb) return la && lb ? (la.at < lb.at ? -1 : la.at > lb.at ? 1 : 0) : la ? 1 : -1
+        return (used.get(a.ref) ?? 0) - (used.get(b.ref) ?? 0)
+      })
 
   /** Store what an Attempt printed. Text that cannot be stored is not worth losing the Attempt's outcome for. */
   const keep = async (kind: string, text: string | undefined, work: string, attempt: string): Promise<string | undefined> => {
@@ -135,12 +152,25 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     let result: WorkerResult
     try {
       result = await bind(
-        await worker.run({ work: id, attempt: move.attempt, step: move.step, instructions: task.text, base: work.admitted.base, check: work.admitted.check, signal: stopping.signal }),
+        await worker.run({
+          work: id,
+          attempt: move.attempt,
+          step: move.step,
+          instructions: task.text,
+          base: work.admitted.base,
+          check: work.admitted.check,
+          ...(move.tier === undefined ? {} : { tier: move.tier }),
+          signal: stopping.signal,
+        }),
         work.admitted.base,
       )
     } catch (error) {
       result = { status: 'failed', reason: `the Worker could not be run: ${message(error)}` }
     }
+    used.set(worker.ref, ++turn)
+    const away = result.status === 'failed' ? result.unavailable : undefined
+    if (away !== undefined) limited.set(worker.ref, { kind: away, at: now() })
+    else if (result.status !== 'cancelled') limited.delete(worker.ref)
     const log = await keep('worker-log', result.log, id, move.attempt)
     const prompt = await keep('worker-prompt', result.prompt, id, move.attempt)
     await append(id, {
@@ -151,6 +181,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       status: result.status,
       ...(result.change === undefined ? {} : { change: result.change }),
       ...(result.reason === undefined ? {} : { reason: result.reason }),
+      ...(away === undefined ? {} : { unavailable: away }),
       ...(result.summary === undefined ? {} : { summary: result.summary }),
       ...(log === undefined ? {} : { log }),
       ...(prompt === undefined ? {} : { prompt }),
@@ -221,9 +252,17 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           await append(id, { type: 'terminal', at: now(), status: move.status, ...(move.reason === undefined ? {} : { reason: move.reason }) })
           return true
         case 'worker': {
-          const worker = workerFor(move.capability)
-          if (!worker || stopping.signal.aborted) return false
-          await runWorker(work, move, worker)
+          if (stopping.signal.aborted) return false
+          const [worker] = candidates(move.capabilities, move.tried)
+          if (worker) {
+            await runWorker(work, move, worker)
+            return true
+          }
+          // No Worker at all is a wait for one to register; every Worker having tried is the end of the step.
+          if (move.tried.length === 0) return false
+          const step = work.view.steps.find((candidate) => candidate.id === move.step)!
+          const each = step.attempts.map((attempt) => `${attempt.worker} (${attempt.unavailable === 'signed-out' ? 'signed out' : attempt.unavailable})`)
+          await append(id, { type: 'terminal', at: now(), status: 'failed', reason: `step ${move.step} failed: no Worker is left for ${move.capabilities.join(', ')}: ${each.join(', ')}` })
           return true
         }
         case 'check':
@@ -270,7 +309,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return step.kind === 'worker' ? `the Worker ${attempt.worker ?? ''} on step ${step.id}`.replace('  ', ' ') : `the Check "${work.admitted.check.name}" on ${work.view.candidate?.commit.slice(0, 12)}`
     }
     if (head && head.view.id !== work.view.id) return `its turn: Work ${head.view.id} runs first`
-    if (move.kind === 'worker' && !workerFor(move.capability)) return `a Worker with capability ${move.capability}: none is ready`
+    if (move.kind === 'worker' && candidates(move.capabilities, move.tried).length === 0) return `a Worker with ${move.capabilities.join(', ')}: none is ready`
     if (move.kind === 'check' && !checkRunner) return 'the Check runner: none is ready'
     return 'the Host to carry out its next move'
   }
@@ -305,8 +344,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     } catch (error) {
       throw new ApiError('refused', `the ref ${params.ref} names no commit in ${repository}: ${message(error)}`)
     }
-    const request = hashDomain('system.work.request/v1', { repository, task: params.task, workflow: workflow.id })
-    const key = params.key ?? hashDomain('system.work.key/v1', { repository, task: params.task, workflow: workflow.id, commit: base.commit })
+    const asked = params.tier === undefined ? {} : { tier: params.tier }
+    const request = hashDomain('system.work.request/v1', { repository, task: params.task, workflow: workflow.id, ...asked })
+    const key = params.key ?? hashDomain('system.work.key/v1', { repository, task: params.task, workflow: workflow.id, commit: base.commit, ...asked })
     const id = workIdOf(key)
     const existing = state(id)
     if (existing) {
@@ -316,14 +356,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return { work: id, status: existing.view.status, base: existing.admitted.base, key, duplicate: true }
     }
     for (const step of workflow.steps) {
-      if (step.kind === 'worker' && !workerFor(step.capability)) throw new ApiError('refused', `no Worker with capability ${step.capability} is ready on this Host`)
+      const required = step.kind === 'worker' ? [step.capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])] : []
+      if (step.kind === 'worker' && candidates(required).length === 0) throw new ApiError('refused', `no Worker with ${required.join(', ')} is ready on this Host`)
       if (step.kind === 'check' && !checkRunner) throw new ApiError('refused', 'no Check runner is ready on this Host, so the result could not be checked')
     }
     const task = await artifacts.putText({ kind: 'task', text: params.task, work: id })
     const { name: checkName, run, timeoutSeconds } = approved.check
     await table.put(id, {
       id,
-      events: [{ type: 'admitted', at: now(), key, request, workflow, repository, base, task: task.id, check: { name: checkName, run, timeoutSeconds } }],
+      events: [{ type: 'admitted', at: now(), key, request, workflow, repository, base, task: task.id, ...asked, check: { name: checkName, run, timeoutSeconds } }],
     })
     kick()
     return { work: id, status: 'running', base, key, duplicate: false }
@@ -337,6 +378,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return () => {
         const index = workers.indexOf(worker)
         if (index >= 0) workers.splice(index, 1)
+        limited.delete(worker.ref)
+        used.delete(worker.ref)
       }
     },
     registerCheck(runner) {
@@ -367,6 +410,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         .map(([, record]) => fold(record).view)
         .sort((a, b) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : 1))
         .map((view) => ({ id: view.id, status: view.status, repository: view.repository, admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }))
+    },
+    workers() {
+      return workers.map((worker) => {
+        const state = limited.get(worker.ref)
+        return { ref: worker.ref, runtime: worker.runtime, capabilities: [...worker.capabilities], ...(state === undefined ? {} : { limited: state }) }
+      })
     },
     counts() {
       return { total: table.size, running: running().length }

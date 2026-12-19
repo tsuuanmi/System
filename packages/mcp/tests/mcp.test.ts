@@ -18,6 +18,7 @@ const handlers: Handlers = {
     throw new ApiError('not_found', `no Work ${work}`)
   },
   'work.list': () => ({ works: [] }),
+  'worker.list': () => ({ workers: [] }),
   'artifact.read': () => ({ id: 'a', kind: 'text', bytes: 0, offset: 0, text: '', more: false }),
 }
 
@@ -45,7 +46,7 @@ test('initialize carries the instructions for the caller, and tools/list describ
     assert.ok(tool.outputSchema, name)
   }
   const submit = tools.find((tool: any) => tool.name === 'work_submit')
-  assert.deepEqual(Object.keys(submit.inputSchema.properties).sort(), ['key', 'ref', 'repository', 'task', 'workflow'])
+  assert.deepEqual(Object.keys(submit.inputSchema.properties).sort(), ['key', 'ref', 'repository', 'task', 'tier', 'workflow'])
   assert.deepEqual(submit.inputSchema.required.sort(), ['repository', 'task'])
   for (const line of c.lines) assert.equal(JSON.parse(line).jsonrpc, '2.0', 'nothing but the protocol is written to stdout')
 })

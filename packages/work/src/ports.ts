@@ -2,6 +2,7 @@
  * The ports of the Work Controller: what a row of the Profile implements to contribute a Worker or the Check runner.
  * The controller owns the Work record, its Attempts and what happens next; a port only carries out one Attempt.
  */
+import type { Tier, Unavailable } from '@system/api'
 import type { GitTree } from '@system/git'
 
 /** The one Check of a repository, as the operator approved it in the Host Profile. */
@@ -24,8 +25,11 @@ export interface WorkerRequest {
   /** The Check the result will have to pass, so the Worker can be told what to run before it finishes. */
   check: Check
   /** Aborted when the Attempt must stop: the Host is stopping. */
+  /** The tier the Work asks for; absent, the Worker uses its standard model. */
+  tier?: Tier
   signal: AbortSignal
 }
+
 
 export interface WorkerResult {
   status: 'succeeded' | 'failed' | 'cancelled'
@@ -36,6 +40,8 @@ export interface WorkerResult {
   change?: GitTree
   /** Why the Attempt failed or was cancelled, in one line a caller can act on. */
   reason?: string
+  /** The Worker itself could not work: out of quota, or signed out. The controller then asks another Worker. */
+  unavailable?: Unavailable
   /** The Worker's own closing words. */
   summary?: string
   /** What the Worker printed, and the prompt it was given; the controller stores both as Artifacts. */

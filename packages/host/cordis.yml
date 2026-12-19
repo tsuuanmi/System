@@ -25,6 +25,9 @@
 - id: sandbox
   name: '@deepseek-ai/dsh-sandbox-local'
   disabled: true
+# The tokens of the Accounts, by name: .credentials.yaml in the Host home, which only its owner may read.
+- id: credentials
+  name: '@deepseek-ai/dsh-credentials-local'
 - id: artifacts
   name: '@system/artifacts'
 # The operator approves a repository by listing it here with its one Check, in cordis.patch.yml of the Host home.
