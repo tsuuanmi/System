@@ -5,14 +5,12 @@ tool finds the same files:
 
 | Tool | Instructions | Skills |
 | --- | --- | --- |
-| Claude Code | `CLAUDE.md`, which imports `AGENTS.md` | `.claude/skills/<name>`, a link to `.agents/skills/<name>` |
+| Claude Code | `CLAUDE.md`, which imports `AGENTS.md` | `.claude/skills/<name>` |
 | Codex, Antigravity | `AGENTS.md` | `.agents/skills/<name>` |
 
-Codex documents that it follows a linked skill directory; Antigravity's documentation does not say.
-
 - [`project.md`](project.md) is the profile the `craft` skills read first: this repository's commands, where its tests live and its evidence map.
-- `skills/` holds only what this repository needs and no plugin supplies. A new skill is a directory here plus a link of the same name in `.claude/skills/`.
-- `skills/dsh-doc` is a link to DSH's own documentation skill inside the installed `@deepseek-ai/dsh-agent-preset`, so it always matches the pinned DSH. It appears after `pnpm install`. Its text is DSH's, pinned by the lock file: read a DSH upgrade's diff of it as you would any dependency's.
+- `skills/` holds only what this repository needs and no plugin or dependency supplies. A skill written here is a directory `skills/<name>` plus a link of the same name in `.claude/skills/`.
+- `dsh-doc` is DSH's own documentation skill, shipped in `@deepseek-ai/dsh-agent-preset`. `pnpm install` links it into both skill directories, because `permissions` in `pnpm-workspace.yaml` approves that one skill of that one package; pnpm keeps the links out of git. It always matches the pinned DSH. Its text is DSH's: read a DSH upgrade's diff of it as you would any dependency's. Codex documents that it follows a linked skill directory; Antigravity's documentation does not say.
 - A rule stays in its own home (`AGENTS.md`, a README, an ADR). Where a skill or `project.md` disagrees with `AGENTS.md`, `AGENTS.md` wins and the other is fixed.
 
 ## Skills from plugins

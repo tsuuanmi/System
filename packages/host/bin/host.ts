@@ -9,37 +9,62 @@
  * launch from packages/cli/src/bin.ts.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { homedir } from 'node:os'
-import { delimiter, dirname, join, resolve } from 'node:path'
+import { dirname, join, resolve } from 'node:path'
 
 const PROFILE = 'system'
 const bundle = resolve(import.meta.dirname, '..')
-const root = resolve(bundle, '..', '..')
 
-/** `SYSTEM_HOME`, or the user's data directory. Never DSH's default home, which another DSH installation may own. */
+/** `SYSTEM_HOME`, or `~/.system`. Never DSH's default home, which another DSH installation may own. */
 function hostHome(): string {
-  if (process.env.SYSTEM_HOME) return resolve(process.env.SYSTEM_HOME)
-  return join(process.env.XDG_DATA_HOME || join(homedir(), '.local', 'share'), 'system')
+  return process.env.SYSTEM_HOME ? resolve(process.env.SYSTEM_HOME) : join(homedir(), '.system')
 }
 
 const home = hostHome()
-// `dsh plugin` runs the `pnpm` it finds on PATH: the workspace's pinned one comes first.
-const env = { ...process.env, DSH_HOME: home, PATH: `${join(root, 'node_modules', '.bin')}${delimiter}${process.env.PATH ?? ''}` }
+const env = { ...process.env, DSH_HOME: home }
 const require = createRequire(join(bundle, 'package.json'))
 const dshBin = join(dirname(require.resolve('@deepseek-ai/dsh/package.json')), 'lib', 'bin.js')
 
-/** Runs DSH's launcher. `stdout: 'stderr'` keeps this launcher's stdout for the Host's own output. */
-function dsh(args: string[], stdout: 'inherit' | 'stderr' = 'inherit'): number {
-  const result = spawnSync(process.execPath, [dshBin, ...args], { env, stdio: ['inherit', stdout === 'stderr' ? 2 : 'inherit', 'inherit'] })
+/** Runs DSH's launcher with the Host home as its home. */
+function dsh(args: string[]): number {
+  const result = spawnSync(process.execPath, [dshBin, ...args], { env, stdio: 'inherit' })
   if (result.error) throw result.error
   return result.status ?? 1
 }
 
-/** The profile names one bundle, this package, by a link to the checkout. Returns true when the manifest was written. */
-function writeProfile(profileDir: string): boolean {
+/** Exit status when the home belongs to another checkout's Host. */
+const REFUSED = 3
+
+/** The bundle directory a profile manifest links, when it links one. */
+function linkedBundle(manifestPath: string): string | undefined {
+  try {
+    const spec = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { dependencies?: Record<string, string> }).dependencies?.['@system/host']
+    return spec?.startsWith('link:') ? spec.slice('link:'.length) : undefined
+  } catch {
+    return undefined
+  }
+}
+
+/**
+ * The profile names one bundle, this package, and resolves it through a link to this checkout. The link is what
+ * `dsh plugin install` would make from the manifest; making it here means a boot needs no package manager.
+ *
+ * A home whose profile links another checkout that still exists is refused: a boot from a second checkout, such as a
+ * Worker's worktree, would otherwise repoint the operator's Host at that checkout's code.
+ */
+function writeProfile(profileDir: string): void {
   const manifestPath = join(profileDir, 'package.json')
+  const owner = existsSync(manifestPath) ? linkedBundle(manifestPath) : undefined
+  if (owner !== undefined && owner !== bundle && existsSync(owner)) {
+    process.stderr.write(
+      `host: ${home} is the home of the Host in ${owner}.\n` +
+        `To try this checkout without touching it, set SYSTEM_HOME to another directory.\n` +
+        `To run this checkout's Host there instead, delete ${manifestPath} first.\n`,
+    )
+    process.exit(REFUSED)
+  }
   const manifest = `${JSON.stringify(
     {
       name: `dsh-profile-${PROFILE}`,
@@ -54,17 +79,14 @@ function writeProfile(profileDir: string): boolean {
   // The operator's patch layer is created once and never overwritten. DSH refuses an empty file, so it holds a list.
   const patchPath = join(profileDir, 'cordis.patch.yml')
   if (!existsSync(patchPath)) writeFileSync(patchPath, '# Operator overrides for the system profile.\n[]\n')
-  if (existsSync(manifestPath) && readFileSync(manifestPath, 'utf8') === manifest) return false
-  writeFileSync(manifestPath, manifest)
-  return true
-}
-
-const profileDir = join(home, 'profiles', PROFILE)
-if (writeProfile(profileDir) || !existsSync(join(profileDir, 'node_modules', '@system', 'host'))) {
-  const status = dsh(['plugin', '--profile', PROFILE, 'install'], 'stderr')
-  if (status !== 0) {
-    process.stderr.write(`host: dsh plugin install failed with status ${status} in ${profileDir}\n`)
-    process.exit(status)
+  if (!existsSync(manifestPath) || readFileSync(manifestPath, 'utf8') !== manifest) writeFileSync(manifestPath, manifest)
+  const link = join(profileDir, 'node_modules', '@system', 'host')
+  if (!existsSync(link) || realpathSync(link) !== realpathSync(bundle)) {
+    mkdirSync(dirname(link), { recursive: true })
+    rmSync(link, { recursive: true, force: true })
+    symlinkSync(bundle, link, 'dir')
   }
 }
+
+writeProfile(join(home, 'profiles', PROFILE))
 process.exit(dsh(['--profile', PROFILE, ...process.argv.slice(2)]))

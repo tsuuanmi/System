@@ -18,7 +18,7 @@ own Work ([Plan](PLAN.md)).
 - A change of behaviour starts with a test seen red for the predicted reason. A test of the Host boots a real one in a temporary home, with `SYSTEM_HOME` set by the test.
 - Facts about DSH, Cordis or a plugin's shape come from the installed version through the `dsh-doc` skill, not from memory.
 - Sources are TypeScript that Node runs directly: erasable syntax only, relative imports with the `.ts` extension, no build output.
-- A stack version is chosen once, in the catalog of `pnpm-workspace.yaml`; a `package.json` says `catalog:`. A new dependency with an install script gets an explicit `allowBuilds` answer, `false` unless the script is needed.
+- A stack version is chosen once, in the catalog of `pnpm-workspace.yaml`; a `package.json` says `catalog:`. A new dependency with an install script gets an explicit `allowBuilds` answer, `false` unless the script is needed. The install is trimmed by `.pnpmfile.cjs`; a package DSH's launcher newly imports is added there.
 
 ## Reuse before building
 
@@ -36,7 +36,7 @@ System v1 (`tsuuanmi/system-version-1`) is switched off and is read-only source 
 ## Boundaries
 
 - Development Work stays in this repository and in workspaces the operator approved as holding no sensitive data ([ADR-0009](docs/decisions/ADR-0009-development-phase.md)).
-- A Host started by hand lives in its own home ([host](packages/host/README.md#the-host-home)). Leave `~/.dsh` alone: it is DSH's default home and System v1's.
+- The operator's Host home is `~/.system` ([host](packages/host/README.md#the-host-home)). Anything you boot to try or test gets its own `SYSTEM_HOME`. Leave `~/.dsh` alone: it is DSH's default home and System v1's.
 - `dev` is the integration branch and every pull request targets it. `main` is the release branch, and the operator merges into it.
 
 ## Documents

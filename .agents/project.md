@@ -13,10 +13,10 @@ From the repository root.
 | Build | None: Node runs the TypeScript sources. `pnpm typecheck` is the compile check |
 | One test | `node --test [--test-name-pattern '<name>'] <file>` |
 | Affected tests | The test files of each package you changed: `node --test "packages/<package>/tests/*.test.ts"` |
-| Full checks | `pnpm check` (typecheck, then every test). CI runs the same command: `.github/workflows/check.yml` |
+| Full checks | `pnpm check` (typecheck, then every test), about 10 seconds. CI runs the same command: `.github/workflows/check.yml` |
 | Typecheck, lint | `pnpm typecheck`; no linter yet |
-| Docs checks | `python3 scripts/docs.py check`, `python3 scripts/docs.py sync --check`, `python3 scripts/docs.py impact origin/dev` |
-| Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check` for a throwaway one; without `SYSTEM_HOME` it is the operator's Host home |
+| Docs checks | `python3 scripts/docs.py check`, `python3 scripts/docs.py sync --check`, `python3 scripts/docs.py impact origin/dev`. CI runs them on a pull request that touches documents: `.github/workflows/docs.yml` |
+| Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check` for a throwaway one; without `SYSTEM_HOME` it is the operator's Host home, `~/.system` |
 
 ## Where tests live
 

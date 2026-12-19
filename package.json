@@ -15,7 +15,6 @@
   "devDependencies": {
     "@deepseek-ai/dsh-agent-preset": "catalog:",
     "@types/node": "catalog:",
-    "pnpm": "catalog:",
     "typescript": "catalog:"
   }
 }

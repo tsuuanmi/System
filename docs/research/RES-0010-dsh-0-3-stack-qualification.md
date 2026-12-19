@@ -26,7 +26,7 @@ need?
 On 2026-12-19, one Linux x86-64 machine, Node 24.22.3 and pnpm 12.30.1:
 
 1. Installed the workspace from the registry with no dependency install script
-   allowed, then ran the Check.
+   allowed, then ran the Check; measured the install whole and trimmed.
 2. Booted the Profile of the [host package](../../packages/host/README.md)
    through DSH's own launcher in fresh homes: a first boot, a second boot, a boot
    with an overlay, and a boot on an unsupported Node.
@@ -42,7 +42,7 @@ On 2026-12-19, one Linux x86-64 machine, Node 24.22.3 and pnpm 12.30.1:
 **The versions resolve and boot together.** pnpm's supply-chain policy passes.
 Every `@deepseek-ai/dsh-*` package is 0.3.0-rc.4, with Cordis 4.2.1, its loader
 1.2.1 and schemastery 3.20.1. The six DSH rows and the `host` row mount, the
-`sandbox` row stays disabled, and the Host exits 0, in about two seconds. A row
+`sandbox` row stays disabled, and the Host exits 0, in about one second. A row
 that cannot mount is reported and the Host exits 1. TypeScript 7.1.2 checks the
 workspace, and Node runs the TypeScript sources directly, so there is no build
 output to go stale.
@@ -69,18 +69,28 @@ output to go stale.
 
 **Costs seen.**
 
-- The launcher package `@deepseek-ai/dsh` depends on the whole DSH application:
-  about 670 packages and close to 1 GB installed. Booting through `dsh-app-boot` alone would be
-  lighter and would give up the launcher's layering, `--patch` and config dumps.
+- The launcher package `@deepseek-ai/dsh` depends on the whole DSH application,
+  98 direct dependencies, so that DSH's own profiles can mount it: 676 packages
+  and 833 MB installed, of which a LibreOffice kit alone is 242 MB. The launcher's
+  own code imports nine of them. A pnpm hook (`.pnpmfile.cjs`) keeps what a boot
+  needs and drops the rest: 78 packages and 117 MB, and the same boot. The boot tests fail
+  if the list ever drops a package that is needed.
 - DSH declares Node `^24.22.3 || >=26.13.1` for security fixes in a dependency
   (its upgrade guide, v0.2.3-alpha.1). Nothing enforces this at boot: the empty
   Host also started on Node 22. The workspace fails the install on an older Node.
-- `dsh plugin` runs whichever `pnpm` is first on `PATH`, so the launcher puts the
-  workspace's pinned one first.
+- `dsh plugin install` only links the bundle into the profile, and it runs
+  whichever `pnpm` is first on `PATH`. The launcher makes that link itself, so a
+  boot needs no package manager and takes about one second instead of two. The
+  trimmed install has no `dsh plugin`; it returns with the plugin manager when an
+  operator first needs to add a plugin to the profile.
 - Asked for a profile that does not exist, `dsh plugin` creates DSH's default
   one, which then boots a different composition and writes an anonymous user id.
-  The launcher writes System's profile first; System's own Profile mounts no such
-  row and no such file appears in its home.
+  System's own Profile mounts no such row and no such file appears in its home.
+
+**pnpm supplies two things System would otherwise build.** Its `permissions`
+setting links an approved agent skill of a dependency into `.agents/skills` and
+`.claude/skills`, which is how DSH's documentation skill reaches every agent
+tool. Its catalog holds each stack version once.
 
 ## Limits
 

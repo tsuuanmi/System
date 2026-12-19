@@ -10,9 +10,12 @@ arrive with the end-to-end slice in the [Plan](../../PLAN.md).
 | Path | What it is |
 | --- | --- |
 | `cordis.patch.yml` | The rows every Host mounts. This package is the Profile's one DSH bundle (`dsh.bundle` in `package.json`). |
-| `bin/host.ts` | The launcher behind `pnpm host`. It creates the DSH profile `system` in the Host home on first use, then runs DSH's own launcher, so `--patch <file>` and `--dump-config` work unchanged. |
+| `bin/host.ts` | The launcher behind `pnpm host`. It writes the DSH profile `system` in the Host home and links this package into it, then runs DSH's own launcher, so `--patch <file>` and `--dump-config` work unchanged. A boot runs no package manager. |
 | `src/index.ts` | The `host` row. After DSH commits startup it reports the state of every row. |
 | `tests/` | `boot.test.ts` boots a real Host in a temporary home; `readiness.test.ts` covers the report alone. |
+
+The install holds only what this package loads: [`.pnpmfile.cjs`](../../.pnpmfile.cjs) keeps the
+packages DSH's launcher imports and drops the rest of the DSH application.
 
 ## Rows
 
@@ -37,17 +40,25 @@ pnpm host --patch overlay.yml check    # the same with an operator overlay on to
 pnpm host --dump-config                # print the composed Profile without mounting it
 ```
 
+Exit status: 0 ready, 1 a row did not mount, 2 usage, 3 the home belongs to another checkout.
+
 A row is `mounted`, `disabled` or `not mounted`. The Host is ready when no enabled
 row is `not mounted`. The launcher writes only the report to stdout; pnpm adds its
 own banner unless called as `pnpm --silent host check`.
 
 ## The Host home
 
-`SYSTEM_HOME`, or `$XDG_DATA_HOME/system` (`~/.local/share/system`). The launcher
-always passes it to DSH as `DSH_HOME`: a `DSH_HOME` already in the environment, or
-DSH's default `~/.dsh`, may belong to another DSH installation and is never used.
-The home holds `profiles/system/` (the profile, and `cordis.patch.yml` for the
-operator's own overrides, which the launcher never overwrites) and `state.sqlite`.
+`SYSTEM_HOME`, or `~/.system`. The launcher always passes it to DSH as `DSH_HOME`:
+a `DSH_HOME` already in the environment, or DSH's default `~/.dsh`, may belong to
+another DSH installation and is never used. The home holds `profiles/system/` (the
+profile, and `cordis.patch.yml` for the operator's own overrides, which the
+launcher never overwrites) and `state.sqlite`.
+
+A home serves one checkout. When its profile links another checkout that still
+exists, the launcher refuses to start and exits 3, so a boot from a second
+checkout, such as a Worker's worktree, cannot repoint the operator's Host. Set
+`SYSTEM_HOME` to try a checkout elsewhere. To move a home to this checkout, delete
+`profiles/system/package.json` in it first.
 
 ## Ported from System v1
 

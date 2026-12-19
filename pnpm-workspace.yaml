@@ -6,9 +6,6 @@ allowBuilds:
   '@deepseek-ai/dsh-subprocess-local': false
   koffi: false
   node-pty: false
-  # The pnpm that `dsh plugin` runs in a profile directory; it works without its install script.
-  pnpm: false
-  protobufjs: false
 # The one place a version of the stack is chosen; a package.json says `catalog:`.
 catalog:
   '@deepseek-ai/cordis': ~4.2.1
@@ -26,8 +23,11 @@ catalog:
   # First used by the `mcp` package (PLAN step 3).
   '@modelcontextprotocol/server': 2.6.0
   '@types/node': 24.19.5
-  # Keep equal to `packageManager` in package.json.
-  pnpm: 12.30.1
   typescript: 7.1.2
 # An unsupported Node fails the install instead of warning.
 engineStrict: true
+# pnpm links an approved skill of a dependency into .agents/skills and .claude/skills.
+# DSH's own documentation skill is the one approved: it always matches the pinned DSH.
+permissions:
+  '@deepseek-ai/dsh-agent-preset':
+    skills: [dsh-doc]
