@@ -71,11 +71,17 @@ delivery acknowledgment is not a verified result.
 
 **Coordinator handoff ([ADR-0010](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/docs/decisions/ADR-0010-task-and-pull-request.md#L38-L80)).**
 Keep a self-contained brief, but do not copy T3's child prompt as the System
-schema. System's accepted design declares a typed Task per Workflow, validates
-and pins it at admission, and leaves tier, repo/ref and Project in the submit
-envelope. Start with one whole Task; it needs no child Thread. The
-[API at the comparison pin](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/api/src/index.ts#L161-L176)
-still takes a string: the structured contract is a design, not shipped behavior.
+schema. At [System #17](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/index.ts#L451-L457)
+the Host now validates an object against its Workflow's Task declaration and
+[pins the canonical Task and resolved Workflow](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/index.ts#L515-L520).
+Tier, repo/ref and Project stay in the submission envelope. Start with one
+whole Task; it needs no child Thread. The
+[criterion report matcher](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/task.ts#L62-L80)
+checks structure, IDs and evidence presence, not whether the evidence proves
+the requirement. Host integration is still a
+[local result branch](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/index.ts#L343-L351);
+automatic draft publication and repair are separate ADR work.
+
 The receipt names Work; it is not a Worker claim or a Verdict. In T1/T4, retry
 the exact admitted request after a lost reply; an ordinary read of an
 unresolved Work must not acknowledge delivery, submit again or invent a Verdict.
@@ -148,7 +154,7 @@ durability distinct from process survival, as T3 does for a
 
 ## Running independent Works in parallel
 
-**Baseline.** At System `04b9838` a Host can admit several Works but executes one
+**Baseline.** The execution path remains serial at [System `a3c6947`](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/index.ts#L354-L399): a Host can admit several Works but executes one
 at a time: the [pump picks the oldest unfinished Work](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/work/src/index.ts#L338-L384)
 and waits for its Worker, Check or integration before selecting again.
 [Admission is separately serialized for receipt deduplication](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/work/src/index.ts#L526-L534).
@@ -182,6 +188,17 @@ same integration branch, and branch updates remain serialized. Worktree
 separation alone is not a containment or acceptance guarantee. See the
 [Orca dispatch controls](RES-0009-orca.md#parallel-dispatch-and-resource-ownership)
 for the narrower claims to enforce at launch and exit.
+
+**Receipt test for schema changes.** Extend T1: after admission under schema A,
+reload a stricter schema B and lose the reply to the original submission.
+The existing Work keeps A and an exact explicit-key retry should return its
+old receipt; a new key must be validated against B. At this pin,
+[validation runs before lookup](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/index.ts#L451-L499),
+so the test is proposed, not covered by pinning alone. Add a drain variant:
+a durably admitted Task that lost its reply before dispatch is queued, not
+a lost Attempt. T3 now [leaves interrupted scheduled launches for receipt
+reconciliation on startup](https://github.com/pingdotgg/t3code/blob/4b5a45b6c8f5c2da303adad5d19e315d2f19f611/apps/server/src/scheduledTasks/ScheduledTaskService.ts#L1704-L1717);
+reuse the distinction, not its scheduler.
 
 ## Action plan for System
 

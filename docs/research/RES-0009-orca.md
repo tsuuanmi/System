@@ -82,9 +82,11 @@ to other Tasks and gates readiness. System's `acceptance[].id` names a
 criterion inside its pinned Task, not an execution edge; Workflow dependencies
 are between steps of the same Work. Changed intent creates a new Task/Work;
 `repairs` names the previous Work, not a reused result. The structured Task
-and per-criterion report are accepted design;
-[the current API](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/api/src/index.ts#L161-L176)
-still takes Task text.
+and per-criterion report are now implemented by
+[System #17](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/index.ts#L451-L457).
+The current development declaration
+[does not yet admit a repair Task](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/tests/work.test.ts#L601-L615),
+and a passing Check still leaves a local branch, not a published PR.
 
 Keep O2's late/duplicate result tests keyed to Work + step + Attempt. Orca's
 `succeeded` means the worker finished its report, even if it found failures.
@@ -159,6 +161,15 @@ outside this experiment. The
 [T3 study's staged trial](RES-0008-t3-code.md#running-independent-works-in-parallel)
 owns the cap/two-repo barrier fixture; extend O1/O2 with wrong-owner cleanup
 and late completion rather than maintaining a second concurrency plan.
+
+**Recovery must be scoped, not global.** Extend O2 with Work A on Account X
+whose exit stays unconfirmed across two restarts, queued B on independent
+Account Y, and C needing X. B may proceed under the pilot from its original
+Work ID and pinned Task. C stays waiting even after B frees its slot; only
+confirmed exit of A releases X, and late output cannot settle a newer Attempt.
+The [current restart fixture](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/host/tests/work.test.ts#L207-L229)
+does not prove this positive/negative pairing. It is a test target, not a
+claim of current concurrent recovery.
 
 ## Action plan for System
 
