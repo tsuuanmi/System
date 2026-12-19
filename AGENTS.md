@@ -16,6 +16,7 @@ own Work ([Plan](PLAN.md)).
 - Commands, where tests live and what proves a claim: [.agents/project.md](.agents/project.md). A new machine: the [setup guide](docs/operations/setup.md). Which skill fits a task: [.agents/README.md](.agents/README.md).
 - **The Check** is `pnpm check`: typecheck, then every test. It is the one gate on a pull request to `dev`, so run it before every push.
 - A change of behaviour starts with a test seen red for the predicted reason. A test of the Host boots a real one in a temporary home, with `SYSTEM_HOME` set by the test.
+- **Lean.** Write only the tests a change needs: each is the one test that goes red for some way the behaviour can break, right and enough. Extend an existing test before adding one. Delete, in the same change, a test that repeats another and any file or logic nothing uses. The method is the [`lean` skill](.agents/skills/lean/SKILL.md).
 - DSH is used as a library of plugins on Cordis, not as an application. Facts about DSH, Cordis or a plugin's shape come from the installed version through the `dsh-doc` skill, not from memory.
 - Sources are TypeScript that Node runs directly: erasable syntax only, relative imports with the `.ts` extension, no build output.
 - A stack version is chosen once, in the catalog of `pnpm-workspace.yaml`; a `package.json` says `catalog:`. A new dependency with an install script gets an explicit `allowBuilds` answer, `false` unless the script is needed. The Host installs only the plugins its Profile (`packages/host/cordis.yml`) names: a row and its package are added together, and removed together.
@@ -26,17 +27,12 @@ Reuse, evaluate, integrate, build, replace, in that order ([Philosophy](docs/req
 
 For unfamiliar or complex features, research existing open-source projects on GitHub before implementing. Compare their approaches, architecture, licenses, and trade-offs. Choose the most suitable solution for the current project instead of reinventing the wheel.
 
-System v1 (`tsuuanmi/system-version-1`) is switched off and is read-only source material. To port from it:
-
-1. Read the part at a named commit of v1's `dev`, with its README and tests.
-2. Copy what the slice in hand needs, close to verbatim. Leave out what the Development phase turns off and what nothing calls yet. v1's tests stay behind.
-3. Name the v1 path and commit in the file's header and the package README.
-4. Prove the port with one end-to-end run through the real Host.
+What each package is built on is in the [package layout](packages/README.md#built-on). Code taken from another project keeps its source, revision and license ([ADR-0001](docs/decisions/ADR-0001-control-plane-boundaries.md)), and is proven with one end-to-end run through the real Host.
 
 ## Boundaries
 
 - Development Work stays in this repository and in workspaces the operator approved as holding no sensitive data ([ADR-0009](docs/decisions/ADR-0009-development-phase.md)).
-- The operator's Host home is `~/.system` ([host](packages/host/README.md#the-host-home)). Anything you boot to try or test gets its own `SYSTEM_HOME`. Leave `~/.dsh` alone: it is DSH's default home and System v1's.
+- Everything System stores is in the Host home, `~/.system` ([host](packages/host/README.md#the-host-home)). Anything you boot to try or test gets its own `SYSTEM_HOME`. Leave `~/.dsh` alone: it is DSH's default home, not System's.
 - `dev` is the integration branch and every pull request targets it. `main` is the release branch, and the operator merges into it.
 
 ## Documents

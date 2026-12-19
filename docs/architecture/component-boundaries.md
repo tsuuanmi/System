@@ -35,7 +35,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | Component or role | Candidate package or placement | Extension and authority |
 | --- | --- | --- |
 | Caller operation contracts | `api` | Typed requests, results, errors and receipts. Contract library, not a plugin, Host or transport requirement. |
-| MCP and terminal entry points | `mcp`; minimal trusted operator path through `api`, general `cli` deferred | Caller adapters; clients cannot grant Approval. Prefer a trusted route that works when MCP is unavailable. |
+| MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Caller adapters that offer the same operations; clients cannot grant Approval. The command line still works when MCP is unavailable. |
 | Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown. Composition root initially lives here; no second Work controller. |
 | Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
@@ -97,11 +97,17 @@ not loaded. Nothing is deleted.
   bounded access too, without Host/operator credentials or protected write
   access. If those controls cannot be established, do not admit the run. An
   enabled Sandbox row is not evidence that sensitive-data isolation works.
+- **No operator Approval yet.** Every operation of the caller contract runs when
+  it is called, through MCP or the command line, without a confirmation, a hold
+  or an Approval record. Integration is a local branch; a Work cannot push,
+  publish or cause an external Effect. Approval returns before a Work can do any
+  of those, and before sensitive Work is admitted.
 - **Also off as merge gates:** the documentation checker, package-layer tests,
   the upgrade rehearsal, the Item anchor rule, gate paths and the citation ratio.
 
 The rows are enabled in this order: `verifiers`, then the full set of Checks, then
-`sandbox`.
+`sandbox`. What is off is off to keep development fast, not because it is
+unwanted: a [stable release](../requirements/stability.md) has every one of them on.
 
 ## Dependency direction
 
