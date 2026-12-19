@@ -193,11 +193,13 @@ it boots:
 2. It boots the new release once, on a copy of your `cordis.patch.yml` and
    `.credentials.yaml` in a temporary home. A release that does not boot with
    your settings stops the update here; `current` is untouched.
-3. It waits until the Host has no unfinished Work, then points `current` at the
-   new release and restarts the unit.
-4. The Host must answer `ready` from the new release within a minute. If it does
-   not, `current` goes back to the release the Host ran before, the unit is
-   restarted again, and the update exits 1.
+3. It asks systemd which process the unit `system-host` runs. Only when that is
+   the Host of this home does it restart anything: it waits until the Host has
+   no unfinished Work, points `current` at the new release and restarts the unit.
+4. The Host must answer `ready` from the new release. When the unit stops, or
+   answers from another release, or a minute passes, `current` goes back to the
+   release the Host ran before, the unit is restarted again, and the update
+   exits 1.
 
 It prints `{ "release", "previous", "restarted" }` and keeps two releases: the
 one `current` names and the one before it, which is what `--to` goes back to
@@ -210,6 +212,7 @@ not made safe by it ([Recovery and releases](recovery-and-releases.md)).
 | No Host serves the home | Switches `current` and restarts nothing. |
 | The Host of the home is not the unit `system-host` (started by hand, or from a checkout) | Switches `current`, restarts nothing and says so: whoever started that Host restarts it. |
 | A Work is unfinished | Waits, without a limit; there is no force. Interrupting the update is safe, and running it again finishes it. |
+| systemd cannot be asked which process the unit runs (a shell without `XDG_RUNTIME_DIR`, such as one started by `cron` or `sudo -u`) | Exits 1 before it switches, with what `systemctl` said. Run the update from a login session of the user. |
 | Another update is running | Exits 3. |
 
 The [host package](../../packages/host/README.md#the-host-home) owns the layout
@@ -244,7 +247,8 @@ uses in this repository and the one plugin to install.
 | With `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
 | `not connected` from the command line or an MCP tool | No Host is serving this home. Start the service or `pnpm host serve`; do not submit a new Work to recover an old one. |
 | `system update` exits 1 with "does not boot" | The new release fails its boot trial with your settings; the message ends with why. `current` is untouched and the Host kept serving. Fix `cordis.patch.yml`, or update to another commit. |
-| `system update` exits 1 after a restart | The Host did not answer from the new release within a minute and was put back on the one before. `journalctl --user -u system-host` has the reason. |
+| `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before. `journalctl --user -u system-host` has the reason. |
+| `system update` exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, so the update cannot tell whether the unit runs the Host. Nothing was switched. Run it from a login session of the user, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)`. |
 | `system`: "No such file or directory" under `current` | No install yet, or `current` was removed. Run the first update from a checkout: `pnpm --silent host update`. |
 
 An older Node only warns outside the install: a Host was seen to boot on

@@ -134,6 +134,33 @@ test('an update waits for the running Works, then restarts the Host on the new r
   const back = await update(s, '--to', second).done
   assert.deepEqual(JSON.parse(back.stdout), { release: second, previous: third, restarted: true }, back.stderr)
   assert.equal((await ask(s.home)).root, root(second))
+
+  // `previous` is never the target: current is pointed at the other release, and the Host runs the target.
+  rmSync(join(s.home, 'current'))
+  symlinkSync(join('releases', third), join(s.home, 'current'))
+  const same = await update(s, '--to', second).done
+  assert.deepEqual(JSON.parse(same.stdout), { release: second, previous: third, restarted: false }, same.stderr)
+  assert.deepEqual(readdirSync(join(s.home, 'releases')).sort(), [second, third].sort(), 'the other release is kept')
+})
+
+test('an update that cannot ask systemd which process the unit runs fails before it switches', { timeout: 60_000 }, async (t) => {
+  const s = site(t)
+  assert.equal((await update(s).done).status, 0)
+  const hostPid = await startHost(s, true)
+  writeFileSync(join(s.home, 'no-bus'), '')
+  const second = commit(s.origin)
+  const run = await update(s).done
+  assert.equal(run.status, 1, run.stderr)
+  assert.match(run.stderr, /system-host/)
+  assert.match(run.stderr, /Failed to connect to bus: No such file or directory/)
+  assert.match(run.stderr, /XDG_RUNTIME_DIR/)
+  assert.equal(current(s.home), `releases/${s.first}`)
+  assert.doesNotMatch(readFileSync(join(s.home, 'systemctl.log'), 'utf8'), /restart/)
+  assert.equal((await ask(s.home)).pid, hostPid)
+
+  rmSync(join(s.home, 'no-bus'))
+  const again = await update(s).done
+  assert.deepEqual(JSON.parse(again.stdout), { release: second, previous: s.first, restarted: true }, again.stderr)
 })
 
 test('a release that does not boot is not switched to, and one that boots but does not serve is switched back from', { timeout: 90_000 }, async (t) => {
