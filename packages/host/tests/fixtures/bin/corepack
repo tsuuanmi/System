@@ -1,0 +1,5 @@
+#!/usr/bin/env node
+// Stands in for corepack: records where it ran and with what, and fails when the release holds `fail-install`.
+import { appendFileSync, existsSync } from 'node:fs'
+appendFileSync(`${process.env.SYSTEM_HOME}/corepack.log`, `${JSON.stringify({ cwd: process.cwd(), args: process.argv.slice(2) })}\n`)
+process.exit(existsSync('fail-install') ? 1 : 0)

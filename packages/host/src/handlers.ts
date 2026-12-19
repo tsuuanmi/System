@@ -5,10 +5,11 @@ import type {} from '@system/artifacts'
 import type {} from '@system/work'
 import { readiness, type LoaderView } from './index.ts'
 
-export function handlers(ctx: Context): Handlers {
+/** `root` is the directory the Host's code runs from: a checkout, or a release of the install. */
+export function handlers(ctx: Context, root: string): Handlers {
   const { work, artifacts } = ctx
   return {
-    'host.status': () => ({ ...readiness(ctx.get('loader') as LoaderView | undefined), works: work.counts() }),
+    'host.status': () => ({ ...readiness(ctx.get('loader') as LoaderView | undefined), root, pid: process.pid, works: work.counts() }),
     'work.submit': (params) => work.submit(params),
     'work.show': ({ work: id }) => {
       const view = work.show(id)

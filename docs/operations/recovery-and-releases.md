@@ -47,4 +47,11 @@ stays unverified.
    the handoff, then reconcile pending submissions and effects before resuming.
    If verification or compatibility fails, stop and report the specific blocker.
 
+On a machine, `system update` carries out the switch of step 3 for the Host's own
+code: it boots the new release on a copy of the operator's settings before the
+switch, verifies the Host on it afterwards and goes back to the previous release
+when that fails ([Update and go back](setup.md#update-and-go-back)). It is not the
+rehearsal of step 2: it switches code and proves nothing about records written by
+a newer release.
+
 For caller handoff, see [Use System through a caller](work-and-clients.md).

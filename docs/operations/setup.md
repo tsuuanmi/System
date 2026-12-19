@@ -1,7 +1,7 @@
 ---
 type: operations
 status: active
-summary: Install the toolchain and the workspace, run the Check, boot a Host from a checkout, carry one Work through it and keep the Host running as a service.
+summary: Install the toolchain and the workspace, run the Check, boot a Host from a checkout, carry one Work through it, then install the Host in its home, keep it serving and update it.
 related: [operations/execution-and-portability, architecture/component-boundaries, RES-0010, governance/bootstrap]
 ---
 
@@ -9,9 +9,10 @@ related: [operations/execution-and-portability, architecture/component-boundarie
 
 Do this once per machine to build System from a checkout. The result is a Host
 that carries a `development` Work: a caller submits a Task, a Claude Code Worker
-changes a worktree, and the repository's Check runs on the exact result. It is a
-run from the checkout, not an install: install, upgrade and rollback come with a
-distributable release.
+changes a worktree, and the repository's Check runs on the exact result. The
+first sections run the Host from the checkout, which is how a change is tried.
+[Install the Host](#install-the-host) then gives the Host that carries Works its
+own copy of the code, which only an [update](#update-and-go-back) moves.
 
 ## Prerequisites
 
@@ -80,7 +81,7 @@ with one entry for each row the
 
 2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. One Host
    runs per home; a second one exits 3. For a Host that outlives the shell, see
-   [Run the Host as a service](#run-the-host-as-a-service).
+   [Install the Host](#install-the-host).
 
 3. **Call it**, from the command line or from a Claude Code session:
 
@@ -135,39 +136,87 @@ an Account is out of quota.
 The [`runtime`](../../packages/runtime/README.md#accounts) package owns the fields,
 and [`work`](../../packages/work/README.md#routing) how a step finds its Worker.
 
-## Run the Host as a service
+## Install the Host
 
-A systemd user unit keeps a Host serving without a shell. Linux with systemd only.
+A Host that carries Works runs from an **install** in the Host home, not from a
+checkout. `releases/<commit>` holds one release of the code, `current` names the
+release a start runs, and only an update moves it, so a checkout can be on any
+branch without changing what the Host runs. Linux with systemd only.
 
-1. **Write the unit.** Run it from the checkout the service is to run, in a shell
-   whose `PATH` finds `claude`, `git` and Node 24: the unit keeps that `PATH`, and
-   a Worker's commands and the Check run with it.
-2. **Start it.** Reload systemd, then enable and start the unit.
-3. **Keep it running without a login.** Lingering lets the user's services run
-   when no session is open.
-4. **Look.** The unit's status, the Host's own status and the log.
+1. **Make the install.** Run the first update from a checkout whose `origin` is
+   the repository to follow. It clones `origin` into the Host home, installs the
+   release of `origin/main` there and writes the launcher, `bin/system`.
+2. **Put the launcher on `PATH`.** `system` is then the installed command line
+   from any directory, and `system mcp` the installed MCP server.
+3. **Write the unit** in a shell whose `PATH` finds `claude`, `git` and Node 24:
+   the unit keeps that `PATH`, and a Worker's commands and the Check run with it.
+   Reload systemd, enable and start the unit, and let it run without a login.
+4. **Look.** `root` in the Host's status is the release it runs from.
 
 ```sh
+pnpm --silent host update
+ln -sf ~/.system/bin/system ~/.local/bin/system
 mkdir -p ~/.config/systemd/user
-pnpm --silent host unit > ~/.config/systemd/user/system-host.service
+system unit > ~/.config/systemd/user/system-host.service
 systemctl --user daemon-reload
-systemctl --user enable --now system-host
+systemctl --user enable --now system-host    # `restart` when a unit of that name already runs
 loginctl enable-linger "$USER"
-systemctl --user status system-host
-pnpm --silent system host status
+system host status
+claude mcp add --scope user system -- ~/.local/bin/system mcp
 journalctl --user -u system-host
 ```
 
-`host unit` boots nothing and writes only to stdout. What to know about the unit:
+What to know about the unit:
 
 | Topic | Behaviour |
 | --- | --- |
-| Which code runs | The checkout the unit was written from, at whatever commit it is on when the unit starts. |
-| Moving or changing | Write the unit again after moving the checkout or changing Node or `PATH`, then run `daemon-reload` and restart. |
-| Host home | A home other than `~/.system` is kept in the unit when `SYSTEM_HOME` is set while writing it. |
-| Restart | `systemctl --user restart system-host` stops the running Attempt and its Work ends `failed`. Restart when `system host status` shows no Work running. |
+| Which code runs | The release `current` names when the unit starts. `system unit` and `host unit` boot nothing and write only to stdout. |
+| A unit for a checkout | `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on a scratch home, not for the Host that carries Works. |
+| Moving or changing | Write the unit again after changing Node or `PATH`, then run `daemon-reload` and restart. |
+| Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
+| Restart | `systemctl --user restart system-host` stops the running Attempt and its Work ends `failed`. Restart when `system host status` shows no Work running; an update waits for that by itself. |
 | After a failure | systemd starts the Host again after a crash, 5 times in 5 minutes at most. It does not after a usage error (exit 2) or when a Host already serves the home (exit 3). |
-| Remove | `systemctl --user disable --now system-host`, then delete the unit file. |
+| Remove | `systemctl --user disable --now system-host`, then delete the unit file. The install is `source`, `releases`, `current` and `bin` in the Host home. |
+
+## Update and go back
+
+```sh
+system update                  # to the head of origin/main
+system update --to <commit>    # to that commit: an earlier release, or one that is not on main yet
+```
+
+An update never changes the release that is serving until the new one has shown
+it boots:
+
+1. It fetches `origin`, adds `releases/<commit>` and installs its dependencies
+   from the lockfile.
+2. It boots the new release once, on a copy of your `cordis.patch.yml` and
+   `.credentials.yaml` in a temporary home. A release that does not boot with
+   your settings stops the update here; `current` is untouched.
+3. It asks systemd which process the unit `system-host` runs. Only when that is
+   the Host of this home does it restart anything: it waits until the Host has
+   no unfinished Work, points `current` at the new release and restarts the unit.
+4. The Host must answer `ready` from the new release. When the unit stops, or
+   answers from another release, or a minute passes, `current` goes back to the
+   release the Host ran before, the unit is restarted again, and the update
+   exits 1.
+
+It prints `{ "release", "previous", "restarted" }` and keeps two releases: the
+one `current` names and the one before it, which is what `--to` goes back to
+without a new install. An update switches code only. It never reads or rewrites
+the store, so going back to a release that cannot read what a newer one wrote is
+not made safe by it ([Recovery and releases](recovery-and-releases.md)).
+
+| Case | What the update does |
+| --- | --- |
+| No Host serves the home | Switches `current` and restarts nothing. |
+| The Host of the home is not the unit `system-host` (started by hand, or from a checkout) | Switches `current`, restarts nothing and says so: whoever started that Host restarts it. |
+| A Work is unfinished | Waits, without a limit; there is no force. Interrupting the update is safe, and running it again finishes it. |
+| systemd cannot be asked which process the unit runs (a shell without `XDG_RUNTIME_DIR`, such as one started by `cron` or `sudo -u`) | Exits 1 before it switches, with what `systemctl` said. Run the update from a login session of the user. |
+| Another update is running | Exits 3. |
+
+The [host package](../../packages/host/README.md#the-host-home) owns the layout
+of the install and the exit statuses.
 
 ## Where a Host keeps its state
 
@@ -197,6 +246,10 @@ uses in this repository and the one plugin to install.
 | After a run with `sandbox: true`, a new login shell has lost its `PATH` (an older `tmux`, no `claude`) | The CLI's sandbox leaves an empty file in the home for each path it protects and that did not exist, among them `~/.bash_profile`, and bash then skips `~/.profile`. Seen with bubblewrap 0.4.0. Delete the empty `~/.bash_profile`; the other empty files (`~/.zshrc`, `~/.npmrc`, `~/.netrc` and the like) do no harm and can go too. |
 | With `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
 | `not connected` from the command line or an MCP tool | No Host is serving this home. Start the service or `pnpm host serve`; do not submit a new Work to recover an old one. |
+| `system update` exits 1 with "does not boot" | The new release fails its boot trial with your settings; the message ends with why. `current` is untouched and the Host kept serving. Fix `cordis.patch.yml`, or update to another commit. |
+| `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before. `journalctl --user -u system-host` has the reason. |
+| `system update` exits 1 with "could not be asked" | `systemctl --user` cannot reach systemd from this shell, so the update cannot tell whether the unit runs the Host. Nothing was switched. Run it from a login session of the user, or set `XDG_RUNTIME_DIR=/run/user/$(id -u)`. |
+| `system`: "No such file or directory" under `current` | No install yet, or `current` was removed. Run the first update from a checkout: `pnpm --silent host update`. |
 
 An older Node only warns outside the install: a Host was seen to boot on
 Node 22, which DSH does not support. Check `node --version` before trusting a run.

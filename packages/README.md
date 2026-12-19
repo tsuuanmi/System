@@ -14,7 +14,7 @@ that enable them; this page does not repeat them.
 | [`artifacts`](artifacts/README.md) | Immutable Artifact identity, content and provenance. An ID grants no read or export permission. | `artifacts`, which provides the store. Fixed wiring, not a choice. |
 | [`cli`](cli/README.md) | The command-line route to a Host, generated from the table of `api`. | None; a caller. |
 | [`git`](git/README.md) | Exact Git identity, snapshots and isolated worktrees. A worktree is not a Sandbox and grants no merge or publication authority. | None; a library. |
-| [`host`](host/README.md) | Host lifecycle (readiness, serving, shutdown), the composition root and the readiness report. It keeps no second Work ledger. | None; it loads the Profile. |
+| [`host`](host/README.md) | Host lifecycle (readiness, serving, shutdown), the composition root, the readiness report, and the install and its update. It keeps no second Work ledger. | None; it loads the Profile. |
 | [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a caller. |
 | [`runtime`](runtime/README.md) | Attempt execution, cancellation and bounded output, and the CLI Worker adapters, Claude Code first. Work owns Attempt records. | One row per CLI adapter, today `claude-code`. It registers a Worker through the port of `work`, not a second registry. |
 | [`verification`](verification/README.md) | The Check runner and the Verifier implementations. They bind results to the exact subject and criteria; they grant no Approval. | `checks` and `verifiers`, two separate rows. |
@@ -35,7 +35,7 @@ someone else. The last column is the part System writes itself.
 | `artifacts` | DSH attachments for content-addressed bytes and the DSH storage domain for records, both on SQLite; SHA-256 of `node:crypto` | The identity of an Artifact and its occurrences |
 | `cli` | The operation table of `api`; zod's JSON Schema for flags and help | A flag reader. No command-line framework |
 | `git` | The `git` executable | A safe way to call it, and five operations |
-| `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses, credentials and the Sandbox | The Profile, the launcher, the readiness report and the Host lock |
+| `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses, credentials and the Sandbox | The Profile, the launcher, the readiness report, the locks and the install with its update |
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk), for the protocol and the stdio transport; the operation table of `api` | A loop that registers one tool per operation |
 | `runtime` | The Claude Code CLI: the agent, its own sandbox and permission rules, its structured result; the DSH subprocess service for process groups, signals and bounded output; the DSH credentials service for the token of each Account; `git` | The lifecycle of one Attempt and the settings of one run |
 | `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git` | The containment policy and the record of a run |
@@ -76,7 +76,7 @@ stored, as a schema that is checked at run time.
 | `work` | `ctx.work` (`WorkService`) for the Host; `WorkerPort` and `CheckPort` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema |
 | `runtime` | The `claude-code` row and its config; it implements `WorkerPort` | `ClaudeCodeConfig` and the [README](runtime/README.md#the-row) |
 | `verification` | The `checks` row and its config; it implements `CheckPort` | `ChecksConfig` and the [README](verification/README.md#checks-config) |
-| `host` | The Profile, the launcher's commands and exit statuses, the readiness report | `host/cordis.yml` and the [README](host/README.md#use) |
+| `host` | The Profile, the launcher's commands and exit statuses, the readiness report, the install in the Host home | `host/cordis.yml` and the [README](host/README.md#use) |
 | `git` | Its functions | `git/src/index.ts` |
 | `mcp`, `cli` | None of their own: both are generated from the table of `api` | |
 
@@ -108,8 +108,11 @@ the table above.
   session isolation and authorized readback tested; selectable and off by default.
   Add a standalone `browser` package only if its dependencies, distribution or
   trust boundary require it.
-- **Install automation:** a distributable release; the exact release and a
-  compatible rollback tested. Rollback switches code, never restores or rewrites records.
+- **A distributable release:** today an install is a worktree of the repository in
+  the Host home, which [`host update`](host/README.md#the-install) installs,
+  switches to and switches back from. A release distributed any other way needs
+  the exact release and a compatible rollback tested first. Rollback switches
+  code, never restores or rewrites records.
 - **Schedules:** duplicate-safe admission shown for a lost reply; the schedule
   position advances only after a matching Work receipt. A timer is a caller of
   `api`, not a second scheduler or Work store.

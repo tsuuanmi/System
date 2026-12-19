@@ -38,8 +38,28 @@ branch and its pull request targets `dev` once the one under it is merged.
 
 The pull request is squash-merged into `dev` when the exit evidence the Plan names is
 met and the Check passes on its head. `dev` is then what the next milestone starts
-from. `main` moves only by a release: a merge of `dev` into `main` at a fixed commit,
-which the operator makes.
+from. `main` moves only by a release: a merge of `dev` into `main` at a fixed commit
+on which the Check passed. In the Development phase the operator or the coordinating
+session makes that merge, and whoever makes it reports the commit and the release the
+Host ran before, which is the way back.
+
+### A release reaches a Host by an update
+
+A Host runs one release of `main` from an install in its home and takes the next one
+with `system update` ([setup guide](../operations/setup.md#update-and-go-back)). The
+update is the gate between a merged commit and a running Host:
+
+- It installs the release from the lockfile and boots it once on a copy of the
+  operator's settings. A release that does not boot is never switched to.
+- It waits until the Host has no unfinished Work, without a limit and with no way to
+  force it, and then switches and restarts. There is no drain protocol: a new Work
+  submitted while it waits is waited for as well.
+- The Host must answer ready from the new commit. Otherwise the update puts the
+  release before back and restarts again, so a failed release is not left active.
+- It runs no Check. The Check ran on that commit before the merge into `main`.
+
+The update switches code only; a release that changes what the store holds needs its
+own way back ([Recovery and releases](../operations/recovery-and-releases.md)).
 
 ## Consequences
 

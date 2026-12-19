@@ -29,6 +29,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It is observed at a time and goes stale. |
 | Headroom | How much of an Account's quota is left: what the fullest window of its Quota reading leaves. A step goes to the Account with the most. |
 | Machine | A computer that supplies execution resources to Workers. |
+| Release | One commit of the release branch, installed in a Host home. A Host runs one release at a time; an update moves it to another one and back. |
 | Account | A configured identity with its own access and service limits. Credentials are not Work artifacts. |
 | Tier | How strong a model a step asks for: economy, standard or frontier. Each Account maps the tiers it offers to its own models. |
 | Sandbox | The boundary that isolates an Attempt from the rest of the Machine it runs on. |

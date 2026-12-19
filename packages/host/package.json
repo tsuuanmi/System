@@ -18,6 +18,7 @@
     "@deepseek-ai/dsh-subprocess-local": "catalog:",
     "@system/api": "workspace:*",
     "@system/artifacts": "workspace:*",
+    "@system/git": "workspace:*",
     "@system/runtime": "workspace:*",
     "@system/verification": "workspace:*",
     "@system/work": "workspace:*"
