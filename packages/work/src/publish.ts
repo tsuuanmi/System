@@ -175,14 +175,16 @@ async function withBody<T>(body: string, use: (file: string) => Promise<T>): Pro
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
+/** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path becomes `[path outside repository]`. */
+export function repositoryPaths(text: string, prompts: string[], repository?: string): string {
+  const roots = [repository, ...prompts.map(prompt => /^Your working directory is (.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
+  for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
+  return text.replace(/(^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/gm, '$1[path outside repository]')
+}
+
 /** Task and evidence only. Prompts supply the working-directory mapping, never their Memory. */
 export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[]): string {
-  const roots = [admitted.repository, ...prompts.map(prompt => /^Your working directory is (.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
-  const statement = (text: string): string => {
-    for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
-    text = text.replace(/(^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/gm, '$1[path outside repository]')
-    return fenced(text)
-  }
+  const statement = (text: string): string => fenced(repositoryPaths(text, prompts, admitted.repository))
   const fields = Object.entries(admitted.workflow.task ?? {}).flatMap(([name, field]) => {
     if (!Object.hasOwn(task, name) || (name === 'title' && !admitted.repair)) return []
     const value = task[name]!

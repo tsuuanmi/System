@@ -19,4 +19,5 @@ steps:
       List every test the change deleted, skipped, loosened or isolated.
       Give findings, each ranked `important` (wrong behaviour, an unmet criterion, a test that proves nothing, a rule of the repository broken) or `minor`, each with file and line and with what would show it.
       Say what you did not look at.
+      Your text is published on the pull request as you write it: name files by their path in the repository, and quote nothing of the Memory.
       Change nothing that lasts: what you change in your checkout is thrown away. Do not push, comment or open anything.

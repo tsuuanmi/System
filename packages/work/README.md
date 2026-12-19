@@ -321,7 +321,9 @@ its reason names each Worker, a writer as `(wrote the change under review)`.
 **The comment.** When the Work ended `succeeded`, the Host posts its text as one
 comment on the pull request, as `publish` does: first
 `Reviewer: <Worker>, model <model>; review Work <id>; head <sha>`, then the text as
-the Worker wrote it, with each mention of a user outside a code block put in a code
+the Worker wrote it, its paths mapped as in a pull request body (a path under the
+Attempt's working directory becomes the path in the repository, any other absolute
+path becomes `[path outside repository]`), with each mention of a user outside a code block put in a code
 span, so it notifies nobody. That rewriting is exact only for the usual case, so
 before posting the Host asks the git host to render the comment (`gh api markdown`,
 mode `gfm`, the repository as context, the text as JSON on standard input). If the

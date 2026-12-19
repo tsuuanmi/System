@@ -1091,7 +1091,7 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   const shape = workflows.review!
   assert.deepEqual(shape.steps.map(({ id, kind, capability, produces, repository }: any) => ({ id, kind, capability, produces, repository })), [{ id: 'review', kind: 'worker', capability: 'review.finding', produces: 'text', repository: 'read' }])
   const asked = (shape.steps[0] as { instructions: string }).instructions
-  for (const part of [/Read the Task, then the change, then the reports/, /Never take a report's word/, /each acceptance criterion/, /holds, does not hold or cannot be told/, /Run things for real/, /break the code/, /what it printed/, /deleted, skipped, loosened or isolated/, /`important`[^]*`minor`/, /file and line/, /did not look at/, /Do not push, comment or open/]) assert.match(asked, part)
+  for (const part of [/Read the Task, then the change, then the reports/, /Never take a report's word/, /each acceptance criterion/, /holds, does not hold or cannot be told/, /Run things for real/, /break the code/, /what it printed/, /deleted, skipped, loosened or isolated/, /`important`[^]*`minor`/, /file and line/, /did not look at/, /published on the pull request/, /path in the repository/, /nothing of the Memory/, /Do not push, comment or open/]) assert.match(asked, part)
 
   // A pull request the Host recorded, written by fake/1; a human then pushes one more commit to its branch.
   const original = await publication((await submit({ task: { ...taskObject('Make the change under review.'), context: 'Context of the reviewed Work.' } })).work)
@@ -1107,8 +1107,9 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   const remove = registerWorker('reviewer/1', ['review.finding'])
   t.after(remove)
   setGithub(s => { s.users = ['someone', 'alice'] })
-  const text = 'The criterion holds. @someone please look.\n\n```\n@kept\n```\n'
-  const reviewer = async () => ({ status: 'succeeded' as const, text, model: 'model-r', prompt: 'p' })
+  const checkout = '/tmp/review-checkout'
+  const text = `The criterion holds. @someone please look. I ran ${checkout}/src/a.ts and read /home/someone/.config/x.\n\n\`\`\`\n@kept\n\`\`\`\n`
+  const reviewer = async () => ({ status: 'succeeded' as const, text, model: 'model-r', prompt: `Your working directory is ${checkout}.\n` })
   behave.worker = reviewer
   const review = (over: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => work.submit({ workflow: 'review', task: { title: 'Review it', reviews: original.id, ...over }, ...extra } as any)
   const checks = seen.check.length
@@ -1158,6 +1159,8 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   const comment = mine(done.id)[0]
   assert.equal(comment.body.split('\n')[0], `Reviewer: reviewer/1, model model-r; review Work ${done.id}; head ${human.commit}`)
   assert.ok(comment.body.includes('`@someone`'), 'a mention is shown and inert')
+  assert.ok(comment.body.includes('I ran src/a.ts and read [path outside repository]'), 'paths are mapped')
+  assert.ok(!comment.body.includes(checkout) && !comment.body.includes('/home/'), 'no path of the machine is posted')
   assert.ok(comment.body.includes('```\n@kept\n```'), 'a code block is left as written')
   assert.ok(!comment.body.includes('shown as written'), 'the usual case is posted rendered, without the sentence')
   const renders = () => github().calls.filter((c: any) => c.args[0] === 'api')
@@ -1173,7 +1176,9 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
 
   // A mention the rewriting cannot make inert, which the git host renders as a link, is posted fenced as written; a failed rendering posts nothing.
   const live = 'A block:\n\n```ts\nconst x = 1\n```\n\nA stray `tick.\n\n@alice look\n\nAnother stray `tick.\n'
-  behave.worker = async () => { setGithub(s => { s.mode = 'fail-render' }); return { status: 'succeeded', text: live, model: 'm' } }
+  const livePaths = `${live}\nRan ${checkout}/b.ts and /home/someone/y\n`
+  const liveMapped = live + '\nRan b.ts and [path outside repository]\n'
+  behave.worker = async () => { setGithub(s => { s.mode = 'fail-render' }); return { status: 'succeeded', text: livePaths, model: 'm', prompt: `Your working directory is ${checkout}.\n` } }
   const fenceLive = await finished((await review({ context: 'Fenced.' })).work)
   const unposted0 = await posted(fenceLive.id)
   assert.equal(unposted0.publication!.attempts[0]!.outcome, 'failed')
@@ -1186,12 +1191,13 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   const fencedBody: string = mine(fenceLive.id)[0].body
   assert.equal(fencedBody.split('\n')[0], `Reviewer: reviewer/1, model m; review Work ${fenceLive.id}; head ${human.commit}`)
   assert.ok(fencedBody.includes('shown as written, because rendered it would notify'))
-  assert.ok(fencedBody.endsWith(`\n\n\`\`\`\`\n${live.trim()}\n\`\`\`\`\n`), 'the text as written, inside a fence longer than any in it')
+  assert.ok(fencedBody.endsWith(`\n\n\`\`\`\`\n${liveMapped.trim()}\n\`\`\`\`\n`), 'the mapped text, inside a fence longer than any in it')
   await work.publish(fenceLive.id)
   assert.equal(mine(fenceLive.id).length, 1)
   const rendered = (await import('../src/publish.ts')).rendersMention
   assert.equal(await rendered('test/project', fencedBody), false, 'the fenced form renders no mention link')
   assert.equal(await rendered('test/project', live), true)
+  assert.ok(!fencedBody.includes(checkout) && !fencedBody.includes('/home/'), 'the fenced form holds no path of the machine')
 
   // The same review of the same head is the same Work; after a push it is a new review of the new head, and its Worker is given the Memory of the reviewed Work's Project.
   const same = await review({ context: 'Look at the tests.' })

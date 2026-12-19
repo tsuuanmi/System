@@ -18,7 +18,7 @@ import { rankByHeadroom } from './headroom.ts'
 import type { CheckPort, Registry, WorkerPort, WorkerResult } from './ports.ts'
 import { checkSchema, fold, nextMove, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { workflows } from './workflows.ts'
-import { destinationRepository, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, repairHead, reviewHead, reviewLine } from './publish.ts'
+import { destinationRepository, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, repairHead, repositoryPaths, reviewHead, reviewLine } from './publish.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
 export type { Check, CheckPort, CheckRequest, CheckResult, Registry, WorkerPort, WorkerRequest, WorkerResult } from './ports.ts'
@@ -774,7 +774,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const attempt = view.steps.at(-1)!.attempts.findLast(one => one.status === 'succeeded')
           const text = await artifacts.readText(view.result!)
           if (!attempt || !text) throw new Error('the review text is missing')
-          const result = await postReview(reviewed.repository, reviewed.number, reviewLine(attempt.worker ?? 'unknown Worker', attempt.model, view.id, reviewed.head.commit), text.text)
+          const prompt = attempt.prompt ? (await artifacts.readText(attempt.prompt))?.text ?? '' : ''
+          const result = await postReview(reviewed.repository, reviewed.number, reviewLine(attempt.worker ?? 'unknown Worker', attempt.model, view.id, reviewed.head.commit), repositoryPaths(text.text, [prompt]))
           outcome = { type: 'published', at: now(), ...result, repository: reviewed.repository }
         } catch (error) {
           outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
