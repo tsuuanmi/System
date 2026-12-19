@@ -182,7 +182,10 @@ Task in a fenced block, as submitted, under one sentence saying the fields are s
 written because rendered they would notify a user or a team; a Task that notifies nobody
 is posted unchanged. If the render request fails, nothing is posted (the branch may
 already be pushed), the outcome is `failed` with the reason, and `work.publish` tries again.
-Memory is excluded. Check name, Verdict, commit, command and seconds, Work ID,
+Memory is excluded: a line of the Memory the Work was given (at least 20 characters
+trimmed, without a leading list marker) that a Worker's report quotes verbatim is posted
+as `[line of the Memory]`; a paraphrase is not caught. The Task's own fields are posted as
+written, and the title is mapped for paths like the body. Check name, Verdict, commit, command and seconds, Work ID,
 Workflow/version, tier, base commit, and each Attempt's Worker and usage (tokens,
 minutes and cost when supplied) complete the record. Statistics use Work records,
 not the published prose.
@@ -336,7 +339,9 @@ comment on the pull request, as `publish` does: first
 `Reviewer: <Worker>, model <model>; review Work <id>; head <sha>`, then the text as
 the Worker wrote it, its paths mapped as in a pull request body (a path under the
 Attempt's working directory becomes the path in the repository, any other absolute
-path becomes `[path outside repository]`), with each mention of a user outside a code block put in a code
+path becomes `[path outside repository]`, and so does a path under the home or the
+temporary directory wherever it stands; a line of the Memory quoted verbatim becomes
+`[line of the Memory]`, a paraphrase is not caught), with each mention of a user outside a code block put in a code
 span, so it notifies nobody. That rewriting is exact only for the usual case, so
 before posting the Host asks the git host to render the comment (`gh api markdown`,
 mode `gfm`, the repository as context, the text as JSON on standard input). If the

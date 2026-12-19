@@ -8,6 +8,7 @@ const args = process.argv.slice(2)
 const flag = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined
 const fail = (reason, code = 1) => { process.stderr.write(`${reason}\n`); process.exit(code) }
 if (args[0] === 'api' && args[1] === 'markdown') {
+  if (state.mode === 'exit-before-read') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
   const input = JSON.parse(readFileSync(0, 'utf8'))
   state.calls.push({ args, input })
   writeFileSync(file, JSON.stringify(state))
