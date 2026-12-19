@@ -14,7 +14,7 @@ generated from this table, so the two always offer the same operations. Built on
 | `work.submit` | Yes | Admits a Work on a repository: `repository`, `task`, `workflow` (default `development`), `ref` (default `HEAD`), `tier` (`economy`, `standard` or `frontier`), `key`. The receipt names the Work and the exact base commit. The same request again returns the same Work with `duplicate: true`. |
 | `work.show` | No | One Work by its ID: status, the tier it was submitted with, what it waits for, its steps and Attempts, the candidate, the Check result, the integration and the events. |
 | `work.list` | No | Every Work, newest first. |
-| `worker.list` | No | The Workers ready on the Host: what each offers, and whether it was last seen out of quota or signed out. |
+| `worker.list` | No | The Workers ready on the Host: what each offers, its `state` (`headroom`, `blind`, `over` the quota ceiling or `signed-out`), the last Quota reading, and `until` when it is over. |
 | `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. |
 
 No operation asks for a confirmation or an Approval: the Development phase lets a

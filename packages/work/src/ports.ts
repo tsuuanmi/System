@@ -2,7 +2,7 @@
  * The ports of the Work Controller: what a row of the Profile implements to contribute a Worker or the Check runner.
  * The controller owns the Work record, its Attempts and what happens next; a port only carries out one Attempt.
  */
-import type { Tier, Unavailable } from '@system/api'
+import type { Quota, Tier, Unavailable } from '@system/api'
 import type { GitTree } from '@system/git'
 
 /** The one Check of a repository, as the operator approved it in the Host Profile. */
@@ -50,6 +50,8 @@ export interface WorkerResult {
   log?: string
   prompt?: string
   /** What the Runtime reported the Attempt used. A figure it did not report is left out, never guessed. */
+  /** The Quota reading the Runtime reported during the Attempt, whether it succeeded or failed. */
+  quota?: Quota
   usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number; durationMs?: number }
 }
 
@@ -60,6 +62,11 @@ export interface WorkerPort {
   runtime: string
   capabilities: readonly string[]
   run(request: WorkerRequest): Promise<WorkerResult>
+  /**
+   * Asks the Account how much quota is used, without an Attempt. It never throws: an Account it cannot read gives `{}`.
+   * `unavailable` says the Account is signed out or out of quota.
+   */
+  quota?(signal: AbortSignal): Promise<{ quota?: Quota; unavailable?: Unavailable }>
 }
 
 export interface CheckRequest {

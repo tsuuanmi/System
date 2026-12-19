@@ -337,14 +337,18 @@ test('stopping the Host cancels the running Attempt, and a restart finds every W
   assert.deepEqual({ work: again.work, status: again.status, duplicate: again.duplicate }, { work: done.id, status: 'succeeded', duplicate: true }, 'the request still finds its Work')
 })
 
-test('a step goes to the Worker used least recently, moves on when that Worker is out of quota, and fails when none is left', async () => {
+test('a step goes to the Account with the most headroom, then the Worker used least recently, passes over one that is out of quota, and fails when none is left', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-21T00:00:00.000Z') })
   const second = registerWorker('fake/2', ['develop.implement', 'tier.economy'])
   const succeed = behave.worker
   const attempts = (view: WorkView) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.status, attempt.unavailable])
   const run = async (over: Partial<Input<'work.submit'>> = {}) => finished((await submit(over)).work)
+  const reading = (percentUsed: number, resetsAt = '2026-12-21T05:00:00.000Z') => ({ observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed, resetsAt } } })
+
   const untiered = [await run(), await run()]
   assert.equal(new Set(untiered.map((view) => attempts(view)[0]![0])).size, 2, 'two Works in a row use two Workers')
   assert.equal(untiered.some((view) => 'tier' in view), false, 'a Work submitted without a tier has no tier in its view')
+  assert.deepEqual(work.workers().map((worker) => worker.state), ['blind', 'blind'], 'a Worker with no reading is blind')
   // A tier narrows the choice to the Workers that offer it, whoever's turn it is, and the Worker is told the tier.
   for (const _ of [1, 2]) {
     const view = await run({ tier: 'economy' })
@@ -354,16 +358,54 @@ test('a step goes to the Worker used least recently, moves on when that Worker i
   assert.equal(seen.worker.at(-1)!.tier, 'economy')
   await assert.rejects(submit({ tier: 'frontier' }), refused(/no Worker with develop.implement, tier.frontier is ready/))
 
-  behave.worker = async (request, ref) => (ref === 'fake/1' ? { status: 'failed', reason: 'the Account is out of quota', unavailable: 'quota' } : succeed(request, ref))
-  const moved = await run()
-  assert.deepEqual([moved.status, attempts(moved)], ['succeeded', [['fake/1', 'failed', 'quota'], ['fake/2', 'succeeded', undefined]]], 'the same Work goes on with the next Worker')
-  assert.deepEqual(work.workers().map((worker) => [worker.ref, worker.limited?.kind]), [['fake/1', 'quota'], ['fake/2', undefined]])
-  assert.deepEqual(attempts(await run()), [['fake/2', 'succeeded', undefined]], 'a Worker known to be out of quota is asked last')
+  // A reading a result carries ranks the next Work: the Worker with less headroom is passed over.
+  behave.worker = async (request, ref) => ({ ...(await succeed(request, ref)), quota: reading(ref === 'fake/1' ? 60 : 20) })
+  await run()
+  await run({ tier: 'economy' })
+  assert.deepEqual(work.workers().map((worker) => [worker.state, worker.quota?.windows.five_hour?.percentUsed]), [['headroom', 60], ['headroom', 20]])
+  for (const _ of [1, 2]) assert.equal(attempts(await run())[0]![0], 'fake/2', 'the one with more headroom is chosen, not the one used least recently')
 
-  behave.worker = async () => ({ status: 'failed', reason: 'the Account is out of quota', unavailable: 'quota' })
+  // A Worker that can be asked is asked before the first step is routed, and not again within ten minutes.
+  let asked = 0
+  const third = work.registerWorker({
+    ref: 'fake/3',
+    runtime: 'fake',
+    capabilities: ['develop.implement'],
+    run: (request) => succeed(request, 'fake/3'),
+    quota: async () => ({ quota: (asked++, reading(5)) }),
+  })
+  assert.equal(attempts(await run())[0]![0], 'fake/3', 'the asked Worker has the most headroom')
+  assert.equal(asked, 1)
+  await run()
+  assert.equal(asked, 1, 'fresh knowledge is not asked again')
+  t.mock.timers.tick(10 * 60_000 + 1)
+  await run()
+  assert.equal(asked, 2, 'stale knowledge is asked again')
+  third()
+
+  // Out of quota makes the Worker over for the next Work, whatever its reading said.
+  behave.worker = async (request, ref) => (ref === 'fake/2' ? { status: 'failed', reason: 'the Account is out of quota', unavailable: 'quota', quota: reading(10) } : { ...(await succeed(request, ref)), quota: reading(60) })
+  const moved = await run()
+  assert.deepEqual([moved.status, attempts(moved)], ['succeeded', [['fake/2', 'failed', 'quota'], ['fake/1', 'succeeded', undefined]]], 'the same Work goes on with the next Worker')
+  const states = work.workers()
+  assert.deepEqual(states.map((worker) => [worker.ref, worker.state]), [['fake/1', 'headroom'], ['fake/2', 'over']])
+  assert.equal(states[1]!.until, new Date(Date.now() + 5 * 60 * 60_000).toISOString())
+  assert.deepEqual(attempts(await run()), [['fake/1', 'succeeded', undefined]], 'a Worker out of quota takes no step although its reading said headroom')
+
+  // Every capable Worker over or signed out: the Work fails and the reason names each.
+  behave.worker = async (_request, ref) => (ref === 'fake/1' ? { status: 'failed', reason: 'out of quota', unavailable: 'quota' } : { status: 'failed', reason: 'signed out', unavailable: 'signed-out' })
   const none = await run()
   assert.equal(none.status, 'failed')
-  assert.match(none.reason ?? '', /^step implement failed: no Worker is left for develop.implement: fake\/2 \(quota\), fake\/1 \(quota\)$/)
+  assert.match(none.reason ?? '', /^step implement failed: no Worker is left for develop.implement: fake\/1 \(out of quota\), fake\/2 \(over the 80% ceiling until 2026-12-21T[0-9:.]+Z\)$/)
+  t.mock.timers.tick(6 * 60 * 60_000)
+  const gone = await run()
+  assert.deepEqual(attempts(gone).map((attempt) => attempt[2]), ['signed-out', 'quota'], 'past the reset both are chosen again')
+  assert.deepEqual(work.workers().map((worker) => worker.state), ['over', 'signed-out'])
+  const lastly = await run()
+  assert.match(lastly.reason ?? '', /fake\/1 \(over the 80% ceiling until .+\), fake\/2 \(signed out\)$/)
+  // A Worker that cannot be asked is taken as signed out for ten minutes, then tried again: the operator may have signed in.
+  t.mock.timers.tick(10 * 60_000 + 1)
+  assert.deepEqual(work.workers().map((worker) => worker.state), ['over', 'blind'])
+  assert.deepEqual(attempts(await run()), [['fake/2', 'failed', 'signed-out']])
   second()
 })
-

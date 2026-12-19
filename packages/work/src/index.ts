@@ -10,10 +10,11 @@ import { realpathSync } from 'node:fs'
 import { isAbsolute } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { ApiError, type Params, type Receipt, type Result, type Unavailable, type WorkView } from '@system/api'
+import { ApiError, type Params, type Quota, type Receipt, type Result, type WorkView } from '@system/api'
 import { hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
+import { rankByHeadroom } from './headroom.ts'
 import type { CheckPort, Registry, WorkerPort, WorkerResult } from './ports.ts'
 import { checkSchema, fold, nextMove, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { workflows } from './workflows.ts'
@@ -36,6 +37,8 @@ const configSchema = z
           .strict(),
       )
       .default([]),
+    /** An Account whose quota is used this far (percent, in any window) takes no step until the window resets. */
+    quotaCeilingPercent: z.number().min(1).max(100).default(80),
   })
   .strict()
 export type Config = z.input<typeof configSchema>
@@ -64,6 +67,11 @@ const domainSpec = defineDomain({ name: 'system_work', version: 1, tables: { wor
 function workIdOf(key: string): string {
   return `w-${hashDomain('system.work/v1', key).slice('sha256:'.length, 'sha256:'.length + 16)}`
 }
+
+/** How long what routing learned about a Worker's quota is fresh. */
+export const QUOTA_TTL_MS = 10 * 60_000
+/** When an Account failed as out of quota and gave no reading with a window at the ceiling: its window is taken as full for this long. */
+const QUOTA_FALLBACK_RESET_MS = 5 * 60 * 60_000
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const now = () => new Date().toISOString()
@@ -101,22 +109,72 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       .filter((work) => work.view.status === 'running')
       .sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : a.view.admittedAt > b.view.admittedAt ? 1 : a.view.id < b.view.id ? -1 : 1))
 
-  /** What routing remembers of each Worker, by its ref. In memory: a restart asks every Worker afresh. */
-  const limited = new Map<string, { kind: Unavailable; at: string }>()
+  /** What routing last learned of each Worker, by its ref, and when. In memory: a restart asks every Worker afresh. */
+  const known = new Map<string, { reading?: Quota; signedOut: boolean; at: number }>()
   const used = new Map<string, number>()
   let turn = 0
-  /**
-   * The Workers that can take a step, best first: one not known to be out of quota or signed out before one that is, then
-   * the one used least recently. A Worker that already tried the step is never asked again.
-   */
-  const candidates = (required: readonly string[], tried: readonly string[] = []): WorkerPort[] =>
-    workers
-      .filter((worker) => required.every((capability) => worker.capabilities.includes(capability)) && !tried.includes(worker.ref))
-      .sort((a, b) => {
-        const [la, lb] = [limited.get(a.ref), limited.get(b.ref)]
-        if (la || lb) return la && lb ? (la.at < lb.at ? -1 : la.at > lb.at ? 1 : 0) : la ? 1 : -1
-        return (used.get(a.ref) ?? 0) - (used.get(b.ref) ?? 0)
-      })
+  const ceiling = config.quotaCeilingPercent
+  const capable = (required: readonly string[]): WorkerPort[] => workers.filter((worker) => required.every((capability) => worker.capabilities.includes(capability)))
+  const rank = (list: readonly WorkerPort[]) =>
+    rankByHeadroom(
+      list.map((worker) => {
+        const entry = known.get(worker.ref)
+        // A signed-out mark is believed as long as any knowledge: a Worker that cannot be asked is then tried again.
+        const signedOut = entry !== undefined && entry.signedOut && Date.now() - entry.at < QUOTA_TTL_MS
+        return { ref: worker.ref, signedOut, used: used.get(worker.ref) ?? 0, ...(entry?.reading === undefined ? {} : { reading: entry.reading }) }
+      }),
+      ceiling,
+      Date.now(),
+    )
+  /** The Workers that can take a step, best first: the most headroom, then blind ones; never one over, signed out, or that already tried. */
+  const candidates = (required: readonly string[], tried: readonly string[] = []): WorkerPort[] => {
+    const { order } = rank(capable(required))
+    return order.filter((ref) => !tried.includes(ref)).map((ref) => workers.find((worker) => worker.ref === ref)!)
+  }
+
+  /** An Account out of quota is over, whatever its reading said. */
+  const learnOut = (ref: string, reading: Quota | undefined): void => {
+    const at = Date.now()
+    const own = reading && Object.values(reading.windows).some((window) => window.percentUsed >= ceiling) ? reading : undefined
+    const fallback: Quota = { observedAt: new Date(at).toISOString(), windows: { limit: { percentUsed: 100, resetsAt: new Date(at + QUOTA_FALLBACK_RESET_MS).toISOString() } } }
+    known.set(ref, { reading: own ?? fallback, signedOut: false, at })
+  }
+  const learn = (ref: string, found: { quota?: Quota; unavailable?: 'quota' | 'signed-out' }): void => {
+    const before = known.get(ref)
+    if (found.unavailable === 'quota') return learnOut(ref, found.quota)
+    if (found.unavailable === 'signed-out') {
+      known.set(ref, { ...(found.quota === undefined ? {} : { reading: found.quota }), signedOut: true, at: Date.now() })
+      return
+    }
+    const reading = found.quota ?? before?.reading
+    known.set(ref, { ...(reading === undefined ? {} : { reading }), signedOut: false, at: Date.now() })
+  }
+
+  /** Ask each Worker that can say how much quota is used and whose knowledge is stale, all at once. */
+  const refresh = async (list: readonly WorkerPort[]): Promise<void> => {
+    const now = Date.now()
+    const stale = list.filter((worker) => {
+      if (!worker.quota) return false
+      const entry = known.get(worker.ref)
+      if (!entry) return true
+      const { state, until } = rank([worker]).states[worker.ref]!
+      if (state === 'over' && until !== undefined) return now >= Date.parse(until)
+      return now - entry.at >= QUOTA_TTL_MS
+    })
+    await Promise.all(
+      stale.map(async (worker) => {
+        let found: Awaited<ReturnType<NonNullable<WorkerPort['quota']>>>
+        try {
+          found = await worker.quota!(stopping.signal)
+        } catch {
+          found = {}
+        }
+        if (!workers.includes(worker) || stopping.signal.aborted) return
+        if (found.quota === undefined && found.unavailable === undefined) known.set(worker.ref, { ...known.get(worker.ref), signedOut: known.get(worker.ref)?.signedOut ?? false, at: Date.now() })
+        else learn(worker.ref, found)
+      }),
+    )
+  }
 
   /** Store what an Attempt printed. Text that cannot be stored is not worth losing the Attempt's outcome for. */
   const keep = async (kind: string, text: string | undefined, work: string, attempt: string): Promise<string | undefined> => {
@@ -170,8 +228,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     used.set(worker.ref, ++turn)
     const away = result.status === 'failed' ? result.unavailable : undefined
-    if (away !== undefined) limited.set(worker.ref, { kind: away, at: now() })
-    else if (result.status !== 'cancelled') limited.delete(worker.ref)
+    if (result.status !== 'cancelled' || result.quota !== undefined) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) })
     const log = await keep('worker-log', result.log, id, move.attempt)
     const prompt = await keep('worker-prompt', result.prompt, id, move.attempt)
     await append(id, {
@@ -254,15 +311,26 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           return true
         case 'worker': {
           if (stopping.signal.aborted) return false
+          const eligible = capable(move.capabilities)
+          // No Worker at all is a wait for one to register.
+          if (eligible.length === 0) return false
+          await refresh(eligible)
+          if (stopping.signal.aborted) return false
           const [worker] = candidates(move.capabilities, move.tried)
           if (worker) {
             await runWorker(work, move, worker)
             return true
           }
-          // No Worker at all is a wait for one to register; every Worker having tried is the end of the step.
-          if (move.tried.length === 0) return false
           const step = work.view.steps.find((candidate) => candidate.id === move.step)!
-          const each = step.attempts.map((attempt) => `${attempt.worker} (${attempt.unavailable === 'signed-out' ? 'signed out' : attempt.unavailable})`)
+          const { states } = rank(capable(move.capabilities))
+          const each = capable(move.capabilities).map((member) => {
+            const said = step.attempts.findLast((attempt) => attempt.worker === member.ref)
+            if (said?.unavailable !== undefined) return `${member.ref} (${said.unavailable === 'signed-out' ? 'signed out' : 'out of quota'})`
+            const { state, until } = states[member.ref]!
+            if (state === 'over') return `${member.ref} (over the ${ceiling}% ceiling${until === undefined ? '' : ` until ${until}`})`
+            if (state === 'signed-out') return `${member.ref} (signed out)`
+            return `${member.ref} (${said ? 'failed' : state})`
+          })
           await append(id, { type: 'terminal', at: now(), status: 'failed', reason: `step ${move.step} failed: no Worker is left for ${move.capabilities.join(', ')}: ${each.join(', ')}` })
           return true
         }
@@ -358,7 +426,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     for (const step of workflow.steps) {
       const required = step.kind === 'worker' ? [step.capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])] : []
-      if (step.kind === 'worker' && candidates(required).length === 0) throw new ApiError('refused', `no Worker with ${required.join(', ')} is ready on this Host`)
+      if (step.kind === 'worker' && capable(required).length === 0) throw new ApiError('refused', `no Worker with ${required.join(', ')} is ready on this Host`)
       if (step.kind === 'check' && !checkRunner) throw new ApiError('refused', 'no Check runner is ready on this Host, so the result could not be checked')
     }
     const task = await artifacts.putText({ kind: 'task', text: params.task, work: id })
@@ -379,7 +447,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return () => {
         const index = workers.indexOf(worker)
         if (index >= 0) workers.splice(index, 1)
-        limited.delete(worker.ref)
+        known.delete(worker.ref)
         used.delete(worker.ref)
       }
     },
@@ -413,9 +481,18 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         .map((view) => ({ id: view.id, status: view.status, repository: view.repository, admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }))
     },
     workers() {
+      const { states } = rank(workers)
       return workers.map((worker) => {
-        const state = limited.get(worker.ref)
-        return { ref: worker.ref, runtime: worker.runtime, capabilities: [...worker.capabilities], ...(state === undefined ? {} : { limited: state }) }
+        const { state, until } = states[worker.ref]!
+        const reading = known.get(worker.ref)?.reading
+        return {
+          ref: worker.ref,
+          runtime: worker.runtime,
+          capabilities: [...worker.capabilities],
+          state,
+          ...(reading === undefined ? {} : { quota: reading }),
+          ...(state === 'over' && until !== undefined ? { until } : {}),
+        }
       })
     },
     counts() {
