@@ -256,6 +256,12 @@ fake probe A's exit: the caller returns quota unknown, repeated reads start
 no second A, and independent eligible B progresses. Release A, then allow
 one new probe. This is not an Attempt slot or a reason to replace DSH.
 
+T3 [tests cost and cache-savings coverage separately](https://github.com/pingdotgg/t3code/blob/7dd93b9dfc1db25877a1934db4177694272c1508/packages/shared/src/usageMerge.test.ts#L85-L114).
+System's [Claude usage reducer drops cost when token fields are incomplete](https://github.com/tsuuanmi/System/blob/ed4a9ed190883a37e7c5f5873559334e406a9f33/packages/runtime/src/claude-code.ts#L145-L167).
+Extend the fake result fixture: keep fully reported CLI cost, including zero,
+without inventing token counts. If any turn lacks cost, leave the total
+unknown. This is reported usage, not an invoice or a routing signal.
+
 **Measure verification cost separately from page size.** T3's
 [preview renewal fixture](https://github.com/pingdotgg/t3code/blob/3334902019239a5b98e87d7b7879de8e6ea2d690/apps/web/src/components/files/AudioPreview.browser.test.tsx#L38-L52)
 separates a new transport URL from unchanged revision identity. Do not port
@@ -281,10 +287,12 @@ is local to a Linux network namespace. For T6 keep the writable System home
 private to its Host; shared homes across machines or namespaces are unqualified.
 No local listener is not proof that a shared home has no owner. Do not port SSH.
 
-The [machine rehearsal added in #22](https://github.com/tsuuanmi/System/blob/fbfb20c1f9e63beca994f1fad9490479f379656f/docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine)
-qualifies enabled runtimes on a dedicated Home. A snapshot of Account idleness
-does not reserve a login across Hosts; if reusing one, keep it exclusive through
-cleanup. The separate offline state-compatibility check can learn from T3's [packaged-app smoke opening an older build's seeded data](https://github.com/pingdotgg/t3code/blob/290357719a7cc4c71c41de7bd84706f89471e794/scripts/smoke-desktop-app.ts#L13-L38):
+The [machine rehearsal guide](https://github.com/tsuuanmi/System/blob/ed4a9ed190883a37e7c5f5873559334e406a9f33/docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine)
+uses a dedicated Home and a fresh scratch repository per run. Repeating a
+request can name the same branch even from another Home; [an identical ref
+target is accepted, a conflicting one is not moved](https://github.com/tsuuanmi/System/blob/ed4a9ed190883a37e7c5f5873559334e406a9f33/packages/git/src/index.ts#L183-L191).
+Keep any reused login exclusive through cleanup. This rehearsal differs
+from the offline state-compatibility check, which can learn from T3's [packaged-app smoke opening an older build's seeded data](https://github.com/pingdotgg/t3code/blob/290357719a7cc4c71c41de7bd84706f89471e794/scripts/smoke-desktop-app.ts#L13-L38):
 pin two installed builds. The previous build writes a synthetic terminal Work;
 the candidate opens a disposable copy and reads the same Work ID, Artifact
 bytes and exact Check subject through CLI/MCP. To claim rollback after new
@@ -337,7 +345,7 @@ the [PLAN](../../PLAN.md), not another roadmap or gate.
 | **T3 · next · `work`, `git`** | Exercise the gap between [local ref creation and the recorded integration event](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/work/src/index.ts#L317-L325). Reuse the existing create-once Git rule. | Interrupt there and reopen twice. A matching ref settles once without dispatch; a conflicting ref is not moved and is not reported integrated. |
 | **T4 · next · `api`, caller, `artifacts`** | Prototype the smallest Work read with exact subject, wait reason/owner if known, state age and evidence refs. Add advisory head/path/range feedback only if needed. | Paired reviews cover pending or failed Check, head advance, and a verified zero-byte log versus an unavailable Artifact. No stale pass or unrelated evidence; measure time to correct next action and response bytes against today's read. |
 | **T5 · next · `runtime`, `work`** | Extend Account fallback tests: edit live Memory after admission and switch to another eligible fake Worker. Distinguish unknown quota from provider-reported usage and do not silently select a default model for an explicit unsupported tier. | Same Work, original Task and pinned Memory, different Attempt and no credential/session transfer. An unsupported tier never dispatches; a new Work reads the updated approved Memory. |
-| **T6 · later · `host`, `api`, caller** | Before remote access or effects, qualify environment identity and live scope, and reconcile applied/absent/unknown separately from delivery. | Wrong environment or revoked scope stays denied. In a simulated accepted-before-ack case, two restarts do not repeat the write. Consider redacted held-only notices only if the Work read trial demonstrates a need. |
+| **T6 · later · `host`, `api`, caller** | Use [O6/O7](RES-0009-orca.md#action-plan-for-system) for Host scope and notices. Reconcile an approved effect as applied, absent or unknown separately from delivery. | Lose the acknowledgment and reopen twice: no duplicate write; an unresolved result stays unknown. |
 
 Use disposable Git repositories, synthetic credentials if a fixture needs
 them, and no provider network calls. Review approval, remote delivery and
