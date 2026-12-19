@@ -257,6 +257,18 @@ RPC readiness. Use live status without auto-boot. If an offline inspection
 path is needed, test repeated reads of an interrupted Work with no ledger
 or Artifact change and zero fake Worker starts; actual boot is the control.
 
+**Order follows the System Plan.** [Steps 11–13](https://github.com/tsuuanmi/System/blob/e24454127c7ac0a5089c8020256b9fd740e83f53/PLAN.md#L26-L28)
+separate the bounded two-slot trial from normal second-slot operation. First
+prove the offline execution/recovery slice; then qualify exact-candidate
+publication and Worker Preflight; then prove independent review by another
+Account before normal use of the second slot. T4's source manifest and
+head-bound feedback help that review, but cannot claim tests were rerun or
+make an acceptance decision. Advisory output is separate from the forge
+posting effect; use authorized Coordinator/forge access. The Host Check, the
+required forge check, unresolved conversations, and Coordinator acceptance
+remain distinct. This study does not authorize posting, merging, or adopting
+T3's terminal navigation or review UI.
+
 ## Action plan for System
 
 The [existing Host fixtures](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/host/tests/work.test.ts#L85-L124)

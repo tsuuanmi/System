@@ -216,6 +216,22 @@ explicit approval and matching repo/base. A stale read cannot change the
 other projects. This is a placement test, not permission to move a running
 Work or port the WSL migration engine.
 
+**Do not mistake a closed connection for an unmade request.** Orca
+[distinguishes completed from unfinished requests on close](https://github.com/stablyai/orca/blob/90511c1cb5db5221161a096db443b094fd71eb88/src/main/mcp-servers/shared-process/shared-mcp-session.test.ts#L55-L76).
+System's [socket adapter](https://github.com/tsuuanmi/System/blob/e24454127c7ac0a5089c8020256b9fd740e83f53/packages/api/src/socket.ts#L135-L159)
+distinguishes timeout, but reports a close before the reply as disconnected.
+Extend T1 through `api`/`mcp`: refusal before connection is unavailable;
+a fake Host that reads and admits a request, then closes without replying,
+leaves the outcome unknown to the caller. Keep the original key and reconcile
+through the same authority; no implicit submit, and an earlier completed call
+must not be reversed. No relay or transport change is needed to prove this.
+
+O1/O2 are offline inputs to [Plan step 11](https://github.com/tsuuanmi/System/blob/e24454127c7ac0a5089c8020256b9fd740e83f53/PLAN.md#L26-L28),
+not permission to enable parallel production Work. Keep the default one slot;
+normal second-slot use follows the measured trial and the independent review
+gate in step 13. Orca's advisory UI and merge controls do not transfer
+operator or forge authority.
+
 ## Action plan for System
 
 [System's existing Worktree helper](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/git/src/index.ts#L139-L154)
