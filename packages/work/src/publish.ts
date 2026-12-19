@@ -8,7 +8,7 @@ import { z } from 'zod'
 import { git, GitError, snapshot } from '@system/git'
 import type { WorkView } from '@system/api'
 import type { WorkState } from './record.ts'
-import type { Task } from './task.ts'
+import type { Criterion, Task } from './task.ts'
 
 const run = promisify(execFile)
 const fields = 'number,url,state,isDraft,baseRefName,headRefName,headRefOid'
@@ -70,19 +70,52 @@ async function withBody<T>(body: string, use: (file: string) => Promise<T>): Pro
 
 /** Task and evidence only. Prompts supply the working-directory mapping, never their Memory. */
 export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[]): string {
-  const evidence = {
-    work: view.id, workflow: view.workflow, tier: view.tier ?? 'standard', base: view.base?.commit,
-    task, workers: view.steps.filter(step => step.kind === 'worker').map(step => ({ step: step.id, attempts: step.attempts.map(attempt => ({ worker: attempt.worker, report: attempt.report, summary: attempt.summary, usage: attempt.usage })) })),
-    check: view.check,
-  }
   const roots = [admitted.repository, ...prompts.map(prompt => /^Your working directory is (.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
-  const text = JSON.stringify(evidence, (_key, value: unknown) => {
-    if (typeof value !== 'string') return value
-    for (const root of roots) value = (value as string).replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
-    // Other machine paths have no repository meaning; URLs remain intact.
-    return (value as string).replace(/(^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/gm, '$1[path outside repository]')
-  }, 2)
-  return `System Host: Work ${view.id}\n\nTask and evidence (Worker statements are not Verdicts):\n\n\`\`\`json\n${text}\n\`\`\`\n`
+  const statement = (text: string): string => {
+    for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
+    text = text.replace(/(^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/gm, '$1[path outside repository]')
+    const fence = '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map(match => match[0].length + 1)))
+    return `${fence}\n${text}\n${fence}`
+  }
+  const fields = Object.entries(admitted.workflow.task ?? {}).flatMap(([name, field]) => {
+    if (!Object.hasOwn(task, name) || (name === 'title' && !admitted.repair)) return []
+    const value = task[name]!
+    const text = field.kind === 'criteria' ? (value as Criterion[]).map(c => `- \`${c.id}\`: ${c.requirement}`).join('\n')
+      : field.kind === 'list' ? (value as string[]).map(entry => `- ${entry}`).join('\n') : value
+    return [`**${name}**\n\n${text}`]
+  })
+  const reports = view.steps.filter(step => step.kind === 'worker').flatMap(step => step.attempts.map(attempt => {
+    const report = attempt.report
+    if (!report?.criteria.length) return statement(attempt.summary ?? report?.reason ?? '')
+    return [statement(report.reason), ...report.criteria.map(c => `\`${c.id}\` — ${c.status}\n\n${statement(c.evidence)}`)].join('\n\n')
+  }))
+  const check = view.check
+  const checkText = check ? [
+    `**${check.name}** — ${check.verdict}`,
+    `Commit: \`${check.subject}\``,
+    `Command: \`${check.run}\``,
+    `Duration: ${check.durationMs / 1000} s`,
+    `Exit status: ${check.exitCode}; timed out: ${check.timedOut}`,
+    ...(check.stdout ? [`Stdout: \`${check.stdout}\``] : []),
+    ...(check.stderr ? [`Stderr: \`${check.stderr}\``] : []),
+  ].join('\n\n') : 'No Check.'
+  const workers = view.steps.filter(step => step.kind === 'worker').flatMap(step => step.attempts.map(attempt => {
+    const usage = attempt.usage
+    return `- ${step.id}, ${attempt.id}: ${attempt.worker ?? 'unknown Worker'}${usage ? [
+      usage.inputTokens === undefined ? '' : `; input tokens: ${usage.inputTokens}`,
+      usage.outputTokens === undefined ? '' : `; output tokens: ${usage.outputTokens}`,
+      usage.durationMs === undefined ? '' : `; ${usage.durationMs / 60000} min`,
+      usage.costUsd === undefined ? '' : `; $${usage.costUsd}`,
+    ].join('') : ''}`
+  }))
+  return [
+    `System Host: Work ${view.id}`,
+    '## Task', ...fields,
+    "## Worker's report", "The Worker's own statement, not a Verdict.", ...reports,
+    '## Check', checkText,
+    '## Work', `Work: \`${view.id}\``, `Workflow: ${view.workflow.id}, version ${view.workflow.version}`,
+    `Tier: ${view.tier ?? 'standard'}`, `Base commit: \`${view.base?.commit}\``, ...workers,
+  ].join('\n\n') + '\n'
 }
 
 export async function publishCandidate(work: WorkState, repository: string, body: string, title: string): Promise<Omit<Outcome, 'at'>> {

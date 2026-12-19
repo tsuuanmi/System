@@ -86,7 +86,8 @@ approved workspace. The Host records the version of the schema itself.
   request to the integration branch explicitly named by the workspace's
   `pullRequest: { remote, base }`. Both fields are required together; without
   that setting the result stays a local branch and the Work says why. The title is the Task's. The body is made
-  from the Task, the Worker's report, the Check Verdict, the Work ID and the cost.
+  from the unchanged Task, the Worker's report as inert fenced text, the Check
+  Verdict, the Work ID and the cost, in readable Markdown sections.
   The Host uses the operator's GitHub identity until System has one of its own.
   A Worker never pushes.
 - **A Work without such a candidate has none**: a Work that failed, and a Work
@@ -196,6 +197,8 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-20: Publish readable Markdown with the Task unchanged and Worker
+  statements inert, so model text cannot notify people or close issues.
 - 2026-12-19: first version, from the operator's decisions.
 - 2026-12-20: implemented explicit workspace destinations, result-first draft
   publishing with durable retries and live GitHub state, repairs on the same

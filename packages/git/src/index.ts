@@ -1,7 +1,7 @@
 /**
  * The git operations System runs: one safe `git` call (no hooks, no signing, no prompt), an exact commit pinned from a
  * ref, a detached worktree added and removed, a worktree captured as one exact commit, and a branch created once.
- * Nothing here reaches a remote.
+ * Callers also use git() for explicit remote fetches and plain pushes.
  */
 import { execFile } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'

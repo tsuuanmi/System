@@ -2,19 +2,19 @@
 // GitHub CLI 2.102.0 contract, backed only by a temporary bare repository.
 import { readFileSync, writeFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
-import { call, socketPath } from '../../../api/src/socket.ts'
 const file = process.env.FAKE_GH_STATE
 const state = JSON.parse(readFileSync(file, 'utf8'))
 const args = process.argv.slice(2)
-const flag = name => args[args.indexOf(name) + 1]
+const flag = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined
 const fail = (reason, code = 1) => { process.stderr.write(`${reason}\n`); process.exit(code) }
 if (flag('--repo') !== 'test/project') fail('an explicit --repo test/project is required')
 const head = branch => spawnSync('git', ['--git-dir', state.remote, 'rev-parse', '--verify', `refs/heads/${branch}`], { encoding: 'utf8' })
 const select = value => Object.fromEntries(flag('--json').split(',').map(key => [key, value[key]]))
 const command = args[1]
 const entry = { args }
-if (command === 'list') {
-  const works = await call(socketPath(process.env.SYSTEM_HOME), 'work.list', {})
+if (command === 'list' && process.env.FAKE_GH_HOST) {
+  const { call, socketPath } = await import('../../../api/src/socket.ts')
+  const works = await call(socketPath(process.env.FAKE_GH_HOST), 'work.list', {})
   entry.statuses = works.works.map(work => [work.id, work.status])
 }
 state.calls.push(entry)
@@ -23,7 +23,7 @@ save()
 if (state.mode === 'signed-out') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
 if (state.mode === 'unreachable') fail('could not reach github.com')
 if (command === 'list') {
-  process.stdout.write(JSON.stringify(state.prs.filter(pr => pr.headRefName === flag('--head')).map(pr => select({ ...pr, headRefOid: head(pr.headRefName).stdout.trim() || pr.headRefOid }))))
+  process.stdout.write(JSON.stringify(state.prs.filter(pr => pr.headRefName === flag('--head') && ((flag('--state') ?? 'open') === 'all' || pr.state.toLowerCase() === (flag('--state') ?? 'open'))).map(pr => select({ ...pr, headRefOid: head(pr.headRefName).stdout.trim() || pr.headRefOid }))))
 } else if (command === 'create') {
   if (state.mode === 'crash-create') { process.kill(process.ppid, 'SIGKILL'); process.exit(1) }
   if (state.mode === 'fail-create') fail('opening failed')

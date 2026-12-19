@@ -152,10 +152,19 @@ The passed repair is pushed plainly to the original branch. A moved branch is
 refused and asks for a new repair. Its Task and evidence are posted as one comment,
 identified by the first line `System Host: Work <id>`; retry looks for it first.
 
-Bodies contain every Task field, each criterion report, the Check Verdict with
-commit, command and duration, Work ID, Workflow/version, tier, base commit, Worker
-and usage. They exclude Memory; Attempt working-directory paths become repository
-paths and other machine paths are redacted. The Task must be fit to publish.
+Bodies and repair comments begin with `System Host: Work <id>`, then the Markdown
+sections Task, Worker's report, Check and Work. Task fields follow the Workflow's
+declared order, with paragraphs and list bullets preserved and criterion IDs
+shown beside requirements. The pull request title supplies the Task title; a
+repair comment includes it first. The Task stays exactly as submitted and must
+be fit to publish. Worker statements are fenced as inert text, with a fence
+longer than any backtick run in the statement: markup, mentions and issue
+references cannot act on GitHub. Only their paths are mapped from Attempt and
+repository directories to repository paths; other absolute paths are redacted.
+Memory is excluded. Check name, Verdict, commit, command and seconds, Work ID,
+Workflow/version, tier, base commit, and each Attempt's Worker and usage (tokens,
+minutes and cost when supplied) complete the record. Statistics use Work records,
+not the published prose.
 
 For a prose Workflow, admission needs a Worker for each capability, but no
 repository, ref, base, Check or Check runner. Giving `repository` or `ref` is
@@ -327,7 +336,7 @@ on real storage and real git, and the record's moves alone. The whole path with 
 real Worker adapter and the real Check runner is
 [`packages/host/tests/work.test.ts`](../host/tests/work.test.ts).
 
-The one GitHub CLI stand-in is `tests/fixtures/gh.mjs`, used by the real Host
-publishing tests with a temporary bare remote. It checks explicit repository
+The one GitHub CLI stand-in is `tests/fixtures/gh.mjs`, used by in-process Work
+and real Host publishing tests with a temporary bare remote. It checks explicit repository
 selection and refuses duplicate open pull requests, missing branches and signed-out
 logins as the supplied GitHub CLI contract does. Tests never reach GitHub.

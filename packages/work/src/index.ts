@@ -600,7 +600,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         const original = parent!
         if (original.admitted.repair) refuse(`Work ${original.view.id} is itself a repair; name Work ${original.admitted.repair.work} instead`)
         if (!original.admitted.repository || await repositoryKey(original.admitted.repository) !== await repositoryKey(repository)) refuse(`Work ${original.view.id} belongs to another repository`)
-        if (!original.admitted.destination) refuse(`Work ${original.view.id} has no open pull request`)
+        if (!original.admitted.destination) refuse(`the Host never published Work ${original.view.id}: it was admitted without a destination`)
         destination = original.admitted.destination!
         try {
           const target = original.view.publication!.repository ?? await destinationRepository(repository, destination)

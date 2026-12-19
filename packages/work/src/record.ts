@@ -248,7 +248,7 @@ export function fold(record: WorkRecord): WorkState {
       }
       case 'terminal':
         view.status = event.status
-        if (first.repository && !first.destination) view.publication = { attempts: [], reason: 'no pull request is opened because the workspace names no destination' }
+        if (event.status === 'succeeded' && first.repository && !first.destination) view.publication = { attempts: [], reason: 'no pull request is opened because the workspace names no destination' }
         if (event.reason !== undefined) view.reason = event.reason
         break
     }
