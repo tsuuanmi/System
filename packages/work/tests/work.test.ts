@@ -141,7 +141,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(await resolve(repo, `${candidate.commit}^`), base)
   assert.equal(view.status, 'succeeded')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'develop', version: 1 })
+  assert.deepEqual(view.workflow, { id: 'develop', version: 2 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -161,6 +161,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.deepEqual(seen.worker.map(({ work: id, attempt, step, instructions, base: from, check }) => ({ id, attempt, step, instructions, from, check })), [
     { id: view.id, attempt: `${view.id}.implement.1`, step: 'implement', instructions: 'Add added.txt with a test.', from: receipt.base, check: CHECK },
   ])
+  assert.match(seen.worker[0]!.stepInstructions ?? '', /^Write the test first/, 'what the Workflow says of the step reaches the Worker with the Task')
   assert.deepEqual(seen.check.map(({ work: id, attempt, subject, check }) => ({ id, attempt, subject, check })), [{ id: view.id, attempt: `${view.id}.check.1`, subject: candidate, check: CHECK }])
 
   assert.equal(await read(view.task), 'Add added.txt with a test.')

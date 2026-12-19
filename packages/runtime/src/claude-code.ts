@@ -80,14 +80,15 @@ const FINAL_RESULT_SCHEMA = JSON.stringify({
 })
 
 /**
- * The prompt of one Attempt: the role, the Task's instructions, where the Worker is and what System does with its work, and
- * the Check it will have to pass.
+ * The prompt of one Attempt: the role, what the Workflow says of the step, the Task's instructions, where the Worker is and
+ * what System does with its work, and the Check it will have to pass.
  */
 function prompt(request: WorkerRequest, worktree: string): string {
   return [
     'You are a Worker for System, a work control plane. Complete this one step, then stop.',
     '',
     `Step: ${request.step}`,
+    ...(request.stepInstructions ? ['', request.stepInstructions.trimEnd()] : []),
     '',
     'Instructions:',
     request.instructions,
@@ -98,7 +99,7 @@ function prompt(request: WorkerRequest, worktree: string): string {
     '',
     'Do not read or change anything outside the working directory.',
     'Run each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.',
-    `Write the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted. Your change must pass this Check, which System runs after you finish: \`${request.check.run}\`. Before you finish, run focused tests (the tests of the files you changed and the tests you wrote) and the typecheck, and fix your change until they pass. Leave the full Check to System. If a check cannot pass for a reason outside your change, say so in your final message.`,
+    `Your change must pass this Check, which System runs after you finish: \`${request.check.run}\`. Leave the full Check to System. If a check cannot pass for a reason outside your change, say so in your final message.`,
     '',
     'End with the structured result: status "done" when the change is complete, or "blocked" with the reason when you cannot complete it.',
   ].join('\n')

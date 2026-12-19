@@ -13,6 +13,7 @@
     "@system/api": "workspace:*",
     "@system/artifacts": "workspace:*",
     "@system/git": "workspace:*",
+    "yaml": "catalog:",
     "zod": "catalog:"
   },
   "devDependencies": {

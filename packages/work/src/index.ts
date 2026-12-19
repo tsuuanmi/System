@@ -157,6 +157,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           attempt: move.attempt,
           step: move.step,
           instructions: task.text,
+          ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
           base: work.admitted.base,
           check: work.admitted.check,
           ...(move.tier === undefined ? {} : { tier: move.tier }),
