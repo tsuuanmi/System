@@ -39,7 +39,7 @@ someone else. The last column is the part System writes itself.
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk), for the protocol and the stdio transport; the operation table of `api` | A loop that registers one tool per operation |
 | `runtime` | The Claude Code CLI: the agent, its own sandbox and permission rules, its structured result; the DSH subprocess service for process groups, signals and bounded output; the DSH credentials service for the token of each Account; `git` | The lifecycle of one Attempt and the settings of one run |
 | `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git` | The containment policy and the record of a run |
-| `work` | The DSH storage domain for durable records; zod for the record's schema; `artifacts` and `git` | Admission, the event record with its fold, and the controller |
+| `work` | The DSH storage domain for durable records; zod for the record's schema; the `yaml` parser, which DSH's boot library also reads the Profile with, for Workflow files; `artifacts` and `git` | Admission, the event record with its fold, and the controller |
 
 The toolchain is reused the same way: Node runs the TypeScript sources, so there is
 no build step and no bundler; `node:test` is the test runner; pnpm's catalog holds

@@ -14,7 +14,7 @@ const view: Result<'work.show'> = {
   id: 'work:1',
   status: 'running',
   waiting: 'the Worker',
-  workflow: { id: 'develop', version: 1 },
+  workflow: { id: 'development', version: 1 },
   repository: '/repo',
   base,
   task: 'sha256:task',
@@ -64,7 +64,7 @@ test('a call reaches its handler with the defaults filled in, and the result com
   const path = await host(t, handlers(seen))
   const receipt = await call(path, 'work.submit', { repository: '/repo', task: 'do it' })
   assert.deepEqual(receipt, { work: 'work:1', status: 'running', base, key: 'derived', duplicate: false })
-  assert.deepEqual(seen, [{ repository: '/repo', task: 'do it', workflow: 'develop', ref: 'HEAD' }])
+  assert.deepEqual(seen, [{ repository: '/repo', task: 'do it', workflow: 'development', ref: 'HEAD' }])
   assert.deepEqual(await call(path, 'work.show', { work: 'work:1' }), view)
 })
 

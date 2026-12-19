@@ -228,6 +228,9 @@ catalogs:
     typescript:
       specifier: 7.1.2
       version: 7.1.2
+    yaml:
+      specifier: 2.9.1
+      version: 2.9.1
     zod:
       specifier: ~4.6.6
       version: 4.6.6
@@ -412,6 +415,9 @@ importers:
       '@system/git':
         specifier: workspace:*
         version: link:../git
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
       zod:
         specifier: 'catalog:'
         version: 4.6.6

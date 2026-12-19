@@ -77,13 +77,14 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   process.env.DSH_HOME = home
   process.env.SYSTEM_TEST_CANARY = 'canary'
   process.env.ANTHROPIC_API_KEY = 'sk-should-not-leak'
-  const request = await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) })
+  const request = await makeRequest(repo, { instructions: instructions({ mode: 'noop' }), stepInstructions: 'Follow the rules of this step.' })
   const result = await worker.run(request)
   const { argv, cwd, env, prompt, settings } = seen()
   const flag = (name: string) => argv[argv.indexOf(name) + 1]
 
   assert.equal(result.prompt, prompt, 'the prompt is what the CLI read on stdin')
-  for (const part of ['Change the README.', cwd, request.base.commit, '`pnpm check`', 'Write the test first']) assert.ok(prompt.includes(part), part)
+  for (const part of ['Change the README.', cwd, request.base.commit, '`pnpm check`', 'Follow the rules of this step.']) assert.ok(prompt.includes(part), part)
+  assert.ok(!prompt.includes('Write the test first'), 'how a step is done is said by its Workflow, not by the adapter')
 
   const allowed = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS']
   assert.deepEqual(Object.keys(env).filter((key) => !allowed.includes(key)), [], 'nothing of the Host environment but the names a Worker keeps')

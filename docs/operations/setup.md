@@ -8,7 +8,7 @@ related: [operations/execution-and-portability, architecture/component-boundarie
 # Set up a development workspace
 
 Do this once per machine to build System from a checkout. The result is a Host
-that carries a `develop` Work: a caller submits a Task, a Claude Code Worker
+that carries a `development` Work: a caller submits a Task, a Claude Code Worker
 changes a worktree, and the repository's Check runs on the exact result. It is a
 run from the checkout, not an install: install, upgrade and rollback come with a
 distributable release.

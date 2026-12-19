@@ -13,11 +13,19 @@ const sha = z.string().regex(/^[0-9a-f]{40}$/)
 export const checkSchema = z.object({ name: z.string().min(1), run: z.string().min(1), timeoutSeconds: z.number().int().positive() }).strict()
 
 const stepSchema = z.discriminatedUnion('kind', [
-  z.object({ id, kind: z.literal('worker'), capability: z.string().min(1) }).strict(),
+  z
+    .object({
+      id,
+      kind: z.literal('worker'),
+      capability: z.string().min(1),
+      /** What the Workflow tells the Worker of this step: how it is done, whatever the Task. */
+      instructions: z.string().min(1).max(8192).optional(),
+    })
+    .strict(),
   z.object({ id, kind: z.literal('check') }).strict(),
 ])
 /** A Workflow as a Work pins it: the steps, in the order they run. */
-const workflowSchema = z.object({ id, version: z.number().int().positive(), steps: z.array(stepSchema).min(1) }).strict()
+export const workflowSchema = z.object({ id, version: z.number().int().positive(), steps: z.array(stepSchema).min(1) }).strict()
 export type Workflow = z.infer<typeof workflowSchema>
 
 const admitted = z
@@ -115,6 +123,7 @@ export function fold(record: WorkRecord): WorkState {
     events: record.events.length,
     admittedAt: first.at,
     updatedAt: record.events.at(-1)!.at,
+    ...(first.tier === undefined ? {} : { tier: first.tier }),
   }
   const find = (stepId: string, attemptId: string): { step: StepView; attempt: AttemptView } => {
     const step = steps.find((candidate) => candidate.id === stepId)
@@ -134,7 +143,7 @@ export function fold(record: WorkRecord): WorkState {
       }
       case 'observed': {
         const { step, attempt } = find(event.step, event.attempt)
-        // A develop step that leaves the base as it was has produced nothing to check or integrate.
+        // A development step that leaves the base as it was has produced nothing to check or integrate.
         const unchanged = step.kind === 'worker' && event.status === 'succeeded' && event.change?.commit === first.base.commit
         attempt.status = unchanged ? 'failed' : event.status
         const reason = unchanged ? 'the Worker finished without changing anything' : event.reason
@@ -199,7 +208,7 @@ export type Move =
   /** An Attempt of this step is running in this Host. */
   | { kind: 'wait'; step: string }
   /** `tried` are the Workers that already had an Attempt of this step; none of them is asked again. */
-  | { kind: 'worker'; step: string; capabilities: string[]; tier?: Tier; attempt: string; tried: string[] }
+  | { kind: 'worker'; step: string; capabilities: string[]; tier?: Tier; instructions?: string; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
   | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
@@ -228,6 +237,7 @@ export function nextMove({ admitted, view }: WorkState): Move {
         step: step.id,
         capabilities: [definition.capability, ...(asked === undefined ? [] : [`tier.${asked}`])],
         ...(asked === undefined ? {} : { tier: asked }),
+        ...(definition.instructions === undefined ? {} : { instructions: definition.instructions }),
         attempt,
         tried: step.attempts.flatMap((earlier) => earlier.worker ?? []),
       }

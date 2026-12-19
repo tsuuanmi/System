@@ -20,6 +20,8 @@ export interface WorkerRequest {
   step: string
   /** The Task's instructions, as the caller wrote them. */
   instructions: string
+  /** What the Workflow says of this step, whatever the Task: how such a step is done. */
+  stepInstructions?: string
   /** The pinned commit the change is made on. */
   base: GitTree
   /** The Check the result will have to pass, so the Worker can be told what to run before it finishes. */

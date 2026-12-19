@@ -29,8 +29,9 @@ commit the repository lacks, a missing executable or a failed capture is a `fail
 result with a reason. The worktree and the Attempt directory are removed whatever
 happens.
 
-The Worker is told to write the test first, is given the Check it will have to
-pass, and ends with a structured result: `done`, or `blocked` with the reason.
+The Worker reads what its Workflow says of the step (for `development`: write the test
+first), then the Task. It is given the Check it will have to pass, and ends with a
+structured result: `done`, or `blocked` with the reason.
 
 ## The row
 

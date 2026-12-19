@@ -107,7 +107,7 @@ after(async () => {
 })
 
 let serial = 0
-const submit = (over: Partial<Input<'work.submit'>> = {}) => work.submit({ repository: repo, task: `Task ${++serial}: add a file.`, workflow: 'develop', ref: 'HEAD', ...over })
+const submit = (over: Partial<Input<'work.submit'>> = {}) => work.submit({ repository: repo, task: `Task ${++serial}: add a file.`, workflow: 'development', ref: 'HEAD', ...over })
 
 async function finished(id: string): Promise<WorkView> {
   for (let waited = 0; waited < 20_000; waited += 10) {
@@ -141,7 +141,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(await resolve(repo, `${candidate.commit}^`), base)
   assert.equal(view.status, 'succeeded')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'develop', version: 1 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 2 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -161,6 +161,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.deepEqual(seen.worker.map(({ work: id, attempt, step, instructions, base: from, check }) => ({ id, attempt, step, instructions, from, check })), [
     { id: view.id, attempt: `${view.id}.implement.1`, step: 'implement', instructions: 'Add added.txt with a test.', from: receipt.base, check: CHECK },
   ])
+  assert.match(seen.worker[0]!.stepInstructions ?? '', /^Write the test first/, 'what the Workflow says of the step reaches the Worker with the Task')
   assert.deepEqual(seen.check.map(({ work: id, attempt, subject, check }) => ({ id, attempt, subject, check })), [{ id: view.id, attempt: `${view.id}.check.1`, subject: candidate, check: CHECK }])
 
   assert.equal(await read(view.task), 'Add added.txt with a test.')
@@ -344,10 +345,16 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   const run = async (over: Partial<Input<'work.submit'>> = {}) => finished((await submit(over)).work)
   const reading = (percentUsed: number, resetsAt = '2026-12-21T05:00:00.000Z') => ({ observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed, resetsAt } } })
 
-  assert.equal(new Set([await run(), await run()].map((view) => attempts(view)[0]![0])).size, 2, 'two Works in a row use two Workers')
+  const untiered = [await run(), await run()]
+  assert.equal(new Set(untiered.map((view) => attempts(view)[0]![0])).size, 2, 'two Works in a row use two Workers')
+  assert.equal(untiered.some((view) => 'tier' in view), false, 'a Work submitted without a tier has no tier in its view')
   assert.deepEqual(work.workers().map((worker) => worker.state), ['blind', 'blind'], 'a Worker with no reading is blind')
   // A tier narrows the choice to the Workers that offer it, whoever's turn it is, and the Worker is told the tier.
-  for (const _ of [1, 2]) assert.deepEqual(attempts(await run({ tier: 'economy' })), [['fake/2', 'succeeded', undefined]])
+  for (const _ of [1, 2]) {
+    const view = await run({ tier: 'economy' })
+    assert.deepEqual(attempts(view), [['fake/2', 'succeeded', undefined]])
+    assert.equal(view.tier, 'economy', 'the view shows the tier the Work was submitted with')
+  }
   assert.equal(seen.worker.at(-1)!.tier, 'economy')
   await assert.rejects(submit({ tier: 'frontier' }), refused(/no Worker with develop.implement, tier.frontier is ready/))
 

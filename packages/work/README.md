@@ -15,7 +15,8 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | --- | --- |
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a caller sees) and `nextMove` (events to what happens next). Both are pure. |
-| `src/workflows.ts` | The Workflows distributed with the Host, as data. Today `develop`: a Worker step `implement`, then the `check` step. |
+| `src/workflows.ts` | Reads the Workflows distributed with the Host. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. Today `development`: a Worker step `implement`, then the `check` step. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
 
 ## Config
@@ -58,6 +59,41 @@ approved as holding no sensitive data
 
 Works run one at a time, in the order they were admitted. Nothing else about a
 Work is stored than its events; status, steps and `waiting` are read off them.
+
+## Workflows
+
+A Workflow is a file in `workflows/`, named `<id>.yml`:
+
+```yaml
+# A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
+id: development
+version: 2
+steps:
+  - id: implement
+    kind: worker
+    capability: develop.implement
+    instructions: |
+      Write the test first: a change of behaviour starts with a test you have seen fail ...
+  - id: check
+    kind: check
+```
+
+| Field | Meaning |
+| --- | --- |
+| `id`, `version` | The name a caller submits, and a number raised with each change of the file. A Work shows both. |
+| `steps` | The steps, in the order they run. |
+| A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. |
+| A step of `kind: check` | The repository's Check, on the candidate of the step before. |
+
+The file is YAML because a step's instructions are prose over several lines, and a
+comment can say why a step is there. JSON is a part of YAML, so the same reader
+takes JSON. One schema, `workflowSchema` in `src/record.ts`, checks a file and the
+definition a Work pins, which the Work's first event stores as JSON. A field the
+schema lacks, a key written twice or a file not named for its `id` refuses the
+file. A changed file reaches only the Works admitted afterwards.
+
+`research`, and a Workflow used as a step of another, arrive with the second
+Workflow ([Plan](../../PLAN.md)).
 
 ## Routing
 
