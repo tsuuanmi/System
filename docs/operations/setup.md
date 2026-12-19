@@ -81,7 +81,7 @@ with one entry for each row the
    List only workspaces that hold no sensitive data
    ([ADR-0009](../decisions/ADR-0009-development-phase.md)). The
    [`work`](../../packages/work/README.md#config),
-   [`verifiers`](../../packages/verifiers/README.md) and
+   [`verification`](../../packages/verification/README.md) and
    [`runtime`](../../packages/runtime/README.md#the-row) packages own the fields.
 
 2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. One Host

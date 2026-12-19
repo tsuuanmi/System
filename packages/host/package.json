@@ -18,7 +18,7 @@
     "@system/api": "workspace:*",
     "@system/artifacts": "workspace:*",
     "@system/runtime": "workspace:*",
-    "@system/verifiers": "workspace:*",
+    "@system/verification": "workspace:*",
     "@system/work": "workspace:*"
   }
 }

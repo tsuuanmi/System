@@ -35,8 +35,8 @@
 - id: claude-code
   name: '@system/runtime/claude-code'
 - id: checks
-  name: '@system/verifiers/checks'
+  name: '@system/verification/checks'
 # Disabled, not removed (ADR-0009).
 - id: verifiers
-  name: '@system/verifiers'
+  name: '@system/verification'
   disabled: true

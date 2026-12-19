@@ -17,7 +17,7 @@ that enable them; this page does not repeat them.
 | [`host`](host/README.md) | Host lifecycle (readiness, serving, shutdown), the composition root and the readiness report. It keeps no second Work ledger. | None; it loads the Profile. |
 | [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a caller. |
 | [`runtime`](runtime/README.md) | Attempt execution, cancellation and bounded output, and the CLI Worker adapters, Claude Code first. Work owns Attempt records. | One row per CLI adapter, today `claude-code`. It registers a Worker through the port of `work`, not a second registry. |
-| [`verifiers`](verifiers/README.md) | The Check runner and the Verifier implementations. They bind results to the exact subject and criteria; they grant no Approval. | `checks` and `verifiers`, two separate rows. |
+| [`verification`](verification/README.md) | The Check runner and the Verifier implementations. They bind results to the exact subject and criteria; they grant no Approval. | `checks` and `verifiers`, two separate rows. |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger, with explicit internal boundaries. | `work`, which provides the controller. An authority: the row is how Cordis wires a service, and no other implementation can be selected. |
 
 The `sandbox` row of the Profile is DSH's own Sandbox plugin, reused; it is not a
@@ -38,13 +38,59 @@ someone else. The last column is the part System writes itself.
 | `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses and the Sandbox | The Profile, the launcher, the readiness report and the Host lock |
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk), for the protocol and the stdio transport; the operation table of `api` | A loop that registers one tool per operation |
 | `runtime` | The Claude Code CLI: the agent, its own sandbox and permission rules, its structured result; the DSH subprocess service for process groups, signals and bounded output; `git` | The lifecycle of one Attempt and the settings of one run |
-| `verifiers` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git` | The containment policy and the record of a run |
+| `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git` | The containment policy and the record of a run |
 | `work` | The DSH storage domain for durable records; zod for the record's schema; `artifacts` and `git` | Admission, the event record with its fold, and the controller |
 
 The toolchain is reused the same way: Node runs the TypeScript sources, so there is
 no build step and no bundler; `node:test` is the test runner; pnpm's catalog holds
 each stack version once. DSH is a library of plugins here, not an application
 ([RES-0010](../docs/research/RES-0010-dsh-0-3-stack-qualification.md)).
+
+## Layers
+
+A package imports only packages of a lower layer, and packages of one layer do not
+import each other. The general rule of dependency direction is in
+[Component Boundaries](../docs/architecture/component-boundaries.md#dependency-direction).
+
+| Layer | Packages | May import |
+| --- | --- | --- |
+| 0. Contracts and libraries | `api`, `git`, `artifacts` | Nothing of System |
+| 1. The authority | `work` | Layer 0 |
+| 2. Implementations of its ports | `runtime`, `verification` | `work` for the port they implement, and layer 0 |
+| 3. The composition root | `host` | Any layer below; it names the rows of layer 2 in the Profile and imports none of their code |
+| Callers, outside the Host | `mcp`, `cli` | `api` only; they reach a Host through its socket |
+
+So a new Worker adapter or Check runner changes layer 2 alone, and a new caller
+route needs nothing but `api`. No test enforces the layers yet: package-layer tests
+are off as a merge gate in the Development phase.
+
+## Contracts
+
+Each package states its contract as types and, where data crosses a process or is
+stored, as a schema that is checked at run time.
+
+| Package | Contract | Stated in |
+| --- | --- | --- |
+| `api` | The operations a caller may ask, their parameters, results and error codes | `operations` in `api/src/index.ts`: a zod schema per operation, checked on the way in and on the way out |
+| `artifacts` | `ctx.artifacts` (`Artifacts`): `putText`, `get`, `readText` | `artifacts/src/index.ts`; the stored record is a zod schema |
+| `work` | `ctx.work` (`WorkService`) for the Host; `WorkerPort` and `CheckPort` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema |
+| `runtime` | The `claude-code` row and its config; it implements `WorkerPort` | `ClaudeCodeConfig` and the [README](runtime/README.md#the-row) |
+| `verification` | The `checks` row and its config; it implements `CheckPort` | `ChecksConfig` and the [README](verification/README.md#checks-config) |
+| `host` | The Profile, the launcher's commands and exit statuses, the readiness report | `host/cordis.yml` and the [README](host/README.md#use) |
+| `git` | Its functions | `git/src/index.ts` |
+| `mcp`, `cli` | None of their own: both are generated from the table of `api` | |
+
+## The end-to-end test
+
+[`host/tests/work.test.ts`](host/tests/work.test.ts) carries a Work through
+everything that is real: a `host serve` process in a temporary home, the MCP
+server and the command line as callers, the Work Controller on DSH storage, the
+Worker adapter, the Check runner under bubblewrap, and git. Only the `claude`
+executable is replaced, by a stand-in that the row's `command` setting selects and
+that does what a line in the Task tells it. It needs no account and no network, so
+it runs in CI on every pull request: when it passes, the path from a caller to a
+checked candidate works. The same adapter code runs the real CLI; that run is
+[`runtime/tests/real-cli.test.ts`](runtime/tests/real-cli.test.ts), on request.
 
 ## Naming and new packages
 

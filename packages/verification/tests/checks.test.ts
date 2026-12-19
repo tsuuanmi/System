@@ -15,7 +15,7 @@ import { apply as enableVerifiers } from '../src/index.ts'
 import { toolchainRoots } from '../src/contain.ts'
 import { bootTree, makeRepo, makeRepoIn, type Tree } from './support/index.ts'
 
-const tmp = mkdtempSync(join('/var/tmp', 'system-verifiers-tmp-'))
+const tmp = mkdtempSync(join('/var/tmp', 'system-verification-tmp-'))
 process.env.TMPDIR = tmp
 
 let tree: Tree

@@ -1,4 +1,4 @@
-# verifiers
+# verification
 
 Runs a repository's one Check on one exact commit, under enforced containment, and reports what happened. It decides
 nothing: the Work Controller turns the result into a Verdict. No Verifier exists yet.
@@ -78,7 +78,7 @@ the default config passes (below). Give a Check a persistent cache with `writabl
 
 ```yaml
 - id: checks
-  name: '@system/verifiers/checks'
+  name: '@system/verification/checks'
   config:
     writable: [/var/tmp/system-check-cache]
     env:
@@ -92,7 +92,7 @@ that trust each other.
 ## Use and tests
 
 ```sh
-node --test packages/verifiers/tests/*.test.ts     # about 10 s
+node --test packages/verification/tests/*.test.ts     # about 10 s
 node --run typecheck
 ```
 

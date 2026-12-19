@@ -39,8 +39,8 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox and Verifiers 
       { id: 'artifacts', name: '@system/artifacts', state: 'mounted' },
       { id: 'work', name: '@system/work', state: 'mounted' },
       { id: 'claude-code', name: '@system/runtime/claude-code', state: 'mounted' },
-      { id: 'checks', name: '@system/verifiers/checks', state: 'mounted' },
-      { id: 'verifiers', name: '@system/verifiers', state: 'disabled' },
+      { id: 'checks', name: '@system/verification/checks', state: 'mounted' },
+      { id: 'verifiers', name: '@system/verification', state: 'disabled' },
     ],
   }
   for (const boot of ['first', 'second']) {

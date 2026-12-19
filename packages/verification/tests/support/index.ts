@@ -15,7 +15,7 @@ export interface Tree {
 
 /** Boots `file` (beside this one) in a home of its own; `work` stands for the Work Controller's registry. */
 export async function bootTree(file = 'cordis.yml', work?: Registry): Promise<Tree & { ctx: Awaited<ReturnType<typeof boot>> }> {
-  const home = mkdtempSync(join(tmpdir(), 'system-verifiers-home-'))
+  const home = mkdtempSync(join(tmpdir(), 'system-verification-home-'))
   process.env.DSH_HOME = home
   const ctx = await boot('test', resolve(import.meta.dirname, file), [], async (root) => {
     if (work) root.provide('work', work)

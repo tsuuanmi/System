@@ -35,8 +35,8 @@ removed, and a new one arrives with the package that needs it.
 | `artifacts` | [`@system/artifacts`](../artifacts/README.md) | The Artifact store. |
 | `work` | [`@system/work`](../work/README.md) | The Work Controller and its ledger. |
 | `claude-code` | [`@system/runtime/claude-code`](../runtime/README.md) | The Claude Code Worker. |
-| `checks` | [`@system/verifiers/checks`](../verifiers/README.md) | The Check runner. |
-| `verifiers` | `@system/verifiers` | Present and **disabled**: no Verifier exists yet. |
+| `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
+| `verifiers` | `@system/verification` | Present and **disabled**: no Verifier exists yet. |
 
 Which rows are enabled in the Development phase, and what enables the rest, is
 decided in [Component Boundaries](../../docs/architecture/component-boundaries.md#profile-and-the-development-phase).
