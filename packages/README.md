@@ -1,38 +1,56 @@
-# Package Index
+# Packages
 
-These directories contain README files only. They describe planned responsibility
-boundaries, not installed packages, a committed dependency graph, or an implementation plan
-requiring every package to exist. See [Component Boundaries](../docs/architecture/component-boundaries.md)
-for the shared design rules.
+These are package references, not a workspace manifest or an implementation claim.
+Read [Component Boundaries](../docs/architecture/component-boundaries.md) for ownership and
+dependency direction. Each README separates intended use, design, acceptance evidence and
+deferred work. Add source maps and runnable commands only after the corresponding source exists.
 
-## Naming proposal
+## Naming and package boundaries
 
-Prefer lower-case kebab-case names for responsibilities. Keep familiar short domain
-names when they are precise. Name adapters by their actual interface or execution
-backend, not by vendor. Reserve `*-protocol` for a versioned wire protocol; use
-`*-api` for a transport-independent application contract.
+Prefer a single lowercase word for each package. Name it for the responsibility it
+owns, not a provider, platform, transport implementation or command spelling. Use
+folders inside a package for adapters that have the same build and lifecycle.
+A second package needs a real ownership, dependency, distribution or trust boundary.
 
-The folders below keep their existing labels for review. A proposed spelling does
-not create another package, a compatibility alias or a migration commitment.
+**Recommendation:** Start with eight candidates: `api`, `artifacts`, `git`, `host`,
+`mcp`, `runtime`, `verifiers` and `work`. Use `git` only for flows that require repository
+evidence. Keep tests out of the published runtime. Treat this as a proposal, not a
+requirement to create eight packages before the first useful Work.
 
-| Current directory | Proposed name | Why |
+| Current reference | Proposal | Why |
 | --- | --- | --- |
-| [`artifacts`](artifacts/README.md) | Keep | The responsibility includes identity, provenance and access, not just storage. |
-| [`attempt`](attempt/README.md) | `attempt-execution` | Owns the execution lifecycle, not the Attempt record. |
-| [`bootstrap`](bootstrap/README.md) | `repository-readiness` | Checks readiness and drafts setup; does not perform setup implicitly. |
-| [`bundle`](bundle/README.md) | `composition` | Wires components together; not a distribution artifact. |
-| [`cli`](cli/README.md) | Keep | The terminal entry point, not the Work backend. |
-| [`doctor`](doctor/README.md) | `host-diagnostics` | Names the library's purpose; `doctor` can remain the CLI command. |
-| [`effects`](effects/README.md) | Keep | Applies authorized external changes; no second policy or verifier. |
-| [`git`](git/README.md) | Keep | This adapter is specifically for Git. |
-| [`host`](host/README.md) | Keep | Owns Host startup, readiness, drain and shutdown. |
-| [`host-protocol`](host-protocol/README.md) | `host-api` | CLI and MCP share a typed application contract, not a transport. Keep `host-protocol` only if it owns a versioned on-wire contract. |
-| [`install`](install/README.md) | `installation` | Covers install, upgrade and rollback; does not own releases or Work state. |
-| [`mcp`](mcp/README.md) | `mcp-server` | Serves System operations to MCP clients; not a generic MCP client library. |
-| [`runtime-cli`](runtime-cli/README.md) | Keep | Names the CLI execution backend without tying it to a provider. |
-| [`runtime-web`](runtime-web/README.md) | `runtime-browser` | Names browser execution, not a web server or HTTP API. |
-| [`schedule`](schedule/README.md) | `scheduling` | Owns schedule-driven submission behavior, not the definition of one schedule. |
-| [`testing`](testing/README.md) | Keep | Owns system-level tests as well as fixtures. |
-| [`verifiers`](verifiers/README.md) | Keep | Contains check implementations; a reusable verification contract need not be a separate package. |
-| [`work`](work/README.md) | Keep | Names the whole Work domain, not just its controller. |
-| [`workflows`](workflows/README.md) | Keep | Names versioned Workflow definitions, not their execution engine. |
+| [`work`](work/README.md) | **Keep `work`** | Own the admission and recovery contract and the authoritative Work and Attempt records. |
+| [`artifacts`](artifacts/README.md) | **Keep `artifacts`** | Keep immutable content, typed identity and provenance separate from Work and access policy. |
+| [`verifiers`](verifiers/README.md) | **Keep `verifiers`** | Allow check implementations to be tested and replaced without changing authority or Work state. |
+| [`host`](host/README.md) | **Keep `host`** | Own process lifecycle and the composition entry, not Task selection or duplicate state. |
+| [`host-protocol`](host-protocol/README.md) | **Rename to `api`** | Name the shared caller contract, not a particular wire format. Keep client stubs and transport wiring internal until independently needed. |
+| [`mcp`](mcp/README.md) | **Keep `mcp`** | The short name identifies the MCP server adapter and keeps the SDK out of the Host core. |
+| [`git`](git/README.md) | **Keep `git`** | Preserve exact snapshot capture and worktree isolation from publication authority. |
+| [`attempt`](attempt/README.md) + [`runtime-cli`](runtime-cli/README.md) | **Merge into `runtime`** | Share bounded process execution, cancellation and output capture. Keep the execution port provider-neutral; Work owns state and retry decisions. |
+| [`bundle`](bundle/README.md) | **Merge into `host`** | Composition starts as an internal entry module; split it only if independently deployed entry points actually need it. |
+| [`workflows`](workflows/README.md) | **Drop the separate package initially** | Keep versioned definitions as configuration distributed with the Host. Work resolves and pins them; neither definitions nor packaging own execution. |
+| [`bootstrap`](bootstrap/README.md) + [`doctor`](doctor/README.md) | **Merge readiness and diagnostics into `host`** | Reuse the reporting surface without confusing repository readiness, live health and config approval. No automatic repair or config writes. |
+| [`testing`](testing/README.md) | **Drop the separate package initially** | Keep real tests and fixtures in a test-only tree when implementation starts. Split shared test support only when reused. |
+| [`runtime-web`](runtime-web/README.md) | **Omit initially; optional `browser` later** | No browser dependencies, login or background activity in the initial build. Only add a permitted capability gap, default off, after isolated and authorized qualification. |
+| [`cli`](cli/README.md) | **Defer general CLI parity** | MCP is the primary caller integration. Keep a minimal trusted operator route for approval and recovery when MCP is unavailable. |
+| [`install`](install/README.md) | **Defer `install`** | Start with a reproducible run. Add independent install, upgrade and compatible rollback when there is a distributable release. |
+| [`schedule`](schedule/README.md) | **Defer `schedule`; default off** | Reuse an approved timer as a caller. Do not add a second scheduler or Work store; prove duplicate-safe admission first. |
+| [`effects`](effects/README.md) | **Defer external writes; default off** | Keep the effect port separate from Git and callers. Enable an adapter only for exact-subject approval and proven retry/reconciliation behavior. |
+
+## Acceptance before changing the layout
+
+- **One durable Work:** Repeat a submission after a lost reply and restart. Reopen the
+  same Work and Artifact, with one admission and no duplicate dispatch. An uncertain
+  earlier Attempt must stay held through a second restart.
+- **Independent evidence and authority:** Reject a wrong-subject Verdict and an
+  unprivileged approval. A checked Git tree does not grant write credentials.
+- **Configuration and compatibility:** Pin Workflow and policy at admission. A change
+  affects only new Work, and named configurations still resolve after packaging changes.
+  Do not remove aliases or adapters until reference checks and supported recovery pass.
+- **Optional features:** Test provider support, session isolation and authorized
+  readback before loading a browser adapter. Test the exact release and compatible
+  rollback before enabling installation automation. Test a lost mutation reply and
+  unknown outcome before enabling effects.
+
+No directory is renamed or removed by this proposal. Keep these references until the
+target layout is approved.
