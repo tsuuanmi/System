@@ -30,9 +30,13 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   process.env.SYSTEM_TEST_CANARY = 'canary'
   const { repo, root, home, worker, run, seen } = await setup(t)
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
-  const result = await run({ mode: 'edit' }, { tier: 'economy' })
+  const criteria = [{ id: 'readme-edited', status: 'met', evidence: 'README.md:1' }]
+  const result = await run({ mode: 'edit', criteria }, { tier: 'economy' })
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.summary, 'edited README')
+  assert.equal(Object.hasOwn(seen().schema, '$schema'), false)
+  assert.deepEqual(seen().schema.required, ['status', 'reason', 'criteria'])
+  assert.deepEqual(result.report?.criteria, criteria)
   const change = result.change!
   assert.equal(git(repo, 'show', `${change.commit}:README.md`), 'edited by the worker\n')
   assert.equal(git(repo, 'rev-parse', `${change.commit}^`).trim(), change.parent)
@@ -55,7 +59,9 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
 test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   const { run } = await setup(t)
   const failed = (message: string) => run({ mode: 'failed', message })
-  const blocked = await run({ mode: 'blocked' })
+  const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }]
+  const blocked = await run({ mode: 'blocked', criteria })
+  assert.deepEqual(blocked.report, { status: 'blocked', reason: 'the schema is missing', criteria })
   assert.deepEqual([blocked.status, blocked.reason, blocked.unavailable], ['failed', 'the Worker is blocked: the schema is missing', undefined])
 
   const quota = await failed("You've hit your usage limit. Try again later.")
@@ -190,5 +196,6 @@ test('a text step runs in an empty directory and returns the text from the final
   assert.equal(result.prompt, observed.prompt)
   assert.deepEqual(observed.schema.required, ['status', 'reason', 'text'])
   assert.equal(observed.schema.additionalProperties, false)
+  assert.equal(Object.hasOwn(observed.schema, '$schema'), false)
   assert.deepEqual(readdirSync(root), [])
 })

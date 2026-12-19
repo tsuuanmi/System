@@ -16,8 +16,8 @@ operation of the caller contract in `packages/api` and prints the result as JSON
 system help                       # every operation with its summary
 system help work.submit           # its parameters: type, default, required, description
 system host status
-system work submit --repository /path/to/repo --task 'Fix the parser'
-cat task.md | system work submit --repository /path/to/repo --task -
+system work submit --repository /path/to/repo --task task.yml
+cat task.yml | system work submit --repository /path/to/repo --task -
 system work show --work w-0123456789abcdef
 system work list
 system artifact read --artifact <id> --offset 0 --maxBytes 4096
@@ -25,7 +25,11 @@ system artifact read --artifact <id> --offset 0 --maxBytes 4096
 
 An operation is written `work.submit` or `work submit`. Each parameter is a flag of
 the same name (`--maxBytes`, not `--max-bytes`); a value is converted to a number
-when the schema says so. `--<parameter> -` reads that one value from standard input. Only
+when the schema says so. Every object parameter reads a YAML file (for example
+`--task task.yml`), or YAML from standard input with `--task -`. The top level must
+be a map. The operation help explains this object parameter convention. Invalid YAML, a non-map or an unreadable file is refused by name before
+calling the Host. Task fields and reports follow the
+[Workflow declaration](../work/README.md#the-task-and-criterion-report). `--<parameter> -` reads that one value from standard input. Only
 the result is printed on stdout; messages go to stderr.
 
 Submit a Work once and keep the Work ID. Reopen it with `work show`; do not submit

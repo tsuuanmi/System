@@ -11,13 +11,14 @@ import { basename, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { ApiError, type Params, type Quota, type Receipt, type Result, type WorkView } from '@system/api'
-import { hashDomain, type Artifacts } from '@system/artifacts'
+import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
 import { rankByHeadroom } from './headroom.ts'
 import type { CheckPort, Registry, WorkerPort, WorkerResult } from './ports.ts'
 import { checkSchema, fold, nextMove, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { workflows } from './workflows.ts'
+import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
 export type { Check, CheckPort, CheckRequest, CheckResult, Registry, WorkerPort, WorkerRequest, WorkerResult } from './ports.ts'
 
@@ -233,6 +234,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const { id } = work.view
     const task = await artifacts.readText(work.admitted.task)
     if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
+    if (!work.admitted.workflow.task) throw new Error('the pinned Workflow declares no Task')
+    const structured = JSON.parse(task.text) as Task
+    const criteria = taskCriteria(structured, work.admitted.workflow.task)
     const memory = work.admitted.memory === undefined ? undefined : await artifacts.readText(work.admitted.memory)
     if (work.admitted.memory !== undefined && !memory) throw new Error(`the Memory ${work.admitted.memory} is missing from the Artifact store`)
     await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref })
@@ -248,7 +252,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         work: id,
         attempt: move.attempt,
         step: move.step,
-        instructions: task.text,
+        instructions: taskInstructions(structured, work.admitted.workflow.task),
         ...(memory === undefined ? {} : { memory: memory.text }),
         ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
         ...(move.produces === 'text' ? { produces: 'text' as const, inputs } : { base: work.admitted.base, check: work.admitted.check }),
@@ -261,7 +265,18 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           else if (Buffer.byteLength(result.text, 'utf8') > 256 * 1024) result = { ...result, status: 'failed', reason: 'the Worker text exceeds the limit of 256 KiB' }
           else output = (await artifacts.putText({ kind: 'worker-output', text: result.text, work: id, attempt: move.attempt })).id
         }
-      } else result = await bind(result, work.admitted.base!)
+      } else {
+        if (result.status === 'succeeded' || result.report !== undefined) {
+          const errors = reportErrors(result.report?.criteria, criteria)
+          const unmet = errors.length || result.report === undefined ? [] : unmetCriteria(result.report.criteria)
+          if (errors.length) result = { ...result, report: undefined, status: 'failed', change: undefined, reason: `invalid structured final result: ${errors.join('; ')}` }
+          else if (unmet.length) {
+            const reason = result.report?.status === 'blocked' ? result.reason || `the Worker is blocked: ${result.report.reason}` : 'the Worker is blocked'
+            result = { ...result, status: 'failed', change: undefined, reason: `${reason}; criteria not met: ${unmet.join(', ')}` }
+          }
+        }
+        result = await bind(result, work.admitted.base!)
+      }
     } catch (error) {
       result = { status: 'failed', reason: `the Worker could not be run: ${message(error)}` }
     }
@@ -280,6 +295,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       ...(output === undefined ? {} : { output }),
       ...(result.reason === undefined ? {} : { reason: result.reason }),
       ...(away === undefined ? {} : { unavailable: away }),
+      ...(result.report === undefined ? {} : { report: result.report }),
       ...(result.summary === undefined ? {} : { summary: result.summary }),
       ...(log === undefined ? {} : { log }),
       ...(prompt === undefined ? {} : { prompt }),
@@ -436,6 +452,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (stopping.signal.aborted) throw new ApiError('refused', 'the Host is stopping and admits no Work')
     const workflow = workflows[params.workflow]
     if (!workflow) throw new ApiError('refused', `the Workflow ${params.workflow} is not one of ${Object.keys(workflows).join(', ')}`)
+    if (!workflow.task) throw new ApiError('refused', `the Workflow ${workflow.id} declares no Task`)
+    const errors = taskErrors(params.task, workflow.task)
+    if (errors.length) throw new ApiError('refused', `Task does not fit ${workflow.id}: ${errors.join('; ')}. Declared fields: ${Object.entries(workflow.task).map(([key, field]) => `${key} (${field.kind}${field.required ? ', required' : ''})`).join(', ')}`)
     const prose = workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')
     let repository: string | undefined
     let base: GitTree | undefined
@@ -493,7 +512,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new ApiError('refused', `the Memory ${file} could not be read: ${message(error)}`)
       }
     }
-    const task = await artifacts.putText({ kind: 'task', text: params.task, work: id })
+    const task = await artifacts.putText({ kind: 'task', text: canonicalJson(params.task), work: id })
     const memory = remembered.trim() === '' ? undefined : await artifacts.putText({ kind: 'memory', text: bounded(remembered), work: id })
     await table.put(id, {
       id,

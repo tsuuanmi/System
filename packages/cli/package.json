@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@system/api": "workspace:*",
-    "zod": "catalog:"
+    "zod": "catalog:",
+    "yaml": "catalog:"
   }
 }

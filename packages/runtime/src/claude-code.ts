@@ -9,6 +9,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
+import type { WorkerReport } from '@system/api'
 import type { WorkerPort, WorkerRequest, WorkerResult } from '@system/work'
 import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, prompt, runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
@@ -168,6 +169,7 @@ function totalUsage(results: ClaudeResult[], byModel: boolean): { inputTokens: n
 
 /** What the CLI printed, read: whether the run is done, and why not. */
 interface Parsed {
+  report?: WorkerReport
   ok: boolean
   message: string
   /** The CLI printed no `result` event at all. */
@@ -246,8 +248,9 @@ function parse(stdout: string, produces?: WorkerRequest['produces']): Parsed {
   }
   const final = finalResult(last.structured_output, produces)
   if (typeof final === 'string') return { ...base, ok: false, message: final }
-  if (final.status === 'blocked') return { ...base, ok: false, message: `the Worker is blocked: ${final.reason || 'no reason given'}` }
-  return { ...base, ok: true, message: final.reason, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
+  const report = final.criteria === undefined ? undefined : { status: final.status, reason: final.reason, criteria: final.criteria }
+  if (final.status === 'blocked') return { ...base, report, ok: false, message: `the Worker is blocked: ${final.reason || 'no reason given'}` }
+  return { ...base, report, ok: true, message: final.reason, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
 }
 
 /** The command line of one run: the prompt is on stdin, not here. */
@@ -398,13 +401,14 @@ async function turnOf(
   const durationMs = Date.now() - started
   const parsed = parse(log, request.produces)
   const usage: WorkerResult['usage'] = { ...parsed.usage, durationMs }
-  const kept = { log, prompt: text, usage, ...(parsed.quota ? { quota: parsed.quota } : {}) }
+  const kept = { log, prompt: text, usage, ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`
   if (!parsed.ok) {
     // The CLI's own account, when it gave one; without a result event its exit status and the end of stderr are all there is.
     if (parsed.noResult) return { ...kept, failure: clip(`${config.command} ${exited ? status : 'printed no result event'}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
+    if (parsed.message.startsWith('invalid structured final result:')) return { ...kept, failure: parsed.message }
     // The HTTP status the CLI reports says it first; its words are read only where it gives none.
     const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message)
     // Out of quota or signed out is about the login, not the Task: the controller may ask another Worker.

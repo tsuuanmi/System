@@ -285,6 +285,9 @@ importers:
       '@system/api':
         specifier: workspace:*
         version: link:../api
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
       zod:
         specifier: 'catalog:'
         version: 4.6.6
@@ -362,6 +365,9 @@ importers:
       '@deepseek-ai/dsh-subprocess':
         specifier: 'catalog:'
         version: 0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-http-proxy@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))
+      '@system/api':
+        specifier: workspace:*
+        version: link:../api
       '@system/git':
         specifier: workspace:*
         version: link:../git

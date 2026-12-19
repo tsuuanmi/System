@@ -62,9 +62,9 @@ const code = (expected: string) => (error: unknown) => error instanceof ApiError
 test('a call reaches its handler with the defaults filled in, and the result comes back', async (t) => {
   const seen: unknown[] = []
   const path = await host(t, handlers(seen))
-  const receipt = await call(path, 'work.submit', { repository: '/repo', task: 'do it' })
+  const receipt = await call(path, 'work.submit', { repository: '/repo', task: { title: 'Do it', goal: 'do it' } })
   assert.deepEqual(receipt, { work: 'work:1', status: 'running', base, key: 'derived', duplicate: false })
-  assert.deepEqual(seen, [{ repository: '/repo', task: 'do it', workflow: 'development' }])
+  assert.deepEqual(seen, [{ repository: '/repo', task: { title: 'Do it', goal: 'do it' }, workflow: 'development' }])
   assert.deepEqual(await call(path, 'work.show', { work: 'work:1' }), view)
 })
 
@@ -83,8 +83,8 @@ test('prose submission and views carry text Artifacts without repository fields'
     result: 'output', integration: { state: 'none' },
   })
   const path = await host(t, table)
-  assert.equal('base' in await call(path, 'work.submit', { task: 'Propose.', workflow: 'brainstorm', project: 'named' }), false)
-  assert.deepEqual(seen, [{ task: 'Propose.', workflow: 'brainstorm', project: 'named' }])
+  assert.equal('base' in await call(path, 'work.submit', { task: { title: 'Propose', goal: 'Propose.' }, workflow: 'brainstorm', project: 'named' }), false)
+  assert.deepEqual(seen, [{ task: { title: 'Propose', goal: 'Propose.' }, workflow: 'brainstorm', project: 'named' }])
   const result = await call(path, 'work.show', { work: 'prose' })
   assert.equal(result.result, 'output')
   assert.equal(result.steps[0]!.attempts[0]!.output, 'output')
@@ -98,6 +98,7 @@ test('parameters that do not fit the contract never reach the handler', async (t
   const seen: unknown[] = []
   const path = await host(t, handlers(seen))
   await assert.rejects(request(path, 'work.submit', { repository: '/repo' }), code('invalid_params'))
+  await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'a text Task' }), code('invalid_params'))
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'x', surprise: true }), code('invalid_params'))
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'x', workflow: 'research' }), code('invalid_params'))
   assert.deepEqual(seen, [])
@@ -172,6 +173,7 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
 })
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
+  assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
   assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.list', 'worker.list', 'artifact.read'])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)

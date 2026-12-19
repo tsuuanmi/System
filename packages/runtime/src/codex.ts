@@ -261,9 +261,10 @@ async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, 
   }
   const final = finalResult(value, request.produces)
   if (typeof final === 'string') return { ...kept, failure: final }
-  if (final.status === 'blocked') return { ...kept, failure: clip(`the Worker is blocked: ${final.reason || 'no reason given'}`) }
-  if (exited) return { ...kept, failure: ended }
-  return { ...kept, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
+  const report = final.criteria === undefined ? {} : { report: { status: final.status, reason: final.reason, criteria: final.criteria } }
+  if (final.status === 'blocked') return { ...kept, ...report, failure: clip(`the Worker is blocked: ${final.reason || 'no reason given'}`) }
+  if (exited) return { ...kept, ...report, failure: ended }
+  return { ...kept, ...report, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
 }
 
 export function apply(ctx: Context, config: unknown): void {

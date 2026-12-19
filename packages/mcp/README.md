@@ -12,6 +12,15 @@ session, for example) uses it to submit a Work and to reopen it by ID.
 | `src/index.ts` | `createServer(callHost)`: loops over the operation table and registers a tool per operation. The tool name is the operation's with `.` shown as `_` (`work.submit` is `work_submit`); the description is the `summary`; the input and output schemas are the table's `params` and `result`; `readOnlyHint` is its `read`. A result is returned as pretty JSON text and as `structuredContent`. A failure is an in-band error (`isError`) with the Host's message. When the Host cannot be reached the text starts `not connected` and says that no new Work should be submitted to recover an old one. The server `instructions` tell the calling agent how to submit once, keep the Work ID, reopen with `work_show` and read the result. |
 | `bin/mcp.ts` | The stdio entry. It reaches the Host through the socket in the Host home (`SYSTEM_HOME`, default `~/.system`). |
 
+`work_submit` takes `task` as an object matching its Workflow: development requires
+`title`, `goal` and `acceptance`; brainstorm requires `title` and `goal` and has no
+criteria. Both allow `context` and `constraints`. A refusal names wrong paths and
+the declared fields. Read the Task's canonical JSON text with `artifact_read` and
+the Worker's criterion report on each change Attempt with `work_show`, including
+blocked Attempts. Reports state evidence; System matches IDs and does not judge
+its truth. The [work contract](../work/README.md#the-task-and-criterion-report)
+owns the field and report rules.
+
 No tool asks for a confirmation or an Approval. Nothing but protocol messages is
 written to stdout; problems go to stderr.
 

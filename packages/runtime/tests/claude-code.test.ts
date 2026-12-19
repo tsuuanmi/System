@@ -110,7 +110,9 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.deepEqual(['--setting-sources', '--mcp-config', '--permission-mode', '--model', '--output-format'].map(flag), ['project', '{"mcpServers":{}}', 'acceptEdits', 'haiku', 'stream-json'])
   for (const name of ['-p', '--verbose', '--strict-mcp-config', '--disable-slash-commands']) assert.ok(argv.includes(name), name)
   assert.match(flag('--disallowedTools')!, /AskUserQuestion/)
-  assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason'])
+  assert.equal(Object.hasOwn(JSON.parse(flag('--json-schema')!), '$schema'), false)
+  assert.match(prompt, /Name a file by its path in the repository\./)
+  assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
 })
 
 test("an Account signs the CLI in with its own token and config directory, keeps both from the Worker's commands, and runs the model of the tier", BOUND, async (t) => {
@@ -205,15 +207,33 @@ test('how the CLI ends decides the Attempt: only a done result is captured, and 
     ['signedout', /signed out.*401 Invalid bearer token/, 'signed-out'],
   ]
   for (const [mode, reason, unavailable] of ends) {
-    const result = await run({ mode })
+    const result = await run({ mode, criteria: [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }] })
     assert.deepEqual([result.status, result.change, result.unavailable], ['failed', undefined, unavailable], mode)
     assert.match(result.reason!, reason, mode)
+    if (mode === 'blocked') assert.deepEqual(result.report, { status: 'blocked', reason: 'the schema is missing', criteria: [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }] })
     assert.ok(result.log !== undefined && result.prompt !== undefined, `${mode}: what the CLI printed and was given is kept`)
   }
   const extra = await run({ mode: 'text', text: 'a text nobody asked for' })
-  assert.deepEqual([extra.status, extra.change], ['failed', undefined], 'a change step ends with status and reason, and nothing else')
+  assert.deepEqual([extra.status, extra.change], ['failed', undefined], 'a change step cannot return text in place of criteria')
   assert.match(extra.reason!, /invalid structured final result/)
+  const malformed = await run({ mode: 'edit', criteria: [{ id: 'finish-edit', status: 'met', evidence: 'README.md:1', 'usage limit': true }] })
+  assert.equal(malformed.status, 'failed')
+  assert.equal(malformed.unavailable, undefined)
+  assert.match(malformed.reason!, /^invalid structured final result:.*usage limit/s)
+
+  const wrapper = join(scratch(t), 'bad-schema.mjs')
+  writeFileSync(wrapper, `#!/usr/bin/env node
+import { spawnSync } from 'node:child_process'
+const args = process.argv.slice(2)
+const at = args.indexOf('--json-schema') + 1
+args[at] = JSON.stringify({ ...JSON.parse(args[at]), '$schema': 'https://json-schema.org/draft/2020-12/schema' })
+const child = spawnSync(${JSON.stringify(fakeClaude)}, args, { stdio: 'inherit' })
+process.exit(child.status ?? 1)
+`, { mode: 0o755 })
   const { subprocess } = await bootTree(t, 'subprocess.yml')
+  const refused = await claudeCodeWorkers({ command: wrapper, root }, { subprocess })[0]!.run(await makeRequest(repo))
+  assert.equal(refused.status, 'failed')
+  assert.match(refused.reason!, /exited with status 1: Error: --json-schema is not a valid JSON Schema: no schema with key or ref "https:\/\/json-schema.org\/draft\/2020-12\/schema"/)
   const absent = await claudeCodeWorkers({ command: '/nonexistent/claude', root }, { subprocess })[0]!.run(await makeRequest(repo))
   assert.deepEqual([absent.status, absent.change], ['failed', undefined])
   assert.match(absent.reason!, /could not (start|run) \/nonexistent\/claude/)
@@ -292,6 +312,7 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   const schema = JSON.parse(observed.argv[observed.argv.indexOf('--json-schema') + 1]!)
   assert.deepEqual(schema.required, ['status', 'reason', 'text'])
   assert.equal(schema.additionalProperties, false)
+  assert.equal(Object.hasOwn(schema, '$schema'), false)
   assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [])
   assert.equal(observed.settings.sandbox.enabled, true)
   assert.deepEqual(readdirSync(root), [])

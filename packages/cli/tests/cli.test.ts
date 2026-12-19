@@ -1,7 +1,7 @@
 /** The command line as a child process, against a fake Host on a real socket in a temporary home. */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -64,13 +64,18 @@ function system(home: string, args: string[], stdin = ''): Promise<Outcome> {
 test('flags reach the Host with the types its parameters have, a value of - comes from standard input, and the result is printed as JSON', async (t) => {
   const seen: unknown[] = []
   const home = await withHost(t, seen)
-  const submitted = await system(home, ['work', 'submit', '--repository', '/r', '--task', '-'], 'a long\ntask\n')
+  const submitted = await system(home, ['work', 'submit', '--repository', '/r', '--task', '-'], 'title: A Task\ngoal: a long task\n')
   assert.deepEqual([submitted.status, submitted.stderr], [0, ''])
   assert.equal(submitted.stdout, JSON.stringify(receipt, null, 2) + '\n')
+  const file = join(home, 'task.yml')
+  writeFileSync(file, 'title: A Task\ngoal: a long task\n')
+  const fromFile = await system(home, ['work', 'submit', '--repository', '/r', '--task', file])
+  assert.equal(fromFile.status, 0, fromFile.stderr)
   const read = await system(home, ['artifact.read', '--artifact', 'x', '--offset', '10', '--maxBytes', '20'])
   assert.equal(read.status, 0, read.stderr)
   assert.deepEqual(seen, [
-    { repository: '/r', task: 'a long\ntask\n', workflow: 'development' },
+    { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
+    { repository: '/r', task: { title: 'A Task', goal: 'a long task' }, workflow: 'development' },
     { artifact: 'x', offset: 10, maxBytes: 20 },
   ])
 })
@@ -87,7 +92,7 @@ test('help lists every operation with its summary, and the help of an operation 
     assert.equal(one.status, 0, one.stderr)
     assert.match(one.stdout, /--repository <string> {2}\(optional\) {2}Absolute path of a repository/)
     assert.match(one.stdout, /--ref <string> {2}\(optional\)/)
-    assert.match(one.stdout, /--key <string> {2}\(optional\)/)
+    assert.ok(one.stdout.includes('Object parameters read a YAML map from a file, or from standard input with -.'))
   }
   assert.match((await system(home, ['help', 'artifact.read'])).stdout, /--maxBytes <integer> {2}\(default 65536\)/)
 })
@@ -98,11 +103,18 @@ test('what the command line cannot send exits 2, names what is valid, and never 
   const operation = await system(home, ['work', 'frobnicate'])
   assert.deepEqual([operation.status, operation.stdout], [2, ''])
   for (const name of operationNames) assert.ok(operation.stderr.includes(name), name)
-  const flag = await system(home, ['work.submit', '--repository', '/r', '--task', 't', '--surprise', '1'])
+  const flag = await system(home, ['work.submit', '--surprise', '1'])
   assert.deepEqual([flag.status, flag.stdout], [2, ''])
   for (const name of ['--repository', '--task', '--workflow', '--ref', '--key']) assert.ok(flag.stderr.includes(name), name)
   assert.equal((await system(home, ['work.show', '--work'])).status, 2, 'a flag without its value')
   assert.equal((await system(home, ['artifact.read', '--artifact', 'x', '--offset', 'ten'])).status, 2, 'a number that is not one')
+  for (const [name, text] of [['bad.yml', 'title: ['], ['scalar.yml', 'a string'], ['list.yml', '- item']]) {
+    const file = join(home, name!)
+    writeFileSync(file, text!)
+    const invalid = await system(home, ['work.submit', '--task', file])
+    assert.equal(invalid.status, 2)
+    assert.ok(invalid.stderr.includes(file), invalid.stderr)
+  }
   assert.deepEqual(seen, [])
 })
 

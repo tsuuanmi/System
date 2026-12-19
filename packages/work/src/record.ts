@@ -3,8 +3,9 @@
  * stored; its status, its steps and what it waits for are read off the events each time: a pure fold, and a pure
  * decision of the next move.
  */
-import { gitTree, tier, unavailable, usage, type CheckVerdict, type GitTree, type Tier, type WorkView } from '@system/api'
+import { gitTree, tier, unavailable, usage, workerReport, type CheckVerdict, type GitTree, type Tier, type WorkView } from '@system/api'
 import { z } from 'zod'
+import { taskDeclaration } from './task.ts'
 
 const at = z.string()
 const id = z.string().min(1)
@@ -26,11 +27,17 @@ const stepSchema = z.discriminatedUnion('kind', [
     .strict(),
   z.object({ id, kind: z.literal('check') }).strict(),
 ])
-/** A Workflow as a Work pins it: the steps, in the order they run. */
-export const workflowSchema = z.object({ id, version: z.number().int().positive(), steps: z.array(stepSchema).min(1) }).strict().superRefine((workflow, ctx) => {
+/** A Workflow as a Work pins it. Task is optional only so records admitted without it remain readable. */
+export const workflowSchema = z.object({ id, version: z.number().int().positive(), task: taskDeclaration.optional(), steps: z.array(stepSchema).min(1) }).strict().superRefine((workflow, ctx) => {
   const prose = workflow.steps.some((step) => step.kind === 'worker' && (step.produces === 'text' || step.reads !== undefined))
   if (prose && !workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')) {
     ctx.addIssue({ code: 'custom', message: 'a Workflow cannot mix prose steps with change or check steps' })
+  }
+  if (workflow.task) {
+    const title = workflow.task.title
+    if (title?.kind !== 'line' || title.required !== true) ctx.addIssue({ code: 'custom', path: ['task', 'title'], message: 'title must be required and of kind line' })
+    const criteria = Object.entries(workflow.task).filter(([, field]) => field.kind === 'criteria')
+    if (criteria.length > 1 || (prose && criteria.length)) ctx.addIssue({ code: 'custom', path: ['task'], message: 'at most one criteria field, and none for text steps' })
   }
   const earlier = new Set<string>()
   for (const [index, step] of workflow.steps.entries()) {
@@ -84,6 +91,7 @@ const laterEvent = z.discriminatedUnion('type', [
       reason: z.string().optional(),
       unavailable: unavailable.optional(),
       summary: z.string().optional(),
+      report: workerReport.optional(),
       log: id.optional(),
       prompt: id.optional(),
       usage: usage.optional(),
@@ -176,6 +184,7 @@ export function fold(record: WorkRecord): WorkState {
         // A Worker that was out of quota or signed out says nothing about the Task: the step is open again, for another Worker.
         const open = step.kind === 'worker' && event.status === 'failed' && event.unavailable !== undefined
         if (open) attempt.unavailable = event.unavailable
+        if (event.report !== undefined) attempt.report = event.report
         if (event.summary !== undefined) attempt.summary = event.summary
         if (event.log !== undefined) attempt.log = event.log
         if (event.prompt !== undefined) attempt.prompt = event.prompt

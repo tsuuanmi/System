@@ -2,7 +2,7 @@
  * The ports of the Work Controller: what a row of the Profile implements to contribute a Worker or the Check runner.
  * The controller owns the Work record, its Attempts and what happens next; a port only carries out one Attempt.
  */
-import type { Quota, Tier, Unavailable } from '@system/api'
+import type { Quota, Tier, Unavailable, WorkerReport } from '@system/api'
 import type { GitTree } from '@system/git'
 
 /** The one Check of a repository, as the operator approved it in the Host Profile. */
@@ -18,7 +18,7 @@ export interface WorkerRequest {
   work: string
   attempt: string
   step: string
-  /** The Task's instructions, as the caller wrote them. */
+  /** Task fields under plain headings, in Workflow declaration order. */
   instructions: string
   /** What the Workflow says of this step, whatever the Task: how such a step is done. */
   stepInstructions?: string
@@ -40,6 +40,8 @@ export interface WorkerRequest {
 
 export interface WorkerResult {
   status: 'succeeded' | 'failed' | 'cancelled'
+  /** The validated final result of a change step, including a blocked one. */
+  report?: WorkerReport
   /**
    * The captured change: one commit on `base` holding the worktree as the Worker left it. Required when a change step succeeds.
    * A Worker that changed nothing returns `base` itself here; the controller decides what that means.
