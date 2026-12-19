@@ -2,7 +2,7 @@
  * The Profile row `claude-code`: a Worker that runs the Claude Code CLI in the Attempt's worktree, confined by the CLI's own
  * sandbox, and returns what it changed as one commit.
  */
-import { existsSync, mkdirSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -13,6 +13,9 @@ import type { WorkerPort, WorkerRequest, WorkerResult } from '@system/work'
 import { runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { VENDOR_PHRASE, vendorFailure } from './vendor-text.ts'
 import { z } from 'zod'
+
+type Quota = NonNullable<WorkerResult['quota']>
+type Unavailable = NonNullable<WorkerResult['unavailable']>
 
 export const name = 'claude-code'
 export const inject = ['work', 'subprocess', 'credentials']
@@ -215,6 +218,47 @@ interface Parsed {
   apiStatus?: number
   summary?: string
   usage?: { inputTokens: number; outputTokens: number; costUsd?: number }
+  quota?: Quota
+}
+
+const isShare = (n: unknown): n is number => typeof n === 'number' && Number.isFinite(n) && n >= 0
+const isoOf = (seconds: unknown): string | undefined => (typeof seconds === 'number' && Number.isFinite(seconds) ? new Date(seconds * 1000).toISOString() : undefined)
+
+/** One window of a `rate_limit_event`: a share used from 0 to 1, or full when it is rejected and gives none. */
+function windowOf(w: unknown): { percentUsed: number; resetsAt?: string } | undefined {
+  if (!w || typeof w !== 'object') return undefined
+  const { utilization, resetsAt, status } = w as Record<string, unknown>
+  const percentUsed = isShare(utilization) ? Math.min(100, Math.round(utilization * 100)) : status === 'rejected' ? 100 : undefined
+  if (percentUsed === undefined) return undefined
+  const reset = isoOf(resetsAt)
+  return { percentUsed, ...(reset === undefined ? {} : { resetsAt: reset }) }
+}
+
+/** The last `rate_limit_event` line as a Quota reading. A line of another shape gives none. */
+function readQuota(stdout: string): Quota | undefined {
+  let found: Quota | undefined
+  for (const line of stdout.split('\n')) {
+    if (!line.includes('rate_limit_event')) continue
+    try {
+      const event = JSON.parse(line)
+      if (event?.type !== 'rate_limit_event') continue
+      const info = event.rate_limit_info ?? {}
+      const windows: Quota['windows'] = {}
+      if (info.unifiedWindows && typeof info.unifiedWindows === 'object') {
+        for (const [name, w] of Object.entries(info.unifiedWindows)) {
+          const window = windowOf(w)
+          if (window) windows[name] = window
+        }
+      } else if (typeof info.rateLimitType === 'string') {
+        const window = windowOf(info)
+        if (window) windows[info.rateLimitType] = window
+      }
+      if (Object.keys(windows).length > 0) found = { observedAt: new Date().toISOString(), windows }
+    } catch {
+      continue
+    }
+  }
+  return found
 }
 
 /** `stream-json` prints one `result` per turn, so a follow-up turn adds one; usage is summed over all of them. */
@@ -230,13 +274,14 @@ function parse(stdout: string): Parsed {
     }
   }
   const terminal = results.at(-1)
-  if (!terminal) return { ok: false, noResult: true, message: 'Claude Code printed no result event' }
+  const quota = readQuota(stdout)
+  if (!terminal) return { ...(quota ? { quota } : {}), ok: false, noResult: true, message: 'Claude Code printed no result event' }
   // A successful prose follow-up keeps the last structured result. A terminal failure must report its own cause.
   const last = terminal.is_error === false ? (results.findLast((r) => r.structured_output !== undefined) ?? terminal) : terminal
   // `modelUsage` counts subagents, `usage` does not; use it when every result has it.
   const byModel = results.every((r) => r.modelUsage && Object.keys(r.modelUsage).length > 0)
   const usage = totalUsage(results, byModel)
-  const base = { ...(usage ? { usage } : {}) }
+  const base = { ...(usage ? { usage } : {}), ...(quota ? { quota } : {}) }
   if (last.is_error !== false) {
     const apiStatus = typeof last.api_error_status === 'number' ? { apiStatus: last.api_error_status } : {}
     return { ...base, ...apiStatus, ok: false, message: String(last.result ?? last.subtype ?? 'Claude Code reported an error') }
@@ -309,6 +354,7 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
       const root = realpathSync(config.root)
       return runAttempt({ request, root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, request, turn, account) })
     },
+    ...(account ? { quota: (signal: AbortSignal) => quotaOf(config, deps, account, signal) } : {}),
   })
   if (config.accounts.length === 0) return [worker(REF, ['develop.implement'])]
   if (!deps.credentials) throw new Error('the claude-code row lists Accounts, and no credentials service holds their tokens')
@@ -322,6 +368,40 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
     const tiers = TIERS.filter((tier) => account.models[tier] !== undefined).map((tier) => `tier.${tier}`)
     return worker(account.ref, [...account.capabilities, ...tiers], { ...account, configDir: realpathSync(dir) })
   })
+}
+
+const QUOTA_PROMPT = 'Reply with the single word: ok'
+const QUOTA_TIMEOUT_MS = 60_000
+
+/**
+ * Asks an Account how much quota is used: one small run of the CLI at the economy model, in an empty directory of its own.
+ * It never throws; what it cannot read is `{}`.
+ */
+async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime; credentials?: Credentials }, account: Signed, signal: AbortSignal): Promise<{ quota?: Quota; unavailable?: Unavailable }> {
+  let dir: string | undefined
+  try {
+    const token = (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
+    if (!token) return { unavailable: 'signed-out' }
+    mkdirSync(config.root, { recursive: true, mode: 0o700 })
+    dir = mkdtempSync(join(realpathSync(config.root), 'quota-'))
+    const model = account.models.economy ?? account.models.standard ?? config.model
+    const handle = spawn(deps.subprocess, {
+      argv: [config.command, '-p', '--output-format', 'stream-json', '--verbose', ...(model ? ['--model', model] : []), '--no-session-persistence', '--strict-mcp-config', '--mcp-config', '{"mcpServers":{}}', '--disable-slash-commands', '--setting-sources', 'project', '--tools', ''],
+      cwd: dir,
+      env: { ...workerEnv(), CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
+      stdin: QUOTA_PROMPT,
+      signal: AbortSignal.any([signal, AbortSignal.timeout(QUOTA_TIMEOUT_MS)]),
+    })
+    await handle.done
+    const parsed = parse(handle.stdout())
+    if (parsed.apiStatus === 401) return { unavailable: 'signed-out' }
+    if (parsed.apiStatus === 429) return { unavailable: 'quota', ...(parsed.quota ? { quota: parsed.quota } : {}) }
+    return parsed.quota ? { quota: parsed.quota } : {}
+  } catch {
+    return {}
+  } finally {
+    if (dir) rmSync(dir, { recursive: true, force: true })
+  }
 }
 
 async function turnOf(
@@ -373,7 +453,7 @@ async function turnOf(
   const durationMs = Date.now() - started
   const parsed = parse(log)
   const usage: WorkerResult['usage'] = { ...parsed.usage, durationMs }
-  const kept = { log, prompt: text, usage }
+  const kept = { log, prompt: text, usage, ...(parsed.quota ? { quota: parsed.quota } : {}) }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`

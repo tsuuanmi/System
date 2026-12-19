@@ -28,6 +28,8 @@ export interface TurnOutcome {
   log?: string
   prompt?: string
   usage?: WorkerResult['usage']
+  /** The Quota reading the CLI printed during the turn. */
+  quota?: WorkerResult['quota']
 }
 
 export interface AttemptOptions {
@@ -119,6 +121,7 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
     ...(outcome.log === undefined ? {} : { log: outcome.log }),
     ...(outcome.prompt === undefined ? {} : { prompt: outcome.prompt }),
     ...(outcome.usage === undefined ? {} : { usage: outcome.usage }),
+    ...(outcome.quota === undefined ? {} : { quota: outcome.quota }),
   }
 }
 

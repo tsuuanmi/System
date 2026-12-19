@@ -1,6 +1,6 @@
 /** The Claude Code Worker against a fake CLI (fixtures/fake-claude.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -158,6 +158,31 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   tokens.TOKEN_TWO = 'token-two'
   assert.equal((await run(two!)).status, 'succeeded')
   assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, model()], ['token-two', 'fallback'])
+
+  // The reading the CLI prints travels on a succeeded and on a quota-failed result.
+  const rate = { status: 'allowed', resetsAt: 1797692400, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.15, resetsAt: 1797692400, status: 'allowed' }, seven_day: { utilization: 0.98, resetsAt: 1797706800, status: 'allowed_warning' } } }
+  const windows = { five_hour: { percentUsed: 15, resetsAt: new Date(1797692400_000).toISOString() }, seven_day: { percentUsed: 98, resetsAt: new Date(1797706800_000).toISOString() } }
+  assert.deepEqual((await run(one!, { rate })).quota?.windows, windows)
+  const full = await run(one!, { rate: { status: 'rejected', resetsAt: 1797692400, rateLimitType: 'five_hour' }, quotaTokens: ['token-one'] })
+  assert.deepEqual([full.unavailable, full.quota?.windows], ['quota', { five_hour: { percentUsed: 100, resetsAt: new Date(1797692400_000).toISOString() } }])
+
+  // `quota()` is one small run at the economy model with the Account's token and config directory, and reads the same line.
+  const plan = join(dir, 'fake-plan.json')
+  const ask = async (worker: WorkerPort, body: Record<string, unknown>) => {
+    writeFileSync(plan, JSON.stringify({ out, mode: 'noop', ...body }))
+    return worker.quota!(new AbortController().signal)
+  }
+  assert.equal(typeof two!.quota, 'function')
+  assert.deepEqual((await ask(one!, { rate })).quota?.windows, windows)
+  const asked = seen()
+  assert.deepEqual([asked.env.CLAUDE_CODE_OAUTH_TOKEN, asked.env.CLAUDE_CONFIG_DIR, model(), asked.prompt], ['token-one', dir, 'haiku', 'Reply with the single word: ok'])
+  assert.ok(asked.argv.includes('--no-session-persistence') && asked.argv[asked.argv.indexOf('--tools') + 1] === '', 'a bare run with no tools')
+  assert.equal(existsSync(asked.cwd), false, 'its empty directory is removed afterwards')
+  assert.deepEqual(await ask(one!, { mode: 'signedout' }), { unavailable: 'signed-out' })
+  assert.deepEqual((await ask(one!, { mode: 'quota', rate })).unavailable, 'quota')
+  assert.deepEqual(await ask(one!, {}), {}, 'a CLI that prints no reading gives none')
+  delete tokens.TOKEN_ONE
+  assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
 })
 
 test('how the CLI ends decides the Attempt: only a done result is captured, and every other end is failed with its reason', { timeout: 60_000 }, async (t) => {

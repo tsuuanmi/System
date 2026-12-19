@@ -13,7 +13,12 @@ const argv = process.argv.slice(2)
 let prompt = ''
 for await (const chunk of process.stdin) prompt += chunk
 const line = prompt.split('\n').find((l) => l.startsWith('FAKE '))
-const plan = line ? JSON.parse(line.slice(5)) : { mode: 'noop' }
+// A run with no plan in its prompt (the quota run) reads the plan the test left in the Account's config directory.
+let planFile
+try {
+  planFile = JSON.parse(readFileSync(`${process.env.CLAUDE_CONFIG_DIR}/fake-plan.json`, 'utf8'))
+} catch {}
+const plan = line ? JSON.parse(line.slice(5)) : (planFile ?? { mode: 'noop' })
 const settingsPath = argv[argv.indexOf('--settings') + 1]
 const say = (event) => process.stdout.write(`${JSON.stringify(event)}\n`)
 
@@ -29,6 +34,10 @@ if (plan.out) {
   writeFileSync(plan.out, JSON.stringify({ argv, env: process.env, prompt, cwd: process.cwd(), settings, envFile }))
 }
 say({ type: 'system', subtype: 'init', mcp_servers: [], plugins: [], tools: ['Bash'] })
+// `rate` is the `rate_limit_info` of the line the real CLI prints in every run.
+// `rates` is the same by token, so two Accounts can report different shares used.
+const rate = plan.rates?.[process.env.CLAUDE_CODE_OAUTH_TOKEN] ?? plan.rate
+if (rate) say({ type: 'rate_limit_event', rate_limit_info: rate })
 
 const result = (extra) =>
   say({
