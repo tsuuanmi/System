@@ -87,6 +87,7 @@ switch (mode) {
   case 'blocked':
     writeFileSync('half.txt', 'half done\n')
     result({ structured_output: { status: 'blocked', reason: 'the schema is missing' } })
+    if (plan.exit) process.exit(plan.exit)
     break
   case 'nostructured':
     result({ result: 'I forgot the schema' })

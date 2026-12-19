@@ -76,6 +76,10 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
     assert.equal(git(repo, 'show', `${result.change.commit}:${file}`), content)
     assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change.commit}`).trim(), result.change.commit)
   }
+  // A CLI that did not end normally was interrupted, whatever it printed: nothing is kept.
+  const badExit = await run({ mode: 'blocked', criteria, exit: 2 })
+  assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
+  assert.match(badExit.reason!, /the Worker is blocked: the schema is missing/)
   const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
   assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
   const quota = await failed("You've hit your usage limit. Try again later.")
@@ -212,4 +216,7 @@ test('a text step runs in an empty directory and returns the text from the final
   assert.equal(observed.schema.additionalProperties, false)
   assert.equal(Object.hasOwn(observed.schema, '$schema'), false)
   assert.deepEqual(readdirSync(root), [])
+
+  const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' }, { produces: 'text', base: undefined, check: undefined, step: 'synthesis' })
+  assert.deepEqual([blocked.status, blocked.reason, blocked.text], ['failed', 'the Worker is blocked: needs a decision', undefined])
 })

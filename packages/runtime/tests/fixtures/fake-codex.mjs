@@ -65,7 +65,7 @@ say({ type: 'turn.started' })
 switch (plan.mode) {
   case 'text':
     writeFileSync('discard.txt', 'not kept')
-    final('done', plan.reason, { text: plan.text })
+    final(plan.status ?? 'done', plan.reason, { text: plan.text })
     turn()
     break
   case 'edit':
@@ -81,6 +81,7 @@ switch (plan.mode) {
     writeFileSync('half.txt', 'half done\n')
     final('blocked', 'the schema is missing')
     turn()
+    if (plan.exit) process.exit(plan.exit)
     break
   case 'failed':
     writeFileSync('half.txt', 'interrupted edit\n')

@@ -232,6 +232,10 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results keep
     assert.equal(git(repo, 'show', `${result.change.commit}:${file}`), content)
     assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change.commit}`).trim(), result.change.commit)
   }
+  // A CLI that did not end normally was interrupted, whatever it printed: nothing is kept.
+  const badExit = await run({ mode: 'blocked', criteria, exit: 2 })
+  assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
+  assert.match(badExit.reason!, /the Worker is blocked: the schema is missing/)
   const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
   assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
   const captureRequest = await makeRequest(repo)

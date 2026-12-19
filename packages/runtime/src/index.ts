@@ -181,7 +181,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     if (request.signal.aborted) return cancelled()
     if (timedOut) return { ...carry(outcome), status: 'failed', reason: `attempt timed out after ${describe(o.timeoutMs!)}` }
     if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker is blocked'
-    if (failure !== undefined && (text || !outcome.completed || outcome.unavailable !== undefined)) return { ...carry(outcome), status: 'failed', reason: failure, ...(outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }) }
+    if (failure !== undefined && (text || !outcome.completed)) return { ...carry(outcome), status: 'failed', reason: failure, ...(outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }) }
     if (text) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
     try {
       const { repository, commit } = request.base!
