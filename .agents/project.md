@@ -19,6 +19,7 @@ From the repository root.
 | Stack upgrades | Dependabot proposes new versions as pull requests to `dev` (`.github/dependabot.yml`, active once `main` holds it); the Check qualifies each one |
 | Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check` for a throwaway one; without `SYSTEM_HOME` it is the operator's Host home, `~/.system` |
 | Serve and call a Host | `pnpm host serve`, then `pnpm --silent system <operation>` with the same `SYSTEM_HOME`; `pnpm system help` lists the operations |
+| The installed Host | `system <operation>` calls it from any directory; `system update [--to <commit>]` moves it to a release ([setup guide](../docs/operations/setup.md#update-and-go-back)). Never run an update or a restart to try a change: boot a checkout on its own `SYSTEM_HOME` |
 
 ## Where tests live
 
@@ -34,6 +35,7 @@ From the repository root.
 | The Check passes on a commit | `pnpm check` exits 0 on a clean tree at that commit, or the `check` run of the pull request is green for that commit |
 | A Work ran, and how it ended | `pnpm --silent system work show --work <id>` on the Host that holds it: `status`, the `check` result with its `subject` commit, and `integration` |
 | The Host boots | `pnpm host check` exits 0 and its JSON has `"ready": true`; a row's state is read from that report, never from the Profile file |
+| Which code a Host runs | `root` in `system host status`: a checkout, or `<home>/releases/<commit>` for the install. `readlink ~/.system/current` only says what the next start runs |
 | A plugin is mounted, or disabled | The same report: `"state": "mounted"` or `"disabled"` |
 | Merged into `dev` | After `git fetch`: `git merge-base --is-ancestor <commit> origin/dev` |
 | A stack version is in use | `pnpm-lock.yaml`, or `pnpm why <package>` |

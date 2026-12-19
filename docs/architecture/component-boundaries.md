@@ -36,7 +36,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | --- | --- | --- |
 | Caller operation contracts | `api` | Typed requests, results, errors and receipts. Contract library, not a plugin, Host or transport requirement. |
 | MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Caller adapters that offer the same operations; clients cannot grant Approval. The command line still works when MCP is unavailable. |
-| Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown. Composition root initially lives here; no second Work controller. |
+| Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown, and the install in the Host home with its update. Composition root initially lives here; no second Work controller. |
 | Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
 | Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus the CLI Worker adapters, Claude Code first | Runtime manages execution and cancellation; Work owns Attempt records and retries. Browser execution is absent initially and may become an explicitly selected `browser` plugin if qualified. |
@@ -45,7 +45,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
 | Workflow definitions | Versioned YAML files, validated against one schema and pinned by `work`; three bundled: `engineering`, `development`, `research` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
-| Scheduled submission, installation and test fixtures | Deferred `schedule` and `install`; test-only area | A timer calls `api`; installation is a distinct lifecycle operation; fixtures must not enter the production composition. |
+| Scheduled submission and test fixtures | Deferred `schedule`; test-only area | A timer calls `api`; fixtures must not enter the production composition. |
 
 ## Composition and lifecycle
 

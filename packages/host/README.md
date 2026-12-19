@@ -60,10 +60,12 @@ pnpm host update [--to <rev>]    # install origin/main (or <rev>) in the Host ho
 | 2 | Usage. |
 | 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. |
 
-`unit` prints a systemd user unit that runs `host serve` from this checkout, with
-the Node it was run with and the `PATH` of the shell that asked, and boots
-nothing. [Run the Host as a service](../../docs/operations/setup.md#run-the-host-as-a-service)
-says how to install it.
+`unit` prints a systemd user unit that runs `host serve`, with the Node it was run
+with and the `PATH` of the shell that asked, and boots nothing. Run from a release
+of [the install](#the-install) the unit serves whatever `current` names; run from
+a checkout it serves that checkout. [Install the Host](../../docs/operations/setup.md#install-the-host)
+says how to install it, and [Update and go back](../../docs/operations/setup.md#update-and-go-back)
+how `update` is used.
 
 A row is `mounted`, `disabled` or `not mounted`. The Host is ready when no enabled
 row is `not mounted`. `check` writes only the report to stdout; pnpm adds its own
@@ -84,7 +86,9 @@ home: a `DSH_HOME` already in the environment, or DSH's default `~/.dsh`, may
 belong to a DSH installation and is never used. A Host writes `state.sqlite`, the
 attachments, `host.sock` and a directory for each Account under `accounts/`. It
 reads `.credentials.yaml`, which the operator writes, and leaves anything else in
-the home alone.
+the home alone. `projects/<name>/` is where the people and sessions that work on a
+project keep its `HANDOFF.md` (the work in progress) and `memory.md` (facts that
+stay true); a Host reads neither yet.
 
 An operator's own settings go in `cordis.patch.yml` in the Host home, a list of
 patches over the Profile in DSH's patch format:

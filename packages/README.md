@@ -108,8 +108,11 @@ the table above.
   session isolation and authorized readback tested; selectable and off by default.
   Add a standalone `browser` package only if its dependencies, distribution or
   trust boundary require it.
-- **Install automation:** a distributable release; the exact release and a
-  compatible rollback tested. Rollback switches code, never restores or rewrites records.
+- **A distributable release:** today an install is a worktree of the repository in
+  the Host home, which [`host update`](host/README.md#the-install) installs,
+  switches to and switches back from. A release distributed any other way needs
+  the exact release and a compatible rollback tested first. Rollback switches
+  code, never restores or rewrites records.
 - **Schedules:** duplicate-safe admission shown for a lost reply; the schedule
   position advances only after a matching Work receipt. A timer is a caller of
   `api`, not a second scheduler or Work store.
