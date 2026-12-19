@@ -38,7 +38,7 @@ stays unverified.
 1. Pin the candidate, base and test subject; inspect the required checks and
    their exact Verdicts. Keep pull request, integration and post-install
    evidence distinct. An earlier Verdict is only evidence for its own subject.
-2. Rehearse the upgrade and rollback on a disposable Host. Verify both fresh
+2. Rehearse the upgrade and rollback on a disposable Host ([how, on a machine](#rehearse-a-release-on-a-machine)). Verify both fresh
    startup and resumed Work, Artifact and Verdict readback after the change.
    Offline fake Workers can prove the control flow; they do not establish
    real-provider, production transport or production storage readiness.
@@ -46,6 +46,57 @@ stays unverified.
    Preserve the previous release and snapshot, avoid starting new work during
    the handoff, then reconcile pending submissions and effects before resuming.
    If verification or compatibility fails, stop and report the specific blocker.
+
+### Rehearse a release on a machine
+
+A commit is fit to release when a Host booted from it, on its own home, carried
+one Work on each enabled Runtime ([evidence map](../../.agents/project.md#evidence-map)).
+Steps, with `<...>` for what differs between machines:
+
+1. **Host from the commit.** Make a worktree of the repository at `<commit>`,
+   install its dependencies from the lockfile (`pnpm install --frozen-lockfile`)
+   and make an empty directory `<rehearsal-home>`. Start the Host from the
+   worktree with `SYSTEM_HOME=<rehearsal-home> pnpm host serve` and ask it with
+   `SYSTEM_HOME=<rehearsal-home> pnpm --silent system ...`. The installed Host
+   is not touched.
+2. **Settings.** Write `cordis.patch.yml` in `<rehearsal-home>`:
+   - one scratch repository as the only workspace, with a Check that takes
+     seconds (`node --test`);
+   - the `credentials` row with `config.path` set to the `.credentials.yaml` of
+     the installed Host home, so the tokens are read where they are. The
+     credentials plugin writes that file only when a caller sets or removes a
+     credential, which System never does;
+   - the Account rows as the installed Host has them, with one difference that
+     lets `--tier` choose the Runtime: the Accounts of one Runtime map only
+     `economy`, those of the other only `standard`.
+3. **Logins in place.** Use the login directories where they are: make
+   `accounts` in `<rehearsal-home>` a link to `accounts` of the installed Host
+   home, and remove the link afterwards. Never copy a token file or a login
+   directory. A Codex login renews its refresh token inside its directory
+   ([Runtime](../../packages/runtime/README.md)), so a copy goes stale and can
+   sign the original out. A login carries one Attempt at a time within a Host;
+   Hosts do not know of each other. Rehearse either while the installed Host has
+   no Work running, or give the rehearsal only Accounts the installed Host is not
+   running a Work on at that moment (`system work show` names the Workers of its
+   running Works).
+4. **Works.** Submit, and check what each must show:
+   - on each Runtime, one `development` Work whose Task can be met: it ends
+     `succeeded` with a passing Check and a report that says `met` for each
+     criterion;
+   - on one Runtime, a Task with a criterion that cannot be met: it ends
+     `failed` naming that criterion;
+   - one prose Work, if a prose Workflow is enabled: each step runs on a Worker
+     that offers it;
+   - one Task that does not fit its Workflow: it is refused, each path named.
+
+   Such a rehearsal, four Works whose Tasks take a Worker seconds, takes about
+   three minutes.
+5. **Afterwards.** Stop the rehearsal's Host by its own process ID, remove the
+   `accounts` link, and look for process scopes the run left behind:
+   `systemctl --user list-units --all 'dsh-subprocess-*'`.
+6. **Update path.** When the update path changed, try `system update` and the
+   way back on a scratch home as well: the steps are in
+   [Update and go back](setup.md#update-and-go-back).
 
 On a machine, `system update` carries out the switch of step 3 for the Host's own
 code: it boots the new release on a copy of the operator's settings before the
