@@ -25,7 +25,7 @@ function git(cwd: string, ...args: string[]): string {
 const branchOf = (repo: string, work: string) => spawnSync('git', ['rev-parse', '--verify', '--quiet', `refs/heads/system/${work}`], { cwd: repo, encoding: 'utf8' }).stdout.trim()
 
 /** A Host home and a repository it may work in, whose Check is its tests. The Worker's CLI is the stand-in, on the `accounts` given. */
-function site(t: TestContext, accounts: object[] = []): { dir: string; home: string; repo: string } {
+function site(t: TestContext, accounts: object[] = [], slots = 1): { dir: string; home: string; repo: string } {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-e2e-')))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const home = join(dir, 'home')
@@ -38,7 +38,7 @@ function site(t: TestContext, accounts: object[] = []): { dir: string; home: str
   git(repo, 'commit', '--quiet', '-m', 'first')
   // The operator's settings: YAML, of which JSON is a part.
   const settings = [
-    { id: 'work', config: { workspaces: [{ path: repo, check: { name: 'tests', run: 'node --test', timeoutSeconds: 120 } }] } },
+    { id: 'work', config: { slots, workspaces: [{ path: repo, check: { name: 'tests', run: 'node --test', timeoutSeconds: 120 } }] } },
     { id: 'claude-code', config: { command: fakeClaude, root: join(dir, 'attempts'), accounts } },
   ]
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
@@ -58,7 +58,12 @@ async function serve(t: TestContext, home: string): Promise<ChildProcess> {
   const child = spawn(process.execPath, [launcher, 'serve'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
   let stderr = ''
   child.stderr.on('data', (chunk) => (stderr += chunk))
-  t.after(() => void child.kill('SIGKILL'))
+  t.after(async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return
+    child.kill('SIGTERM')
+    const timer = setTimeout(() => child.kill('SIGKILL'), 10_000)
+    try { await exited(child) } finally { clearTimeout(timer) }
+  })
   await new Promise<void>((ready, fail) => {
     const timer = setTimeout(() => fail(new Error(`the Host did not start: ${stderr}`)), 60_000)
     child.stdout.once('data', () => (clearTimeout(timer), ready()))
@@ -201,16 +206,10 @@ test('a candidate that fails the Check is not integrated: the Work fails and no 
 })
 
 test('a Host killed under a running Attempt comes back with the same Work, its Attempt marked lost, and carries on with the next Work', { timeout: 240_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
+  const { dir, home, repo } = site(t, [], 2)
   const pids = join(dir, 'pids')
-  t.after(() => {
-    for (const pid of existsSync(pids) ? (JSON.parse(readFileSync(pids, 'utf8')) as number[]) : []) {
-      try {
-        process.kill(pid, 'SIGKILL')
-      } catch {}
-    }
-  })
   const first = await serve(t, home)
+  assert.equal((await call(socketPath(home), 'host.status', {})).slots, 2)
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Never finishes.', { mode: 'hang', pids }) })
   for (let waited = 0; !existsSync(pids) && waited < 60_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
   assert.equal((await call(socketPath(home), 'work.show', { work: receipt.work })).waiting, 'the Worker claude-code/1 on step implement')
@@ -219,12 +218,21 @@ test('a Host killed under a running Attempt comes back with the same Work, its A
   await exited(first)
   await assert.rejects(call(socketPath(home), 'work.show', { work: receipt.work }), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
 
+  for (const pid of JSON.parse(readFileSync(pids, 'utf8')) as number[]) {
+    process.kill(pid, 0)
+    assert.ok(!readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.startsWith('Z'), 'the Attempt outlived the killed Host')
+  }
   await serve(t, home)
   const view = await finished(home, receipt.work)
   assert.equal(view.id, receipt.work)
   assert.equal(view.status, 'failed')
   assert.equal(view.steps[0]!.attempts[0]!.status, 'lost')
   assert.equal(view.reason, 'the Host stopped while the Attempt was running')
+  for (const pid of JSON.parse(readFileSync(pids, 'utf8')) as number[]) {
+    let running = false
+    try { running = !readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.startsWith('Z') } catch {}
+    assert.equal(running, false, `the new Host ended process ${pid}`)
+  }
   const next = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
   assert.equal((await finished(home, next.work)).status, 'succeeded')
 })

@@ -18,6 +18,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
 | `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis. |
+| `src/processes.ts` | Process settlement shared by Worker adapters and the Check runner through `@system/work/processes`. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
 
 ## Config
@@ -28,6 +29,7 @@ The operator sets them in `cordis.patch.yml` in the Host home:
 ```yaml
 - id: work
   config:
+    slots: 1                # 1 or 2; default 1
     workspaces:
       - path: /home/me/workspaces/System
         check:
@@ -129,8 +131,52 @@ with `result` naming that step's output Artifact and `integration: { state: none
 Its view and receipt have no repository or base, and it has no candidate or Check
 Verdict. A failed step ends the Work with its reason.
 
-Works run one at a time, in the order they were admitted. Nothing else about a
-Work is stored than its events; status, steps and `waiting` are read off them.
+### Slots, ownership and restart
+
+The `work` row accepts `slots: 1` or `slots: 2`, default `1`; any other value
+refuses the Profile with a message naming `slots`. A Slot is room for one Worker's
+Attempt, taken at dispatch and held until its outcome is recorded. `host.status`
+reports `slots` and the IDs of `unconfirmed` Attempts from an earlier Host.
+
+The controller's lane visits unfinished Works oldest first and starts every move
+that can start now. It leaves blocked Works waiting and goes on, even with one
+Slot. When two Works wait for the same resource, the older gets it. Steps of one
+Work remain in sequence. Among idle capable Workers it chooses the most Headroom;
+it does not wait for a better busy Worker. A login runs only one Attempt at a
+time. `WorkerPort.login` names it, defaulting to the Worker's `ref`. A running
+login is never asked for quota.
+
+A repository Work holds its repository from its first dispatch until it ends,
+including its Check and branch creation. A path is approved only when it is listed. Repository identity,
+used only here, is the resolved git common directory, so a listed linked
+worktree holds the same repository as the one it was added to. An unstarted
+Work holds nothing, and a newer Work may start ahead of it on the same repository;
+each base remains pinned at admission. A prose Work holds no repository.
+
+A Check uses no Slot. At most one Check runs at a time, so two Workers and one
+Check can overlap. Branch creation stays inside the controller's lane. Only that
+lane appends events: it reads the record, chooses, records dispatch, and awaits
+Worker and Check execution outside the lane. Their outcomes return to the lane.
+Ownership comes from records and active execution in this process, with no second
+ledger. `waiting` names the Slot and count taken, repository and holding Work,
+Account, Check, or earlier Host's unconfirmed Attempt that prevents progress.
+
+No free Slot, a held repository, busy untried capable Workers, a missing capable
+Worker, or an occupied Check lane means waiting. Exhausted Workers (all over the
+quota ceiling, signed out or already tried) still fail the step.
+
+After a restart, a recorded running Attempt remains running and holds its Slot
+and login (or Check lane), plus its Work's repository. The controller asks the
+Worker with the recorded `ref`, or the Check runner, to `settle(attempt)`. A missing
+port or method, `false`, or an exception leaves it unconfirmed. It asks at startup,
+port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
+Attempt remains. There is no manual release. Only `true` records it lost; its Work
+then fails with its lost-Attempt reason (`the Host stopped while the Attempt was
+running` for a Worker; no Verdict for a Check) and never repeats the step. A Host with one Slot therefore waits until an orphaned Worker Attempt
+is confirmed stopped. The confirmation looks at the processes whose environment
+it can read; a process that hides its environment from its own user is not seen
+and never keeps an Attempt unconfirmed. Stopping the Host cancels every active Attempt and waits
+for all their outcomes to be recorded.
 
 ## Workflows
 
@@ -216,22 +262,21 @@ result when it has a window at the ceiling, else one full window that resets in
 The Work is not submitted again, and each Attempt stays in the record with its
 Worker. Any other failure of a Worker ends the Work.
 
-When Workers are registered for the step and none can be chosen, the Work fails and
+When registered Workers are exhausted and none is busy, the Work fails and
 its reason names each Worker and why, for example
 `step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`.
 Nothing waits for a reset. With no capable Worker registered the step waits for one.
 Admission asks only whether a Worker with the capabilities is registered. What is
-learned is kept in memory: a Host that restarts asks every Worker afresh.
+learned is kept in memory: a Host that restarts asks idle Workers afresh.
 `worker.list` shows the state, the last reading and, when `over`, `until`.
 
 ## Not here yet
 
 Approvals and holds (off in the Development phase), a second try of a failed Task,
-several Works at once, Verifier steps and Effects. A text step reading a
+Verifier steps and Effects. A text step reading a
 repository, `research`, and a Workflow used as a step of another are not here yet.
-A Host that stops
-under a running Attempt marks it `lost` and the Work `failed` when it starts
-again; resuming such a Work is checkpoint 2 of the [Plan](../../PLAN.md).
+Resuming a Work interrupted under an Attempt is checkpoint 2 of the
+[Plan](../../PLAN.md); [settlement](#slots-ownership-and-restart) ends it failed.
 
 ## Tests
 

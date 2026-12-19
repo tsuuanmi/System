@@ -1,6 +1,7 @@
 /** Every test runs real git on a repository it creates in a temporary directory. */
 import assert from 'node:assert/strict'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -100,6 +101,32 @@ test('no hook of the repository runs, and nothing of the caller\'s git environme
 
   assert.equal((await git(work, ['rev-parse', 'HEAD'])).trim(), base)
   assert.equal(existsSync(marker), false, 'post-checkout did not run')
+
+  // Every preparation, capture and cleanup command must keep an explicit Attempt environment.
+  const bin = scratch(t)
+  const log = join(bin, 'marks')
+  const realGit = execFileSync('which', ['git'], { encoding: 'utf8' }).trim()
+  writeFileSync(join(bin, 'git'), String.raw`#!${process.execPath}
+const fs = require('node:fs')
+const { spawnSync } = require('node:child_process')
+fs.appendFileSync(${JSON.stringify(log)}, (process.env.SYSTEM_ATTEMPT ?? 'missing') + '\n')
+const result = spawnSync(${JSON.stringify(realGit)}, process.argv.slice(2), { stdio: 'inherit', env: process.env })
+process.exit(result.status ?? 1)
+`)
+  chmodSync(join(bin, 'git'), 0o755)
+  const savedPath = process.env.PATH
+  process.env.PATH = `${bin}:${savedPath}`
+  t.after(() => { process.env.PATH = savedPath })
+  const env = { SYSTEM_ATTEMPT: 'marked-git' }
+  const markedWork = join(scratch(t), 'work')
+  await addWorktree(repo, markedWork, base, env)
+  writeFileSync(join(markedWork, 'marked.txt'), 'change')
+  const captured = await captureTree(repo, markedWork, base, 'marked change', env)
+  await pin(repo, captured.commit, env)
+  await removeWorktree(repo, markedWork, env)
+  const marks = readFileSync(log, 'utf8').trim().split('\n')
+  assert.ok(marks.length > 0)
+  assert.ok(marks.every(mark => mark === 'marked-git'), marks.join(', '))
 })
 
 test('pin keeps a commit reachable under refs/system, and a branch is created once at one commit', async (t) => {

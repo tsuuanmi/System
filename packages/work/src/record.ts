@@ -78,7 +78,7 @@ const admitted = z
   }, 'repository, base and check must be present together or absent together')
 
 const laterEvent = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('dispatched'), at, step: id, attempt: id, worker: z.string().optional() }).strict(),
+  z.object({ type: z.literal('dispatched'), at, step: id, attempt: id, worker: z.string().optional(), login: z.string().optional() }).strict(),
   z
     .object({
       type: z.literal('observed'),

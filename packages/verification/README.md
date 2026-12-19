@@ -117,3 +117,22 @@ On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4,
   with `writable: [/var/tmp]`.
 
 Not verified: other bubblewrap versions, other kernels, a setuid bubblewrap, a Check that uses a display server or Docker.
+
+## Settlement after a restart
+
+Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by
+its children. Quota reads carry no Attempt mark. The ports implement
+`settle(attempt)` using the shared helper in `work/src/processes.ts`: scan this
+user's `/proc/<pid>/environ`, send TERM to marked processes, then KILL after a
+one-second grace, and confirm only when a fresh scan finds none. Only
+processes whose environment this user can read are looked at: a process that
+hides its environment from its own user is not seen and never keeps an Attempt
+unconfirmed. Where the processes cannot be listed at all, the answer is false and
+the controller retains ownership and retries.
+
+### Known limits
+
+A process that clears its environment is invisible to the mark.
+Settlement requires Linux `/proc`; without it the answer is false. A process that
+hides its environment from its own user is not seen. This mark is cleanup
+identity, not containment against a hostile process.
