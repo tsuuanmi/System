@@ -16,7 +16,7 @@ From the repository root.
 | Full checks | `pnpm check` (typecheck, then every test), under a minute. It needs `bwrap`. CI runs the same command: `.github/workflows/check.yml` |
 | Typecheck, lint | `pnpm typecheck`; no linter yet |
 | Docs checks | `python3 scripts/docs.py check`, `python3 scripts/docs.py sync --check`, `python3 scripts/docs.py impact origin/dev`. CI runs them on a pull request that touches documents: `.github/workflows/docs.yml` |
-| Stack upgrades | Dependabot proposes new versions as pull requests to `dev` (`.github/dependabot.yml`, active once `main` holds it); the Check qualifies each one |
+| Stack upgrades | By a Task, when there is a reason: `pnpm outdated -r` lists what is behind, the catalog of `pnpm-workspace.yaml` is where a version is raised, and the Check qualifies the raise. A DSH raise goes through the `dsh-doc` skill. `@types/node` follows the Node major the stack runs |
 | Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check` for a throwaway one; without `SYSTEM_HOME` it is the operator's Host home, `~/.system` |
 | Serve and call a Host | `pnpm host serve`, then `pnpm --silent system <operation>` with the same `SYSTEM_HOME`; `pnpm system help` lists the operations |
 | The installed Host | `system <operation>` calls it from any directory; `system update [--to <commit>]` moves it to a release ([setup guide](../docs/operations/setup.md#update-and-go-back)). Never run an update or a restart to try a change: boot a checkout on its own `SYSTEM_HOME` |
