@@ -50,7 +50,10 @@ esac
 
 interface Status {
   ready: boolean
-  root: string
+  /** Absent from a Host that predates it. */
+  root?: string
+  /** Absent from a Host that predates it. */
+  pid?: number
   works: { running: number }
 }
 
@@ -81,6 +84,17 @@ function exec(command: string, args: string[], options: { cwd?: string; env?: No
   })
 }
 
+/** Run a command and return its standard output. */
+function capture(command: string, args: string[]): Promise<{ code: number | null; stdout: string }> {
+  return new Promise((done) => {
+    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'ignore'] })
+    let stdout = ''
+    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()))
+    child.on('error', () => done({ code: null, stdout: '' }))
+    child.on('close', (code) => done({ code, stdout }))
+  })
+}
+
 function point(home: string, commit: string): void {
   const temporary = join(home, `.current-${process.pid}`)
   rmSync(temporary, { force: true })
@@ -104,17 +118,34 @@ async function trial(home: string, release: string): Promise<void> {
       copyFileSync(join(home, name), join(dir, name))
       chmodSync(join(dir, name), mode)
     }
-    const run = await exec(process.execPath, [join(release, 'packages', 'host', 'bin', 'host.ts'), 'check'], { env: { ...process.env, SYSTEM_HOME: dir }, show: false })
+    const { DSH_HOME: _inherited, ...inherited } = process.env
+    const run = await exec(process.execPath, [join(release, 'packages', 'host', 'bin', 'host.ts'), 'check'], { env: { ...inherited, SYSTEM_HOME: dir }, show: false })
     if (run.code !== 0) throw new UpdateFailed(`the release does not boot (exit ${run.code}): ${run.stderr.trim()}`)
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
 }
 
+/** The main process of the systemd user unit `system-host`: 0 when it runs nothing or the answer is not a positive number. */
+async function unitMain(): Promise<number> {
+  const run = await capture('systemctl', ['--user', 'show', 'system-host', '--property', 'MainPID', '--value'])
+  const pid = run.code === 0 && /^\d+$/.test(run.stdout.trim()) ? Number(run.stdout.trim()) : 0
+  return Number.isSafeInteger(pid) ? pid : 0
+}
+
+/** Does the unit run the Host that answered `status`? */
+async function runsHost(status: Status): Promise<boolean> {
+  const main = await unitMain()
+  return main > 0 && status.pid === main
+}
+
+/** Wait until the Host of the unit is ready on `root`; false as soon as the unit runs nothing or runs another root, or after the limit. */
 async function ready(home: string, root: string): Promise<boolean> {
   for (let waited = 0; waited < VERIFY_LIMIT_MS; waited += 500) {
+    const main = await unitMain()
+    if (main === 0) return false
     const status = await ask(home, 2000)
-    if (status?.ready && status.root === root) return true
+    if (status?.ready && status.pid === main) return status.root === root
     await sleep(500)
   }
   return false
@@ -156,7 +187,7 @@ async function run(home: string, root: string, to: string | undefined): Promise<
   if (!existsSync(source)) {
     const origin = await git(root, ['remote', 'get-url', 'origin']).then((out) => out.trim(), () => undefined)
     if (!origin) throw new UpdateFailed(`the running code in ${root} is in no repository with an origin, so there is nothing to clone ${source} from`)
-    say(`cloning ${origin}`)
+    say(`cloning the origin of the repository in ${root}`)
     await git(home, ['clone', '--quiet', origin, source], ssh)
   }
   await git(source, ['fetch', '--quiet', '--prune', 'origin'], ssh)
@@ -177,19 +208,29 @@ async function run(home: string, root: string, to: string | undefined): Promise<
 
   const link = join(home, 'current')
   const named = readlinkOrNull(link)
-  const previous = named === null ? null : basename(named)
   const realRelease = realpathSync(release)
   let status = await ask(home, 3000)
+  // The release the Host runs is the one known to work; with no Host in a release, it is what `current` named.
+  const previous = status?.root !== undefined && inRelease(home, status.root) ? basename(status.root) : named === null ? null : basename(named)
   let restarted = false
-  if (status && !inRelease(home, status.root)) {
+  const notUnit = (host: Status) => say(`the Host of this home (${host.pid === undefined ? 'pid unknown' : `pid ${host.pid}`}) is not the unit system-host, so the update restarts nothing; it is restarted by whoever started it`)
+  if (status && status.root !== undefined && !inRelease(home, status.root)) {
     say(`the Host of this home runs from the checkout ${status.root}; it moves to the install when the unit that \`system unit\` prints is installed and restarted`)
   } else if (status && !(status.ready && status.root === realRelease)) {
+    if (!(await runsHost(status))) {
+      notUnit(status)
+      status = undefined
+    }
     let announced = false
     while (status && status.works.running > 0) {
       if (!announced) say(`waiting for ${status.works.running} running Work(s) to finish before the Host restarts`)
       announced = true
       await sleep(1000)
       status = await ask(home, 3000)
+    }
+    if (status && !(await runsHost(status))) {
+      notUnit(status)
+      status = undefined
     }
     if (status) {
       point(home, commit)

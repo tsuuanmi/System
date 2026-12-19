@@ -40,12 +40,12 @@ if (!shaped || (command !== 'check' && command !== 'serve' && command !== 'unit'
   process.exit(2)
 }
 if (command === 'unit') {
-  const home = process.env.SYSTEM_HOME
-  const canonical = home ? resolve(home) : undefined
+  const canonical = hostHome()
   // A home that does not exist yet holds no release.
-  const real = canonical && (() => { try { return realpathSync(canonical) } catch { return canonical } })()
-  const launcher = real ? unitLauncher(real, ROOT, import.meta.filename) : import.meta.filename
-  process.stdout.write(unitText({ node: process.execPath, launcher, path: process.env.PATH ?? '', ...(canonical ? { home: canonical } : {}) }))
+  const real = (() => { try { return realpathSync(canonical) } catch { return canonical } })()
+  const launcher = unitLauncher(real, ROOT, import.meta.filename)
+  // The default Host home needs no line.
+  process.stdout.write(unitText({ node: process.execPath, launcher, path: process.env.PATH ?? '', ...(process.env.SYSTEM_HOME ? { home: canonical } : {}) }))
   process.exit(0)
 }
 if (command === 'update') {

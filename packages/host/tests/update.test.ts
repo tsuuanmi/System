@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -60,7 +60,7 @@ interface Run { status: number | null; stdout: string; stderr: string }
 
 /** `host update` as a child process; the promise settles when it exits, and a run that never ends is killed and fails. */
 function update(s: Site, ...args: string[]): { done: Promise<Run>; stderr(): string } {
-  const child = spawn(process.execPath, [launcher, 'update', ...args], { env: s.env, timeout: 150_000, killSignal: 'SIGKILL' })
+  const child = spawn(process.execPath, [launcher, 'update', ...args], { env: s.env, timeout: 40_000, killSignal: 'SIGKILL' })
   let stdout = ''
   let stderr = ''
   child.stdout.on('data', (chunk) => (stdout += chunk))
@@ -101,7 +101,7 @@ test('a first update installs a release and writes a launcher that runs it', asy
   assert.deepEqual(system('unit'), { bin: 'host', args: ['unit'], root: release, home: s.home })
 })
 
-test('an update waits for the running Works, then restarts the Host on the new release; older releases are pruned and --to goes back', { timeout: 240_000 }, async (t) => {
+test('an update waits for the running Works, then restarts the Host on the new release; older releases are pruned and --to goes back', { timeout: 60_000 }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   const spawnHost = () => spawn(process.execPath, [join(s.home, 'current', 'packages', 'host', 'bin', 'host.ts'), 'serve'], { env: s.env, detached: true, stdio: 'ignore' })
@@ -136,7 +136,7 @@ test('an update waits for the running Works, then restarts the Host on the new r
   assert.equal((await ask(s.home)).root, root(second))
 })
 
-test('a release that does not boot is not switched to, and one that boots but does not serve is switched back from', { timeout: 300_000 }, async (t) => {
+test('a release that does not boot is not switched to, and one that boots but does not serve is switched back from', { timeout: 90_000 }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   const started = spawn(process.execPath, [join(s.home, 'current', 'packages', 'host', 'bin', 'host.ts'), 'serve'], { env: s.env, detached: true, stdio: 'ignore' })
@@ -153,11 +153,86 @@ test('a release that does not boot is not switched to, and one that boots but do
   assert.equal(pid(s.home), before, 'the Host was not restarted')
 
   const broken = commit(s.origin, 'fail-serve')
+  const began = Date.now()
   const failed = await update(s).done
+  assert.ok(Date.now() - began < 25_000, 'a release that exits at start is given up on at once, not after the minute')
   assert.equal(failed.status, 1)
   assert.match(failed.stderr, new RegExp(`${broken}.*${s.first}.*current names ${s.first}.*answers`))
   assert.equal(current(s.home), `releases/${s.first}`)
   assert.equal((await ask(s.home)).root, join(s.home, 'releases', s.first), 'the Host answers from the previous release')
+})
+
+/** A fake Host of the home started by hand from `current`; `host.pid` is written only when the stand-in `systemctl` is to know it. */
+async function startHost(s: Site, known: boolean): Promise<number> {
+  const child = spawn(process.execPath, [join(s.home, 'current', 'packages', 'host', 'bin', 'host.ts'), 'serve'], { env: s.env, detached: true, stdio: 'ignore' })
+  child.unref()
+  if (known) writeFileSync(join(s.home, 'host.pid'), String(child.pid))
+  else strays.add(child.pid!)
+  await until('the Host', async () => (await ask(s.home)).ready)
+  return child.pid!
+}
+const strays = new Set<number>()
+
+test('a Host the unit does not run is not restarted, whether or not it reports its root and pid', { timeout: 60_000 }, async (t) => {
+  t.after(() => {
+    for (const id of strays) try { process.kill(id, 'SIGKILL') } catch {}
+    strays.clear()
+  })
+  const s = site(t)
+  assert.equal((await update(s).done).status, 0)
+  const hostPid = await startHost(s, false)
+  const old = join(s.home, 'releases', s.first)
+  const second = commit(s.origin)
+  const run = await update(s).done
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(JSON.parse(run.stdout), { release: second, previous: s.first, restarted: false })
+  assert.equal(current(s.home), `releases/${second}`)
+  assert.match(run.stderr, new RegExp(`Host of this home \\(pid ${hostPid}\\) is not the unit system-host`))
+  assert.doesNotMatch(readFileSync(join(s.home, 'systemctl.log'), 'utf8'), /restart/)
+  const status = await ask(s.home)
+  assert.deepEqual([status.pid, status.root], [hostPid, old], 'the Host runs on, from the old release')
+
+  // A Host that predates `root` and `pid` is treated the same way.
+  writeFileSync(join(s.home, 'legacy'), '')
+  const third = commit(s.origin)
+  const legacy = await update(s).done
+  assert.equal(legacy.status, 0, legacy.stderr)
+  assert.deepEqual(JSON.parse(legacy.stdout), { release: third, previous: second, restarted: false })
+  assert.match(legacy.stderr, /not the unit system-host/)
+  assert.doesNotMatch(readFileSync(join(s.home, 'systemctl.log'), 'utf8'), /restart/)
+})
+
+test('a unit that starts another release than current fails the update within seconds and current goes back', { timeout: 60_000 }, async (t) => {
+  const s = site(t)
+  assert.equal((await update(s).done).status, 0)
+  await startHost(s, true)
+  const old = join(s.home, 'releases', s.first)
+  writeFileSync(join(s.home, 'start-root'), old)
+  commit(s.origin)
+  const began = Date.now()
+  const run = await update(s).done
+  assert.ok(Date.now() - began < 25_000, 'the wait for a Host from another root is cut short')
+  assert.equal(run.status, 1, run.stderr)
+  assert.equal(current(s.home), `releases/${s.first}`)
+  assert.equal((await ask(s.home)).root, old)
+})
+
+test('the release a failed update goes back to is the one the Host runs, not the one current names', { timeout: 60_000 }, async (t) => {
+  const s = site(t)
+  assert.equal((await update(s).done).status, 0)
+  await startHost(s, true)
+  const second = commit(s.origin)
+  assert.equal((await update(s).done).status, 0)
+  // The Host runs `second`; an update killed between its switch and its restart left current naming `first`.
+  const link = join(s.home, 'current')
+  rmSync(link)
+  symlinkSync(join('releases', s.first), link)
+  commit(s.origin, 'fail-serve')
+  const failed = await update(s).done
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.equal(current(s.home), `releases/${second}`)
+  assert.equal((await ask(s.home)).root, join(s.home, 'releases', second))
+  assert.ok(readdirSync(join(s.home, 'releases')).includes(second), 'the release the Host runs was not pruned')
 })
 
 test('a root under <home>/releases is a release of the home, and a unit from one serves current', () => {

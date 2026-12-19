@@ -84,7 +84,7 @@ const subtracts = { mode: 'write', files: { 'sum.mjs': 'export const sum = (a, b
 
 test('a caller submits a Task through MCP: a Worker changes a worktree, the Check passes on the exact candidate, and a new caller reopens the Work by its ID', { timeout: 240_000 }, async (t) => {
   const { home, repo } = site(t)
-  await serve(t, home)
+  const hostProcess = await serve(t, home)
   const base = git(repo, 'rev-parse', 'HEAD')
   const instructions = task('Add sum with a test.', adds)
 
@@ -120,6 +120,7 @@ test('a caller submits a Task through MCP: a Worker changes a worktree, the Chec
   assert.equal(JSON.parse(system(home, 'artifact.read', '--artifact', view.task).stdout).text, instructions)
   assert.match((await call(socketPath(home), 'artifact.read', { artifact: view.check!.stdout! })).text, /pass 1/)
   const status = await call(socketPath(home), 'host.status', {})
+  assert.equal(status.pid, hostProcess.pid, 'the Host reports its process id')
   assert.deepEqual([status.ready, status.works], [true, { total: 1, running: 0 }])
   assert.equal(status.root, realpathSync(resolve(import.meta.dirname, '..', '..', '..')), 'the Host reports the checkout it runs from')
 })
