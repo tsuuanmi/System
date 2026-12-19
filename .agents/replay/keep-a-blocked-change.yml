@@ -1,0 +1,51 @@
+title: "A Worker that ends blocked keeps its change: the commit is in the record, and the Work fails as before"
+goal: |
+  A Worker step fails when its report does not say `met` for every acceptance criterion. Today the
+  Runtime then removes the worktree without capturing it, so everything the Worker wrote is gone:
+  nobody can read it, and a new Task cannot start from it. A real Work lost thirteen minutes of
+  finished work this way, over one criterion its Worker could not verify. After this change such a
+  step still fails for the same reason, and what the Worker left is one commit that the record
+  names, so a Coordinator can read the diff and submit a Task that starts from it.
+context: |
+  Read first: `packages/runtime/src/index.ts` (the function that runs one Attempt: after the turn, a
+  `failure` returns before `captureTree`, and the worktree is removed in `finally`),
+  `packages/runtime/src/claude-code.ts` and `codex.ts` (how a final result that is `blocked`, or
+  whose criteria are not all `met`, becomes the `failure` of a turn), `packages/work/src/record.ts`
+  (the `observed` event already has an optional `change`; `fold` takes a candidate only from a
+  succeeded Attempt), `packages/api/src/index.ts` (the view of an Attempt), `packages/git/src/index.ts`
+  (`captureTree`, `pin`), and `docs/decisions/ADR-0010-task-and-pull-request.md` ("A Worker reports
+  every acceptance criterion": the step is done only when every criterion is met).
+
+  What was decided:
+
+  1. **Kept when the Worker ended with a final result.** When the CLI ended its turn with a final
+     result and the step fails because that result is `blocked` or has a criterion that is not
+     `met`, the Runtime captures the worktree as one commit, exactly as for a step that succeeded,
+     and pins it. The Attempt's result is `failed` with the reason it has today, and carries the
+     commit.
+  2. **Not kept otherwise.** An Attempt that timed out, was cancelled, could not run its CLI, or
+     whose login was out of quota or signed out keeps nothing, as today: its worktree may be in the
+     middle of an edit, and carrying on from an interrupted Attempt is a later step of the Plan. A
+     worktree that equals the base gives no commit.
+  3. **It is not a candidate.** The record holds the commit on the Attempt. The Work has no
+     candidate: no Check runs on it, no branch is made, nothing is integrated or published, and the
+     Work fails with the reason it has today. `work show` gives the commit with the Attempt, so
+     `git show <commit>` reads it and `work submit --ref <commit>` starts a Task from it.
+  4. A capture that fails does not change the reason the step failed: the Attempt says both.
+constraints:
+  - "Change nothing for a step that succeeded, for a text step, or for a Work whose Check failed."
+  - "A kept change never becomes the candidate of its Work, never gets a branch and never reaches a Check or a pull request."
+  - "Out of scope: a second Attempt by itself, carrying on from the kept commit inside the same Work, keeping the change of an Attempt that was interrupted, and removing kept commits."
+  - "Lean: extend the existing tests of `runtime` (the stand-in CLIs already end blocked and with unmet criteria) and of `work`; no new stand-in."
+  - "Run the tests of the files you changed and the typecheck. Say in your final message which behaviours you saw fail first and which you did not."
+acceptance:
+  - id: blocked-change-is-a-commit
+    requirement: "On the Claude Code Runtime and on the Codex Runtime, an Attempt whose final result is `blocked`, and one whose result has a criterion that is not `met`, returns `failed` with today's reason and with one commit on the base that holds the worktree as the Worker left it, a file the Worker wrote included. The commit is pinned."
+  - id: nothing-kept-when-interrupted
+    requirement: "An Attempt that timed out, one that was cancelled and one whose login was out of quota return no commit, and an Attempt that ended blocked without changing a file returns none."
+  - id: record-names-it-and-work-fails
+    requirement: "For a Work whose Worker ended with a criterion not met: `work show` gives the commit with the failed Attempt; the Work is `failed` with the same reason as before; it has no candidate, no Check Attempt, no branch `system/<work id>`, and its integration is as for any Work that failed at that step."
+  - id: a-task-can-start-from-it
+    requirement: "A second Work submitted with `ref` set to that commit is admitted with it as its base, and its Worker's worktree holds the file the first Worker wrote."
+  - id: documents-follow
+    requirement: "`packages/runtime/README.md` and `packages/work/README.md` say what is kept and what is not, and `docs/operations/work-and-clients.md` says how a Coordinator reads a kept change and starts a Task from it. `python3 scripts/docs.py check` and `sync --check` pass."

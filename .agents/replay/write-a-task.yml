@@ -1,0 +1,47 @@
+title: "The guide for Coordinators says how a Task is written so that a Worker can meet it"
+goal: |
+  A Task is met when its Worker reports every acceptance criterion `met` with evidence. Twice a Task
+  held a criterion its Worker could not show, and the second time a Worker that had done the work
+  reported that criterion `blocked` and the Work failed. The decision record says what a Task
+  holds; nothing says how to write one that can be met. After this change
+  `docs/operations/work-and-clients.md` has a short section a Coordinator reads before writing a
+  Task.
+context: |
+  Read first: `docs/decisions/ADR-0010-task-and-pull-request.md` ("The Task": the fields, and that
+  a step is done only when every criterion is `met`; "The pull request": the Task is published),
+  `packages/runtime/README.md` (what the prompt tells every Worker, the Check included),
+  `docs/operations/work-and-clients.md` ("Submit once", "Read a failed Worker's change", "From a
+  Work to `dev`") and `docs/governance/documentation.md` (one canonical home for each fact).
+
+  The rules to write down, each with its reason. Keep the section short: a few lines for each.
+
+  1. **Every acceptance criterion is one the Worker can show by itself, with what it is given.**
+     Its evidence is something a reader can open: a test, a file and line, a command and what it
+     printed. What only the Host or the Coordinator can establish is not a criterion: the Check
+     Verdict (the Host runs the Check on the exact candidate, and only that run is a Verdict), how
+     long the whole Check takes, a run against the real git host or a real agent CLI. Those are
+     what a review checks. A Worker that cannot show a criterion reports it `blocked`, and the
+     Work fails although the work may be done.
+  2. **A Task does not contradict what the Host tells every Worker.** The prompt says where the
+     Worker works and what it runs before it reports. Where a Task says otherwise, the Worker
+     follows one of the two and reports the other.
+  3. **A criterion asks for one thing.** A criterion that holds two requirements is reported `met`
+     or not as a whole, and the report does not say which half failed.
+  4. **A Task holds nothing that may not be published** (the decision record says why: link to it,
+     do not repeat it).
+  5. **A repair Task says what the review found and how it was seen**, so that the Worker can see
+     it again before changing anything: the command, the input, what came back.
+constraints:
+  - "Documents only: no source, test or configuration file changes."
+  - "One home: the new section of `docs/operations/work-and-clients.md`. The decision record keeps the fields of a Task; the section links to it and repeats neither its table nor its rules."
+  - "Describe System as it is: no Work ID, no date, no name of a machine, a user or an Account, and no account of a single past event."
+  - "Do not change `AGENTS.md`, the decision records or the Plan."
+acceptance:
+  - id: section-write-a-task
+    requirement: "`docs/operations/work-and-clients.md` has a section \"Write a Task\" before \"Submit once\", with the five rules of the context, each with its reason in a sentence or two."
+  - id: criteria-a-worker-can-show
+    requirement: "The section says that an acceptance criterion is one the Worker can show with what it is given, and names the Check Verdict, the time of the whole Check and a run against the real git host or a real agent CLI as things a review checks and a Task does not ask of a Worker."
+  - id: links-not-copies
+    requirement: "The section links to the decision record for the fields of a Task and for what may be published, and repeats neither. Step 1 of \"Submit once\" links to the new section."
+  - id: documentation-checks
+    requirement: "`python3 scripts/docs.py check` and `python3 scripts/docs.py sync --check` pass, and the report names the output of each."
