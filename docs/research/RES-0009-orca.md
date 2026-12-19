@@ -103,6 +103,12 @@ and can [pass an expected head to the ordinary forge merge](https://github.com/s
 Use the forge's head condition in the Coordinator test: a concurrent push after
 re-review must fail the expected-head merge without erasing the old discussion.
 This does not prove the base stayed fixed and does not add a Host comment reader.
+Orca [can keep a cached review head after transient fetch failures](https://github.com/stablyai/orca/blob/48bb8d010ae7846270b5acb27ce05af0c254f694/src/main/github/pull-requests/start-points/pr-start-point.ts#L157-L178).
+In the [same review fixture](RES-0008-t3-code.md), if the current head is
+unavailable, display still-authorized prior evidence only as historical and
+leave current review unknown. If access is denied or unconfirmed, do not
+fall back to the cache. Neither result authorizes integration. Do not port
+the error-string classifier or a cache service.
 
 **Preserve an unresolved question across caller handoff.** Orca's
 [mailbox hand-back](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/runtime/orchestration/db/messages/helper-mailbox-hand-back.ts#L11-L19)

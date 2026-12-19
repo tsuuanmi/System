@@ -290,6 +290,12 @@ writes, let the candidate write a second record on a separate copy, then
 reopen both records with the previous build without restoring a pre-upgrade
 snapshot. A successful boot or code fallback alone proves neither direction.
 Record the writer/reader SHA and platform; no live Accounts or new CI workflow.
+Separately, T3's [launcher retirement test leaves another home untouched](https://github.com/pingdotgg/t3code/blob/c82855a933a17680e2ca1113e8a83710cc0048fc/apps/server/src/cloud/bootService.test.ts#L1179-L1234).
+In System's updater fixture, a fake manager can report Home A's serving PID
+while its loaded restart target names Home B. The [preflight currently tests
+the running Host before restart](https://github.com/tsuuanmi/System/blob/301131ed4a89654bea32b20953240eb0be0899d9/packages/host/src/release.ts#L229-L255).
+Require the loaded target to match before switching or restarting; unknown
+or mismatched targets stop with a reason. No Windows fallback or process scan.
 
 **Order follows the System Plan.** [Steps 11–13](https://github.com/tsuuanmi/System/blob/e24454127c7ac0a5089c8020256b9fd740e83f53/PLAN.md#L26-L28)
 separate the bounded two-slot trial from normal second-slot operation. First
