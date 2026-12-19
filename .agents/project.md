@@ -16,6 +16,7 @@ From the repository root.
 | Full checks | `pnpm check` (typecheck, then every test), about 10 seconds. CI runs the same command: `.github/workflows/check.yml` |
 | Typecheck, lint | `pnpm typecheck`; no linter yet |
 | Docs checks | `python3 scripts/docs.py check`, `python3 scripts/docs.py sync --check`, `python3 scripts/docs.py impact origin/dev`. CI runs them on a pull request that touches documents: `.github/workflows/docs.yml` |
+| Stack upgrades | Dependabot proposes new versions as pull requests to `dev` (`.github/dependabot.yml`, active once `main` holds it); the Check qualifies each one |
 | Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check` for a throwaway one; without `SYSTEM_HOME` it is the operator's Host home, `~/.system` |
 
 ## Where tests live
