@@ -78,11 +78,13 @@ Tier, repo/ref and Project stay in the submission envelope. Start with one
 whole Task; it needs no child Thread. The
 [criterion report matcher](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/task.ts#L62-L80)
 checks structure, IDs and evidence presence, not whether the evidence proves
-the requirement. On [dev `ed4a9ed`](https://github.com/tsuuanmi/System/blob/ed4a9ed190883a37e7c5f5873559334e406a9f33/docs/operations/work-and-clients.md#L59-L70),
+the requirement. On [dev `8704b2f`](https://github.com/tsuuanmi/System/blob/8704b2f21ba2174fdb68b0166a5a0f97da23fcf0/docs/operations/work-and-clients.md#L90-L108),
 the Host leaves a local result branch and the Coordinator opens the PR.
-[#23](https://github.com/tsuuanmi/System/pull/23) carries the unmerged
-publication and repair implementation; [#22](https://github.com/tsuuanmi/System/commit/fbfb20c1f9e63beca994f1fad9490479f379656f)
-reports one live trial, not qualification of every failure path.
+[#23](https://github.com/tsuuanmi/System/pull/23) and [#27](https://github.com/tsuuanmi/System/pull/27)
+carry unmerged publication/repair and review implementations. [#22 reports a
+live publish/repair trial](https://github.com/tsuuanmi/System/commit/fbfb20c1f9e63beca994f1fad9490479f379656f);
+the scratch Host for [#26 posted two head-attributed advisory comments](https://github.com/tsuuanmi/System/pull/26#issuecomment-7875461344).
+Neither trial is forge approval or release qualification.
 
 The receipt names Work; it is not a Worker claim or a Verdict. In T1/T4, retry
 the exact admitted request after a lost reply; an ordinary read of an
@@ -229,7 +231,10 @@ System [folds stored Work before filtering to active records](https://github.com
 In `work`, keep one running Work and compare 8 vs 1,024 unrelated terminal
 records. Count records folded by repeated status reads; the active selection,
 waiting reason, Artifact bytes and exact Check subject must not change.
-If this cost matters, maintain a small derived live set in the current
+When the preceding Work actually finishes, however, the next Work's [live
+wait reason](https://github.com/tsuuanmi/System/blob/8704b2f21ba2174fdb68b0166a5a0f97da23fcf0/packages/work/src/index.ts#L427-L439)
+can change without a new event on that Work. Its ledger sequence is not a
+version for the whole view. If this cost matters, maintain a small derived live set in the current
 controller; permit a rebuild on startup and leave full history reads
 explicit. No new store or context export.
 
