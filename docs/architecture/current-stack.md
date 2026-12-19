@@ -43,6 +43,28 @@ flowchart LR
     Host -->|"Check exact candidate"| Repo
 ```
 
+## Task, Workflow and Work
+
+A **Task** says what to produce and what would make it done. A **Workflow** says
+how System runs it; the caller chooses an existing Workflow rather than sending
+a graph of agents. The Host admits a **Work**, pins the Task as an Artifact
+alongside the resolved Workflow and any Project Memory, and returns a Work ID.
+An **Attempt** is one execution of a step. Reopen by Work ID rather than
+resubmitting the Task from a new Claude thread.
+
+| Workflow | Input | Result and evidence |
+| --- | --- | --- |
+| [`development`](../../packages/work/workflows/development.yml) | Task and approved repository; optional ref resolves to an exact base. | Worker makes one candidate; the repository Check runs on that exact commit. A pass can create a local result branch, not push or merge it. |
+| [`brainstorm`](../../packages/work/workflows/brainstorm.yml) | Task and optional approved Project for Memory; repository and ref are refused. | Two proposals are written separately; synthesis reads both. The result and each step's output are Artifacts. Steps need eligible Accounts, not necessarily different Accounts; success has no Check Verdict and does not mean verified acceptance. |
+
+A follow-up that changes the intended result is a new Task, not a rewrite of
+admitted Work. For example, [PR #15](https://github.com/tsuuanmi/System/pull/15)
+documents a maintenance Task to raise a dependency when justified and qualify it
+with the Check. That is a documented operator practice, not a scheduler or
+evidence that System has already performed an upgrade. See
+[submission and evidence](../../packages/work/README.md#how-a-work-moves) and the
+[brainstorm setup](../operations/setup.md#ask-for-a-brainstorm).
+
 ## System packages along the Work path
 
 Claude Projects and its coordinator are outside the package graph: they handle
@@ -55,7 +77,7 @@ the Work from its caller to its evidence:
 | [`@system/mcp`](../../packages/mcp/README.md) | Official `@modelcontextprotocol/server` SDK | Exposes the operation table as MCP tools over stdio, then calls the Host's socket. No separate Work store. |
 | [`@system/cli`](../../packages/cli/README.md) | Node CLI and the same operation schemas | Parses flags and calls the same Host; it does not depend on the MCP server. |
 | [`@system/host`](../../packages/host/README.md) | Cordis, `@deepseek-ai/dsh-app-boot`, Linux sockets; systemd for the optional service | Loads and patches the Profile, wires handlers to mounted services, holds the one-Host lock, and owns readiness, serving, installation and update. |
-| [`@system/work`](../../packages/work/README.md) | DSH `storageDomain`, YAML and Zod; System's Artifact and Git contracts | Validates admission against the approved workspace scope, pins the Workflow and base, routes Attempts to eligible Workers, and records Work transitions and evidence in one ledger. |
+| [`@system/work`](../../packages/work/README.md) | DSH `storageDomain`, YAML and Zod; System's Artifact and Git contracts | Validates admission against the approved workspace scope, pins the Task, Workflow and any base, routes Attempts to eligible Workers, and records Work transitions and evidence in one ledger. |
 | [`@system/artifacts`](../../packages/artifacts/README.md) | DSH `attachments` for bytes, DSH `storageDomain` for metadata | Owns immutable Artifact identity, type and producer occurrences. The same bytes can be read in pages; an ID does not grant access. |
 | [`@system/git`](../../packages/git/README.md) | The Git executable | Resolves exact commit/tree identity, makes detached worktrees, captures candidates and creates local result branches. A worktree is not a security boundary. |
 | [`@system/runtime`](../../packages/runtime/README.md) | Claude Code and Codex CLIs; DSH `subprocess` for process control; DSH `credentials` for configured Claude tokens | Adapts and runs Attempts, including prompts, cancellation, bounded output and quota observations. Codex uses its own configured CLI login home; it does not read the DSH credentials service. Work owns the Attempt record. |
@@ -111,7 +133,7 @@ Later edits do not rewrite the admitted Work. See
 | A DSH service implementation | Stable System record semantics and service contracts. | Test boot, data compatibility, evidence readback and rollback before switching. A new plugin does not get Work authority. |
 | The Host service or transport | The same validated operations, one owner per store and the durable Work record. | Qualify isolation and persistence on the target, then prove restart and rollback without losing or duplicating evidence. A functioning MCP session alone proves neither. |
 
-Today only `development` is callable. The Host is Linux-oriented and uses
+The Host is Linux-oriented and uses
 separate Unix sockets for ownership and caller RPC. A no-socket Host on Dot
 Cloud, remote Workers, and resuming interrupted Attempts are not qualified.
 The current Host records an interrupted Attempt as lost. These limits are

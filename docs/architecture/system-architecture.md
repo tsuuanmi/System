@@ -13,7 +13,7 @@ Callers coordinate with the operator; execution tools do not own Work or
 decide whether it is accepted. System builds on DSH and Cordis for composition
 and on the MCP SDK at the caller boundary ([Stack and reuse](#stack-and-reuse));
 Work, evidence, authority and recovery remain System's own and independent of
-them. The diagrams describe the target. The implemented slice is stated separately.
+them. The diagrams describe the target. See [Current Architecture and Reuse](current-stack.md) for the tools in use.
 
 ## Current Development slice
 
@@ -193,46 +193,14 @@ These are target properties; the current Development scope is narrower.
 
 ## Stack and reuse
 
-System builds on DSH, Cordis and the official MCP SDK, and reuses an existing
-tool before writing its own ([ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md)).
-The workspace pins [DSH 0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4)
-(a pre-release), [`@deepseek-ai/cordis` 4.2.1](https://www.npmjs.com/package/@deepseek-ai/cordis?activeTab=versions)
-and the [MCP TypeScript server SDK 2.6.0](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/packages/server/CHANGELOG.md#260);
-the catalog in `pnpm-workspace.yaml` is where a version is chosen.
-[RES-0010](../research/RES-0010-dsh-0-3-stack-qualification.md) records what was
-qualified: they resolve together and boot an empty Host with no local patch. It
-does not qualify a Host that carries Work. A clean patch application does not
-show that a patch is still needed or that its fix works.
+[Current Architecture and Reuse](current-stack.md) owns the map of the
+implemented stack and replaceable surfaces. [ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md)
+records why System reuses DSH, Cordis and the official MCP SDK while retaining
+Work, evidence and authority. The pinned stack and its boot evidence are in
+[RES-0010](../research/RES-0010-dsh-0-3-stack-qualification.md) and the
+[package index](../../packages/README.md#built-on). Boot evidence alone does not
+qualify transport, containment or recovery.
 
-The MCP SDK implements the caller protocol, not the Host's deployment model.
-A working stdio session does not prove that sockets, background services or
-durable recovery are supported in that environment. See
-[execution and portability](../operations/execution-and-portability.md) for
-qualification.
-
-| Need | Reused | What System builds or owns at that boundary |
-| --- | --- | --- |
-| Composition, plugin lifecycle, Profile | Cordis and DSH app boot | The choice of Plugins in the Host's Profile; loading one grants no authority. |
-| Durable storage | DSH storage on SQLite | The Work ledger, its transitions and receipts. |
-| Starting and supervising processes | DSH subprocess | Attempt records, retries and reattachment. |
-| Isolation of execution | DSH local Sandbox (the `sandbox` row) and separate Worker and Check containment when qualified | Require effective isolation for the Worker and candidate Check. |
-| Credentials | DSH credentials | Which Account a Worker may use; credentials are never Artifacts. |
-| Attachments, atomic writes, output retention, command line | DSH helper packages | Only the wiring. |
-| Config schema | schemastery, zod | The schemas of Tasks, Workflows and caller operations. |
-| Caller boundary | Official MCP SDK | The caller operations, their receipts and the Approval path. |
-| Workers | Claude Code, and Codex since its adapter carried one Work end to end. Antigravity and permitted browser runtimes are candidates that require separate qualification. | Runtime adapters and the choice of Worker for each step. |
-| Callers | Claude Code for the first slice; Claude Projects as a target caller | Nothing: a caller coordinates, the Host owns Work. |
-| Repository work | git worktrees, GitHub pull requests | Exact capture and local integration after the Check. |
-| Timers | systemd | Nothing: a timer starts a caller. |
-| Toolchain | Node.js, pnpm, TypeScript | Nothing. |
-
-System itself builds only:
-
-- the Work ledger and controller;
-- Artifact identity and provenance;
-- the binding of a Verdict to its exact subject;
-- Approvals;
-- recovery.
-
-See [Component Boundaries](component-boundaries.md) and the [ADRs](../decisions/README.md)
-for ownership, accepted decisions, open proposals and qualification evidence.
+See [Component Boundaries](component-boundaries.md) for ownership and wiring,
+and [execution and portability](../operations/execution-and-portability.md)
+for qualification.
