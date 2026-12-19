@@ -57,15 +57,29 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
 })
 
 test('how the CLI ends decides the Attempt', BOUND, async (t) => {
-  const { run } = await setup(t)
+  const { repo, run } = await setup(t)
+  const base = (await makeRequest(repo)).base.commit
   const failed = (message: string) => run({ mode: 'failed', message })
   const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }]
   const blocked = await run({ mode: 'blocked', criteria })
   assert.deepEqual(blocked.report, { status: 'blocked', reason: 'the schema is missing', criteria })
   assert.deepEqual([blocked.status, blocked.reason, blocked.unavailable], ['failed', 'the Worker is blocked: the schema is missing', undefined])
 
+  for (const [result, file, content] of [
+    [blocked, 'half.txt', 'half done\n'],
+    [await run({ mode: 'edit', criteria }), 'README.md', 'edited by the worker\n'],
+  ] as const) {
+    assert.equal(result.status, 'failed')
+    assert.equal(result.reason, result === blocked ? 'the Worker is blocked: the schema is missing' : 'the Worker is blocked')
+    assert.ok(result.change, 'a final result keeps the change')
+    assert.equal(git(repo, 'rev-list', '--parents', '-1', result.change.commit).trim(), `${result.change.commit} ${base}`)
+    assert.equal(git(repo, 'show', `${result.change.commit}:${file}`), content)
+    assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change.commit}`).trim(), result.change.commit)
+  }
+  const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
+  assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
   const quota = await failed("You've hit your usage limit. Try again later.")
-  assert.deepEqual([quota.status, quota.unavailable], ['failed', 'quota'])
+  assert.deepEqual([quota.status, quota.unavailable, quota.change], ['failed', 'quota', undefined])
   assert.match(quota.reason!, /Codex is out of quota.*usage limit/)
 
   const out = await failed('Your refresh token was already used. Please log out and sign in again.')

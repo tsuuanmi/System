@@ -271,8 +271,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const unmet = errors.length || result.report === undefined ? [] : unmetCriteria(result.report.criteria)
           if (errors.length) result = { ...result, report: undefined, status: 'failed', change: undefined, reason: `invalid structured final result: ${errors.join('; ')}` }
           else if (unmet.length) {
-            const reason = result.report?.status === 'blocked' ? result.reason || `the Worker is blocked: ${result.report.reason}` : 'the Worker is blocked'
-            result = { ...result, status: 'failed', change: undefined, reason: `${reason}; criteria not met: ${unmet.join(', ')}` }
+            const reason = result.reason || (result.report?.status === 'blocked' ? `the Worker is blocked: ${result.report.reason}` : 'the Worker is blocked')
+            result = { ...result, status: 'failed', reason: `${reason}; criteria not met: ${unmet.join(', ')}` }
           }
         }
         result = await bind(result, work.admitted.base!)

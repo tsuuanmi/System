@@ -24,8 +24,13 @@ service, which holds the token of each Account; and on
 ## The Attempt
 
 The result is, in this order: **cancelled** (the request's signal), **failed by the
-time limit**, **failed by the turn** (its reason), **succeeded**. Only a
-successful change is captured; any other result carries no change. The commit's author is `System` and
+time limit**, **failed by the turn** (its reason), **succeeded**. A change step
+that ends normally with a valid final result is captured and pinned even when
+the Worker reports `blocked` or a criterion not met. That Attempt stays failed;
+an unchanged failed Attempt carries no change. Cancelled, timed-out, unavailable
+(out of quota or signed out), invalid-result and CLI failures keep nothing.
+If capture fails, the reason includes both the step failure and the capture
+failure. Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
@@ -39,9 +44,9 @@ nonempty `evidence`. Evidence for `met` names a test, a file and line, or a comm
 with its output; files are named by their paths in the repository, so evidence
 still names them after the working directory is removed. Both adapters ask their
 CLI for a schema without `$schema`, for change and text steps. The Runtime checks
-only the final result's shape and returns the report even when the Worker ends
-blocked. The controller matches criterion IDs against the pinned Task and blocks
-a step with any criterion not met; it checks presence and IDs, never the truth of
+the final result's shape, fails a change with any criterion not met, and returns
+the report even when the Worker ends blocked. The controller matches criterion
+IDs against the pinned Task and blocks a step with any criterion not met; it checks presence and IDs, never the truth of
 evidence.
 The Task's fields appear under plain headings in Workflow declaration order,
 with omitted fields absent and criteria listed as `id: requirement`.
