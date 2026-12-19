@@ -117,7 +117,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const capable = (required: readonly string[]): WorkerPort[] => workers.filter((worker) => required.every((capability) => worker.capabilities.includes(capability)))
   const rank = (list: readonly WorkerPort[]) =>
     rankByHeadroom(
-      list.map((worker) => ({ ref: worker.ref, signedOut: known.get(worker.ref)?.signedOut ?? false, used: used.get(worker.ref) ?? 0, ...(known.get(worker.ref)?.reading === undefined ? {} : { reading: known.get(worker.ref)!.reading }) })),
+      list.map((worker) => {
+        const entry = known.get(worker.ref)
+        // A signed-out mark is believed as long as any knowledge: a Worker that cannot be asked is then tried again.
+        const signedOut = entry !== undefined && entry.signedOut && Date.now() - entry.at < QUOTA_TTL_MS
+        return { ref: worker.ref, signedOut, used: used.get(worker.ref) ?? 0, ...(entry?.reading === undefined ? {} : { reading: entry.reading }) }
+      }),
       ceiling,
       Date.now(),
     )

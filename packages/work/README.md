@@ -80,7 +80,8 @@ and from asking the Worker (`quota` on the Worker port). Before a step is routed
 each capable Worker that can be asked and whose knowledge is stale is asked, all at
 once. Knowledge is fresh for 10 minutes; an `over` reading stays fresh until the
 window resets; a Worker never asked is stale. A signed-out mark is asked again when
-stale like any other. A Worker that cannot say gives no reading and stays blind.
+stale like any other; a Worker that cannot be asked is taken as signed out for those
+10 minutes and is then tried again. A Worker that cannot say gives no reading and stays blind.
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
 (`quota`) or its login is refused (`signed-out`). That says nothing about the Task.

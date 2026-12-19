@@ -396,5 +396,9 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.deepEqual(work.workers().map((worker) => worker.state), ['over', 'signed-out'])
   const lastly = await run()
   assert.match(lastly.reason ?? '', /fake\/1 \(over the 80% ceiling until .+\), fake\/2 \(signed out\)$/)
+  // A Worker that cannot be asked is taken as signed out for ten minutes, then tried again: the operator may have signed in.
+  t.mock.timers.tick(10 * 60_000 + 1)
+  assert.deepEqual(work.workers().map((worker) => worker.state), ['over', 'blind'])
+  assert.deepEqual(attempts(await run()), [['fake/2', 'failed', 'signed-out']])
   second()
 })
