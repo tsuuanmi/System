@@ -169,6 +169,14 @@ be fit to publish. Worker statements are fenced as inert text, with a fence
 longer than any backtick run in the statement: markup, mentions and issue
 references cannot act on GitHub. Only their paths are mapped from Attempt and
 repository directories to repository paths; other absolute paths are redacted.
+Before the Host opens a pull request or posts a repair comment it asks the git host
+how the text renders (`gh api markdown`, as for a review below), only when it is about to
+post: a pull request or a comment already there asks nothing. If the rendering holds a
+`user-mention` or `team-mention` link, the same text is posted with every field of the
+Task in a fenced block, as submitted, under one sentence saying the fields are shown as
+written because rendered they would notify a user or a team; a Task that notifies nobody
+is posted unchanged. If the render request fails, nothing is posted (the branch may
+already be pushed), the outcome is `failed` with the reason, and `work.publish` tries again.
 Memory is excluded. Check name, Verdict, commit, command and seconds, Work ID,
 Workflow/version, tier, base commit, and each Attempt's Worker and usage (tokens,
 minutes and cost when supplied) complete the record. Statistics use Work records,

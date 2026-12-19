@@ -962,6 +962,30 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     `${view.steps[0]!.id}, ${view.steps[0]!.attempts[0]!.id}: fake/1; input tokens: 10; output tokens: 20; 2 min; $0.25`,
   ]) assert.ok(body.includes(value), value)
 
+  // A Task that names a user, outside a code span, is posted with its fields fenced; a failed rendering posts nothing.
+  const rendered = () => github().calls.filter((c: any) => c.args[0] === 'api').length
+  const sentence = 'The fields are shown as written, because rendered they would notify a user or a team.'
+  const naming = { ...taskObject('Name a user.'), goal: 'Ask @alice to look, with ```` inside.' }
+  const noMention = (text: string) => assert.ok(!/user-mention/.test(spawnSync(process.execPath, [resolvePath(import.meta.dirname, 'fixtures/gh.mjs'), 'api', 'markdown', '--input', '-'], { encoding: 'utf8', input: JSON.stringify({ text }), env: process.env }).stdout), text)
+  setGithub(s => { s.users = ['alice']; s.mode = 'fail-render' })
+  const prs = github().prs.length
+  const unrendered = await publication((await submit({ task: naming })).work)
+  assert.equal(unrendered.publication!.attempts[0]!.outcome, 'failed')
+  assert.match(unrendered.publication!.attempts[0]!.reason!, /rendering failed/)
+  assert.equal(github().prs.length, prs, 'nothing is opened when the rendering fails')
+  setGithub(s => { delete s.mode })
+  await work.publish(unrendered.id)
+  assert.equal(github().prs.length, prs + 1)
+  const fencedBody: string = github().prs.at(-1).body
+  const fencedTask = fencedBody.split("## Worker's report")[0]!
+  assert.ok(fencedTask.includes(`## Task\n\n${sentence}\n\n**goal**\n\n\`\`\`\`\`\n${naming.goal}\n\`\`\`\`\`\n`), fencedTask)
+  assert.ok(fencedTask.includes('**acceptance**\n\n```\n- `add-file`: Add the file.\n```'), fencedTask)
+  noMention(fencedBody)
+  const asked = rendered()
+  await work.publish(unrendered.id)
+  assert.equal(rendered(), asked, 'a pull request already open is not rendered again')
+  setGithub(s => { delete s.users })
+
   const hook = join(remote, 'hooks/pre-receive')
   writeFileSync(hook, '#!/bin/sh\necho unexpected-push >&2\nexit 1\n', { mode: 0o755 })
   const creates = github().calls.filter((c: any) => c.args[1] === 'create').length
@@ -980,7 +1004,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal((await work.inspect(view.id))!.publication?.state, expected)
     if (state !== 'OPEN') {
       assert.match((await work.publish(view.id)).publication!.attempts.at(-1)!.reason!, /closed|merged/)
-      assert.equal(github().prs.length, 1)
+      assert.equal(github().prs.length, 2)
     }
   }
   setGithub(s => { s.mode = 'unreachable' })
@@ -1048,13 +1072,28 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   setGithub(s => { s.prs.find((p: any) => p.number === pr.number).state = 'CLOSED' })
   await assert.rejects(work.submit({ workflow: 'development', repository: repo, task: repairTask }), /repairs:.*open pull request/)
   setGithub(s => { s.prs.find((p: any) => p.number === pr.number).state = 'OPEN' })
+  // The comment of a repair that names a user is fenced too.
+  setGithub(s => { s.users = ['alice']; s.mode = 'fail-render' })
+  const naming2 = await publication((await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, goal: 'Ask @alice to look.' } })).work)
+  assert.match(naming2.publication!.attempts[0]!.reason!, /rendering failed/)
+  assert.equal(github().prs.find((p: any) => p.number === pr.number).comments.length, 1, 'no comment is posted when the rendering fails')
+  setGithub(s => { delete s.mode })
+  await work.publish(naming2.id)
+  const comments = github().prs.find((p: any) => p.number === pr.number).comments
+  assert.equal(comments.length, 2)
+  assert.ok(comments[1].body.includes('## Task\n\nThe fields are shown as written, because rendered they would notify a user or a team.\n\n**title**\n\n```\nRepair with lost comment.\n```\n\n**goal**\n\n```\nAsk @alice to look.\n```'), comments[1].body)
+  noMention(comments[1].body)
+  const askedRepair = rendered()
+  await work.publish(naming2.id)
+  assert.equal(rendered(), askedRepair, 'a comment already posted is not rendered again')
+  setGithub(s => { delete s.users })
   const normalWorker = behave.worker
   let release!: () => void
   const gate = new Promise<void>(done => { release = done })
   t.after(() => release())
   behave.worker = async (request, ref) => { await gate; return normalWorker(request, ref) }
   const moving = await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, goal: 'Repair while branch moves.' } })
-  const moved = await change(repaired.candidate!, 'moved.txt', 'remote moved')
+  const moved = await change(naming2.candidate!, 'moved.txt', 'remote moved')
   await git(repo, ['push', 'origin', `${moved.commit}:system/${original.id}`])
   release()
   const refusedPush = await publication(moving.work)
@@ -1062,7 +1101,7 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   assert.equal(refusedPush.check?.verdict, 'pass')
   assert.match(refusedPush.publication!.attempts[0]!.reason!, /branch moved.*new repair is needed/)
   assert.equal(await git(repo, ['ls-remote', 'origin', `refs/heads/system/${original.id}`]).then(s => s.split(/\s/)[0]), moved.commit)
-  assert.equal(github().prs.find((p: any) => p.number === pr.number).comments.length, 1)
+  assert.equal(github().prs.find((p: any) => p.number === pr.number).comments.length, 2)
   const calls = github().calls.length
   for (const failCheck of [true, false]) {
     behave.worker = async request => failCheck ? normalWorker(request, 'fake/1') : { status: 'failed', reason: 'blocked' }
@@ -1163,7 +1202,7 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   assert.ok(!comment.body.includes(checkout) && !comment.body.includes('/home/'), 'no path of the machine is posted')
   assert.ok(comment.body.includes('```\n@kept\n```'), 'a code block is left as written')
   assert.ok(!comment.body.includes('shown as written'), 'the usual case is posted rendered, without the sentence')
-  const renders = () => github().calls.filter((c: any) => c.args[0] === 'api')
+  const renders = () => github().calls.filter((c: any) => c.args[0] === 'api' && c.input.text.startsWith('Reviewer: '))
   assert.deepEqual(renders().map((c: any) => c.args), [['api', 'markdown', '--input', '-']], 'the comment is rendered once before it is posted')
   assert.deepEqual([renders()[0].input.mode, renders()[0].input.context], ['gfm', 'test/project'])
   assert.ok(renders()[0].input.text.includes('`@someone`'), 'the body that would be posted was rendered')

@@ -798,8 +798,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (!task) throw new Error('the Task Artifact is missing')
         const prompts = await Promise.all(view.steps.flatMap(step => step.attempts).map(async attempt => attempt.prompt ? (await artifacts.readText(attempt.prompt))?.text ?? '' : ''))
         const structured = JSON.parse(task.text) as Task
-        const body = publicationBody(work, structured, prompts)
-        const result = await publishCandidate(work, target, body, String(structured.title))
+        const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced), String(structured.title))
         outcome = { type: 'published', at: now(), ...result, repository: target }
       } catch (error) {
         outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }

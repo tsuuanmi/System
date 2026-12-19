@@ -117,6 +117,14 @@ const fenced = (text: string): string => {
   return `${fence}\n${text}\n${fence}`
 }
 
+const shownAsWritten = 'This text is shown as written, because rendered it would notify a user or a team.'
+const fieldsShownAsWritten = 'The fields are shown as written, because rendered they would notify a user or a team.'
+
+/** The one rule for what the Host posts: ask the git host how the usual text renders, and post the usual text unless it would notify, then the form that cannot. */
+async function chosen(repository: string, usual: string, safe: () => string): Promise<string> {
+  return await rendersMention(repository, usual) ? safe() : usual
+}
+
 /** The first line of a review's comment: the role, the Worker and its model, the review Work and the head it read. */
 export const reviewLine = (worker: string, model: string | undefined, work: string, head: string): string =>
   `Reviewer: ${worker}, model ${model ?? 'not reported'}; review Work ${work}; head ${head}`
@@ -131,9 +139,7 @@ export async function postReview(repository: string, number: number, line: strin
     if (earlier) return { outcome: 'found', number, url: pr.url, comment: earlier.url }
     const body = text.trim()
     const usual = `${line}\n\n${inertMentions(body)}\n`
-    const posting = await rendersMention(repository, usual)
-      ? `${line}\n\nThis text is shown as written, because rendered it would notify a user or a team.\n\n${fenced(body)}\n`
-      : usual
+    const posting = await chosen(repository, usual, () => `${line}\n\n${shownAsWritten}\n\n${fenced(body)}\n`)
     await withBody(posting, file => gh(['comment', String(number), '--repo', repository, '--body-file', file]))
     pr = await readPullRequest(repository, number, true)
     const posted = found(pr)
@@ -183,14 +189,14 @@ export function repositoryPaths(text: string, prompts: string[], repository?: st
 }
 
 /** Task and evidence only. Prompts supply the working-directory mapping, never their Memory. */
-export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[]): string {
+export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[], fieldsFenced = false): string {
   const statement = (text: string): string => fenced(repositoryPaths(text, prompts, admitted.repository))
   const fields = Object.entries(admitted.workflow.task ?? {}).flatMap(([name, field]) => {
     if (!Object.hasOwn(task, name) || (name === 'title' && !admitted.repair)) return []
     const value = task[name]!
     const text = field.kind === 'criteria' ? (value as Criterion[]).map(c => `- \`${c.id}\`: ${c.requirement}`).join('\n')
       : field.kind === 'list' ? (value as string[]).map(entry => `- ${entry}`).join('\n') : value
-    return [`**${name}**\n\n${text}`]
+    return [`**${name}**\n\n${fieldsFenced ? fenced(String(text)) : text}`]
   })
   const reports = view.steps.filter(step => step.kind === 'worker').flatMap(step => step.attempts.map(attempt => {
     const report = attempt.report
@@ -218,7 +224,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   }))
   return [
     `System Host: Work ${view.id}`,
-    '## Task', ...fields,
+    '## Task', ...(fieldsFenced ? [fieldsShownAsWritten] : []), ...fields,
     "## Worker's report", "The Worker's own statement, not a Verdict.", ...reports,
     '## Check', checkText,
     '## Work', `Work: \`${view.id}\``, `Workflow: ${view.workflow.id}, version ${view.workflow.version}`,
@@ -226,7 +232,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   ].join('\n\n') + '\n'
 }
 
-export async function publishCandidate(work: WorkState, repository: string, body: string, title: string): Promise<Omit<Outcome, 'at'>> {
+export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string): Promise<Omit<Outcome, 'at'>> {
   const { view, admitted } = work
   const destination = admitted.destination!
   const branch = admitted.repair?.branch ?? `system/${view.id}`
@@ -250,11 +256,12 @@ export async function publishCandidate(work: WorkState, repository: string, body
       throw error
     }
     pushed = view.candidate!.commit
+    const posting = await chosen(repository, body(false), () => body(true))
     if (admitted.repair) {
-      await withBody(body, file => gh(['comment', String(pr!.number), '--repo', repository, '--body-file', file]))
+      await withBody(posting, file => gh(['comment', String(pr!.number), '--repo', repository, '--body-file', file]))
       return { outcome: 'found', commit: pushed, number: pr!.number, url: pr!.url }
     }
-    await withBody(body, file => gh(['create', '--repo', repository, '--head', branch, '--base', destination.base, '--draft', '--title', title, '--body-file', file]))
+    await withBody(posting, file => gh(['create', '--repo', repository, '--head', branch, '--base', destination.base, '--draft', '--title', title, '--body-file', file]))
     // Read back the identity. If this answer is lost, the next try finds the same PR before creating anything.
     pr = await findPullRequest(repository, branch, destination.base)
     if (!pr) throw new Error('the git host did not return the created pull request')
