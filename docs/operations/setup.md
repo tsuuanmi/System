@@ -194,6 +194,7 @@ uses in this repository and the one plugin to install.
 | `pnpm host` exits 3 | A Host is already running on this home. Ask it with `pnpm system host status`. |
 | A Host test fails with status `null` | The Host did not exit within the test's bound. Run `SYSTEM_HOME=$(mktemp -d) pnpm host check` to see why. |
 | The boot stops on `cordis.patch.yml` | Your settings in the Host home cannot be applied. The message names the file; fix or remove it. |
+| After a run with `sandbox: true`, a new login shell has lost its `PATH` (an older `tmux`, no `claude`) | The CLI's sandbox leaves an empty file in the home for each path it protects and that did not exist, among them `~/.bash_profile`, and bash then skips `~/.profile`. Seen with bubblewrap 0.4.0. Delete the empty `~/.bash_profile`; the other empty files (`~/.zshrc`, `~/.npmrc`, `~/.netrc` and the like) do no harm and can go too. |
 | With `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
 | `not connected` from the command line or an MCP tool | No Host is serving this home. Start the service or `pnpm host serve`; do not submit a new Work to recover an old one. |
 
