@@ -123,6 +123,19 @@ checks unique `reads`, not step IDs. A unique-ID control must still resolve
 inputs in declared order. Bundled brainstorm already uses unique IDs; no
 failure was observed in it. Keep System's lineage; do not port the Run graph.
 
+**Two narrow lifecycle controls.** Orca
+[reports stdout and stderr truncation separately from exit status](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/packages/process-host/src/run-process.ts#L114-L127).
+System's [Check capture](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/verification/src/checks.ts#L204-L225)
+keeps capped text. In `verification`/`work`, compare fitting output with
+overflowing stderr for two zero-exit Checks: keep the cap and expose incomplete
+evidence separately from the Verdict. No process-runner port.
+
+For O3, add the late-result control: after replacing a Worker at the same
+ref, a quota observation returned by the retired Attempt may belong to that
+Attempt but must not freshen the replacement's state. This tests the
+[Attempt quota assignment](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/work/src/index.ts#L268-L270)
+using stand-ins, not a live Account incident.
+
 ## Action plan for System
 
 [System's existing Worktree helper](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/git/src/index.ts#L139-L154)

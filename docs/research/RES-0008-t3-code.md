@@ -136,6 +136,16 @@ another PR. With fake public/private markers, also verify that the draft
 contains the intended publishable Task and report, never the pinned Project
 Memory, raw prompt or logs. T3 can include a [bounded thread digest](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/git/GitManager.ts#L3354-L3377) in PR text generation; a context budget or secret scanner is not authorization to publish that context.
 
+**Timer and recovery controls.** T3
+[checks accepted command receipts on scheduler recovery](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/scheduledTasks/ScheduledTaskService.ts#L1881-L1927).
+If a timer is needed, pair T6 with O7: a duplicate slot and a lost admission
+reply must not create another Work; an unavailable receipt is not proof it
+never ran. Do not port the scheduler. Add a before-ref control to T3: after
+the exact Check result is durable but before the branch write, restart and
+create the local ref once without rerunning Worker or Check. Keep result
+durability distinct from process survival, as T3 does for a
+[pending capture effect](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts#L267-L287).
+
 ## Action plan for System
 
 The [existing Host fixtures](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/host/tests/work.test.ts#L85-L124)
