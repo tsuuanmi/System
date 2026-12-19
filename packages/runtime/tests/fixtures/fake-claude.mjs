@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
  * Stands in for the `claude` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
- * `mode` is what to do (edit, write, noop, blocked, exit3, hang, quota, signedout, nostructured), `quotaTokens` the logins that are out
+ * `mode` is what to do (edit, write, text, noop, blocked, exit3, hang, quota, signedout, nostructured), `quotaTokens` the logins that are out
  * of quota whatever the mode, `out` a file to write what the CLI saw
  * (argv, environment, prompt, working directory, the settings file it was given). It prints stream-json events like the
  * real CLI, ending with a `result` event.
  */
-import { spawn } from 'node:child_process'
-import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 const argv = process.argv.slice(2)
 let prompt = ''
@@ -31,7 +31,7 @@ if (plan.out) {
     settings = undefined
   }
   const envFile = process.env.CLAUDE_ENV_FILE ? readFileSync(process.env.CLAUDE_ENV_FILE, 'utf8') : undefined
-  writeFileSync(plan.out, JSON.stringify({ argv, env: process.env, prompt, cwd: process.cwd(), settings, envFile }))
+  writeFileSync(plan.out, JSON.stringify({ argv, env: process.env, prompt, cwd: process.cwd(), entries: readdirSync('.'), git: spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' }).status === 0, settings, envFile }))
 }
 say({ type: 'system', subtype: 'init', mcp_servers: [], plugins: [], tools: ['Bash'] })
 // `rate` is the `rate_limit_info` of the line the real CLI prints in every run.
@@ -54,6 +54,12 @@ const result = (extra) =>
 
 const mode = (plan.quotaTokens ?? []).includes(process.env.CLAUDE_CODE_OAUTH_TOKEN) ? 'quota' : plan.mode
 switch (mode) {
+  case 'text': {
+    const step = prompt.match(/^Step: (.+)$/m)?.[1]
+    writeFileSync('discard.txt', 'not kept')
+    result({ structured_output: { status: plan.status ?? 'done', reason: plan.reason ?? 'a proposal', text: plan.text ?? plan.texts?.[step] } })
+    break
+  }
   case 'edit':
     writeFileSync('README.md', 'edited by the worker\n')
     writeFileSync('new.txt', 'a new file\n')

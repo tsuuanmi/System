@@ -192,9 +192,9 @@ learned is kept in memory: a Host that restarts asks every Worker afresh.
 ## Not here yet
 
 Approvals and holds (off in the Development phase), a second try of a failed Task,
-several Works at once, Verifier steps and Effects. The CLI adapters refuse text
-steps for now; a text step reading a repository, `research`, and a Workflow used
-as a step of another are not here yet. A Host that stops
+several Works at once, Verifier steps and Effects. A text step reading a
+repository, `research`, and a Workflow used as a step of another are not here yet.
+A Host that stops
 under a running Attempt marks it `lost` and the Work `failed` when it starts
 again; resuming such a Work is checkpoint 2 of the [Plan](../../PLAN.md).
 

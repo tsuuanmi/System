@@ -10,7 +10,7 @@ import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerPort, WorkerRequest, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, hostHome, prompt, runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, prompt, runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -173,6 +173,7 @@ interface Parsed {
   /** The CLI printed no `result` event at all. */
   noResult?: true
   apiStatus?: number
+  text?: string
   summary?: string
   usage?: { inputTokens: number; outputTokens: number; costUsd?: number }
   quota?: Quota
@@ -219,7 +220,7 @@ function readQuota(stdout: string): Quota | undefined {
 }
 
 /** `stream-json` prints one `result` per turn, so a follow-up turn adds one; usage is summed over all of them. */
-function parse(stdout: string): Parsed {
+function parse(stdout: string, produces?: WorkerRequest['produces']): Parsed {
   const results: ClaudeResult[] = []
   for (const line of stdout.split('\n')) {
     if (!line.includes('"result"')) continue
@@ -243,14 +244,14 @@ function parse(stdout: string): Parsed {
     const apiStatus = typeof last.api_error_status === 'number' ? { apiStatus: last.api_error_status } : {}
     return { ...base, ...apiStatus, ok: false, message: String(last.result ?? last.subtype ?? 'Claude Code reported an error') }
   }
-  const final = finalResult(last.structured_output)
+  const final = finalResult(last.structured_output, produces)
   if (typeof final === 'string') return { ...base, ok: false, message: final }
   if (final.status === 'blocked') return { ...base, ok: false, message: `the Worker is blocked: ${final.reason || 'no reason given'}` }
-  return { ...base, ok: true, message: final.reason, summary: final.reason }
+  return { ...base, ok: true, message: final.reason, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
 }
 
 /** The command line of one run: the prompt is on stdin, not here. */
-function argvFor(command: string, model: string | undefined, settingsFile: string): string[] {
+function argvFor(command: string, model: string | undefined, settingsFile: string, produces?: WorkerRequest['produces']): string[] {
   return [
     command,
     '-p',
@@ -270,7 +271,7 @@ function argvFor(command: string, model: string | undefined, settingsFile: strin
     '{"mcpServers":{}}',
     '--disable-slash-commands',
     '--json-schema',
-    FINAL_RESULT_SCHEMA,
+    produces === 'text' ? TEXT_FINAL_RESULT_SCHEMA : FINAL_RESULT_SCHEMA,
     '--allowedTools',
     'Bash',
     '--disallowedTools',
@@ -372,13 +373,13 @@ async function turnOf(
     writeFileSync(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', { mode: 0o600 })
     Object.assign(login, { CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token!, CLAUDE_ENV_FILE: envFile })
   }
-  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, config.sandbox ? await gitGuards(request.base!.repository) : []), null, 2)}\n`, { mode: 0o600 })
+  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, config.sandbox && request.produces !== 'text' ? await gitGuards(request.base!.repository) : []), null, 2)}\n`, { mode: 0o600 })
   const started = Date.now()
   let outcome: { exitCode: number | null; signal: string | null }
   const handle = (() => {
     try {
       return spawn(deps.subprocess, {
-        argv: argvFor(config.command, model, settingsFile),
+        argv: argvFor(config.command, model, settingsFile, request.produces),
         cwd: worktree,
         env: { ...workerEnv(), ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
         stdin: text,
@@ -395,7 +396,7 @@ async function turnOf(
   }
   const log = handle.stdout()
   const durationMs = Date.now() - started
-  const parsed = parse(log)
+  const parsed = parse(log, request.produces)
   const usage: WorkerResult['usage'] = { ...parsed.usage, durationMs }
   const kept = { log, prompt: text, usage, ...(parsed.quota ? { quota: parsed.quota } : {}) }
   const stderr = handle.stderr().trim()
@@ -411,7 +412,7 @@ async function turnOf(
     return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'claude')}: ${parsed.message}` : parsed.message) }
   }
   if (exited) return { ...kept, failure: clip(`${config.command} ${status}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
-  return { ...kept, ...(parsed.summary === undefined ? {} : { summary: parsed.summary }) }
+  return { ...kept, ...(parsed.text === undefined ? {} : { text: parsed.text }), ...(parsed.summary === undefined ? {} : { summary: parsed.summary }) }
 }
 
 export function apply(ctx: Context, config: unknown): void {

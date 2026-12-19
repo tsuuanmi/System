@@ -164,3 +164,31 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
   assert.throws(() => quotaSeen2(out.home), /ENOENT/, 'the CLI was not started')
 })
 const quotaSeen2 = (home: string) => readFileSync(join(home, 'app-server-seen.json'), 'utf8')
+
+test('a text step runs in an empty directory and returns the text from the final output file', BOUND, async (t) => {
+  const { root, run, seen } = await setup(t, { sandbox: true })
+  const result = await run({ mode: 'text', text: '# Recommendation', reason: 'a course' }, {
+    produces: 'text', base: undefined, check: undefined, step: 'synthesis',
+    memory: 'Prefer small experiments.', stepInstructions: 'Combine the proposals.',
+    inputs: [{ step: 'idea-a', text: 'First proposal.' }, { step: 'idea-b', text: 'Second proposal.' }],
+  })
+  assert.deepEqual([result.status, result.text, result.summary, result.change], ['succeeded', '# Recommendation', 'a course', undefined], result.reason)
+  const observed = seen()
+  assert.deepEqual([observed.entries, observed.git], [[], false])
+  const flag = (name: string) => observed.argv[observed.argv.indexOf(name) + 1]
+  assert.equal(flag('-C'), observed.cwd)
+  assert.equal(flag('-s'), 'workspace-write')
+  assert.equal(observed.cwd, join(root, 'w-1_a-1', 'work'))
+  let previous = -1
+  for (const part of ['Step: synthesis', 'Combine the proposals.', 'Prefer small experiments.', 'Change the README.', 'Text of step idea-a:\nFirst proposal.', 'Text of step idea-b:\nSecond proposal.']) {
+    const at = observed.prompt.indexOf(part)
+    assert.ok(at > previous, part)
+    previous = at
+  }
+  assert.doesNotMatch(observed.prompt, /Check|worktree|commit/i)
+  assert.match(observed.prompt, /Markdown/)
+  assert.equal(result.prompt, observed.prompt)
+  assert.deepEqual(observed.schema.required, ['status', 'reason', 'text'])
+  assert.equal(observed.schema.additionalProperties, false)
+  assert.deepEqual(readdirSync(root), [])
+})

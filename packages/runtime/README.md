@@ -1,8 +1,9 @@
 # runtime
 
 Runs one Attempt of a Worker: a git worktree at the pinned base commit, the Claude
-Code CLI or the Codex CLI in it, the result captured as one exact commit, and the cleanup. It
-implements the `WorkerPort` of [`work`](../work/README.md).
+Code CLI or the Codex CLI in it, the result captured as one exact commit, and the
+cleanup. A text step instead runs in an empty directory and returns its text
+without capture. It implements the `WorkerPort` of [`work`](../work/README.md).
 
 Built on the Claude Code CLI and the Codex CLI, which are the agents and brings its own sandbox,
 permission rules and structured result; on the DSH subprocess service, which owns
@@ -14,7 +15,7 @@ service, which holds the token of each Account; and on
 
 | Path | What it is |
 | --- | --- |
-| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit, runs one turn in it, captures the worktree as one commit and always cleans up. `spawn` is a process with bounded output. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schema and its reading are the one text and shape of every Worker. |
+| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change, or an empty directory for a text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota or a sign-out from any other failure. |
@@ -23,16 +24,29 @@ service, which holds the token of each Account; and on
 ## The Attempt
 
 The result is, in this order: **cancelled** (the request's signal), **failed by the
-time limit**, **failed by the turn** (its reason), **succeeded**. Only a success is
-captured; any other result carries no change. The commit's author is `System` and
+time limit**, **failed by the turn** (its reason), **succeeded**. Only a
+successful change is captured; any other result carries no change. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
 happens.
 
-The Worker reads what its Workflow says of the step (for `development`: write the test
-first), then the Task. It is given the Check it will have to pass, and ends with a
+For a change step, the Worker reads what its Workflow says of the step (for
+`development`: write the test first), then the Task. It is given the Check it will have to pass, and ends with a
 structured result: `done`, or `blocked` with the reason.
+
+For a text step, `<root>/<attempt>/work` is empty, with no git worktree. The prompt
+says the Worker writes a text, changes no repository and keeps nothing written to
+disk. It carries the step, what the Workflow says of it, any Memory, the Task,
+then each input in order under `Text of step <id>:`. It ends by asking for the whole
+text in Markdown in `text`, with `reason` saying in one line what it is; it gives
+no Check. The final-result schema requires exactly `status`, `reason` and `text`,
+where the change schema requires exactly `status` and `reason`. A missing text is
+invalid; the controller checks whether it is blank or too large. A `blocked`
+result fails with its reason. The Account, environment, sandbox, usage, Quota
+reading, log and stored prompt are carried as for a change step; Claude Code's
+sandbox settings have no git guards for a text step. Cancel, time limit and turn
+failure have the same order, and the whole Attempt directory is always removed.
 
 ## The row
 
@@ -192,8 +206,8 @@ message), `allowedDomains` with a real domain, macOS.
 none**: it never uses the operator's own Codex login. It needs no credentials service,
 because a Codex login is the file `auth.json` in a directory the CLI names by
 `CODEX_HOME`. An Attempt is the same as Claude Code's: the prompt, the final-result
-schema and its reading are shared, the change is captured as one commit, and usage is
-recorded.
+schemas and their reading are shared, a change is captured as one commit or a text
+is returned, and usage is recorded.
 
 A Codex Worker says how much of its Account's quota is used. `quota` starts
 `codex app-server` with the Account's `CODEX_HOME` and the environment of an Attempt,

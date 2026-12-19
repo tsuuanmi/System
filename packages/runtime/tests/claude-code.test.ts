@@ -16,6 +16,8 @@ interface Seen {
   prompt: string
   cwd: string
   settings: any
+  entries: string[]
+  git: boolean
   envFile?: string
 }
 
@@ -259,12 +261,42 @@ test('a mistake in the config of the row is refused with the name of the field',
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
 })
 
-test('the shared Runtime refuses a text step before preparing or running an Attempt', async () => {
-  const { runAttempt } = await import('../src/index.ts')
-  const result = await runAttempt({
-    request: { work: 'prose', attempt: 'prose.idea.1', step: 'idea', instructions: 'Propose.', produces: 'text', inputs: [], signal: new AbortController().signal },
-    root: '/not-used',
-    turn: async () => { throw new Error('a prose step must not run a CLI') },
+test('a text step runs in an empty directory, reads its inputs, returns its text and cleans up', BOUND, async (t) => {
+  const { root, worker, instructions, seen } = await setup(t, { sandbox: true })
+  const run = (plan: Record<string, unknown>) => worker.run({
+    work: 'prose', attempt: 'prose.synthesis.1', step: 'synthesis', produces: 'text',
+    stepInstructions: 'Combine the proposals.', memory: 'Prefer small experiments.',
+    instructions: instructions(plan, 'Choose a course.'),
+    inputs: [{ step: 'idea-a', text: 'First proposal.' }, { step: 'idea-b', text: 'Second proposal.' }],
+    signal: new AbortController().signal,
   })
-  assert.deepEqual(result, { status: 'failed', reason: 'this Runtime cannot carry a step that produces a text yet' })
+  const result = await run({ mode: 'text', text: '# A course\nTry it.', reason: 'a recommendation' })
+  assert.deepEqual([result.status, result.text, result.summary, result.change], ['succeeded', '# A course\nTry it.', 'a recommendation', undefined], result.reason)
+  const observed = seen()
+  assert.deepEqual([observed.entries, observed.git], [[], false])
+  assert.equal(observed.cwd, join(root, 'prose.synthesis.1', 'work'))
+  const parts = ['Step: synthesis', 'Combine the proposals.', 'Prefer small experiments.', 'Choose a course.', 'Text of step idea-a:\nFirst proposal.', 'Text of step idea-b:\nSecond proposal.']
+  let previous = -1
+  for (const part of parts) {
+    const at = observed.prompt.indexOf(part)
+    assert.ok(at > previous, part)
+    previous = at
+  }
+  assert.doesNotMatch(observed.prompt, /Check|worktree|commit/i)
+  assert.match(observed.prompt, /Markdown/)
+  assert.match(observed.prompt, /nothing you write to disk is kept/)
+  assert.equal(result.prompt, observed.prompt)
+  const schema = JSON.parse(observed.argv[observed.argv.indexOf('--json-schema') + 1]!)
+  assert.deepEqual(schema.required, ['status', 'reason', 'text'])
+  assert.equal(schema.additionalProperties, false)
+  assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [])
+  assert.equal(observed.settings.sandbox.enabled, true)
+  assert.deepEqual(readdirSync(root), [])
+
+  const missing = await run({ mode: 'noop' })
+  assert.equal(missing.status, 'failed')
+  assert.match(missing.reason!, /invalid structured final result/)
+  const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' })
+  assert.deepEqual([blocked.status, blocked.reason], ['failed', 'the Worker is blocked: needs a decision'])
+  assert.deepEqual(readdirSync(root), [])
 })

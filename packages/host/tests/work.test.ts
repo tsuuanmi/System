@@ -233,3 +233,22 @@ test('a home has one Host: a second one does not start, and SIGTERM stops the fi
   await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
   assert.equal(host(home, 'check').status, 0)
 })
+
+test('a brainstorm Work without a repository stores its synthesis and gives it both idea texts', { timeout: 240_000 }, async (t) => {
+  const { home } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }])
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
+  await serve(t, home)
+  const caller = await connect(t, home)
+  const texts = { 'idea-a': 'First proposal.', 'idea-b': 'Second proposal.', synthesis: '# Choose the first\nStart small.' }
+  const submitted = await caller.call('work_submit', { workflow: 'brainstorm', task: task('Choose a course.', { mode: 'text', texts }) })
+  assert.equal(submitted.isError, undefined, JSON.stringify(submitted.content))
+  const view = await finished(home, submitted.structuredContent.work)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.deepEqual([view.candidate, view.check, view.integration], [undefined, undefined, { state: 'none' }])
+  assert.ok(view.result)
+  assert.equal((await caller.call('artifact_read', { artifact: view.result })).structuredContent.text, texts.synthesis)
+  const synthesis = view.steps.find((step) => step.id === 'synthesis')!
+  const told = (await call(socketPath(home), 'artifact.read', { artifact: synthesis.attempts[0]!.prompt! })).text
+  assert.match(told, /Text of step idea-a:\nFirst proposal\./)
+  assert.match(told, /Text of step idea-b:\nSecond proposal\./)
+})
