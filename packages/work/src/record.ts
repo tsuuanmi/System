@@ -143,7 +143,7 @@ export function fold(record: WorkRecord): WorkState {
       }
       case 'observed': {
         const { step, attempt } = find(event.step, event.attempt)
-        // A develop step that leaves the base as it was has produced nothing to check or integrate.
+        // A development step that leaves the base as it was has produced nothing to check or integrate.
         const unchanged = step.kind === 'worker' && event.status === 'succeeded' && event.change?.commit === first.base.commit
         attempt.status = unchanged ? 'failed' : event.status
         const reason = unchanged ? 'the Worker finished without changing anything' : event.reason

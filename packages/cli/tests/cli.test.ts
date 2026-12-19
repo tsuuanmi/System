@@ -70,7 +70,7 @@ test('flags reach the Host with the types its parameters have, a value of - come
   const read = await system(home, ['artifact.read', '--artifact', 'x', '--offset', '10', '--maxBytes', '20'])
   assert.equal(read.status, 0, read.stderr)
   assert.deepEqual(seen, [
-    { repository: '/r', task: 'a long\ntask\n', workflow: 'develop', ref: 'HEAD' },
+    { repository: '/r', task: 'a long\ntask\n', workflow: 'development', ref: 'HEAD' },
     { artifact: 'x', offset: 10, maxBytes: 20 },
   ])
 })

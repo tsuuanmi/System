@@ -17,7 +17,7 @@ System lets one operator delegate bounded work that stays reviewable across sess
 | Development | An application, service, tool or change meets the requested behavior on the exact version delivered. |
 | Scientific Research | A scoped claim or analysis has traceable sources or reproducible methods, with counterevidence, uncertainty and limitations stated. Confirming citations is not proof of the claim. |
 
-System plans three bundled Workflows, `engineering`, `develop` and `research`, on one control plane: one Work ledger, one Artifact store, one set of contracts. They differ in method and acceptance criteria, not in engine. One Intent can combine them. The first slice in the [Plan](../../PLAN.md) implements only `develop`: one Worker carries the whole task, and the merge Check is separate. During the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), added Workflows also keep one Worker step. No use case is qualified until the relevant checks pass.
+System plans three bundled Workflows, `engineering`, `development` and `research`, on one control plane: one Work ledger, one Artifact store, one set of contracts. They differ in method and acceptance criteria, not in engine. One Intent can combine them. The first slice in the [Plan](../../PLAN.md) implements only `development`: one Worker carries the whole task, and the merge Check is separate. During the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), added Workflows also keep one Worker step. No use case is qualified until the relevant checks pass.
 
 ## Requirements
 

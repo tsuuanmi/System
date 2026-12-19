@@ -1,5 +1,5 @@
 # A change to a repository: one Worker makes it, test first, and the repository's Check runs on the exact result.
-id: develop
+id: development
 version: 2
 steps:
   - id: implement

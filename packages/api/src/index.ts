@@ -151,7 +151,7 @@ export const operations = {
       .object({
         repository: z.string().min(1).describe('Absolute path of a repository the operator approved in the Host Profile.'),
         task: z.string().min(1).describe('The instructions for the Worker: what to change, and what shows it is done.'),
-        workflow: z.literal('develop').default('develop').describe('The Workflow. `develop` is the one bundled so far.'),
+        workflow: z.literal('development').default('development').describe('The Workflow. `development` is the one bundled so far.'),
         ref: z.string().min(1).default('HEAD').describe('The commit, branch or tag the Task starts from. It is pinned to a commit at admission.'),
         tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),
         key: z.string().min(1).optional().describe('An idempotency key. Without one, the request itself is the key; pass a new key to run the same Task again.'),

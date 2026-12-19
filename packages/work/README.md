@@ -16,7 +16,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a caller sees) and `nextMove` (events to what happens next). Both are pure. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. Today `develop`: a Worker step `implement`, then the `check` step. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. Today `development`: a Worker step `implement`, then the `check` step. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
 
 ## Config
@@ -66,7 +66,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
-id: develop
+id: development
 version: 2
 steps:
   - id: implement

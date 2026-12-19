@@ -30,6 +30,6 @@ Research and software share the evidence contract, not a universal verifier. A q
 ## Changes
 
 - 2026-12-19: a Workflow is a YAML file checked against the schema a Work pins,
-  and it carries what it says of each step. The working rules of the `develop`
+  and it carries what it says of each step. The working rules of the `development`
   step were text inside one Worker adapter, where a second Workflow could neither
   use nor change them.

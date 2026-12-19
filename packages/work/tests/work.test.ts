@@ -107,7 +107,7 @@ after(async () => {
 })
 
 let serial = 0
-const submit = (over: Partial<Input<'work.submit'>> = {}) => work.submit({ repository: repo, task: `Task ${++serial}: add a file.`, workflow: 'develop', ref: 'HEAD', ...over })
+const submit = (over: Partial<Input<'work.submit'>> = {}) => work.submit({ repository: repo, task: `Task ${++serial}: add a file.`, workflow: 'development', ref: 'HEAD', ...over })
 
 async function finished(id: string): Promise<WorkView> {
   for (let waited = 0; waited < 20_000; waited += 10) {
@@ -141,7 +141,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(await resolve(repo, `${candidate.commit}^`), base)
   assert.equal(view.status, 'succeeded')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'develop', version: 2 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 2 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),

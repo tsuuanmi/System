@@ -11,7 +11,7 @@ const base = { repository: '/repo', commit: BASE, tree: 'b'.repeat(40) }
 const change = { repository: '/repo', commit: CANDIDATE, tree: 'd'.repeat(40), parent: BASE }
 const check = { name: 'check', run: 'node --test', timeoutSeconds: 60 }
 
-const admitted: Admitted = { type: 'admitted', at, key: 'k', request: 'r', workflow: workflows.develop!, repository: '/repo', base, task: 'sha256:task', check }
+const admitted: Admitted = { type: 'admitted', at, key: 'k', request: 'r', workflow: workflows.development!, repository: '/repo', base, task: 'sha256:task', check }
 const dispatched = (step: string): Later => ({ type: 'dispatched', at, step, attempt: `w.${step}.1`, ...(step === 'implement' ? { worker: 'claude-code/1' } : {}) })
 const observed: Later = { type: 'observed', at, step: 'implement', attempt: 'w.implement.1', status: 'succeeded', change }
 const verified = (verdict: 'pass' | 'fail'): Later => ({
@@ -34,9 +34,9 @@ type Later = Exclude<WorkEvent, Admitted>
 const work = (...events: Later[]): WorkRecord => ({ id: 'w', events: [admitted, ...events] })
 const move = (...events: Later[]) => nextMove(fold(work(...events)))
 
-test('each point of a develop Work has exactly one next move', () => {
+test('each point of a development Work has exactly one next move', () => {
   // The step carries what its Workflow says of it, for the Worker.
-  const instructions = workflows.develop!.steps[0]!.kind === 'worker' ? workflows.develop!.steps[0]!.instructions : undefined
+  const instructions = workflows.development!.steps[0]!.kind === 'worker' ? workflows.development!.steps[0]!.instructions : undefined
   assert.match(instructions ?? '', /^Write the test first/)
   const implement = { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], instructions }
   assert.deepEqual(move(), { ...implement, attempt: 'w.implement.1', tried: [] })
@@ -71,6 +71,6 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(`${text}colour: red\n`, '/w/one.yml'), /\/w\/one\.yml[^]*colour/)
   assert.throws(() => parseWorkflow(`${text}version: 2\n`, '/w/one.yml'), /\/w\/one\.yml[^]*unique/)
   assert.throws(() => parseWorkflow(text, '/w/two.yml'), /\/w\/two\.yml holds the id one/)
-  assert.deepEqual(Object.keys(workflows), ['develop'], 'the Workflows distributed with the Host are the files of the package')
+  assert.deepEqual(Object.keys(workflows), ['development'], 'the Workflows distributed with the Host are the files of the package')
 })
 
