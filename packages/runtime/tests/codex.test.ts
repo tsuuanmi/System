@@ -109,6 +109,9 @@ const alive = (pid: number) => {
 }
 
 test('quota reads the two windows of the Account, named by their length, and ends the CLI', BOUND, async (t) => {
+  const saved = process.env.SYSTEM_TEST_CANARY
+  t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
+  process.env.SYSTEM_TEST_CANARY = 'canary'
   const { worker, home, quotaSeen } = await setup(t)
   const limits = { primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: 1797697780 }, secondary: { usedPercent: 3, windowDurationMins: 10080, resetsAt: 1797916823 }, credits: { balance: '9' } }
   plan(home, { notify: true, result: { rateLimits: limits, accountId: 'acct-secret' } })
@@ -145,9 +148,11 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
   assert.deepEqual(await ask(), {})
   plan(home, { mode: 'hang' })
   const stop = new AbortController()
+  const began = Date.now()
   const reading = ask(stop.signal)
   setTimeout(() => stop.abort(), 500)
   assert.deepEqual(await reading, {})
+  assert.ok(Date.now() - began < 10_000, 'the abort ends the reading, not the time limit')
   assert.equal(alive(quotaSeen().pid), false, 'an aborted reading ends the process')
 
   const missing = await setup(t, { command: '/nonexistent/codex' })
