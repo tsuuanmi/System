@@ -208,9 +208,13 @@ modified file, a deletion and a binary; a summary names only the first and an
 invented path. Reject the invented link and list both omissions as
 “not summarized,” not “unreviewed.” If the manifest is unavailable, coverage
 is unknown. T3 [distinguishes path, diff side and line](https://github.com/pingdotgg/t3code/blob/039fc2cd3a33308ae9b4aef161d0ee85bf8c0e49/apps/mobile-nitro/src/features/pull-requests/pullRequestDiffComments.ts#L50-L138):
-deleted lines link to the pinned base and added lines to the pinned head; if
-the hunk is missing, label the finding file-level without guessing a line.
-Keep review on GitHub; no generated guide service or new gate.
+deleted lines link to the comparison's pinned merge base and added lines to the
+pinned head. T3 [tests a target tip that has moved past the merge base](https://github.com/pingdotgg/t3code/blob/108dedb4647f799153be3f24018633f7fcec9658/packages/source-control-github/src/server/GitHubPullRequestApi.test.ts#L2839-L2864).
+In the same T4 fixture, move `dev` without moving the head: the deleted line
+still resolves at the proven merge base, not the new tip or the Work's
+admission base. An old Check remains evidence only for its original subject,
+not for a new integration. If the merge base or hunk is unknown, show a
+file-level finding rather than guessing a line. Keep review on GitHub.
 
 **Measure status reads, not just response size.** T3
 [counts database work with 14,000 extra historical runs](https://github.com/pingdotgg/t3code/blob/b213ec524afa394a5c95325ecd3e3eb07e6e53f4/apps/server/src/orchestration-v2/ProjectionStore.test.ts#L1873-L1926),

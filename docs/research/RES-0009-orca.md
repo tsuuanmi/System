@@ -136,7 +136,10 @@ For O3, add the late-result control: after replacing a Worker at the same
 ref, a quota observation returned by the retired Attempt may belong to that
 Attempt but must not freshen the replacement's state. This tests the
 [Attempt quota assignment](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/work/src/index.ts#L268-L270)
-using stand-ins, not a live Account incident.
+using stand-ins. Separately, the [runtime README records a real Claude Code
+weekly-limit response](https://github.com/tsuuanmi/System/blob/301131ed4a89654bea32b20953240eb0be0899d9/packages/runtime/README.md#L195-L202):
+that Attempt ended unavailable and the Worker was skipped until the reported
+reset. It does not establish alias handling or late-observation safety.
 
 ## Parallel dispatch and resource ownership
 
@@ -262,7 +265,7 @@ same Work and reports a lost Attempt; that is not proof of process exit or resum
 | **O4 · next · caller, `api`, `artifacts`** | With a trusted local or isolated caller and approved synthetic metadata, try one bounded reflection: evidence, disconfirming next check or stop; no automatic submission. Optional review feedback stays pinned to exact base/candidate/path. | Unavailable or stale evidence produces an explicit stop or re-read. The trial starts no Work and changes no repo. Compare useful proposals and review time against an ordinary read, not against an unmeasured agent count. |
 | **O5 · next if needed · caller connector, `api` reads** | Before any Bot pilot, model origin, exact Work/Attempt, Artifact ref and delivery outcome separately. Simulate a failed send, duplicate origin and a newer Work. | One origin receipt, no other run's evidence substituted, no auto-publish. A pointer alone is not permission; report unavailable or delivery unknown. |
 | **O6 · later · `host`, `runtime`, `api`** | Only if a measured need justifies another Machine, qualify one approved target. Test two hosts with the same path; select an offline or out-of-scope host and revoke a synthetic caller. | Never fall back to a different host; no credential transfer or unauthorized read/dispatch. Real remote operation also needs independent isolation and outage tests. No fleet manager or remote terminal. |
-| **O7 · later · caller** | If operator intervention is repeatedly missed, try a redacted notice keyed by Work and the transition requiring action. A scheduled preflight is read-only and stops when scope is missing. | No duplicate or stale notification authorizes action; re-read the Host. Keep the timer outside the Work ledger and report skipped runs. |
+| **O7 · later · caller** | If interventions are repeatedly missed, try a redacted notice for an explicit operator decision, keyed by Work and its transition. Do not import Orca's [grouping of waiting, blocked and needs-input](https://github.com/stablyai/orca/blob/a897b7b6541ec3511bd7cd82026a711f486ceb84/src/shared/notifications/mobile-push-alert.ts#L27-L63). | Only the exact held decision alerts; queued Work and a completed Check alone do not. No stale notice authorizes action; re-read the Host. Preflight stays read-only and reports skipped runs. |
 
 Use disposable workspaces, stand-in processes and no real provider or connector.
 Do not infer remote authorization from the current local caller contract or an
