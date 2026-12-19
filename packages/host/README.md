@@ -88,8 +88,11 @@ belong to a DSH installation and is never used. A Host writes `state.sqlite`, th
 attachments, `host.sock` and a directory for each Account under `accounts/`. It
 reads `.credentials.yaml`, which the operator writes, and leaves anything else in
 the home alone. `projects/<name>/` is where the people and sessions that work on a
-project keep its `HANDOFF.md` (the work in progress) and `memory.md` (facts that
-stay true); a Host reads neither yet.
+project keep its `memory.md` (facts that stay true), which the Host reads at
+admission and gives to every Worker of a Work on that Project. What a coordinator
+keeps beside it, `HANDOFF.md` (the work in progress) and `coordinator.md` (facts for
+whoever coordinates), the Host does not read. A Host never writes under
+`projects/`.
 
 An operator's own settings go in `cordis.patch.yml` in the Host home, a list of
 patches over the Profile in DSH's patch format:

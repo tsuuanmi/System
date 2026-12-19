@@ -84,6 +84,8 @@ const subtracts = { mode: 'write', files: { 'sum.mjs': 'export const sum = (a, b
 
 test('a caller submits a Task through MCP: a Worker changes a worktree, the Check passes on the exact candidate, and a new caller reopens the Work by its ID', { timeout: 240_000 }, async (t) => {
   const { home, repo } = site(t)
+  mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
+  writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'The Check needs Node 24.\n')
   const hostProcess = await serve(t, home)
   const base = git(repo, 'rev-parse', 'HEAD')
   const instructions = task('Add sum with a test.', adds)
@@ -106,6 +108,9 @@ test('a caller submits a Task through MCP: a Worker changes a worktree, the Chec
   assert.equal(git(repo, 'show', `system/${view.id}:sum.mjs`), 'export const sum = (a, b) => a + b')
   assert.deepEqual([git(repo, 'rev-parse', 'HEAD'), git(repo, 'status', '--porcelain'), git(repo, 'worktree', 'list').split('\n').length], [base, '', 1], "the operator's checkout is as it was")
   assert.equal(view.acceptance, 'unverified', 'a passing Check is not a verified outcome')
+  assert.equal(JSON.parse(system(home, 'artifact.read', '--artifact', view.memory!).stdout).text, 'The Check needs Node 24.\n', 'the Memory is pinned as an Artifact')
+  const told = (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text
+  assert.ok(told.indexOf('The Check needs Node 24.') > 0 && told.indexOf('The Check needs Node 24.') < told.indexOf('Add sum with a test.'), 'the prompt carries the Memory before the Task')
   assert.deepEqual(view.steps.map((step) => [step.id, step.state, step.attempts.map((attempt) => [attempt.status, attempt.worker])]), [
     ['implement', 'succeeded', [['succeeded', 'claude-code/1']]],
     ['check', 'succeeded', [['succeeded', undefined]]],

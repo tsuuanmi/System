@@ -6,8 +6,8 @@
  * The records live in the storage domain `system_work`. A Work ID is derived from the idempotency key, one key for two
  * different requests is refused, and a restart marks a running Attempt lost.
  */
-import { realpathSync } from 'node:fs'
-import { isAbsolute } from 'node:path'
+import { readFileSync, realpathSync } from 'node:fs'
+import { basename, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
 import { ApiError, type Params, type Quota, type Receipt, type Result, type WorkView } from '@system/api'
@@ -32,6 +32,11 @@ const configSchema = z
         z
           .object({
             path: z.string().refine(isAbsolute, 'a workspace path is absolute'),
+            /** The Project's name: the directory of its Memory under `projects/` in the Host home. Without one, the last segment of `path`. */
+            name: z
+              .string()
+              .regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/, 'a Project name is letters, digits, ".", "_" and "-", and does not start with a dot')
+              .optional(),
             check: checkSchema.extend({ timeoutSeconds: checkSchema.shape.timeoutSeconds.default(600) }),
           })
           .strict(),
@@ -73,6 +78,23 @@ export const QUOTA_TTL_MS = 10 * 60_000
 /** When an Account failed as out of quota and gave no reading with a window at the ceiling: its window is taken as full for this long. */
 const QUOTA_FALLBACK_RESET_MS = 5 * 60 * 60_000
 
+/** The most of a Memory that reaches a Worker. */
+const MEMORY_BYTES = 16 * 1024
+
+/** A Memory within the bound: a longer text is cut at the last line that fits, and a line says how much was left out. */
+function bounded(text: string): string {
+  const bytes = Buffer.from(text, 'utf8')
+  if (bytes.length <= MEMORY_BYTES) return text
+  let end = bytes.subarray(0, MEMORY_BYTES).lastIndexOf(0x0a) + 1
+  if (end === 0) {
+    // One line longer than the bound: cut it between characters.
+    end = MEMORY_BYTES
+    while (end > 0 && (bytes[end]! & 0xc0) === 0x80) end--
+  }
+  const kept = bytes.subarray(0, end).toString('utf8')
+  return `${kept}${kept.endsWith('\n') ? '' : '\n'}[The Memory is cut here: ${bytes.length - end} bytes were left out.]\n`
+}
+
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const now = () => new Date().toISOString()
 
@@ -80,6 +102,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const parsed = configSchema.safeParse(raw ?? {})
   if (!parsed.success) throw new Error(`the config of the work row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
+  const projectName = (workspace: { path: string; name?: string | undefined }) => workspace.name ?? basename(workspace.path)
+  for (const [index, one] of config.workspaces.entries()) {
+    const twin = config.workspaces.slice(0, index).find((earlier) => projectName(earlier) === projectName(one))
+    if (twin) throw new Error(`the workspaces ${twin.path} and ${one.path} are both the Project ${projectName(one)}; give one of them a name`)
+  }
   const artifacts: Artifacts = ctx.artifacts
   const domain = await ctx.storageDomain.open(domainSpec)
   const close = () =>
@@ -206,6 +233,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const { id } = work.view
     const task = await artifacts.readText(work.admitted.task)
     if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
+    const memory = work.admitted.memory === undefined ? undefined : await artifacts.readText(work.admitted.memory)
+    if (work.admitted.memory !== undefined && !memory) throw new Error(`the Memory ${work.admitted.memory} is missing from the Artifact store`)
     await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref })
     let result: WorkerResult
     try {
@@ -215,6 +244,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           attempt: move.attempt,
           step: move.step,
           instructions: task.text,
+          ...(memory === undefined ? {} : { memory: memory.text }),
           ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
           base: work.admitted.base,
           check: work.admitted.check,
@@ -429,11 +459,22 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (step.kind === 'worker' && capable(required).length === 0) throw new ApiError('refused', `no Worker with ${required.join(', ')} is ready on this Host`)
       if (step.kind === 'check' && !checkRunner) throw new ApiError('refused', 'no Check runner is ready on this Host, so the result could not be checked')
     }
+    const home = process.env.DSH_HOME
+    const file = home === undefined ? undefined : join(home, 'projects', projectName(approved), 'memory.md')
+    let remembered = ''
+    if (file !== undefined) {
+      try {
+        remembered = readFileSync(file, 'utf8')
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new ApiError('refused', `the Memory ${file} could not be read: ${message(error)}`)
+      }
+    }
     const task = await artifacts.putText({ kind: 'task', text: params.task, work: id })
+    const memory = remembered.trim() === '' ? undefined : await artifacts.putText({ kind: 'memory', text: bounded(remembered), work: id })
     const { name: checkName, run, timeoutSeconds } = approved.check
     await table.put(id, {
       id,
-      events: [{ type: 'admitted', at: now(), key, request, workflow, repository, base, task: task.id, ...asked, check: { name: checkName, run, timeoutSeconds } }],
+      events: [{ type: 'admitted', at: now(), key, request, workflow, repository, base, task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked, check: { name: checkName, run, timeoutSeconds } }],
     })
     kick()
     return { work: id, status: 'running', base, key, duplicate: false }

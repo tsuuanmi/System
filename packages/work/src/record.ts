@@ -40,6 +40,8 @@ const admitted = z
     base: gitTree,
     /** The Artifact holding the instructions. */
     task: id,
+    /** The Artifact holding the Project's Memory as it was at admission; absent when the Project had none. */
+    memory: id.optional(),
     /** The tier the caller asked for, if any. */
     tier: tier.optional(),
     /** The Check as the operator approved it when the Work was admitted. A later change of the Profile does not reach this Work. */
@@ -117,6 +119,7 @@ export function fold(record: WorkRecord): WorkState {
     repository: first.repository,
     base: first.base,
     task: first.task,
+    ...(first.memory === undefined ? {} : { memory: first.memory }),
     steps,
     integration: { state: 'pending' },
     acceptance: 'unverified',

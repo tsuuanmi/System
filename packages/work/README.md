@@ -33,11 +33,33 @@ The operator sets them in `cordis.patch.yml` in the Host home:
           name: check
           run: corepack pnpm install --frozen-lockfile && node --run check
           timeoutSeconds: 600   # the default
+        name: System        # optional: the Project's name
 ```
+
+A workspace is a **Project**. Its `name` is letters, digits, `.`, `_` and `-`, not
+starting with a dot; without one it is the last segment of `path`. Two workspaces
+with one name are refused when the row starts, with both paths in the message.
 
 A repository that is not listed is refused. Development Work stays in workspaces
 approved as holding no sensitive data
 ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)).
+
+## Projects and Memory
+
+The Host home holds `projects/<name>/memory.md` for a Project: facts about it that
+stay true and are not in its repository. The home is the directory `DSH_HOME` names;
+with it unset there is no Memory. At admission the Host reads the file, and when it
+exists and is not empty stores its text as an Artifact of kind `memory` and pins the
+Artifact's ID in the `admitted` event, beside the Task. A Work keeps what it pinned
+when the file changes later. A missing or empty file is no Memory; a file that
+cannot be read refuses the admission, with its path in the message.
+
+At most 16 KiB of UTF-8 is kept. A longer file is cut at the last line that fits,
+and one line is added that says how many bytes were left out. Every Attempt's
+`WorkerRequest` carries the text as `memory`, and the Runtime puts it in the prompt
+after what the Workflow says of the step and before the Task's instructions.
+`work.show` has `memory`, the Artifact ID, absent when the Work has none. Workers
+only read a Memory; the Host never writes one, and no operation changes it.
 
 ## How a Work moves
 

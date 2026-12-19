@@ -10,6 +10,8 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Claim | A durable reservation for an Item within the allowed concurrency rules; not authority to publish. |
 | Task | The pinned execution request: instructions, relevant context and any acceptance requirements. |
 | Workflow | A versioned configuration of steps, dependencies and checks. A Task need not be split into multiple steps. |
+| Project | An approved workspace under a name, with its Check and its Memory. |
+| Memory | Facts about a Project that stay true and are not in its repository; the Host gives them to every Worker. |
 | Work | One durable run of a Task. A retry can create another Attempt without replacing the Work. |
 | Attempt | One execution of a step by a Worker or Verifier. |
 | Artifact | A stored, immutable input, output or evidence record, with provenance. It is not a permission or a verdict. |
