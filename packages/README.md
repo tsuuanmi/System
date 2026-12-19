@@ -1,8 +1,9 @@
 # Packages
 
-This is the canonical home of the package layout. No package exists yet: these are
-targets, not a workspace manifest or an implementation claim. Each package gets its
-README together with its code, starting with the end-to-end slice in [PLAN](../PLAN.md).
+This is the canonical home of the package layout. Only [`host`](host/README.md)
+exists, and only in part: the rest are targets, not an implementation claim. Each
+package gets its README together with its code; the next ones come with the
+end-to-end slice in [PLAN](../PLAN.md).
 [Component Boundaries](../docs/architecture/component-boundaries.md) owns component
 ownership, dependency direction, placement rules and the Profile rows with the events
 that enable them; this page does not repeat them.

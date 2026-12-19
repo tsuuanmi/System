@@ -1,0 +1,32 @@
+{
+  "name": "@system/host",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "dsh": "0.3.0-rc.4"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@deepseek-ai/dsh": "catalog:",
+    "@deepseek-ai/dsh-attachment-local": "catalog:",
+    "@deepseek-ai/dsh-cmdline": "catalog:",
+    "@deepseek-ai/dsh-credentials-local": "catalog:",
+    "@deepseek-ai/dsh-sandbox-local": "catalog:",
+    "@deepseek-ai/dsh-storage": "catalog:",
+    "@deepseek-ai/dsh-storage-domain": "catalog:",
+    "@deepseek-ai/dsh-storage-sqlite": "catalog:",
+    "@deepseek-ai/dsh-subprocess-local": "catalog:",
+    "@deepseek-ai/schemastery": "catalog:"
+  },
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "catalog:"
+  }
+}

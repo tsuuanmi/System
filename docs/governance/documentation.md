@@ -16,8 +16,9 @@ related: [governance/documentation-architecture]
 
 System adopts the [portable standard](documentation-architecture.md) with a Level 1
 target. The active areas and ADR/RES ID prefixes are listed above. Source roots
-stay empty until runtime packages contain implementation; `covers` binds changes
-to the checker to this profile.
+stay empty during the Development phase: a package keeps one README at its root,
+which the checker does not require in each of its directories. `covers` binds
+changes to the checker to this profile.
 
 | If you are writing… | Put it here |
 | --- | --- |

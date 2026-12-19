@@ -1,0 +1,8 @@
+node_modules/
+*.tsbuildinfo
+__pycache__/
+*.pyc
+# A session's own Claude Code files. The repository's agent files are AGENTS.md, .agents/ and .claude/skills/.
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md
