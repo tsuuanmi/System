@@ -63,7 +63,7 @@ const passing = (request: CheckRequest, over: Partial<CheckResult> = {}): CheckR
 
 async function start(): Promise<void> {
   process.env.DSH_HOME = home
-  ctx = await boot('work-test', profile, [{ id: 'work', config: { workspaces: [{ path: repo, check: CHECK }] } }])
+  ctx = await boot('work-test', profile, [{ id: 'work', config: { workspaces: [{ path: repo, name: 'named', check: CHECK }] } }])
   const mounted = ctx.get('work')
   assert.ok(mounted, 'the work row provides ctx.work')
   work = mounted
@@ -174,7 +174,8 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
 })
 
 test('a Project\'s Memory is pinned at admission, bounded, and given to every Attempt; no file is no Memory', async () => {
-  const file = join(home, 'projects', 'repo', 'memory.md')
+  // The workspace is the Project `named`: its Memory is under that name, not under the directory's.
+  const file = join(home, 'projects', 'named', 'memory.md')
   const asked = async (task: string) => {
     seen.worker = []
     const view = await finished((await submit({ task })).work)
@@ -183,7 +184,7 @@ test('a Project\'s Memory is pinned at admission, bounded, and given to every At
   const none = await asked('No file.')
   assert.deepEqual([none.view.memory, none.memory], [undefined, undefined])
 
-  mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
+  mkdirSync(join(home, 'projects', 'named'), { recursive: true })
   writeFileSync(file, '')
   assert.equal((await asked('Empty file.')).view.memory, undefined, 'an empty file is no Memory')
 
@@ -211,16 +212,21 @@ test('a Project\'s Memory is pinned at admission, bounded, and given to every At
   rmSync(file, { recursive: true })
 })
 
-test('two workspaces with one name are refused when the row starts, with both paths', async () => {
+test('two workspaces with one name, and a name that is no directory name, are refused when the row starts', async () => {
   const other = join(scratch, 'elsewhere', 'repo')
   // A row that fails to start is logged and provides nothing.
-  const written: string[] = []
-  const write = process.stderr.write
-  process.stderr.write = ((chunk: string | Uint8Array) => (written.push(String(chunk)), true)) as typeof process.stderr.write
-  const second = await boot('work-test', profile, [{ id: 'work', config: { workspaces: [{ path: repo, check: CHECK }, { path: other, check: CHECK }] } }]).finally(() => void (process.stderr.write = write))
-  await second.fiber.dispose()
-  assert.equal(second.get('work'), undefined)
-  assert.ok(written.join('').includes(repo) && written.join('').includes(other), 'the message names both paths')
+  const refusedRow = async (workspaces: unknown[]): Promise<string> => {
+    const written: string[] = []
+    const write = process.stderr.write
+    process.stderr.write = ((chunk: string | Uint8Array) => (written.push(String(chunk)), true)) as typeof process.stderr.write
+    const second = await boot('work-test', profile, [{ id: 'work', config: { workspaces } }]).finally(() => void (process.stderr.write = write))
+    await second.fiber.dispose()
+    assert.equal(second.get('work'), undefined)
+    return written.join('')
+  }
+  const twins = await refusedRow([{ path: repo, check: CHECK }, { path: other, check: CHECK }])
+  assert.ok(twins.includes(repo) && twins.includes(other), 'the message names both paths')
+  assert.match(await refusedRow([{ path: repo, name: '../outside', check: CHECK }]), /Project name/)
 })
 
 test('a failing Check blocks integration: the Work fails, the Verdict names the exact commit, and no branch is made', async () => {
