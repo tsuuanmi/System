@@ -200,6 +200,26 @@ a lost Attempt. T3 now [leaves interrupted scheduled launches for receipt
 reconciliation on startup](https://github.com/pingdotgg/t3code/blob/4b5a45b6c8f5c2da303adad5d19e315d2f19f611/apps/server/src/scheduledTasks/ScheduledTaskService.ts#L1704-L1717);
 reuse the distinction, not its scheduler.
 
+**Show review omissions, even on the right head.** T3
+[reads the changed-file manifest separately from the patch](https://github.com/pingdotgg/t3code/blob/b213ec524afa394a5c95325ecd3e3eb07e6e53f4/apps/server/src/pullRequest/PullRequestReviewGuideService.ts#L366-L395)
+and [lists files the model did not summarize](https://github.com/pingdotgg/t3code/blob/b213ec524afa394a5c95325ecd3e3eb07e6e53f4/apps/server/src/pullRequest/pullRequestReviewGuideNormalize.ts#L127-L188).
+Extend T4 in a read-only Coordinator fixture: the exact diff contains a
+modified file, a deletion and a binary; a summary names only the first and an
+invented path. Reject the invented link and list both omissions as
+“not summarized,” not “unreviewed.” If the manifest is unavailable, coverage
+is unknown. Keep review on GitHub; no generated guide service or new gate.
+
+**Measure status reads, not just response size.** T3
+[counts database work with 14,000 extra historical runs](https://github.com/pingdotgg/t3code/blob/b213ec524afa394a5c95325ecd3e3eb07e6e53f4/apps/server/src/orchestration-v2/ProjectionStore.test.ts#L1873-L1926),
+while [fallback continuation still receives necessary old context](https://github.com/pingdotgg/t3code/blob/b213ec524afa394a5c95325ecd3e3eb07e6e53f4/apps/server/stories/ProviderTurnStart.story.ts#L277-L320).
+System [folds stored Work before filtering to active records](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/index.ts#L128-L138).
+In `work`, keep one running Work and compare 8 vs 1,024 unrelated terminal
+records. Count records folded by repeated status reads; the active selection,
+waiting reason, Artifact bytes and exact Check subject must not change.
+If this cost matters, maintain a small derived live set in the current
+controller; permit a rebuild on startup and leave full history reads
+explicit. No new store or context export.
+
 ## Action plan for System
 
 The [existing Host fixtures](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/host/tests/work.test.ts#L85-L124)

@@ -171,6 +171,14 @@ The [current restart fixture](https://github.com/tsuuanmi/System/blob/a3c69472ec
 does not prove this positive/negative pairing. It is a test target, not a
 claim of current concurrent recovery.
 
+**Clear only the notice that was resolved.** Orca
+[emits a notification dismissal with a version](https://github.com/stablyai/orca/blob/ea5cd6b682fd17ee345a2563f950bb41430449a4/src/main/runtime/push/push-dispatcher.ts#L170-L190)
+and [matches that version when clearing its tray](https://github.com/stablyai/orca/blob/ea5cd6b682fd17ee345a2563f950bb41430449a4/mobile/src/notifications/dismissal/push-tray-dismissal.ts#L53-L81).
+Extend O7 in a fake caller inbox: resolve notice A, let the same Work require
+attention again as B, then deliver A's delayed dismissal. B remains actionable;
+opening it re-reads Work and dismissal neither mutates Work nor grants
+approval. Learn the versioned dismissal rule, not a push service or mailbox.
+
 ## Action plan for System
 
 [System's existing Worktree helper](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/git/src/index.ts#L139-L154)
