@@ -210,6 +210,9 @@ test('how the CLI ends decides the Attempt: only a done result is captured, and 
     assert.match(result.reason!, reason, mode)
     assert.ok(result.log !== undefined && result.prompt !== undefined, `${mode}: what the CLI printed and was given is kept`)
   }
+  const extra = await run({ mode: 'text', text: 'a text nobody asked for' })
+  assert.deepEqual([extra.status, extra.change], ['failed', undefined], 'a change step ends with status and reason, and nothing else')
+  assert.match(extra.reason!, /invalid structured final result/)
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const absent = await claudeCodeWorkers({ command: '/nonexistent/claude', root }, { subprocess })[0]!.run(await makeRequest(repo))
   assert.deepEqual([absent.status, absent.change], ['failed', undefined])
