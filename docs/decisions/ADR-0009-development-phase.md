@@ -59,3 +59,10 @@ documentation validation when changing docs; it need not be a permanent merge ga
 Collect time, cost and operator actions from the first run, then compare only
 matched Verifier-qualified outcomes once that evidence exists. See the [Plan](../../PLAN.md)
 for qualification order.
+
+## Changes
+
+- 2026-12-19: operator Approval is off in this phase, and the MCP server and the
+  command line are generated from one operation table. The first slice has no
+  operation whose result leaves the machine, so a confirmation protected nothing
+  and slowed every run.

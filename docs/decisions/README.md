@@ -1,8 +1,11 @@
 # Architecture Decision Records
 
-An ADR records one decision, its rationale and the consequences. Proposed ADRs
-are open choices, not approved policy. Accepted ADRs are the operator's decisions;
-neither status says that anything is implemented.
+An ADR records the decisions of one functional area, their rationale and the
+consequences. It is amended in place as building System teaches more
+([profile](../governance/documentation.md#decisions-by-functional-area)); its
+`Changes` list says what changed. Proposed ADRs are open choices, not approved
+policy. Accepted ADRs are the operator's decisions; neither status says that
+anything is implemented.
 
 <!-- docs:begin index:decision -->
 - [ADR-0001 — Build on DSH and Cordis; keep Work independent of them](ADR-0001-control-plane-boundaries.md) — accepted — System builds on DSH, Cordis and the MCP SDK; Work, evidence and authority stay its own.
