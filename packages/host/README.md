@@ -38,6 +38,7 @@ removed, and a new one arrives with the package that needs it.
 | `artifacts` | [`@system/artifacts`](../artifacts/README.md) | The Artifact store. |
 | `work` | [`@system/work`](../work/README.md) | The Work Controller and its ledger. |
 | `claude-code` | [`@system/runtime/claude-code`](../runtime/README.md) | The Claude Code Worker. |
+| `codex` | [`@system/runtime/codex`](../runtime/README.md) | One Codex Worker for each Account the row lists; none without. |
 | `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
 | `verifiers` | `@system/verification` | Present and **disabled**: no Verifier exists yet. |
 

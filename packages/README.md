@@ -16,7 +16,7 @@ that enable them; this page does not repeat them.
 | [`git`](git/README.md) | Exact Git identity, snapshots and isolated worktrees. A worktree is not a Sandbox and grants no merge or publication authority. | None; a library. |
 | [`host`](host/README.md) | Host lifecycle (readiness, serving, shutdown), the composition root, the readiness report, and the install and its update. It keeps no second Work ledger. | None; it loads the Profile. |
 | [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a caller. |
-| [`runtime`](runtime/README.md) | Attempt execution, cancellation and bounded output, and the CLI Worker adapters, Claude Code first. Work owns Attempt records. | One row per CLI adapter, today `claude-code`. It registers a Worker through the port of `work`, not a second registry. |
+| [`runtime`](runtime/README.md) | Attempt execution, cancellation and bounded output, and the CLI Worker adapters, Claude Code and Codex. Work owns Attempt records. | One row per CLI adapter, today `claude-code` and `codex`. It registers a Worker through the port of `work`, not a second registry. |
 | [`verification`](verification/README.md) | The Check runner and the Verifier implementations. They bind results to the exact subject and criteria; they grant no Approval. | `checks` and `verifiers`, two separate rows. |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger, with explicit internal boundaries. | `work`, which provides the controller. An authority: the row is how Cordis wires a service, and no other implementation can be selected. |
 
@@ -74,7 +74,7 @@ stored, as a schema that is checked at run time.
 | `api` | The operations a caller may ask, their parameters, results and error codes | `operations` in `api/src/index.ts`: a zod schema per operation, checked on the way in and on the way out |
 | `artifacts` | `ctx.artifacts` (`Artifacts`): `putText`, `get`, `readText` | `artifacts/src/index.ts`; the stored record is a zod schema |
 | `work` | `ctx.work` (`WorkService`) for the Host; `WorkerPort` and `CheckPort` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema |
-| `runtime` | The `claude-code` row and its config; it implements `WorkerPort` | `ClaudeCodeConfig` and the [README](runtime/README.md#the-row) |
+| `runtime` | The `claude-code` and `codex` rows and their config; it implements `WorkerPort` | `ClaudeCodeConfig`, `CodexConfig` and the [README](runtime/README.md#the-row) |
 | `verification` | The `checks` row and its config; it implements `CheckPort` | `ChecksConfig` and the [README](verification/README.md#checks-config) |
 | `host` | The Profile, the launcher's commands and exit statuses, the readiness report, the install in the Host home | `host/cordis.yml` and the [README](host/README.md#use) |
 | `git` | Its functions | `git/src/index.ts` |

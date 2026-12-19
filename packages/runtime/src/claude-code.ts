@@ -10,8 +10,8 @@ import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerPort, WorkerRequest, WorkerResult } from '@system/work'
-import { runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
-import { VENDOR_PHRASE, vendorFailure } from './vendor-text.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, prompt, runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
 type Quota = NonNullable<WorkerResult['quota']>
@@ -71,43 +71,6 @@ type Signed = Settled['accounts'][number] & { configDir: string }
 /** The credentials service, as far as this row uses it. */
 export interface Credentials {
   resolve(ref: CredentialRef): Promise<{ value: string } | undefined>
-}
-
-/** The structured result the Worker ends with. */
-const FINAL_RESULT_SCHEMA = JSON.stringify({
-  type: 'object',
-  properties: {
-    status: { type: 'string', enum: ['done', 'blocked'] },
-    reason: { type: 'string' },
-  },
-  required: ['status', 'reason'],
-  additionalProperties: false,
-})
-
-/**
- * The prompt of one Attempt: the role, what the Workflow says of the step, the Task's instructions, where the Worker is and
- * what System does with its work, and the Check it will have to pass.
- */
-function prompt(request: WorkerRequest, worktree: string): string {
-  return [
-    'You are a Worker for System, a work control plane. Complete this one step, then stop.',
-    '',
-    `Step: ${request.step}`,
-    ...(request.stepInstructions ? ['', request.stepInstructions.trimEnd()] : []),
-    '',
-    'Instructions:',
-    request.instructions,
-    '',
-    `Your working directory is ${worktree}.`,
-    `It is a git checkout of commit ${request.base.commit}. Make your changes there and leave them in the working tree: System captures the working tree as one commit.`,
-    'Committing is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.',
-    '',
-    'Do not read or change anything outside the working directory.',
-    'Run each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.',
-    `Your change must pass this Check, which System runs after you finish: \`${request.check.run}\`. Leave the full Check to System. If a check cannot pass for a reason outside your change, say so in your final message.`,
-    '',
-    'End with the structured result: status "done" when the change is complete, or "blocked" with the reason when you cannot complete it.',
-  ].join('\n')
 }
 
 /** A path as a permission rule: `//` is the start of the absolute path in the CLI's rule syntax. */
@@ -203,12 +166,6 @@ function totalUsage(results: ClaudeResult[], byModel: boolean): { inputTokens: n
   return { inputTokens, outputTokens, ...(costUsd === undefined ? {} : { costUsd }) }
 }
 
-const REASON_CHARS = 500
-const clip = (text: string) => {
-  const one = text.replace(/\s+/g, ' ').trim()
-  return one.length <= REASON_CHARS ? one : `${one.slice(0, REASON_CHARS - 1)}…`
-}
-
 /** What the CLI printed, read: whether the run is done, and why not. */
 interface Parsed {
   ok: boolean
@@ -290,16 +247,6 @@ function parse(stdout: string): Parsed {
   if (typeof final === 'string') return { ...base, ok: false, message: final }
   if (final.status === 'blocked') return { ...base, ok: false, message: `the Worker is blocked: ${final.reason || 'no reason given'}` }
   return { ...base, ok: true, message: final.reason, summary: final.reason }
-}
-
-/** The `{status: done|blocked, reason}` the Worker ended with, or what is wrong with it. */
-function finalResult(value: unknown): { status: 'done' | 'blocked'; reason: string } | string {
-  if (value === undefined) return 'missing structured final result'
-  if (!value || typeof value !== 'object' || Array.isArray(value)) return 'invalid structured final result: expected an object'
-  const obj = value as Record<string, unknown>
-  if (Object.keys(obj).length !== 2 || (obj.status !== 'done' && obj.status !== 'blocked') || typeof obj.reason !== 'string')
-    return 'invalid structured final result: expected {status: done|blocked, reason}'
-  return { status: obj.status, reason: obj.reason }
 }
 
 /** The command line of one run: the prompt is on stdin, not here. */
@@ -464,7 +411,7 @@ async function turnOf(
     const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message)
     // Out of quota or signed out is about the login, not the Task: the controller may ask another Worker.
     const unavailable = kind === 'quota' || kind === 'signed-out' ? { unavailable: kind } : {}
-    return { ...kept, ...unavailable, failure: clip(kind ? `${VENDOR_PHRASE[kind]}: ${parsed.message}` : parsed.message) }
+    return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'claude')}: ${parsed.message}` : parsed.message) }
   }
   if (exited) return { ...kept, failure: clip(`${config.command} ${status}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
   return { ...kept, ...(parsed.summary === undefined ? {} : { summary: parsed.summary }) }

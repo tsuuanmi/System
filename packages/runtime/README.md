@@ -1,10 +1,10 @@
 # runtime
 
 Runs one Attempt of a Worker: a git worktree at the pinned base commit, the Claude
-Code CLI in it, the result captured as one exact commit, and the cleanup. It
+Code CLI or the Codex CLI in it, the result captured as one exact commit, and the cleanup. It
 implements the `WorkerPort` of [`work`](../work/README.md).
 
-Built on the Claude Code CLI, which is the agent and brings its own sandbox,
+Built on the Claude Code CLI and the Codex CLI, which are the agents and brings its own sandbox,
 permission rules and structured result; on the DSH subprocess service, which owns
 the process group, the signals and the bounded output; on the DSH credentials
 service, which holds the token of each Account; and on
@@ -14,10 +14,11 @@ service, which holds the token of each Account; and on
 
 | Path | What it is |
 | --- | --- |
-| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit, runs one turn in it, captures the worktree as one commit and always cleans up. `spawn` is a process with bounded output. `workerEnv` is the Worker's environment. |
-| `src/claude-code.ts` | The row `claude-code`: the prompt, the command line, the settings of one run, and the reading of the CLI's output. |
+| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit, runs one turn in it, captures the worktree as one commit and always cleans up. `spawn` is a process with bounded output. `workerEnv` is the Worker's environment. `prompt`, the final-result schema and its reading are the one text and shape of every Worker. |
+| `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
+| `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota or a sign-out from any other failure. |
-| `tests/` | `claude-code.test.ts` runs the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs`, a stand-in that prints the CLI's stream. `real-cli.test.ts` runs the real CLI, only when asked. |
+| `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real CLI, only when asked. |
 
 ## The Attempt
 
@@ -184,6 +185,78 @@ Not verified: an Attempt on a real Account (the token path ran only against the
 stand-in CLI), that the env file removes the token itself and not only a stand-in
 variable, a run that meets the real quota (its wording is tested on a stand-in
 message), `allowedDomains` with a real domain, macOS.
+
+## The Codex row
+
+`codex` registers one Worker for each Codex Account it lists, and **none when it lists
+none**: it never uses the operator's own Codex login. It needs no credentials service,
+because a Codex login is the file `auth.json` in a directory the CLI names by
+`CODEX_HOME`. An Attempt is the same as Claude Code's: the prompt, the final-result
+schema and its reading are shared, the change is captured as one commit, and usage is
+recorded. A Codex Worker has no `quota` function yet, so it stays `blind`.
+
+```yaml
+- id: codex
+  name: '@system/runtime/codex'
+  config:
+    accounts:
+      - ref: codex/1
+        models: { economy: gpt-5-mini }
+```
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `command` | `codex` | The CLI. |
+| `timeoutMinutes` | `60` | The backstop for one Attempt. |
+| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. |
+| `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write`. |
+| `accounts` | `[]` | The logins, one Worker each. |
+
+An unknown or wrong field is refused with its name. An Account:
+
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `ref` | required | `codex/<number>`; listed twice is refused. |
+| `home` | `accounts/<ref>` in the Host home | The login's `CODEX_HOME`; a relative path is taken from `accounts` there. Created with mode 0700 when missing. It must be writable and stay the same directory: the CLI refreshes `auth.json` and keeps other state beside it. |
+| `models` | `{}` | `economy`, `standard`, `frontier`; a tier mapped is a `tier.<name>` capability. Without a tier the Worker runs `standard`, else no `-m`. |
+| `capabilities` | `[develop.implement]` | The steps the Account may take. |
+
+Sign in once, per Account: `CODEX_HOME=<home> codex login --device-auth`. A home with
+no `auth.json` fails the Attempt as `signed-out` before the CLI is started. Nothing of
+`auth.json` is read by System.
+
+One run: `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config
+[-m <model>] -s <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> -`,
+with the prompt on stdin and `workerEnv()` plus `CODEX_HOME` as the environment. The
+schema and the result file are in the Attempt directory, so they are not captured. The
+result is the content of the `-o` file once a turn completed; `blocked` fails the
+Attempt. Usage is `input_tokens` and `output_tokens` summed over every
+`turn.completed` (a turn without both makes the total unknown); no cost is reported. A
+`turn.failed` always fails the Attempt, and an `error` line only when no
+`turn.completed` follows it. The failure message goes through `vendor-text.ts`, so a
+usage limit or a sign-in message is `unavailable` and the step moves to another Worker.
+
+### Seen with the real CLI
+
+`codex-cli 0.171.0`, 2026-12-19:
+
+- The prompt is read from stdin with `-`; a prompt argument with stdin left open makes
+  the CLI wait for stdin.
+- `-s` takes `read-only`, `workspace-write` or `danger-full-access`.
+- `--json` prints one object per line. A successful run was `thread.started`,
+  `turn.started`, `item.completed` (an `agent_message` whose `text` is the final
+  JSON), and `turn.completed` with `usage` (`input_tokens`, `cached_input_tokens`,
+  `cache_write_input_tokens`, `output_tokens`, `reasoning_output_tokens`).
+  `input_tokens` already includes `cached_input_tokens`. No cost is reported. The `-o`
+  file held `{"status":"done","reason":"ok"}`, the last message, shaped by
+  `--output-schema`.
+- A failed turn printed `{"type":"turn.failed","error":{"message":"..."}}`; an
+  `{"type":"error","message":"..."}` line can appear for something the stream recovers
+  from (a reconnect). An error carries nothing but its message.
+- With `CODEX_HOME` under `/tmp` the CLI warns on stderr; that is not a failure.
+
+Not verified: an Attempt on a real Account (the tests use a stand-in CLI), the wording
+of a real usage-limit or sign-in message (tested on stand-in messages).
 
 ## Tests
 
