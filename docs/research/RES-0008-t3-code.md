@@ -237,6 +237,26 @@ an actionable reason; the second remains quota-unknown and can run if
 otherwise eligible. Reuse the existing Worker view. Do not auto-install or
 copy a model fallback.
 
+**Measure verification cost separately from page size.** T3's
+[preview renewal fixture](https://github.com/pingdotgg/t3code/blob/3334902019239a5b98e87d7b7879de8e6ea2d690/apps/web/src/components/files/AudioPreview.browser.test.tsx#L38-L52)
+separates a new transport URL from unchanged revision identity. Do not port
+preview URLs; System's [Artifact reader](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/artifacts/src/index.ts#L124-L148)
+returns the same ID and can reread the whole attachment to verify each page.
+Extend T2 with an instrumented 256 KiB fixture: compare one full read with
+four 64 KiB pages, count underlying bytes read, and check identical assembled
+bytes and Artifact ID. An altered byte at the tail must still fail
+verification when requesting the first page. Measure before optimizing;
+small output is not proof of cheap reads, and integrity must not be relaxed.
+
+**Keep read-only inspection separate from boot rehearsal.** T3
+[returns from doctor dry-run before repair or restart](https://github.com/pingdotgg/t3code/blob/3334902019239a5b98e87d7b7879de8e6ea2d690/apps/server/src/cli/doctor.ts#L129-L165).
+System [boots its configured home for both check and serve](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/host/bin/host.ts#L67-L98);
+boot can record lost Attempts, and the check exits before opening the listener.
+Keep that command a scratch-home rehearsal, not live inspection or proof of
+RPC readiness. Use live status without auto-boot. If an offline inspection
+path is needed, test repeated reads of an interrupted Work with no ledger
+or Artifact change and zero fake Worker starts; actual boot is the control.
+
 ## Action plan for System
 
 The [existing Host fixtures](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/host/tests/work.test.ts#L85-L124)

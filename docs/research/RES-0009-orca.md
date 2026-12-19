@@ -197,6 +197,25 @@ or change selection; the next explicit submit targets A. Host allowlisting
 cannot recover a caller's changed intent when both targets are authorized.
 Do not add a workspace discovery service or import the mobile UI.
 
+**Attribute usage to its Host as well as its Work.** Orca selects the
+[Host that computes usage](https://github.com/stablyai/orca/blob/dfbb75586cee2d3cbadcb5a830094ca2d86c156a/src/renderer/src/store/slices/usage/usage-host.ts#L8-L24)
+and [ignores responses from replaced views](https://github.com/stablyai/orca/blob/dfbb75586cee2d3cbadcb5a830094ca2d86c156a/src/renderer/src/store/slices/usage/usage-provider-slice.ts#L25-L55).
+System [derives Work ID from the key](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/index.ts#L487-L498),
+so a caller comparing independent Hosts must use Host + Work + Attempt
+identity and its current observation generation. In a fake A→B→A read with
+equal IDs, let A's old USD result arrive after the switch. B's token-only
+result stays “USD unknown,” not zero or a carry-over. An intentional aggregate
+labels a known subtotal as incomplete. Use existing views, not a pricing
+engine or a telemetry service.
+
+**Do not inherit authorization across projects.** Orca's replacement-Host
+flow [checks ownership, registration and folder presence per project](https://github.com/stablyai/orca/blob/dfbb75586cee2d3cbadcb5a830094ca2d86c156a/src/main/persistence/moving-wsl-projects/cutover-recovery/wsl-move-new-host-release.ts#L153-L179).
+If O6 is piloted, use three fake projects: keep the existing owner for A,
+hold B with only a copied folder, and admit one fresh Work for C only with
+explicit approval and matching repo/base. A stale read cannot change the
+other projects. This is a placement test, not permission to move a running
+Work or port the WSL migration engine.
+
 ## Action plan for System
 
 [System's existing Worktree helper](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/git/src/index.ts#L139-L154)
