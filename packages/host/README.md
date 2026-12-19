@@ -15,9 +15,10 @@ only the plugins the Profile names are installed.
 | Path | What it is |
 | --- | --- |
 | `cordis.yml` | The Profile: the rows a Host mounts and which are enabled. A plain Cordis configuration file, read as it is. |
-| `bin/host.ts` | The launcher behind `pnpm host`: `check` and `serve`. |
+| `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve` and `unit`. |
 | `src/index.ts` | The readiness report: the state of every row the Loader mounted. |
 | `src/handlers.ts` | The operations of the [caller contract](../api/README.md), answered from the mounted services. |
+| `src/unit.ts` | The systemd user unit that `host unit` prints. |
 | `src/lock.ts` | The Host lock: one Host per home, held by the kernel and released when the process dies. Linux only. |
 | `tests/` | `boot.test.ts` boots a real Host in a temporary home; `readiness.test.ts` covers the report alone; `work.test.ts` is the whole path of a Work through a real `host serve`. |
 
@@ -47,6 +48,7 @@ decided in [Component Boundaries](../../docs/architecture/component-boundaries.m
 ```sh
 pnpm host check    # boot, print every row's state as JSON, exit
 pnpm host serve    # boot and serve callers until SIGTERM or SIGINT
+pnpm host unit    # print the systemd user unit that runs serve from this checkout
 ```
 
 | Exit status | Meaning |
@@ -55,6 +57,11 @@ pnpm host serve    # boot and serve callers until SIGTERM or SIGINT
 | 1 | A row did not mount, so the Host is not ready; `serve` does not start. |
 | 2 | Usage. |
 | 3 | A Host is already running on this home. Ask it instead: `pnpm system host status`. |
+
+`unit` prints a systemd user unit that runs `host serve` from this checkout, with
+the Node it was run with and the `PATH` of the shell that asked, and boots
+nothing. [Run the Host as a service](../../docs/operations/setup.md#run-the-host-as-a-service)
+says how to install it.
 
 A row is `mounted`, `disabled` or `not mounted`. The Host is ready when no enabled
 row is `not mounted`. `check` writes only the report to stdout; pnpm adds its own
