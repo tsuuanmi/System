@@ -1,13 +1,10 @@
 # Agent instructions
 
-1. Start at [README.md](README.md), then follow the [docs router](docs/README.md).
-2. Read the [local documentation profile](docs/governance/documentation.md) and the governing document.
-3. Run `python3 scripts/docs.py trace <path-or-ID>` before modifying an existing documented area.
-4. When source exists, inspect its owning README, implementation and tests.
+1. Read [README.md](README.md) and follow the [documentation router](docs/README.md).
+2. Read the [local profile](docs/governance/documentation.md) and the governing document; use `python3 scripts/docs.py trace <path-or-ID>` to find connected docs.
+3. When source exists, read its nearest README, implementation and tests. Distinguish current evidence from design intent and historical v1 behavior.
 
-Keep one canonical home per fact. Record current behavior with the change; proposals and research
-are not product authority. Do not hand-edit generated sections. Add areas or ID prefixes only when
-there is real content.
+Keep one canonical home per fact. Update it with behavior changes, link related docs, and never hand-edit generated blocks. Research and proposals do not establish requirements. Add a documentation area or ID prefix only with real content. Report what was verified and what was not.
 
 For unfamiliar or complex features, research existing open-source projects on GitHub before implementing. Compare their approaches, architecture, licenses, and trade-offs. Choose the most suitable solution for the current project instead of reinventing the wheel.
 

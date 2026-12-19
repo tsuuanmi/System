@@ -1,7 +1,7 @@
 ---
 level: 1
-areas: [governance=governance]
-id-prefixes: []
+areas: [governance=governance, requirements=requirement, architecture=architecture, decisions=decision, research=research, operations=operations]
+id-prefixes: [decision=ADR, research=RES]
 source-roots: []
 forbidden-names: [archive, archives, deprecated, history, legacy, old, temp, temporary]
 ledger: governance/retired.md
@@ -15,8 +15,9 @@ related: [governance/documentation-architecture]
 # System documentation profile
 
 System adopts the [portable standard](documentation-architecture.md) with a Level 1
-target and one active area, governance. There are no registered source roots or
-document ID prefixes yet.
+target. The active areas and ADR/RES ID prefixes are listed above. Source roots
+stay empty until this repository has implementation. See the [v1 documentation
+map](v1-migration.md) for historical IDs and pinned originals.
 
 | If you are writing… | Put it here |
 | --- | --- |
