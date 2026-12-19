@@ -24,6 +24,7 @@ function handlers(seen: unknown[]): Handlers {
       throw new ApiError('not_found', `no Work ${work}`)
     },
     'work.list': () => ({ works: [] }),
+    'worker.list': () => ({ workers: [] }),
     'artifact.read': (params) => {
       seen.push(params)
       return { id: params.artifact, kind: 'text', bytes: 0, offset: params.offset, text: '', more: false }

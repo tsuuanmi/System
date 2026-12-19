@@ -32,6 +32,7 @@ removed, and a new one arrives with the package that needs it.
 | `attachment-local` | DSH attachments | Content-addressed bytes, for Artifacts. |
 | `subprocess` | DSH subprocess | Starting and supervising Worker and Check processes. |
 | `sandbox` | DSH local Sandbox | Present and **disabled**: enabling it is one setting. |
+| `credentials` | DSH local credentials | The tokens of the Accounts, by name: `.credentials.yaml` in the Host home. |
 | `artifacts` | [`@system/artifacts`](../artifacts/README.md) | The Artifact store. |
 | `work` | [`@system/work`](../work/README.md) | The Work Controller and its ledger. |
 | `claude-code` | [`@system/runtime/claude-code`](../runtime/README.md) | The Claude Code Worker. |
@@ -72,7 +73,9 @@ Attempt to be marked `lost` at the next start.
 place their files through `DSH_HOME`, and the launcher always sets that to the Host
 home: a `DSH_HOME` already in the environment, or DSH's default `~/.dsh`, may
 belong to a DSH installation and is never used. A Host writes `state.sqlite`, the
-attachments and `host.sock`, and leaves anything else in the home alone.
+attachments, `host.sock` and a directory for each Account under `accounts/`. It
+reads `.credentials.yaml`, which the operator writes, and leaves anything else in
+the home alone.
 
 An operator's own settings go in `cordis.patch.yml` in the Host home, a list of
 patches over the Profile in DSH's patch format:

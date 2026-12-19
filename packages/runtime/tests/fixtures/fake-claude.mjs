@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Stands in for the `claude` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
- * `mode` is what to do (edit, write, noop, blocked, exit3, hang, quota, nostructured), `out` a file to write what the CLI saw
+ * `mode` is what to do (edit, write, noop, blocked, exit3, hang, quota, signedout, nostructured), `quotaTokens` the logins that are out
+ * of quota whatever the mode, `out` a file to write what the CLI saw
  * (argv, environment, prompt, working directory, the settings file it was given). It prints stream-json events like the
  * real CLI, ending with a `result` event.
  */
@@ -12,7 +13,12 @@ const argv = process.argv.slice(2)
 let prompt = ''
 for await (const chunk of process.stdin) prompt += chunk
 const line = prompt.split('\n').find((l) => l.startsWith('FAKE '))
-const plan = line ? JSON.parse(line.slice(5)) : { mode: 'noop' }
+// A run with no plan in its prompt (the quota run) reads the plan the test left in the Account's config directory.
+let planFile
+try {
+  planFile = JSON.parse(readFileSync(`${process.env.CLAUDE_CONFIG_DIR}/fake-plan.json`, 'utf8'))
+} catch {}
+const plan = line ? JSON.parse(line.slice(5)) : (planFile ?? { mode: 'noop' })
 const settingsPath = argv[argv.indexOf('--settings') + 1]
 const say = (event) => process.stdout.write(`${JSON.stringify(event)}\n`)
 
@@ -24,9 +30,14 @@ if (plan.out) {
   } catch {
     settings = undefined
   }
-  writeFileSync(plan.out, JSON.stringify({ argv, env: process.env, prompt, cwd: process.cwd(), settings }))
+  const envFile = process.env.CLAUDE_ENV_FILE ? readFileSync(process.env.CLAUDE_ENV_FILE, 'utf8') : undefined
+  writeFileSync(plan.out, JSON.stringify({ argv, env: process.env, prompt, cwd: process.cwd(), settings, envFile }))
 }
 say({ type: 'system', subtype: 'init', mcp_servers: [], plugins: [], tools: ['Bash'] })
+// `rate` is the `rate_limit_info` of the line the real CLI prints in every run.
+// `rates` is the same by token, so two Accounts can report different shares used.
+const rate = plan.rates?.[process.env.CLAUDE_CODE_OAUTH_TOKEN] ?? plan.rate
+if (rate) say({ type: 'rate_limit_event', rate_limit_info: rate })
 
 const result = (extra) =>
   say({
@@ -41,7 +52,8 @@ const result = (extra) =>
     ...extra,
   })
 
-switch (plan.mode) {
+const mode = (plan.quotaTokens ?? []).includes(process.env.CLAUDE_CODE_OAUTH_TOKEN) ? 'quota' : plan.mode
+switch (mode) {
   case 'edit':
     writeFileSync('README.md', 'edited by the worker\n')
     writeFileSync('new.txt', 'a new file\n')
@@ -65,6 +77,11 @@ switch (plan.mode) {
     break
   case 'quota':
     say({ type: 'result', subtype: 'success', is_error: true, result: 'You have hit your usage limit', api_error_status: 429, usage: {}, total_cost_usd: 0 })
+    process.exit(1)
+    break
+  case 'signedout':
+    // What CLI 2.1.353 printed for a token the API refuses (run 2026-12-19).
+    say({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate. API Error: 401 Invalid bearer token', api_error_status: 401, usage: {}, total_cost_usd: 0 })
     process.exit(1)
     break
   case 'exit3':

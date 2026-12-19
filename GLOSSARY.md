@@ -26,8 +26,11 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Host | The System service responsible for durable Work, policy and evidence. Distinct from the machine it runs on. |
 | Worker | An eligible executor; it may use an account, model, deterministic tool or runtime. |
 | Runtime | The tool that executes an Attempt, such as a coding-agent CLI or a browser session. |
+| Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It is observed at a time and goes stale. |
+| Headroom | How much of an Account's quota is left: what the fullest window of its Quota reading leaves. A step goes to the Account with the most. |
 | Machine | A computer that supplies execution resources to Workers. |
 | Account | A configured identity with its own access and service limits. Credentials are not Work artifacts. |
+| Tier | How strong a model a step asks for: economy, standard or frontier. Each Account maps the tiers it offers to its own models. |
 | Sandbox | The boundary that isolates an Attempt from the rest of the Machine it runs on. |
 | Component | A logical responsibility with an owning contract; not a folder, package or process. |
 | Composition | The selected implementations and wiring for one running instance. The composition root establishes that wiring. |

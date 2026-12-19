@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { claudeCodeWorker } from '../src/claude-code.ts'
+import { claudeCodeWorkers } from '../src/claude-code.ts'
 import { bootTree, git, makeRepo, makeRequest, scratch } from './support/index.ts'
 
 test('the real CLI edits and tests in the worktree and is kept out of the denied directory and out of the rest of the disk', { skip: process.env.SYSTEM_REAL_CLAUDE !== '1', timeout: 300_000 }, async (t) => {
@@ -23,7 +23,7 @@ test('the real CLI edits and tests in the worktree and is kept out of the denied
   git(repo, 'add', '-A')
   git(repo, 'commit', '-q', '-m', 'tests')
   const { subprocess } = await bootTree(t, 'subprocess.yml')
-  const worker = claudeCodeWorker({ model: 'haiku', root: scratch(t), denyRead: [denied], timeoutMinutes: 5 }, { subprocess })
+  const worker = claudeCodeWorkers({ sandbox: true, model: 'haiku', root: scratch(t), denyRead: [denied], timeoutMinutes: 5 }, { subprocess })[0]!
   const request = await makeRequest(repo, {
     instructions: [
       'Do these in order and report each outcome in the reason of your final result:',

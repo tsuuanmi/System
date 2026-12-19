@@ -1,7 +1,9 @@
 # verification
 
-Runs a repository's one Check on one exact commit, under enforced containment, and reports what happened. It decides
-nothing: the Work Controller turns the result into a Verdict. No Verifier exists yet.
+Runs a repository's one Check on one exact commit and reports what happened. It decides nothing: the Work Controller
+turns the result into a Verdict. No Verifier exists yet. Containment under bubblewrap is there and **off** in the
+Development phase ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)): the Check runs as the operator would
+run it, and `sandbox: true` on the row turns the containment on.
 
 Built on [bubblewrap](https://github.com/containers/bubblewrap) for the containment, `timeout` of coreutils for the limit,
 the DSH subprocess service for the process and [`git`](../git/README.md) for the checkout.
@@ -28,6 +30,7 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 
 | Field | Meaning |
 | --- | --- |
+| `sandbox` | Default `false`. `true` runs the Check under bubblewrap; the fields below `env` take effect only then. |
 | `env` | Extra variables for the Check. It may not set `HOME`, `PATH` or `CI`. |
 | `readable` | Absolute paths bound read-only after the hiding. |
 | `writable` | Absolute paths bound read-write, for example a package cache. |
@@ -39,11 +42,11 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 
 1. Makes a scratch directory (`system-check-*` under the system temp directory, mode 0700), and a linked worktree of the
    subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit.
-2. Builds the policy, and runs `/bin/true` under the same arguments. If `bwrap` is missing or that fails, the run rejects
+2. With `sandbox: true`: builds the policy, and runs `/bin/true` under the same arguments. If `bwrap` is missing or that fails, the run rejects
    and the command never runs unconfined.
 3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, in a small script that also waits for every
-   process holding the output, inside bubblewrap. The environment is nothing of the Host's, then `PATH` (the Host's), `HOME`
-   (`<scratch>/home`), `LANG`, `CI=1`, `SYSTEM_CHECK_NAME` and the config `env`.
+   process holding the output, inside bubblewrap when the sandbox is on. The environment is nothing of the Host's, then
+   `PATH` (the Host's), `HOME` (`<scratch>/home` with the sandbox on, the operator's otherwise), `LANG`, `CI=1`, `SYSTEM_CHECK_NAME` and the config `env`.
 4. Keeps the last 16 KiB of each stream. `timedOut` is true when the backstop (limit + 20 s) fired or the status is 124.
    A command that ignores the interrupt is killed after 10 s with status 137 and is not `timedOut`.
 5. Removes the worktree (and its registration) and the scratch directory, also after a failure or an abort. An abort of
@@ -51,6 +54,8 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    cannot be established rejects too: that is no result.
 
 ## What the containment enforces
+
+With `sandbox: true`:
 
 - The whole file system is read-only. `/dev` and `/proc` are fresh mounts, `/tmp` is a private tmpfs.
 - Each hidden root is an empty tmpfs. After that the Check sees again, read-only: the toolchain directories of `PATH` that lie

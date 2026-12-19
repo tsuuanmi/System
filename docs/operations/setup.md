@@ -20,7 +20,7 @@ distributable release.
 | Linux | | The only platform exercised so far. |
 | Node.js | 24.22.3 or a later 24 release | The floor DSH declares. `.nvmrc` names the line. |
 | Corepack | the one shipped with Node | Provides the pnpm version named in `package.json`. |
-| bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Contains a Check and the Worker's commands. `bwrap --ro-bind / / true` must exit 0. |
+| bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Only for the sandbox, which is off in the Development phase, and for the tests of it that `pnpm check` runs. `bwrap --ro-bind / / true` must exit 0. |
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
 | Git, Python 3.8 or later | | Python is for the [documentation checks](../governance/bootstrap.md#check-a-change). |
 
@@ -70,12 +70,6 @@ with one entry for each row the
            check:
              name: check
              run: corepack pnpm install --frozen-lockfile && node --run check
-   - id: checks              # a cache, so the Check does not download every time
-     config:
-       writable: [/var/tmp/system-check-cache]
-       env:
-         npm_config_store_dir: /var/tmp/system-check-cache/store
-         COREPACK_HOME: /var/tmp/system-check-cache/corepack
    ```
 
    List only workspaces that hold no sensitive data
@@ -101,10 +95,50 @@ with one entry for each row the
    the repository, at the candidate; nothing is pushed or merged, and its
    `acceptance` stays `unverified`.
 
+## Add an Account
+
+A Worker runs on the operator's own Claude Code login until the Profile lists
+Accounts. Each Account is another login, and a step moves on to the next one when
+an Account is out of quota.
+
+1. **Get the token.** Signed in to that login, `claude setup-token` prints a
+   long-lived token.
+
+2. **Store it** in `.credentials.yaml` in the Host home, readable by you alone
+   (`chmod 600`), under a name you choose:
+
+   ```yaml
+   version: 1
+   refs:
+     CLAUDE_CODE_OAUTH_TOKEN_2: <the token>
+   ```
+
+3. **List the Account** in `cordis.patch.yml`, with the model of each tier it
+   offers:
+
+   ```yaml
+   - id: claude-code
+     config:
+       accounts:
+         - ref: claude-code/2
+           tokenRef: CLAUDE_CODE_OAUTH_TOKEN_2
+           models: { economy: haiku, standard: sonnet, frontier: opus }
+   ```
+
+4. **Restart the Host and look.** `pnpm --silent system worker list` names each
+   Worker, what it offers, its state (`headroom`, `blind` before it has been
+   asked, `over` the quota ceiling until a time, or `signed-out`) and the share
+   used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
+   its `standard` model.
+
+The [`runtime`](../../packages/runtime/README.md#accounts) package owns the fields,
+and [`work`](../../packages/work/README.md#routing) how a step finds its Worker.
+
 ## Where a Host keeps its state
 
 In the Host home: `SYSTEM_HOME`, or `~/.system`. A Host creates `state.sqlite`,
-its attachments and `host.sock` there and leaves anything else in it alone. Set
+its attachments, `host.sock` and a directory for each Account there, and leaves
+anything else in it alone. Set
 `SYSTEM_HOME` to a scratch directory to try something without touching that home;
 the tests always do. The launcher never uses `~/.dsh` or a `DSH_HOME` from the
 environment, so a DSH installation on the same machine is left alone. The
@@ -125,7 +159,7 @@ uses in this repository and the one plugin to install.
 | `pnpm host` exits 3 | A Host is already running on this home. Ask it with `pnpm system host status`. |
 | A Host test fails with status `null` | The Host did not exit within the test's bound. Run `SYSTEM_HOME=$(mktemp -d) pnpm host check` to see why. |
 | The boot stops on `cordis.patch.yml` | Your settings in the Host home cannot be applied. The message names the file; fix or remove it. |
-| A Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
+| With `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
 | `not connected` from the command line or an MCP tool | No Host is serving this home. Start `pnpm host serve`; do not submit a new Work to recover an old one. |
 
 An older Node only warns outside the install: a Host was seen to boot on

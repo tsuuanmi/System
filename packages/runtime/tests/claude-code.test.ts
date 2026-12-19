@@ -1,10 +1,11 @@
 /** The Claude Code Worker against a fake CLI (fixtures/fake-claude.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { claudeCodeWorker, type ClaudeCodeConfig } from '../src/claude-code.ts'
+import type { WorkerPort } from '@system/work'
+import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { bootTree, fakeClaude, git, makeRepo, makeRequest, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 30_000 }
@@ -15,18 +16,19 @@ interface Seen {
   prompt: string
   cwd: string
   settings: any
+  envFile?: string
 }
 
 async function setup(t: TestContext, config: ClaudeCodeConfig = {}) {
   const repo = makeRepo(t)
   const root = scratch(t)
   const { subprocess } = await bootTree(t, 'subprocess.yml')
-  const worker = claudeCodeWorker({ command: fakeClaude, root, ...config }, { subprocess })
+  const [worker] = claudeCodeWorkers({ command: fakeClaude, root, ...config }, { subprocess })
   const out = join(scratch(t), 'seen.json')
   /** Instructions that make the fake CLI do `plan`, and write what it saw to `out`. */
   const instructions = (plan: Record<string, unknown> = {}, text = 'Change the README.') => `${text}\nFAKE ${JSON.stringify({ out, ...plan })}`
   const seen = (): Seen => JSON.parse(readFileSync(out, 'utf8'))
-  return { repo, root, worker, instructions, seen, out }
+  return { repo, root, worker: worker!, instructions, seen, out }
 }
 
 const alive = (pid: number) => {
@@ -70,7 +72,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   })
   const store = join(scratch(t), 'pnpm-store')
   const secret = join(scratch(t), 'secrets')
-  const { repo, worker, instructions, seen } = await setup(t, { denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku' })
+  const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, denyRead: [secret], allowWrite: [store], allowedDomains: ['registry.npmjs.org'], model: 'haiku' })
   // The Host home is the one this process booted with, read when the Attempt runs.
   process.env.DSH_HOME = home
   process.env.SYSTEM_TEST_CANARY = 'canary'
@@ -106,6 +108,82 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason'])
 })
 
+test("an Account signs the CLI in with its own token and config directory, keeps both from the Worker's commands, and runs the model of the tier", BOUND, async (t) => {
+  const home = scratch(t, 'host-home-')
+  const saved = process.env.DSH_HOME
+  t.after(() => {
+    if (saved === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = saved
+  })
+  const repo = makeRepo(t)
+  const out = join(scratch(t), 'seen.json')
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  // The Host home is where the Accounts keep their directories; the row reads it when it makes its Workers.
+  process.env.DSH_HOME = home
+  const tokens: Record<string, string> = { TOKEN_ONE: 'token-one' }
+  const credentials = { resolve: async (ref: string) => (tokens[ref] === undefined ? undefined : { value: tokens[ref] }) }
+  const accounts = [
+    { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', models: { economy: 'haiku', standard: 'sonnet' } },
+    { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', capabilities: ['research.answer'] },
+  ]
+  const [one, two] = claudeCodeWorkers({ command: fakeClaude, root: scratch(t), model: 'fallback', accounts }, { subprocess, credentials })
+  assert.deepEqual(
+    [one, two].map((worker) => [worker!.ref, worker!.capabilities]),
+    [
+      ['claude-code/1', ['develop.implement', 'tier.economy', 'tier.standard']],
+      ['claude-code/2', ['research.answer']],
+    ],
+  )
+  const run = async (worker: WorkerPort, plan: Record<string, unknown> = {}, tier?: 'economy') =>
+    worker.run(await makeRequest(repo, { instructions: `Change the README.\nFAKE ${JSON.stringify({ out, mode: 'noop', ...plan })}`, ...(tier ? { tier } : {}) }))
+  const seen = (): Seen => JSON.parse(readFileSync(out, 'utf8'))
+  const model = () => seen().argv[seen().argv.indexOf('--model') + 1]
+
+  assert.equal((await run(one!, {}, 'economy')).status, 'succeeded')
+  const { env, envFile, settings } = seen()
+  const dir = join(home, 'accounts', 'claude-code', '1')
+  assert.deepEqual([env.CLAUDE_CONFIG_DIR, env.CLAUDE_CODE_OAUTH_TOKEN, env.HOME, model()], [dir, 'token-one', process.env.HOME, 'haiku'])
+  assert.equal(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', 'the CLI takes the token out of the environment of each command it runs')
+  for (const path of [home, dir]) assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
+  assert.deepEqual(settings.sandbox, { enabled: false }, "the CLI's sandbox is off unless the row turns it on")
+  await run(one!)
+  assert.equal(model(), 'sonnet', 'without a tier, the standard model of the Account')
+
+  const limited = await run(one!, { quotaTokens: ['token-one'] })
+  assert.deepEqual([limited.status, limited.unavailable], ['failed', 'quota'])
+  const unset = await run(two!)
+  assert.deepEqual([unset.status, unset.unavailable, unset.reason], ['failed', 'signed-out', 'the credential TOKEN_TWO of the Account claude-code/2 is not set'])
+  // The token is read for each Attempt: one the operator sets is used by the next, without a restart.
+  tokens.TOKEN_TWO = 'token-two'
+  assert.equal((await run(two!)).status, 'succeeded')
+  assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, model()], ['token-two', 'fallback'])
+
+  // The reading the CLI prints travels on a succeeded and on a quota-failed result.
+  const rate = { status: 'allowed', resetsAt: 1797692400, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization: 0.15, resetsAt: 1797692400, status: 'allowed' }, seven_day: { utilization: 0.98, resetsAt: 1797706800, status: 'allowed_warning' } } }
+  const windows = { five_hour: { percentUsed: 15, resetsAt: new Date(1797692400_000).toISOString() }, seven_day: { percentUsed: 98, resetsAt: new Date(1797706800_000).toISOString() } }
+  assert.deepEqual((await run(one!, { rate })).quota?.windows, windows)
+  const full = await run(one!, { rate: { status: 'rejected', resetsAt: 1797692400, rateLimitType: 'five_hour' }, quotaTokens: ['token-one'] })
+  assert.deepEqual([full.unavailable, full.quota?.windows], ['quota', { five_hour: { percentUsed: 100, resetsAt: new Date(1797692400_000).toISOString() } }])
+
+  // `quota()` is one small run at the economy model with the Account's token and config directory, and reads the same line.
+  const plan = join(dir, 'fake-plan.json')
+  const ask = async (worker: WorkerPort, body: Record<string, unknown>) => {
+    writeFileSync(plan, JSON.stringify({ out, mode: 'noop', ...body }))
+    return worker.quota!(new AbortController().signal)
+  }
+  assert.equal(typeof two!.quota, 'function')
+  assert.deepEqual((await ask(one!, { rate })).quota?.windows, windows)
+  const asked = seen()
+  assert.deepEqual([asked.env.CLAUDE_CODE_OAUTH_TOKEN, asked.env.CLAUDE_CONFIG_DIR, model(), asked.prompt], ['token-one', dir, 'haiku', 'Reply with the single word: ok'])
+  assert.ok(asked.argv.includes('--no-session-persistence') && asked.argv[asked.argv.indexOf('--tools') + 1] === '', 'a bare run with no tools')
+  assert.equal(existsSync(asked.cwd), false, 'its empty directory is removed afterwards')
+  assert.deepEqual(await ask(one!, { mode: 'signedout' }), { unavailable: 'signed-out' })
+  assert.deepEqual((await ask(one!, { mode: 'quota', rate })).unavailable, 'quota')
+  assert.deepEqual(await ask(one!, {}), {}, 'a CLI that prints no reading gives none')
+  delete tokens.TOKEN_ONE
+  assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
+})
+
 test('how the CLI ends decides the Attempt: only a done result is captured, and every other end is failed with its reason', { timeout: 60_000 }, async (t) => {
   const { repo, root, worker, instructions } = await setup(t)
   const run = async (plan: Record<string, unknown>) => worker.run(await makeRequest(repo, { instructions: instructions(plan) }))
@@ -113,20 +191,22 @@ test('how the CLI ends decides the Attempt: only a done result is captured, and 
 
   const unchanged = await run({ mode: 'noop' })
   assert.deepEqual([unchanged.status, unchanged.change?.commit], ['succeeded', base], 'an unchanged worktree is the base itself')
-  const ends: [string, RegExp][] = [
+  // The last column: a login that is out of quota or refused says nothing about the Task, so another Worker may take the step.
+  const ends: [string, RegExp, string?][] = [
     ['blocked', /^the Worker is blocked: the schema is missing$/],
     ['exit3', /exited with status 3: boom: the fake CLI crashed/],
     ['nostructured', /missing structured final result/],
-    ['quota', /usage limit/],
+    ['quota', /usage limit/, 'quota'],
+    ['signedout', /signed out.*401 Invalid bearer token/, 'signed-out'],
   ]
-  for (const [mode, reason] of ends) {
+  for (const [mode, reason, unavailable] of ends) {
     const result = await run({ mode })
-    assert.deepEqual([result.status, result.change], ['failed', undefined], mode)
+    assert.deepEqual([result.status, result.change, result.unavailable], ['failed', undefined, unavailable], mode)
     assert.match(result.reason!, reason, mode)
     assert.ok(result.log !== undefined && result.prompt !== undefined, `${mode}: what the CLI printed and was given is kept`)
   }
   const { subprocess } = await bootTree(t, 'subprocess.yml')
-  const absent = await claudeCodeWorker({ command: '/nonexistent/claude', root }, { subprocess }).run(await makeRequest(repo))
+  const absent = await claudeCodeWorkers({ command: '/nonexistent/claude', root }, { subprocess })[0]!.run(await makeRequest(repo))
   assert.deepEqual([absent.status, absent.change], ['failed', undefined])
   assert.match(absent.reason!, /could not (start|run) \/nonexistent\/claude/)
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'nothing is left of any of them')
@@ -163,12 +243,15 @@ test('the time limit fails the Attempt with a reason that says it timed out, and
 
 test('a mistake in the config of the row is refused with the name of the field', BOUND, async (t) => {
   const { subprocess } = await bootTree(t, 'subprocess.yml')
-  const make = (config: unknown) => () => claudeCodeWorker(config as ClaudeCodeConfig, { subprocess })
+  const make = (config: unknown) => () => claudeCodeWorkers(config as ClaudeCodeConfig, { subprocess, credentials: { resolve: async () => undefined } })
   assert.throws(make({ timeoutMinutes: 0 }), /timeoutMinutes/)
-  assert.throws(make({ denyRead: ['relative/path'] }), /denyRead.*absolute/)
+  assert.throws(make({ denyRead: ['relative/path'] }), /absolute path[^]*denyRead/)
   assert.throws(make({ allowWrite: 'nope' }), /allowWrite/)
   assert.throws(make({ command: '' }), /command/)
-  assert.throws(make({ root: 'relative' }), /root.*absolute/)
+  assert.throws(make({ root: 'relative' }), /absolute path[^]*root/)
   assert.throws(make({ colour: 'red' }), /colour/)
   assert.throws(make('text'), /config/)
+  const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
+  assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
+  assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
 })

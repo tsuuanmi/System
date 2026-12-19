@@ -3,7 +3,7 @@
  * stored; its status, its steps and what it waits for are read off the events each time: a pure fold, and a pure
  * decision of the next move.
  */
-import { gitTree, usage, type CheckVerdict, type GitTree, type WorkView } from '@system/api'
+import { gitTree, tier, unavailable, usage, type CheckVerdict, type GitTree, type Tier, type WorkView } from '@system/api'
 import { z } from 'zod'
 
 const at = z.string()
@@ -32,6 +32,8 @@ const admitted = z
     base: gitTree,
     /** The Artifact holding the instructions. */
     task: id,
+    /** The tier the caller asked for, if any. */
+    tier: tier.optional(),
     /** The Check as the operator approved it when the Work was admitted. A later change of the Profile does not reach this Work. */
     check: checkSchema,
   })
@@ -48,6 +50,7 @@ const laterEvent = z.discriminatedUnion('type', [
       status: z.enum(['succeeded', 'failed', 'cancelled']),
       change: gitTree.optional(),
       reason: z.string().optional(),
+      unavailable: unavailable.optional(),
       summary: z.string().optional(),
       log: id.optional(),
       prompt: id.optional(),
@@ -136,11 +139,14 @@ export function fold(record: WorkRecord): WorkState {
         attempt.status = unchanged ? 'failed' : event.status
         const reason = unchanged ? 'the Worker finished without changing anything' : event.reason
         if (reason !== undefined) attempt.reason = reason
+        // A Worker that was out of quota or signed out says nothing about the Task: the step is open again, for another Worker.
+        const open = step.kind === 'worker' && event.status === 'failed' && event.unavailable !== undefined
+        if (open) attempt.unavailable = event.unavailable
         if (event.summary !== undefined) attempt.summary = event.summary
         if (event.log !== undefined) attempt.log = event.log
         if (event.prompt !== undefined) attempt.prompt = event.prompt
         if (event.usage !== undefined) attempt.usage = event.usage
-        step.state = attempt.status === 'succeeded' ? 'succeeded' : 'failed'
+        step.state = attempt.status === 'succeeded' ? 'succeeded' : open ? 'pending' : 'failed'
         if (step.kind === 'worker' && attempt.status === 'succeeded' && event.change) view.candidate = event.change
         break
       }
@@ -192,7 +198,8 @@ export type Move =
   | { kind: 'none' }
   /** An Attempt of this step is running in this Host. */
   | { kind: 'wait'; step: string }
-  | { kind: 'worker'; step: string; capability: string; attempt: string }
+  /** `tried` are the Workers that already had an Attempt of this step; none of them is asked again. */
+  | { kind: 'worker'; step: string; capabilities: string[]; tier?: Tier; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
   | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
@@ -214,7 +221,17 @@ export function nextMove({ admitted, view }: WorkState): Move {
     }
     const attempt = `${view.id}.${step.id}.${step.attempts.length + 1}`
     const definition = admitted.workflow.steps[index]!
-    if (definition.kind === 'worker') return { kind: 'worker', step: step.id, capability: definition.capability, attempt }
+    if (definition.kind === 'worker') {
+      const { tier: asked } = admitted
+      return {
+        kind: 'worker',
+        step: step.id,
+        capabilities: [definition.capability, ...(asked === undefined ? [] : [`tier.${asked}`])],
+        ...(asked === undefined ? {} : { tier: asked }),
+        attempt,
+        tried: step.attempts.flatMap((earlier) => earlier.worker ?? []),
+      }
+    }
     // A Check runs on the candidate and on nothing else; without one there is nothing it could pass.
     if (!view.candidate) return { kind: 'finish', status: 'failed', reason: 'there is no candidate for the Check to run on' }
     return { kind: 'check', step: step.id, attempt, subject: view.candidate }

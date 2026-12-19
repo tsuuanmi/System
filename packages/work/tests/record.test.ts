@@ -35,7 +35,11 @@ const work = (...events: Later[]): WorkRecord => ({ id: 'w', events: [admitted, 
 const move = (...events: Later[]) => nextMove(fold(work(...events)))
 
 test('each point of a develop Work has exactly one next move', () => {
-  assert.deepEqual(move(), { kind: 'worker', step: 'implement', capability: 'develop.implement', attempt: 'w.implement.1' })
+  assert.deepEqual(move(), { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], attempt: 'w.implement.1', tried: [] })
+  // A Worker that was out of quota leaves the step open for another one; any other failure ends the Work.
+  const away: Later = { type: 'observed', at, step: 'implement', attempt: 'w.implement.1', status: 'failed', reason: 'out of quota', unavailable: 'quota' }
+  assert.deepEqual(move(dispatched('implement'), away), { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], attempt: 'w.implement.2', tried: ['claude-code/1'] })
+  assert.deepEqual(move(dispatched('implement'), { ...away, unavailable: undefined }), { kind: 'finish', status: 'failed', reason: 'step implement failed: out of quota' })
   assert.deepEqual(move(dispatched('implement')), { kind: 'wait', step: 'implement' })
   assert.deepEqual(move(dispatched('implement'), observed), { kind: 'check', step: 'check', attempt: 'w.check.1', subject: change })
   assert.deepEqual(move(dispatched('implement'), observed, dispatched('check')), { kind: 'wait', step: 'check' })

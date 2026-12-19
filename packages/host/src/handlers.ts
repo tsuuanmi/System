@@ -16,6 +16,7 @@ export function handlers(ctx: Context): Handlers {
       return view
     },
     'work.list': () => ({ works: work.list() }),
+    'worker.list': () => ({ workers: work.workers() }),
     'artifact.read': async ({ artifact, offset, maxBytes }) => {
       const part = await artifacts.readText(artifact, { offset, maxBytes })
       if (!part) throw new ApiError('not_found', `this Host holds no Artifact ${artifact}`)

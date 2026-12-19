@@ -1,7 +1,7 @@
 /**
  * The slice through the real Host: `host serve` in a temporary home, callers through the real MCP server, the command
- * line and the socket, the real Worker adapter with a stand-in for the `claude` CLI, and the real Check runner under
- * bubblewrap, on a real git repository.
+ * line and the socket, the real Worker adapter with a stand-in for the `claude` CLI, and the real Check runner, on a
+ * real git repository.
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
@@ -24,8 +24,8 @@ function git(cwd: string, ...args: string[]): string {
 }
 const branchOf = (repo: string, work: string) => spawnSync('git', ['rev-parse', '--verify', '--quiet', `refs/heads/system/${work}`], { cwd: repo, encoding: 'utf8' }).stdout.trim()
 
-/** A Host home and a repository it may work in, whose Check is its tests. The Worker's CLI is the stand-in. */
-function site(t: TestContext): { dir: string; home: string; repo: string } {
+/** A Host home and a repository it may work in, whose Check is its tests. The Worker's CLI is the stand-in, on the `accounts` given. */
+function site(t: TestContext, accounts: object[] = []): { dir: string; home: string; repo: string } {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-e2e-')))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const home = join(dir, 'home')
@@ -39,7 +39,7 @@ function site(t: TestContext): { dir: string; home: string; repo: string } {
   // The operator's settings: YAML, of which JSON is a part.
   const settings = [
     { id: 'work', config: { workspaces: [{ path: repo, check: { name: 'tests', run: 'node --test', timeoutSeconds: 120 } }] } },
-    { id: 'claude-code', config: { command: fakeClaude, root: join(dir, 'attempts') } },
+    { id: 'claude-code', config: { command: fakeClaude, root: join(dir, 'attempts'), accounts } },
   ]
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
   return { dir, home, repo }
@@ -121,6 +121,53 @@ test('a caller submits a Task through MCP: a Worker changes a worktree, the Chec
   assert.match((await call(socketPath(home), 'artifact.read', { artifact: view.check!.stdout! })).text, /pass 1/)
   const status = await call(socketPath(home), 'host.status', {})
   assert.deepEqual([status.ready, status.works], [true, { total: 1, running: 0 }])
+})
+
+test('a Work whose Account is out of quota goes on with the next Account, each signed in with its own token, and the next Work starts where there is quota', { timeout: 240_000 }, async (t) => {
+  const { dir, home, repo } = site(t, [
+    { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE' },
+    { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', models: { economy: 'haiku' } },
+  ])
+  // The operator's credentials file, as the credentials row reads it.
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_ONE: token-one\n  TOKEN_TWO: token-two\n', { mode: 0o600 })
+  await serve(t, home)
+  const out = join(dir, 'seen.json')
+  // What each stand-in CLI reports as used: the first Account has more headroom. A run with no plan in its prompt, the
+  // question about quota, reads the plan from the Account's config directory.
+  const share = (utilization: number) => ({ status: 'allowed', resetsAt: 4_102_444_800, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization, resetsAt: 4_102_444_800, status: 'allowed' } } })
+  const rates = { 'token-one': share(0.2), 'token-two': share(0.6) }
+  for (const n of [1, 2]) writeFileSync(join(home, 'accounts', 'claude-code', String(n), 'fake-plan.json'), JSON.stringify({ mode: 'noop', rates }))
+  const run = async (words: string, failing: string[] = []) => finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, out, rates, quotaTokens: failing }) })).work)
+  const attempts = (view: Result<'work.show'>) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.status, attempt.unavailable])
+
+  const percent = (worker: Result<'worker.list'>['workers'][number]) => worker.quota?.windows.five_hour?.percentUsed
+  const before = JSON.parse(system(home, 'worker', 'list').stdout).workers
+  assert.deepEqual(before.map((worker: Result<'worker.list'>['workers'][number]) => worker.state), ['blind', 'blind'], 'nothing has been asked yet')
+  const roomy = await run('Add sum first.')
+  assert.deepEqual(attempts(roomy), [['claude-code/1', 'succeeded', undefined]], 'the Account with more headroom takes the step')
+  const readings = JSON.parse(system(home, 'worker', 'list').stdout).workers
+  assert.deepEqual(readings.map((worker: Result<'worker.list'>['workers'][number]) => [worker.state, percent(worker)]), [['headroom', 20], ['headroom', 60]], 'both were asked, and the list shows both readings')
+
+  const first = await run('Add sum with a test.', ['token-one'])
+  assert.equal(first.status, 'succeeded', first.reason)
+  assert.deepEqual(attempts(first), [
+    ['claude-code/1', 'failed', 'quota'],
+    ['claude-code/2', 'succeeded', undefined],
+  ])
+  assert.match(first.steps[0]!.attempts[0]!.reason ?? '', /out of quota or rate limited/)
+  assert.equal(first.integration.branch, `system/${first.id}`, 'the Work a second Account finished is checked and integrated like any other')
+  const { env } = JSON.parse(readFileSync(out, 'utf8'))
+  assert.deepEqual([env.CLAUDE_CODE_OAUTH_TOKEN, env.CLAUDE_CONFIG_DIR], ['token-two', join(home, 'accounts', 'claude-code', '2')])
+
+  const listed = JSON.parse(system(home, 'worker', 'list').stdout).workers
+  assert.deepEqual(
+    listed.map((worker: Result<'worker.list'>['workers'][number]) => [worker.ref, worker.capabilities, worker.state]),
+    [
+      ['claude-code/1', ['develop.implement'], 'over'],
+      ['claude-code/2', ['develop.implement', 'tier.economy'], 'headroom'],
+    ],
+  )
+  assert.deepEqual(attempts(await run('Add sum once more.', ['token-one'])), [['claude-code/2', 'succeeded', undefined]], 'no Attempt is spent on the Account known to be out of quota')
 })
 
 test('a candidate that fails the Check is not integrated: the Work fails and no branch is made', { timeout: 240_000 }, async (t) => {

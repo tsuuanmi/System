@@ -3,7 +3,7 @@ id: ADR-0009
 type: decision
 status: accepted
 date: 2026-12-19
-summary: "Use one exact-candidate integration Check during Development; turn off general Verifiers, operator Approval and the dedicated DSH Sandbox row until each is needed, without waiving containment."
+summary: "Use one exact-candidate integration Check during Development; turn off general Verifiers, operator Approval, the sandbox of the Worker and of the Check, and the dedicated DSH Sandbox row until each is needed."
 related: [architecture/component-boundaries, requirements/philosophy, requirements/stability, ADR-0001, ADR-0004, ADR-0005, ADR-0008]
 ---
 
@@ -14,7 +14,7 @@ related: [architecture/component-boundaries, requirements/philosophy, requiremen
 Prove one complete Work before expanding the controls and integrations around it.
 A full production gate would add scope before the first slice can be tested; no
 integration gate would let a non-building change become the next Work's base.
-Use a single scoped Check and keep containment. Turn off every other control
+Use a single scoped Check. Turn off every other control
 that building System does not need yet, so development is not slowed by limits
 that protect nothing so far, and document the event that turns each back on.
 System is stable when all of them are on.
@@ -44,12 +44,20 @@ operator may accept the result manually without recording missing or unverified
 evidence as a pass.
 
 Development Work is limited to an explicitly approved, non-sensitive workspace.
-Run the Worker with actual CLI confinement and execute candidate-controlled Check
-commands under appropriate enforced containment. Neither may reach the Host store,
-operator credentials or protected write permissions. Use scoped authorized Worker
-access only. A write restriction alone does not stop reads. If the necessary boundary
-cannot be demonstrated, use an isolated disposable fixture or stop. The dedicated
-Sandbox row is not a substitute for proving isolation on the target environment.
+No sandbox is used in this phase. The Claude Code CLI's own sandbox for a Worker's
+commands and the bubblewrap containment of the Check are present and off;
+`sandbox: true` on the `claude-code` and `checks` rows turns each on. With them
+off, a command a Worker runs and the Check have the operator's own access: the
+disk, the home and the network. That is what lets a Worker install and run a
+repository's toolchain. It is acceptable only because the workspaces hold nothing
+sensitive and a Work pushes nothing.
+
+What stays is not a boundary: the Host's environment is kept from the Worker and
+the Check, the Read and Edit tools are refused the Host home, an Account's token
+is taken out of the environment of a Worker's commands, and a Worker may not push.
+Before sensitive Work is admitted, turn the sandbox on and prove the isolation on
+the target environment. The dedicated Sandbox row is not a substitute for that
+proof.
 
 ## Consequences
 
@@ -66,3 +74,8 @@ for qualification order.
   command line are generated from one operation table. The first slice has no
   operation whose result leaves the machine, so a confirmation protected nothing
   and slowed every run.
+- 2026-12-19: no sandbox in this phase, by the operator's decision. The CLI's
+  sandbox for a Worker's commands and the containment of the Check are off by
+  default, one setting each. With the sandbox on, a Worker had no network and
+  could not install a repository's dependencies, so System could not carry its
+  own Work.

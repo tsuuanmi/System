@@ -18,6 +18,8 @@ export const inject = ['work', 'subprocess']
 
 /** What the operator may set on the row. Every field is optional. */
 export interface ChecksConfig {
+  /** Run the Check under bubblewrap. Default false: off in the Development phase (ADR-0009). The fields below it take effect only when it is on, except `env`. */
+  sandbox?: boolean
   /** Extra variables for the Check. It may not set HOME, PATH or CI. */
   env?: Record<string, string>
   /** Read-only paths, bound back after the hidden roots are emptied. */
@@ -32,7 +34,7 @@ export interface ChecksConfig {
   bwrap?: string
 }
 
-const FIELDS = ['env', 'readable', 'writable', 'network', 'hide', 'bwrap']
+const FIELDS = ['sandbox', 'env', 'readable', 'writable', 'network', 'hide', 'bwrap']
 const RESERVED = ['HOME', 'PATH', 'CI']
 
 function paths(value: unknown, field: string): string[] {
@@ -55,9 +57,9 @@ function parseConfig(raw: unknown): ChecksConfig {
         if (RESERVED.includes(variable)) throw new Error(`checks: env.${variable} cannot be set: the runner sets ${RESERVED.join(', ')} itself`)
       }
       config.env = { ...(value as Record<string, string>) }
-    } else if (key === 'network') {
-      if (typeof value !== 'boolean') throw new Error('checks: network must be a boolean')
-      config.network = value
+    } else if (key === 'network' || key === 'sandbox') {
+      if (typeof value !== 'boolean') throw new Error(`checks: ${key} must be a boolean`)
+      config[key] = value
     } else if (key === 'bwrap') {
       if (typeof value !== 'string' || value === '') throw new Error('checks: bwrap must be a non-empty string')
       config.bwrap = value
@@ -171,23 +173,28 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): CheckPor
       const common = resolve(worktree, (await git(worktree, ['rev-parse', '--git-common-dir'])).trim())
 
       const path = process.env.PATH
-      const hidden = hiddenRoots(config)
-      const args = containArgs({
-        hidden,
-        readable: [...toolchainRoots(path, [...hidden, '/tmp']), common, ...(config.readable ?? [])],
-        writable: [scratch, ...(config.writable ?? [])],
-        network: config.network ?? true,
-        cwd: worktree,
-      })
-      // Nothing runs unless the same arguments have just worked on /bin/true.
-      await probe(bwrap, args)
-      signal.throwIfAborted()
+      // With the sandbox off the Check runs as the operator would run it: the same disk, home and network.
+      let contained: string[] = []
+      if (config.sandbox) {
+        const hidden = hiddenRoots(config)
+        const args = containArgs({
+          hidden,
+          readable: [...toolchainRoots(path, [...hidden, '/tmp']), common, ...(config.readable ?? [])],
+          writable: [scratch, ...(config.writable ?? [])],
+          network: config.network ?? true,
+          cwd: worktree,
+        })
+        // Nothing runs unless the same arguments have just worked on /bin/true.
+        await probe(bwrap, args)
+        signal.throwIfAborted()
+        contained = [resolveBwrap(bwrap), ...args]
+      }
 
       const backstop = AbortSignal.timeout(check.timeoutSeconds * 1000 + clocks.backstopMs)
       const env: Record<string, string | undefined> = {
         ...Object.fromEntries(Object.keys(process.env).map((key) => [key, undefined])),
         PATH: path,
-        HOME: home,
+        HOME: config.sandbox ? home : process.env.HOME,
         LANG: process.env.LANG,
         CI: '1',
         SYSTEM_CHECK_NAME: check.name,
@@ -195,7 +202,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): CheckPor
       }
       const started = performance.now()
       const handle = deps.subprocess.spawn({
-        argv: [resolveBwrap(bwrap), ...args, '/bin/sh', '-c', SUPERVISE, 'system-check', String(clocks.killAfterMs / 1000), String(check.timeoutSeconds), check.run],
+        argv: [...contained, '/bin/sh', '-c', SUPERVISE, 'system-check', String(clocks.killAfterMs / 1000), String(check.timeoutSeconds), check.run],
         cwd: worktree,
         env,
         signal: AbortSignal.any([backstop, signal]),
