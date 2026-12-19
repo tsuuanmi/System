@@ -484,7 +484,8 @@ test('brainstorm stores three texts, supplies ordered inputs and pinned Project 
   t.after(remove)
   behave.worker = async (request) => {
     writeFileSync(memoryFile, 'Changed after admission.\n')
-    return { status: 'succeeded', text: `Text of ${request.step}.`, log: 'a log', prompt: 'a prompt', usage: { outputTokens: 10 } }
+    // A change a Worker returns for a text step is never recorded: the Work has no candidate, as asserted below.
+    return { status: 'succeeded', text: `Text of ${request.step}.`, change: { repository: repo, commit: 'f'.repeat(40), tree: 'e'.repeat(40) }, log: 'a log', prompt: 'a prompt', usage: { outputTokens: 10 } }
   }
   const params = { task: 'Choose a course.', workflow: 'brainstorm' as const, project: 'named' }
   const receipt = await work.submit(params)
