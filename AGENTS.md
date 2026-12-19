@@ -10,7 +10,7 @@ own Work ([Plan](PLAN.md)).
 1. [README.md](README.md), then the [documentation router](docs/README.md). [GLOSSARY.md](GLOSSARY.md) is the vocabulary: use its terms in code, tests and documents.
 2. The [local profile](docs/governance/documentation.md) and the governing document of what you change; `python3 scripts/docs.py trace <path-or-ID>` finds the connected docs.
 3. For source: the package's README, the implementation and its tests. Distinguish verified implementation from design intent.
-4. Taking the work over from another session: in the Host home, `~/.system/projects/System/`, the project's `HANDOFF.md` (the work in progress), `coordinator.md` (facts that stay true for whoever coordinates) and `memory.md` (the Memory: what the Host gives every Worker with its Task, so keep it to what a Worker needs). Rewrite the handoff before you stop.
+4. Coordinating the work, or taking it over from another session: the [coordinator notes](#coordinator-notes).
 
 ## Work in the workspace
 
@@ -22,6 +22,18 @@ own Work ([Plan](PLAN.md)).
 - DSH is used as a library of plugins on Cordis, not as an application. Facts about DSH, Cordis or a plugin's shape come from the installed version through the `dsh-doc` skill, not from memory.
 - Sources are TypeScript that Node runs directly: erasable syntax only, relative imports with the `.ts` extension, no build output.
 - A stack version is chosen once, in the catalog of `pnpm-workspace.yaml`; a `package.json` says `catalog:`. A new dependency with an install script gets an explicit `allowBuilds` answer, `false` unless the script is needed. The Host installs only the plugins its Profile (`packages/host/cordis.yml`) names: a row and its package are added together, and removed together.
+
+## Coordinator notes
+
+A session that coordinates (writes Tasks, submits Works, reads their results, merges and releases) keeps three files in the Host home, `~/.system/projects/System/`. They are all a later session knows of the work: read them first, and write them as the work moves.
+
+| File | Holds | Write it |
+| --- | --- | --- |
+| `HANDOFF.md` | The work in progress: branches, pull requests, the Work in flight, what the operator was asked, the next step. | After every merge, release, submitted Work and answer from the operator, and before you stop. |
+| `coordinator.md` | What stays true for whoever coordinates: the operator's decisions and preferences, the machine, how the work is done. | In the turn a fact proves durable, or stops being true. |
+| `memory.md` | The Memory, which the Host gives every Worker with its Task ([setup guide](docs/operations/setup.md#give-a-project-its-memory)). | When every Worker needs the fact. |
+
+Write at those moments: a session ends without warning when its quota runs out, and what it had not written is lost. Replace a stale line instead of adding beside it. The notes are current when a new session could continue from them alone.
 
 ## Reuse before building
 
