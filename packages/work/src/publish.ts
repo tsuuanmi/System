@@ -17,9 +17,13 @@ type PullRequest = z.infer<typeof prSchema>
 type Outcome = NonNullable<WorkView['publication']>['attempts'][number]
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
-async function gh(args: string[]): Promise<string> {
+const gh = (args: string[]): Promise<string> => ghRun(['pr', ...args])
+
+async function ghRun(args: string[], input?: string): Promise<string> {
   try {
-    return (await run('gh', ['pr', ...args], { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: 20_000, maxBuffer: 4 * 1024 * 1024 })).stdout.trim()
+    const call = run('gh', args, { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: 20_000, maxBuffer: 4 * 1024 * 1024 })
+    if (input !== undefined) call.child.stdin?.end(input)
+    return (await call).stdout.trim()
   } catch (error) {
     const failure = error as Error & { code?: string | number; stderr?: string }
     throw new Error(failure.code === 'ENOENT' ? 'gh is not installed' : (failure.stderr || failure.message).trim())
@@ -101,6 +105,18 @@ export function inertMentions(text: string): string {
   return out.join('\n')
 }
 
+/** Ask the git host to render a Markdown body, as it would a comment on the repository, and answer whether the rendering holds a link that notifies a user or a team. Nothing is posted. The text goes in a JSON body on standard input, never as an argument. */
+export async function rendersMention(repository: string, body: string): Promise<boolean> {
+  const html = await ghRun(['api', 'markdown', '--input', '-'], JSON.stringify({ mode: 'gfm', context: repository, text: body }))
+  return /<[^>]*\bclass="[^"]*\b(?:user|team)-mention\b/.test(html)
+}
+
+/** A text fenced with a fence longer than any run of backticks in it, so nothing inside is rendered. */
+const fenced = (text: string): string => {
+  const fence = '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map(match => match[0].length + 1)))
+  return `${fence}\n${text}\n${fence}`
+}
+
 /** The first line of a review's comment: the role, the Worker and its model, the review Work and the head it read. */
 export const reviewLine = (worker: string, model: string | undefined, work: string, head: string): string =>
   `Reviewer: ${worker}, model ${model ?? 'not reported'}; review Work ${work}; head ${head}`
@@ -113,7 +129,12 @@ export async function postReview(repository: string, number: number, line: strin
     pr = await readPullRequest(repository, number, true)
     const earlier = found(pr)
     if (earlier) return { outcome: 'found', number, url: pr.url, comment: earlier.url }
-    await withBody(`${line}\n\n${inertMentions(text.trim())}\n`, file => gh(['comment', String(number), '--repo', repository, '--body-file', file]))
+    const body = text.trim()
+    const usual = `${line}\n\n${inertMentions(body)}\n`
+    const posting = await rendersMention(repository, usual)
+      ? `${line}\n\nThis text is shown as written, because rendered it would notify a user or a team.\n\n${fenced(body)}\n`
+      : usual
+    await withBody(posting, file => gh(['comment', String(number), '--repo', repository, '--body-file', file]))
     pr = await readPullRequest(repository, number, true)
     const posted = found(pr)
     if (!posted) throw new Error('the git host did not return the posted comment')
@@ -160,8 +181,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   const statement = (text: string): string => {
     for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
     text = text.replace(/(^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/gm, '$1[path outside repository]')
-    const fence = '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map(match => match[0].length + 1)))
-    return `${fence}\n${text}\n${fence}`
+    return fenced(text)
   }
   const fields = Object.entries(admitted.workflow.task ?? {}).flatMap(([name, field]) => {
     if (!Object.hasOwn(task, name) || (name === 'title' && !admitted.repair)) return []

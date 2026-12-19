@@ -1043,6 +1043,16 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   assert.equal(github().calls.length, calls)
 })
 
+test('inertMentions puts a mention in running text in a code span and leaves code spans and fenced blocks as written', () => {
+  const cases: [string, string, string][] = [
+    ['running text', 'Thanks @alice, see @org/team now.', 'Thanks `@alice`, see `@org/team` now.'],
+    ['inline code span after a space', 'run `git log --author @alice` now, @bob', 'run `git log --author @alice` now, `@bob`'],
+    ['after a ~~~ block holding a line of three backticks', '~~~\n```\n@alice\n~~~\n@bob', '~~~\n```\n@alice\n~~~\n`@bob`'],
+    ['inside a four-backtick block holding a line of three', '````\n```\n@alice\n````\n@bob', '````\n```\n@alice\n````\n`@bob`'],
+  ]
+  for (const [name, text, expected] of cases) assert.equal(inertMentions(text), expected, name)
+})
+
 test('a review pins the head of a recorded open pull request, goes to a Worker that did not write the change, and is posted once as one signed comment', { timeout: 90_000 }, async t => {
   await gitHost(t)
 
@@ -1064,6 +1074,7 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   const worktrees = await git(repo, ['worktree', 'list'])
   const remove = registerWorker('reviewer/1', ['review.finding'])
   t.after(remove)
+  setGithub(s => { s.users = ['someone', 'alice'] })
   const text = 'The criterion holds. @someone please look.\n\n```\n@kept\n```\n'
   const reviewer = async () => ({ status: 'succeeded' as const, text, model: 'model-r', prompt: 'p' })
   behave.worker = reviewer
@@ -1116,11 +1127,39 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   assert.equal(comment.body.split('\n')[0], `Reviewer: reviewer/1, model model-r; review Work ${done.id}; head ${human.commit}`)
   assert.ok(comment.body.includes('`@someone`'), 'a mention is shown and inert')
   assert.ok(comment.body.includes('```\n@kept\n```'), 'a code block is left as written')
+  assert.ok(!comment.body.includes('shown as written'), 'the usual case is posted rendered, without the sentence')
+  const renders = () => github().calls.filter((c: any) => c.args[0] === 'api')
+  assert.deepEqual(renders().map((c: any) => c.args), [['api', 'markdown', '--input', '-']], 'the comment is rendered once before it is posted')
+  assert.deepEqual([renders()[0].input.mode, renders()[0].input.context], ['gfm', 'test/project'])
+  assert.ok(renders()[0].input.text.includes('`@someone`'), 'the body that would be posted was rendered')
+  assert.ok(renders().every((c: any) => c.args.every((a: string) => !a.includes('someone'))), 'the text is no argument')
   assert.equal(view.publication!.comment, comment.url)
   assert.equal(view.publication!.number, number)
   const before = pr().comments.length
   await Promise.all([work.publish(done.id), work.publish(done.id)])
   assert.equal(pr().comments.length, before, 'posting again posts nothing')
+
+  // A mention the rewriting cannot make inert, which the git host renders as a link, is posted fenced as written; a failed rendering posts nothing.
+  const live = 'A stray `tick.\n\n@alice look\n\nAnother stray `tick.\n'
+  behave.worker = async () => { setGithub(s => { s.mode = 'fail-render' }); return { status: 'succeeded', text: live, model: 'm' } }
+  const fenceLive = await finished((await review({ context: 'Fenced.' })).work)
+  const unposted0 = await posted(fenceLive.id)
+  assert.equal(unposted0.publication!.attempts[0]!.outcome, 'failed')
+  assert.match(unposted0.publication!.reason!, /rendering failed/)
+  assert.equal(mine(fenceLive.id).length, 0, 'nothing is posted when the rendering fails')
+  setGithub(s => { delete s.mode })
+  await work.publish(fenceLive.id) // the automatic post may still be finishing
+  assert.notEqual((await work.publish(fenceLive.id)).publication!.attempts.at(-1)!.outcome, 'failed')
+  assert.equal(mine(fenceLive.id).length, 1)
+  const fencedBody: string = mine(fenceLive.id)[0].body
+  assert.equal(fencedBody.split('\n')[0], `Reviewer: reviewer/1, model m; review Work ${fenceLive.id}; head ${human.commit}`)
+  assert.ok(fencedBody.includes('shown as written, because rendered it would notify'))
+  assert.ok(fencedBody.endsWith(`\n\n\`\`\`\n${live.trim()}\n\`\`\`\n`), 'the text as written, fenced')
+  await work.publish(fenceLive.id)
+  assert.equal(mine(fenceLive.id).length, 1)
+  const rendered = (await import('../src/publish.ts')).rendersMention
+  assert.equal(await rendered('test/project', fencedBody), false, 'the fenced form renders no mention link')
+  assert.equal(await rendered('test/project', live), true)
 
   // The same review of the same head is the same Work; after a push it is a new review of the new head, and its Worker is given the Memory of the reviewed Work's Project.
   const same = await review({ context: 'Look at the tests.' })

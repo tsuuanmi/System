@@ -314,8 +314,15 @@ its reason names each Worker, a writer as `(wrote the change under review)`.
 comment on the pull request, as `publish` does: first
 `Reviewer: <Worker>, model <model>; review Work <id>; head <sha>`, then the text as
 the Worker wrote it, with each mention of a user outside a code block put in a code
-span, so it notifies nobody. The pull request's comments are read before posting, so
-a lost answer or a second try posts none. A failed post leaves the Work as it ended
+span, so it notifies nobody. That rewriting is exact only for the usual case, so
+before posting the Host asks the git host to render the comment (`gh api markdown`,
+mode `gfm`, the repository as context, the text as JSON on standard input). If the
+rendering holds a `user-mention` or `team-mention` link, the Host posts instead,
+under the same first line, one sentence saying the text is shown as written because
+rendered it would notify a user or a team, then the text as the Worker wrote it in a
+fenced block, whose fence is longer than any run of backticks in it. If the render
+request fails, nothing is posted and the outcome is `failed`. The pull request's
+comments are read before posting, so a lost answer or a second try posts none. A failed post leaves the Work as it ended
 with `publication.reason`, and `work.publish` tries again. A failed review posts
 nothing. `work show` gives the pull request (`publication.number`, `url`), the comment
 (`publication.comment`) and `reviews` (the reviewed Work, the head, the merge base).
