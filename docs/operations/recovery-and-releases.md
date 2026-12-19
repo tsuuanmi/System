@@ -89,8 +89,8 @@ Steps, with `<...>` for what differs between machines:
      that offers it;
    - one Task that does not fit its Workflow: it is refused, each path named.
 
-   A structured Task release rehearsal with four Works whose Tasks take a Worker
-   seconds takes about three minutes.
+   Such a rehearsal, four Works whose Tasks take a Worker seconds, takes about
+   three minutes.
 5. **Afterwards.** Stop the rehearsal's Host by its own process ID, remove the
    `accounts` link, and look for process scopes the run left behind:
    `systemctl --user list-units --all 'dsh-subprocess-*'`.
