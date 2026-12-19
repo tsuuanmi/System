@@ -203,7 +203,11 @@ old receipt; a new key must be validated against B. At this pin,
 [validation runs before lookup](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/index.ts#L451-L499),
 so the test is proposed, not covered by pinning alone. Add a drain variant:
 a durably admitted Task that lost its reply before dispatch is queued, not
-a lost Attempt. T3 now [leaves interrupted scheduled launches for receipt
+a lost Attempt. Conversely, a [saved Task Artifact can precede the admission
+event](https://github.com/tsuuanmi/System/blob/8704b2f21ba2174fdb68b0166a5a0f97da23fcf0/packages/work/src/index.ts#L515-L522).
+Reuse the same fixture: interrupt there and verify no Work or Attempt exists.
+An authorized exact retry on unchanged inputs admits once; losing the reply
+after admission returns the existing receipt. T3 [leaves interrupted scheduled launches for receipt
 reconciliation on startup](https://github.com/pingdotgg/t3code/blob/4b5a45b6c8f5c2da303adad5d19e315d2f19f611/apps/server/src/scheduledTasks/ScheduledTaskService.ts#L1704-L1717);
 reuse the distinction, not its scheduler.
 
