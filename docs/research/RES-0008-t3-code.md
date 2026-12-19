@@ -9,48 +9,130 @@ related: [RES-0009, RES-0011, architecture/system-architecture, governance/docum
 
 # T3 Code Evaluation
 
-**Recommendation:** Make the first read of a Work show the current owner, what is blocking progress, and the exact Artifact and Verdict. Let the caller own the conversational thread. Do not adopt T3 Code's thread store, runtime, user interface, or relay to achieve that.
+**Recommendation:** Borrow T3 Code's discipline about reconnect, settlement and
+reviewing the right version. Keep System's Work ledger and caller contract.
+A fresh caller should see the same Work, the evidence that actually exists and
+the next decision, without replaying a conversation or starting another run.
 
-**Evidence.** Read the public [T3 Code snapshot](https://github.com/pingdotgg/t3code/commit/c9b87b7616439cdaecd59f7b09f38e24559ede46) and source at that commit. Documentation describes product contracts; inspected code establishes a mechanism exists, not its latency, portability or correctness under fault. No live T3 Code instance, provider, device or System runtime was exercised. Everything below is a recommendation or an experiment, not a claim that System implements it.
+## Evidence and scope
 
-## Adoption decisions
+Source review at [T3 Code `b7d2c80`](https://github.com/pingdotgg/t3code/commit/b7d2c80ab99f4cb91e8048b9cc98712115ab135f) and comparison with
+[System `6a9a348`](https://github.com/tsuuanmi/System/commit/6a9a34830ea477285d01f0703c8d96d0ee9368e2). No live provider, paired device, relay or
+timing benchmark was exercised. The inventory covers features relevant to a
+durable Work control plane, including what to deliberately leave at the caller.
+A source mechanism is not proof of an operational guarantee.
 
-| Area | T3 Code at the pin | Judgment for System |
+**Task follow-up ([System #14](https://github.com/tsuuanmi/System/pull/14)).**
+Both Workflows use the same Task-to-Work admission contract. The new
+[`brainstorm` Host test](https://github.com/tsuuanmi/System/blob/7221a04698212960e66492054e9e53df3aac8875/packages/host/tests/work.test.ts#L237-L254)
+exercises a result Artifact without a repository. Keep Task intent separate
+from T3's chat and session IDs. In T1/T4, test a prose receipt as a control:
+reopen the same Work ID and retrieve its result without inventing a Git base,
+a Check Verdict or a second submission. Test mutable-ref recovery separately
+on `development`.
+
+## Strengths and implications
+
+| Strength | Evidence at the pin | System decision |
 | --- | --- | --- |
-| Threads and settlement | A [thread and provider session](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/docs/internals/00_glossary.md#L10-L42) are separate. [Turn completion](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/docs/internals/01_architecture.md#L50-L66) precedes checkpoint settlement; the server owns settlement status. | **Adopt the distinction.** Conversation, execution, verification and delivery have separate states. Report who can act and on what; never translate provider completion or an absent checkpoint into a passing Verdict. **Do not adopt** the thread database as an execution record. |
-| Durable state and restart | The [architecture](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/docs/internals/01_architecture.md#L30-L48) describes transactional events, projections, receipts and an outbox; the [EventSink](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/apps/server/src/orchestration-v2/EventSink.ts#L365-L413) orders commit and publication. The bounded retained log cannot rebuild every projection. | **Adapt** the separation between command acknowledgement and observed effects, plus the rule for unresolved outcomes. **Do not adopt** the retention model or imply that selected projections are sufficient proof of recovery. Compare particular fault cases, not whole engines. |
-| Event projections | [Connection runtime](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/docs/internals/09_connection-runtime.md#L43-L57) separates transport health, projection freshness and intentionally partial listings; its [reconnect contract](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/docs/internals/09_connection-runtime.md#L70-L79) commits cursors with data and does not replay mutations. [WireProjection](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/apps/server/src/orchestration-v2/WireProjection.ts#L290-L355) compacts selected history and event bodies using UTF-8 byte limits and a visible truncation marker; this is not a guarantee about the complete page size. | **Adapt** sequence-keyed, byte-bounded reads. Mark stale and incomplete explicitly and link to full evidence. **Do not adopt** a new WebSocket service or trim the underlying evidence. |
-| Permissions, accounts and devices | [Environment auth](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/docs/internals/04_environment-auth.md#L8-L44) separates an authenticated session from method scopes. [MCP invocation policy](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/apps/server/src/mcp/McpToolAccess.ts#L124-L177) checks write access and thread scope at dispatch. [Remote topology](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/docs/internals/05_remote.md#L1-L18) treats different routes as paths to the same execution environment. | **Adopt** check-at-call and separate identity, route and authority. Treat read-only and expired grants explicitly. **Do not adopt** upstream grant defaults, cross-device credential copies or a T3 Connect clone; remote routing is not authorization. |
-| Worktree and provider handoff | A [thread can get its own Git checkout](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/docs/user/thread-sidebar.md#L1-L9); threads sharing a checkout share its branch. [Portable handoffs](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/docs/user/portable-handoffs.md#L1-L20) bound conversation history and leave the new prompt intact. [Budget selection](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/packages/provider-core/src/server/handoffBudget.ts#L300-L355) uses byte costs and represents omitted context. | **Evaluate** a minimal handoff that preserves user intent, Work/Attempt IDs, repository/base, and exact evidence references with explicit omissions. A worktree is not a security boundary. Do not carry raw history or credentials across accounts/devices by default. |
-| Review and client UX | [Inline diff feedback](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/docs/user/diffs.md#L5-L27) lets users collect comments without losing the thread. The [PR watcher](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/apps/server/src/orchestration-v2/pullRequestWatch.ts#L55-L145) reads head SHA and checks. [Background push](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/docs/user/mobile-notifications.md#L3-L9) requires T3 Connect and opt-in. | **Adapt** scoped feedback as quoted evidence bound to its head and exact path. **Evaluate** a held-only notice after measuring missed interventions. A cached result or notification never authorizes approval or publication. **Do not adopt** a separate client or relay for this trial. |
+| Durable conversation distinct from provider execution | [Architecture](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/docs/internals/01_architecture.md#L30-L66) separates thread projection, provider turn completion and checkpoint settlement. | **Keep** caller-owned conversations and System-owned Work. **Adapt** the distinction between Attempt finished, Check settled, integrated and accepted; expose missing evidence explicitly. |
+| Ordered durable effects | [EventSink](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/orchestration-v2/EventSink.ts#L365-L413) commits before publication; [EffectOutbox](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/orchestration-v2/EffectOutbox.ts#L150-L172) distinguishes replay-safe effects from work bound to a process. | **Adapt** receipt and reconciliation rules. **Defer** an outbox or external effects until a specific effect requires them; a local branch is not authorization to publish. |
+| Freshness, recovery and bounded reads | [Connection runtime](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/docs/internals/09_connection-runtime.md#L43-L88) separates transport health, freshness, cached data and live subscription; reconnect does not replay mutations. [Wire projection](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/orchestration-v2/WireProjection.ts#L290-L355) bounds selected display fields by UTF-8 bytes. | **Adapt** explicit current/stale/unknown and read budgets. Preserve raw Artifact bytes; a truncation helper for display is not a paging algorithm. No additional timeline or WebSocket on this evidence. |
+| Portable handoffs and honest provider adapters | [Portable handoff](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/docs/user/portable-handoffs.md#L3-L20) bounds context and reports omissions. [Provider boundaries](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/docs/internals/03_providers.md#L7-L25) scope mutable state to provider instances and keep app IDs separate; [capabilities](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/docs/internals/03_providers.md#L42-L49) reflect native support. | **Keep** typed System Work/Attempt IDs and pinned Task/Memory. **Adapt** capability honesty and the omission marker. Do not carry transcripts, credentials or native session IDs to a replacement Worker. No new provider registry or ACP integration just for parity. |
+| Safe checkpoint and workspace review | [Checkpoint capture](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/orchestration-v2/CheckpointCaptureService.ts#L77-L110) recognizes durable outcomes; [restore safety](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/orchestration-v2/CheckpointRestoreSafety.ts#L202-L229) checks overlapping paths. | **Keep** detached Git worktrees and exact System capture. Qualify preservation of partial evidence only after the process has settled. **Avoid** restoring a shared or live workspace automatically. |
+| Exact-head review | [Diff feedback](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/docs/user/diffs.md#L5-L27) anchors review comments; [PR watcher](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/orchestration-v2/pullRequestWatch.ts#L68-L93) separates moved head and unavailable checks; [review guide](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/pullRequest/PullRequestReviewGuideService.ts#L495-L531) checks the head again before review. | **Adapt** a head-bound, advisory review record. Unknown or stale observations are not green; a forge rollup is not the configured System Check, a Verdict or an approval. Leave the diff viewer and merge controls to callers. |
+| Remote identity separate from route and permission | [Remote architecture](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/docs/internals/05_remote.md#L7-L18) separates environment identity from connection route, and [MCP access](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/mcp/McpToolAccess.ts#L125-L178) checks authority at dispatch. | **Adapt** this boundary for any future remote route. A device, execution Machine and provider Account are different. Do not port the auth stack, relay or agent credential injection. |
+| Opt-in alerts and outside callers | [Outside MCP callers and Bot events](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/docs/user/outside-agents.md#L28-L43) connect existing clients; [mobile push](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/docs/user/mobile-notifications.md#L3-L15) requires opt-in and T3 Connect. | **Defer** push infrastructure. If missing a decision is measured, send a held-only pointer from an authorized caller. The notice is neither a ledger nor permission, and the caller re-reads the Work before acting. |
+| Testing and measurable client costs | [Test guidance](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/docs/internals/15_testing.md#L5-L32) favors focused cases and persisted milestones over sleeps; [payload budgets](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/docs/internals/16_performance-regressions.md#L24-L63) distinguish summary and heavy detail. | **Adapt** a small deterministic fault suite in existing tests. Keep status lightweight, fetch evidence separately and measure actual payload/time before adding cursors or caching. Do not copy product-specific thresholds. |
 
-The pinned [root license](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/LICENSE) is MIT (T3 Tools Inc.). That is not permission to reuse the [branding](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/TRADEMARK.md) or hosted services; any actual code port must verify file-specific and dependency notices and retain required attribution. This report ports no code.
+**License and cost.** [MIT at the pin](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/LICENSE), T3 Tools Inc. This does not
+cover [branding](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/TRADEMARK.md) or confer use of hosted services. If copying
+any helper later, verify the exact file and dependencies and retain required
+notices. Switching to T3's store, client cache, provider runtime and relay would
+add lifecycles and a second authority surface. This plan ports no code.
 
-## First fit in System
+## How T3 Code handles a delegated Task
 
-[The existing Host fixture](https://github.com/tsuuanmi/System/blob/5cd01684036e34c843f1dd33768b4745d9e2fbe3/packages/host/tests/work.test.ts#L85-L121)
-already reopens the same Work by ID from a fresh MCP caller and reads its exact
-Check and Artifact evidence, with acceptance still unverified. The separate
-[Host-loss fixture](https://github.com/tsuuanmi/System/blob/5cd01684036e34c843f1dd33768b4745d9e2fbe3/packages/host/tests/work.test.ts#L189-L215)
-finds the Work with a lost Attempt; this is not resumption.
+T3's delegated Task is a child execution request, not the parent Thread or a
+provider turn. The [MCP input](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/packages/contracts/src/orchestratorMcp.ts#L194-L225)
+puts the prompt beside the target, role, isolation, wait mode and optional
+request ID. The [tool](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/mcp/toolkits/orchestrator/tools.ts#L94-L134)
+starts a child with that prompt, not the parent's chat history. Shared checkout
+is the default; the worktree option starts from the parent commit and excludes
+uncommitted edits. A timed-out wait does not cancel execution. This is distinct
+from [provider-native subagents](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/docs/user/subagents.md#L5-L20).
 
-A later [T3 connection snapshot](https://github.com/pingdotgg/t3code/blob/ceac7e8b3d4b29384ee13721b9859e75102186a1/docs/internals/09_connection-runtime.md#L43-L88)
-still distinguishes a live connection from fresh data and does not replay
-mutations on reconnect. Borrow that behavior for existing Work reads, not a
-second timeline. A small first test is
-[Artifact paging](https://github.com/tsuuanmi/System/blob/5cd01684036e34c843f1dd33768b4745d9e2fbe3/packages/artifacts/src/index.ts#L124-L148):
-with a legal byte limit smaller than the leading UTF-8 character, require a
-precise error or a page that advances within the byte limit without changing
-the text. This is a source-observed edge, not a production incident.
+The [receipt and status contract](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/packages/contracts/src/orchestratorMcp.ts#L272-L311)
+separates Task, child Thread and child Run IDs from live child work, pending
+question/approval and final summary. A finished provider turn can still leave
+child work pending. Reading final status can acknowledge delivery in T3; do
+not copy that side effect into System's ordinary Work reads. A summary or
+delivery acknowledgment is not a verified result.
 
-## Follow-up trial
+**Coordinator handoff.** Keep the Task brief self-contained: goal, expected
+output, scope and how to check it. Pin it with explicitly supplied context
+instead of reconstructing it from conversation. Keep Worker placement, model
+and step order in the existing request/Workflow boundaries; do not use the
+Thread ID as the Work identity. Use T1/T4 and add two focused cases:
+(a) retry the original request after a lost reply and confirm that the same
+Work exposes the original Task and creates no duplicate Attempt;
+(b) read an unresolved Work twice and show the exact pending reason without
+acknowledging delivery, resubmitting, or displaying a Verdict that does not
+exist. Where a real descendant exists, a terminal provider turn alone cannot
+mark the parent done. Do not add a Thread store, nested executor or mail system
+to make these tests pass.
 
-Use a synthetic Host and caller fixture; no product surface is assumed. Baseline: reopen the same Work without the proposed projection. Candidate: one status response with Work identity, checked subject, state age, waiting reason/owner, and evidence references. Keep the trial read-only except for simulated operations. Effect and Approval
-scenarios below are future fixtures, not current Development behavior.
+**Separate reading from delivery.** In T3, a completion acknowledgment can
+remove the last result from a queued parent wake and cancel that wake, or
+rewrite the batch if other results remain
+([queued wake reconciliation](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/orchestration-v2/Orchestrator.ts#L4454-L4526)).
+Keep System's
+[Work read](https://github.com/tsuuanmi/System/blob/7221a04698212960e66492054e9e53df3aac8875/packages/api/src/index.ts#L179-L184)
+observational. Extend the
+[existing reopen fixture](https://github.com/tsuuanmi/System/blob/7221a04698212960e66492054e9e53df3aac8875/packages/host/tests/work.test.ts#L98-L126)
+to read a terminal Work and its Artifact twice from different callers. Work
+events, Attempts, acceptance and evidence references must not change. This
+guards the boundary without building parent wakes or delivery state.
 
-1. **Recovery:** Disconnect after a simulated effect accepts but before the receipt arrives; restart and reopen twice with reconciliation unavailable. Both reads show the same Work and unresolved outcome with no repeated mutation. Make reconciliation available and verify it records the applied result exactly once. A lost provider process is not evidence of settlement.
-2. **Stale and partial reads:** Feed duplicate/reordered events, an outdated cursor, and a multibyte over-limit entry. Do not move the cursor ahead of applied state, discard the large entry silently, or mark an unlisted Work deleted. Provide a route to full evidence. Switch the commit while the old result is cached; the old Verdict cannot qualify the new head.
-3. **Authority and handoff:** Revoke a token between discovery and simulated dispatch. Deny the write. Use a separately authorized caller on a second device to reopen the same scoped Work; evidence identity stays stable and authority does not increase. A caller without that scope cannot read it. A proposed handoff keeps every required reference or reports it missing, retains an omitted-count flag for optional context, and never deletes an unconfirmed live checkout.
-4. **Operator value:** Use eight paired, shuffled scenarios, including one approved-but-not-applied, one held, one verified and one stale. Proceed to a larger trial only if the candidate reduces median time to choose the correct next action, with zero wrong approvals and zero stale/unsupported passes. Eight cases are a screening threshold, not an error-rate estimate.
+**Budget the whole synthesis prompt.** T3 budgets transferred context while
+reserving space for the new request and omission notice
+([budget logic](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/packages/provider-core/src/server/handoffBudget.ts#L265-L305)).
+System [bounds each text output](https://github.com/tsuuanmi/System/blob/7221a04698212960e66492054e9e53df3aac8875/packages/work/src/index.ts#L232-L262),
+then [combines the Task, Memory and declared inputs](https://github.com/tsuuanmi/System/blob/7221a04698212960e66492054e9e53df3aac8875/packages/runtime/src/index.ts#L32-L52).
+In `work`/`runtime`, use two UTF-8 Artifacts that fit separately but exceed
+an explicit test budget together. Refuse before the provider call, naming the
+inputs and limit; do not silently omit a proposal or cut the Task. Under the
+limit, deliver both exact inputs in order. This is a candidate test, not an
+observed provider failure or a reason to import T3's context transfer.
 
-Stop if the test needs a new runtime, product UI or scheduler to pass. Build a small projection first; consider a pure upstream helper only after the fixture proves a gap.
+**Admission is not proof of launch.** T3 associates an
+[observed provider-turn event with the live Attempt](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/orchestration-v2/RunExecutionService.ts#L2211-L2248)
+rather than reviving a stopped run. System currently
+[records dispatch before calling the Worker](https://github.com/tsuuanmi/System/blob/7221a04698212960e66492054e9e53df3aac8875/packages/work/src/index.ts#L232-L257).
+Extend T1 with a dropped-reply fixture before local spawn: recover the same
+Work and Attempt without another launch; report only recorded dispatch until
+start is observed. A local start alone does not prove provider delivery, a
+result, or safe retry. This is a projection and test first, not a new ledger.
+
+## Action plan for System
+
+The [existing Host fixtures](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/host/tests/work.test.ts#L85-L124)
+already reopen Work by ID and read exact evidence. The
+[Host-loss fixture](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/host/tests/work.test.ts#L194-L220)
+records a lost Attempt, not a resumed one. Extend those paths instead of
+building another store. Order below is a proposal, not a new merge gate.
+
+| Priority / owner | Smallest change or discriminating test | Exit evidence |
+| --- | --- | --- |
+| **T1 · now · `work`, `api`** | [Receipt lookup](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/work/src/index.ts#L425-L455) resolves a mutable ref first. Define retry by the same explicit key and original selector. Reconnect does a read, not an implicit resubmit. | Drop a response, move or remove the ref, restart and retry: same Work/base and one admission. Same key with a different selector is refused. |
+| **T2 · now · `artifacts`, `api`** | Extend [Artifact paging](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/artifacts/src/index.ts#L124-L148) to require progress or a clear error for a budget smaller than the next UTF-8 character. | Read an Artifact with an emoji and Vietnamese text through the same API using tiny pages; no repeated offset, replacement characters or changed bytes. |
+| **T3 · next · `work`, `git`** | Exercise the gap between [local ref creation and the recorded integration event](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/work/src/index.ts#L317-L325). Reuse the existing create-once Git rule. | Interrupt there and reopen twice. A matching ref settles once without dispatch; a conflicting ref is not moved and is not reported integrated. |
+| **T4 · next · `api`, caller, `artifacts`** | Prototype the smallest Work read with exact subject, wait reason/owner if known, state age and evidence refs. Add advisory head/path/range feedback only if needed. | Paired reviews cover pending Check, failed Check, unavailable Artifact and head advance. No stale pass or unrelated evidence; measure time to correct next action and response bytes against today's read. |
+| **T5 · next · `runtime`, `work`** | Extend Account fallback tests: edit live Memory after admission and switch to another eligible fake Worker. Distinguish unknown quota from provider-reported usage and do not silently select a default model for an explicit unsupported tier. | Same Work, original Task and pinned Memory, different Attempt and no credential/session transfer. An unsupported tier never dispatches; a new Work reads the updated approved Memory. |
+| **T6 · later · `host`, `api`, caller** | Before remote access or effects, qualify environment identity and live scope, and reconcile applied/absent/unknown separately from delivery. | Wrong environment or revoked scope stays denied. In a simulated accepted-before-ack case, two restarts do not repeat the write. Consider redacted held-only notices only if the Work read trial demonstrates a need. |
+
+Use disposable Git repositories, synthetic credentials if a fixture needs
+them, and no provider network calls. Review approval, remote delivery and
+effect cases are future fixtures, not current Development properties. Stop
+before adding UI, relay, thread storage, a provider registry or package if the
+existing seams meet the criteria.

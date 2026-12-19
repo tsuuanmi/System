@@ -9,60 +9,124 @@ related: [RES-0008, RES-0011, architecture/system-architecture, governance/docum
 
 # Orca Evaluation
 
-**Recommendation:** Learn from Orca's workspace lifecycle and clear separation
-of caller, execution host and provider sign-in. Start with reconnection and
-cleanup tests. Do not port the IDE, its orchestration store or its bot relay.
+**Recommendation:** Learn from Orca's workspace lifecycle and separation of
+caller, execution host and provider sign-in. First prove which Attempt owns a
+checkout, whether its processes have stopped, and which evidence survives.
+Use existing callers for handoff and reflection; do not port the IDE, relay,
+or orchestration store.
 
-[Orca](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/README.md#L18-L40) is the agent IDE maintained at
-`stablyai/orca`. Its useful product distinction is that remote worktrees,
-terminals, agent sessions and inbound Bots share a workspace the operator can
-return to. This is a source review at `b9eb07e6`, not a runtime benchmark or
-a claim that any of these features ships in System.
+## Evidence and scope
 
-| Topic | Evidence in Orca | Decision for System |
+Source review at [Orca `9953e0f`](https://github.com/stablyai/orca/commit/9953e0f7a456e1f5aceced2e9bc592644e2eee9f) and comparison against
+[System `6a9a348`](https://github.com/tsuuanmi/System/commit/6a9a34830ea477285d01f0703c8d96d0ee9368e2). Public code establishes the mechanism at
+the pin, not its fault tolerance or production fitness. Documentation describes
+the intended surfaces. No live Orca server, terminal, provider, Bot or paired
+device was exercised. The inventory covers transferable strengths and
+product-specific capabilities that System should leave outside the Host.
+
+**Task follow-up ([System #14](https://github.com/tsuuanmi/System/pull/14)).**
+Keep reflection tied to a caller's explicit Task. `brainstorm` already gives a
+prose-only Workflow with proposal and synthesis Artifacts; it is not a Bot
+scheduler, a repository-reflection permission or independent-provider proof.
+Keep O4 read-only: if a caller later chooses to submit a Task, the new Work
+has its own receipt and cannot claim a Verdict from an earlier Work.
+[PR #15](https://github.com/tsuuanmi/System/pull/15) illustrates maintenance
+by explicit Task, not a reason to make the Host choose work on a timer (O7).
+
+## Strengths and implications
+
+| Strength | Evidence at the pin | System decision |
 | --- | --- | --- |
-| Worktree placement | [Run modes](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/docs/site/content/docs/ways-to-run.mdx#L12-L21) distinguish local, direct SSH, a paired runtime server and per-workspace cloud compute. [SSH placement](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/docs/site/content/docs/ways-to-run.mdx#L34-L55) places Git and agents on the chosen host without moving the UI. | **Learn.** Make repository, base commit and execution host explicit before allocating a workspace. Start with approved machines and report why an environment is ineligible. Do not provision cloud compute or copy ignored files as a side effect. |
-| Creation and teardown | [Creation](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/src/main/runtime/workspaces/creation/runtime-local-worktree-materialization.ts#L84-L105) attempts to roll back a partial multi-repo setup without deleting a pre-existing branch. [Removal](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/src/main/ipc/worktrees/removal/register-worktree-removal-handlers.ts#L58-L107) scopes coalescing by host and worktree, refuses conflicting options and preserves a replacement checkout reported by approved nested removal. | **Adapt at the Git/Attempt boundary.** Record workspace identity and ownership separately from path. Keep captured evidence on cancellation. Restart must not remove a foreign or reused checkout, run concurrent removals, or claim a cleanup that could not be confirmed. |
-| Attempt supervision | [Orca Dispatches](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/docs/site/content/docs/cli/orchestration.mdx#L30-L40) carry completion authority for the current attempt. The [exit-proof helper](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/src/packages/process-host/src/retryable-process-exit-proof.ts#L1-L28) shares an in-flight proof and allows a later call to retry after an error or inconclusive result. | **Keep** Work and Attempt authoritative. **Evaluate** the small proof pattern only if existing process supervision cannot prevent double cleanup or mistaken exit. Missing contact is not proof of exit, and a stale Attempt cannot settle current Work. |
-| Remote devices and accounts | [Server docs](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/docs/site/content/docs/remote-servers.mdx#L8-L47) keep sessions and provider sign-ins on the server; registering accounts on a headless server is a server-side action. [Mobile](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/docs/site/content/docs/mobile.mdx#L27-L40) reports workspace health and supports account selection and usage. [Pairing and revocation](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/docs/site/content/docs/mobile.mdx#L57-L83) distinguish creation of access from removal. | **Learn** host-local account ownership, distinct caller identity, explicit availability and server-side revocation. Start with read-only Work and authorized Machine/Account status over MCP. Do not copy terminal-wide mobile access or make connection, account selection or caller identity grant provider credentials, repository access or publish rights. |
-| Bots and operator handoff | [Bots](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/README.md#L36-L40) take requests from tools such as Slack, GitHub and Linear. [Security docs](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/docs/site/content/docs/bots/security.mdx#L9-L20) distinguish agent execution on the owner's machine from connector traffic through Orca Cloud. [Result delivery](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/src/main/bots/bot-run-results.ts#L105-L148) avoids substituting another turn's result when the right one is unavailable. | **Adapt** the intake and evidence pattern, not the relay. Use a stated origin, one request receipt and a Work link; reopen the exact Artifact or Verdict. Treat messages as data, deduplicate delivery, and do not let being allowed to ask grant permission to approve or publish. |
+| Explicit execution placement | [Run modes](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/ways-to-run.mdx#L12-L21) distinguish local, SSH, paired servers and disposable compute. [Host dispatch](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/providers/execution-host-provider-dispatch.ts#L41-L98) chooses a host kind rather than silently running locally. | **Adapt** explicit Machine, repository and base identity, with an observable unavailable state. **Defer** provisioning, boot recipes and copying local/ignored files. |
+| Ownership-aware creation and cleanup | [Creation rollback](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/runtime/workspaces/creation/runtime-local-worktree-materialization.ts#L86-L107) protects a pre-existing branch; [removal](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/ipc/worktrees/removal/register-worktree-removal-handlers.ts#L58-L107) coalesces compatible removals and can preserve a replacement checkout. | **Keep** System's pinned detached worktrees. **Adapt** ownership and compare-before-cleanup, not a multi-repo workspace manager. Never treat a path alone or a completed deletion request as proof. |
+| Proof of process exit | [Group supervision](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/packages/process-host/src/posix-group-termination.ts#L33-L85) distinguishes leader exit from group exit; [exit proof](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/packages/process-host/src/retryable-process-exit-proof.ts#L1-L28) shares in-flight observations and repeats inconclusive ones. | **Adapt** a stopped/unknown distinction on the existing DSH subprocess seam. Consider a small helper only if an offline fixture proves that seam insufficient; never retry the execution or cleanup merely because observation failed. |
+| Settlement of a delegated Attempt | [Dispatch settlement](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/cli/orchestration/workers/orchestration-worker-settlement.ts#L4-L47) reads back the exact dispatch and result. [Orchestration](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/cli/orchestration.mdx#L211-L217) separates result, dormant session and process exit. | **Keep** Work and Attempt authoritative. Reject late completion from a superseded Attempt; do not equate result delivery with execution or cleanup. No second coordinator or ledger. |
+| Remote continuity and host-owned Accounts | [SSH reconnect](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/ssh.mdx#L70-L80) leaves execution on the remote. [Server docs](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/remote-servers.mdx#L17-L47) separate UI from the machine storing worktrees, running processes and signing into providers. | **Adapt** caller reconnect and explicit host-local sign-in. Distinguish client disconnect, Host loss and Account state; none is permission to move credentials or start on another machine. |
+| Device visibility and pairing lifecycle | [Mobile](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/mobile.mdx#L24-L47) surfaces workspace/host status and account usage; [pairing](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/mobile.mdx#L57-L83) supports removal; [runtime identity](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/runtime/hosts/identity/runtime-environment-identity-verification.ts#L28-L68) is checked independently of a route. | **Adapt** a scoped status path and revocation proof before any remote write. **Avoid** unrestricted terminal, files, browser or Account management via a new mobile app. Offline and revoked are different observations. |
+| Explicit Account and quota observations | [Account selection](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/claude-accounts/selection/claude-account-selection.ts#L216-L260) keeps Accounts scoped to the selected runtime. [Usage handling](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/rate-limits/service/service-result-policy.ts#L46-L79) tracks provenance and expiry. | **Adapt** one canonical login profile per independent Account and an explicit observation time/source. A backoff, failed probe or stale reading is not fresh provider usage; never fall back to a different login implicitly. |
+| Bots, read-only reflection and exact delivery | [Look Around](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/bots/index.mdx#L123-L133) reads and suggests without writing; [Bot access modes](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/bots/security.mdx#L34-L57) distinguish read-only from broader access. [Result delivery](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/bots/bot-run-results.ts#L105-L205) looks for the originating run and keeps evidence on a delivery failure. | **Adapt** a one-off read-only review and a bounded pointer to exact Work evidence. Do not copy broad default modes, turn requester into approver, or mistake result IDs for end-to-end delivery deduplication. No relay. |
+| Review and human handoff | [Diff annotations](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/review/annotate-ai-diff.mdx#L15-L26) group line-level feedback. [Workspace checkpoints](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/cli/worktree-checkpoints.mdx#L27-L46) make a blocker or next step easy to pick up. | **Adapt** concise handoff and optional advisory evidence bound to base, candidate and path. Keep conversation and review UI outside System. Never reapply stale feedback automatically or treat a checkpoint note as a Verdict. |
+| Scheduled preflight and notifications | [Automation precheck](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/cli/automations.mdx#L26-L46) separates target selection, run and skipped preflight. [Host push setting](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/notifications.mdx#L46-L61) distinguishes push delivery from local/live status. | **Defer** an automation scheduler. When authorized, use an existing timer as a caller with explicit target, refusal reason, budget and stop condition. If needed, send redacted held-only notices with a Work link; a notification never grants authority. |
 
-## First fit in System
+**License and cost.** The [root license](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/LICENSE#L1-L13) is MIT,
+Lovecast Inc. Before any small source port, verify the exact files and
+dependency notices and retain required attribution. An IDE, terminal relay,
+environment provisioner and connectors cover a broader problem and increase
+the access and lifecycle surface. None is required by the first experiments;
+this plan ports no code.
 
-Keep System's [locked detached worktrees](https://github.com/tsuuanmi/System/blob/5cd01684036e34c843f1dd33768b4745d9e2fbe3/packages/git/src/index.ts#L139-L154)
-and Work/Attempt ownership. The later
-[Orca server documentation](https://github.com/stablyai/orca/blob/62e1a6decd2058b2f21d3f2e28a1b61b4dc859f5/docs/site/content/docs/remote-servers.mdx#L19-L31)
-still separates caller UI from server-side execution, files and provider sign-in.
-Learn that separation; do not port the relay, IDE or terminal-wide device access.
+## How Orca handles a Task and Dispatch
 
-The [Runtime finalizer](https://github.com/tsuuanmi/System/blob/5cd01684036e34c843f1dd33768b4745d9e2fbe3/packages/runtime/src/index.ts#L127-L171)
-is a candidate for a focused ownership test: Git cleanup avoids deleting an
-unverified checkout path directly, but Runtime also removes its scratch parent.
-Verify that failed acquisition or cancellation preserves a checkout not acquired
-by the Attempt, and that a replacement at the same path survives cleanup. A lost
-Attempt does not prove process exit or cleanup. Reuse the existing Git and Runtime
-boundaries; consider the upstream exit-proof helper only if a fixture shows the
-current process supervisor cannot settle duplicate observations.
+An Orca **Run** groups Tasks and their inbox; a coordinator, not the Run,
+chooses where and when to launch. [Task creation](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/cli/orchestration/tasks/task-handlers.ts#L30-L68)
+takes a spec and optional parent/dependencies and returns a Task ID and state.
+The [store](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/runtime/orchestration/db/tasks/task-store.ts#L15-L90)
+rejects parents and dependencies outside the Run and starts a task pending if a
+dependency is not completed. [Successful settlement](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/runtime/orchestration/db/dispatch-context/attempt-task-settlement.ts#L16-L48)
+promotes eligible dependents. Orca's Task is therefore closer to a planned
+dependency node than System's pinned Task input. It is not a direct schema
+analogue.
 
-## Follow-up trial
+Worker launch produces a separate **Dispatch**. [Settlement](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/runtime/orchestration/db/dispatch-context/worker-report-settlement.ts#L79-L152)
+checks the Task/Dispatch association and handles repeats, inactive Dispatches
+and conflicts; a bare Task ID cannot prove execution. The [supervised loop](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/cli/orchestration.mdx#L68-L96)
+shows that a worker can finish successfully while reporting failing tests;
+an explicit retry starts another Dispatch for the same Task. A passive
+[note](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/cli/orchestration/tasks/task-handlers.ts#L121-L145)
+is not a status transition.
 
-1. In a disposable repository, start two isolated Attempts at one pinned base.
-   Interrupt the first after setup, create a replacement checkout at the same
-   path, and reconnect. Assert preserved evidence, no change to the original
-   tree or replacement, no duplicate cleanup, and no stale completion recorded.
-2. From a second authorized caller, reopen the same Work ID with no transcript.
-   Show who can act and the exact evidence or what is missing. Attempt the
-   same read or mutation after revocation and with the wrong repository scope;
-   require denial at the Host. Report offline status as unknown, not revoked
-   everywhere or currently healthy.
-3. Only then consider a connector pilot: one authorized request, one duplicate,
-   and one inaccessible output. Verify that no duplicate Work, unauthorized
-   effect or unrelated result is produced. No production credentials are needed
-   for these fixtures.
+**Coordinator handoff.** Keep planning and cross-Task priorities in the caller
+(or existing Item layer if applicable). Use Workflow dependencies only for
+steps of the same Work. Keep Task text immutable after admission; use a new
+Task/Work for changed intent, and an eligible new Attempt for retrying the same
+step. Extend O2 with late-result/duplicate-result tests keyed to Work + step +
+Attempt, and a failed-Check case where the Worker finishes but the candidate
+does not integrate. Confirm unresolved dependencies do not fabricate a ready
+step and an unconfirmed stop is not safe to retry. Do not add Orca's Run inbox,
+mutable Task graph or terminal identity to System.
 
-**License and trade-off.** The pinned [root license](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/LICENSE#L1-L13)
-is MIT, with copyright attributed to Lovecast Inc. That does not establish the
-license of every dependency or asset, or rights to the hosted relay. Before
-a direct code port, check the exact files and dependencies, record the commit,
-retain the copyright and permission notices, and show the port beats a smaller
-native or standard alternative on the same fixtures. No code port is proposed.
+**Preserve an unresolved question across caller handoff.** Orca's
+[mailbox hand-back](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/runtime/orchestration/db/messages/helper-mailbox-hand-back.ts#L11-L19)
+includes unanswered questions even when already read, and
+[keeps their IDs while changing delivery ownership](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/runtime/orchestration/db/messages/helper-mailbox-hand-back.ts#L39-L68).
+Try this first in the caller: hand off the exact unresolved Work, Attempt,
+question and responsible party, not the transcript or unread count. In a
+disposable handoff test caller A reads, caller B reopens the same unresolved
+question, and an obsolete answer or a progress note grants no approval and
+starts no Work. Do not port the mailbox or infer an Approval from an answer.
+
+**Readiness is not data provenance.** Orca's dependency settlement promotes
+ready Tasks; that path does not prove the caller received immutable input.
+System already [resolves declared `reads` to Artifact IDs](https://github.com/tsuuanmi/System/blob/7221a04698212960e66492054e9e53df3aac8875/packages/work/src/record.ts#L258-L271).
+Before relying on authored Workflows, extend the
+[Workflow parser fixture](https://github.com/tsuuanmi/System/blob/7221a04698212960e66492054e9e53df3aac8875/packages/work/tests/record.test.ts#L108-L120)
+to reject duplicate step IDs before dispatch: the
+[current schema](https://github.com/tsuuanmi/System/blob/7221a04698212960e66492054e9e53df3aac8875/packages/work/src/record.ts#L29-L43)
+checks unique `reads`, not step IDs. A unique-ID control must still resolve
+inputs in declared order. Bundled brainstorm already uses unique IDs; no
+failure was observed in it. Keep System's lineage; do not port the Run graph.
+
+## Action plan for System
+
+[System's existing Worktree helper](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/git/src/index.ts#L139-L154)
+keeps the pinned detached workspace; the
+[Runtime finalizer](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/runtime/src/index.ts#L127-L171) is where
+checkout ownership should first be tested. A
+[restarted Host](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/host/tests/work.test.ts#L194-L220) finds the
+same Work and reports a lost Attempt; that is not proof of process exit or resume.
+
+| Priority / owner | Smallest change or discriminating test | Exit evidence |
+| --- | --- | --- |
+| **O1 · now · `runtime`, `git`** | Use one owned-checkout fixture covering failed acquisition, cancellation, a replacement checkout at the same path and duplicate cleanup. Record cleanup as unresolved when its result is unknown. | Foreign or replacement checkout and base survive; the acquired checkout cleans only once. No success is reported for unconfirmed cleanup. |
+| **O2 · now · `runtime`, `work`, `host`** | Keep DSH subprocess; test whether the [group-drain path](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/runtime/src/index.ts#L217-L237) can confirm exit when a leader finishes before its child. Separately interrupt the Host before settlement and reopen twice. | No slot/worktree reuse until the old execution is settled; stale completion cannot advance the Work or start a second Check. Same Work and surviving evidence after restart. |
+| **O3 · next · `runtime`, `work`, `api`** | Validate canonical login identity and expose a reading's source, observed time and policy cooldown separately. Test the [existing quota refresh](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/work/src/index.ts#L139-L202) with a fake Clock/provider and stale samples. | Two aliases of one login do not inflate capacity. A failed probe does not freshen an old reading; unknown quota stays unknown, and an unavailable requested Account cannot silently become another login. |
+| **O4 · next · caller, `api`, `artifacts`** | With a trusted local or isolated caller and approved synthetic metadata, try one bounded reflection: evidence, disconfirming next check or stop; no automatic submission. Optional review feedback stays pinned to exact base/candidate/path. | Unavailable or stale evidence produces an explicit stop or re-read. The trial starts no Work and changes no repo. Compare useful proposals and review time against an ordinary read, not against an unmeasured agent count. |
+| **O5 · next if needed · caller connector, `api` reads** | Before any Bot pilot, model origin, exact Work/Attempt, Artifact ref and delivery outcome separately. Simulate a failed send, duplicate origin and a newer Work. | One origin receipt, no other run's evidence substituted, no auto-publish. A pointer alone is not permission; report unavailable or delivery unknown. |
+| **O6 · later · `host`, `runtime`, `api`** | Only if a measured need justifies another Machine, qualify one approved target. Test two hosts with the same path; select an offline or out-of-scope host and revoke a synthetic caller. | Never fall back to a different host; no credential transfer or unauthorized read/dispatch. Real remote operation also needs independent isolation and outage tests. No fleet manager or remote terminal. |
+| **O7 · later · caller** | If operator intervention is repeatedly missed, try a redacted notice keyed by Work and the transition requiring action. A scheduled preflight is read-only and stops when scope is missing. | No duplicate or stale notification authorizes action; re-read the Host. Keep the timer outside the Work ledger and report skipped runs. |
+
+Use disposable workspaces, stand-in processes and no real provider or connector.
+Do not infer remote authorization from the current local caller contract or an
+MCP read-only hint. The separate
+[T3 plan](RES-0008-t3-code.md#action-plan-for-system) owns receipt and
+freshness tests; reuse the same fixtures where they overlap.
