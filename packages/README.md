@@ -106,6 +106,9 @@ the table above.
 
 - **Browser Workers:** a permitted, measured capability gap; provider support,
   session isolation and authorized readback tested; selectable and off by default.
+  The gap is measured in the record: Works that waited because every capable
+  Account was busy or over its ceiling. A probe of the real site runs on a
+  schedule, so a change of the site is met by the probe before a Work meets it.
   Add a standalone `browser` package only if its dependencies, distribution or
   trust boundary require it.
 - **A distributable release:** today an install is a worktree of the repository in
@@ -115,6 +118,8 @@ the table above.
   code, never restores or rewrites records.
 - **Schedules:** duplicate-safe admission shown for a lost reply; the schedule
   position advances only after a matching Work receipt. A timer is a caller of
-  `api`, not a second scheduler or Work store.
+  `api`, not a second scheduler or Work store. It comes after the independent
+  review and the statistics of the [Plan](../PLAN.md), so that an unattended run
+  is judged from the record.
 - **Effects:** exact-subject Approval enforced; a lost mutation reply and an unknown
   outcome reconciled without a repeated external change.

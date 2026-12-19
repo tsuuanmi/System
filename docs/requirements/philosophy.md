@@ -39,6 +39,25 @@ Do not assume that today's AI cannot do the whole task. One capable Worker may c
 
 Agent count is not a goal. A split that has no such reason adds cost and coordination without adding trust.
 
+## Review sets the pace
+
+A Worker writes a change in minutes. Reading that change and proving it takes longer, so review is what limits how much work System can carry. The number of Works in flight follows what can be reviewed properly, and effort goes first to what makes a review surer and cheaper:
+
+- A pull request is reviewed by a Worker on another Account than the one that wrote the change. Its findings are ranked and posted on the pull request. They inform the Coordinator, and neither merge nor block.
+- A Worker's report and a passing Check are not acceptance. A change at a boundary with the outside is accepted on a real run ([evidence map](../../.agents/project.md#evidence-map)).
+
+The [Plan](../../PLAN.md) says when each is built.
+
+## Add on evidence
+
+Rules, checks and parts are added for what happened, not for what might:
+
+- A correction that was needed twice becomes an instruction in the repository: a line of `AGENTS.md` or a skill.
+- An instruction that was written and broken again becomes a deterministic check.
+- A new part (a package, a Workflow, a Gate) is added when a named Work failed for want of it, or when it removes an [Operator act](../../GLOSSARY.md). The [conditions for a deferred part](../../packages/README.md#before-a-deferred-part-is-added) still apply.
+
+Each release reports its size beside its changes: source lines, test lines, packages and documents. Growth that nobody decided is then seen.
+
 ## Get simpler as AI gets better
 
 System should be able to get simpler as AI gets better, instead of accumulating scaffolding. Remove scaffolding when a matched trial shows an existing tool meets the same criteria with less cost or operator effort. Preserve recovery, authority, the Work record and its evidence. The executor may change without rewriting the task or grandfathering an earlier result.
