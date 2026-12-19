@@ -4,6 +4,7 @@
  * Worker is started with.
  */
 import { mkdirSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, captureTree, IDENTITY, pin, removeWorktree } from '@system/git'
@@ -180,6 +181,9 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
     ...(outcome.quota === undefined ? {} : { quota: outcome.quota }),
   }
 }
+
+/** The Host home, which the launcher sets for every row. */
+export const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
 
 const MAX_STDOUT_BYTES = 64 * 1024 * 1024
 const MAX_STDERR_BYTES = 64 * 1024

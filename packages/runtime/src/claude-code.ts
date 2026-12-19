@@ -10,7 +10,7 @@ import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerPort, WorkerRequest, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, prompt, runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, hostHome, prompt, runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -280,9 +280,6 @@ function argvFor(command: string, model: string | undefined, settingsFile: strin
     'Monitor',
   ]
 }
-
-/** The Host home, which the launcher sets for every row. */
-const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
 
 /**
  * The Workers of the row, ready to run Attempts: one for each Account, or one on the operator's own login when the row

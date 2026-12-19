@@ -193,7 +193,19 @@ none**: it never uses the operator's own Codex login. It needs no credentials se
 because a Codex login is the file `auth.json` in a directory the CLI names by
 `CODEX_HOME`. An Attempt is the same as Claude Code's: the prompt, the final-result
 schema and its reading are shared, the change is captured as one commit, and usage is
-recorded. A Codex Worker has no `quota` function yet, so it stays `blind`.
+recorded.
+
+A Codex Worker says how much of its Account's quota is used. `quota` starts
+`codex app-server` with the Account's `CODEX_HOME` and the environment of an Attempt,
+asks `account/rateLimits/read` (no turn is run, nothing is spent) and ends the process
+once the answer is read, on abort, and after 20 s. The reading is one window for
+`primary` and one for `secondary`, each only when `usedPercent` is a number from 0 to
+100, named by its length: 300 minutes is `five_hour`, 10080 is `seven_day`, any other
+`<n>_minutes`; `resetsAt` (Unix seconds) becomes an ISO time. Nothing else of the
+answer is kept, neither the account id nor the credits. No window is `{}`; a home
+without `auth.json` is `signed-out` and the CLI is not started; an error answer that
+reads as signed out or out of quota is that `unavailable`; anything else it cannot read
+(CLI missing, crash, no answer in time) is `{}`. It never throws.
 
 ```yaml
 - id: codex
@@ -254,6 +266,12 @@ usage limit or a sign-in message is `unavailable` and the step moves to another 
   `{"type":"error","message":"..."}` line can appear for something the stream recovers
   from (a reconnect). An error carries nothing but its message.
 - With `CODEX_HOME` under `/tmp` the CLI warns on stderr; that is not a failure.
+- `codex app-server` speaks line-delimited JSON on stdin and stdout with `CODEX_HOME`
+  naming the login; no turn is run. After `initialize` (`clientInfo`) and the
+  `initialized` notification, `{"id":1,"method":"account/rateLimits/read"}` answered
+  `{"id":1,"result":{"rateLimits":{"primary":{"usedPercent":0,"windowDurationMins":300,"resetsAt":1797697780},"secondary":{"usedPercent":3,"windowDurationMins":10080,"resetsAt":1797916823},...},...}}`
+  within 2 s (`codex-cli 0.171.0`, 2026-12-19). Notifications can come in between; the
+  process does not exit by itself; a failed request answers `{"id":1,"error":{"code":...,"message":"..."}}`.
 - One Work through a Host that listed only a Codex Account, at the `economy` tier:
   the Worker wrote a function and its test in 39 s (102,923 input and 1,017 output
   tokens), the Check passed on the exact commit and the branch was created.

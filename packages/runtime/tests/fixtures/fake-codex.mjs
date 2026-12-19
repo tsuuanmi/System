@@ -5,9 +5,42 @@
  * write what the CLI saw (argv, environment, prompt, working directory, whether `auth.json` was in `CODEX_HOME`). It prints
  * the event lines of `codex exec --json` and writes the file of `-o`, as CLI 0.171.0 did.
  */
-import { existsSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, writeFileSync } from 'node:fs'
+import { createInterface } from 'node:readline'
 
 const argv = process.argv.slice(2)
+if (argv[0] === 'app-server') await appServer()
+else await exec()
+
+/**
+ * `codex app-server`: answers `initialize` and `account/rateLimits/read` on line-delimited JSON, from `app-server.json` in
+ * `CODEX_HOME`: `result` (the answer), `error` (its message), `notify` (a notification line first), `mode` (`garbage`,
+ * `exit`, `hang`). It writes what it saw to `app-server-seen.json` there and never exits by itself.
+ */
+async function appServer() {
+  const home = process.env.CODEX_HOME
+  const plan = JSON.parse(readFileSync(`${home}/app-server.json`, 'utf8'))
+  writeFileSync(`${home}/app-server-seen.json`, JSON.stringify({ argv, codexHome: home, pid: process.pid, canary: process.env.SYSTEM_TEST_CANARY }))
+  const reply = (message) => process.stdout.write(`${JSON.stringify(message)}\n`)
+  let initialized = false
+  for await (const text of createInterface({ input: process.stdin })) {
+    const message = JSON.parse(text)
+    if (message.method === 'initialize') reply({ id: message.id, result: { userAgent: 'fake' } })
+    else if (message.method === 'initialized') initialized = true
+    else if (message.method === 'account/rateLimits/read' && initialized) {
+      if (plan.mode === 'exit') process.exit(1)
+      if (plan.mode === 'hang') continue
+      if (plan.mode === 'garbage') reply({ id: message.id, result: 'nonsense' })
+      else {
+        if (plan.notify) reply({ method: 'account/rateLimits/updated', params: {} })
+        reply(plan.error === undefined ? { id: message.id, result: plan.result } : { id: message.id, error: { code: -1, message: plan.error } })
+      }
+    }
+  }
+  await new Promise(() => {})
+}
+
+async function exec() {
 let prompt = ''
 for await (const chunk of process.stdin) prompt += chunk
 const line = prompt.split('\n').find((l) => l.startsWith('FAKE '))
@@ -57,4 +90,5 @@ switch (plan.mode) {
     break
   default:
     throw new Error(`unknown mode ${plan.mode}`)
+}
 }

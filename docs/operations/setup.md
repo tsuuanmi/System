@@ -162,9 +162,10 @@ uses your own `~/.codex`.
            models: { economy: <model>, standard: <model>, frontier: <model> }
    ```
 
-3. **Restart the Host and look**, as above. A Codex Worker stays `blind`: it
-   cannot say yet how much of its quota is used, so a step goes to it only when
-   no Worker with a reading has headroom.
+3. **Restart the Host and look**, as above. `worker list` shows a Codex
+   Worker's reading, a `five_hour` and a `seven_day` window with the share used
+   and when it resets, and a step goes to the Account with the most headroom.
+   A signed-out Account shows `signed-out` instead.
 
 Use each login in one place. The refresh token changes when the CLI renews it,
 so a copy of `auth.json` left in another directory stops working once the Host

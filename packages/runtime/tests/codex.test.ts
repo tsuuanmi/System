@@ -20,7 +20,8 @@ async function setup(t: TestContext, config: CodexConfig = {}, signedIn = true) 
   const out = join(scratch(t), 'seen.json')
   const run = async (plan: Record<string, unknown>, over = {}) => worker!.run(await makeRequest(repo, { instructions: `Change the README.\nFAKE ${JSON.stringify({ out, ...plan })}`, ...over }))
   const seen = () => JSON.parse(readFileSync(out, 'utf8'))
-  return { repo, root, home, worker: worker!, run, seen }
+  const quotaSeen = () => JSON.parse(readFileSync(join(home, 'app-server-seen.json'), 'utf8'))
+  return { repo, root, home, worker: worker!, run, seen, quotaSeen }
 }
 
 test('a successful Attempt is one commit by System with the edits, the usage, the log and the prompt, and the CLI is run as the Account', BOUND, async (t) => {
@@ -95,3 +96,66 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   await run({ mode: 'noop' })
   assert.equal(seen().argv[seen().argv.indexOf('-s') + 1], 'workspace-write')
 })
+
+/** What `quota` reads: the stand-in answers `app-server` from `app-server.json` in the Account's home. */
+const plan = (home: string, body: Record<string, unknown>) => writeFileSync(join(home, 'app-server.json'), JSON.stringify(body))
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+test('quota reads the two windows of the Account, named by their length, and ends the CLI', BOUND, async (t) => {
+  const { worker, home, quotaSeen } = await setup(t)
+  const limits = { primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: 1797697780 }, secondary: { usedPercent: 3, windowDurationMins: 10080, resetsAt: 1797916823 }, credits: { balance: '9' } }
+  plan(home, { notify: true, result: { rateLimits: limits, accountId: 'acct-secret' } })
+  const reading = await worker.quota!(new AbortController().signal)
+  assert.deepEqual(Object.keys(reading), ['quota'])
+  assert.deepEqual(reading.quota!.windows, {
+    five_hour: { percentUsed: 0, resetsAt: new Date(1797697780_000).toISOString() },
+    seven_day: { percentUsed: 3, resetsAt: new Date(1797916823_000).toISOString() },
+  })
+  assert.ok(!Number.isNaN(Date.parse(reading.quota!.observedAt)))
+  assert.ok(!JSON.stringify(reading).includes('acct-secret'))
+  const seen = quotaSeen()
+  assert.deepEqual([seen.argv, seen.codexHome, seen.canary], [['app-server'], home, undefined])
+  assert.equal(alive(seen.pid), false, 'the process is gone')
+
+  plan(home, { result: { rateLimits: { primary: { usedPercent: 101, windowDurationMins: 300 }, secondary: { usedPercent: 40, windowDurationMins: 60, resetsAt: -1 } } } })
+  assert.deepEqual((await worker.quota!(new AbortController().signal)).quota!.windows, { '60_minutes': { percentUsed: 40 } })
+  plan(home, { result: { rateLimits: {} } })
+  assert.deepEqual(await worker.quota!(new AbortController().signal), {})
+})
+
+test('quota: signed out, an error answer, and what cannot be read', BOUND, async (t) => {
+  const { worker, home, quotaSeen } = await setup(t)
+  const ask = (signal = new AbortController().signal) => worker.quota!(signal)
+  plan(home, { error: 'Your refresh token was already used. Please log out and sign in again.' })
+  assert.deepEqual(await ask(), { unavailable: 'signed-out' })
+  plan(home, { error: "You've hit your usage limit. Try again later." })
+  assert.deepEqual(await ask(), { unavailable: 'quota' })
+  plan(home, { error: 'something else' })
+  assert.deepEqual(await ask(), {})
+  plan(home, { mode: 'garbage' })
+  assert.deepEqual(await ask(), {})
+  plan(home, { mode: 'exit' })
+  assert.deepEqual(await ask(), {})
+  plan(home, { mode: 'hang' })
+  const stop = new AbortController()
+  const reading = ask(stop.signal)
+  setTimeout(() => stop.abort(), 500)
+  assert.deepEqual(await reading, {})
+  assert.equal(alive(quotaSeen().pid), false, 'an aborted reading ends the process')
+
+  const missing = await setup(t, { command: '/nonexistent/codex' })
+  plan(missing.home, { result: {} })
+  assert.deepEqual(await missing.worker.quota!(new AbortController().signal), {})
+
+  const out = await setup(t, {}, false)
+  assert.deepEqual(await out.worker.quota!(new AbortController().signal), { unavailable: 'signed-out' })
+  assert.throws(() => quotaSeen2(out.home), /ENOENT/, 'the CLI was not started')
+})
+const quotaSeen2 = (home: string) => readFileSync(join(home, 'app-server-seen.json'), 'utf8')

@@ -3,12 +3,13 @@
  * Attempt's worktree and returning what it changed as one commit.
  */
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
+import { createInterface } from 'node:readline'
 import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { WorkerPort, WorkerRequest, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, prompt, runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, hostHome, prompt, runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -49,9 +50,6 @@ const configSchema = z
 export type CodexConfig = z.input<typeof configSchema>
 type Settled = z.output<typeof configSchema>
 type Signed = Settled['accounts'][number] & { home: string }
-
-/** The Host home, which the launcher sets for every row. */
-const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
 
 /** What the CLI's `--json` stream said. */
 interface Parsed {
@@ -137,8 +135,80 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
         const root = realpathSync(config.root)
         return runAttempt({ request, root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, request, turn, signed) })
       },
+      quota: (signal) => quotaOf(config, deps, signed, signal),
     }
   })
+}
+
+type Quota = NonNullable<WorkerResult['quota']>
+const QUOTA_TIMEOUT_MS = 20_000
+
+/** A window's name is its length, so a caller can read it; the two common ones are named as the Claude Code Worker names them. */
+const windowName = (minutes: unknown) => (minutes === 300 ? 'five_hour' : minutes === 10080 ? 'seven_day' : `${minutes}_minutes`)
+
+/** The `primary` and `secondary` windows of an `account/rateLimits/read` answer; a window without a share from 0 to 100 is left out. */
+function readWindows(result: unknown): Quota['windows'] {
+  const windows: Quota['windows'] = {}
+  const limits = (result as { rateLimits?: Record<string, any> } | null)?.rateLimits
+  for (const key of ['primary', 'secondary']) {
+    const w = limits?.[key]
+    if (!w || typeof w.usedPercent !== 'number' || !(w.usedPercent >= 0 && w.usedPercent <= 100)) continue
+    const resets = typeof w.resetsAt === 'number' && w.resetsAt > 0 ? new Date(w.resetsAt * 1000) : undefined
+    windows[windowName(w.windowDurationMins)] = { percentUsed: w.usedPercent, ...(resets && !Number.isNaN(resets.getTime()) ? { resetsAt: resets.toISOString() } : {}) }
+  }
+  return windows
+}
+
+/**
+ * Asks an Account how much quota is used: `codex app-server` answers `account/rateLimits/read` without running a turn. The
+ * process is ended once the answer is read, on abort and after `QUOTA_TIMEOUT_MS`. Only the two windows are kept. It never
+ * throws; what it cannot read is `{}`.
+ */
+async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime }, account: Signed, signal: AbortSignal): Promise<{ quota?: Quota; unavailable?: NonNullable<WorkerResult['unavailable']> }> {
+  if (!existsSync(join(account.home, 'auth.json'))) return { unavailable: 'signed-out' }
+  const stop = new AbortController()
+  const ended = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(QUOTA_TIMEOUT_MS)])
+  let handle: ReturnType<SubprocessRuntime['spawn']> | undefined
+  try {
+    const env: NodeJS.ProcessEnv = { ...workerEnv(), CODEX_HOME: account.home }
+    for (const key of Object.keys(process.env)) if (!(key in env)) env[key] = undefined
+    handle = deps.subprocess.spawn({ argv: [config.command, 'app-server'], cwd: account.home, env, signal: ended, graceMs: 2_000, stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: 1024 } } })
+    handle.done.catch(() => {})
+    handle.stdin!.on('error', () => {})
+    const send = (message: unknown) => handle!.stdin!.write(`${JSON.stringify(message)}\n`)
+    const answers = createInterface({ input: handle.stdout! })[Symbol.asyncIterator]()
+    const answer = async (id: number): Promise<any> => {
+      for (;;) {
+        const next = await Promise.race([answers.next(), new Promise<never>((_, reject) => ended.addEventListener('abort', () => reject(new Error('stopped')), { once: true }))])
+        if (next.done) throw new Error('the CLI ended without an answer')
+        let message: any
+        try {
+          message = JSON.parse(next.value)
+        } catch {
+          continue
+        }
+        if (message?.id === id) return message
+      }
+    }
+    send({ id: 0, method: 'initialize', params: { clientInfo: { name: 'system', title: 'System', version: '0' } } })
+    const hello = await answer(0)
+    if (hello.error) return {}
+    send({ method: 'initialized' })
+    send({ id: 1, method: 'account/rateLimits/read' })
+    const reply = await answer(1)
+    if (reply.error) {
+      const kind = vendorFailure(String(reply.error.message ?? ''))
+      return kind === 'quota' || kind === 'signed-out' ? { unavailable: kind } : {}
+    }
+    const windows = readWindows(reply.result)
+    return Object.keys(windows).length > 0 ? { quota: { observedAt: new Date().toISOString(), windows } } : {}
+  } catch {
+    return {}
+  } finally {
+    stop.abort()
+    handle?.terminate()
+    await handle?.done.catch(() => {})
+  }
 }
 
 async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, request: WorkerRequest, { worktree, dir, signal }: TurnContext, account: Signed): Promise<TurnOutcome> {
