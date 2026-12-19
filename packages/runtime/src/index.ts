@@ -102,6 +102,8 @@ export interface TurnContext {
 /** What the adapter found. A `failure` is the one-line reason the turn failed; without one the turn is taken as done. */
 export interface TurnOutcome {
   report?: WorkerReport
+  /** The CLI ended normally with a valid final result, including a blocked result. */
+  completed?: boolean
   failure?: string
   /** With a failure: the Worker itself could not work (out of quota, signed out), so another Worker may take the step. */
   unavailable?: WorkerResult['unavailable']
@@ -139,7 +141,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
- * failure, then success; only a success is captured, and nothing else carries a `change`. It never throws: whatever goes
+ * failure, then success. A completed final result keeps its change even when blocked. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
  * the Attempt directory are removed whatever happens.
  */
@@ -184,16 +186,18 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     }
     if (request.signal.aborted) return cancelled()
     if (timedOut) return { ...carry(outcome), status: 'failed', reason: `attempt timed out after ${describe(o.timeoutMs!)}` }
-    if (failure !== undefined) return { ...carry(outcome), status: 'failed', reason: failure, ...(outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }) }
+    if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker is blocked'
+    if (failure !== undefined && (text || !outcome.completed)) return { ...carry(outcome), status: 'failed', reason: failure, ...(outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }) }
     if (text) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
     try {
       const { repository, commit } = request.base!
       const subject = request.step
       const change = await captureTree(repository, worktree, commit, `system: ${subject} of ${request.work}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`, attemptEnv)
       await pin(repository, change.commit, attemptEnv)
+      if (failure !== undefined) return { ...carry(outcome), status: 'failed', reason: failure, ...(change.commit === commit ? {} : { change }) }
       return { ...carry(outcome), status: 'succeeded', change }
     } catch (error) {
-      return { ...carry(outcome), status: 'failed', reason: `could not capture the change: ${message(error)}` }
+      return { ...carry(outcome), status: 'failed', reason: `${failure === undefined ? '' : `${failure}; `}could not capture the change: ${message(error)}` }
     }
   } finally {
     clearTimeout(timer)

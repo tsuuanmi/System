@@ -37,6 +37,25 @@ sequence and current Artifact/Verdict references when known. An earlier pass
 does not establish the verdict on another subject or policy. A refreshed caller
 must inspect current state. A handoff does not transfer authorization.
 
+## Read a failed Worker's change
+
+A change step that ends with a valid final result but reports `blocked` or a
+criterion not met can leave a pinned commit on its failed Attempt. The Work
+stays failed and has no candidate, Check Attempt, branch or pull request.
+Interrupted Attempts (cancelled or timed out), unavailable logins (out of quota
+or signed out), CLI failures and invalid results keep nothing. A blocked Attempt
+that changed nothing has no commit.
+
+1. Run `system work show --work <work id>`. Read the failed step's Attempt,
+   its reason, report and optional `change.commit`. A capture failure is included
+   in the reason alongside the step failure.
+2. In the approved repository, run `git show <commit>` to read that exact change.
+   The commit is one commit on the first Work's base.
+3. Write a Task that names the failed Work and what remains to be done, then run
+   `system work submit --repository <repository> --task <task.yml> --ref <commit>`.
+   The new Work pins the kept commit as its base, and its Worker starts with
+   those files. This submits a separate Work; it does not resume the failed one.
+
 ## From a Work to `dev`
 
 For a workspace with a [pull request destination](setup.md#carry-a-work), the

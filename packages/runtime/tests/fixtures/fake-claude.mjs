@@ -83,16 +83,18 @@ switch (mode) {
     result({ structured_output: { status: 'done', reason: `wrote ${Object.keys(plan.files).join(', ')}` } })
     break
   case 'noop':
-    result({ structured_output: { status: 'done', reason: 'nothing to change' } })
+    result({ structured_output: { status: plan.status ?? 'done', reason: 'nothing to change' } })
     break
   case 'blocked':
     writeFileSync('half.txt', 'half done\n')
     result({ structured_output: { status: 'blocked', reason: 'the schema is missing' } })
+    if (plan.exit) process.exit(plan.exit)
     break
   case 'nostructured':
     result({ result: 'I forgot the schema' })
     break
   case 'quota':
+    writeFileSync('half.txt', 'interrupted edit\n')
     say({ type: 'result', subtype: 'success', is_error: true, result: 'You have hit your usage limit', api_error_status: 429, usage: {}, total_cost_usd: 0 })
     process.exit(1)
     break
@@ -106,6 +108,7 @@ switch (mode) {
     process.exit(3)
     break
   case 'hang': {
+    writeFileSync('half.txt', 'interrupted edit\n')
     // A grandchild in the same process group, so the test can see the whole group die.
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
     writeFileSync(plan.pids, JSON.stringify([process.pid, child.pid]))

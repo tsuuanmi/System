@@ -412,6 +412,7 @@ async function turnOf(
     // The CLI's own account, when it gave one; without a result event its exit status and the end of stderr are all there is.
     if (parsed.noResult) return { ...kept, failure: clip(`${config.command} ${exited ? status : 'printed no result event'}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
     if (parsed.message.startsWith('invalid structured final result:')) return { ...kept, failure: parsed.message }
+    if (parsed.report?.status === 'blocked') return { ...kept, completed: !exited, failure: clip(parsed.message) }
     // The HTTP status the CLI reports says it first; its words are read only where it gives none.
     const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message)
     // Out of quota or signed out is about the login, not the Task: the controller may ask another Worker.
@@ -419,7 +420,7 @@ async function turnOf(
     return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'claude')}: ${parsed.message}` : parsed.message) }
   }
   if (exited) return { ...kept, failure: clip(`${config.command} ${status}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
-  return { ...kept, ...(parsed.text === undefined ? {} : { text: parsed.text }), ...(parsed.summary === undefined ? {} : { summary: parsed.summary }) }
+  return { ...kept, completed: true, ...(parsed.text === undefined ? {} : { text: parsed.text }), ...(parsed.summary === undefined ? {} : { summary: parsed.summary }) }
 }
 
 export function apply(ctx: Context, config: unknown): void {

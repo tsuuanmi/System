@@ -201,6 +201,7 @@ export function fold(record: WorkRecord): WorkState {
         // A Worker that was out of quota or signed out says nothing about the Task: the step is open again, for another Worker.
         const open = step.kind === 'worker' && event.status === 'failed' && event.unavailable !== undefined
         if (open) attempt.unavailable = event.unavailable
+        if (event.status === 'failed' && event.change !== undefined) attempt.change = event.change
         if (event.report !== undefined) attempt.report = event.report
         if (event.summary !== undefined) attempt.summary = event.summary
         if (event.log !== undefined) attempt.log = event.log

@@ -11,7 +11,7 @@ import { join, resolve as resolvePath } from 'node:path'
 import { after, before, beforeEach, test, type TestContext } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
-import { ApiError, type Input, type WorkView } from '@system/api'
+import { ApiError, workView, type Input, type WorkView } from '@system/api'
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
 import { inertMentions, publicationBody } from '../src/publish.ts'
 import { fold } from '../src/record.ts'
@@ -150,6 +150,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(candidate.parent, base, 'the candidate is one commit on the pinned base')
   assert.equal(await resolve(repo, `${candidate.commit}^`), base)
   assert.equal(view.status, 'succeeded')
+  assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
   assert.deepEqual(view.workflow, { id: 'development', version: 4 })
@@ -553,7 +554,7 @@ test('stopping the Host cancels the running Attempt, and a restart finds every W
   assert.deepEqual({ work: again.work, status: again.status, duplicate: again.duplicate }, { work: done.id, status: 'succeeded', duplicate: true }, 'the request still finds its Work')
 })
 
-test('the controller refuses wrong criterion IDs and keeps reports with unmet criteria before the Check', async () => {
+test('the controller refuses wrong criterion IDs and keeps failed changes with unmet criteria before the Check', async () => {
   for (const status of ['unmet', 'blocked', 'worker-blocked'] as const) {
     const blockedReport = { ...report, status: status === 'worker-blocked' ? 'blocked' as const : 'done' as const, criteria: [{ ...report.criteria[0]!, status: status === 'worker-blocked' ? 'unmet' as const : status }] }
     behave.worker = async request => ({ status: status === 'worker-blocked' ? 'failed' : 'succeeded', reason: status === 'worker-blocked' ? 'the Worker is blocked: needs a decision' : undefined, report: blockedReport, change: await change(request.base!) })
@@ -564,7 +565,38 @@ test('the controller refuses wrong criterion IDs and keeps reports with unmet cr
     assert.equal(view.candidate, undefined)
     assert.equal(view.check, undefined)
     assert.deepEqual(view.steps[0]!.attempts[0]!.report, blockedReport)
+    const attempt = workView.parse(view).steps[0]!.attempts[0]!
+    assert.equal(attempt.status, 'failed')
+    assert.ok(attempt.change, 'work show names the failed Attempt’s change')
+    assert.equal(view.reason, `step implement failed: ${status === 'worker-blocked' ? 'the Worker is blocked: needs a decision' : 'the Worker is blocked'}; criteria not met: add-file`)
+    assert.equal(view.steps[1]!.attempts.length, 0)
+    assert.equal(await branch(view.id), undefined)
+    assert.deepEqual(view.integration, { state: 'pending' })
+    assert.equal(seen.check.length, 0)
+    if (status === 'unmet') {
+      const kept = attempt.change
+      behave.worker = async request => {
+        assert.equal(request.base!.commit, kept.commit)
+        const tree = join(scratch, 'resubmitted-worktree')
+        await addWorktree(repo, tree, request.base!.commit)
+        try {
+          assert.equal(readFileSync(join(tree, 'added.txt'), 'utf8'), 'new\n')
+        } finally { await removeWorktree(repo, tree) }
+        return { status: 'succeeded', change: await change(request.base!, 'continued.txt') }
+      }
+      const receipt = await submit({ ref: kept.commit })
+      assert.equal(receipt.base!.commit, kept.commit)
+      assert.equal((await finished(receipt.work)).status, 'succeeded')
+      seen.check = []
+    }
   }
+  behave.worker = async () => ({
+    status: 'failed',
+    reason: 'the Worker is blocked; could not capture the change: broken git',
+    report: { ...report, criteria: [{ ...report.criteria[0]!, status: 'unmet' }] },
+  })
+  const captureFailed = await finished((await submit()).work)
+  assert.equal(captureFailed.steps[0]!.attempts[0]!.reason, 'the Worker is blocked; could not capture the change: broken git; criteria not met: add-file')
   for (const [criteria, reason] of [
     [[{ ...report.criteria[0]!, id: 'unknown' }], /unknown.*add-file/],
     [[], /add-file.*missing/],

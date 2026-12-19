@@ -96,7 +96,15 @@ matches the report to the pinned Task: unknown, missing or repeated IDs fail as 
 invalid final result. Any criterion not met blocks the step, even with
 `status: done`; no candidate or Check follows. If the Worker itself ends blocked,
 the Attempt keeps its reason followed by the IDs of criteria not met. `work.show` returns the report on the Attempt, including a blocked
-one. System checks presence and IDs, never the truth of evidence. Text steps
+one. A failed Attempt's captured commit is returned as `change` on that Attempt,
+never as the Work's candidate: no Check, branch or pull request follows it.
+The Runtime keeps a change only after a valid final result, including blocked
+or unmet criteria; interrupted, unavailable and invalid-result Attempts keep
+nothing, and a blocked Attempt that changed nothing has no commit. A capture
+failure is kept alongside the step's failure reason.
+A Coordinator can read or reuse the commit through the
+[recovery procedure](../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
+System checks presence and IDs, never the truth of evidence. Text steps
 report no criteria. Records pinned before Task declarations remain readable by
 `work.list` and `work.show`; they need not run.
 
