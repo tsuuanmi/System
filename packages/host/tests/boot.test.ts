@@ -74,6 +74,26 @@ test('without a command the Host prints its usage and exits 2', (t) => {
 })
 
 /** The operator's own layer over the Profile: `cordis.patch.yml` in the Host home. */
+test('unit prints a systemd user unit that serves from this checkout with this Node, and boots nothing', (t) => {
+  const home = scratch(t)
+  const node = resolve(process.execPath, '..')
+  const result = host(['unit'], { SYSTEM_HOME: home, PATH: `/opt/a/bin:/usr/bin::/opt/a/bin:${node}` })
+  assert.equal(result.status, 0, result.stderr)
+  const lines = result.stdout.split('\n')
+  assert.ok(lines.includes(`ExecStart="${process.execPath}" "${launcher}" serve`), result.stdout)
+  // Node's own directory first, so a Worker and the Check find the same Node, corepack and pnpm the Host runs on.
+  assert.ok(lines.includes(`Environment="PATH=${node}:/opt/a/bin:/usr/bin"`), result.stdout)
+  assert.ok(lines.includes(`Environment="SYSTEM_HOME=${home}"`), result.stdout)
+  // Usage (2) and a Host already on this home (3) are not cured by starting again.
+  assert.ok(lines.includes('RestartPreventExitStatus=2 3') && lines.includes('Restart=on-failure') && lines.includes('WantedBy=default.target'), result.stdout)
+  assert.deepEqual(readdirSync(home), [], 'printing the unit boots nothing and writes nothing')
+
+  const own = host(['unit'], { HOME: home })
+  assert.equal(own.status, 0, own.stderr)
+  assert.doesNotMatch(own.stdout, /SYSTEM_HOME/, 'the default Host home needs no line')
+  assert.deepEqual(readdirSync(home), [])
+})
+
 function overrides(home: string, text: string): string {
   const file = join(home, 'cordis.patch.yml')
   writeFileSync(file, text)
