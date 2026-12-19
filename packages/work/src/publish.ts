@@ -1,7 +1,7 @@
 /** The first external Effect: git pushes and GitHub CLI calls, outside the record-writing lane. */
 import { execFile } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
@@ -22,6 +22,8 @@ const gh = (args: string[]): Promise<string> => ghRun(['pr', ...args])
 async function ghRun(args: string[], input?: string): Promise<string> {
   try {
     const call = run('gh', args, { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: 20_000, maxBuffer: 4 * 1024 * 1024 })
+    // A `gh` that exits before it reads closes the pipe: the write then fails with EPIPE, and the exit status is the answer.
+    call.child.stdin?.on('error', () => {})
     if (input !== undefined) call.child.stdin?.end(input)
     return (await call).stdout.trim()
   } catch (error) {
@@ -185,12 +187,25 @@ async function withBody<T>(body: string, use: (file: string) => Promise<T>): Pro
 export function repositoryPaths(text: string, prompts: string[], repository?: string): string {
   const roots = [repository, ...prompts.map(prompt => /^Your working directory is (\/.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
   for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
+  for (const machine of [homedir(), tmpdir()]) {
+    if (machine.length <= 1) continue
+    const escaped = machine.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    text = text.replace(new RegExp(`(?<![\\w.~-])${escaped}(?![\\w.-])[^\\s"'\`<>)\\]},;|*]*`, 'g'), '[path outside repository]')
+  }
   return text.replace(/(^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/gm, '$1[path outside repository]')
 }
 
+/** Each line of the Memory a Work was given, as it stands verbatim in a Worker's text, becomes `[line of the Memory]`. A line counts when, trimmed and without a leading list marker, it has at least 20 characters. A paraphrase is not caught. */
+export function withoutMemory(text: string, memory?: string): string {
+  if (!memory) return text
+  const lines = [...new Set(memory.split('\n').map(line => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').trim()).filter(line => line.length >= 20))].sort((a, b) => b.length - a.length)
+  for (const line of lines) text = text.replaceAll(line, '[line of the Memory]')
+  return text
+}
+
 /** Task and evidence only. Prompts supply the working-directory mapping, never their Memory. */
-export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[], fieldsFenced = false): string {
-  const statement = (text: string): string => fenced(repositoryPaths(text, prompts, admitted.repository))
+export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[], fieldsFenced = false, memory?: string): string {
+  const statement = (text: string): string => fenced(repositoryPaths(withoutMemory(text, memory), prompts, admitted.repository))
   const fields = Object.entries(admitted.workflow.task ?? {}).flatMap(([name, field]) => {
     if (!Object.hasOwn(task, name) || (name === 'title' && !admitted.repair)) return []
     const value = task[name]!
