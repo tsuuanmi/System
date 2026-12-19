@@ -6,7 +6,12 @@ System is designed to keep long-running work independent of the chat, device, or
 
 **[Build less. Reuse more. Verify outcomes. Stay replaceable. Do not build the wheel.](docs/requirements/philosophy.md)**
 
-**Product status:** Development phase. A Host run from a checkout carries one `development` Work end to end ([setup](docs/operations/setup.md)): a caller submits a Task through MCP or the command line, one Claude Code Worker changes a worktree, the repository's single Check runs on the exact candidate, and the caller reopens the Work by its ID. It also carries a `brainstorm` Work, whose steps write texts and change no repository. The controls a stable release needs and building System does not need yet (Verifiers, the full set of Checks, operator Approval, the sandbox) are turned off, not removed; each has the [event that turns it on](docs/architecture/component-boundaries.md#profile-and-the-development-phase).
+**Product status:** Development phase. A Linux Host carries a `development` Work
+through a local Claude Code or configured Codex Worker, runs the repository Check
+on the exact candidate, and lets the caller reopen the Work by ID. It also carries
+a `brainstorm` Work whose output is text, without changing a repository.
+See [Task and Work](docs/architecture/current-stack.md#task-workflow-and-work)
+and the [controls deferred in this phase](docs/architecture/component-boundaries.md#profile-and-the-development-phase).
 
 ## Start here
 
@@ -15,7 +20,8 @@ System is designed to keep long-running work independent of the chat, device, or
 | What should delegation feel like? | [Vision](docs/requirements/vision.md) |
 | What must System deliver? | [Purpose](docs/requirements/purpose.md) |
 | How does System decide what to build? | [Philosophy](docs/requirements/philosophy.md) |
-| What does System own, and what does it reuse? | [Architecture](docs/architecture/README.md) |
+| What does System run and reuse today? | [Current architecture](docs/architecture/current-stack.md) |
+| How is the control plane organized? | [Architecture](docs/architecture/README.md) |
 | What should we prove first? | [Plan](PLAN.md) |
 
 [Documentation](docs/README.md) · [Package index](packages/README.md) · [Glossary](GLOSSARY.md) · [Contributor guide](AGENTS.md)

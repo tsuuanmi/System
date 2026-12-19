@@ -16,7 +16,7 @@ The [Vision](vision.md) says what System aims for and the [Purpose](purpose.md) 
 
 ## Reuse order
 
-Start with the smallest option that can deliver a verified result:
+Start with the smallest option that can deliver a verified result. Compare keeping, configuring and replacing existing tools, including architecture, license, data and authority boundaries, and the cost of leaving.
 
 | Step | What it asks |
 | --- | --- |
@@ -32,7 +32,7 @@ The [architecture](../architecture/system-architecture.md#stack-and-reuse) recor
 
 Do not assume that today's AI cannot do the whole task. One capable Worker may carry a multi-step task from start to end. Split work only for a stated reason:
 
-- the parts are independent and can run in parallel;
+- a dependency or handoff makes a separate step necessary;
 - the parts need different expertise or access;
 - a separate check needs a separate Worker;
 - a measured benefit shows that splitting does better.
@@ -60,14 +60,10 @@ Each release reports its size beside its changes: source lines, test lines, pack
 
 ## Get simpler as AI gets better
 
-System should be able to get simpler as AI gets better, instead of accumulating scaffolding. Remove scaffolding when a matched trial shows an existing tool meets the same criteria with less cost or operator effort. Preserve recovery, authority, the Work record and its evidence. The executor may change without rewriting the task or grandfathering an earlier result.
+System should be able to get simpler as AI gets better, instead of accumulating scaffolding. Remove scaffolding when a matched trial shows an existing tool meets the same criteria with less cost or operator effort, without losing continuity or rollback. Preserve recovery, authority, the Work record and its evidence. The executor may change without rewriting the task or grandfathering an earlier result.
 
 ## Development phase
 
-Start with one exact-candidate build-and-test Check for integration. General
-Verifiers and the dedicated Sandbox plugin are not required to bootstrap the
-first slice, but the actual execution boundary must still meet the Work's
-isolation and data-access requirements. A passing Check is not acceptance of
-the whole Work. Expand the enabled profile at the documented milestones.
+Do not trade scope, isolation or evidence for a quicker loop.
 
 The canonical rule, including what is enabled when, is in [Component Boundaries](../architecture/component-boundaries.md#profile-and-the-development-phase); the reasons are in [ADR-0009](../decisions/ADR-0009-development-phase.md).

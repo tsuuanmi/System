@@ -49,6 +49,19 @@ The steps above run in the Development phase. The events that enable
 [Component Boundaries](docs/architecture/component-boundaries.md#profile-and-the-development-phase); `verifiers` is
 enabled before checkpoint 3.
 
+## Candidate follow-ups
+
+These are proposals from the [T3 Code](docs/research/RES-0008-t3-code.md),
+[Orca](docs/research/RES-0009-orca.md) and
+[Claude](docs/research/RES-0011-claude.md) comparisons, not released features or
+new admission rules. Reuse the existing caller contract and fixture suite.
+
+| Priority | Small change or decision | Exit evidence |
+| --- | --- | --- |
+| 1. Read and retry | Separate diagnostics from execution; harden Work receipt lookup before resolving a mutable Git ref. | Health checks do not mutate Work. A retry with the same key and request reads the original Work and base without dispatch; a different request is refused. |
+| 2. Recover and release | Reconcile an interrupted Attempt before reusing its execution slot. Qualify controlled update and rollback separately. | Two restarts keep the same Work and evidence without repeating uncertain execution. A disposable release trial verifies the serving PID and root after switch and rollback. |
+| 3. Reopen from a caller | Extend the current Work read, not the thread model. Try a Claude local Project thread before considering a remote connector or a separate Host transport. | A fresh caller reads the same current evidence or explicit missing data. Test non-advancing Artifact pages, exact checked subject, authority and environment support independently. |
+
 ## Measures
 
 The two measures and the baseline to beat are in the

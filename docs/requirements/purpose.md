@@ -7,7 +7,7 @@ related: [requirements/vision, requirements/philosophy, requirements/stability, 
 
 # Purpose
 
-System lets one operator delegate bounded work that stays reviewable across sessions, workers and devices. It owns continuity, authorization and evidence, not the entire AI toolchain.
+System is a durable Work control plane for one operator. It records authorized Work, immutable Artifacts, exact-subject evidence and unresolved decisions. Callers handle conversations; replaceable Workers handle execution.
 
 ## Target outcomes
 
@@ -17,11 +17,11 @@ System lets one operator delegate bounded work that stays reviewable across sess
 | Development | An application, service, tool or change meets the requested behavior on the exact version delivered. |
 | Scientific Research | A scoped claim or analysis has traceable sources or reproducible methods, with counterevidence, uncertainty and limitations stated. Confirming citations is not proof of the claim. |
 
-System plans three bundled Workflows, `engineering`, `development` and `research`, on one control plane: one Work ledger, one Artifact store, one set of contracts. They differ in method and acceptance criteria, not in engine. One Intent can combine them. The first slice in the [Plan](../../PLAN.md) implements only `development`: one Worker carries the whole task, and the merge Check is separate. During the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), added Workflows also keep one Worker step. No use case is qualified until the relevant checks pass.
+These are target outcomes, not three shipped Workflows. They use one Work ledger, one Artifact store and one set of contracts. The current slice and its limits are in [Architecture](../architecture/system-architecture.md#current-development-slice); rollout order is in the [Plan](../../PLAN.md).
 
 ## Requirements
 
-- **Use existing callers.** A caller such as Claude Projects can handle the conversation and coordination. Use MCP as the client boundary; keep the Work record independent of chat context.
+- **Use existing callers.** Reuse existing conversation and coordination tools, such as Claude Projects or Claude Code. Keep the Work record independent of chat history and use the shared caller contract through MCP or the CLI.
 - **Recover the same Work.** After an interruption, reopen by ID. Show what is running or waiting, what evidence remains, and who must act next. Do not promise that unrecorded context or partial output can be recovered.
 - **Verify before accepting.** Record the subject, criteria and verifier version so a Verdict cannot be applied to a changed result. Distinguish successful execution, passing checks and actual acceptance. While the Verifiers are disabled in the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), the single build-and-test Check can pass and make the exact candidate eligible for integration. Any Verdict for that Check applies only to its exact subject and criteria, not to the broader Work outcome. Without a Verifier for the Work outcome, show it as unverified and record any human acceptance separately.
 - **Act within delegated authority.** Require the relevant approval for sensitive or irreversible external changes. Hold unknown effects for reconciliation rather than retrying them blindly.
@@ -35,8 +35,8 @@ Do not build a second chat UI, project-memory system, general-purpose coordinato
 
 Two measures decide whether System is worth its cost: **accepted outcomes per operator act** and **cost per accepted outcome**. Compare them with the best authorized whole-task baseline.
 
-Use matched tasks, inputs and acceptance criteria. Record time, cost and operator actions from the first run, distinguishing Check results from human acceptance and Verifier judgments. Compare Verifier-qualified outcomes once `verifiers` is enabled.
+Match tasks, inputs, budgets and acceptance criteria with the direct whole-task baseline. Count an accepted deliverable once; include failed and repeated runs in total cost. Record operator time and interventions separately. Distinguish a Check pass, human acceptance and a Verifier judgment; compare Verifier-qualified outcomes once that evidence is available.
 
-Also report latency, repeat failures, escaped defects and recovery fidelity. State denominators, and report missing observations as unknown. Do not count messages or completed runs as accepted outcomes.
+Also report latency, repeat failures, escaped defects and recovery fidelity. State denominators, mark zero-denominator rates undefined, and report missing observations as unknown. Do not count messages or completed runs as accepted outcomes.
 
 [Architecture](../architecture/README.md) explains ownership. [Stable release qualification](stability.md) defines the evidence for a release claim.
