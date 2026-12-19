@@ -15,4 +15,4 @@ System is designed to keep long-running work independent of the chat, device, or
 | What does System own, and what does it reuse? | [Architecture](docs/architecture/README.md) |
 | What should we prove first? | [Plan](PLAN.md) |
 
-[Documentation](docs/README.md) · [Glossary](GLOSSARY.md) · [Contributor guide](AGENTS.md)
+[Documentation](docs/README.md) · [Package index](packages/README.md) · [Glossary](GLOSSARY.md) · [Contributor guide](AGENTS.md)
