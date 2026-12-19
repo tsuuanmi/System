@@ -7,19 +7,14 @@
  * involved, so a boot writes only what the rows themselves store.
  */
 import { mkdirSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
+import { hostHome } from '@system/api/socket'
 import { readiness, type LoaderView } from '../src/index.ts'
 
 const NAME = 'host'
 const USAGE = 'usage: host check    boot the Profile, print the state of every row as JSON, and exit\n'
 const PROFILE = resolve(import.meta.dirname, '..', 'cordis.yml')
-
-/** `SYSTEM_HOME`, or `~/.system`. Never DSH's default home, which another DSH installation may own. */
-function hostHome(): string {
-  return process.env.SYSTEM_HOME ? resolve(process.env.SYSTEM_HOME) : join(homedir(), '.system')
-}
 
 const args = process.argv.slice(2)
 if (args.length !== 1 || args[0] !== 'check') {
@@ -27,6 +22,7 @@ if (args.length !== 1 || args[0] !== 'check') {
   process.exit(2)
 }
 
+// Never DSH's default home, which another DSH installation may own.
 const home = hostHome()
 mkdirSync(home, { recursive: true, mode: 0o700 })
 // DSH's plugins place their files with `dshHomePath`, which reads this variable.

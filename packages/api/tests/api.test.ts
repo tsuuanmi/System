@@ -1,0 +1,153 @@
+/** The contract and its socket transport, over a real Unix socket in a temporary directory. */
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { connect, createServer } from 'node:net'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { ApiError, operationNames, operations, perform, type Handlers, type Result } from '../src/index.ts'
+import { call, request, serve, socketPath } from '../src/socket.ts'
+
+const SHA = 'a'.repeat(40)
+const base = { repository: '/repo', commit: SHA, tree: SHA }
+const view: Result<'work.show'> = {
+  id: 'work:1',
+  status: 'running',
+  waiting: 'the Worker',
+  workflow: { id: 'develop', version: 1 },
+  repository: '/repo',
+  base,
+  task: 'sha256:task',
+  steps: [],
+  integration: { state: 'pending' },
+  acceptance: 'unverified',
+  events: 1,
+  admittedAt: '2026-12-19T00:00:00.000Z',
+  updatedAt: '2026-12-19T00:00:00.000Z',
+}
+
+/** Handlers that record what they were given. */
+function handlers(seen: unknown[] = []): Handlers {
+  return {
+    'host.status': () => ({ ready: true, rows: [], works: { total: 0, running: 0 } }),
+    'work.submit': (params) => {
+      seen.push(params)
+      return { work: 'work:1', status: 'running', base, key: params.key ?? 'derived', duplicate: false }
+    },
+    'work.show': ({ work }) => {
+      if (work !== 'work:1') throw new ApiError('not_found', `no Work ${work}`)
+      return view
+    },
+    'work.list': () => ({ works: [] }),
+    'artifact.read': () => {
+      throw new Error('the store is on fire')
+    },
+  }
+}
+
+async function host(t: TestContext, table: Handlers = handlers()): Promise<string> {
+  const home = mkdtempSync(join(tmpdir(), 'system-api-'))
+  const path = socketPath(home)
+  const served = await serve(path, (name, params) => perform(table, name, params))
+  t.after(async () => {
+    await served.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+  return path
+}
+
+const code = (expected: string) => (error: unknown) => error instanceof ApiError && error.code === expected
+
+test('a call reaches its handler with the defaults filled in, and the result comes back', async (t) => {
+  const seen: unknown[] = []
+  const path = await host(t, handlers(seen))
+  const receipt = await call(path, 'work.submit', { repository: '/repo', task: 'do it' })
+  assert.deepEqual(receipt, { work: 'work:1', status: 'running', base, key: 'derived', duplicate: false })
+  assert.deepEqual(seen, [{ repository: '/repo', task: 'do it', workflow: 'develop', ref: 'HEAD' }])
+  assert.deepEqual(await call(path, 'work.show', { work: 'work:1' }), view)
+})
+
+test('parameters that do not fit the contract never reach the handler', async (t) => {
+  const seen: unknown[] = []
+  const path = await host(t, handlers(seen))
+  await assert.rejects(request(path, 'work.submit', { repository: '/repo' }), code('invalid_params'))
+  await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'x', surprise: true }), code('invalid_params'))
+  await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'x', workflow: 'research' }), code('invalid_params'))
+  assert.deepEqual(seen, [])
+})
+
+test('an error keeps its code across the socket: unknown operation, not found, and a handler that throws', async (t) => {
+  const path = await host(t)
+  await assert.rejects(request(path, 'work.destroy', {}), code('unknown_operation'))
+  await assert.rejects(call(path, 'work.show', { work: 'work:2' }), (error: unknown) => code('not_found')(error) && /no Work work:2/.test((error as Error).message))
+  await assert.rejects(call(path, 'artifact.read', { artifact: 'sha256:x' }), (error: unknown) => code('internal')(error) && /on fire/.test((error as Error).message))
+})
+
+test('a result that does not fit the contract is an internal error, not a reply', async (t) => {
+  const broken = { ...handlers(), 'host.status': () => ({ ready: 'yes' }) } as unknown as Handlers
+  const path = await host(t, broken)
+  await assert.rejects(call(path, 'host.status', {}), code('internal'))
+})
+
+test('no Host on the socket is "not connected", and a Host that never answers is "not answering"', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'system-api-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => code('not_connected')(error) && /not connected/.test((error as Error).message))
+
+  const mute = createServer(() => {})
+  await new Promise<void>((resolve) => mute.listen(socketPath(home), resolve))
+  t.after(() => mute.close())
+  await assert.rejects(call(socketPath(home), 'host.status', {}, { timeoutMs: 100 }), code('not_answering'))
+})
+
+test('serve replaces the socket file of a dead Host, answers several requests on one connection, and stops on close', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'system-api-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const path = socketPath(home)
+  const dead = createServer(() => {})
+  await new Promise<void>((resolve) => dead.listen(path, resolve))
+  // Closing a server unlinks its socket; a killed Host leaves it. Put a socket file back the way a kill would.
+  await new Promise<void>((resolve) => dead.close(() => resolve()))
+  const leftover = createServer(() => {})
+  await new Promise<void>((resolve) => leftover.listen(path, resolve))
+  leftover.unref()
+  const served = await serve(path, (name, params) => perform(handlers(), name, params))
+
+  const replies = await new Promise<string[]>((resolve) => {
+    const socket = connect(path)
+    let text = ''
+    socket.setEncoding('utf8')
+    socket.on('data', (chunk: string) => {
+      text += chunk
+      if (text.split('\n').length > 3) {
+        socket.destroy()
+        resolve(text.trim().split('\n'))
+      }
+    })
+    socket.write('{"jsonrpc":"2.0","id":"a","method":"host.status"}\nnot json\n{"jsonrpc":"2.0","id":7,"method":"work.list","params":{}}\n')
+  })
+  const byId = new Map(replies.map((line) => [(JSON.parse(line) as { id: unknown }).id, JSON.parse(line) as { result?: unknown; error?: { code: number } }]))
+  assert.deepEqual(byId.get('a')?.result, { ready: true, rows: [], works: { total: 0, running: 0 } })
+  assert.deepEqual(byId.get(7)?.result, { works: [] })
+  assert.equal(byId.get(null)?.error?.code, -32700)
+
+  await served.close()
+  leftover.close()
+  await assert.rejects(call(path, 'host.status', {}), code('not_connected'))
+})
+
+test('a Host home too long for a Unix socket is refused, and a regular file at the socket path is not removed', async (t) => {
+  assert.throws(() => socketPath(`/tmp/${'x'.repeat(100)}`), code('refused'))
+  const home = mkdtempSync(join(tmpdir(), 'system-api-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  writeFileSync(socketPath(home), 'not a socket')
+  await assert.rejects(serve(socketPath(home), async () => null), /EADDRINUSE/)
+})
+
+test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
+  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.list', 'artifact.read'])
+  for (const name of operationNames) {
+    assert.ok(operations[name].summary.length > 20, name)
+    assert.equal(operations[name].params.def.type, 'object', name)
+  }
+})

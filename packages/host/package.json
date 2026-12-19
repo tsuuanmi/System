@@ -14,6 +14,11 @@
     "@deepseek-ai/dsh-storage": "catalog:",
     "@deepseek-ai/dsh-storage-domain": "catalog:",
     "@deepseek-ai/dsh-storage-sqlite": "catalog:",
-    "@deepseek-ai/dsh-subprocess-local": "catalog:"
+    "@deepseek-ai/dsh-subprocess-local": "catalog:",
+    "@system/api": "workspace:*",
+    "@system/artifacts": "workspace:*",
+    "@system/runtime": "workspace:*",
+    "@system/verifiers": "workspace:*",
+    "@system/work": "workspace:*"
   }
 }

@@ -1,0 +1,165 @@
+/**
+ * The local transport of the caller contract: JSON-RPC 2.0 over a Unix socket in the Host home, one JSON object per line.
+ * It is wiring, not contract: `index.ts` names no transport.
+ *
+ * The framing, the error codes and the socket rules are those of System v1 (tsuuanmi/system-version-1 at c6276472,
+ * packages/host-protocol/src/index.ts and packages/host/src/serve.ts). Left behind: the hello handshake and its code
+ * version, the heartbeat, the operator socket and the Authority tiers.
+ */
+import { lstatSync, rmSync } from 'node:fs'
+import { connect, createServer, type Socket } from 'node:net'
+import { homedir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { ApiError, type ErrorCode, type Input, type OperationName, type Result } from './index.ts'
+
+/** A line longer than this is refused on either side; a long Artifact is read in parts. */
+const MAX_FRAME = 1024 * 1024
+/** How long `close` waits for requests in flight. */
+const STOP_GRACE_MS = 2000
+
+const CODES: Record<Exclude<ErrorCode, 'not_connected' | 'not_answering'>, number> = {
+  invalid_params: -32602,
+  unknown_operation: -32601,
+  internal: -32603,
+  refused: -32000,
+  not_found: -32004,
+}
+const NAMES = new Map<number, ErrorCode>(Object.entries(CODES).map(([name, code]) => [code, name as ErrorCode]))
+
+/** The Host home: `SYSTEM_HOME`, or `~/.system`. The Host, the CLI and the MCP server all find each other through it. */
+export function hostHome(env: NodeJS.ProcessEnv = process.env): string {
+  return env.SYSTEM_HOME ? resolve(env.SYSTEM_HOME) : join(homedir(), '.system')
+}
+
+/** Where a Host of `home` listens. `sockaddr_un` holds 108 bytes, so a long home is refused instead of truncated. */
+export function socketPath(home: string): string {
+  const path = join(home, 'host.sock')
+  if (Buffer.byteLength(path) > 100) throw new ApiError('refused', `the socket path ${path} is too long for a Unix socket; use a shorter Host home`)
+  return path
+}
+
+export interface Served {
+  /** Stops accepting, waits briefly for requests in flight, then closes every connection. */
+  close(): Promise<void>
+}
+
+/**
+ * Listen on `path` and answer each request line with `handle`. A socket file already there is removed first: the caller
+ * holds the Host lock, so the file is a dead Host's.
+ */
+export async function serve(path: string, handle: (operation: string, params: unknown) => Promise<unknown>): Promise<Served> {
+  if (lstatSync(path, { throwIfNoEntry: false })?.isSocket()) rmSync(path)
+  const sockets = new Set<Socket>()
+  const inflight = new Set<Promise<void>>()
+  let stopping = false
+
+  const answer = async (socket: Socket, line: string): Promise<void> => {
+    let requestId: number | string | null = null
+    const reply = (body: object) => void socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: requestId, ...body })}\n`)
+    let request: { id?: unknown; method?: unknown; params?: unknown }
+    try {
+      request = JSON.parse(line) as typeof request
+    } catch {
+      return reply({ error: { code: -32700, message: 'the request is not JSON' } })
+    }
+    if ((typeof request.id !== 'number' && typeof request.id !== 'string') || typeof request.method !== 'string') {
+      return reply({ error: { code: -32600, message: 'a request needs an id and a method' } })
+    }
+    requestId = request.id
+    try {
+      reply({ result: (await handle(request.method, request.params)) ?? null })
+    } catch (error) {
+      const code = error instanceof ApiError && error.code in CODES ? CODES[error.code as keyof typeof CODES] : CODES.internal
+      reply({ error: { code, message: (error as Error).message } })
+    }
+  }
+
+  const server = createServer((socket) => {
+    sockets.add(socket)
+    let buffered = Buffer.alloc(0)
+    socket.on('data', (chunk: Buffer) => {
+      buffered = Buffer.concat([buffered, chunk])
+      for (let end = buffered.indexOf(10); end >= 0; end = buffered.indexOf(10)) {
+        const line = buffered.subarray(0, end).toString('utf8')
+        buffered = buffered.subarray(end + 1)
+        if (stopping || !line.trim()) continue
+        const work = answer(socket, line).finally(() => inflight.delete(work))
+        inflight.add(work)
+      }
+      if (buffered.length > MAX_FRAME) {
+        socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32600, message: 'the request line is longer than 1 MiB' } })}\n`)
+        socket.end()
+      }
+    })
+    socket.on('error', () => {})
+    socket.on('close', () => sockets.delete(socket))
+  })
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject)
+    server.listen(path, () => {
+      server.off('error', reject)
+      resolve()
+    })
+  })
+
+  return {
+    async close() {
+      stopping = true
+      const closed = new Promise<void>((resolve) => server.close(() => resolve()))
+      let timer: NodeJS.Timeout | undefined
+      await Promise.race([Promise.allSettled([...inflight]), new Promise((resolve) => (timer = setTimeout(resolve, STOP_GRACE_MS)))])
+      clearTimeout(timer)
+      for (const socket of sockets) socket.destroy()
+      await closed
+    },
+  }
+}
+
+/**
+ * Ask the Host listening on `path` for one operation. No Host there is `not_connected`. No reply in time is
+ * `not_answering`: the Host may still have carried the request out, so reopen the Work before sending a write again.
+ */
+export function call<N extends OperationName>(path: string, name: N, params: Input<N>, options: { timeoutMs?: number } = {}): Promise<Result<N>> {
+  return request(path, name, params, options.timeoutMs ?? 30_000) as Promise<Result<N>>
+}
+
+/** `call` for an operation name and parameters that are only known at run time, as a CLI or an MCP tool has them. */
+export function request(path: string, name: string, params: unknown, timeoutMs = 30_000): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(path)
+    let buffered = ''
+    let settled = false
+    const settle = (act: () => void) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      socket.destroy()
+      act()
+    }
+    const timer = setTimeout(() => settle(() => reject(new ApiError('not_answering', `the Host did not answer ${name} within ${timeoutMs / 1000} s; it may still have carried it out`))), timeoutMs)
+    socket.setEncoding('utf8')
+    socket.on('connect', () => socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: name, params })}\n`))
+    socket.on('data', (chunk: string) => {
+      buffered += chunk
+      const end = buffered.indexOf('\n')
+      if (end < 0) {
+        if (buffered.length > MAX_FRAME) settle(() => reject(new ApiError('internal', 'the reply line is longer than 1 MiB')))
+        return
+      }
+      settle(() => {
+        try {
+          const message = JSON.parse(buffered.slice(0, end)) as { result?: unknown; error?: { code: number; message: string } }
+          if (message.error) reject(new ApiError(NAMES.get(message.error.code) ?? 'internal', message.error.message))
+          else resolve(message.result)
+        } catch {
+          reject(new ApiError('internal', 'the reply is not JSON'))
+        }
+      })
+    })
+    socket.on('error', (error: NodeJS.ErrnoException) => {
+      const absent = error.code === 'ENOENT' || error.code === 'ECONNREFUSED' || error.code === 'ECONNRESET'
+      settle(() => reject(new ApiError(absent ? 'not_connected' : 'internal', absent ? `not connected: no Host is listening on ${path}` : error.message)))
+    })
+    socket.on('close', () => settle(() => reject(new ApiError('not_connected', `not connected: the Host closed ${path} before it answered`))))
+  })
+}

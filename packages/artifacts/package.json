@@ -1,0 +1,15 @@
+{
+  "name": "@system/artifacts",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/dsh-attachment": "catalog:",
+    "@deepseek-ai/dsh-storage-domain": "catalog:",
+    "zod": "catalog:"
+  }
+}

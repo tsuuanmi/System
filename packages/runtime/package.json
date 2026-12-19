@@ -1,0 +1,20 @@
+{
+  "name": "@system/runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./claude-code": "./src/claude-code.ts"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/dsh-subprocess": "catalog:",
+    "@system/git": "workspace:*",
+    "@system/work": "workspace:*"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-app-boot": "catalog:",
+    "@deepseek-ai/dsh-subprocess-local": "catalog:"
+  }
+}
