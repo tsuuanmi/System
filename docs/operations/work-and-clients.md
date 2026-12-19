@@ -125,6 +125,37 @@ ranked findings. It is no Verdict, merges nothing and blocks nothing; the Coordi
 still decides. It is about the head it read: a later push needs a new review. With
 only the writer's Account offering the capability, the Work fails and says so.
 
+## Read the report
+
+`system work report [--since <time>] [--until <time>]` (the MCP tool `work_report`) gives one JSON object for
+a period. A Work is in the period by its admission time: at or after `since`, before `until`; without bounds,
+every Work the Host holds. It is computed when asked from the Work records and from the git host, which is
+read once for each pull request the period recorded (`gh` missing or signed out leaves each of them under
+`pullRequests.unknown` with the reason, and the rest of the report is given). It stores nothing.
+
+A pull request and the Works on it are one group: the Work that opened it and each repair that names that Work.
+
+- `works`: how many, by Workflow and by status.
+- `pullRequests`: recorded, and open, merged and closed now; `mergedWithoutRepair`; `repairWorks` and
+  `repairsPerPullRequest`; `unknown`.
+- `acceptedOutcomes`: the groups whose pull request is merged, and the input tokens, output tokens, cost and
+  Worker time of every Worker Attempt of those groups, failed ones and repairs included. A figure a Runtime did
+  not report is not guessed: `attemptsWithoutUsage` says how many Attempts reported nothing.
+- `criteria`: the acceptance criteria the Tasks of the Works that opened a pull request declared, and how many
+  of them the first Work's report said `met`.
+- `timeToMerge`: for merged groups, from the first Work's admission to the merge time the git host gives
+  (`count`, `medianMs`, `longestMs`).
+- `failures`: the failed Works by class, with their IDs: `criterion-not-met`, `check-failed`,
+  `check-no-verdict`, `attempt-lost`, `no-worker` (out of quota, signed out, none capable, or the writer of the
+  change under review), `branch-not-made`, and `other` with its reason. The class is read from the record's
+  steps, Attempts and Verdict, not from the words of a reason.
+
+A `review` Work is counted in `works` and in no group, and its cost is not a group's. What the report cannot know:
+a Work without a pull request (a prose Work, or a workspace without a destination) is counted as a Work and
+nowhere else, because the Host does not know whether its result was used; and Operator acts are not in it,
+because no record holds them yet: a Coordinator counts them at each release. A repair counts when the Work it
+names is in the period too.
+
 ## Client compatibility
 
 Prefer standard MCP SDK operations. Discover Tools and Resources at connection

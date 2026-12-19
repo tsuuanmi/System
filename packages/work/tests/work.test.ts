@@ -1339,3 +1339,39 @@ test('publication renders a summary without criteria as inert text', () => {
   const body = publicationBody(state, { title: 'A summary', goal: 'Choose a course.' }, [])
   assert.ok(body.includes('\n```\n@someone fixes #12 <b>summary</b>\n```\n'))
 })
+
+test('the report reads each recorded pull request from the git host once, stores nothing, and gives every one as unknown when gh is signed out', { timeout: 90_000 }, async t => {
+  await gitHost(t)
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), usage: { inputTokens: 7, outputTokens: 3 } })
+  const first = await publication((await submit()).work)
+  const since = first.admittedAt
+  const second = await publication((await submit()).work)
+  const repair = await publication((await work.submit({ workflow: 'development', repository: repo, task: { ...taskObject('Repair the first.'), title: 'Repair the first.', repairs: first.id } })).work)
+  assert.equal(repair.repairs, first.id)
+  // Earlier tests moved the clock: the period ends with the repair.
+  const period = { since, until: new Date(Date.parse(repair.admittedAt) + 1).toISOString() }
+  setGithub(s => { s.prs.find((p: any) => p.number === second.publication!.number).state = 'MERGED'; s.prs.find((p: any) => p.number === second.publication!.number).mergedAt = '2026-12-05T00:00:00Z' })
+  const puts: unknown[] = []
+  const put = ctx.artifacts.putText
+  ctx.artifacts.putText = (input) => { puts.push(input); return put(input) }
+  t.after(() => { ctx.artifacts.putText = put })
+  const events = () => work.list().map(one => [one.id, work.show(one.id)!.events])
+  const before = events()
+  const calls = () => github().calls.filter((c: any) => c.args[1] === 'view').length
+  const viewed = calls()
+  const result = await work.report(period)
+  assert.deepEqual([calls() - viewed, puts.length, events()], [2, 0, before], 'two reads of the git host, and no event or Artifact written')
+  assert.equal(result.works.total, 3)
+  assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
+  assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.criteria.declared, result.timeToMerge.count], [1, 7, 2, 1])
+  assert.equal(result.timeToMerge.longestMs, Date.parse('2026-12-05T00:00:00Z') - Date.parse(second.admittedAt))
+  // Bounds: a Work is in the period by its admission time.
+  assert.deepEqual((await work.report({ ...period, since: repair.admittedAt })).works.byWorkflow, { development: 1 })
+  assert.equal((await work.report({ ...period, until: repair.admittedAt })).works.total, result.works.total - 1, 'the end of the period is excluded')
+  assert.equal((await work.report({ until: '2000-01-01T00:00:00Z' })).works.total, 0)
+
+  setGithub(s => { s.mode = 'signed-out' })
+  const unread = await work.report(period)
+  assert.deepEqual([unread.pullRequests.recorded, unread.pullRequests.merged, unread.acceptedOutcomes.count, unread.pullRequests.unknown.map(one => one.work).sort()], [2, 0, 0, [first.id, second.id].sort()])
+  assert.match(unread.pullRequests.unknown[0]!.reason, /gh auth login/)
+})

@@ -16,6 +16,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
 | `src/publish.ts` | GitHub CLI lookup, draft publishing and repair comments, and the body made from Task and evidence. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a caller sees) and `nextMove` (events to what happens next). Both are pure. |
+| `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works, the state of each recorded pull request and the declared criteria. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
 | `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request. |
@@ -398,11 +399,11 @@ Resuming a Work interrupted under an Attempt is checkpoint 2 of the
 ## Tests
 
 `node --test "packages/work/tests/*.test.ts"`: the controller with stand-in ports
-on real storage and real git, and the record's moves alone. The whole path with the
+on real storage and real git, the record's moves alone, and the report over records written by hand. The whole path with the
 real Worker adapter and the real Check runner is
 [`packages/host/tests/work.test.ts`](../host/tests/work.test.ts).
 
-The one GitHub CLI stand-in is `tests/fixtures/gh.mjs`, used by in-process Work
+The one GitHub CLI stand-in (its state may hold `mergedAt` for a merged pull request) is `tests/fixtures/gh.mjs`, used by in-process Work
 and real Host publishing tests with a temporary bare remote. It checks explicit repository
 selection and refuses duplicate open pull requests, missing branches and signed-out
 logins as the supplied GitHub CLI contract does. Tests never reach GitHub.

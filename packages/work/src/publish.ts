@@ -12,7 +12,7 @@ import type { Criterion, Task } from './task.ts'
 
 const run = promisify(execFile)
 const fields = 'number,url,state,isDraft,baseRefName,headRefName,headRefOid'
-const prSchema = z.object({ number: z.number().int().positive(), url: z.string().url(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), isDraft: z.boolean(), baseRefName: z.string(), headRefName: z.string(), headRefOid: z.string().regex(/^[0-9a-f]{40}$/), comments: z.array(z.object({ body: z.string(), url: z.string() })).optional() })
+const prSchema = z.object({ number: z.number().int().positive(), url: z.string().url(), state: z.enum(['OPEN', 'CLOSED', 'MERGED']), isDraft: z.boolean(), mergedAt: z.string().nullable().optional(), baseRefName: z.string(), headRefName: z.string(), headRefOid: z.string().regex(/^[0-9a-f]{40}$/), comments: z.array(z.object({ body: z.string(), url: z.string() })).optional() })
 type PullRequest = z.infer<typeof prSchema>
 type Outcome = NonNullable<WorkView['publication']>['attempts'][number]
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)

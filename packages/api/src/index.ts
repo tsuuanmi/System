@@ -10,6 +10,7 @@ import { z } from 'zod'
 const id = z.string().min(1)
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
 const count = z.number().int().nonnegative()
+const time = z.string().refine((value) => !Number.isNaN(Date.parse(value)), 'not a time')
 
 /** An exact state of a repository. `parent` is the commit a captured change was made on. */
 export const gitTree = z.object({ repository: z.string(), commit: sha, tree: sha, parent: sha.optional() }).strict()
@@ -226,6 +227,33 @@ export const operations = {
     read: true,
     params: z.object({}).strict(),
     result: z.object({ works: z.array(z.object({ id, status: workStatus, repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()) }).strict(),
+  }),
+  'work.report': operation({
+    summary:
+      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, which acceptance criteria the first Work did not meet, how long a Task took to reach its merge, and why Works failed. ' +
+      'Computed from the Work records and the git host when asked; nothing is stored. A Work is in the period by its admission time.',
+    read: true,
+    params: z.object({ since: time.optional().describe('Include Works admitted at or after this time (ISO 8601).'), until: time.optional().describe('Include Works admitted before this time (ISO 8601).') }).strict(),
+    result: z
+      .object({
+        works: z.object({ total: count, byWorkflow: z.record(z.string(), count), byStatus: z.object({ succeeded: count, failed: count, running: count }).strict() }).strict(),
+        pullRequests: z
+          .object({
+            recorded: count, open: count, merged: count, closed: count, mergedWithoutRepair: count, repairWorks: count, repairsPerPullRequest: z.number().nonnegative(),
+            /** Pull requests whose state the git host could not give, with the Work that opened each and why. They are in no count of a state. */
+            unknown: z.array(z.object({ work: id, url: z.string().optional(), reason: z.string() }).strict()),
+          })
+          .strict(),
+        acceptedOutcomes: z
+          .object({ count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attempts: count, attemptsWithoutUsage: count })
+          .strict(),
+        criteria: z.object({ declared: count, met: count }).strict(),
+        timeToMerge: z.object({ count, medianMs: z.number().optional(), longestMs: z.number().optional() }).strict(),
+        failures: z.array(
+          z.object({ class: z.enum(['criterion-not-met', 'check-failed', 'check-no-verdict', 'attempt-lost', 'no-worker', 'branch-not-made', 'other']), works: z.array(id), reason: z.string().optional() }).strict(),
+        ),
+      })
+      .strict(),
   }),
   'worker.list': operation({
     summary:
