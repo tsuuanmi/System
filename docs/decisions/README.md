@@ -14,7 +14,8 @@ anything is implemented.
 - [ADR-0004 — Enforce operator authority at the execution boundary](ADR-0004-authorization-and-isolation.md) — proposed — Keep protected operations separate from untrusted Work and candidate code.
 - [ADR-0005 — Integrate only the candidate that passed its checks](ADR-0005-verified-integration-and-release.md) — proposed — Pin the tested candidate and approval, and separate integration from release.
 - [ADR-0006 — Use one Worker registry for replaceable runtimes](ADR-0006-replaceable-worker-runtimes.md) — proposed — Keep provider-specific execution and Account state behind capability contracts.
-- [ADR-0007 — Version Items and repository policy outside the checkout](ADR-0007-version-items-and-repository-policy.md) — proposed — Use pinned, immutable Item and repo-config versions with guarded current pointers.
+- [ADR-0007 — Version Items and repository policy outside the checkout](ADR-0007-version-items-and-repository-policy.md) — superseded-in-part — Use pinned, immutable Item and repo-config versions with guarded current pointers.
 - [ADR-0008 — Expose Work through MCP without moving authority](ADR-0008-mcp-tasks-events-and-operator-approval.md) — proposed — MCP presents durable Work, complete event pages, and confirmed operator actions.
 - [ADR-0009 — Use a lean gate during the Development phase](ADR-0009-development-phase.md) — accepted — Use one exact-candidate integration Check during Development; turn off general Verifiers, operator Approval, the sandbox of the Worker and of the Check, and the dedicated DSH Sandbox row until each is needed.
+- [ADR-0010 — Make the Task the unit of work and its pull request the record](ADR-0010-task-and-pull-request.md) — accepted — The Task is the unit of work: a structured request the Host checks when it is submitted. A Work that changed a repository has one pull request, which is its record, the place it is reviewed and what a Coordinator merges.
 <!-- docs:end index:decision -->

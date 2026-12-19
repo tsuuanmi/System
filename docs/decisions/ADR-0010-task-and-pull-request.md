@@ -1,0 +1,185 @@
+---
+id: ADR-0010
+type: decision
+status: accepted
+date: 2026-12-19
+summary: "The Task is the unit of work: a structured request the Host checks when it is submitted. A Work that changed a repository has one pull request, which is its record, the place it is reviewed and what a Coordinator merges."
+supersedes: [ADR-0007]
+related: [requirements/philosophy, operations/work-and-clients, ADR-0002, ADR-0003, ADR-0005, ADR-0009]
+---
+
+# Make the Task the unit of work and its pull request the record
+
+## Context
+
+The design put a planning layer between the Plan and a Work: Items, with
+versions, Claims and derived states ([ADR-0007](ADR-0007-version-items-and-repository-policy.md)).
+Building System did not need it. The thirteen Works the Host has carried so far
+each ran one Task to its end on the first Attempt, and no step of the Plan was
+cut into planned parts first.
+
+Three things were missing instead:
+
+- A Task was free text. The Host could not say what a Task lacked before it ran,
+  nor which of its requirements were left undone after.
+- The result of a Work was a local branch and records in the Host home. Another
+  session, or a reviewer who had no part in the Work, could neither read it nor
+  comment on it.
+- A milestone branch gathered several Works under one pull request, so that
+  pull request was the record of a step and not of a Work, and its text was
+  written by hand.
+
+Git and GitHub already give a durable record that people and agents can read and
+comment on, with review, required checks and control of the merge. System reuses
+them before it builds its own.
+
+## Decision
+
+### The Task
+
+- **A Task exists only as the pinned request of a Work**
+  ([ADR-0002](ADR-0002-pin-work-and-evidence.md)). There is no Item and no Claim,
+  and the Host stores no plan: what was not submitted is in the [Plan](../../PLAN.md)
+  and in a Coordinator's notes. The Task of a Work never changes. A changed
+  intent is a new Task and a new Work.
+- **One Task carries a whole step of the Plan** unless there is a reason. A
+  further Task comes from what a review or a real run found. Cutting a step into
+  Tasks beforehand needs one of the reasons the
+  [Philosophy](../requirements/philosophy.md#whole-tasks-first) names.
+- **A Task is an object that fits the schema its Workflow declares.** Each
+  Workflow says what its Task must hold. A field is either data the Host reads
+  or prose a Worker reads. It is written as a YAML file; the command line reads
+  the file and MCP takes the same object.
+
+The Task of the `development` Workflow:
+
+| Field | Required | Holds |
+| --- | --- | --- |
+| `title` | yes | One line. It becomes the title of the pull request. |
+| `goal` | yes | What must be true afterwards, and why. |
+| `context` | no | What the Worker must know or read first. |
+| `constraints` | no | A list: what must stay as it is, and what is out of scope. |
+| `acceptance` | yes | A list of acceptance criteria. Each has an `id`, a short slug that is unique in the Task, and a `requirement`. |
+| `repairs` | no | The ID of the Work this Task repairs. |
+
+The tier, the Workflow, the repository with its ref and the Project are parameters
+of the submission, not fields. No Task names a Check: the Check belongs to the
+approved workspace. The Host records the version of the schema itself.
+
+- **The Host refuses a Task that does not fit**, when it is submitted, and names
+  the path of what is missing or wrong, such as `acceptance[1].id`. It checks that
+  a required field is present and not empty and that the IDs are unique. It judges
+  nothing else.
+- **A Worker reports every acceptance criterion.** The final result of a Worker
+  step holds one entry for each criterion: its `id`, one of `met`, `unmet` and
+  `blocked`, and its evidence. The evidence is never empty, and for `met` it names
+  something a reader can open: a test, a file and line, a command with its output.
+  The step is done only when every criterion is `met`; otherwise it is blocked and
+  the Work names the IDs. The Host matches IDs and judges nothing. A report is the
+  Worker's statement, not a Verdict: whether it is true is for the Check and for
+  review.
+
+### The pull request
+
+- **A Work has a pull request exactly when it has a candidate that passed its
+  Check.** The Host then pushes the candidate as a branch and opens a draft pull
+  request to the integration branch. The title is the Task's. The body is made
+  from the Task, the Worker's report, the Check Verdict, the Work ID and the cost.
+  The Host uses the operator's GitHub identity until System has one of its own.
+  A Worker never pushes.
+- **A Work without such a candidate has none**: a Work that failed, and a Work
+  whose Workflow changes no repository, such as a `brainstorm`, a quick `research`
+  or the text of a web Worker. Its record is in the Host. A report worth keeping
+  is submitted as a Work that adds it to the repository.
+- **A Task holds nothing that may not be published.** The pull request shows the
+  whole Task, and the repository may be public. The Memory of a Project is never
+  put in a pull request.
+- **A repair is a Task that names the Work it repairs.** It starts from the head
+  of that Work's pull request, and its candidate is added to the same pull request
+  as one more commit.
+- **There is no milestone branch.** One Work is one pull request to `dev`, merged
+  by squash, and `dev` stays releasable after every merge. A step of the Plan is
+  as many pull requests as it took Works.
+
+### Review and merge
+
+- **Review lives on the pull request and nowhere else.** Any session reviews with
+  a comment review: every session acts under the operator's GitHub account, and
+  GitHub lets no account approve its own pull request. A comment an agent writes
+  begins with a line that names its role and its model, so a comment without that
+  line is the operator's. A Coordinator posts its own proof of the tests there as
+  well. A review is about the head it read: a commit added later has not been
+  reviewed. The Host does not read comments.
+- **A Coordinator merges, and the Host never does.** GitHub protects `dev`: the
+  check named `check` must pass, every conversation must be resolved, and the rule
+  holds for administrators too. So an open comment of any reader holds the merge.
+- **Three records stay distinct.** The Check Verdict is the Host's evidence for
+  the exact candidate. The required check is GitHub's gate on the merge. The merge
+  is the Coordinator's acceptance on the operator's behalf: a Work counts as
+  accepted when its pull request is merged into `dev`. None of them is a Verifier
+  Verdict ([ADR-0009](ADR-0009-development-phase.md)).
+
+### What is counted
+
+Statistics come from the Work records and from GitHub, and nothing new is stored
+for them: the Works accepted; the cost of each accepted pull request, repairs
+included; the share of acceptance criteria met by the first Work; the repair Tasks
+per pull request. A Work without a pull request is counted from its own record.
+
+### Who acts
+
+The role that writes Tasks, submits Works, reads their results, reviews and merges
+is the Coordinator; the term replaces Caller ([glossary](../../GLOSSARY.md),
+[ADR-0003](ADR-0003-host-and-caller.md)). A Worker is not one: it has none of
+System's MCP tools yet, and it never gets the operation that submits a Work.
+
+## Alternatives
+
+- **Items with versions and Claims.** A second ledger, for planning. No Work
+  needed it, the Plan and a Coordinator's notes already hold what is not yet
+  submitted, and a pull request already holds what was done.
+- **A Task as Markdown under fixed headings.** It is easier to write. The Host
+  could then not name what is missing or match a report to a requirement, and
+  every statistic would start by parsing prose.
+- **More fields**: files to read first, a list of tests, criteria of completion
+  apart from the behaviour asked for. Each field is one more place where a writer
+  can be wrong. Two independent proposals, asked for through a `brainstorm` Work,
+  both arrived at the smaller set.
+- **A milestone branch for each step of the Plan.** Its pull request records a
+  step, is written by hand, and hides the Work that made each commit.
+- **The Host merges once the check passed.** That leaves no moment for a reader's
+  objection. The merge stays a decision.
+- **Review records in the Host.** They would rebuild what a pull request gives.
+
+## Consequences
+
+- At the date of this record none of this is built: a Task is a text, and a Work
+  ends in a local branch. Until the Host opens the pull request, a Coordinator
+  does by hand what the Host will do, in the same shape
+  ([how](../operations/work-and-clients.md#from-a-work-to-dev)).
+- Opening the pull request is the first thing a Work does that leaves the machine,
+  and it needs no Approval: it is a draft, a Coordinator merges it, the Task holds
+  nothing private by rule, the Memory is left out, and GitHub refuses a push that
+  contains a secret it recognises. [ADR-0009](ADR-0009-development-phase.md) rests
+  the absence of Approval on nothing leaving the machine; the change that builds
+  the push amends that record.
+- This supersedes the Item part of [ADR-0007](ADR-0007-version-items-and-repository-policy.md):
+  Item versions, the Item schema, Claims, the derived Item states and unattended
+  Item admissions. Its repository policy stands. It also replaces the milestones
+  that [ADR-0005](ADR-0005-verified-integration-and-release.md) describes for the
+  Development phase; how `main` moves by a release is unchanged.
+- `work.submit` takes an object where it took a text, for every Workflow at once.
+  There is no path for the earlier form.
+- Tests to write with the code: a refusal for each missing field, named by its
+  path; a report with an unknown, a missing or a repeated ID; `met` without
+  evidence; a step that is blocked when one criterion is not met; no pull request
+  for a failed Check and for a Workflow that changes no repository; a repair that
+  adds a commit to the same pull request; a restart or a lost reply between the
+  push and the pull request that opens no second one.
+- The schema is tried on real Tasks as they are written. A field that writers
+  fill with boilerplate, or a criterion whose evidence a reviewer cannot find
+  from the report, is a reason to change it here.
+
+## Changes
+
+- 2026-12-19: first version, from the operator's decisions.
