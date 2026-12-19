@@ -232,7 +232,20 @@ normal second-slot use follows the measured trial and the independent review
 gate in step 13. Orca's advisory UI and merge controls do not transfer
 operator or forge authority.
 
+**Keep incident notes local and scoped.** Orca
+[redacts crash details before saving and records source and build](https://github.com/stablyai/orca/blob/aeb5a5d0354849923fba2e91aa747835af47334b/mobile/src/diagnostics/crash/mobile-crash-store.ts#L100-L135).
+For an operator reporting a caller disconnect, keep only component, observed
+build, time and known Work/Attempt ID; no raw paths, tokens or prompts. The
+note distinguishes a client failure from unknown Host or Work state. A fake
+incident should create no Work, Verdict or outbound report. Reuse the
+[existing recovery guide](../operations/recovery-and-releases.md), not
+automatic crash capture or a telemetry pipeline.
+
 ## Action plan for System
+
+Use the [PLAN](../../PLAN.md) to order work. O1/O2 qualify workspace and
+process ownership; T1 owns receipt recovery and T4 owns review fixtures.
+The rows below add Orca-specific controls, not a competing roadmap.
 
 [System's existing Worktree helper](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/git/src/index.ts#L139-L154)
 keeps the pinned detached workspace; the

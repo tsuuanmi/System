@@ -207,7 +207,10 @@ Extend T4 in a read-only Coordinator fixture: the exact diff contains a
 modified file, a deletion and a binary; a summary names only the first and an
 invented path. Reject the invented link and list both omissions as
 “not summarized,” not “unreviewed.” If the manifest is unavailable, coverage
-is unknown. Keep review on GitHub; no generated guide service or new gate.
+is unknown. T3 [distinguishes path, diff side and line](https://github.com/pingdotgg/t3code/blob/039fc2cd3a33308ae9b4aef161d0ee85bf8c0e49/apps/mobile-nitro/src/features/pull-requests/pullRequestDiffComments.ts#L50-L138):
+deleted lines link to the pinned base and added lines to the pinned head; if
+the hunk is missing, label the finding file-level without guessing a line.
+Keep review on GitHub; no generated guide service or new gate.
 
 **Measure status reads, not just response size.** T3
 [counts database work with 14,000 extra historical runs](https://github.com/pingdotgg/t3code/blob/b213ec524afa394a5c95325ecd3e3eb07e6e53f4/apps/server/src/orchestration-v2/ProjectionStore.test.ts#L1873-L1926),
@@ -261,7 +264,11 @@ or Artifact change and zero fake Worker starts; actual boot is the control.
 separate the bounded two-slot trial from normal second-slot operation. First
 prove the offline execution/recovery slice; then qualify exact-candidate
 publication and Worker Preflight; then prove independent review by another
-Account before normal use of the second slot. T4's source manifest and
+Account before normal use of the second slot. In the same repaired-head T4
+fixture, A authors the original change and B authors a retained repair.
+A reviewing the final head is not independent of the full diff; a
+noncontributing C is the control. Unknown provenance or a shared login makes
+independence unproven, not a new merge gate. T4's source manifest and
 head-bound feedback help that review, but cannot claim tests were rerun or
 make an acceptance decision. Advisory output is separate from the forge
 posting effect; use authorized Coordinator/forge access. The Host Check, the
@@ -275,7 +282,11 @@ The [existing Host fixtures](https://github.com/tsuuanmi/System/blob/6a9a34830ea
 already reopen Work by ID and read exact evidence. The
 [Host-loss fixture](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/host/tests/work.test.ts#L194-L220)
 records a lost Attempt, not a resumed one. Extend those paths instead of
-building another store. Order below is a proposal, not a new merge gate.
+building another store. An Artifact ID identifies bytes, not a verdict:
+pair two Checks with different subjects and opposing outcomes but identical
+stdout, and reopen both Works after restart to confirm that the shared stdout
+cannot change either subject or outcome. Order below proposes tests within
+the [PLAN](../../PLAN.md), not another roadmap or gate.
 
 | Priority / owner | Smallest change or discriminating test | Exit evidence |
 | --- | --- | --- |
