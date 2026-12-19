@@ -77,7 +77,8 @@ async function finished(home: string, work: string): Promise<Result<'work.show'>
 }
 
 /** A Task for the stand-in CLI: the line it acts on rides in the instructions. */
-const task = (words: string, plan: object) => `${words}\nFAKE ${JSON.stringify(plan)}`
+const criteria = [{ id: 'sum-adds', status: 'met', evidence: 'sum.test.mjs:4' }]
+const task = (words: string, plan: object) => ({ title: words, goal: `${words}\nFAKE ${JSON.stringify({ criteria, ...plan })}`, context: 'Repository test context.', constraints: ['Use the test.'], acceptance: [{ id: 'sum-adds', requirement: 'Sum adds two numbers.' }] })
 const TEST = "import assert from 'node:assert/strict'\nimport { test } from 'node:test'\nimport { sum } from './sum.mjs'\ntest('sum adds', () => assert.equal(sum(1, 2), 3))\n"
 const adds = { mode: 'write', files: { 'sum.mjs': 'export const sum = (a, b) => a + b\n', 'sum.test.mjs': TEST } }
 const subtracts = { mode: 'write', files: { 'sum.mjs': 'export const sum = (a, b) => a - b\n', 'sum.test.mjs': TEST } }
@@ -122,7 +123,15 @@ test('a caller submits a Task through MCP: a Worker changes a worktree, the Chec
   assert.deepEqual((await later.call('work_submit', { repository: repo, task: instructions })).structuredContent, { ...receipt, status: 'succeeded', duplicate: true }, 'the same request finds its Work')
   // The command line offers the same operations on the same Host.
   assert.deepEqual(JSON.parse(system(home, 'work', 'show', '--work', receipt.work).stdout), view)
-  assert.equal(JSON.parse(system(home, 'artifact.read', '--artifact', view.task).stdout).text, instructions)
+  assert.deepEqual(JSON.parse(JSON.parse(system(home, 'artifact.read', '--artifact', view.task).stdout).text), instructions)
+  assert.deepEqual(view.steps[0]!.attempts[0]!.report?.criteria, criteria)
+  let previous = -1
+  for (const field of ['title:', 'goal:', 'context:', 'constraints:', 'acceptance:']) {
+    const index = told.indexOf(`\n${field}\n`)
+    assert.ok(index > previous, field)
+    previous = index
+  }
+  for (const text of ['Repository test context.', '- Use the test.', '- sum-adds: Sum adds two numbers.', 'Evidence for met names something a reader can open']) assert.ok(told.includes(text), text)
   assert.match((await call(socketPath(home), 'artifact.read', { artifact: view.check!.stdout! })).text, /pass 1/)
   const status = await call(socketPath(home), 'host.status', {})
   assert.equal(status.pid, hostProcess.pid, 'the Host reports its process id')
@@ -240,15 +249,42 @@ test('a brainstorm Work without a repository stores its synthesis and gives it b
   await serve(t, home)
   const caller = await connect(t, home)
   const texts = { 'idea-a': 'First proposal.', 'idea-b': 'Second proposal.', synthesis: '# Choose the first\nStart small.' }
-  const submitted = await caller.call('work_submit', { workflow: 'brainstorm', task: task('Choose a course.', { mode: 'text', texts }) })
+  const submitted = await caller.call('work_submit', { workflow: 'brainstorm', task: { title: 'Choose a course.', goal: `Choose a course.\nFAKE ${JSON.stringify({ mode: 'text', texts })}`, context: 'Evaluate costs.', constraints: ['Choose one.'] } })
   assert.equal(submitted.isError, undefined, JSON.stringify(submitted.content))
   const view = await finished(home, submitted.structuredContent.work)
   assert.equal(view.status, 'succeeded', view.reason)
   assert.deepEqual([view.candidate, view.check, view.integration], [undefined, undefined, { state: 'none' }])
   assert.ok(view.result)
   assert.equal((await caller.call('artifact_read', { artifact: view.result })).structuredContent.text, texts.synthesis)
+  const prompt = (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text
+  assert.ok(prompt.includes('title:\nChoose a course.') && prompt.includes('goal:\nChoose a course.'))
+  assert.ok(prompt.includes('context:\nEvaluate costs.') && prompt.includes('constraints:\n- Choose one.'))
+  for (const absent of ['acceptance:', 'Include criteria:']) assert.ok(!prompt.includes(absent), absent)
   const synthesis = view.steps.find((step) => step.id === 'synthesis')!
   const told = (await call(socketPath(home), 'artifact.read', { artifact: synthesis.attempts[0]!.prompt! })).text
   assert.match(told, /Text of step idea-a:\nFirst proposal\./)
   assert.match(told, /Text of step idea-b:\nSecond proposal\./)
+})
+
+test('invalid criterion reports fail and unmet criteria block before capture through the Host', { timeout: 120_000 }, async (t) => {
+  const { home, repo } = site(t)
+  await serve(t, home)
+  for (const [report, expected] of [
+    [[{ id: 'unknown', status: 'met', evidence: 'test.ts:1' }], /invalid structured final result.*unknown.*sum-adds/],
+    [[], /invalid structured final result.*sum-adds/],
+    [[...criteria, ...criteria], /invalid structured final result.*sum-adds.*repeated/],
+    [[{ ...criteria[0], evidence: ' ' }], /invalid structured final result.*sum-adds.*empty/],
+    [[{ ...criteria[0], status: 'unmet' }], /blocked.*sum-adds/],
+    [[{ ...criteria[0], status: 'blocked' }], /blocked.*sum-adds/],
+  ] as const) {
+    const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum.', { ...adds, criteria: report }) })
+    const view = await finished(home, receipt.work)
+    assert.equal(view.status, 'failed')
+    assert.match(view.reason!, expected)
+    assert.equal(view.candidate, undefined)
+    assert.equal(view.check, undefined)
+    assert.equal(view.steps[1]!.attempts.length, 0)
+    assert.equal(branchOf(repo, view.id), '')
+    if (report[0]?.status === 'unmet' || report[0]?.status === 'blocked') assert.deepEqual(view.steps[0]!.attempts[0]!.report?.criteria, report)
+  }
 })

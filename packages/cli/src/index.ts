@@ -7,8 +7,10 @@
  *
  * Exit status: 0 done; 1 the Host refused or failed the operation; 2 usage; 3 not connected.
  */
+import { readFile } from 'node:fs/promises'
 import { ApiError, operationNames, operations, type OperationName } from '@system/api'
 import { z } from 'zod'
+import { parse } from 'yaml'
 
 export interface Io {
   /** Ask the Host for one operation: the result, or a rejection with an `ApiError`. */
@@ -73,6 +75,7 @@ function detail(name: OperationName): string {
     const notes = flag.required ? 'required' : flag.default !== undefined ? `default ${JSON.stringify(flag.default)}` : 'optional'
     lines.push(`  --${flag.name} <${flag.type}>  (${notes})${flag.description ? `  ${flag.description}` : ''}`)
   }
+  if (flags.some(flag => flag.type === 'object')) lines.push('Object parameters read a YAML map from a file, or from standard input with -.')
   lines.push('')
   return lines.join('\n')
 }
@@ -95,7 +98,16 @@ async function parameters(name: OperationName, args: string[], io: Io): Promise<
     if (!flag) throw new Usage(`unknown flag ${JSON.stringify(arg)} for ${name}; the flags are ${flags.map((known) => `--${known.name}`).join(', ')}`)
     const value = args[index + 1]
     if (value === undefined) throw new Usage(`${arg} needs a value`)
-    given[flag.name] = convert(flag, value === '-' ? await io.readStdin() : value)
+    if (flag.type === 'object') {
+      const source = value === '-' ? 'standard input (-)' : value
+      try {
+        const parsed: unknown = parse(value === '-' ? await io.readStdin() : await readFile(value, 'utf8'))
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('top level must be a map')
+        given[flag.name] = parsed
+      } catch (error) {
+        throw new Usage(`--${flag.name} ${source}: ${error instanceof Error ? error.message : String(error)}`)
+      }
+    } else given[flag.name] = convert(flag, value === '-' ? await io.readStdin() : value)
   }
   return given
 }

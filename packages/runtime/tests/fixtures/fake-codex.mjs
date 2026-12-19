@@ -54,7 +54,7 @@ if (plan.out) {
   writeFileSync(plan.out, JSON.stringify({ argv, env: process.env, prompt, cwd: process.cwd(), entries: readdirSync('.'), git: spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' }).status === 0, auth, schema: JSON.parse(readFileSync(flag('--output-schema'), 'utf8')) }))
 }
 const final = (status, reason, extra = {}) => {
-  const text = JSON.stringify({ status, reason, ...extra })
+  const text = JSON.stringify({ status, reason, ...(plan.mode === 'text' ? {} : { criteria: plan.criteria ?? [] }), ...extra })
   writeFileSync(flag('-o'), text)
   say({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text } })
 }

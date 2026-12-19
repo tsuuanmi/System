@@ -33,7 +33,16 @@ happens.
 
 For a change step, the Worker reads what its Workflow says of the step (for
 `development`: write the test first), then the Task. It is given the Check it will have to pass, and ends with a
-structured result: `done`, or `blocked` with the reason.
+structured result with `status` (`done` or `blocked`), `reason` and `criteria`.
+Each criterion entry holds its `id`, `status` (`met`, `unmet`, `blocked`) and
+nonempty `evidence`. Evidence for `met` names a test, a file and line, or a command
+with its output. Both adapters ask their CLI for this schema. Shared validation
+matches every Task criterion exactly once; a wrong report fails as an invalid
+final result. A criterion not met blocks the Attempt before any change is
+captured, whatever the overall status. The report is returned and kept even for
+a blocked Attempt. The Host checks IDs and presence, not whether evidence is true.
+The Task's fields appear under plain headings in Workflow declaration order,
+with omitted fields absent and criteria listed as `id: requirement`.
 
 For a text step, `<root>/<attempt>/work` is empty, with no git worktree. The prompt
 says the Worker writes a text, changes no repository and keeps nothing written to
@@ -41,7 +50,7 @@ disk. It carries the step, what the Workflow says of it, any Memory, the Task,
 then each input in order under `Text of step <id>:`. It ends by asking for the whole
 text in Markdown in `text`, with `reason` saying in one line what it is; it gives
 no Check. The final-result schema requires exactly `status`, `reason` and `text`,
-where the change schema requires exactly `status` and `reason`. A missing text is
+where the change schema requires exactly `status`, `reason` and `criteria`. A missing text is
 invalid; the controller checks whether it is blank or too large. A `blocked`
 result fails with its reason. The Account, environment, sandbox, usage, Quota
 reading, log and stored prompt are carried as for a change step; Claude Code's

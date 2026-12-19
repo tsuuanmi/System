@@ -110,7 +110,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.deepEqual(['--setting-sources', '--mcp-config', '--permission-mode', '--model', '--output-format'].map(flag), ['project', '{"mcpServers":{}}', 'acceptEdits', 'haiku', 'stream-json'])
   for (const name of ['-p', '--verbose', '--strict-mcp-config', '--disable-slash-commands']) assert.ok(argv.includes(name), name)
   assert.match(flag('--disallowedTools')!, /AskUserQuestion/)
-  assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason'])
+  assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
 })
 
 test("an Account signs the CLI in with its own token and config directory, keeps both from the Worker's commands, and runs the model of the tier", BOUND, async (t) => {
@@ -210,8 +210,16 @@ test('how the CLI ends decides the Attempt: only a done result is captured, and 
     assert.match(result.reason!, reason, mode)
     assert.ok(result.log !== undefined && result.prompt !== undefined, `${mode}: what the CLI printed and was given is kept`)
   }
+  const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1 is unfinished' }]
+  const unmet = await worker.run(await makeRequest(repo, {
+    instructions: instructions({ mode: 'edit', criteria }),
+    criteria: [{ id: 'finish-edit', requirement: 'Finish the edit.' }],
+  }))
+  assert.deepEqual([unmet.status, unmet.change], ['failed', undefined], 'unmet criteria prevent capture, even with status done')
+  assert.match(unmet.reason!, /blocked.*finish-edit/)
+  assert.deepEqual(unmet.report?.criteria, criteria)
   const extra = await run({ mode: 'text', text: 'a text nobody asked for' })
-  assert.deepEqual([extra.status, extra.change], ['failed', undefined], 'a change step ends with status and reason, and nothing else')
+  assert.deepEqual([extra.status, extra.change], ['failed', undefined], 'a change step cannot return text in place of criteria')
   assert.match(extra.reason!, /invalid structured final result/)
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const absent = await claudeCodeWorkers({ command: '/nonexistent/claude', root }, { subprocess })[0]!.run(await makeRequest(repo))

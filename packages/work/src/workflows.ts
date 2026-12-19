@@ -19,6 +19,7 @@ export function parseWorkflow(text: string, file: string): Workflow {
   }
   const parsed = workflowSchema.safeParse(data)
   if (!parsed.success) throw new Error(`the Workflow file ${file} is not a valid Workflow: ${z.prettifyError(parsed.error)}`)
+  if (!parsed.data.task) throw new Error(`the Workflow file ${file} is missing task`)
   if (basename(file) !== `${parsed.data.id}.yml`) throw new Error(`the Workflow file ${file} holds the id ${parsed.data.id}: a file is named <id>.yml`)
   return parsed.data
 }

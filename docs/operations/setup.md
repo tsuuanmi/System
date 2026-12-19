@@ -84,13 +84,36 @@ with one entry for each row the
    runs per home; a second one exits 3. For a Host that outlives the shell, see
    [Install the Host](#install-the-host).
 
-3. **Call it**, from the command line or from a Claude Code session:
+3. **Call it**, from the command line or from a Claude Code session. Write `task.yml`:
+
+   ```yaml
+   title: Add the parser
+   goal: Add the parser with a test.
+   context: Read the package README first.
+   constraints:
+     - Keep the public entry point.
+   acceptance:
+     - id: parser-works
+       requirement: The parser handles the documented input and its test passes.
+   ```
+
+   `title`, `goal` and `acceptance` are required by development; `context` and
+   `constraints` are optional. Admission refuses all wrong fields at once, naming
+   paths and declared fields. Every object parameter reads a YAML map from its
+   file, or from standard input with `-`. MCP takes the same object directly.
 
    ```sh
-   pnpm --silent system work submit --repository /home/me/workspaces/System --task 'Add ... with a test'
+   pnpm --silent system work submit --repository /home/me/workspaces/System --task task.yml
    pnpm --silent system work show --work <work id>
    claude mcp add system -- node /home/me/workspaces/System/packages/mcp/bin/mcp.ts
    ```
+
+   A change Worker reports each acceptance criterion as `met`, `unmet` or
+   `blocked`, with nonempty evidence. `work show` includes that report with the
+   Attempt, including blocked ones. Missing, unknown or repeated IDs or empty
+   evidence fail the Attempt; any criterion not met blocks the step before a
+   candidate or Check. The Host matches IDs and presence, not evidence truth.
+   `artifact read` returns the Task's canonical JSON text.
 
    Both routes offer the same operations and neither asks for a confirmation.
    Submit once and keep the Work ID; `work show` reopens the Work from any
@@ -218,10 +241,20 @@ recommends one course.
    A Codex Account takes the same field. Restart the Host; `worker list` shows
    what each Worker offers.
 
-2. **Submit**, with no repository:
+2. **Submit**, with no repository. Write `brainstorm.yml`:
+
+   ```yaml
+   title: Choose the first feature
+   goal: Which feature should we build first, and why?
+   constraints:
+     - Choose one course and explain its cost.
+   ```
+
+   Brainstorm requires `title` and `goal`, allows `context` and `constraints`, and
+   declares no acceptance criteria. Its steps return texts and report no criteria.
 
    ```sh
-   pnpm --silent system work submit --workflow brainstorm --project System --task 'Which of ... should we build first, and why?'
+   pnpm --silent system work submit --workflow brainstorm --project System --task brainstorm.yml
    ```
 
    `--project` is optional. It names an approved workspace, and every step then

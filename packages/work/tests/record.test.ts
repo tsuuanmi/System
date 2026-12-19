@@ -66,14 +66,13 @@ test('an Attempt the Host stopped under ends the Work, whichever step it was in,
 })
 
 test('a Workflow file is refused for a field the schema lacks, a key written twice, or a name that is not its id', () => {
-  const text = 'id: one\nversion: 1\nsteps:\n  - id: a\n    kind: worker\n    capability: x.y\n    instructions: |\n      Do it.\n'
-  assert.deepEqual(parseWorkflow(text, '/w/one.yml'), { id: 'one', version: 1, steps: [{ id: 'a', kind: 'worker', capability: 'x.y', instructions: 'Do it.\n' }] })
+  const text = 'id: one\nversion: 1\ntask:\n  title: { kind: line, required: true }\nsteps:\n  - id: a\n    kind: worker\n    capability: x.y\n    instructions: |\n      Do it.\n'
+  assert.deepEqual(parseWorkflow(text, '/w/one.yml'), { id: 'one', version: 1, task: { title: { kind: 'line', required: true } }, steps: [{ id: 'a', kind: 'worker', capability: 'x.y', instructions: 'Do it.\n' }] })
   assert.throws(() => parseWorkflow(`${text}colour: red\n`, '/w/one.yml'), /\/w\/one\.yml[^]*colour/)
   assert.throws(() => parseWorkflow(`${text}version: 2\n`, '/w/one.yml'), /\/w\/one\.yml[^]*unique/)
   assert.throws(() => parseWorkflow(text, '/w/two.yml'), /\/w\/two\.yml holds the id one/)
   assert.deepEqual(Object.keys(workflows), ['brainstorm', 'development'], 'the Workflows distributed with the Host are the files of the package')
 })
-
 
 test('a prose record carries outputs and ordered reads, then finishes without integration', () => {
   const first = { type: 'admitted', at, key: 'p', request: 'p', workflow: workflows.brainstorm, task: 'task' }
@@ -108,7 +107,7 @@ test('admission records require repository, base and Check together', () => {
 test('prose Workflows refuse mixed steps and reads that are not unique earlier texts', () => {
   const a = { id: 'a', kind: 'worker', capability: 'idea', produces: 'text' }
   const b = { ...a, id: 'b', reads: ['a'] }
-  const parse = (steps: unknown[]) => parseWorkflow(JSON.stringify({ id: 'prose', version: 1, steps }), 'prose.yml')
+  const parse = (steps: unknown[]) => parseWorkflow(JSON.stringify({ id: 'prose', version: 1, task: { title: { kind: 'line', required: true } }, steps }), 'prose.yml')
   assert.deepEqual(parse([a, b]).steps, [a, b])
   assert.equal(parse([{ ...a, produces: 'change' }]).steps.length, 1, 'produces: change is explicit development behaviour')
   for (const steps of [[a, { id: 'check', kind: 'check' }], [a, { ...b, produces: 'change' }], [{ ...a, produces: 'change', reads: [] }]]) {
@@ -117,4 +116,14 @@ test('prose Workflows refuse mixed steps and reads that are not unique earlier t
   for (const reads of [['b'], ['missing'], ['a', 'a']]) assert.throws(() => parse([a, { ...b, reads }]), /reads/i)
   assert.throws(() => parse([{ ...a, reads: ['b'] }, b]), /reads/i)
   assert.throws(() => parse([a, { ...a, reads: ['a'] }]), /reads/i, 'a step cannot read itself even if its id also appeared earlier')
+})
+
+test('Workflow Task declarations are required and refuse unknown kinds, duplicate criteria and prose criteria by filename', () => {
+  const task = { title: { kind: 'line', required: true }, acceptance: { kind: 'criteria', required: true } }
+  const parse = (task: unknown, text = false) => parseWorkflow(JSON.stringify({ id: 'task', version: 1, task, steps: [{ id: 'a', kind: 'worker', capability: 'a', ...(text ? { produces: 'text' } : {}) }] }), '/w/task.yml')
+  for (const bad of [undefined, {}, { title: { kind: 'text', required: true } }, { title: { kind: 'line' } }, { ...task, extra: { kind: 'unknown' } }, { ...task, other: { kind: 'criteria' } }]) {
+    assert.throws(() => parse(bad), /\/w\/task.yml/)
+  }
+  assert.throws(() => parse(task, true), /\/w\/task.yml/)
+  assert.deepEqual(parse(task).task, task)
 })

@@ -30,9 +30,12 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   process.env.SYSTEM_TEST_CANARY = 'canary'
   const { repo, root, home, worker, run, seen } = await setup(t)
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
-  const result = await run({ mode: 'edit' }, { tier: 'economy' })
+  const criteria = [{ id: 'readme-edited', status: 'met', evidence: 'README.md:1' }]
+  const result = await run({ mode: 'edit', criteria }, { tier: 'economy', criteria: [{ id: 'readme-edited', requirement: 'Edit README.' }] })
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.summary, 'edited README')
+  assert.deepEqual(seen().schema.required, ['status', 'reason', 'criteria'])
+  assert.deepEqual(result.report?.criteria, criteria)
   const change = result.change!
   assert.equal(git(repo, 'show', `${change.commit}:README.md`), 'edited by the worker\n')
   assert.equal(git(repo, 'rev-parse', `${change.commit}^`).trim(), change.parent)

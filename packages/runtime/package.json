@@ -14,7 +14,8 @@
     "@deepseek-ai/dsh-subprocess": "catalog:",
     "@system/git": "workspace:*",
     "@system/work": "workspace:*",
-    "zod": "catalog:"
+    "zod": "catalog:",
+    "@system/api": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-app-boot": "catalog:",

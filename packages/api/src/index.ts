@@ -42,6 +42,12 @@ export const usage = z
   .strict()
 export type Usage = z.infer<typeof usage>
 
+/** A Worker's report is a statement, not a Verdict. */
+export const criterionReport = z.object({ id: z.string(), status: z.enum(['met', 'unmet', 'blocked']), evidence: z.string().trim().min(1) }).strict()
+export type CriterionReport = z.infer<typeof criterionReport>
+export const workerReport = z.object({ status: z.enum(['done', 'blocked']), reason: z.string(), criteria: z.array(criterionReport) }).strict()
+export type WorkerReport = z.infer<typeof workerReport>
+
 /** One execution of a step by a Worker or by the Check runner. `lost` is an Attempt the Host stopped under. */
 export const attemptView = z
   .object({
@@ -52,6 +58,7 @@ export const attemptView = z
     /** Set when the Worker was out of quota or signed out: the step went on to another Worker. */
     unavailable: unavailable.optional(),
     summary: z.string().optional(),
+    report: workerReport.optional(),
     /** Artifacts: what the Worker printed, and the prompt it was given. */
     log: id.optional(),
     prompt: id.optional(),
@@ -166,7 +173,7 @@ export const operations = {
     params: z
       .object({
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
-        task: z.string().min(1).describe('The instructions for the Worker: what to produce, and what shows it is done.'),
+        task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow. On the command line: --task task.yml, or --task - for YAML on standard input.'),
         workflow: z.enum(['development', 'brainstorm']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis.'),
         project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. Omit with repository.'),
         ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development. It is pinned to a commit at admission.'),

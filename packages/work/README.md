@@ -15,6 +15,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | --- | --- |
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a caller sees) and `nextMove` (events to what happens next). Both are pure. |
+| `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
 | `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
@@ -68,6 +69,31 @@ or `project` together with `repository`, is refused. Without `project` a prose W
 has no Memory. `work.show` shows the Project's name as `project` when one is pinned;
 a record admitted without a Project name shows none.
 
+## The Task and criterion report
+
+`work.submit` takes a Task object matching the pinned Workflow's `task` declaration.
+Development requires `title`, `goal` and `acceptance`; `context` and `constraints`
+are optional. Brainstorm declares the same fields except `acceptance`. No Workflow
+declares `repairs`. The tier, Workflow, repository, ref and Project remain submission
+parameters, and Memory stays separate.
+
+Admission names every wrong path and its reason in one refusal, followed by the
+declared fields. Text must be nonempty; a line has no newline, a list holds texts,
+and criteria hold unique lower-case slug `id`s and nonempty `requirement`s.
+The Task Artifact is canonical JSON of the object, read through `artifact.read` as
+JSON text. Changing key order changes neither the request nor its default key.
+The Worker sees plain field headings in declaration order; omitted fields have no
+heading and criteria are listed as `id: requirement`.
+
+A change Attempt keeps the Worker's `report`: `status`, `reason` and `criteria`,
+each with `id`, `status` (`met`, `unmet`, `blocked`) and nonempty `evidence`.
+Unknown, missing or repeated IDs and empty evidence fail as an invalid final result.
+Any criterion not met blocks the step, even with `status: done`; no candidate or
+Check follows. `work.show` returns the report on the Attempt, including a blocked
+one. System checks presence and IDs, never the truth of evidence. Text steps
+report no criteria. Records pinned before Task declarations remain readable by
+`work.list` and `work.show`; they need not run.
+
 ## How a Work moves
 
 1. **Admission of a repository change.** The repository must be an approved workspace, and a Worker that
@@ -111,7 +137,13 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 2
+version: 3
+task:
+  title: { kind: line, required: true }
+  goal: { kind: text, required: true }
+  context: { kind: text }
+  constraints: { kind: list }
+  acceptance: { kind: criteria, required: true }
 steps:
   - id: implement
     kind: worker
@@ -125,6 +157,7 @@ steps:
 | Field | Meaning |
 | --- | --- |
 | `id`, `version` | The name a caller submits, and a number raised with each change of the file. A Work shows both. |
+| `task` | Task fields, in prompt order: each declares `kind` (`line`, `text`, `list`, `criteria`) and optional `required`. A required `title` of kind `line` is mandatory. At most one criteria field, and none for prose. |
 | `steps` | The steps, in the order they run. |
 | A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. |
 | `produces` on a Worker step | `change` by default, or `text`. |
@@ -143,7 +176,7 @@ A Workflow has one of two kinds: every step is a Worker that produces a text
 refused. A prose Workflow has no Check step.
 
 `work.submit` takes `workflow: development` (the default) or `brainstorm`.
-[`brainstorm.yml`](workflows/brainstorm.yml), version 1, runs `idea-a` and `idea-b`
+[`brainstorm.yml`](workflows/brainstorm.yml), version 2, runs `idea-a` and `idea-b`
 with capability `brainstorm.idea`, each committing to one proposal, then
 `synthesis` with capability `brainstorm.synthesis`, reading both proposals and
 recommending one course. The idea steps receive no inputs from each other.

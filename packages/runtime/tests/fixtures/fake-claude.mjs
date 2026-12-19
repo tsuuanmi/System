@@ -39,7 +39,8 @@ say({ type: 'system', subtype: 'init', mcp_servers: [], plugins: [], tools: ['Ba
 const rate = plan.rates?.[process.env.CLAUDE_CODE_OAUTH_TOKEN] ?? plan.rate
 if (rate) say({ type: 'rate_limit_event', rate_limit_info: rate })
 
-const result = (extra) =>
+const result = (extra) => {
+  if (extra.structured_output && mode !== 'text') extra.structured_output.criteria = plan.criteria ?? []
   say({
     type: 'result',
     subtype: 'success',
@@ -51,6 +52,7 @@ const result = (extra) =>
     usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 50 },
     ...extra,
   })
+}
 
 const mode = (plan.quotaTokens ?? []).includes(process.env.CLAUDE_CODE_OAUTH_TOKEN) ? 'quota' : plan.mode
 switch (mode) {

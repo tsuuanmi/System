@@ -1,6 +1,11 @@
 # Two independent proposals answering a Task, followed by a synthesis that recommends one course.
 id: brainstorm
-version: 1
+version: 2
+task:
+  title: { kind: line, required: true }
+  goal: { kind: text, required: true }
+  context: { kind: text }
+  constraints: { kind: list }
 steps:
   - id: idea-a
     kind: worker
