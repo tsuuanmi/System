@@ -30,8 +30,10 @@ restore, and an older release needs proven read/write compatibility.
 ## Release or rollback
 
 In the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase) the one Check is
-the only required check and the upgrade rehearsal in step 2 is not a gate; a result
-without a Verdict stays unverified.
+a scoped integration gate, not release qualification or approval. The upgrade
+rehearsal in step 2 is not required for each Development merge; it still supplies
+necessary evidence when qualifying a release. A result without applicable proof
+stays unverified.
 
 1. Pin the candidate, base and test subject; inspect the required checks and
    their exact Verdicts. Keep pull request, integration and post-install

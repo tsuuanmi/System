@@ -18,19 +18,23 @@ others. The Host is the authority for Work regardless of where the caller runs.
 1. Check platform prerequisites, writable durable storage, required tools and
    resources. Keep installable code apart from the Work and Artifact stores.
 2. Check the transport and its authority boundary. Do not assume every cloud
-   environment permits listening sockets, Unix sockets or a user service. An MCP
-   stdio session and a long-lived Host are distinct deployment modes; report
-   unsupported features rather than relabeling an experiment as a full Host.
+   environment permits listening sockets, Unix sockets or a user service. MCP
+   stdio is a caller transport, not a Host lifetime guarantee. Report unsupported
+   features rather than relabeling an experiment as a full Host.
 3. Use a disposable workspace to prove intake, completion, exact evidence
    readback, restart recovery and denied unauthorized mutations. Report the
    release, platform, transport and which checks were actually exercised.
 
-Dot Cloud and other managed environments need their own qualification. Prove the
-required transport and, once the `sandbox` row is enabled, the Sandbox separately; a
-working MCP session alone establishes neither complete Host behavior nor verification
-support. Until then the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase)
-applies: a Worker runs under its own CLI's confinement, which limits writes but not
-reads, so take no Work on a repository that holds sensitive data.
+Dot Cloud and other managed environments need their own qualification. Prove
+the transport, durable recovery and execution isolation independently. A working
+MCP session does not qualify a managed Host or a candidate Check.
+
+When using the [Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase),
+keep both the Worker and candidate Check in an approved, non-sensitive workspace
+with enforced containment. A CLI write restriction does not hide readable
+secrets. Exclude Host and operator credentials, unrelated homes and protected
+write access. If the required boundary is not available, use an approved isolated
+fixture or do not run the Work.
 
 ## Admit execution resources
 

@@ -16,7 +16,8 @@ related: [governance/documentation-architecture]
 
 System adopts the [portable standard](documentation-architecture.md) with a Level 1
 target. The active areas and ADR/RES ID prefixes are listed above. Source roots
-stay empty until this repository has implementation.
+stay empty until runtime packages contain implementation; `covers` binds changes
+to the checker to this profile.
 
 | If you are writing… | Put it here |
 | --- | --- |

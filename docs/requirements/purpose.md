@@ -9,7 +9,7 @@ related: [requirements/vision, requirements/philosophy, requirements/stability, 
 
 System lets one operator delegate bounded work that stays reviewable across sessions, workers and devices. It owns continuity, authorization and evidence, not the entire AI toolchain.
 
-## Supported outcomes to pursue
+## Target outcomes
 
 | Direction | What an accepted result must demonstrate |
 | --- | --- |
@@ -17,13 +17,13 @@ System lets one operator delegate bounded work that stays reviewable across sess
 | Development | An application, service, tool or change meets the requested behavior on the exact version delivered. |
 | Scientific Research | A scoped claim or analysis has traceable sources or reproducible methods, with counterevidence, uncertainty and limitations stated. Confirming citations is not proof of the claim. |
 
-These are three bundled Workflows, `engineering`, `develop` and `research`, on one control plane: one Work ledger, one Artifact store, one set of contracts. They differ in method and acceptance criteria, not in engine. One Intent can combine them. During the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase) each Workflow is a single step in which one Worker carries the whole task. No use case is qualified until the relevant checks pass.
+System plans three bundled Workflows, `engineering`, `develop` and `research`, on one control plane: one Work ledger, one Artifact store, one set of contracts. They differ in method and acceptance criteria, not in engine. One Intent can combine them. The first slice in the [Plan](../../PLAN.md) implements only `develop`: one Worker carries the whole task, and the merge Check is separate. During the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), added Workflows also keep one Worker step. No use case is qualified until the relevant checks pass.
 
 ## Requirements
 
 - **Use existing callers.** A caller such as Claude Projects can handle the conversation and coordination. Use MCP as the client boundary; keep the Work record independent of chat context.
 - **Recover the same Work.** After an interruption, reopen by ID. Show what is running or waiting, what evidence remains, and who must act next. Do not promise that unrecorded context or partial output can be recovered.
-- **Verify before accepting.** Record the subject, criteria and verifier version so a Verdict cannot be applied to a changed result. Distinguish successful execution, passing checks and actual acceptance. While the Verifiers are disabled in the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), a result has no Verdict: it is shown as unverified and the operator accepts it by hand. It is never recorded as a pass.
+- **Verify before accepting.** Record the subject, criteria and verifier version so a Verdict cannot be applied to a changed result. Distinguish successful execution, passing checks and actual acceptance. While the Verifiers are disabled in the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), the single build-and-test Check can pass and make the exact candidate eligible for integration. Any Verdict for that Check applies only to its exact subject and criteria, not to the broader Work outcome. Without a Verifier for the Work outcome, show it as unverified and record any human acceptance separately.
 - **Act within delegated authority.** Require the relevant approval for sensitive or irreversible external changes. Hold unknown effects for reconciliation rather than retrying them blindly.
 - **Use the best authorized path.** Prefer one capable executor when it can deliver the whole outcome. Reuse existing tools, providers and compute; match each step to its permissions and data location. Add parallelism or infrastructure only for a demonstrated gap. System builds on DSH, Cordis and the official MCP SDK and reuses existing tools before writing its own ([stack](../architecture/system-architecture.md#stack-and-reuse), [ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md)).
 
@@ -35,8 +35,8 @@ Do not build a second chat UI, project-memory system, general-purpose coordinato
 
 Two measures decide whether System is worth its cost: **accepted outcomes per operator act** and **cost per accepted outcome**. Compare them with the best authorized whole-task baseline.
 
-The baseline to beat comes from the work report of System v1 (the earlier codebase, `tsuuanmi/system-version-1`) for 2026-11-20 to 2026-12-19 (2,424 Works): 4.05 Items merged per operator act, 7.3% escaped defects and 87.3% verified success. The comparison starts when `verifiers` is enabled, because before that there is no Verdict to count.
+Use matched tasks, inputs and acceptance criteria. Record time, cost and operator actions from the first run, distinguishing Check results from human acceptance and Verifier judgments. Compare Verifier-qualified outcomes once `verifiers` is enabled.
 
-Also report operator time, total cost, latency, repeat failures, escaped defects and recovery fidelity. Use the same acceptance criteria, publish denominators, and report missing observations as unknown. Do not count messages or completed runs as accepted outcomes.
+Also report latency, repeat failures, escaped defects and recovery fidelity. State denominators, and report missing observations as unknown. Do not count messages or completed runs as accepted outcomes.
 
 [Architecture](../architecture/README.md) explains ownership. [Stable release qualification](stability.md) defines the evidence for a release claim.

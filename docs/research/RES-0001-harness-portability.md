@@ -20,4 +20,4 @@ Use [T3 Code](RES-0008-t3-code.md) and [Orca](RES-0009-orca.md) to select a narr
 
 ## Evaluation
 
-Compare a read-only exception summary with the current surface on the same authorized cases. Include Work ID, hold reason, decision owner, evidence and freshness. Test stale data, duplicate holds, a changed candidate and unknown termination. Compare time to decision, actions per verified Work, missed holds and wrong actions. Do not adopt if it weakens authorization or increases wrong actions.
+Compare a read-only exception summary with a minimal status response on the same authorized fixtures. Include Work ID, hold reason, decision owner, evidence and freshness. Test stale data, duplicate holds, a changed candidate and unknown termination. Compare time to decision, actions per verified Work, missed holds and wrong actions. Do not adopt if it weakens authorization or increases wrong actions.

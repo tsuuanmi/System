@@ -23,7 +23,7 @@ Where useful, System should surface a next step the operator did not think to re
 
 ## Reference point
 
-Anthropic has described a research system in which a coordinator, a planning role it calls the "Professor" and many worker agents share the work ([Inside Anthropic, episode 2](https://www.anthropic.com/podcast/what-could-ai-help-us-discover)). System aims to work the same way at lower cost, with more diverse Workers and without locking the operator to one provider. In System the planning role is optional: a caller can submit Work without it. This is an aim, not a delivered capability. The description of Anthropic's system comes from their public material, not from their implementation.
+Anthropic has described a research system in which a coordinator, a planning role it calls the "Professor" and many worker agents share the work ([Inside Anthropic, episode 2](https://www.anthropic.com/podcast/what-could-ai-help-us-discover)). System takes inspiration from the coordination pattern, with a goal of lower measured cost, more diverse Workers and no provider lock-in. Planning is optional: a caller can submit bounded Work without it. That is a design goal, not a claim of implementation, parity or savings.
 
 ## Moat
 

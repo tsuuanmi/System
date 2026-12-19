@@ -19,7 +19,7 @@ means that a package, plugin or deployment exists.
 | **Component** | Who owns this responsibility and its contract? | The Work Controller admits Work; the Work Ledger keeps durable transitions and receipts. |
 | **Composition** | Which implementations are selected, configured and connected for this running instance? | A Host uses one ledger, an Artifact store, a CLI Worker adapter and a verifier. The **composition root** is the entry point that wires them. |
 | **Package** | Where is code built, imported or distributed? | Proposed `work` can contain both the controller and ledger components. A package can also expose a shared contract or CLI entry without being a plugin. |
-| **Plugin** | Which implementation connects at a supported extension port and under what lifecycle? | A selected Worker or Verifier implementation may register at its port with declared capabilities, dependencies and lifecycle. It may be built in or packaged separately, and it is a row in the [Profile](#profile-and-the-development-phase). |
+| **Plugin** | Which implementation connects at a supported extension port and under what lifecycle? | A selected Worker or Verifier implementation may register at its port with declared capabilities, dependencies and lifecycle. It may be built in or packaged separately, and a row in the [Profile](#profile-and-the-development-phase) records its selection and activation. |
 
 There is **no one-to-one mapping**. A component can span packages, and a package can
 hold components and adapters. A plugin may be required for one composition and absent
@@ -40,7 +40,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
 | Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus the CLI Worker adapters, Claude Code first | Runtime manages execution and cancellation; Work owns Attempt records and retries. Browser execution is absent initially and may become an explicitly selected `browser` plugin if qualified. |
-| Check runner and Verifier implementations | `verifiers`, as two plugin entries: `checks` and `verifiers` | `checks` runs the repository's Check before a merge; `verifiers` selects implementations behind the Verifier port. Results bind exact subjects and criteria; they cannot grant approval or publish. |
+| Check runner and Verifier implementations | `verifiers`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration. The `verifiers` row enables separate implementations behind the Verifier port. Both can return evidence; the controller binds any recorded Verdict. Neither grants Approval or publishes. |
 | Attempt isolation | DSH's own Sandbox plugin, the `sandbox` row; not a System package | Reused, not built. A worktree is not a Sandbox. |
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
@@ -49,8 +49,9 @@ holds the target package layout; rows marked deferred are not part of it.
 
 ## Composition and lifecycle
 
-Composition is a DSH Profile on Cordis, which System reuses rather than introduces.
-System adds no plugin framework of its own and no discovery beyond the Profile.
+The DSH Profile declares the intended composition; DSH on Cordis loads and
+wires enabled rows. System adds no plugin framework or discovery beyond the
+Profile. The wired, ready composition can differ from what was requested.
 A composition selects required and optional
 implementations; it validates dependencies and reports availability. Missing required
 dependencies block readiness; absent optional capabilities do not stop unrelated Work.
@@ -79,23 +80,25 @@ gives the rationale. Three separate rows decide how much is checked and isolated
 
 | Row | Development phase | Enabled when |
 | --- | --- | --- |
-| `checks` | Enabled with one Check: build and tests of the changed part, a few minutes long, blocking the merge | The full set of Checks: when two or more Workers merge into one branch in parallel |
+| `checks` | Enabled with one Check: build and tests of the changed part, a few minutes long, blocking the merge | The full set of Checks: before concurrent Workers can submit candidates for the same integration branch; branch updates remain serialized |
 | `verifiers` | Disabled | Before the benefit is measured ([Plan](../../PLAN.md), checkpoint 3) |
-| `sandbox` | Disabled | Last |
+| `sandbox` | Disabled | Last in this sequence; qualify isolation in the target environment before admitting sensitive Work |
 
 "Disabled" is a Profile setting, as in DSH config: the row stays and its plugin is
 not loaded. Nothing is deleted.
 
-- **Unverified, not passed.** A result that has no Verdict is shown as unverified
-  and the operator accepts it by hand. It is never recorded as a pass.
-- **Worker confinement.** While `sandbox` is disabled, a Worker runs under its own
-  CLI's confinement (for example a workspace-write mode), not with full access.
-  That confinement limits writes; it does not hide data from reads. So System
-  takes no Work on a repository that holds sensitive data until `sandbox` is
-  enabled.
-- **Also off.** Everything else System v1 enforced as a gate: the documentation
-  checker as a merge gate, package-layer tests, the upgrade rehearsal, the Item
-  anchor rule, gate paths and the citation ratio.
+- **Check evidence is not acceptance.** The single Check can yield a Verdict
+  for its exact candidate and criteria. It does not verify the wider outcome or
+  count toward the Verifier-based comparison. The operator decides acceptance;
+  anything with no Verdict stays unverified, not passed.
+- **Restricted Development scope.** Limit this phase to the approved System
+  workspace with no sensitive data. Use actual CLI confinement for the Worker;
+  a write restriction does not prevent reads. Run candidate Check commands with
+  bounded access too, without Host/operator credentials or protected write
+  access. If those controls cannot be established, do not admit the run. An
+  enabled Sandbox row is not evidence that sensitive-data isolation works.
+- **Also off as merge gates:** the documentation checker, package-layer tests,
+  the upgrade rehearsal, the Item anchor rule, gate paths and the citation ratio.
 
 The rows are enabled in this order: `verifiers`, then the full set of Checks, then
 `sandbox`.
@@ -113,5 +116,5 @@ boundary. Compare reuse and small adapters on pinned end-to-end tasks. Document
 exact capabilities, timeout and cancellation, failure and recovery, authorized
 effects and rollback. A mock proves a contract, not the real integration.
 
-See [ADRs](../decisions/README.md) for proposed choices and
+See [ADRs](../decisions/README.md) for accepted decisions and proposals, and
 [operations](../operations/README.md) for qualification.

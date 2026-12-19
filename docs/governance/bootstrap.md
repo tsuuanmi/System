@@ -10,18 +10,21 @@ reads the profile and validates the local documents.
 
 ## Check a change
 
-Run from the repository root with Python 3 and Git. For `<base-ref>` use the actual
-PR base branch or commit, available in the local checkout.
+Run from the repository root with Python 3.8 or later and Git. Set `BASE_REF` to
+the actual PR base branch or commit in your checkout (for example,
+`BASE_REF=origin/dev` for a PR targeting `dev`).
 
 ```sh
 python3 scripts/docs.py check
 python3 scripts/docs.py sync --check
 python3 scripts/docs.py trace governance/documentation-architecture
-python3 scripts/docs.py impact <base-ref>
+python3 scripts/docs.py impact "$BASE_REF"
 ```
 
-The checker exercises the Level 1 profile and some higher-level rules. It does not
-certify Level 2 or 3, check every heading anchor, or replace project CI.
+The checker exercises the Level 1 profile and some higher-level rules. Its
+relative-link check covers inline paths in `docs/`, `README.md` and `AGENTS.md`.
+Review heading anchors and links in other Markdown files separately. A passing
+run does not certify Level 2 or 3 or replace project CI.
 
 ## Add the first area
 

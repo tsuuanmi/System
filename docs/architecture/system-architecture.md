@@ -136,15 +136,15 @@ sequenceDiagram
     H-->>C: Result, Artifact, Verdict, blocker and next decision
 ```
 
-In the Development phase the verification step is the single Check. With
-`verifiers` disabled, a result that has no Verdict is unverified and the
-operator accepts it by hand; the
-[rule](component-boundaries.md#profile-and-the-development-phase) has its home
-in Component Boundaries.
+This sequence illustrates a Workflow Verifier, not the Development merge gate.
+In the [Development phase](component-boundaries.md#profile-and-the-development-phase),
+the single repository Check judges the exact integration candidate. Its Verdict
+covers only that Check; the operator decides acceptance beyond it, and a result
+without a Verdict stays unverified.
 
 An Artifact is immutable and attributable to its producer and exact inputs;
 its ID does not grant access. A Verdict binds the exact subject, criteria,
-verifier, evidence and relevant check environment. Missing evidence or a
+Check or Verifier version, evidence and relevant execution environment. Missing evidence or a
 changed subject invalidates a pass. An approval binds separately to its
 subject and scope. A citation match does not prove a claim; completing
 Work does not prove its entire Intent.
@@ -169,31 +169,41 @@ Work does not prove its entire Intent.
   which policy and whether it was a human confirmation or standing
   delegation. Enforce credentials, data locality and egress outside
   untrusted Workers and candidate code; a worktree is not a sandbox.
-- **Development phase.** The `sandbox` row is
-  [disabled](component-boundaries.md#profile-and-the-development-phase). A
-  Worker runs under its own CLI's confinement, which limits writes and does
-  not hide data from reads, so System takes no Work on a repository that holds
-  sensitive data until `sandbox` is enabled.
+- **Development phase.** The [Profile rule](component-boundaries.md#profile-and-the-development-phase)
+  limits the approved scope while the DSH Sandbox is disabled. Containment of
+  the Worker and executable Check commands still matters; a successful build
+  does not qualify isolation.
 
 ## Stack and reuse
 
 System builds on DSH, Cordis and the official MCP SDK, and reuses an existing
 tool before writing its own ([ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md)).
-The tools below are those System v1 ran on; the new workspace takes their
-current releases, not v1's pins.
+Setup candidates are [DSH 0.3.0-rc.4](https://github.com/deepseek-ai/deepseek-harness/releases/tag/dsh-v0.3.0-rc.4)
+(a pre-release), [`@deepseek-ai/cordis` 4.2.1](https://www.npmjs.com/package/@deepseek-ai/cordis?activeTab=versions)
+and the [MCP TypeScript server SDK 2.6.0](https://github.com/modelcontextprotocol/typescript-sdk/blob/main/packages/server/CHANGELOG.md#260).
+Their publication does not establish compatibility or Host qualification.
+Check the resolved versions together and re-evaluate each local patch.
+A clean patch application does not show that the patch is still needed
+or that its fix works.
+
+The MCP SDK implements the caller protocol, not the Host's deployment model.
+A working stdio session does not prove that sockets, background services or
+durable recovery are supported in that environment. See
+[execution and portability](../operations/execution-and-portability.md) for
+qualification.
 
 | Need | Reused | What System builds or owns at that boundary |
 | --- | --- | --- |
 | Composition, plugin lifecycle, Profile | Cordis and DSH app boot | The choice of Plugins in the Host's Profile; loading one grants no authority. |
 | Durable storage | DSH storage on SQLite | The Work ledger, its transitions and receipts. |
 | Starting and supervising processes | DSH subprocess | Attempt records, retries and reattachment. |
-| Isolation of an Attempt | DSH local sandbox (the `sandbox` row) | Which Attempts must run inside it. |
+| Isolation of execution | DSH local Sandbox (the `sandbox` row) when qualified; approved containment for the first slice | Require effective isolation for the Worker and candidate Check. |
 | Credentials | DSH credentials | Which Account a Worker may use; credentials are never Artifacts. |
 | Attachments, atomic writes, output retention, command line | DSH helper packages | Only the wiring. |
 | Config schema | schemastery, zod | The schemas of Tasks, Workflows and caller operations. |
 | Caller boundary | Official MCP SDK | The caller operations, their receipts and the Approval path. |
-| Workers | Claude Code, Codex and Antigravity CLIs; ChatGPT and Gemini in a browser | Runtime adapters and the choice of Worker for each step. |
-| Callers | Claude Code, Claude Projects | Nothing: a caller coordinates, the Host owns Work. |
+| Workers | Claude Code for the first slice. Codex, Antigravity and permitted browser runtimes are candidates that require separate qualification. | Runtime adapters and the choice of Worker for each step. |
+| Callers | Claude Code for the first slice; Claude Projects as a target caller | Nothing: a caller coordinates, the Host owns Work. |
 | Repository work | git worktrees, GitHub pull requests | Exact capture of a change and its merge after the Check. |
 | Timers | systemd | Nothing: a timer starts a caller. |
 | Toolchain | Node.js, pnpm, TypeScript | Nothing. |
@@ -206,5 +216,5 @@ System itself builds only:
 - Approvals;
 - recovery.
 
-See [module boundaries](component-boundaries.md) and the [proposed ADRs](../decisions/README.md)
-for ownership, trade-offs and what must be proved before implementation.
+See [Component Boundaries](component-boundaries.md) and the [ADRs](../decisions/README.md)
+for ownership, accepted decisions, open proposals and qualification evidence.

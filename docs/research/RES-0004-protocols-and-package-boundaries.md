@@ -19,7 +19,7 @@ Which standard interfaces reduce adapter work without owning Work, evidence or p
 | Composition | Require explicit required and optional capabilities, initialization and disposal ownership. Simulate failed close and a missing optional service. Neither may turn held Work into accepted Work. |
 | Caller | Use the [MCP specification](https://modelcontextprotocol.io/specification/) and [official SDKs](https://modelcontextprotocol.io/docs/sdk) for the versions clients actually negotiate. Test schema, unsupported calls, cancellation and reconnect. |
 | Worker | Compare a supported CLI or SDK with [Agent Client Protocol](https://agentclientprotocol.com/protocol/v1/overview) only for a concrete capability gap. Test structured output, cancellation and usage; leave unsupported fields unknown. |
-| Observability and isolation | Evaluate [OpenTelemetry GenAI conventions](https://opentelemetry.io/docs/specs/semconv/gen-ai/) for redacted observations. A trace is not a Verdict. Test isolation independently for each supported environment. |
+| Observability and isolation | Evaluate [OpenTelemetry GenAI conventions](https://github.com/open-telemetry/semantic-conventions-genai) for redacted observations. A trace is not a Verdict. Test isolation independently for each supported environment. |
 
 ## Evaluation
 

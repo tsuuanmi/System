@@ -14,7 +14,7 @@ Runtimes differ in capabilities, availability and capacity. A single registry ca
 
 ## Decision
 
-Register eligibility, readiness and capacity through one Worker contract. Runtimes own their authorized credentials, health and concurrency; sign-in and recheck are explicit optional operations. A caller reports unsupported or unavailable rather than reaching into a runtime's private state.
+Register eligibility, readiness and capacity through one Worker contract. Runtimes use scoped credential handles and report health and concurrency; the credential service holds secrets and policy grants scope. Sign-in and recheck are explicit optional operations. A caller reports unsupported or unavailable rather than reaching into a runtime's private state.
 
 Prefer supported APIs or SDKs. Use only authorized accounts and provider-supported interfaces. Do not expose full operator or agent homes to an Attempt; record runtime and Account references without storing secrets in results. An optional browser adapter may use only interactions explicitly supported by the provider. Keep its configuration versioned. Stop on authentication restrictions, automation limits or security challenges.
 

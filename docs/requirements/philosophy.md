@@ -1,13 +1,12 @@
 ---
 type: requirement
 status: active
-decided-by: [ADR-0009]
-related: [requirements/vision, requirements/purpose, architecture/system-architecture, architecture/component-boundaries]
+related: [requirements/vision, requirements/purpose, architecture/system-architecture, architecture/component-boundaries, ADR-0001, ADR-0009]
 ---
 
 # Philosophy
 
-Two sentences guide every design choice in System:
+Two principles guide how System is designed:
 
 > **Build less. Reuse more. Verify outcomes. Stay replaceable. Do not build the wheel.**
 >
@@ -17,7 +16,7 @@ The [Vision](vision.md) says what System aims for and the [Purpose](purpose.md) 
 
 ## Reuse order
 
-Every need goes through the same steps, in this order:
+Start with the smallest option that can deliver a verified result:
 
 | Step | What it asks |
 | --- | --- |
@@ -25,7 +24,7 @@ Every need goes through the same steps, in this order:
 | Evaluate | Is its quality, cost and verifiability good enough for this need? |
 | Integrate | Can System connect it behind a stable contract instead of copying it? |
 | Build | What is still missing? Build only that. |
-| Replace | When something better appears, swap it in and drop what it supersedes. |
+| Replace | Qualify the better option against the same task and criteria; preserve recovery and rollback before retiring the old component. |
 
 The [architecture](../architecture/system-architecture.md#stack-and-reuse) records what System reuses and the small part it builds itself.
 
@@ -42,10 +41,14 @@ Agent count is not a goal. A split that has no such reason adds cost and coordin
 
 ## Get simpler as AI gets better
 
-System should be able to get simpler as AI gets better, instead of accumulating scaffolding. When a model or tool can do what a System mechanism did, the mechanism is removed. The Work record, its evidence and the acceptance criteria stay; the way a step is carried out may change.
+System should be able to get simpler as AI gets better, instead of accumulating scaffolding. Remove scaffolding when a matched trial shows an existing tool meets the same criteria with less cost or operator effort. Preserve recovery, authority, the Work record and its evidence. The executor may change without rewriting the task or grandfathering an earlier result.
 
 ## Development phase
 
-While System is being built, the controls meant for a finished System are off. The earlier codebase carried its full set of controls while it was still changing, and those controls took much of the time meant for development. So in the Development phase one Check gates each merge, the Verifiers and the Sandbox are disabled in the Profile, and each is enabled by its own stated event.
+Start with one exact-candidate build-and-test Check for integration. General
+Verifiers and the dedicated Sandbox plugin are not required to bootstrap the
+first slice, but the actual execution boundary must still meet the Work's
+isolation and data-access requirements. A passing Check is not acceptance of
+the whole Work. Expand the enabled profile at the documented milestones.
 
 The canonical rule, including what is enabled when, is in [Component Boundaries](../architecture/component-boundaries.md#profile-and-the-development-phase); the reasons are in [ADR-0009](../decisions/ADR-0009-development-phase.md).

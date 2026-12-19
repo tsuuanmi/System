@@ -3,62 +3,47 @@ id: ADR-0009
 type: decision
 status: accepted
 date: 2026-12-19
-summary: "While System is being built, Verifiers and the Sandbox are disabled and one Check gates each merge; each is enabled by a stated event."
+summary: "Use one exact-candidate integration Check during Development; defer general Verifiers and the dedicated DSH Sandbox row without waiving containment."
 related: [architecture/component-boundaries, requirements/philosophy, requirements/stability, ADR-0001, ADR-0004, ADR-0005]
 ---
 
-# Run the Development phase with Verifiers and the Sandbox off
+# Use a lean gate during the Development phase
 
 ## Context
 
-System v1 enforced its full set of controls while it was still being built. From its repository and its own work report for 2026-11-20 to 2026-12-19:
-
-| Observation | Count |
-| --- | --- |
-| Required Checks on a change | 17 |
-| Lines of tests, for 39,625 lines of source | 73,004 |
-| Results refused by a Check or a Verifier | 250 |
-| Defects that escaped anyway, of 855 merged Items | 62 (7.3%) |
-
-The records do not say how many of the 250 refusals caught a real fault. The operator's judgement is that many of these constraints were not needed yet and that they limited development time.
-
-Four courses were weighed:
-
-| Course | Outcome |
-| --- | --- |
-| Keep every control on from the first Work, as v1 did | Rejected: it is the cause of the problem |
-| Do not build the controls until later | Rejected: most of them exist in the reused stack, and a disabled row keeps the seam at no cost |
-| Remove every Check as well | Rejected: a change that does not build would enter the shared branch, and the next Worker would start from a broken base |
-| Disable Verifiers and the Sandbox in the Profile, keep one Check | Chosen |
-
-Switching per repository rather than per Host was also considered. It would let one Host carry a free repository and a controlled one, but needs repository policy before the first Work. It can follow when System carries a second repository.
+Prove one complete Work before expanding the controls and integrations around it.
+A full production gate would add scope before the first slice can be tested; no
+integration gate would let a non-building change become the next Work's base.
+Use a single scoped Check, preserve approval and isolation, and document when
+the deferred Profile rows are enabled.
 
 ## Decision
 
-The operator decided this on 2026-12-19. The Host's Profile has three separate rows:
+The [Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase)
+uses one build-and-test Check on the exact candidate. It blocks integration on
+failure. The general `verifiers` row and the dedicated DSH `sandbox` row are
+disabled, not removed. Expand the Profile in order: `verifiers` before comparing
+Verifier-qualified outcomes, full Checks before concurrent Workers target the
+same integration branch, then the DSH Sandbox. Keep integration writes serialized.
 
-| Row | In the Development phase | Enabled when |
-| --- | --- | --- |
-| `checks` | Enabled with one Check: build and tests of the changed part, minutes long, blocking the merge | The full set of Checks: when two or more Workers merge into one branch in parallel |
-| `verifiers` | Disabled | Before the benefit is measured |
-| `sandbox` | Disabled | Last |
+A passing Check is evidence for its exact candidate and scope. If it is stored
+as a Check Verdict, it is not a Verifier Verdict and does not establish the
+whole Work's acceptance. The operator may accept the result manually without
+recording missing or unverified evidence as a pass.
 
-- **Disabled is a Profile setting.** The row stays and the Plugin is not loaded. Nothing is deleted, so enabling a row is one edit.
-- **No Verdict means unverified.** A result that no Check or Verifier judged is shown as unverified and the operator accepts it by hand. It is never recorded as a pass.
-- **A Worker is still confined.** While `sandbox` is disabled, a Worker runs under its own CLI's confinement, not with full access. That confinement limits writes and does not hide data from reads, so System takes no Work on a repository that holds sensitive data until `sandbox` is enabled.
-- **Also off:** the documentation checker as a merge gate, package-layer tests, the upgrade rehearsal, the Item anchor rule, gate paths and the citation ratio.
-- **Order of enabling:** `verifiers`, then the full set of Checks, then `sandbox`.
-
-This applies to this codebase only. System v1's rule of 2026-12-08, that its Sandbox is never turned off, was made for a Host that carried work on sensitive data.
-
-[Component Boundaries](../architecture/component-boundaries.md) holds the rule as it currently stands.
+Development Work is limited to an explicitly approved, non-sensitive workspace.
+Run the Worker with actual CLI confinement and execute candidate-controlled Check
+commands under appropriate enforced containment. Neither may reach the Host store,
+operator credentials or protected write permissions. Use scoped authorized Worker
+access only. A write restriction alone does not stop reads. If the necessary boundary
+cannot be demonstrated, use an isolated disposable fixture or stop. The dedicated
+Sandbox row is not a substitute for proving isolation on the target environment.
 
 ## Consequences
 
-Beyond the one Check, the operator is the only judge of a result. Faults a Verifier would catch reach `dev` and are found by the operator or by later Work, so operator time per accepted result is the number to watch.
-
-System cannot be compared with v1's baseline until `verifiers` is enabled: before that there is no Verdict to count. No candidate qualifies as [stable](../requirements/stability.md) in this phase.
-
-The isolation that ADR-0004 proposes is the target, not the present state. Its rule that an environment unable to isolate is unavailable holds here through the exclusion of repositories with sensitive data. ADR-0005 holds with one Check: only the candidate that passed it is integrated.
-
-A temporary state can become permanent unnoticed. Each row therefore has its own event, and the [Plan](../../PLAN.md) carries them.
+This phase does not qualify a [stable release](../requirements/stability.md) or
+sensitive Work. A single Check does not authorize publication. Continue to run
+documentation validation when changing docs; it need not be a permanent merge gate.
+Collect time, cost and operator actions from the first run, then compare only
+matched Verifier-qualified outcomes once that evidence exists. See the [Plan](../../PLAN.md)
+for qualification order.

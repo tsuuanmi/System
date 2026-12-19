@@ -11,14 +11,12 @@ related: [architecture/system-architecture, architecture/component-boundaries, r
 
 ## Context
 
-System v1 ran on DSH and Cordis for composition, storage, processes, credentials and the Sandbox, and on the official MCP SDK at the caller boundary. That stack carried 3,221 Works. It also had a cost: four DSH packages needed local patches against a release candidate, and DSH takes feedback through Discussions only.
+System needs composition, storage, process lifecycle, credentials and a way to isolate Attempts. It also needs an official MCP client boundary. The [Philosophy](../requirements/philosophy.md) favors composing maintained tools over building a parallel framework.
 
-The [Philosophy](../requirements/philosophy.md) is to reuse before building. Two courses were weighed for the new codebase:
-
-| Course | For | Against |
+| Course | Benefit | Cost |
 | --- | --- | --- |
-| A plain Node process with its own SQLite ledger and no framework | Smallest dependency surface; no patches to carry | System would rebuild plugin lifecycle, configuration, storage, process supervision and the Sandbox, all of which exist and all of which v1 already exercised |
-| DSH and Cordis again | Each of those needs is met by an existing tool; a disabled Plugin is a Profile setting, not code to write | System inherits DSH's faults and release cadence |
+| Plain Node process with a custom SQLite ledger and no framework | Fewer framework dependencies | System would own composition, configuration, process supervision and isolation integration. |
+| DSH and Cordis with the official MCP SDK | Reuse the existing composition and service boundaries | System must qualify the combined versions, maintain any necessary patches and keep a rollback path. |
 
 ## Decision
 
@@ -26,9 +24,9 @@ Build on DSH and Cordis, and on the official MCP SDK. The operator decided this 
 
 - **Composition** is a DSH Profile on Cordis: a list of Plugin rows, each enabled or disabled. System adds no plugin framework, no discovery beyond the Profile and no agent loop of its own.
 - **Storage, process supervision, credentials and the Sandbox** come from DSH packages. **Callers** reach System through MCP, using the official SDK.
-- **Work, evidence and operator authority are System's own.** A DSH session or a Cordis context never owns Work. Clients use protocol contracts; adapters do not import each other; Workflow definitions are data. Add a package only for a clear ownership or dependency boundary.
-- **Versions.** The new workspace takes the current releases, not v1's pins. On 2026-12-19 those were DSH 0.3.0-rc.4, Cordis 4.2.1 and MCP SDK 2.6.0; v1 ran DSH 0.2.2-rc.5, Cordis 4.1 and MCP SDK 2.5.0. Each of v1's four DSH patches is judged again against the release taken: dropped where upstream fixed the fault, remade where it did not. Tried that day against 0.3.0-rc.4, the storage patch still applied and the other three did not apply as written.
-- **Code is reused in this order:** existing tools as they are; v1 adapters that already work, ported close to verbatim with their source path and commit noted (the CLI Worker adapters, the MCP surface, the DSH wiring); new code only for the Work spine. v1's tests are not ported; one end-to-end run proves each port.
+- **Work, evidence and operator authority are System's own.** A DSH session or a Cordis context never owns Work. Clients share the application contract; adapters do not import each other; Workflow definitions are data. Add a package only for a clear ownership or dependency boundary.
+- **Version candidates.** Qualify the published versions linked under [Stack and reuse](../architecture/system-architecture.md#stack-and-reuse) together before pinning them. Reassess each patch against the selected revision: application is not evidence that a patch is necessary or that its behavior is correct.
+- **Reuse order.** Prefer supported existing tools as supplied; adapt a proven implementation only where needed, recording its source, revision and license. Build only missing Work-spine behavior. One end-to-end run demonstrates the tested path, not readiness for every client, provider or recovery case.
 
 Before replacing a tool, compare leaving it, configuring it and replacing it, with working examples, licenses, trust boundaries and exit costs. A replacement needs a safe drain, reconciliation and a way back; hot reload proves neither.
 

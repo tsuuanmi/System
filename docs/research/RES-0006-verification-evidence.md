@@ -16,7 +16,7 @@ How can a passing check miss a defect or overstate a finding?
 
 A Verdict applies to its exact subject and criteria. Keep the subject, criteria, environment, approval and Worker summary separate. A substitute Worker can prove control flow; use a real Host with disposable fixtures for environment and delivery claims. Check event/path selection and unexpected empty check sets.
 
-A readable source or quotation is weaker than evidence supporting the claim. For analysis, identify method, environment, allowed evidence and pinned inputs, and independently rerun where appropriate. Partial or unavailable evidence must not turn into a pass.
+A readable source or quotation is weaker than evidence supporting the claim. For analysis, identify method, environment, allowed evidence and pinned inputs, and independently rerun where appropriate. Missing or inconclusive evidence for a required criterion must not yield a pass; distinguish optional observations and checks not selected by the pinned policy.
 
 ## Evaluation
 
