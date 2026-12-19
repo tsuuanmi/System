@@ -10,6 +10,7 @@ tool finds the same files:
 
 - [`project.md`](project.md) is the profile the `craft` skills read first: this repository's commands, where its tests live and its evidence map.
 - `skills/` holds only what this repository needs and no plugin supplies: [`dsh-doc`](skills/dsh-doc/SKILL.md) (where a fact about DSH or Cordis is found in the installed packages) and [`lean`](skills/lean/SKILL.md). A skill written here is a directory `skills/<name>` plus a link of the same name in `.claude/skills/`. No package is installed for a skill.
+- [`replay/`](replay/README.md) holds the replay set: recorded Tasks with their base commits, run again as replays.
 - A rule stays in its own home (`AGENTS.md`, a README, an ADR). Where a skill or `project.md` disagrees with `AGENTS.md`, `AGENTS.md` wins and the other is fixed.
 
 ## Skills from plugins

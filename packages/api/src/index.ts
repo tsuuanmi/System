@@ -10,6 +10,7 @@ import { z } from 'zod'
 const id = z.string().min(1)
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
 const count = z.number().int().nonnegative()
+const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not a slug')
 const time = z.string().refine((value) => !Number.isNaN(Date.parse(value)), 'not a time')
 
 /** An exact state of a repository. `parent` is the commit a captured change was made on. */
@@ -144,6 +145,8 @@ export const workView = z
     result: id.optional(),
     check: checkVerdict.optional(),
     repairs: id.optional(),
+    /** The label of a replay: the Work runs a recorded Task again and is never published. */
+    replay: slug.optional(),
     /** A review Work: the Work whose pull request it reads, the pull request, and the head it was pinned to. */
     reviews: z.object({ work: id, number: count, url: z.string(), head: sha, mergeBase: sha }).strict().optional(),
     publication: publicationView.optional(),
@@ -205,6 +208,7 @@ export const operations = {
         project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. Omit with repository.'),
         ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development. It is pinned to a commit at admission.'),
         tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),
+        replay: slug.optional().describe('Run the Task again as a replay with this label: a Work of its own that is never published and is counted apart by label in the report. The same Task on the same commit with the same label is that Work again.'),
         key: z.string().min(1).optional().describe('An idempotency key. Without one, the request itself is the key; pass a new key to run the same Task again.'),
       })
       .strict(),
@@ -230,7 +234,7 @@ export const operations = {
   }),
   'work.report': operation({
     summary:
-      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, and why Works failed. ' +
+      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, and why Works failed; replays are counted apart, by label. ' +
       'Computed from the Work records and the git host when asked; nothing is stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
     read: true,
     params: z.object({ since: time.optional().describe('Include Works admitted at or after this time (ISO 8601).'), until: time.optional().describe('Include Works admitted before this time (ISO 8601).') }).strict(),
@@ -251,6 +255,20 @@ export const operations = {
         timeToMerge: z.object({ count, medianMs: z.number().optional(), longestMs: z.number().optional() }).strict(),
         failures: z.array(
           z.object({ class: z.enum(['criterion-not-met', 'check-failed', 'check-no-verdict', 'attempt-lost', 'no-worker', 'branch-not-made', 'other']), works: z.array(id), reason: z.string().optional() }).strict(),
+        ),
+        /** Replays of the period, one entry for each label; they are in none of the figures above. */
+        replays: z.array(
+          z
+            .object({
+              label: slug,
+              works: count,
+              byStatus: z.object({ succeeded: count, failed: count, running: count }).strict(),
+              failed: z.array(id),
+              criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
+              checksPassed: count,
+              cost: z.object({ count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attempts: count, attemptsWithoutUsage: count }).strict(),
+            })
+            .strict(),
         ),
       })
       .strict(),

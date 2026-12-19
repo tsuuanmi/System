@@ -285,6 +285,17 @@ test('the same request finds its Work instead of admitting another, and one key 
   await finished(one.work)
   await finished(rerun.work)
   assert.equal(seen.worker.length, 3)
+
+  // A label makes a Work of its own on the same Task and commit; the same label finds it again; a label is a slug.
+  const replay = await submit({ task: taskObject('Sent twice.'), replay: 'a' })
+  assert.deepEqual([replay.duplicate, replay.work === first.work, replay.base!.commit === first.base!.commit], [false, false, true])
+  const sameReplay = await submit({ task: taskObject('Sent twice.'), replay: 'a' })
+  assert.deepEqual([sameReplay.work, sameReplay.duplicate], [replay.work, true])
+  const other = await submit({ task: taskObject('Sent twice.'), replay: 'b' })
+  assert.notEqual(other.work, replay.work)
+  assert.deepEqual([work.show(replay.work)!.replay, work.show(other.work)!.replay, work.show(first.work)!.replay], ['a', 'b', undefined])
+  await finished(replay.work)
+  await finished(other.work)
 })
 
 test('admission refuses what the Host could not carry out, and records nothing for it', async () => {
@@ -1328,6 +1339,29 @@ test('destination reasons describe only a publishable candidate and name an unpu
   await assert.rejects(work.submit({ workflow: 'development', repository: repo, task: { ...taskObject('Repair unpublished.'), repairs: failed.id } }), /repairs:.*Host never published/)
 })
 
+test('a replay is never published, whatever the workspace names, and a review or a repair cannot be one', { timeout: 90_000 }, async t => {
+  const remote = await gitHost(t)
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria: [{ id: 'add-file', status: 'met', evidence: 'x.txt:1' }] } })
+  const calls = github().calls.length
+  const opened = github().prs.length
+  const replay = await submit({ replay: 'rehearsal' })
+  // The control is published, and was admitted after the replay: by then the replay would have been.
+  const control = await publication((await submit()).work)
+  const done = await finished(replay.work)
+  assert.equal(done.status, 'succeeded')
+  assert.equal(done.replay, 'rehearsal')
+  assert.equal(done.integration.state, 'done', 'the branch in the repository is made as for any Work')
+  assert.ok(await branch(done.id))
+  assert.equal((await git(repo, ['ls-remote', remote, `refs/heads/system/${done.id}`])).trim(), '', 'no branch is pushed')
+  assert.deepEqual(github().calls.slice(calls).filter((call: any) => JSON.stringify(call.args).includes(done.id)), [], 'the git host is not asked about it')
+  assert.equal(github().prs.length, opened + 1, `only the control ${control.id} has a pull request`)
+  assert.equal(done.publication?.attempts.length, 0)
+  await assert.rejects(work.publish(done.id), refused(/replay is never published/))
+  assert.equal(github().prs.length, opened + 1)
+
+  await assert.rejects(work.submit({ workflow: 'development', repository: repo, task: { ...taskObject('Repair.'), repairs: control.id }, replay: 'x' }), refused(/replay:.*repair/))
+  await assert.rejects(work.submit({ workflow: 'review', task: { title: 'Review.', reviews: control.id }, replay: 'x' }), refused(/replay:.*review/))
+})
 
 test('publication renders a summary without criteria as inert text', () => {
   const at = '2026-12-20T00:00:00.000Z'
@@ -1381,7 +1415,9 @@ test('the report reads each recorded pull request from the git host once, stores
   assert.deepEqual(cut.pullRequests, { recorded: 2, open: 0, merged: 2, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([cut.acceptedOutcomes.count, cut.acceptedOutcomes.inputTokens], [2, 21], 'the repair costs into the accepted outcome of the first Work')
   // A repair in the period whose first Work is before it is in the Works and in no group.
+  const viewedBefore = calls()
   const late = await work.report({ since: second.admittedAt, until: period.until })
+  assert.equal(calls() - viewedBefore, 1, 'the git host is read only for the pull requests of the period')
   assert.equal(late.works.total, 2)
   assert.deepEqual([late.pullRequests.recorded, late.pullRequests.repairWorks, late.pullRequests.unknown], [1, 0, []])
   // A pull request the git host gives as closed is closed, and no accepted outcome.

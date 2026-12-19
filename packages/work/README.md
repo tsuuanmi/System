@@ -16,7 +16,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
 | `src/publish.ts` | GitHub CLI lookup, draft publishing and repair comments, and the body made from Task and evidence. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a caller sees) and `nextMove` (events to what happens next). Both are pure. |
-| `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
+| `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
 | `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request. |
@@ -117,7 +117,11 @@ report no criteria. Records pinned before Task declarations remain readable by
    first event. The Work ID is derived from the idempotency key (the caller's
    `key`, or one made of the repository, the Task, the Workflow and the base
    commit), so the same request finds its Work. One key for two different requests
-   is refused.
+   is refused. A `replay` label is part of the request and of the default key, so the same Task on the same
+   commit with a label is a Work of its own, and with the same label it is that Work again. A replay pins no
+   destination, whatever the workspace names: nothing is pushed, no pull request is opened, no comment is
+   posted, and `publish` says the Work is a replay. A `review` and a repair are refused as replays. The label
+   is stored in the first event and shown by `work.show` as `replay`.
 2. **Worker step.** A Worker is chosen ([Routing](#routing)). It gets the pinned
    base and the Check command to run before reporting, fixing it until it passes or
    reporting affected criteria as unmet or blocked with the failure. This Preflight

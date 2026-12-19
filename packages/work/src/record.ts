@@ -76,6 +76,8 @@ const admitted = z
     /** The Check as the operator approved it when the Work was admitted. A later change of the Profile does not reach this Work. */
     check: checkSchema.optional(),
     destination: pullRequestDestination.optional(),
+    /** The label of a replay. */
+    replay: z.string().optional(),
     /** A review: the pull request it reads, the head and merge base pinned for it, the evidence Artifact, and the logins that wrote the change. */
     review: z
       .object({ work: id, number: z.number().int().positive(), url: z.string(), repository: z.string(), head: gitTree, mergeBase: sha, evidence: id, writers: z.array(z.string()) })
@@ -164,6 +166,7 @@ export function fold(record: WorkRecord): WorkState {
     ...(first.project === undefined ? {} : { project: first.project }),
     task: first.task,
     ...(first.repair ? { repairs: first.repair.work } : {}),
+    ...(first.replay === undefined ? {} : { replay: first.replay }),
     ...(first.destination ? { publication: { destination: first.destination, owner: first.repair?.work ?? record.id, attempts: [] } } : {}),
     ...(first.review ? { reviews: { work: first.review.work, number: first.review.number, url: first.review.url, head: first.review.head.commit, mergeBase: first.review.mergeBase }, publication: { owner: record.id, attempts: [], number: first.review.number, url: first.review.url, repository: first.review.repository } } : {}),
     ...(first.memory === undefined ? {} : { memory: first.memory }),
@@ -263,7 +266,7 @@ export function fold(record: WorkRecord): WorkState {
       }
       case 'terminal':
         view.status = event.status
-        if (event.status === 'succeeded' && first.repository && !first.destination) view.publication = { attempts: [], reason: 'no pull request is opened because the workspace names no destination' }
+        if (event.status === 'succeeded' && first.repository && !first.destination) view.publication = { attempts: [], reason: first.replay === undefined ? 'no pull request is opened because the workspace names no destination' : 'no pull request is opened because the Work is a replay' }
         if (event.reason !== undefined) view.reason = event.reason
         break
     }

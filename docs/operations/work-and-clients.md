@@ -125,6 +125,10 @@ ranked findings. It is no Verdict, merges nothing and blocks nothing; the Coordi
 still decides. It is about the head it read: a later push needs a new review. With
 only the writer's Account offering the capability, the Work fails and says so.
 
+## Run a recorded Task again
+
+`system work submit --replay <label> ...` runs a Task again as a replay: the same Task on the same commit is a Work of its own under each label, and the same label finds that Work again. The Host carries it like any Work (the Worker, the Check, the branch `system/<work id>` in the repository) and publishes nothing, whatever the workspace names; `work show` gives `replay` with the label. A `review` and a repair cannot be replays. The [replay set](../../.agents/replay/README.md) holds recorded Tasks with their base commits.
+
 ## Read the report
 
 `system work report [--since <time>] [--until <time>]` (the MCP tool `work_report`) gives one JSON object for
@@ -153,6 +157,8 @@ A pull request and the Works on it are one group: the Work that opened it and ea
   `check-no-verdict`, `attempt-lost`, `no-worker` (out of quota, signed out, none capable, or the writer of the
   change under review), `branch-not-made`, and `other` with its reason. The class is read from the record's
   steps, Attempts and Verdict, not from the words of a reason.
+
+- `replays`: one entry for each label of the period, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works` and `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and `cost` as `acceptedOutcomes` gives it over every Worker Attempt of those Works. A replay is never published and is in none of the other figures; two labels side by side are the comparison.
 
 A `review` Work is counted in `works` and in no group, and its cost is not a group's. What the report cannot know:
 a Work without a pull request (a prose Work, or a workspace without a destination) is counted as a Work and
