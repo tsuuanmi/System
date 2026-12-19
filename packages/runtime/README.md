@@ -96,6 +96,21 @@ An Attempt whose login is out of quota, rate limited or refused ends `failed` wi
 status the CLI reports (429, 401) decides it; the CLI's wording is read only where
 it reports none. A `tokenRef` that holds no value is `signed-out` too.
 
+**Quota.** Every run of the CLI prints one `rate_limit_event` line with the share
+used of each of the Account's windows (`five_hour`, `seven_day`) and when each
+resets. The Worker returns the last one as the Quota reading of the result, on a
+succeeded and on a failed Attempt; a line of another shape gives no reading. A
+window that is `rejected` and gives no share is full. The Worker of an Account
+also answers `quota`: one small run of the CLI (the prompt `Reply with the single
+word: ok`, no tools, no session kept) at the Account's economy model, else its
+standard one, else the row's `model`, with the Account's token and config directory
+in an empty directory under `root` that is removed afterwards, limited to 60
+seconds. It gives the reading; `signed-out` for an unset credential or HTTP 401;
+`quota` with the reading for HTTP 429; and nothing for anything else. It costs one
+small turn at the economy model, at most every 10 minutes for each Account while
+Works are routed ([routing](../work/README.md#routing)). The Worker on the
+operator's own login is not asked.
+
 ## Confinement
 
 The CLI's own sandbox for the Bash tool is **off** in the Development phase

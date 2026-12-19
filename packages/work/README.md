@@ -63,24 +63,45 @@ Work is stored than its events; status, steps and `waiting` are read off them.
 
 A Worker step asks for its capability, and for `tier.<name>` as well when the Work
 was submitted with a `tier`. Of the registered Workers that offer all of them, the
-one used least recently takes the step.
+step goes to the one with the most **headroom**: 100 minus the share used of its
+fullest window in the last Quota reading, so the worse window decides. Equal
+headroom goes to the one used least recently, then to the one registered first.
+
+Each Worker is in one state. `headroom`: a reading under the ceiling. `over`: a
+window at or over the ceiling (exactly at it is over), until the latest of those
+windows resets. `signed-out`: its login was refused. `blind`: no reading. A window
+whose reset has passed no longer counts, and a reading with no window left is no
+reading. Blind Workers come after every Worker with headroom, the one used least
+recently first. A Worker that is `over` or `signed-out` is never chosen. The ceiling
+is `quotaCeilingPercent` on the `work` row: 1 to 100, default 80.
+
+Routing keeps what it last learned of each Worker: from every Attempt's result
+and from asking the Worker (`quota` on the Worker port). Before a step is routed,
+each capable Worker that can be asked and whose knowledge is stale is asked, all at
+once. Knowledge is fresh for 10 minutes; an `over` reading stays fresh until the
+window resets; a Worker never asked is stale. A signed-out mark is asked again when
+stale like any other. A Worker that cannot say gives no reading and stays blind.
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
-(`quota`) or its login is refused (`signed-out`). That says nothing about the Task,
-so the step is open again and goes to the next Worker that has not tried it. The
-Work is not submitted again, and each Attempt stays in the record with its Worker.
-When every such Worker has tried, the Work fails and its reason names each one. Any
-other failure of a Worker ends the Work.
+(`quota`) or its login is refused (`signed-out`). That says nothing about the Task.
+Out of quota makes the Worker `over` whatever its reading said: the reading of the
+result when it has a window at the ceiling, else one full window that resets in
+5 hours. The step is open again and goes to the next Worker that has not tried it.
+The Work is not submitted again, and each Attempt stays in the record with its
+Worker. Any other failure of a Worker ends the Work.
 
-A Worker that was unavailable is asked after the others, the one marked longest ago
-first, until it completes an Attempt. The marks are kept in memory: a Host that
-restarts asks every Worker afresh. `worker.list` shows each Worker, what it offers
-and its mark.
+When Workers are registered for the step and none can be chosen, the Work fails and
+its reason names each Worker and why, for example
+`step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`.
+Nothing waits for a reset. With no capable Worker registered the step waits for one.
+Admission asks only whether a Worker with the capabilities is registered. What is
+learned is kept in memory: a Host that restarts asks every Worker afresh.
+`worker.list` shows the state, the last reading and, when `over`, `until`.
 
 ## Not here yet
 
 Approvals and holds (off in the Development phase), a second try of a failed Task,
-routing by measured quota, several Works at once, Verifier steps and Effects. A Host that stops
+several Works at once, Verifier steps and Effects. A Host that stops
 under a running Attempt marks it `lost` and the Work `failed` when it starts
 again; resuming such a Work is checkpoint 2 of the [Plan](../../PLAN.md).
 

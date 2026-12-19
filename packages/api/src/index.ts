@@ -25,6 +25,17 @@ export const unavailable = z.enum(['quota', 'signed-out'])
 export type Unavailable = z.infer<typeof unavailable>
 export type WorkStatus = z.infer<typeof workStatus>
 
+/** How much of an Account's quota a Provider said was used, window by window; window names are the Provider's own. */
+export const quota = z
+  .object({
+    observedAt: z.string(),
+    windows: z.record(z.string(), z.object({ percentUsed: z.number().min(0).max(100), resetsAt: z.string().optional() }).strict()),
+  })
+  .strict()
+export type Quota = z.infer<typeof quota>
+export const workerState = z.enum(['headroom', 'blind', 'over', 'signed-out'])
+export type WorkerState = z.infer<typeof workerState>
+
 /** What a Runtime reported an Attempt used. Each figure is absent when the Runtime did not report it. */
 export const usage = z
   .object({ inputTokens: count.optional(), outputTokens: count.optional(), costUsd: z.number().nonnegative().optional(), durationMs: count.optional() })
@@ -170,14 +181,22 @@ export const operations = {
     result: z.object({ works: z.array(z.object({ id, status: workStatus, repository: z.string(), admittedAt: z.string(), reason: z.string().optional() }).strict()) }).strict(),
   }),
   'worker.list': operation({
-    summary: 'List the Workers ready on this Host, each with what it can do and whether it was last seen out of quota or signed out.',
+    summary:
+      'List the Workers ready on this Host, each with what it can do, its state (headroom, blind, over the quota ceiling, or signed out), the last quota reading and, when over, until when.',
     read: true,
     params: z.object({}).strict(),
     result: z
       .object({
         workers: z.array(
           z
-            .object({ ref: z.string(), runtime: z.string(), capabilities: z.array(z.string()), limited: z.object({ kind: unavailable, at: z.string() }).strict().optional() })
+            .object({
+              ref: z.string(),
+              runtime: z.string(),
+              capabilities: z.array(z.string()),
+              state: workerState,
+              quota: quota.optional(),
+              until: z.string().optional(),
+            })
             .strict(),
         ),
       })

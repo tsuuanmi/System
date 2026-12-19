@@ -126,8 +126,9 @@ an Account is out of quota.
    ```
 
 4. **Restart the Host and look.** `pnpm --silent system worker list` names each
-   Worker, what it offers, and whether it was last seen out of quota or signed
-   out. `work submit --tier economy` asks for a tier; without one a Worker runs
+   Worker, what it offers, its state (`headroom`, `blind` before it has been
+   asked, `over` the quota ceiling until a time, or `signed-out`) and the share
+   used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
    its `standard` model.
 
 The [`runtime`](../../packages/runtime/README.md#accounts) package owns the fields,
