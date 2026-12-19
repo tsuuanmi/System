@@ -172,6 +172,28 @@ so a copy of `auth.json` left in another directory stops working once the Host
 has used the Account. The [`runtime`](../../packages/runtime/README.md#the-codex-row)
 package owns the fields and what was seen with the real CLI.
 
+## Give a Project its Memory
+
+Each approved workspace is a Project, named by the last segment of its path unless
+its row in `cordis.patch.yml` gives a `name`. What every Worker of that Project
+should know and the repository does not say goes into one file in the Host home:
+
+```sh
+mkdir -p ~/.system/projects/System
+$EDITOR ~/.system/projects/System/memory.md
+```
+
+| Topic | Behaviour |
+| --- | --- |
+| Who reads it | The Host, when a Work is admitted. Every Worker of that Work gets the text in its prompt, before the Task. A change to the file reaches the Works admitted afterwards. |
+| What belongs in it | Facts that stay true and that a Worker needs: where the toolchain is on this machine, what never to touch, conventions the repository does not state. No secret, and nothing only a coordinator needs. |
+| Size | 16 KiB reach a Worker. A longer file is cut at a line, and the Worker is told that it was cut. |
+| Seeing what a Worker was told | `system work show --work <id>` names the `memory` Artifact and each Attempt's `prompt`; `system artifact read --artifact <id>` prints either. |
+| Who writes it | You, and a session that coordinates the work. A Host never writes it, and a Worker cannot. |
+
+The [`work`](../../packages/work/README.md#projects-and-memory) package owns the
+details.
+
 ## Install the Host
 
 A Host that carries Works runs from an **install** in the Host home, not from a
