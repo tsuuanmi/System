@@ -60,8 +60,11 @@ Steps, with `<...>` for what differs between machines:
    `SYSTEM_HOME=<rehearsal-home> pnpm --silent system ...`. The installed Host
    is not touched.
 2. **Settings.** Write `cordis.patch.yml` in `<rehearsal-home>`:
-   - one scratch repository as the only workspace, with a Check that takes
-     seconds (`node --test`);
+   - one scratch repository as the only workspace, made for this rehearsal,
+     with a Check that takes seconds (`node --test`). A Work's ID follows from
+     its request, and its branch `system/<work id>` is made once: on a
+     repository where the same Task was carried from the same commit before,
+     by any Host, the Work fails when its branch is made;
    - the `credentials` row with `config.path` set to the `.credentials.yaml` of
      the installed Host home, so the tokens are read where they are. The
      credentials plugin writes that file only when a caller sets or removes a
