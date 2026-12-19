@@ -10,6 +10,7 @@ own Work ([Plan](PLAN.md)).
 1. [README.md](README.md), then the [documentation router](docs/README.md). [GLOSSARY.md](GLOSSARY.md) is the vocabulary: use its terms in code, tests and documents.
 2. The [local profile](docs/governance/documentation.md) and the governing document of what you change; `python3 scripts/docs.py trace <path-or-ID>` finds the connected docs.
 3. For source: the package's README, the implementation and its tests. Distinguish verified implementation from design intent.
+4. Taking the work over from another session: the project's `HANDOFF.md` (the work in progress) and `memory.md` (facts that stay true) in the Host home, `~/.system/projects/System/`. Rewrite the handoff before you stop.
 
 ## Work in the workspace
 
