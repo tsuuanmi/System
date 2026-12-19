@@ -2,7 +2,7 @@
 type: operations
 status: draft
 summary: Qualify Host environments, authorize Accounts and Machines, and schedule without duplicate work.
-related: [architecture/modules, governance/documentation]
+related: [architecture/component-boundaries, governance/documentation]
 ---
 
 # Execution and portability
@@ -24,9 +24,9 @@ others. The Host is the authority for Work regardless of where the caller runs.
    readback, restart recovery and denied unauthorized mutations. Report the
    release, platform, transport and which checks were actually exercised.
 
-The [v1 operations guide](https://github.com/tsuuanmi/system-version-1/tree/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/operations)
-describes its Unix-socket Host. That is historical evidence, not a v2 install
-path or a Dot Cloud support claim.
+Dot Cloud and other managed environments need their own qualification. Prove the
+required transport and sandbox separately; a working MCP session alone establishes
+neither complete Host behavior nor verification support.
 
 ## Admit execution resources
 
@@ -49,5 +49,5 @@ matching Work receipt. Avoid overlapping passes for the same scope. Report
 nothing eligible, blocked, interrupted, and failed distinctly; a timer firing is
 not evidence that Work finished. Follow normal approval rules for every effect.
 
-See the [module boundaries](../architecture/modules.md) and
+See the [module boundaries](../architecture/component-boundaries.md) and
 [recovery runbook](recovery-and-releases.md).

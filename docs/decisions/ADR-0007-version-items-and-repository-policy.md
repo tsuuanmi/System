@@ -4,7 +4,7 @@ type: decision
 status: proposed
 date: 2026-12-19
 summary: "Use pinned, immutable Item and repo-config versions with guarded current pointers."
-related: [architecture/control-plane, RES-0003]
+related: [architecture/system-architecture, RES-0003]
 ---
 
 # Version Items and repository policy outside the checkout
@@ -53,26 +53,10 @@ to change the Item or verification rules for the Work it is carrying out.
   is provenance, not equivalent to a human confirmation when one is
   required.
 
-## Consequences and acceptance
+## Consequences
 
 Test two concurrent edits, restart with a stale pointer, immutable history,
 bad anchors, policy changes during Work, no-effect success and skipped-step
-failure. A v1 import, if approved later, must be explicit, repeatable after
-an interruption, and leave already pinned records readable. Publish no
-project-private data in Item or config metadata.
-
-## Historical evidence
-
-V1's accepted Anchor, ID and completion decisions survive the move away from
-Git. ADR-0033 is superseded in part: the one-YAML-file-per-Item store moved
-to the Host under ADR-0049, and MCP resource subscriptions were dropped under
-ADR-0035. ADR-0052 moved repository policy out as well. V1 specified staged
-readers/migration plus a last-written migration marker; none of those old
-paths, CLI commands, or the earlier STATUS.md format is a v2 dependency.
-
-[ADR-0029 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0029-an-item-line-rests-on-checked-anchors.md),
-[ADR-0033 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0033-items-are-schema-files.md),
-[ADR-0041 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0041-the-host-allocates-item-ids.md),
-[ADR-0042 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0042-an-item-is-done-by-a-work-that-merges-nothing.md),
-[ADR-0049 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0049-items-are-kept-as-artifacts-in-the-hosts-store.md),
-[ADR-0052 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0052-a-repository-needs-no-system-directory.md).
+failure. Test that an unregistered repository cannot admit Work and a new Item version
+invalidates its prior confirmation. Do not publish private data from Item or
+configuration metadata.

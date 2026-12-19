@@ -1,12 +1,13 @@
-# First milestones
+# Plan
 
-The [README](README.md) sets the direction. The following are unimplemented checkpoints, not release commitments.
+These are proposed checkpoints, not shipped features or release commitments. Start with one bounded Development task and existing tools. Keep a record of what worked, what failed, and which gaps actually require System.
 
-| Checkpoint | Evidence needed before expanding |
+| Checkpoint | Exit evidence |
 | --- | --- |
-| A complete delegated run | Submit a bounded, harmless Task through an MCP client. Reconnect after stopping the client and recover the same Work ID, status, Artifact and exact-subject Verdict without submitting twice. |
-| Recovery and replaceability | Interrupt an Attempt after recording progress. Resume the same Work with an eligible substitute, when allowed, retaining the earlier Attempt and evidence. An external change with unknown outcome stays held until reconciled. |
-| Everyday value | Compare a real scoped task against doing it directly in the caller. Record time, cost and operator interventions per accepted outcome. Add complexity only for observed gaps; a proposed follow-up is not permission to start it. |
+| 1. Complete one delegated run | A caller submits a small repository task through MCP. Closing and reopening the caller retrieves the same Work ID, wait state, Artifact and exact-subject Verdict without submitting it twice. |
+| 2. Recover and replace | Interrupt an Attempt and restart the Host. Recover the same Work with its recorded state; resume using an authorized substitute where allowed. Demonstrate that an external change whose outcome is unknown is not repeated. |
+| 3. Measure the benefit | Compare System with the best existing whole-task path on equivalent tasks and criteria. Report accepted outcomes, operator time and interventions, recovery, latency and total cost. Proceed only when the benefit is observable. |
+| 4. Qualify bounded follow-up | On approved, read-only evidence, propose a next question or explicitly stop. Compare with ordinary review at the same budget; record accepted findings, redundant proposals and operator time. This does not authorize starting another Work. |
 
-Historical milestones, incidents and unresolved items are in the
-[pinned v1 plan](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/PLAN.md). They are inputs to review, not a migrated backlog or proof of current support.
+Use the [Purpose](docs/requirements/purpose.md) to judge priorities and
+[Stable release qualification](docs/requirements/stability.md) before making broader claims.

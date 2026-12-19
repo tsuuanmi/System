@@ -1,0 +1,157 @@
+---
+type: architecture
+status: draft
+summary: Logical architecture for durable Work, evidence, authority and recovery.
+related: [architecture/component-boundaries, ADR-0001, ADR-0002, ADR-0003, ADR-0004, ADR-0005, ADR-0007, ADR-0008]
+---
+
+# System Architecture
+
+Proposed architecture. System owns Work, evidence, authorization and recovery.
+Callers coordinate with the operator; execution tools do not own Work or
+decide whether it is accepted. These views do not assert an implementation,
+deployment topology or package layout.
+
+## Target architecture
+
+The [system context](https://c4model.com/diagrams/system-context) shows the
+caller, the Work control plane and its replaceable execution capabilities.
+
+```mermaid
+flowchart TB
+    Caller["Claude Projects / Coordinator<br/>Example caller for intent and coordination"]
+    Plan["Research planning (optional)<br/>Proposes a strategy and an experiment plan"]
+    Core["System<br/>Work · Artifact · Verifier<br/>Admission, capability matching, provenance, recovery and verification"]
+
+    Caller -.->|"Requests advice"| Plan
+    Plan -.->|"Returns a proposal"| Caller
+    Caller -->|"Submits authorized Work through MCP"| Core
+
+    subgraph Execution["Execution capabilities"]
+      direction TB
+      subgraph Assisted["Agent and research tools"]
+        direction LR
+        Coding["Claude / Codex<br/>Coding and reasoning"]
+        Web["Website Workers<br/>Permitted lookup and synthesis"]
+      end
+      subgraph Local["Local and deterministic tools"]
+        direction LR
+        Models["Local Models<br/>Inference on an approved machine"]
+        Tools["Deterministic Tools<br/>Analysis, checks and data processing"]
+      end
+    end
+    Core -->|"Dispatches bounded attempts and checks"| Execution
+
+    classDef caller fill:#edf2ff,stroke:#627dae,color:#14284a
+    classDef optional fill:#fff3db,stroke:#9b6b28,color:#3f2704,stroke-dasharray:5 4
+    classDef core fill:#dce8ff,stroke:#365d9e,color:#14284a,stroke-width:2px
+    classDef execution fill:#eaf5ef,stroke:#4e7864,color:#183c2a
+    class Caller caller
+    class Plan optional
+    class Core core
+    class Coding,Web,Models,Tools execution
+```
+
+Claude Projects is an example, not a required provider. The optional research
+planner (the “Professor” capability) offers advice; it does not admit Work,
+approve results or dispatch Workers. The caller can submit directly without it.
+System dispatches only when capability, data access, environment and authority
+match. Each execution path in the diagram is a candidate, not proof of support.
+
+## Logical components
+
+The component view zooms in on the Host. Solid arrows show interactions;
+the boxes are responsibilities, not separate processes.
+
+```mermaid
+flowchart TB
+    Caller["Caller"] -->|"Submit and observe"| API
+    Operator["Operator channel"] -->|"Confirm exact request"| API
+    subgraph Host["System Host"]
+        API["Versioned caller operations"] -->|"Authenticated request"| Work["Work controller"]
+        Work -->|"Authorize and pin policy"| Policy["Policy and approvals"]
+        Work -->|"Record state and receipts"| Ledger["Durable Work ledger"]
+        Work -->|"Store and resolve evidence IDs"| Artifacts["Artifact store"]
+        Work -->|"Dispatch an Attempt"| Worker["Worker port"]
+        Work -->|"Check pinned subject"| Verify["Verifier port"]
+        Work -->|"Apply or reconcile recorded intent"| Effect["Effect port"]
+    end
+    Worker --> Runtime["Runtime adapters"]
+    Verify --> Checks["Check implementations"]
+    Effect --> Destinations["Effect adapters"]
+```
+
+The controller is the only authority over Work transitions. A **Task** carries
+instructions and scope, optionally for an **Item** under an **Intent**.
+Admission creates **Work**: one direct Task or a resolved **Workflow**, with
+separately tracked **Attempts** for steps. Admission validates scope,
+capabilities, dependencies and input references before dispatch. Pin the
+resolved Workflow, applicable Item version and approved policy/criteria.
+Changing a definition does not rewrite admitted Work.
+
+Workflows may compose Workers, verifiers and effects; they cannot acquire
+credentials, install a dependency, grant egress or authorize an effect.
+A schedule is a caller under preauthorized rules, not a second planner or
+Work ledger. The Host resumes admitted Work; only the caller selects Items.
+
+## From submission to evidence
+
+This sequence shows a Workflow with a verification step and an optional
+external effect. Some Work only delivers an Artifact.
+
+```mermaid
+sequenceDiagram
+    participant C as Caller
+    participant H as Work controller
+    participant W as Worker
+    participant V as Verifier
+    participant E as Effect adapter
+    C->>H: Submit Task with command ID
+    Note over H: Check scope and pin inputs, workflow and criteria
+    H-->>C: Return durable Work ID
+    H->>W: Dispatch recorded Attempt with exact input IDs
+    W-->>H: Output Artifact IDs and observations
+    H->>V: Check exact subject and pinned criteria
+    V-->>H: Verdict and evidence references
+    Note over H: Bind and record Verdict
+    alt Pass and separate authority for a requested effect
+        Note over H: Persist effect intent and operation ID
+        H->>E: Apply authorized change
+        E-->>H: Observed outcome or unknown
+    else No effect, no authority or no pass
+        Note over H: Deliver evidence or report the blocker
+    end
+    C->>H: Reopen the same Work ID
+    H-->>C: Result, Artifact, Verdict, blocker and next decision
+```
+
+An Artifact is immutable and attributable to its producer and exact inputs;
+its ID does not grant access. A Verdict binds the exact subject, criteria,
+verifier, evidence and relevant check environment. Missing evidence or a
+changed subject invalidates a pass. An approval binds separately to its
+subject and scope. A citation match does not prove a claim; completing
+Work does not prove its entire Intent.
+
+## Recovery and trust boundaries
+
+- **Reattach, don't resubmit.** Record dispatch before execution and serialize
+  Work transitions with their command receipts. Replay observations without
+  calling models again or rerunning completed steps. Retry reads, idempotent operations or
+  receipt-bound commands; disconnect does not cancel Work.
+- **Preserve interrupted state.** Retain observed partial output as
+  unaccepted evidence. Do not replace an Attempt until it is settled and
+  the retry is still within recorded bounds. Preserve unreadable state and
+  block conflicting Work rather than treating the store as empty.
+- **Reconcile uncertain effects.** A Work write is not a transaction with
+  an external service. Read remote state before retry: record known
+  **applied** without repetition; retry proven **absent** only if still
+  authorized; hold **unknown**. Workers cannot publish directly to protected
+  targets.
+- **Separate identity from authority.** The Host checks scope and exact
+  subject at each protected operation. Record who authorized it, using
+  which policy and whether it was a human confirmation or standing
+  delegation. Enforce credentials, data locality and egress outside
+  untrusted Workers and candidate code; a worktree is not a sandbox.
+
+See [module boundaries](component-boundaries.md) and the [proposed ADRs](../decisions/README.md)
+for ownership, trade-offs and what must be proved before implementation.

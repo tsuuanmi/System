@@ -1,15 +1,16 @@
 # Research
 
-These reports consolidate prior evidence and identify what needs to be verified in the
-new repository. Historical measurements apply to their stated subjects and environments,
-not to the fresh System. See the [v1 map](../governance/v1-migration.md) for original reports.
+Research records cite primary sources, separate observations from hypotheses,
+and describe what would justify adoption. A report does not establish product policy.
 
 <!-- docs:begin index:research -->
-- [RES-0001 — Harness portability and operator attention](RES-0001-harness-portability.md) — active — What existing agent tools do better and which small patterns deserve a measured trial
-- [RES-0002 — Workflow graphs and fan-out](RES-0002-workflow-graphs-and-fan-out.md) — concluded — A pinned graph and explicit branch results are safer first investments than another orchestration engine
-- [RES-0003 — Intent to evidence](RES-0003-intent-to-evidence.md) — active — Separate work execution, authority to admit and proof that an outcome satisfies the original intent
-- [RES-0004 — Protocols and package boundaries](RES-0004-protocols-and-package-boundaries.md) — concluded — Reuse standard protocol and framework support without moving Work ownership out of System
-- [RES-0005 — Host measurements and scheduled research](RES-0005-host-measurements-and-scheduled-research.md) — concluded — Historical Host measurements and negative results that narrow the next performance investigations
-- [RES-0006 — Verification evidence and its limits](RES-0006-verification-evidence.md) — active — What exact-subject checks, citation matching and model review do and do not prove
-- [RES-0007 — Research runtime benchmark](RES-0007-official-research-runtime-benchmark.md) — active — A historical transport comparison and a controlled benchmark for authorized official alternatives
+- [RES-0001 — Harness Portability and Operator Attention](RES-0001-harness-portability.md) — active — Evaluate how an operator reopens Work and finds the next authorized decision.
+- [RES-0002 — Workflow Graphs and Fan-Out](RES-0002-workflow-graphs-and-fan-out.md) — active — Compare one Worker with independent Works and bounded graph expansion.
+- [RES-0003 — Intent-to-Evidence Traceability](RES-0003-intent-to-evidence.md) — active — Test whether someone can trace a goal to evidence and remaining decisions.
+- [RES-0004 — Protocol and Package Boundaries](RES-0004-protocols-and-package-boundaries.md) — active — Evaluate standard interfaces without transferring System authority.
+- [RES-0005 — Host Performance and Scheduled Work](RES-0005-host-measurements-and-scheduled-research.md) — active — Define trials for setup, state size, startup and unattended usefulness.
+- [RES-0006 — Verification Evidence](RES-0006-verification-evidence.md) — active — Identify which claims a passing check can and cannot support.
+- [RES-0007 — Research Runtime Benchmark](RES-0007-official-research-runtime-benchmark.md) — active — Compare supported execution paths on paired questions and independently verified utility.
+- [RES-0008 — T3 Code Evaluation](RES-0008-t3-code.md) — active — Evaluate T3 Code thread continuity, exact-context review and client freshness without adding another System control plane
+- [RES-0009 — Orca Evaluation](RES-0009-orca.md) — active — Orca's workspace lifecycle, remote access and Bots, and what System should adopt or leave at the caller boundary.
 <!-- docs:end index:research -->

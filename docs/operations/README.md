@@ -6,8 +6,8 @@ related: [governance/documentation]
 
 Operator checklists for running, observing and recovering System. These describe
 the intended operating contract for the new repository, not a shipped install.
-Provider commands, service units and troubleshooting tied to old releases belong
-with those releases.
+Publish provider commands, service units and release-specific troubleshooting only
+when they are supported and tested.
 
 - [Use System through a caller](work-and-clients.md): submit or reopen Work,
   follow evidence and hand off safely.

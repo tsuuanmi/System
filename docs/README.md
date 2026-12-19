@@ -1,15 +1,18 @@
 # System documentation
 
-This repository contains the design and evidence map for the next System, not a shipped runtime.
-Use requirements for the intended outcome, accepted decisions for authority, and shipped source
-and tests for behavior. Research and observations from v1 do not establish v2 behavior.
+Start with the [Vision](requirements/vision.md) for the outcome System aims to make possible,
+the [Purpose](requirements/purpose.md) for its scope, and the
+[Architecture](architecture/system-architecture.md) for how responsibilities fit together.
 
 | Need | Start here |
 | --- | --- |
-| Purpose, scope, and what counts as ready | [Requirements](requirements/README.md) |
-| Control plane, boundaries, and evidence flow | [Architecture](architecture/README.md) |
-| Proposed decisions and their trade-offs | [ADRs](decisions/README.md) |
-| Prior evidence and next experiments | [Research](research/README.md) |
-| Operational contracts and qualification | [Operations](operations/README.md) |
-| Documentation rules and old IDs | [Governance](governance/README.md), [v1 map](governance/v1-migration.md) |
-| Vocabulary and next checkpoints | [Glossary](../GLOSSARY.md), [Plan](../PLAN.md) |
+| Product scope and qualification | [Requirements](requirements/README.md) |
+| Context, components and Work lifecycle | [Architecture](architecture/README.md) |
+| Architectural choices under review | [Decisions](decisions/README.md) |
+| Comparisons, evidence and experiments | [Research](research/README.md) |
+| Operating and recovery procedures | [Operations](operations/README.md) |
+| Documentation rules | [Governance](governance/README.md) |
+| Vocabulary and milestones | [Glossary](../GLOSSARY.md), [Plan](../PLAN.md) |
+
+Design, requirements and experiments do not establish that a capability is implemented.
+Use source and exact-candidate tests to make implementation claims.

@@ -1,14 +1,8 @@
 # Requirements
 
-Start here for the product's intended behavior and the evidence needed to
-call a release stable. These requirements do not assert that the fresh
-repository ships a runtime.
+- [Vision](vision.md): the intended experience and what should set System apart.
+- [Purpose](purpose.md): scope, requirements, non-goals and success measures.
+- [Stable release qualification](stability.md): evidence needed to call a candidate stable.
 
-- [Product charter](purpose.md): purpose, scope, success criteria and
-  clearly labeled future directions.
-- [Stable release qualification](stability.md): real-use acceptance and
-  the boundary of what a stable release can claim.
-
-Implementation responsibilities belong in [Architecture](../architecture/README.md),
-not in product requirements. An accepted requirement is not a test result;
-a research lead is not an accepted requirement.
+[Architecture](../architecture/README.md) describes responsibilities and boundaries.
+A requirement describes intended behavior; only evidence shows that it works.

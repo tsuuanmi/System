@@ -12,12 +12,11 @@ covers: [scripts/docs.py]
 related: [governance/documentation-architecture]
 ---
 
-# System documentation profile
+# Documentation Profile
 
 System adopts the [portable standard](documentation-architecture.md) with a Level 1
 target. The active areas and ADR/RES ID prefixes are listed above. Source roots
-stay empty until this repository has implementation. See the [v1 documentation
-map](v1-migration.md) for historical IDs and pinned originals.
+stay empty until this repository has implementation.
 
 | If you are writing… | Put it here |
 | --- | --- |
@@ -31,3 +30,16 @@ Register a new area and its ID prefix with its first real document. Use typed li
 to refer to the owning document rather than copying its content. When retiring a
 document, move surviving facts to their canonical home and record the old full text
 in the [retirement ledger](retired.md).
+
+## Names and diagrams
+
+Use stable, descriptive kebab-case paths and short noun-phrase titles, such as
+`vision.md`, `purpose.md`, and `system-architecture.md`. Keep IDs in the file name
+and metadata for ADRs and research; keep H1 titles free of the ID so indexes do not
+repeat it. Rename links and typed relations together.
+
+Use [Mermaid in Markdown](https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/creating-diagrams)
+for versioned diagrams. Use [system context](https://c4model.com/diagrams/system-context)
+and [container-style](https://c4model.com/diagrams/container) views at separate levels,
+and a sequence diagram for interactions over time. A diagram is a view of the
+design, not a claim about its deployment.

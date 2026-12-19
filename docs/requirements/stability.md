@@ -1,70 +1,26 @@
 ---
 type: requirement
 status: active
-related: [requirements/purpose, architecture/control-plane]
+related: [requirements/purpose, architecture/system-architecture, governance/documentation]
 ---
 
 # Stable release qualification
 
-A stable label applies to **one pinned release candidate and the use cases
-actually qualified**. Passing unit tests, passing a mock workflow or
-successfully installing is not qualification. Nothing in this bootstrap
-reports that a candidate has passed.
-
-## What counts
+“Stable” refers to one pinned release candidate and only the use cases and environments actually qualified. Passing unit tests, a mock workflow or an installation check is not enough.
 
 | Use case | Required evidence |
-|---|---|
-| Development | A real bugfix, feature or maintenance change; scope-specific negative or regression test where feasible; required checks on the exact candidate and integration result; authorized delivery. |
-| Research from sources | A report with source provenance and confirmed citations; operator confirmation on the exact Artifact stating what the evidence does and does not establish. |
-| Research by analysis | The checked code, written finding and result; the qualification Host reruns the analysis from the input identified by its hash. Keep sensitive inputs in their approved location; never substitute a citation pass for a rerun. |
+| --- | --- |
+| Development | A real bugfix, feature or maintenance change; an appropriate regression or negative check where feasible; required checks on the exact candidate and integrated result; authorized delivery. |
+| Research from sources | A report with source provenance and checked citations; review of the exact report states what the evidence establishes and what it does not. |
+| Research by analysis | Versioned code, result and finding; the approved Host reproduces the result using the pinned inputs. Sensitive inputs stay in their approved location. |
 
-Engineering is a [product priority](purpose.md), but no Engineering
-operations, deployment or production pipeline are qualified by these cases.
-An analysis can use a Development workflow where repository checks rerun
-the method; a separate analysis engine is not required.
+Engineering is a [product priority](purpose.md), but these cases do not qualify an Engineering deployment or production pipeline. Each such claim needs operational evidence specific to its scope.
 
 ## Release gates
 
-1. **Scope and repeatability.** Name the candidate commit and allowed
-   workflows, runtime/configuration and environments; document installation,
-   update, approval, failure diagnosis and how to read Artifacts and
-   Verdicts. Pin criteria, inputs and dependencies.
-2. **Real use.** Count authorized tasks admitted with the qualification
-   Intent, before results are known. Include both positive outcomes and
-   at least one real failure with its repair, hold or recovery. An unattended
-   claim needs evidence of an unattended run within the authorized scope;
-   it is not implied by an attended run.
-3. **Recovery and safety.** Exercise interruption/restart, update and
-   rollback or a failed update. No lost Work/evidence/approval, stale
-   Verdict pass, unauthorized or duplicate effect, or broken qualified
-   workflow. Run required release checks on the pinned candidate and
-   explain skipped checks. A candidate with a correctness, security or
-   recovery blocker is not stable.
-4. **Evidence and decision.** Put counted Work, exact Artifacts/Verdicts,
-   known limitations, skipped checks, incidents and intervention/cost
-   measures (with denominators and unknowns) in a reviewable qualification
-   Artifact. The operator approves the pinned release, not a moving
-   branch. Narrow the label explicitly if only Development qualifies;
-   do not silently waive Research.
+1. **Pin scope before testing.** Record the candidate, allowed workflows and supported environments. Agree on observation window, sample size, risks and pass criteria; document installation, update, approval and diagnosis.
+2. **Observe real use.** Count admitted qualification tasks before knowing results. Include representative successes and at least one real failure with its repair, hold or recovery. Claim unattended operation only if it was tested within its authorization.
+3. **Exercise recovery and safety.** Test interruption and restart, update and rollback or a failed update. Disqualifiers include lost records or evidence, stale Verdicts accepted as current, unauthorized or duplicate effects, and blockers in the qualified workflows. Record skipped checks and limitations of test coverage.
+4. **Review the evidence.** Record exact Work, Artifacts and Verdicts, known incidents, interventions, costs and unknowns in a reviewable result. The operator accepts the pinned release, not a moving branch. If only one use case qualifies, name that limit instead of silently broadening the label.
 
-## Historical baseline, not a new release decision
-
-The predecessor's frozen gate used a window of **at least 14 calendar
-days**, including **7 consecutive days of use** after the last blocking
-fix. It counted at least **3 Development tasks** (including one bugfix,
-one feature or maintenance change, and tasks in both designated
-repositories) and **3 Research tasks** (at least two source reports and
-one reproducible analysis). One scheduled Development Item had to reach
-merge with no operator act beyond any required Approval; unattended
-Research was outside scope. The qualification froze the selected
-Development/Research workflows and runtimes and admitted only blocker
-fixes or changes needed to reproduce and explain the supported scope.
-
-The predecessor also disclosed gaps: checks can run scripts the candidate
-edits, test weakening is not automatically adjudicated, check selection and
-reuse trust path coverage, and citation checks do not prove entailment.
-Reconfirm qualification scope and assess these gaps against the fresh
-implementation before reporting stable use. See the
-[pinned predecessor gate](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/requirements/stability.md)
-for its exact cases, thresholds and excluded workflows.
+No candidate is qualified by this document.

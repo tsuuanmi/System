@@ -1,8 +1,7 @@
-# Architectural decisions
+# Architecture Decision Records
 
-These ADRs capture proposed choices for the new repository, not completed implementation.
-The original v1 statuses and rationale remain in the [v1 map](../governance/v1-migration.md).
-New IDs are independent of the previous numbering.
+An ADR records one decision, its rationale and the consequences. Proposed ADRs
+are open choices, not approved policy or implementation status.
 
 <!-- docs:begin index:decision -->
 - [ADR-0001 — Keep the control plane independent of the execution framework](ADR-0001-control-plane-boundaries.md) — proposed — System owns Work, evidence and authority; reuse composition without locking into a package layout.

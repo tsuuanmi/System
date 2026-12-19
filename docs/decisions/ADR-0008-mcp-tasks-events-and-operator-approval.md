@@ -48,30 +48,10 @@ open its result Artifact and Verdict without relying on its chat history.
   results. Credential status is metadata-only. Sign-in must be through
   authorized provider interfaces with the operator in control of secrets.
 
-## Consequences and acceptance
+## Consequences
 
 Verify schema parity, a real-client reconnect with durable Work IDs, an
 authorized cancel, and multiple read pages including terminal and oversize
 cases. Negative tests cover unprivileged tool invocation, stale and replayed
 forms, untrusted arguments, and `cancel`. Compare supported client behavior
-for clean reconnect rather than committing to v1's exec mechanism or replay
-shim.
-
-## Historical evidence
-
-V1 ADR-0034 chose the 2026-07-28 protocol and official SDK v2; ADR-0035
-superseded its front-process replay and resource subscriptions, and ADR-0037
-replaced that ADR's no-Tasks policy with opt-in Tasks. ADR-0036 and ADR-0038
-were amended by ADR-0039 for form elicitation. ADR-0045's accepted temporary
-prompt waiver is historical, **not adopted** here. ADR-0054 remained proposed
-as an ADR; the pinned v1 MCP README describes a 32 KiB implementation, not
-an independent compatibility result for v2.
-
-[ADR-0034 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0034-mcp-is-the-2026-07-28-era-on-sdk-v2.md),
-[ADR-0035 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0035-system-mcp-replaces-itself-and-serves-no-resource-subscriptions.md),
-[ADR-0036 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0036-an-approval-may-come-through-system-mcp.md),
-[ADR-0037 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0037-a-submitted-work-is-an-mcp-task.md),
-[ADR-0038 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0038-account-operations-may-come-through-system-mcp.md),
-[ADR-0039 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0039-an-approval-through-system-mcp-is-confirmed-by-a-form-elicitation.md),
-[ADR-0045 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0045-approvals-through-mcp-may-skip-the-prompt.md),
-[ADR-0054 v1](https://github.com/tsuuanmi/system-version-1/blob/c6276472250943b02559ebc272e10f0f01c4a3fd/docs/decisions/ADR-0054-mcp-can-page-complete-work-events.md).
+for clean reconnect. Verify that reconnecting never replays a write.

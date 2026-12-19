@@ -2,14 +2,11 @@
 related: [governance/documentation-architecture, governance/documentation]
 ---
 
-# Bootstrap and verify System's documentation
+# Documentation Setup
 
-The [portable standard](documentation-architecture.md) and
-[`scripts/docs.py`](../../scripts/docs.py) are reused unchanged from
-[System v1 at `e47fa57f`](https://github.com/tsuuanmi/system-version-1/tree/e47fa57f67ee1064740b82f9a4f5854e24811262).
-This repository supplies its own [profile](documentation.md), navigation and ledger.
-It does not inherit the old runtime, CI or release process. The [migration map](v1-migration.md)
-records where consolidated v1 knowledge now lives.
+Use the [Documentation Architecture](documentation-architecture.md) and this
+repository's [Documentation Profile](documentation.md). The dependency-free checker
+reads the profile and validates the local documents.
 
 ## Check a change
 
