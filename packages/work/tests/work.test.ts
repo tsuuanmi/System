@@ -1148,7 +1148,7 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   setGithub(s => { s.users = ['someone', 'alice'] })
   const checkout = '/tmp/review-checkout'
   const text = `The criterion holds. @someone please look. I ran ${checkout}/src/a.ts and read /home/someone/.config/x.\n\n\`\`\`\n@kept\n\`\`\`\n`
-  const reviewer = async () => ({ status: 'succeeded' as const, text, model: 'model-r', prompt: `Your working directory is ${checkout}.\n` })
+  const reviewer = async () => ({ status: 'succeeded' as const, text, model: 'model-r', prompt: `Your working directory is a git checkout of commit ${human.commit}; what you change there is thrown away.\nYour working directory is ${checkout}.\n` })
   behave.worker = reviewer
   const review = (over: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => work.submit({ workflow: 'review', task: { title: 'Review it', reviews: original.id, ...over }, ...extra } as any)
   const checks = seen.check.length

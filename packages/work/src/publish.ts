@@ -183,7 +183,7 @@ async function withBody<T>(body: string, use: (file: string) => Promise<T>): Pro
 
 /** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path becomes `[path outside repository]`. */
 export function repositoryPaths(text: string, prompts: string[], repository?: string): string {
-  const roots = [repository, ...prompts.map(prompt => /^Your working directory is (.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
+  const roots = [repository, ...prompts.map(prompt => /^Your working directory is (\/.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
   for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
   return text.replace(/(^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/gm, '$1[path outside repository]')
 }

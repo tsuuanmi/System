@@ -381,7 +381,7 @@ test('a review by another Account reads the pull request of a Work at its head a
   const original = await publication(home, written.work)
   assert.equal(original.publication?.attempts[0]?.outcome, 'opened', original.reason)
   const branches = git(repo, 'branch', '--list')
-  writeFileSync(join(home, 'review-task.json'), JSON.stringify({ title: 'Review the sum', reviews: original.id, context: `Look at it.\nFAKE ${JSON.stringify({ mode: 'text', text: 'The evidence holds. @someone' })}` }))
+  writeFileSync(join(home, 'review-task.json'), JSON.stringify({ title: 'Review the sum', reviews: original.id, context: `Look at it.\nFAKE ${JSON.stringify({ mode: 'text', text: 'The evidence holds. @someone See [sum]($CWD/sum.mjs:3) and /home/someone/notes' })}` }))
   const review = system(home, 'work', 'submit', '--workflow', 'review', '--task', join(home, 'review-task.json'))
   assert.equal(review.status, 0, review.stderr)
   const view = await publication(home, JSON.parse(review.stdout).work)
@@ -391,7 +391,8 @@ test('a review by another Account reads the pull request of a Work at its head a
   const [pr] = github(home).prs
   assert.equal(pr.comments.length, 1)
   assert.equal(pr.comments[0].body.split('\n')[0], `Reviewer: claude-code/2, model reader-model; review Work ${view.id}; head ${original.candidate!.commit}`)
-  assert.ok(pr.comments[0].body.includes('The evidence holds. `@someone`'))
+  assert.ok(pr.comments[0].body.includes('The evidence holds. `@someone` See [sum](sum.mjs:3) and [path outside repository]'), pr.comments[0].body)
+  assert.ok(!pr.comments[0].body.includes('/home/someone') && !pr.comments[0].body.includes(home), 'no path of the machine is posted')
   assert.equal(JSON.parse(system(home, 'work', 'show', '--work', view.id).stdout).publication.comment, pr.comments[0].url)
   const told = (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text
   for (const text of ['Add sum for review.', `Head you read: ${original.candidate!.commit}`, 'sum.test.mjs:4', 'node --test']) assert.ok(told.includes(text), text)

@@ -67,7 +67,7 @@ switch (mode) {
   case 'text': {
     const step = prompt.match(/^Step: (.+)$/m)?.[1]
     writeFileSync('discard.txt', 'not kept')
-    result({ structured_output: { status: plan.status ?? 'done', reason: plan.reason ?? 'a proposal', text: plan.text ?? plan.texts?.[step] } })
+    result({ structured_output: { status: plan.status ?? 'done', reason: plan.reason ?? 'a proposal', text: (plan.text ?? plan.texts?.[step])?.replaceAll('$CWD', process.cwd()) } })
     break
   }
   case 'edit':
