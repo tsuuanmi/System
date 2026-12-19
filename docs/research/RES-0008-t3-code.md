@@ -301,10 +301,11 @@ Keep any reused login exclusive through cleanup. This rehearsal differs
 from the offline state-compatibility check, which can learn from T3's [packaged-app smoke opening an older build's seeded data](https://github.com/pingdotgg/t3code/blob/290357719a7cc4c71c41de7bd84706f89471e794/scripts/smoke-desktop-app.ts#L13-L38):
 pin two installed builds. The previous build writes a synthetic terminal Work;
 the candidate opens a disposable copy and reads the same Work ID, Artifact
-bytes and exact Check subject through CLI/MCP. To claim rollback after new
-writes, let the candidate write a second record on a separate copy, then
-reopen both records with the previous build without restoring a pre-upgrade
-snapshot. A successful boot or code fallback alone proves neither direction.
+bytes and exact Check subject through CLI/MCP. To prove rollback readback
+after new writes, let the candidate write a second record on a separate copy,
+then reopen both with the previous build without restoring a pre-upgrade
+snapshot. This does not prove the previous build can safely write upgraded
+state. A successful boot or code fallback proves neither readback direction.
 Record the writer/reader SHA and platform; no live Accounts or new CI workflow.
 Separately, T3's [launcher retirement test leaves another home untouched](https://github.com/pingdotgg/t3code/blob/c82855a933a17680e2ca1113e8a83710cc0048fc/apps/server/src/cloud/bootService.test.ts#L1179-L1234).
 In System's updater fixture, a fake manager can report Home A's serving PID
