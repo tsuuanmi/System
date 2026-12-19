@@ -4,7 +4,9 @@ These are proposed checkpoints, not shipped features or release commitments. Kee
 record of what worked, what failed, and which gaps actually require System.
 
 `dev` is the integration branch and every pull request targets it; `main` is the
-release branch.
+release branch. Each step below is a milestone: one branch `m/<name>` and one draft
+pull request, squash-merged into `dev` when its exit evidence is met
+([ADR-0005](docs/decisions/ADR-0005-verified-integration-and-release.md#milestones-in-the-development-phase)).
 
 ## First steps
 

@@ -13,6 +13,7 @@ own Work ([Plan](PLAN.md)).
 
 ## Work in the workspace
 
+- Reach a Host through its MCP tools. The command line offers the same operations: use it when the MCP server is not connected ([mcp](packages/mcp/README.md)).
 - Commands, where tests live and what proves a claim: [.agents/project.md](.agents/project.md). A new machine: the [setup guide](docs/operations/setup.md). Which skill fits a task: [.agents/README.md](.agents/README.md).
 - **The Check** is `pnpm check`: typecheck, then every test. It is the one gate on a pull request to `dev`, so run it before every push.
 - A change of behaviour starts with a test seen red for the predicted reason. A test of the Host boots a real one in a temporary home, with `SYSTEM_HOME` set by the test.
@@ -33,7 +34,7 @@ What each package is built on is in the [package layout](packages/README.md#buil
 
 - Development Work stays in this repository and in workspaces the operator approved as holding no sensitive data ([ADR-0009](docs/decisions/ADR-0009-development-phase.md)).
 - Everything System stores is in the Host home, `~/.system` ([host](packages/host/README.md#the-host-home)). Anything you boot to try or test gets its own `SYSTEM_HOME`. Leave `~/.dsh` alone: it is DSH's default home, not System's.
-- `dev` is the integration branch and every pull request targets it. `main` is the release branch, and the operator merges into it.
+- `dev` is the integration branch and every pull request targets it. A step of the [Plan](PLAN.md) is one branch `m/<name>` with one draft pull request, squash-merged into `dev` when its exit evidence is met ([ADR-0005](docs/decisions/ADR-0005-verified-integration-and-release.md#milestones-in-the-development-phase)). `main` is the release branch, and the operator merges into it.
 
 ## Documents
 
