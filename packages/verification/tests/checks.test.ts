@@ -28,7 +28,8 @@ after(async () => {
 })
 
 const check = (run: string, timeoutSeconds = 60): Check => ({ name: 'unit', run, timeoutSeconds })
-const runner = (config: unknown = {}, deps: Record<string, number> = {}) => checkRunner(config, { subprocess: tree.subprocess, ...deps })
+/** A runner with the sandbox on: what these tests are about. It is off unless the row says otherwise. */
+const runner = (config: Record<string, unknown> = {}, deps: Record<string, number> = {}) => checkRunner({ sandbox: true, ...config }, { subprocess: tree.subprocess, ...deps })
 const request = (subject: CheckRequest['subject'], c: Check, signal = new AbortController().signal): CheckRequest => ({ work: 'w-1', attempt: 'a-1', subject, check: c, signal })
 const scratches = () => readdirSync(tmp).filter((name) => name.startsWith('system-check-'))
 const worktrees = async (repository: string) => (await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').filter((l) => l.startsWith('worktree '))
@@ -168,7 +169,9 @@ test('network false leaves the Check without a network interface', async (t) => 
   assert.equal(result.stdout.trim(), 'lo')
 })
 
-test('when the containment cannot be established the runner rejects, and the command never runs', async (t) => {
+test('when the containment cannot be established the runner rejects, and the command never runs; with the sandbox off none is asked for', async (t) => {
+  process.env.SYSTEM_TEST_CANARY = 'canary'
+  t.after(() => delete process.env.SYSTEM_TEST_CANARY)
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const marker = join(tmp, 'ran')
   await assert.rejects(runner({ bwrap: '/nonexistent/bwrap' }).run(request(trees[0]!, check(`touch ${marker}`))), /containment is not available/)
@@ -177,6 +180,9 @@ test('when the containment cannot be established the runner rejects, and the com
   await assert.rejects(runner({ bwrap: fake }).run(request(trees[0]!, check(`touch ${marker}`))), /trial run .*no user namespaces/)
   assert.ok(!existsSync(marker))
   await assertCleaned(repository, 'after a refusal')
+  // With the sandbox off, as the row leaves it: the Check runs as the operator would run it, and bubblewrap is not asked for.
+  const open = await checkRunner({ bwrap: '/nonexistent/bwrap' }, { subprocess: tree.subprocess }).run(request(trees[0]!, check('printf %s "$HOME"; test -z "$SYSTEM_TEST_CANARY"')))
+  assert.deepEqual([open.exitCode, open.stdout], [0, homedir()], "the operator's home, and still none of the Host environment")
 })
 
 test('a mistake in the config of the checks row is refused with the name of the field, and the verifiers row cannot be enabled', () => {

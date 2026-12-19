@@ -85,7 +85,7 @@ stored, as a schema that is checked at run time.
 [`host/tests/work.test.ts`](host/tests/work.test.ts) carries a Work through
 everything that is real: a `host serve` process in a temporary home, the MCP
 server and the command line as callers, the Work Controller on DSH storage, the
-Worker adapter, the Check runner under bubblewrap, and git. Only the `claude`
+Worker adapter, the Check runner, and git. Only the `claude`
 executable is replaced, by a stand-in that the row's `command` setting selects and
 that does what a line in the Task tells it. It needs no account and no network, so
 it runs in CI on every pull request: when it passes, the path from a caller to a

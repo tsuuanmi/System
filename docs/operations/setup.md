@@ -20,7 +20,7 @@ distributable release.
 | Linux | | The only platform exercised so far. |
 | Node.js | 24.22.3 or a later 24 release | The floor DSH declares. `.nvmrc` names the line. |
 | Corepack | the one shipped with Node | Provides the pnpm version named in `package.json`. |
-| bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Contains a Check and the Worker's commands. `bwrap --ro-bind / / true` must exit 0. |
+| bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Only for the sandbox, which is off in the Development phase, and for the tests of it that `pnpm check` runs. `bwrap --ro-bind / / true` must exit 0. |
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
 | Git, Python 3.8 or later | | Python is for the [documentation checks](../governance/bootstrap.md#check-a-change). |
 
@@ -70,12 +70,6 @@ with one entry for each row the
            check:
              name: check
              run: corepack pnpm install --frozen-lockfile && node --run check
-   - id: checks              # a cache, so the Check does not download every time
-     config:
-       writable: [/var/tmp/system-check-cache]
-       env:
-         npm_config_store_dir: /var/tmp/system-check-cache/store
-         COREPACK_HOME: /var/tmp/system-check-cache/corepack
    ```
 
    List only workspaces that hold no sensitive data
@@ -164,7 +158,7 @@ uses in this repository and the one plugin to install.
 | `pnpm host` exits 3 | A Host is already running on this home. Ask it with `pnpm system host status`. |
 | A Host test fails with status `null` | The Host did not exit within the test's bound. Run `SYSTEM_HOME=$(mktemp -d) pnpm host check` to see why. |
 | The boot stops on `cordis.patch.yml` | Your settings in the Host home cannot be applied. The message names the file; fix or remove it. |
-| A Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
+| With `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
 | `not connected` from the command line or an MCP tool | No Host is serving this home. Start `pnpm host serve`; do not submit a new Work to recover an old one. |
 
 An older Node only warns outside the install: a Host was seen to boot on

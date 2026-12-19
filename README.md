@@ -6,7 +6,7 @@ System is designed to keep long-running work independent of the chat, device, or
 
 **[Build less. Reuse more. Verify outcomes. Stay replaceable. Do not build the wheel.](docs/requirements/philosophy.md)**
 
-**Product status:** Development phase. A Host run from a checkout carries one `develop` Work end to end ([setup](docs/operations/setup.md)): a caller submits a Task through MCP or the command line, one Claude Code Worker changes a worktree, the repository's single Check runs on the exact candidate, and the caller reopens the Work by its ID. The controls a stable release needs and building System does not need yet (Verifiers, the full set of Checks, operator Approval, the Sandbox row) are turned off, not removed; each has the [event that turns it on](docs/architecture/component-boundaries.md#profile-and-the-development-phase).
+**Product status:** Development phase. A Host run from a checkout carries one `develop` Work end to end ([setup](docs/operations/setup.md)): a caller submits a Task through MCP or the command line, one Claude Code Worker changes a worktree, the repository's single Check runs on the exact candidate, and the caller reopens the Work by its ID. The controls a stable release needs and building System does not need yet (Verifiers, the full set of Checks, operator Approval, the sandbox) are turned off, not removed; each has the [event that turns it on](docs/architecture/component-boundaries.md#profile-and-the-development-phase).
 
 ## Start here
 

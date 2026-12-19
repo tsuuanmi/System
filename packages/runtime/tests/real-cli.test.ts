@@ -23,7 +23,7 @@ test('the real CLI edits and tests in the worktree and is kept out of the denied
   git(repo, 'add', '-A')
   git(repo, 'commit', '-q', '-m', 'tests')
   const { subprocess } = await bootTree(t, 'subprocess.yml')
-  const worker = claudeCodeWorkers({ model: 'haiku', root: scratch(t), denyRead: [denied], timeoutMinutes: 5 }, { subprocess })[0]!
+  const worker = claudeCodeWorkers({ sandbox: true, model: 'haiku', root: scratch(t), denyRead: [denied], timeoutMinutes: 5 }, { subprocess })[0]!
   const request = await makeRequest(repo, {
     instructions: [
       'Do these in order and report each outcome in the reason of your final result:',
