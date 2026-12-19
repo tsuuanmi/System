@@ -1,13 +1,18 @@
 ---
 id: ADR-0007
 type: decision
-status: proposed
+status: superseded-in-part
 date: 2026-12-19
 summary: "Use pinned, immutable Item and repo-config versions with guarded current pointers."
-related: [architecture/system-architecture, ADR-0009, RES-0003]
+related: [architecture/system-architecture, ADR-0009, ADR-0010, RES-0003]
 ---
 
 # Version Items and repository policy outside the checkout
+
+**Superseded in part.** [ADR-0010](ADR-0010-task-and-pull-request.md) withdraws the
+Item: Item versions, the Item schema, Claims, the derived Item states and unattended
+Item admissions below are no longer the design. The Task is the unit of work. What
+this record says of repository policy (`repo-config`) stands as proposed.
 
 ## Context
 
@@ -62,3 +67,8 @@ bad anchors, policy changes during Work, no-effect success and skipped-step
 failure. Test that an unregistered repository cannot admit Work and a new Item version
 invalidates its prior confirmation. Do not publish private data from Item or
 configuration metadata.
+
+## Changes
+
+- 2026-12-19: the Item part is superseded by [ADR-0010](ADR-0010-task-and-pull-request.md).
+  No Work needed a planning layer, and a pull request already records what a Work did.

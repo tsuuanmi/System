@@ -4,9 +4,10 @@ These are proposed checkpoints, not shipped features or release commitments. Kee
 record of what worked, what failed, and which gaps actually require System.
 
 `dev` is the integration branch and every pull request targets it; `main` is the
-release branch. Each step below is a milestone: one branch `m/<name>` and one draft
-pull request, squash-merged into `dev` when its exit evidence is met
-([ADR-0005](docs/decisions/ADR-0005-verified-integration-and-release.md#milestones-in-the-development-phase)).
+release branch. A step below is carried by Tasks. Each Work that changes the
+repository has its own pull request to `dev`, squash-merged when its acceptance
+criteria are met and the check passed, so `dev` stays releasable after every merge
+([ADR-0010](docs/decisions/ADR-0010-task-and-pull-request.md)).
 
 ## First steps
 
@@ -20,11 +21,14 @@ pull request, squash-merged into `dev` when its exit evidence is met
 | 6. The Host as a service, installed in its home and released from `main` | The Host runs in the background from an install in the Host home, so a checkout can be on any branch without changing what the Host runs. An update switches only to a release that boots with the operator's settings, waits for unfinished Works, and goes back by itself when the Host does not come up. The Host that carries this repository's Works runs a release of `main`. |
 | 7. A second Runtime: Codex | A Codex Account carries one Work end to end, and a step is routed to it by its quota headroom. |
 | 8. Projects and Memory | A Project is an approved workspace with a name. Its Memory reaches every Worker with the Task: the prompt of an Attempt shows the Memory as it was when the Work was admitted. |
-| 9. Workflows that change no repository: `brainstorm` and `research`, built from sub-workflows | A Workflow whose steps write texts runs without a repository, and a step reads the texts of the steps before it. A `research` Work answers a question with a report Artifact and its sources. A Workflow can be used as a step of another, so a part such as `investigate` is written once and can also run alone. |
-| 10. One set of skills for every Worker | Each Worker, whatever its Account or adapter, starts with the same skills and working rules. |
-| 11. System carries its own Items | This repository's Items are carried by Works on the Host instead of direct sessions. A Worker gets System's MCP tools with the first operation it needs, and never the one that submits a Work. |
-| 12. Qualify the remaining Worker adapters: Antigravity and browser | Configure each adapter with approved test access and demonstrate one end-to-end run before enabling it for normal Work. Optional adapters also pass the conditions in [Packages](packages/README.md#before-a-deferred-part-is-added). |
-| 13. Later pull requests: the `engineering` Workflow and scheduling | Each passes the conditions in [Packages](packages/README.md#before-a-deferred-part-is-added) before it is enabled. |
+| 9. Workflows that change no repository: `brainstorm` | A Workflow whose steps write texts runs without a repository, and a step reads the texts of the steps before it. |
+| 10. The structured Task | A Task is an object that fits what its Workflow declares ([ADR-0010](docs/decisions/ADR-0010-task-and-pull-request.md)). The Host refuses one that does not fit and names what is missing. A Worker reports each acceptance criterion by its ID with its evidence, and its step is done only when every criterion is met. |
+| 11. System carries its own Tasks | A Work that changed this repository gets its pull request from the Host: the candidate that passed its Check is pushed, and a draft pull request to `dev` is opened from the Task and the evidence. A repair Task adds its commit to the pull request of the Work it repairs. `dev` takes only a pull request whose check passed and whose conversations are resolved. A Worker gets System's MCP tools with the first operation it needs, and never the one that submits a Work. |
+| 12. `research`, built from sub-workflows | A `research` Work answers a question with a report Artifact and its sources. A Workflow can be used as a step of another, so a part such as `investigate` is written once and can also run alone. |
+| 13. One set of skills for every Worker | Each Worker, whatever its Account or adapter, starts with the same skills and working rules. |
+| 14. Statistics from Works and pull requests | Over a period: the Works accepted (their pull request merged into `dev`), their cost, the share of acceptance criteria met by the first Work, and the repair Tasks per pull request. They are computed from the Work records and GitHub; nothing new is stored. |
+| 15. Qualify the remaining Worker adapters: Antigravity and browser | Configure each adapter with approved test access and demonstrate one end-to-end run before enabling it for normal Work. Optional adapters also pass the conditions in [Packages](packages/README.md#before-a-deferred-part-is-added). |
+| 16. Later pull requests: the `engineering` Workflow and scheduling | Each passes the conditions in [Packages](packages/README.md#before-a-deferred-part-is-added) before it is enabled. |
 
 Until the slice works, build System through direct coding-agent sessions. Do not depend on System to carry its own work before the end-to-end path is proven.
 

@@ -2,7 +2,7 @@
 type: operations
 status: draft
 summary: Submit and reopen Work by ID, find its evidence, and handle holds without retrying blindly.
-decided-by: [ADR-0009]
+decided-by: [ADR-0009, ADR-0010]
 related: [governance/documentation]
 ---
 
@@ -29,13 +29,33 @@ ID, not a transcript or the previous operator's credentials.
 |---|---|
 | Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel Work. |
 | Held | Identify the missing evidence or authorized decision, who can supply it and what exact subject it concerns. A hold is not a pass. |
-| Terminal | Read the exact Artifact and any applicable Verdict. In the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), a Check Verdict covers only the candidate it exercised. Without a Verifier Verdict, show the wider result as unverified and record any manual acceptance separately. A successful run alone is not a merge or proof that an Item is done. |
+| Terminal | Read the exact Artifact and any applicable Verdict. In the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), a Check Verdict covers only the candidate it exercised. Without a Verifier Verdict, show the wider result as unverified and record any manual acceptance separately. A successful run alone is not a merge. |
 | Cannot reach the same Host | Say **not connected**. Do not infer state from a previous chat or start a new Work to recover the old one. |
 
 Handoff: give the next caller the repository, Work ID, last observed event
 sequence and current Artifact/Verdict references when known. An earlier pass
 does not establish the verdict on another subject or policy. A refreshed caller
 must inspect current state. A handoff does not transfer authorization.
+
+## From a Work to `dev`
+
+A Work that changed a repository has one pull request, which is its record
+([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). The Host does not open
+it yet, so the Coordinator does, in the shape the Host will use:
+
+1. The Work ended `succeeded` and its Check Verdict is a pass. Its candidate is the
+   local branch `system/<work id>`. A Work that failed, or one that changes no
+   repository, gets no pull request.
+2. Push that branch and open a draft pull request to `dev`. The title is the Task's.
+   The body holds the Task, what the Worker reported, the Check Verdict, the Work ID
+   and the cost. Leave out the Memory and anything that may not be published.
+3. Review on the pull request with a comment review. The first line of a comment an
+   agent writes names its role and its model, such as `**Coordinator (model name)**`.
+   Post your own proof of the tests there too.
+4. To fix what a review found, submit a repair: a Task that names the Work, with
+   the pull request's branch as its ref. Push its candidate to the same branch.
+5. When the check named `check` has passed and no conversation is open, mark the
+   pull request ready, merge it by squash and delete the branch.
 
 ## Client compatibility
 

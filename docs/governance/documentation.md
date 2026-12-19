@@ -37,8 +37,8 @@ in the [retirement ledger](retired.md).
 
 A decision record covers one functional area, not one change: the boundaries of
 the control plane, Work and evidence, the Host and its callers, authority and
-isolation, integration and release, Worker runtimes, Items and repository policy,
-the MCP surface, the Development phase. Building System teaches things that change
+isolation, integration and release, Worker runtimes, repository policy, the MCP
+surface, the Development phase, the Task and its pull request. Building System teaches things that change
 a decision. When that happens, amend the record of its area in place:
 
 1. Change the text so that it states the current decision.

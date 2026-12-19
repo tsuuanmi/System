@@ -47,7 +47,7 @@ What each package is built on is in the [package layout](packages/README.md#buil
 
 - Development Work stays in this repository and in workspaces the operator approved as holding no sensitive data ([ADR-0009](docs/decisions/ADR-0009-development-phase.md)).
 - Everything System stores is in the Host home, `~/.system` ([host](packages/host/README.md#the-host-home)). The Host that carries Works runs from the install there, and only `system update` moves it ([setup guide](docs/operations/setup.md#update-and-go-back)): never restart or update it to try a change. Anything you boot to try or test gets its own `SYSTEM_HOME`. Leave `~/.dsh` alone: it is DSH's default home, not System's.
-- `dev` is the integration branch and every pull request targets it. A step of the [Plan](PLAN.md) is one branch `m/<name>` with one draft pull request, squash-merged into `dev` when its exit evidence is met ([ADR-0005](docs/decisions/ADR-0005-verified-integration-and-release.md#milestones-in-the-development-phase)). `main` is the release branch: it moves by a merge of `dev` at a commit whose Check passed, made by the operator or the coordinating session, and the Host follows it with `system update`.
+- `dev` is the integration branch and every pull request targets it. A Work that changes the repository has one pull request to `dev`: it is reviewed there, and a Coordinator squash-merges it, so `dev` stays releasable after every merge ([ADR-0010](docs/decisions/ADR-0010-task-and-pull-request.md), [the steps](docs/operations/work-and-clients.md#from-a-work-to-dev)). `main` is the release branch: it moves by a merge of `dev` at a commit whose Check passed, made by the operator or the coordinating session, and the Host follows it with `system update`.
 
 ## Documents
 

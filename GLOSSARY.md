@@ -6,13 +6,14 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | --- | --- |
 | Intent | The goal and reason for delegating it, including the desired outcome and relevant limits. |
 | Outcome | The state the operator wants. A successful run can support it without proving it. |
-| Item | A planned unit of work; it can lead to more than one Task. |
-| Claim | A durable reservation for an Item within the allowed concurrency rules; not authority to publish. |
-| Task | The pinned execution request: instructions, relevant context and any acceptance requirements. |
-| Workflow | A versioned configuration of steps, dependencies and checks. A Task need not be split into multiple steps. |
+| Task | The unit of work: the request a Work carries, pinned when it is submitted. It states a goal and its Acceptance criteria, in the form its Workflow asks for. A plan that was not submitted is not a Task. |
+| Acceptance criterion | One requirement of a Task, under an ID that stays the same. A Worker reports each as met, unmet or blocked, with its evidence. That report is the Worker's statement, not a Verdict. |
+| Repair | A Task that names an earlier Work and continues from its result, to fix what a review or a run found. |
+| Workflow | A versioned configuration of steps, dependencies and checks. It says what a Task for it must hold. A Task need not be split into multiple steps. |
 | Project | An approved workspace under a name, with its Check and its Memory. |
 | Memory | Facts about a Project that stay true and are not in its repository; the Host gives them to every Worker. |
 | Work | One durable run of a Task. A retry can create another Attempt without replacing the Work. |
+| Pull request | The record of a Work that changed a repository: where its Task and its evidence are read, where it is reviewed, and what a Coordinator merges. A Work that changes no repository has none. |
 | Attempt | One execution of a step by a Worker or Verifier. |
 | Artifact | A stored, immutable input, output or evidence record, with provenance. It is not a permission or a verdict. |
 | Check | A command a repository defines that a change must pass before it is merged, such as a build or a test run. |
@@ -24,7 +25,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Approval | An Operator's recorded decision on a pending action, bound to the exact subject it covers. |
 | Effect | An authorized external change, such as publishing a result. A successful Attempt does not authorize it. |
 | Operator | The person who delegates work and makes decisions reserved for human approval. |
-| Caller | The client or coordinator acting on an Operator's behalf. A chat thread is not the Work record. |
+| Coordinator | Whoever acts for an Operator towards the Host: writes Tasks, submits Works, reads their results, reviews and merges. A coding-agent session, a schedule under rules the Operator approved beforehand, or the Operator at the command line. A chat thread is not the Work record. The program it reaches the Host with is a client, a plain word and not a term. Earlier called Caller; do not use that word for the role. |
 | Host | The System service responsible for durable Work, policy and evidence. Distinct from the machine it runs on. |
 | Worker | An eligible executor; it may use an account, model, deterministic tool or runtime. |
 | Runtime | The tool that executes an Attempt, such as a coding-agent CLI or a browser session. |
