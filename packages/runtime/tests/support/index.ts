@@ -11,6 +11,7 @@ import type { WorkerRequest } from '@system/work'
 
 export const here = resolve(import.meta.dirname, '..')
 export const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs')
+export const fakeCodex = join(here, 'fixtures', 'fake-codex.mjs')
 
 export function scratch(t: TestContext, prefix = 'system-runtime-'): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)))

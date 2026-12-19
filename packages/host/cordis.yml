@@ -37,6 +37,9 @@
     workspaces: []
 - id: claude-code
   name: '@system/runtime/claude-code'
+# No Account listed, no Worker: it never uses the operator's own Codex login.
+- id: codex
+  name: '@system/runtime/codex'
 - id: checks
   name: '@system/verification/checks'
 # Disabled, not removed (ADR-0009).

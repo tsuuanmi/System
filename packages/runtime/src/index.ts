@@ -4,10 +4,67 @@
  * Worker is started with.
  */
 import { mkdirSync, rmSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, captureTree, IDENTITY, pin, removeWorktree } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '@system/work'
+
+/** The structured result the Worker ends with. */
+export const FINAL_RESULT_SCHEMA = JSON.stringify({
+  type: 'object',
+  properties: {
+    status: { type: 'string', enum: ['done', 'blocked'] },
+    reason: { type: 'string' },
+  },
+  required: ['status', 'reason'],
+  additionalProperties: false,
+})
+
+/**
+ * The prompt of one Attempt: the role, what the Workflow says of the step, the Task's instructions, where the Worker is and
+ * what System does with its work, and the Check it will have to pass.
+ */
+export function prompt(request: WorkerRequest, worktree: string): string {
+  return [
+    'You are a Worker for System, a work control plane. Complete this one step, then stop.',
+    '',
+    `Step: ${request.step}`,
+    ...(request.stepInstructions ? ['', request.stepInstructions.trimEnd()] : []),
+    '',
+    'Instructions:',
+    request.instructions,
+    '',
+    `Your working directory is ${worktree}.`,
+    `It is a git checkout of commit ${request.base.commit}. Make your changes there and leave them in the working tree: System captures the working tree as one commit.`,
+    'Committing is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.',
+    '',
+    'Do not read or change anything outside the working directory.',
+    'Run each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.',
+    `Your change must pass this Check, which System runs after you finish: \`${request.check.run}\`. Leave the full Check to System. If a check cannot pass for a reason outside your change, say so in your final message.`,
+    '',
+    'End with the structured result: status "done" when the change is complete, or "blocked" with the reason when you cannot complete it.',
+  ].join('\n')
+}
+
+
+const REASON_CHARS = 500
+export const clip = (text: string) => {
+  const one = text.replace(/\s+/g, ' ').trim()
+  return one.length <= REASON_CHARS ? one : `${one.slice(0, REASON_CHARS - 1)}…`
+}
+
+/** The `{status: done|blocked, reason}` the Worker ended with, or what is wrong with it. */
+export function finalResult(value: unknown): { status: 'done' | 'blocked'; reason: string } | string {
+  if (value === undefined) return 'missing structured final result'
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return 'invalid structured final result: expected an object'
+  const obj = value as Record<string, unknown>
+  if (Object.keys(obj).length !== 2 || (obj.status !== 'done' && obj.status !== 'blocked') || typeof obj.reason !== 'string')
+    return 'invalid structured final result: expected {status: done|blocked, reason}'
+  return { status: obj.status, reason: obj.reason }
+}
+
+
 
 /** What a turn is given. */
 export interface TurnContext {
@@ -124,6 +181,9 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
     ...(outcome.quota === undefined ? {} : { quota: outcome.quota }),
   }
 }
+
+/** The Host home, which the launcher sets for every row. */
+export const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
 
 const MAX_STDOUT_BYTES = 64 * 1024 * 1024
 const MAX_STDERR_BYTES = 64 * 1024

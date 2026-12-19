@@ -1,0 +1,166 @@
+/** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
+import assert from 'node:assert/strict'
+import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { codexWorkers, type CodexConfig } from '../src/codex.ts'
+import { bootTree, fakeCodex, git, makeRepo, makeRequest, scratch } from './support/index.ts'
+
+const BOUND = { timeout: 30_000 }
+
+async function setup(t: TestContext, config: CodexConfig = {}, signedIn = true) {
+  const repo = makeRepo(t)
+  const root = scratch(t)
+  const home = join(scratch(t), 'login')
+  mkdirSync(home)
+  if (signedIn) writeFileSync(join(home, 'auth.json'), '{"stand-in":true}')
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  const accounts = [{ ref: 'codex/1', home, models: { economy: 'small', standard: 'mid' } }]
+  const [worker] = codexWorkers({ command: fakeCodex, root, accounts, ...config }, { subprocess })
+  const out = join(scratch(t), 'seen.json')
+  const run = async (plan: Record<string, unknown>, over = {}) => worker!.run(await makeRequest(repo, { instructions: `Change the README.\nFAKE ${JSON.stringify({ out, ...plan })}`, ...over }))
+  const seen = () => JSON.parse(readFileSync(out, 'utf8'))
+  const quotaSeen = () => JSON.parse(readFileSync(join(home, 'app-server-seen.json'), 'utf8'))
+  return { repo, root, home, worker: worker!, run, seen, quotaSeen }
+}
+
+test('a successful Attempt is one commit by System with the edits, the usage, the log and the prompt, and the CLI is run as the Account', BOUND, async (t) => {
+  const saved = process.env.SYSTEM_TEST_CANARY
+  t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
+  process.env.SYSTEM_TEST_CANARY = 'canary'
+  const { repo, root, home, worker, run, seen } = await setup(t)
+  assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
+  const result = await run({ mode: 'edit' }, { tier: 'economy' })
+  assert.equal(result.status, 'succeeded', result.reason)
+  assert.equal(result.summary, 'edited README')
+  const change = result.change!
+  assert.equal(git(repo, 'show', `${change.commit}:README.md`), 'edited by the worker\n')
+  assert.equal(git(repo, 'rev-parse', `${change.commit}^`).trim(), change.parent)
+  assert.equal(git(repo, 'log', '-1', '--format=%an|%ae', change.commit).trim(), 'System|system@localhost')
+  assert.deepEqual({ ...result.usage, durationMs: 0 }, { inputTokens: 13463, outputTokens: 19, durationMs: 0 })
+  assert.match(result.log!, /"type":"turn.completed"/)
+  assert.deepEqual(readdirSync(root), [], 'nothing is left behind')
+
+  const { argv, cwd, env, prompt, auth } = seen()
+  const flag = (name: string) => argv[argv.indexOf(name) + 1]
+  assert.equal(result.prompt, prompt, 'the prompt is what the CLI read on stdin')
+  assert.ok(prompt.includes('Change the README.') && prompt.includes(cwd))
+  assert.deepEqual([flag('-m'), flag('-s'), flag('-C'), argv.at(-1)], ['small', 'danger-full-access', cwd, '-'])
+  for (const name of ['--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config']) assert.ok(argv.includes(name), name)
+  for (const file of [flag('--output-schema'), flag('-o')]) assert.ok(!file.startsWith(`${cwd}/`), `${file} is outside the worktree`)
+  assert.deepEqual([env.CODEX_HOME, auth, env.SYSTEM_TEST_CANARY], [home, true, undefined])
+  assert.equal(env.GIT_AUTHOR_NAME, 'System')
+})
+
+test('how the CLI ends decides the Attempt', BOUND, async (t) => {
+  const { run } = await setup(t)
+  const failed = (message: string) => run({ mode: 'failed', message })
+  const blocked = await run({ mode: 'blocked' })
+  assert.deepEqual([blocked.status, blocked.reason, blocked.unavailable], ['failed', 'the Worker is blocked: the schema is missing', undefined])
+
+  const quota = await failed("You've hit your usage limit. Try again later.")
+  assert.deepEqual([quota.status, quota.unavailable], ['failed', 'quota'])
+  assert.match(quota.reason!, /Codex is out of quota.*usage limit/)
+
+  const out = await failed('Your refresh token was already used. Please log out and sign in again.')
+  assert.deepEqual([out.status, out.unavailable], ['failed', 'signed-out'])
+
+  const other = await failed('the model exploded')
+  assert.deepEqual([other.reason, other.unavailable], ['the model exploded', undefined])
+
+  const recovered = await run({ mode: 'errorthendone' })
+  assert.deepEqual([recovered.status, recovered.summary], ['succeeded', 'recovered'])
+
+  const crash = await run({ mode: 'exit3' })
+  assert.deepEqual([crash.status, crash.unavailable], ['failed', undefined])
+  assert.match(crash.reason!, /exited with status 3: boom: the fake CLI crashed/)
+})
+
+test('a home without auth.json is signed out and the CLI is not started', BOUND, async (t) => {
+  const { run, home } = await setup(t, {}, false)
+  const result = await run({ mode: 'noop' })
+  assert.deepEqual([result.status, result.unavailable], ['failed', 'signed-out'])
+  assert.ok(result.reason!.includes(`CODEX_HOME=${home} codex login --device-auth`))
+  assert.equal(result.log, undefined)
+})
+
+test('the config: no Account no Worker, a wrong field is refused by name, sandbox gives workspace-write', BOUND, async (t) => {
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  assert.deepEqual(codexWorkers({}, { subprocess }), [])
+  assert.throws(() => codexWorkers({ timeoutMinutes: 'soon' }, { subprocess }), /timeoutMinutes/)
+  assert.throws(() => codexWorkers({ bogus: 1 }, { subprocess }), /bogus/)
+  const home = scratch(t)
+  const account = { ref: 'codex/1', home }
+  assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
+  const { run, seen } = await setup(t, { sandbox: true })
+  await run({ mode: 'noop' })
+  assert.equal(seen().argv[seen().argv.indexOf('-s') + 1], 'workspace-write')
+})
+
+/** What `quota` reads: the stand-in answers `app-server` from `app-server.json` in the Account's home. */
+const plan = (home: string, body: Record<string, unknown>) => writeFileSync(join(home, 'app-server.json'), JSON.stringify(body))
+const alive = (pid: number) => {
+  try {
+    process.kill(pid, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+test('quota reads the two windows of the Account, named by their length, and ends the CLI', BOUND, async (t) => {
+  const saved = process.env.SYSTEM_TEST_CANARY
+  t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
+  process.env.SYSTEM_TEST_CANARY = 'canary'
+  const { worker, home, quotaSeen } = await setup(t)
+  const limits = { primary: { usedPercent: 0, windowDurationMins: 300, resetsAt: 1797697780 }, secondary: { usedPercent: 3, windowDurationMins: 10080, resetsAt: 1797916823 }, credits: { balance: '9' } }
+  plan(home, { notify: true, result: { rateLimits: limits, accountId: 'acct-secret' } })
+  const reading = await worker.quota!(new AbortController().signal)
+  assert.deepEqual(Object.keys(reading), ['quota'])
+  assert.deepEqual(reading.quota!.windows, {
+    five_hour: { percentUsed: 0, resetsAt: new Date(1797697780_000).toISOString() },
+    seven_day: { percentUsed: 3, resetsAt: new Date(1797916823_000).toISOString() },
+  })
+  assert.ok(!Number.isNaN(Date.parse(reading.quota!.observedAt)))
+  assert.ok(!JSON.stringify(reading).includes('acct-secret'))
+  const seen = quotaSeen()
+  assert.deepEqual([seen.argv, seen.codexHome, seen.canary], [['app-server'], home, undefined])
+  assert.equal(alive(seen.pid), false, 'the process is gone')
+
+  plan(home, { result: { rateLimits: { primary: { usedPercent: 101, windowDurationMins: 300 }, secondary: { usedPercent: 40, windowDurationMins: 60, resetsAt: -1 } } } })
+  assert.deepEqual((await worker.quota!(new AbortController().signal)).quota!.windows, { '60_minutes': { percentUsed: 40 } })
+  plan(home, { result: { rateLimits: {} } })
+  assert.deepEqual(await worker.quota!(new AbortController().signal), {})
+})
+
+test('quota: signed out, an error answer, and what cannot be read', BOUND, async (t) => {
+  const { worker, home, quotaSeen } = await setup(t)
+  const ask = (signal = new AbortController().signal) => worker.quota!(signal)
+  plan(home, { error: 'Your refresh token was already used. Please log out and sign in again.' })
+  assert.deepEqual(await ask(), { unavailable: 'signed-out' })
+  plan(home, { error: "You've hit your usage limit. Try again later." })
+  assert.deepEqual(await ask(), { unavailable: 'quota' })
+  plan(home, { error: 'something else' })
+  assert.deepEqual(await ask(), {})
+  plan(home, { mode: 'garbage' })
+  assert.deepEqual(await ask(), {})
+  plan(home, { mode: 'exit' })
+  assert.deepEqual(await ask(), {})
+  plan(home, { mode: 'hang' })
+  const stop = new AbortController()
+  const began = Date.now()
+  const reading = ask(stop.signal)
+  setTimeout(() => stop.abort(), 500)
+  assert.deepEqual(await reading, {})
+  assert.ok(Date.now() - began < 10_000, 'the abort ends the reading, not the time limit')
+  assert.equal(alive(quotaSeen().pid), false, 'an aborted reading ends the process')
+
+  const missing = await setup(t, { command: '/nonexistent/codex' })
+  plan(missing.home, { result: {} })
+  assert.deepEqual(await missing.worker.quota!(new AbortController().signal), {})
+
+  const out = await setup(t, {}, false)
+  assert.deepEqual(await out.worker.quota!(new AbortController().signal), { unavailable: 'signed-out' })
+  assert.throws(() => quotaSeen2(out.home), /ENOENT/, 'the CLI was not started')
+})
+const quotaSeen2 = (home: string) => readFileSync(join(home, 'app-server-seen.json'), 'utf8')

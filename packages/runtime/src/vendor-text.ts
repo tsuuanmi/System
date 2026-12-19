@@ -1,5 +1,5 @@
 /**
- * THE VENDOR-TEXT EXCEPTION. Where the Claude Code CLI offers no machine-readable error (a code, an HTTP status, a typed
+ * THE VENDOR-TEXT EXCEPTION. Where a vendor CLI (Claude Code, Codex) offers no machine-readable error (a code, an HTTP status, a typed
  * event) its message is read here, and nowhere else; a reword by the vendor is fixed in this one file. The result is a
  * phrase for the Attempt's reason and, for a quota or a sign-out, the `unavailable` of the `WorkerResult`.
  */
@@ -31,10 +31,17 @@ export function vendorFailure(text: string | undefined): VendorFailure | undefin
   return undefined
 }
 
+/** The CLIs whose failures are read here. */
+export type Cli = 'claude' | 'codex'
+
+const CLI_NAME: Record<Cli, string> = { claude: 'Claude Code', codex: 'Codex' }
+const SIGN_IN: Record<Cli, string> = { claude: 'run `claude` and log in', codex: 'run `codex login --device-auth` with the Account\'s CODEX_HOME' }
+
 /** What a caller can act on for each kind, put before the CLI's own words in a reason. */
-export const VENDOR_PHRASE: Record<VendorFailure, string> = {
-  quota: 'Claude Code is out of quota or rate limited',
-  'signed-out': 'Claude Code is signed out (run `claude` and log in)',
-  toolchain: 'the sandbox lacks a toolchain the repository needs',
-  adapter: 'Claude Code refused the model name',
+export function vendorPhrase(kind: VendorFailure, cli: Cli): string {
+  const name = CLI_NAME[cli]
+  if (kind === 'quota') return `${name} is out of quota or rate limited`
+  if (kind === 'signed-out') return `${name} is signed out (${SIGN_IN[cli]})`
+  if (kind === 'toolchain') return 'the sandbox lacks a toolchain the repository needs'
+  return `${name} refused the model name`
 }
