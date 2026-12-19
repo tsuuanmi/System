@@ -123,6 +123,7 @@ export function fold(record: WorkRecord): WorkState {
     events: record.events.length,
     admittedAt: first.at,
     updatedAt: record.events.at(-1)!.at,
+    ...(first.tier === undefined ? {} : { tier: first.tier }),
   }
   const find = (stepId: string, attemptId: string): { step: StepView; attempt: AttemptView } => {
     const step = steps.find((candidate) => candidate.id === stepId)

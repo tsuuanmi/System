@@ -342,10 +342,15 @@ test('a step goes to the Worker used least recently, moves on when that Worker i
   const succeed = behave.worker
   const attempts = (view: WorkView) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.status, attempt.unavailable])
   const run = async (over: Partial<Input<'work.submit'>> = {}) => finished((await submit(over)).work)
-
-  assert.equal(new Set([await run(), await run()].map((view) => attempts(view)[0]![0])).size, 2, 'two Works in a row use two Workers')
+  const untiered = [await run(), await run()]
+  assert.equal(new Set(untiered.map((view) => attempts(view)[0]![0])).size, 2, 'two Works in a row use two Workers')
+  assert.equal(untiered.some((view) => 'tier' in view), false, 'a Work submitted without a tier has no tier in its view')
   // A tier narrows the choice to the Workers that offer it, whoever's turn it is, and the Worker is told the tier.
-  for (const _ of [1, 2]) assert.deepEqual(attempts(await run({ tier: 'economy' })), [['fake/2', 'succeeded', undefined]])
+  for (const _ of [1, 2]) {
+    const view = await run({ tier: 'economy' })
+    assert.deepEqual(attempts(view), [['fake/2', 'succeeded', undefined]])
+    assert.equal(view.tier, 'economy', 'the view shows the tier the Work was submitted with')
+  }
   assert.equal(seen.worker.at(-1)!.tier, 'economy')
   await assert.rejects(submit({ tier: 'frontier' }), refused(/no Worker with develop.implement, tier.frontier is ready/))
 

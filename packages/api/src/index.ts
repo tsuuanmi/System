@@ -81,6 +81,8 @@ export const workView = z
   .object({
     id,
     status: workStatus,
+    /** The tier the Work was submitted with; absent when it was submitted without one. */
+    tier: tier.optional(),
     /** What a running Work is waiting for. */
     waiting: z.string().optional(),
     /** Why a finished Work ended as it did. */
