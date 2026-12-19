@@ -1,0 +1,64 @@
+/** Shared by the tests: a real git repository, a request to run, and a real Cordis tree with the subprocess service. */
+import { execFileSync } from 'node:child_process'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import type { TestContext } from 'node:test'
+import { boot } from '@deepseek-ai/dsh-app-boot'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import { snapshot } from '@system/git'
+import type { WorkerRequest } from '@system/work'
+
+export const here = resolve(import.meta.dirname, '..')
+export const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs')
+
+export function scratch(t: TestContext, prefix = 'system-runtime-'): string {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' })
+
+/** A repository with one commit holding README.md and src/a.txt. */
+export function makeRepo(t: TestContext): string {
+  const repo = join(scratch(t), 'repo')
+  mkdirSync(join(repo, 'src'), { recursive: true })
+  sh(repo, 'init', '-q', '-b', 'main')
+  sh(repo, 'config', 'user.email', 'operator@example.com')
+  sh(repo, 'config', 'user.name', 'Operator')
+  writeFileSync(join(repo, 'README.md'), 'original\n')
+  writeFileSync(join(repo, 'src', 'a.txt'), 'a\n')
+  sh(repo, 'add', '-A')
+  sh(repo, 'commit', '-q', '-m', 'init')
+  return repo
+}
+
+export async function makeRequest(repo: string, over: Partial<WorkerRequest> = {}): Promise<WorkerRequest> {
+  return {
+    work: 'w-1',
+    attempt: 'w-1/a-1',
+    step: 'implement',
+    instructions: 'Change the README.',
+    base: await snapshot(repo),
+    check: { name: 'check', run: 'pnpm check', timeoutSeconds: 600 },
+    signal: new AbortController().signal,
+    ...over,
+  }
+}
+
+export const git = sh
+
+/** Boots a real Cordis tree from `<name>.yml` beside the tests, in a temporary DSH home. */
+export async function bootTree(t: TestContext, file: string) {
+  const home = scratch(t, 'system-runtime-home-')
+  const before = process.env.DSH_HOME
+  process.env.DSH_HOME = home
+  const ctx = await boot('runtime-test', join(here, file), [])
+  t.after(async () => {
+    await ctx.fiber.dispose()
+    if (before === undefined) delete process.env.DSH_HOME
+    else process.env.DSH_HOME = before
+  })
+  return { subprocess: ctx.get('subprocess') as SubprocessRuntime }
+}

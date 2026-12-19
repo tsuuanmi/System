@@ -23,6 +23,8 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
+      # The Check runner contains a Check with bubblewrap, which needs unprivileged user namespaces.
+      - run: sudo apt-get install --yes --no-install-recommends bubblewrap && sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
       - run: pnpm check

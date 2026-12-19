@@ -25,7 +25,7 @@ function host(args: string[], homes: Record<string, string>) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
-test('a Host boots the Profile: its rows are mounted, the Sandbox row is disabled, and a second boot does the same', (t) => {
+test('a Host boots the Profile: its rows are mounted, the Sandbox and Verifiers rows are disabled, and a second boot does the same', (t) => {
   const home = scratch(t)
   const expected = {
     ready: true,
@@ -36,6 +36,11 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
       { id: 'attachment-local', name: '@deepseek-ai/dsh-attachment-local', state: 'mounted' },
       { id: 'subprocess', name: '@deepseek-ai/dsh-subprocess-local', state: 'mounted' },
       { id: 'sandbox', name: '@deepseek-ai/dsh-sandbox-local', state: 'disabled' },
+      { id: 'artifacts', name: '@system/artifacts', state: 'mounted' },
+      { id: 'work', name: '@system/work', state: 'mounted' },
+      { id: 'claude-code', name: '@system/runtime/claude-code', state: 'mounted' },
+      { id: 'checks', name: '@system/verifiers/checks', state: 'mounted' },
+      { id: 'verifiers', name: '@system/verifiers', state: 'disabled' },
     ],
   }
   for (const boot of ['first', 'second']) {
@@ -87,13 +92,13 @@ test('a row that cannot mount makes the Host not ready: check names the row and 
 
 test("the operator's overrides in the Host home are applied and left as written", (t) => {
   const home = scratch(t)
-  const mine = "# The operator's overrides.\n- id: attachment-local\n  disabled: true\n"
+  const mine = "# The operator's overrides.\n- id: claude-code\n  disabled: true\n"
   const file = overrides(home, mine)
   const run = host(['check'], { SYSTEM_HOME: home })
   assert.equal(run.status, 0, run.stderr)
   assert.equal(readFileSync(file, 'utf8'), mine)
   const rows = (JSON.parse(run.stdout) as { rows: { id: string; state: string }[] }).rows
-  assert.equal(rows.find((row) => row.id === 'attachment-local')?.state, 'disabled')
+  assert.equal(rows.find((row) => row.id === 'claude-code')?.state, 'disabled')
 })
 
 test('overrides that cannot be read as a list of patches stop the boot', (t) => {

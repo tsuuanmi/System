@@ -1,10 +1,6 @@
 /**
  * The local transport of the caller contract: JSON-RPC 2.0 over a Unix socket in the Host home, one JSON object per line.
  * It is wiring, not contract: `index.ts` names no transport.
- *
- * The framing, the error codes and the socket rules are those of System v1 (tsuuanmi/system-version-1 at c6276472,
- * packages/host-protocol/src/index.ts and packages/host/src/serve.ts). Left behind: the hello handshake and its code
- * version, the heartbeat, the operator socket and the Authority tiers.
  */
 import { lstatSync, rmSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'

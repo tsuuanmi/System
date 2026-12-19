@@ -25,3 +25,18 @@
 - id: sandbox
   name: '@deepseek-ai/dsh-sandbox-local'
   disabled: true
+- id: artifacts
+  name: '@system/artifacts'
+# The operator approves a repository by listing it here with its one Check, in cordis.patch.yml of the Host home.
+- id: work
+  name: '@system/work'
+  config:
+    workspaces: []
+- id: claude-code
+  name: '@system/runtime/claude-code'
+- id: checks
+  name: '@system/verifiers/checks'
+# Disabled, not removed (ADR-0009).
+- id: verifiers
+  name: '@system/verifiers'
+  disabled: true

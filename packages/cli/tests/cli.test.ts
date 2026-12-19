@@ -1,0 +1,123 @@
+/** The command line as a child process, against a fake Host on a real socket in a temporary home. */
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { ApiError, operationNames, operations, perform, type Handlers } from '@system/api'
+import { serve, socketPath } from '@system/api/socket'
+
+const ENTRY = join(import.meta.dirname, '..', 'bin', 'system.ts')
+const SHA = 'a'.repeat(40)
+const base = { repository: '/repo', commit: SHA, tree: SHA }
+const receipt = { work: 'work:1', status: 'running', base, key: 'k', duplicate: false }
+
+function handlers(seen: unknown[]): Handlers {
+  return {
+    'host.status': () => ({ ready: true, rows: [], works: { total: 0, running: 0 } }),
+    'work.submit': (params) => {
+      seen.push(params)
+      return { work: 'work:1', status: 'running', base, key: 'k', duplicate: false }
+    },
+    'work.show': ({ work }) => {
+      throw new ApiError('not_found', `no Work ${work}`)
+    },
+    'work.list': () => ({ works: [] }),
+    'artifact.read': (params) => {
+      seen.push(params)
+      return { id: params.artifact, kind: 'text', bytes: 0, offset: params.offset, text: '', more: false }
+    },
+  }
+}
+
+async function withHost(t: TestContext, seen: unknown[] = []): Promise<string> {
+  const home = mkdtempSync(join(tmpdir(), 'system-cli-'))
+  const served = await serve(socketPath(home), (name, params) => perform(handlers(seen), name, params))
+  t.after(async () => {
+    await served.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+  return home
+}
+
+interface Outcome {
+  status: number | null
+  stdout: string
+  stderr: string
+}
+
+function system(home: string, args: string[], stdin = ''): Promise<Outcome> {
+  return new Promise((resolve, reject) => {
+    const child = spawn(process.execPath, [ENTRY, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: 'pipe' })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.on('data', (chunk) => (stdout += chunk))
+    child.stderr.on('data', (chunk) => (stderr += chunk))
+    child.on('error', reject)
+    child.on('close', (status) => resolve({ status, stdout, stderr }))
+    child.stdin.end(stdin)
+  })
+}
+
+test('flags reach the Host with the types its parameters have, a value of - comes from standard input, and the result is printed as JSON', async (t) => {
+  const seen: unknown[] = []
+  const home = await withHost(t, seen)
+  const submitted = await system(home, ['work', 'submit', '--repository', '/r', '--task', '-'], 'a long\ntask\n')
+  assert.deepEqual([submitted.status, submitted.stderr], [0, ''])
+  assert.equal(submitted.stdout, JSON.stringify(receipt, null, 2) + '\n')
+  const read = await system(home, ['artifact.read', '--artifact', 'x', '--offset', '10', '--maxBytes', '20'])
+  assert.equal(read.status, 0, read.stderr)
+  assert.deepEqual(seen, [
+    { repository: '/r', task: 'a long\ntask\n', workflow: 'develop', ref: 'HEAD' },
+    { artifact: 'x', offset: 10, maxBytes: 20 },
+  ])
+})
+
+test('help lists every operation with its summary, and the help of an operation lists its parameters', async (t) => {
+  const home = await withHost(t)
+  for (const args of [['help'], []]) {
+    const all = await system(home, args)
+    assert.equal(all.status, 0)
+    for (const name of operationNames) assert.ok(all.stdout.includes(name) && all.stdout.includes(operations[name].summary), name)
+  }
+  for (const args of [['help', 'work.submit'], ['work', 'submit', '--help']]) {
+    const one = await system(home, args)
+    assert.equal(one.status, 0, one.stderr)
+    assert.match(one.stdout, /--repository <string> {2}\(required\) {2}Absolute path of a repository/)
+    assert.match(one.stdout, /--ref <string> {2}\(default "HEAD"\)/)
+    assert.match(one.stdout, /--key <string> {2}\(optional\)/)
+  }
+  assert.match((await system(home, ['help', 'artifact.read'])).stdout, /--maxBytes <integer> {2}\(default 65536\)/)
+})
+
+test('what the command line cannot send exits 2, names what is valid, and never reaches the Host', async (t) => {
+  const seen: unknown[] = []
+  const home = await withHost(t, seen)
+  const operation = await system(home, ['work', 'frobnicate'])
+  assert.deepEqual([operation.status, operation.stdout], [2, ''])
+  for (const name of operationNames) assert.ok(operation.stderr.includes(name), name)
+  const flag = await system(home, ['work.submit', '--repository', '/r', '--task', 't', '--surprise', '1'])
+  assert.deepEqual([flag.status, flag.stdout], [2, ''])
+  for (const name of ['--repository', '--task', '--workflow', '--ref', '--key']) assert.ok(flag.stderr.includes(name), name)
+  assert.equal((await system(home, ['work.show', '--work'])).status, 2, 'a flag without its value')
+  assert.equal((await system(home, ['artifact.read', '--artifact', 'x', '--offset', 'ten'])).status, 2, 'a number that is not one')
+  assert.deepEqual(seen, [])
+})
+
+test('an operation the Host refuses exits 1 with its code on one line of stderr and nothing on stdout', async (t) => {
+  const home = await withHost(t)
+  const outcome = await system(home, ['work', 'show', '--work', 'work:nope'])
+  assert.deepEqual([outcome.status, outcome.stdout, outcome.stderr], [1, '', 'not_found: no Work work:nope\n'])
+  const invalid = await system(home, ['work.submit', '--repository', '/r'])
+  assert.equal(invalid.status, 1)
+  assert.match(invalid.stderr, /^invalid_params: [^\n]+\n$/)
+})
+
+test('with no Host running it exits 3 and says not connected', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'system-cli-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const outcome = await system(home, ['work', 'list'])
+  assert.deepEqual([outcome.status, outcome.stdout], [3, ''])
+  assert.match(outcome.stderr, /^not connected/)
+})

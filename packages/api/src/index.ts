@@ -170,7 +170,9 @@ export const operations = {
         maxBytes: z.number().int().min(1).max(262144).default(65536).describe('The most bytes to return.'),
       })
       .strict(),
-    result: z.object({ id, kind: z.string(), bytes: count, offset: count, text: z.string(), more: z.boolean() }).strict(),
+    result: z
+      .object({ id, kind: z.string(), bytes: count, offset: count, text: z.string(), more: z.boolean(), next: count.optional().describe('The offset of the next part, when there is more.') })
+      .strict(),
   }),
 } as const
 

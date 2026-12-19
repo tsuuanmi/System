@@ -1,9 +1,6 @@
 /**
  * The ports of the Work Controller: what a row of the Profile implements to contribute a Worker or the Check runner.
  * The controller owns the Work record, its Attempts and what happens next; a port only carries out one Attempt.
- *
- * Shaped after System v1's `WorkerPort` and its check run record (tsuuanmi/system-version-1 at c6276472,
- * packages/work/src/registry.ts and packages/verifiers/src/checks.ts), cut to what one Worker and one Check need.
  */
 import type { GitTree } from '@system/git'
 

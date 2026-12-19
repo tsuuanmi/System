@@ -1,10 +1,7 @@
 /**
  * The git operations System runs: one safe `git` call (no hooks, no signing, no prompt), an exact commit pinned from a
  * ref, a detached worktree added and removed, a worktree captured as one exact commit, and a branch created once.
- *
- * Ported from System v1 (tsuuanmi/system-version-1 at c6276472): packages/git/src/index.ts, and `snapshot` and `pin`
- * from packages/work/src/git.ts. Left behind: the merge and waiver handling of a capture, tree and ref listing, the
- * blocking variants and every remote operation. `createBranch` is new.
+ * Nothing here reaches a remote.
  */
 import { execFile } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'

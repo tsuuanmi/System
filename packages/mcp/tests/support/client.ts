@@ -1,0 +1,48 @@
+/** A minimal MCP client for tests: it starts the real server on stdio, as a caller does, and speaks JSON-RPC to it. */
+import { spawn } from 'node:child_process'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import type { TestContext } from 'node:test'
+
+const ENTRY = join(import.meta.dirname, '..', '..', 'bin', 'mcp.ts')
+
+export interface Client {
+  /** Every line the server wrote to stdout. */
+  lines: string[]
+  /** The result of the `initialize` handshake. */
+  initialized: any
+  /** Send one request and wait for its reply. */
+  rpc(method: string, params?: unknown): Promise<{ result?: any; error?: any }>
+  /** Call a tool and return its result. */
+  call(name: string, args: unknown): Promise<any>
+  /** Close the server, as a caller that goes away does. */
+  close(): void
+}
+
+/** Start the server against the Host of `home` and complete the 2025 handshake. */
+export async function connect(t: TestContext, home: string): Promise<Client> {
+  const child = spawn(process.execPath, [ENTRY], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: 'pipe' })
+  const lines: string[] = []
+  const waiting = new Map<number, (message: any) => void>()
+  createInterface({ input: child.stdout }).on('line', (line) => {
+    lines.push(line)
+    try {
+      const message = JSON.parse(line)
+      waiting.get(message.id)?.(message)
+    } catch {}
+  })
+  child.stderr.resume()
+  const close = () => void child.kill()
+  t.after(close)
+  let next = 0
+  const rpc = (method: string, params?: unknown) =>
+    new Promise<any>((resolve, reject) => {
+      const id = ++next
+      const timer = setTimeout(() => reject(new Error(`no reply to ${method}`)), 10_000)
+      waiting.set(id, (message) => (clearTimeout(timer), resolve(message)))
+      child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
+    })
+  const initialized = (await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })).result
+  child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
+  return { lines, initialized, rpc, call: async (name, args) => (await rpc('tools/call', { name, arguments: args })).result, close }
+}

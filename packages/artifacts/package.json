@@ -11,5 +11,11 @@
     "@deepseek-ai/dsh-attachment": "catalog:",
     "@deepseek-ai/dsh-storage-domain": "catalog:",
     "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-app-boot": "catalog:",
+    "@deepseek-ai/dsh-attachment-local": "catalog:",
+    "@deepseek-ai/dsh-storage": "catalog:",
+    "@deepseek-ai/dsh-storage-sqlite": "catalog:"
   }
 }

@@ -1,0 +1,181 @@
+/**
+ * The slice through the real Host: `host serve` in a temporary home, callers through the real MCP server, the command
+ * line and the socket, the real Worker adapter with a stand-in for the `claude` CLI, and the real Check runner under
+ * bubblewrap, on a real git repository.
+ */
+import assert from 'node:assert/strict'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { ApiError, type Result } from '@system/api'
+import { call, socketPath } from '@system/api/socket'
+import { connect } from '../../mcp/tests/support/client.ts'
+
+const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
+const commandLine = resolve(import.meta.dirname, '..', '..', 'cli', 'bin', 'system.ts')
+const fakeClaude = resolve(import.meta.dirname, '..', '..', 'runtime', 'tests', 'fixtures', 'fake-claude.mjs')
+
+function git(cwd: string, ...args: string[]): string {
+  const run = spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], { cwd, encoding: 'utf8' })
+  assert.equal(run.status, 0, `git ${args.join(' ')}: ${run.stderr}`)
+  return run.stdout.trim()
+}
+const branchOf = (repo: string, work: string) => spawnSync('git', ['rev-parse', '--verify', '--quiet', `refs/heads/system/${work}`], { cwd: repo, encoding: 'utf8' }).stdout.trim()
+
+/** A Host home and a repository it may work in, whose Check is its tests. The Worker's CLI is the stand-in. */
+function site(t: TestContext): { dir: string; home: string; repo: string } {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-e2e-')))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const home = join(dir, 'home')
+  const repo = join(dir, 'repo')
+  mkdirSync(home)
+  mkdirSync(repo)
+  git(repo, 'init', '--quiet', '--initial-branch=main')
+  writeFileSync(join(repo, 'README.md'), 'A repository for the tests.\n')
+  git(repo, 'add', '--all')
+  git(repo, 'commit', '--quiet', '-m', 'first')
+  // The operator's settings: YAML, of which JSON is a part.
+  const settings = [
+    { id: 'work', config: { workspaces: [{ path: repo, check: { name: 'tests', run: 'node --test', timeoutSeconds: 120 } }] } },
+    { id: 'claude-code', config: { command: fakeClaude, root: join(dir, 'attempts') } },
+  ]
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
+  return { dir, home, repo }
+}
+
+const environment = (home: string) => {
+  const { SYSTEM_HOME: _system, DSH_HOME: _dsh, ...rest } = process.env
+  return { ...rest, SYSTEM_HOME: home }
+}
+const host = (home: string, command: string) => spawnSync(process.execPath, [launcher, command], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+const system = (home: string, ...args: string[]) => spawnSync(process.execPath, [commandLine, ...args], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+const exited = (child: ChildProcess) => new Promise<number | null>((done) => (child.exitCode !== null || child.signalCode !== null ? done(child.exitCode) : child.once('exit', (code) => done(code))))
+
+/** Start `host serve` and wait until it listens. */
+async function serve(t: TestContext, home: string): Promise<ChildProcess> {
+  const child = spawn(process.execPath, [launcher, 'serve'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+  let stderr = ''
+  child.stderr.on('data', (chunk) => (stderr += chunk))
+  t.after(() => void child.kill('SIGKILL'))
+  await new Promise<void>((ready, fail) => {
+    const timer = setTimeout(() => fail(new Error(`the Host did not start: ${stderr}`)), 60_000)
+    child.stdout.once('data', () => (clearTimeout(timer), ready()))
+    child.once('exit', (code) => (clearTimeout(timer), fail(new Error(`the Host exited with ${code}: ${stderr}`))))
+  })
+  return child
+}
+
+async function finished(home: string, work: string): Promise<Result<'work.show'>> {
+  for (let waited = 0; waited < 120_000; waited += 50) {
+    const view = await call(socketPath(home), 'work.show', { work })
+    if (view.status !== 'running') return view
+    await new Promise((wake) => setTimeout(wake, 50))
+  }
+  throw new Error(`Work ${work} did not finish`)
+}
+
+/** A Task for the stand-in CLI: the line it acts on rides in the instructions. */
+const task = (words: string, plan: object) => `${words}\nFAKE ${JSON.stringify(plan)}`
+const TEST = "import assert from 'node:assert/strict'\nimport { test } from 'node:test'\nimport { sum } from './sum.mjs'\ntest('sum adds', () => assert.equal(sum(1, 2), 3))\n"
+const adds = { mode: 'write', files: { 'sum.mjs': 'export const sum = (a, b) => a + b\n', 'sum.test.mjs': TEST } }
+const subtracts = { mode: 'write', files: { 'sum.mjs': 'export const sum = (a, b) => a - b\n', 'sum.test.mjs': TEST } }
+
+test('a caller submits a Task through MCP: a Worker changes a worktree, the Check passes on the exact candidate, and a new caller reopens the Work by its ID', { timeout: 240_000 }, async (t) => {
+  const { home, repo } = site(t)
+  await serve(t, home)
+  const base = git(repo, 'rev-parse', 'HEAD')
+  const instructions = task('Add sum with a test.', adds)
+
+  const caller = await connect(t, home)
+  const submitted = await caller.call('work_submit', { repository: repo, task: instructions })
+  assert.equal(submitted.isError, undefined, JSON.stringify(submitted.content))
+  const receipt = submitted.structuredContent
+  assert.deepEqual({ status: receipt.status, base: receipt.base.commit, duplicate: receipt.duplicate }, { status: 'running', base, duplicate: false })
+  // The caller goes away; the Work does not.
+  caller.close()
+
+  const view = await finished(home, receipt.work)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.ok(view.candidate)
+  assert.equal(view.candidate.parent, base, 'the candidate is one commit on the pinned base')
+  assert.deepEqual({ ...view.check, durationMs: 0, stdout: '', stderr: '' }, { verdict: 'pass', subject: view.candidate.commit, name: 'tests', run: 'node --test', exitCode: 0, timedOut: false, durationMs: 0, stdout: '', stderr: '' })
+  assert.deepEqual(view.integration, { state: 'done', branch: `system/${view.id}` })
+  assert.equal(branchOf(repo, view.id), view.candidate.commit)
+  assert.equal(git(repo, 'show', `system/${view.id}:sum.mjs`), 'export const sum = (a, b) => a + b')
+  assert.deepEqual([git(repo, 'rev-parse', 'HEAD'), git(repo, 'status', '--porcelain'), git(repo, 'worktree', 'list').split('\n').length], [base, '', 1], "the operator's checkout is as it was")
+  assert.equal(view.acceptance, 'unverified', 'a passing Check is not a verified outcome')
+  assert.deepEqual(view.steps.map((step) => [step.id, step.state, step.attempts.map((attempt) => [attempt.status, attempt.worker])]), [
+    ['implement', 'succeeded', [['succeeded', 'claude-code/1']]],
+    ['check', 'succeeded', [['succeeded', undefined]]],
+  ])
+
+  // A new caller that knows only the Work ID.
+  const later = await connect(t, home)
+  assert.deepEqual((await later.call('work_show', { work: receipt.work })).structuredContent, view)
+  assert.deepEqual((await later.call('work_submit', { repository: repo, task: instructions })).structuredContent, { ...receipt, status: 'succeeded', duplicate: true }, 'the same request finds its Work')
+  // The command line offers the same operations on the same Host.
+  assert.deepEqual(JSON.parse(system(home, 'work', 'show', '--work', receipt.work).stdout), view)
+  assert.equal(JSON.parse(system(home, 'artifact.read', '--artifact', view.task).stdout).text, instructions)
+  assert.match((await call(socketPath(home), 'artifact.read', { artifact: view.check!.stdout! })).text, /pass 1/)
+  const status = await call(socketPath(home), 'host.status', {})
+  assert.deepEqual([status.ready, status.works], [true, { total: 1, running: 0 }])
+})
+
+test('a candidate that fails the Check is not integrated: the Work fails and no branch is made', { timeout: 240_000 }, async (t) => {
+  const { home, repo } = site(t)
+  await serve(t, home)
+  const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', subtracts) })
+  const view = await finished(home, receipt.work)
+  assert.equal(view.status, 'failed')
+  assert.ok(view.candidate)
+  assert.deepEqual([view.check?.verdict, view.check?.subject, view.check?.exitCode], ['fail', view.candidate.commit, 1])
+  assert.deepEqual(view.integration, { state: 'blocked' })
+  assert.equal(branchOf(repo, view.id), '', 'no branch for a candidate that failed its Check')
+  assert.match(view.reason ?? '', /the Check "tests" failed on [0-9a-f]{12} \(exit status 1\); integration is blocked/)
+  assert.match((await call(socketPath(home), 'artifact.read', { artifact: view.check!.stdout! })).text, /fail 1/)
+})
+
+test('a Host killed under a running Attempt comes back with the same Work, its Attempt marked lost, and carries on with the next Work', { timeout: 240_000 }, async (t) => {
+  const { dir, home, repo } = site(t)
+  const pids = join(dir, 'pids')
+  t.after(() => {
+    for (const pid of existsSync(pids) ? (JSON.parse(readFileSync(pids, 'utf8')) as number[]) : []) {
+      try {
+        process.kill(pid, 'SIGKILL')
+      } catch {}
+    }
+  })
+  const first = await serve(t, home)
+  const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Never finishes.', { mode: 'hang', pids }) })
+  for (let waited = 0; !existsSync(pids) && waited < 60_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
+  assert.equal((await call(socketPath(home), 'work.show', { work: receipt.work })).waiting, 'the Worker claude-code/1 on step implement')
+
+  first.kill('SIGKILL')
+  await exited(first)
+  await assert.rejects(call(socketPath(home), 'work.show', { work: receipt.work }), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
+
+  await serve(t, home)
+  const view = await finished(home, receipt.work)
+  assert.equal(view.id, receipt.work)
+  assert.equal(view.status, 'failed')
+  assert.equal(view.steps[0]!.attempts[0]!.status, 'lost')
+  assert.equal(view.reason, 'the Host stopped while the Attempt was running')
+  const next = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
+  assert.equal((await finished(home, next.work)).status, 'succeeded')
+})
+
+test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can', { timeout: 120_000 }, async (t) => {
+  const { home } = site(t)
+  const first = await serve(t, home)
+  for (const command of ['serve', 'check']) {
+    const second = host(home, command)
+    assert.equal(second.status, 3, `host ${command}: ${second.stderr}`)
+    assert.match(second.stderr, /a Host is already running on /)
+  }
+  first.kill('SIGTERM')
+  assert.equal(await exited(first), 0)
+  await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
+  assert.equal(host(home, 'check').status, 0)
+})

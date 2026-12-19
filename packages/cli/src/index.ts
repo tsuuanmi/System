@@ -1,0 +1,134 @@
+/**
+ * The command-line route of the caller contract: `system <operation> [--<parameter> <value>]...`.
+ *
+ * No command is named here. The operations come from the table in `@system/api`, the flags of a command from the
+ * schema of its parameters, and the help from the same schema, so this route cannot offer an operation the MCP server
+ * lacks. The CLI refuses only what it cannot send; the Host validates the parameters.
+ *
+ * Exit status: 0 done; 1 the Host refused or failed the operation; 2 usage; 3 not connected.
+ */
+import { ApiError, operationNames, operations, type OperationName } from '@system/api'
+import { z } from 'zod'
+
+export interface Io {
+  /** Ask the Host for one operation: the result, or a rejection with an `ApiError`. */
+  call(name: OperationName, params: unknown): Promise<unknown>
+  stdout(text: string): void
+  stderr(text: string): void
+  /** All of standard input, for `--<parameter> -`. */
+  readStdin(): Promise<string>
+}
+
+interface Flag {
+  name: string
+  type: string
+  required: boolean
+  default?: unknown
+  description?: string
+}
+
+class Usage extends Error {}
+
+/** The flags of an operation, read from the JSON Schema of its parameters. */
+function flagsOf(name: OperationName): Flag[] {
+  const schema = z.toJSONSchema(operations[name].params, { io: 'input' }) as { properties?: Record<string, Record<string, unknown>>; required?: string[] }
+  return Object.entries(schema.properties ?? {}).map(([flag, property]) => ({
+    name: flag,
+    type: typeof property.type === 'string' ? property.type : property.const !== undefined ? typeof property.const : 'string',
+    required: schema.required?.includes(flag) ?? false,
+    default: property.default,
+    description: typeof property.description === 'string' ? property.description : undefined,
+  }))
+}
+
+function convert(flag: Flag, value: string): unknown {
+  if (flag.type !== 'number' && flag.type !== 'integer') return value
+  const number = Number(value)
+  if (value.trim() === '' || !Number.isFinite(number)) throw new Usage(`--${flag.name} takes a number, not ${JSON.stringify(value)}`)
+  return number
+}
+
+const operationList = () => operationNames.join(', ')
+
+function overview(): string {
+  const width = Math.max(...operationNames.map((name) => name.length))
+  return [
+    'Usage: system <operation> [--<parameter> <value>]...',
+    '       system help [<operation>]',
+    '',
+    'An operation is written work.submit or work submit. `--<parameter> -` reads that value from standard input.',
+    'The result is printed as JSON. Exit status: 0 done, 1 the Host refused the operation, 2 usage, 3 not connected.',
+    '',
+    'Operations:',
+    ...operationNames.map((name) => `  ${name.padEnd(width)}  ${operations[name].summary}`),
+    '',
+  ].join('\n')
+}
+
+function detail(name: OperationName): string {
+  const flags = flagsOf(name)
+  const lines = [`system ${name.replace('.', ' ')}`, '', operations[name].summary, '', 'Parameters:']
+  if (flags.length === 0) lines.push('  (none)')
+  for (const flag of flags) {
+    const notes = flag.required ? 'required' : flag.default !== undefined ? `default ${JSON.stringify(flag.default)}` : 'optional'
+    lines.push(`  --${flag.name} <${flag.type}>  (${notes})${flag.description ? `  ${flag.description}` : ''}`)
+  }
+  lines.push('')
+  return lines.join('\n')
+}
+
+/** `work.submit` or `work submit` at the front of `args`: the operation and the arguments after it. */
+function resolve(args: string[]): { name: OperationName; rest: string[] } {
+  const [first = '', second = ''] = args
+  if (Object.hasOwn(operations, first)) return { name: first as OperationName, rest: args.slice(1) }
+  const joined = `${first}.${second}`
+  if (!second.startsWith('-') && Object.hasOwn(operations, joined)) return { name: joined as OperationName, rest: args.slice(2) }
+  throw new Usage(`unknown operation ${JSON.stringify(args.filter((arg) => !arg.startsWith('-')).slice(0, 2).join(' ') || first)}; the operations are ${operationList()}`)
+}
+
+async function parameters(name: OperationName, args: string[], io: Io): Promise<Record<string, unknown>> {
+  const flags = flagsOf(name)
+  const given: Record<string, unknown> = {}
+  for (let index = 0; index < args.length; index += 2) {
+    const arg = args[index]!
+    const flag = flags.find((candidate) => `--${candidate.name}` === arg)
+    if (!flag) throw new Usage(`unknown flag ${JSON.stringify(arg)} for ${name}; the flags are ${flags.map((known) => `--${known.name}`).join(', ')}`)
+    const value = args[index + 1]
+    if (value === undefined) throw new Usage(`${arg} needs a value`)
+    given[flag.name] = convert(flag, value === '-' ? await io.readStdin() : value)
+  }
+  return given
+}
+
+export async function run(argv: string[], io: Io): Promise<number> {
+  try {
+    const [first] = argv
+    if (first === undefined || first === 'help' || first === '--help' || first === '-h') {
+      const topic = argv.slice(first === 'help' ? 1 : 0).filter((arg) => !arg.startsWith('-'))
+      if (topic.length === 0) io.stdout(overview())
+      else io.stdout(detail(resolve(topic).name))
+      return 0
+    }
+    const { name, rest } = resolve(argv)
+    if (rest.includes('--help') || rest.includes('-h')) {
+      io.stdout(detail(name))
+      return 0
+    }
+    const params = await parameters(name, rest, io)
+    io.stdout(`${JSON.stringify(await io.call(name, params), null, 2)}\n`)
+    return 0
+  } catch (error) {
+    if (error instanceof Usage) {
+      io.stderr(`usage: ${error.message}\n`)
+      return 2
+    }
+    const code = error instanceof ApiError ? error.code : 'internal'
+    const message = (error instanceof Error ? error.message : String(error)).replace(/\s*\n\s*/g, ' ').trim()
+    if (code === 'not_connected') {
+      io.stderr(`${message.startsWith('not connected') ? message : `not connected: ${message}`}\n`)
+      return 3
+    }
+    io.stderr(`${code}: ${message}\n`)
+    return 1
+  }
+}

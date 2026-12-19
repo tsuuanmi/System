@@ -1,0 +1,337 @@
+/**
+ * The Work Controller on real DSH storage and real git repositories, booted in this process on a temporary home. The
+ * Worker and the Check runner are fakes behind the real ports: the Worker makes a real commit, the Check returns what a
+ * test tells it to.
+ */
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve as resolvePath } from 'node:path'
+import { after, before, beforeEach, test } from 'node:test'
+import type { Context } from '@deepseek-ai/cordis'
+import { boot } from '@deepseek-ai/dsh-app-boot'
+import { ApiError, type Input, type WorkView } from '@system/api'
+import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
+import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService } from '../src/index.ts'
+
+const profile = resolvePath(import.meta.dirname, 'cordis.yml')
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'system-work-')))
+const home = join(scratch, 'home')
+const repo = join(scratch, 'repo')
+const stranger = join(scratch, 'stranger')
+const CHECK = { name: 'check', run: 'node --test', timeoutSeconds: 90 }
+
+let ctx: Context
+let work: WorkService
+let seen: { worker: WorkerRequest[]; check: CheckRequest[] }
+let unregister: { worker(): void; check(): void }
+let behave: { worker(request: WorkerRequest): Promise<WorkerResult>; check(request: CheckRequest): Promise<CheckResult> }
+
+async function repository(path: string): Promise<void> {
+  mkdirSync(path, { recursive: true })
+  await git(path, ['init', '--quiet', '--initial-branch=main'])
+  writeFileSync(join(path, 'tracked.txt'), 'one\n')
+  await git(path, ['add', '--all'])
+  await git(path, ['commit', '--quiet', '-m', 'first'])
+}
+
+/** One real commit on `base`: what a Worker returns. */
+async function change(base: GitTree, file = 'added.txt', text = 'new\n'): Promise<GitTree> {
+  const dir = realpathSync(mkdtempSync(join(scratch, 'attempt-')))
+  const tree = join(dir, 'work')
+  await addWorktree(base.repository, tree, base.commit)
+  try {
+    writeFileSync(join(tree, file), text)
+    return await captureTree(base.repository, tree, base.commit, 'a change')
+  } finally {
+    await removeWorktree(base.repository, tree)
+  }
+}
+
+const passing = (request: CheckRequest, over: Partial<CheckResult> = {}): CheckResult => ({
+  name: request.check.name,
+  run: request.check.run,
+  commit: request.subject.commit,
+  exitCode: 0,
+  signal: null,
+  timedOut: false,
+  durationMs: 5,
+  stdout: 'ok\n',
+  stderr: '',
+  ...over,
+})
+
+async function start(): Promise<void> {
+  process.env.DSH_HOME = home
+  ctx = await boot('work-test', profile, [{ id: 'work', config: { workspaces: [{ path: repo, check: CHECK }] } }])
+  const mounted = ctx.get('work')
+  assert.ok(mounted, 'the work row provides ctx.work')
+  work = mounted
+  unregister = { worker: registerWorker(), check: registerCheck() }
+}
+
+const registerWorker = () =>
+  work.registerWorker({
+    ref: 'fake/1',
+    runtime: 'fake',
+    capabilities: ['develop.implement'],
+    run: (request) => {
+      seen.worker.push(request)
+      return behave.worker(request)
+    },
+  })
+const registerCheck = () =>
+  work.registerCheck({
+    run: (request) => {
+      seen.check.push(request)
+      return behave.check(request)
+    },
+  })
+
+before(async () => {
+  mkdirSync(home)
+  await repository(repo)
+  await repository(stranger)
+  await start()
+})
+beforeEach(() => {
+  seen = { worker: [], check: [] }
+  behave = {
+    worker: async (request) => ({ status: 'succeeded', change: await change(request.base), summary: 'done', log: 'worker output\n', prompt: `prompt for ${request.attempt}\n` }),
+    check: async (request) => passing(request),
+  }
+})
+after(async () => {
+  await ctx.fiber.dispose()
+  rmSync(scratch, { recursive: true, force: true })
+})
+
+let serial = 0
+const submit = (over: Partial<Input<'work.submit'>> = {}) => work.submit({ repository: repo, task: `Task ${++serial}: add a file.`, workflow: 'develop', ref: 'HEAD', ...over })
+
+async function finished(id: string): Promise<WorkView> {
+  for (let waited = 0; waited < 20_000; waited += 10) {
+    const view = work.show(id)
+    assert.ok(view, `Work ${id} is in the ledger`)
+    if (view.status !== 'running') return view
+    await new Promise((done) => setTimeout(done, 10))
+  }
+  throw new Error(`Work ${id} did not finish: ${JSON.stringify(work.show(id))}`)
+}
+const refused = (pattern: RegExp) => (error: unknown) => error instanceof ApiError && error.code === 'refused' && pattern.test(error.message)
+const read = async (id: string | undefined) => (id ? (await ctx.get('artifacts')!.readText(id))?.text : undefined)
+const branch = (id: string) => resolve(repo, `refs/heads/system/${id}`)
+const head = () => resolve(repo, 'HEAD')
+
+test('a Work runs its Worker, then the Check on the exact candidate, and only then puts the candidate on its own branch', async () => {
+  const base = (await head())!
+  let branchDuringCheck: string | undefined = 'not asked'
+  behave.check = async (request) => {
+    branchDuringCheck = await branch(request.work)
+    return passing(request)
+  }
+  const receipt = await submit({ task: 'Add added.txt with a test.' })
+  assert.deepEqual({ ...receipt, key: 'k', work: 'w' }, { work: 'w', status: 'running', base: { repository: repo, commit: base, tree: receipt.base.tree }, key: 'k', duplicate: false })
+  assert.match(receipt.work, /^w-[0-9a-f]{16}$/)
+  const view = await finished(receipt.work)
+
+  const candidate = view.candidate
+  assert.ok(candidate)
+  assert.equal(candidate.parent, base, 'the candidate is one commit on the pinned base')
+  assert.equal(await resolve(repo, `${candidate.commit}^`), base)
+  assert.equal(view.status, 'succeeded')
+  assert.equal(view.waiting, undefined)
+  assert.deepEqual(view.workflow, { id: 'develop', version: 1 })
+  assert.deepEqual(view.base, receipt.base)
+  assert.deepEqual(
+    view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
+    [
+      ['implement', 'worker', 'succeeded', [[`${view.id}.implement.1`, 'succeeded', 'fake/1']]],
+      ['check', 'check', 'succeeded', [[`${view.id}.check.1`, 'succeeded', undefined]]],
+    ],
+  )
+  assert.deepEqual({ ...view.check, stdout: 'x', stderr: 'x' }, { verdict: 'pass', subject: candidate.commit, name: CHECK.name, run: CHECK.run, exitCode: 0, timedOut: false, durationMs: 5, stdout: 'x', stderr: 'x' })
+  assert.deepEqual(view.integration, { state: 'done', branch: `system/${view.id}` })
+  assert.equal(await branch(view.id), candidate.commit, 'the branch holds the candidate')
+  assert.equal(branchDuringCheck, undefined, 'the branch did not exist while the Check ran')
+  assert.equal(await head(), base, "the repository's own checkout is where it was")
+  assert.equal(view.acceptance, 'unverified', 'a passing Check is not a verified outcome')
+  assert.equal(view.events, 7)
+
+  assert.deepEqual(seen.worker.map(({ work: id, attempt, step, instructions, base: from, check }) => ({ id, attempt, step, instructions, from, check })), [
+    { id: view.id, attempt: `${view.id}.implement.1`, step: 'implement', instructions: 'Add added.txt with a test.', from: receipt.base, check: CHECK },
+  ])
+  assert.deepEqual(seen.check.map(({ work: id, attempt, subject, check }) => ({ id, attempt, subject, check })), [{ id: view.id, attempt: `${view.id}.check.1`, subject: candidate, check: CHECK }])
+
+  assert.equal(await read(view.task), 'Add added.txt with a test.')
+  const attempt = view.steps[0]!.attempts[0]!
+  assert.equal(attempt.summary, 'done')
+  assert.equal(await read(attempt.log), 'worker output\n')
+  assert.equal(await read(attempt.prompt), `prompt for ${view.id}.implement.1\n`)
+  assert.equal(await read(view.check?.stdout), 'ok\n')
+  assert.deepEqual(work.list()[0], { id: view.id, status: 'succeeded', repository: repo, admittedAt: view.admittedAt })
+})
+
+test('a failing Check blocks integration: the Work fails, the Verdict names the exact commit, and no branch is made', async () => {
+  behave.check = async (request) => passing(request, { exitCode: 1, stdout: '', stderr: 'not ok 1 - adds\n' })
+  const view = await finished((await submit()).work)
+  assert.equal(view.status, 'failed')
+  assert.ok(view.candidate)
+  assert.equal(view.check?.verdict, 'fail')
+  assert.equal(view.check?.subject, view.candidate.commit)
+  assert.equal(view.check?.exitCode, 1)
+  assert.equal(await read(view.check?.stderr), 'not ok 1 - adds\n')
+  assert.deepEqual(view.integration, { state: 'blocked' })
+  assert.equal(await branch(view.id), undefined, 'no branch for a candidate that failed its Check')
+  assert.match(view.reason ?? '', /the Check "check" failed on [0-9a-f]{12} \(exit status 1\); integration is blocked/)
+  assert.deepEqual(view.steps.map((step) => step.state), ['succeeded', 'failed'])
+  assert.equal(view.steps[1]!.attempts[0]!.status, 'failed')
+
+  behave.check = async (request) => passing(request, { exitCode: 0, timedOut: true, durationMs: 90_000 })
+  const late = await finished((await submit()).work)
+  assert.equal(late.check?.verdict, 'fail', 'a Check that ran out of time has not passed, whatever its exit status')
+  assert.equal(await branch(late.id), undefined)
+  assert.match(late.reason ?? '', /timed out after 90 s/)
+})
+
+test('the same request finds its Work instead of admitting another, and one key cannot stand for two requests', async () => {
+  const first = await submit({ task: 'Sent twice.' })
+  const again = await submit({ task: 'Sent twice.' })
+  assert.deepEqual(again, { ...first, status: again.status, duplicate: true })
+  await finished(first.work)
+  const later = await submit({ task: 'Sent twice.' })
+  assert.deepEqual(later, { ...first, status: 'succeeded', duplicate: true }, 'a finished Work is still found by its request')
+  assert.equal(seen.worker.length, 1, 'the Worker ran once')
+
+  const [one, two] = await Promise.all([submit({ task: 'Raced.', key: 'race' }), submit({ task: 'Raced.', key: 'race' })])
+  assert.equal(one.work, two.work)
+  assert.deepEqual([one.duplicate, two.duplicate].sort(), [false, true])
+  await assert.rejects(submit({ task: 'Something else.', key: 'race' }), refused(/the key race already admitted Work w-[0-9a-f]+ for a different request/))
+
+  const rerun = await submit({ task: 'Sent twice.', key: 'second run' })
+  assert.notEqual(rerun.work, first.work, 'a new key runs the same Task again')
+  assert.equal(rerun.duplicate, false)
+  await finished(one.work)
+  await finished(rerun.work)
+  assert.equal(seen.worker.length, 3)
+})
+
+test('admission refuses what the Host could not carry out, and records nothing for it', async () => {
+  const total = work.counts().total
+  await assert.rejects(submit({ repository: stranger }), refused(/is not a workspace of this Host/))
+  await assert.rejects(submit({ repository: scratch }), refused(/is not a git repository/))
+  await assert.rejects(submit({ repository: 'relative/path' }), refused(/not an absolute path/))
+  await assert.rejects(submit({ ref: 'no-such-branch' }), refused(/the ref no-such-branch names no commit/))
+  unregister.worker()
+  const other = work.registerWorker({ ref: 'fake/2', runtime: 'fake', capabilities: ['research.answer'], run: () => Promise.reject(new Error('never asked')) })
+  await assert.rejects(submit(), refused(/no Worker with capability develop.implement is ready/))
+  other()
+  unregister.worker = registerWorker()
+  unregister.check()
+  await assert.rejects(submit(), refused(/no Check runner is ready/))
+  unregister.check = registerCheck()
+  assert.throws(() => registerCheck(), /a Check runner is already registered/)
+  assert.equal(work.counts().total, total)
+  assert.deepEqual(seen, { worker: [], check: [] })
+})
+
+test('a Work whose Worker fails, changes nothing, or returns something that is not one commit on the base fails before any Check', async () => {
+  behave.worker = async () => ({ status: 'failed', reason: 'the CLI exited with status 1', log: 'boom\n' })
+  const failed = await finished((await submit()).work)
+  assert.equal(failed.status, 'failed')
+  assert.equal(failed.reason, 'step implement failed: the CLI exited with status 1')
+  assert.equal(failed.candidate, undefined)
+  assert.equal(await read(failed.steps[0]!.attempts[0]!.log), 'boom\n')
+  assert.deepEqual(failed.integration, { state: 'pending' })
+
+  behave.worker = async (request) => ({ status: 'succeeded', change: request.base })
+  const unchanged = await finished((await submit()).work)
+  assert.equal(unchanged.reason, 'step implement failed: the Worker finished without changing anything')
+  assert.equal(unchanged.candidate, undefined)
+
+  behave.worker = async (request) => ({ status: 'succeeded', change: await change(await change(request.base, 'a.txt'), 'b.txt') })
+  const stacked = await finished((await submit()).work)
+  assert.match(stacked.reason ?? '', /is not one commit on the base/)
+
+  behave.worker = async (request) => ({ status: 'succeeded', change: { ...request.base, commit: 'f'.repeat(40) } })
+  const invented = await finished((await submit()).work)
+  assert.match(invented.reason ?? '', /is not in the repository/)
+
+  behave.worker = async () => ({ status: 'succeeded' })
+  assert.match((await finished((await submit()).work)).reason ?? '', /reported success and returned no change/)
+
+  behave.worker = async () => {
+    throw new Error('the adapter broke')
+  }
+  assert.equal((await finished((await submit()).work)).reason, 'step implement failed: the Worker could not be run: the adapter broke')
+
+  assert.equal(seen.check.length, 0, 'the Check ran for none of them')
+  for (const view of [failed, unchanged, stacked, invented]) assert.equal(await branch(view.id), undefined)
+})
+
+test('a Check that could not be run, or that ran on another commit, gives no Verdict and no branch', async () => {
+  behave.check = async () => {
+    throw new Error('bubblewrap is not available')
+  }
+  const uncontained = await finished((await submit()).work)
+  assert.equal(uncontained.status, 'failed')
+  assert.equal(uncontained.check, undefined)
+  assert.equal(uncontained.reason, 'the Check gave no Verdict: the Check could not be run: bubblewrap is not available')
+  assert.equal(await branch(uncontained.id), undefined)
+  assert.deepEqual(uncontained.integration, { state: 'pending' })
+
+  behave.check = async (request) => passing(request, { commit: request.subject.parent! })
+  const elsewhere = await finished((await submit()).work)
+  assert.equal(elsewhere.check, undefined)
+  assert.match(elsewhere.reason ?? '', /the Check ran on [0-9a-f]{40}, not on the candidate/)
+  assert.equal(await branch(elsewhere.id), undefined)
+})
+
+test('Works take their turn one at a time, and each says what it is waiting for', async () => {
+  let release!: () => void
+  const held = new Promise<void>((done) => (release = done))
+  const original = behave.worker
+  behave.worker = async (request) => {
+    await held
+    return original(request)
+  }
+  const first = await submit()
+  const second = await submit()
+  await new Promise((later) => setTimeout(later, 5))
+  const third = await submit()
+  for (let waited = 0; seen.worker.length === 0 && waited < 5000; waited += 5) await new Promise((done) => setTimeout(done, 5))
+  assert.equal(work.show(first.work)?.waiting, 'the Worker fake/1 on step implement')
+  assert.equal(work.show(second.work)?.waiting, `its turn: Work ${first.work} runs first`)
+  assert.equal(work.counts().running, 3)
+  assert.equal(seen.worker.length, 1, 'the second Work has not started')
+  release()
+  const views = [await finished(first.work), await finished(second.work), await finished(third.work)]
+  assert.deepEqual(views.map((view) => view.status), ['succeeded', 'succeeded', 'succeeded'])
+  assert.deepEqual(seen.worker.map((request) => request.work), [first.work, second.work, third.work], 'in the order they were admitted')
+  assert.equal(work.counts().running, 0)
+})
+
+test('stopping the Host cancels the running Attempt, and a restart finds every Work as it was left', { timeout: 60_000 }, async () => {
+  const done = await finished((await submit({ task: 'Finished before the restart.' })).work)
+  behave.worker = (request) =>
+    new Promise((settle) => request.signal.addEventListener('abort', () => settle({ status: 'cancelled', reason: 'the Host is stopping' }), { once: true }))
+  const interrupted = await submit({ task: 'Running at the restart.' })
+  const queued = await submit({ task: 'Queued at the restart.' })
+  for (let waited = 0; seen.worker.length === 0 && waited < 5000; waited += 5) await new Promise((wake) => setTimeout(wake, 5))
+
+  await ctx.fiber.dispose()
+  seen = { worker: [], check: [] }
+  behave.worker = async (request) => ({ status: 'succeeded', change: await change(request.base, 'after-restart.txt') })
+  await start()
+
+  assert.deepEqual(work.show(done.id), done, 'a finished Work reads the same after a restart')
+  const stopped = await finished(interrupted.work)
+  assert.equal(stopped.status, 'failed')
+  assert.equal(stopped.steps[0]!.attempts[0]!.status, 'cancelled')
+  assert.equal(stopped.reason, 'step implement failed: the Host is stopping')
+  const resumed = await finished(queued.work)
+  assert.equal(resumed.status, 'succeeded', 'a Work that had not started runs after the restart')
+  assert.deepEqual(seen.worker.map((request) => request.work), [queued.work])
+  const again = await submit({ task: 'Finished before the restart.' })
+  assert.deepEqual({ work: again.work, status: again.status, duplicate: again.duplicate }, { work: done.id, status: 'succeeded', duplicate: true }, 'the request still finds its Work')
+})

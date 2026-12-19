@@ -1,0 +1,233 @@
+/**
+ * The `checks` row: the Check runner. It checks one exact commit out into a scratch directory and runs the repository's
+ * Check on it under bubblewrap, then removes the checkout and the scratch directory, whatever happened. The process is
+ * run by DSH's subprocess service.
+ */
+import type { Context } from '@deepseek-ai/cordis'
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import { addWorktree, git, removeWorktree } from '@system/git'
+import type { CheckPort, CheckRequest, CheckResult } from '@system/work'
+import { execFileSync } from 'node:child_process'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
+import { tmpdir, userInfo } from 'node:os'
+import { isAbsolute, join, resolve } from 'node:path'
+import { containArgs, probe, resolveBwrap, toolchainRoots } from './contain.ts'
+
+export const name = 'checks'
+export const inject = ['work', 'subprocess']
+
+/** What the operator may set on the row. Every field is optional. */
+export interface ChecksConfig {
+  /** Extra variables for the Check. It may not set HOME, PATH or CI. */
+  env?: Record<string, string>
+  /** Read-only paths, bound back after the hidden roots are emptied. */
+  readable?: string[]
+  /** Read-write paths, for example a package cache. */
+  writable?: string[]
+  /** Default true. */
+  network?: boolean
+  /** More roots to replace by an empty directory, besides the operator's home, the Host home and the operator's runtime directory. */
+  hide?: string[]
+  /** The bubblewrap executable. Default `bwrap`. */
+  bwrap?: string
+}
+
+const FIELDS = ['env', 'readable', 'writable', 'network', 'hide', 'bwrap']
+const RESERVED = ['HOME', 'PATH', 'CI']
+
+function paths(value: unknown, field: string): string[] {
+  if (!Array.isArray(value) || !value.every((p) => typeof p === 'string' && isAbsolute(p))) throw new Error(`checks: ${field} must be a list of absolute paths`)
+  return value as string[]
+}
+
+/** The config as the row takes it; a mistake is an Error that names the field. */
+function parseConfig(raw: unknown): ChecksConfig {
+  if (raw === undefined || raw === null) return {}
+  if (typeof raw !== 'object' || Array.isArray(raw)) throw new Error('checks: config must be an object')
+  const config: ChecksConfig = {}
+  for (const [key, value] of Object.entries(raw)) {
+    if (value === undefined) continue
+    if (!FIELDS.includes(key)) throw new Error(`checks: unknown field ${key} (known: ${FIELDS.join(', ')})`)
+    if (key === 'env') {
+      if (typeof value !== 'object' || value === null || Array.isArray(value)) throw new Error('checks: env must be an object of strings')
+      for (const [variable, text] of Object.entries(value)) {
+        if (typeof text !== 'string') throw new Error(`checks: env.${variable} must be a string`)
+        if (RESERVED.includes(variable)) throw new Error(`checks: env.${variable} cannot be set: the runner sets ${RESERVED.join(', ')} itself`)
+      }
+      config.env = { ...(value as Record<string, string>) }
+    } else if (key === 'network') {
+      if (typeof value !== 'boolean') throw new Error('checks: network must be a boolean')
+      config.network = value
+    } else if (key === 'bwrap') {
+      if (typeof value !== 'string' || value === '') throw new Error('checks: bwrap must be a non-empty string')
+      config.bwrap = value
+    } else {
+      config[key as 'readable' | 'writable' | 'hide'] = paths(value, key)
+    }
+  }
+  return config
+}
+
+/** The clocks of a Check: backstops, not budgets. */
+const CLOCKS = {
+  /** `timeout -k`: after the interrupt, a command still running is killed. */
+  killAfterMs: 10_000,
+  /** Past the Check's own limit, the abort signal ends a `timeout` that itself hangs. */
+  backstopMs: 20_000,
+  /** The grace of the whole process group after an abort, before it is killed. */
+  graceMs: 5_000,
+  /** How long the output may take to arrive after the command has exited. */
+  drainMs: 5_000,
+}
+const TAIL = 16 * 1024
+
+export interface CheckRunnerDeps extends Partial<typeof CLOCKS> {
+  subprocess: SubprocessRuntime
+}
+
+/**
+ * How a Check runs: `timeout -s INT -k <kill> <limit> /bin/sh -c <run>` (`$1` kill, `$2` limit, `$3` run).
+ * `timeout` returns when its own child dies, but a wrapper (`corepack pnpm`, `uv run`) dies at the interrupt while the
+ * test runner it started goes on printing its summary. So the Check's stdout goes through a fifo to a `cat`, which sees
+ * end of file only when every process holding it has exited: after `timeout` returns, the shell waits for that `cat`, at
+ * most `<kill>` seconds, and then kills what is left (the Check's process group). A Check that did not time out has its
+ * group killed first, so nothing is waited for. An abort reaches the shell as SIGTERM and is passed on as an interrupt.
+ * The shell exits with `timeout`'s status. The fifo lies in a directory `mktemp` made in HOME and removed when the shell ends.
+ */
+const SUPERVISE = `t=$(mktemp -d "$HOME/.system-check.XXXXXX") || exit 125
+trap 'rm -rf "$t"' EXIT
+trap 'exit 143' HUP INT TERM
+d="$t/out"
+mkfifo "$d" || exit 125
+exec 3>&1
+cat <"$d" >&3 &
+f=$!
+timeout -s INT -k "$1" "$2" /bin/sh -c "$3" >"$d" 3>&- &
+p=$!
+trap 'kill -s INT "$p" 2>/dev/null' HUP INT TERM
+wait "$p"
+rc=$?
+while kill -0 "$p" 2>/dev/null; do
+  wait "$p"
+  rc=$?
+done
+trap 'exit 143' HUP INT TERM
+rm -f "$d"
+if [ "$rc" != 124 ]; then
+  kill -s KILL -- "-$p" 2>/dev/null
+fi
+{
+  timeout "$1" tail -f /dev/null
+  kill -s KILL -- "-$p" 2>/dev/null
+  kill -s KILL "$f" 2>/dev/null
+} >/dev/null 2>&1 3>&- &
+k=$!
+wait "$f"
+kill "$k" 2>/dev/null
+kill -s KILL -- "-$p" 2>/dev/null
+exit "$rc"
+`
+
+const real = (path: string): string => realpathSync(path)
+
+/**
+ * The roots to hide, by their real path: the operator's home, the Host home, and the operator's runtime directory, whose
+ * sockets (the session bus, the service manager, key agents) would let a command act outside the containment; then the
+ * config's own. The config adds to these and cannot take one away.
+ */
+function hiddenRoots(config: ChecksConfig): string[] {
+  const user = userInfo()
+  const roots = [user.homedir, process.env.DSH_HOME, `/run/user/${user.uid}`, process.env.XDG_RUNTIME_DIR, ...(config.hide ?? [])]
+  return [...new Set(roots.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && existsSync(p)).map(real))]
+}
+
+/** Make everything under `path` writable by its owner so it can be removed (a package store is read-only). Best effort. */
+function unlock(path: string): void {
+  try {
+    execFileSync('chmod', ['-R', 'u+rwX', path], { stdio: 'ignore' })
+  } catch {
+    // Nothing to do; the removal reports what is left.
+  }
+}
+
+/** The Check runner of one row. Its config is validated here, so a mistake fails when the row is mounted. */
+export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): CheckPort {
+  const config = parseConfig(rawConfig)
+  const clocks = { ...CLOCKS, ...deps }
+  const bwrap = config.bwrap ?? 'bwrap'
+
+  async function run(request: CheckRequest): Promise<CheckResult> {
+    const { subject, check, signal } = request
+    signal.throwIfAborted()
+    const scratch = mkdtempSync(join(tmpdir(), 'system-check-'))
+    chmodSync(scratch, 0o700)
+    const worktree = join(scratch, 'work')
+    const home = join(scratch, 'home')
+    try {
+      mkdirSync(home)
+      await addWorktree(subject.repository, worktree, subject.commit)
+      const commit = (await git(worktree, ['rev-parse', 'HEAD'])).trim()
+      if (commit !== subject.commit) throw new Error(`checked out ${commit}, not ${subject.commit}`)
+      const common = resolve(worktree, (await git(worktree, ['rev-parse', '--git-common-dir'])).trim())
+
+      const path = process.env.PATH
+      const hidden = hiddenRoots(config)
+      const args = containArgs({
+        hidden,
+        readable: [...toolchainRoots(path, [...hidden, '/tmp']), common, ...(config.readable ?? [])],
+        writable: [scratch, ...(config.writable ?? [])],
+        network: config.network ?? true,
+        cwd: worktree,
+      })
+      // Nothing runs unless the same arguments have just worked on /bin/true.
+      await probe(bwrap, args)
+      signal.throwIfAborted()
+
+      const backstop = AbortSignal.timeout(check.timeoutSeconds * 1000 + clocks.backstopMs)
+      const env: Record<string, string | undefined> = {
+        ...Object.fromEntries(Object.keys(process.env).map((key) => [key, undefined])),
+        PATH: path,
+        HOME: home,
+        LANG: process.env.LANG,
+        CI: '1',
+        SYSTEM_CHECK_NAME: check.name,
+        ...config.env,
+      }
+      const started = performance.now()
+      const handle = deps.subprocess.spawn({
+        argv: [resolveBwrap(bwrap), ...args, '/bin/sh', '-c', SUPERVISE, 'system-check', String(clocks.killAfterMs / 1000), String(check.timeoutSeconds), check.run],
+        cwd: worktree,
+        env,
+        signal: AbortSignal.any([backstop, signal]),
+        graceMs: clocks.graceMs,
+        stdio: { stdin: 'ignore', stdout: { maxBytes: TAIL }, stderr: { maxBytes: TAIL } },
+      })
+      const outcome = await handle.done
+      // The command's range gets a bounded time to empty; what is still there after that is terminated, never waited for.
+      if (!(await handle.waitForExit(AbortSignal.timeout(clocks.drainMs)).catch(() => false))) handle.terminate()
+      signal.throwIfAborted()
+      return {
+        name: check.name,
+        run: check.run,
+        commit,
+        exitCode: outcome.exitCode,
+        signal: outcome.signal ?? null,
+        timedOut: backstop.aborted || outcome.exitCode === 124,
+        durationMs: Math.max(0, Math.round(performance.now() - started)),
+        stdout: handle.collected.stdout?.readFrom(0).text ?? '',
+        stderr: handle.collected.stderr?.readFrom(0).text ?? '',
+      }
+    } finally {
+      unlock(scratch)
+      await removeWorktree(subject.repository, worktree)
+      rmSync(scratch, { recursive: true, force: true })
+    }
+  }
+
+  return { run }
+}
+
+export function apply(ctx: Context, config: unknown): void {
+  const port = checkRunner(config, { subprocess: ctx.subprocess })
+  ctx.effect(() => ctx.work.registerCheck(port))
+}

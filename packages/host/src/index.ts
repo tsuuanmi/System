@@ -1,8 +1,4 @@
-/**
- * What a Host reports about itself: the state of every row of the composition the Loader mounted.
- *
- * Ported from System v1 (tsuuanmi/system-version-1 at c6276472): `rowsOf` from packages/doctor/src/index.ts.
- */
+/** What a Host reports about itself: the state of every row of the composition the Loader mounted. */
 export type RowState = 'mounted' | 'disabled' | 'not mounted'
 
 export interface Row {

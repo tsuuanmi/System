@@ -1,0 +1,74 @@
+# work
+
+The Work Controller and its ledger. The row `work` provides `ctx.work`: it admits a
+Work, pins what the Work is about, moves it through the steps of its Workflow one
+move at a time, and answers what a Work is doing. Workers and the Check runner are
+other rows; they register here and carry out one Attempt when asked.
+
+Built on the DSH storage domain (`system_work`, one record per Work) with zod as
+the schema of a record, on [`artifacts`](../artifacts/README.md) for everything a
+Work reads or produces, and on [`git`](../git/README.md) for exact commits.
+
+## What is here
+
+| File | What it is |
+| --- | --- |
+| `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
+| `src/record.ts` | The Work record: its events, `fold` (events to the view a caller sees) and `nextMove` (events to what happens next). Both are pure. |
+| `src/workflows.ts` | The Workflows distributed with the Host, as data. Today `develop`: a Worker step `implement`, then the `check` step. |
+| `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
+
+## Config
+
+The repositories a Host may work in, and each one's Check, are the row's config.
+The operator sets them in `cordis.patch.yml` in the Host home:
+
+```yaml
+- id: work
+  config:
+    workspaces:
+      - path: /home/me/workspaces/System
+        check:
+          name: check
+          run: corepack pnpm install --frozen-lockfile && node --run check
+          timeoutSeconds: 600   # the default
+```
+
+A repository that is not listed is refused. Development Work stays in workspaces
+approved as holding no sensitive data
+([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)).
+
+## How a Work moves
+
+1. **Admission.** The repository must be an approved workspace, and a Worker and
+   the Check runner must be registered. The ref is resolved to an exact commit,
+   and that commit, the Task, the Workflow's steps and the Check are pinned in the
+   first event. The Work ID is derived from the idempotency key (the caller's
+   `key`, or one made of the repository, the Task, the Workflow and the base
+   commit), so the same request finds its Work. One key for two different requests
+   is refused.
+2. **Worker step.** The Worker gets the pinned base and the Check it will have to
+   pass. Its change is accepted only as exactly one commit on the base, present in
+   the repository. An unchanged worktree is a failed step.
+3. **Check step.** The Check runs on that exact commit and the result must name it.
+   A failure or a time-out is a `fail` Verdict.
+4. **Integration.** Only after a `pass` on that exact commit: the branch
+   `system/<work-id>` is created at the candidate. A branch is never moved, and
+   nothing is pushed. A failed Check leaves `integration: blocked` and no branch.
+
+Works run one at a time, in the order they were admitted. Nothing else about a
+Work is stored than its events; status, steps and `waiting` are read off them.
+
+## Not here yet
+
+Approvals and holds (off in the Development phase), retries and substitute
+Workers, several Works at once, Verifier steps and Effects. A Host that stops
+under a running Attempt marks it `lost` and the Work `failed` when it starts
+again; resuming such a Work is checkpoint 2 of the [Plan](../../PLAN.md).
+
+## Tests
+
+`node --test "packages/work/tests/*.test.ts"`: the controller with stand-in ports
+on real storage and real git, and the record's moves alone. The whole path with the
+real Worker adapter and the real Check runner is
+[`packages/host/tests/work.test.ts`](../host/tests/work.test.ts).

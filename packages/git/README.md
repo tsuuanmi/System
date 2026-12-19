@@ -2,7 +2,7 @@
 
 A library for exact Git identity: one safe `git` call, a ref pinned to its commit
 and tree, a detached worktree added and removed, a worktree captured as one commit,
-and a branch created once. It loads no plugin and needs no credentials. A worktree
+and a branch created once. Built on the `git` executable; it loads no plugin and needs no credentials. A worktree
 is not a Sandbox, and nothing here pushes, merges or publishes.
 
 ## What is here
@@ -20,10 +20,3 @@ is not a Sandbox, and nothing here pushes, merges or publishes.
 
 `tests/git.test.ts` runs real git on repositories it creates in a temporary
 directory. Run it alone with `node --test packages/git/tests/git.test.ts`.
-
-## Ported from System v1
-
-From `tsuuanmi/system-version-1` at `c6276472`: `packages/git/src/index.ts`, and
-`snapshot` and `pin` from `packages/work/src/git.ts`. Left behind: the merge and
-waiver handling of a capture, tree and ref listing, the blocking variants and every
-remote operation. `createBranch` is new.

@@ -1,0 +1,15 @@
+# The rows the Artifact store needs, and the store itself, for the tests in this directory.
+- id: storage
+  name: '@deepseek-ai/dsh-storage'
+- id: storage-sqlite
+  name: '@deepseek-ai/dsh-storage-sqlite'
+  config:
+    path: !!js dshHomePath('state.sqlite')
+- id: storage-domain
+  name: '@deepseek-ai/dsh-storage-domain'
+  config:
+    backend: sqlite
+- id: attachment-local
+  name: '@deepseek-ai/dsh-attachment-local'
+- id: artifacts
+  name: ../src/index.ts
