@@ -258,3 +258,13 @@ test('a mistake in the config of the row is refused with the name of the field',
   assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
 })
+
+test('the shared Runtime refuses a text step before preparing or running an Attempt', async () => {
+  const { runAttempt } = await import('../src/index.ts')
+  const result = await runAttempt({
+    request: { work: 'prose', attempt: 'prose.idea.1', step: 'idea', instructions: 'Propose.', produces: 'text', inputs: [], signal: new AbortController().signal },
+    root: '/not-used',
+    turn: async () => { throw new Error('a prose step must not run a CLI') },
+  })
+  assert.deepEqual(result, { status: 'failed', reason: 'this Runtime cannot carry a step that produces a text yet' })
+})

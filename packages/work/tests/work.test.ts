@@ -97,7 +97,7 @@ before(async () => {
 beforeEach(() => {
   seen = { worker: [], check: [] }
   behave = {
-    worker: async (request) => ({ status: 'succeeded', change: await change(request.base), summary: 'done', log: 'worker output\n', prompt: `prompt for ${request.attempt}\n` }),
+    worker: async (request) => ({ status: 'succeeded', change: await change(request.base!), summary: 'done', log: 'worker output\n', prompt: `prompt for ${request.attempt}\n` }),
     check: async (request) => passing(request),
   }
 })
@@ -131,7 +131,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
     return passing(request)
   }
   const receipt = await submit({ task: 'Add added.txt with a test.' })
-  assert.deepEqual({ ...receipt, key: 'k', work: 'w' }, { work: 'w', status: 'running', base: { repository: repo, commit: base, tree: receipt.base.tree }, key: 'k', duplicate: false })
+  assert.deepEqual({ ...receipt, key: 'k', work: 'w' }, { work: 'w', status: 'running', base: { repository: repo, commit: base, tree: receipt.base!.tree }, key: 'k', duplicate: false })
   assert.match(receipt.work, /^w-[0-9a-f]{16}$/)
   const view = await finished(receipt.work)
 
@@ -140,6 +140,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(candidate.parent, base, 'the candidate is one commit on the pinned base')
   assert.equal(await resolve(repo, `${candidate.commit}^`), base)
   assert.equal(view.status, 'succeeded')
+  assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
   assert.deepEqual(view.workflow, { id: 'development', version: 2 })
   assert.deepEqual(view.base, receipt.base)
@@ -306,11 +307,11 @@ test('a Work whose Worker fails, changes nothing, or returns something that is n
   assert.equal(unchanged.reason, 'step implement failed: the Worker finished without changing anything')
   assert.equal(unchanged.candidate, undefined)
 
-  behave.worker = async (request) => ({ status: 'succeeded', change: await change(await change(request.base, 'a.txt'), 'b.txt') })
+  behave.worker = async (request) => ({ status: 'succeeded', change: await change(await change(request.base!, 'a.txt'), 'b.txt') })
   const stacked = await finished((await submit()).work)
   assert.match(stacked.reason ?? '', /is not one commit on the base/)
 
-  behave.worker = async (request) => ({ status: 'succeeded', change: { ...request.base, commit: 'f'.repeat(40) } })
+  behave.worker = async (request) => ({ status: 'succeeded', change: { ...request.base!, commit: 'f'.repeat(40) } })
   const invented = await finished((await submit()).work)
   assert.match(invented.reason ?? '', /is not in the repository/)
 
@@ -378,7 +379,7 @@ test('stopping the Host cancels the running Attempt, and a restart finds every W
 
   await ctx.fiber.dispose()
   seen = { worker: [], check: [] }
-  behave.worker = async (request) => ({ status: 'succeeded', change: await change(request.base, 'after-restart.txt') })
+  behave.worker = async (request) => ({ status: 'succeeded', change: await change(request.base!, 'after-restart.txt') })
   await start()
 
   assert.deepEqual(work.show(done.id), done, 'a finished Work reads the same after a restart')
@@ -464,4 +465,92 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.deepEqual(work.workers().map((worker) => worker.state), ['over', 'blind'])
   assert.deepEqual(attempts(await run()), [['fake/2', 'failed', 'signed-out']])
   second()
+})
+
+test('brainstorm stores three texts, supplies ordered inputs and pinned Project Memory without a repository or Check', async (t) => {
+  unregister.check()
+  t.after(() => { unregister.check = registerCheck() })
+  const memoryFile = join(home, 'projects', 'named', 'memory.md')
+  mkdirSync(join(home, 'projects', 'named'), { recursive: true })
+  writeFileSync(memoryFile, 'Pinned prose Memory.\n')
+  t.after(() => rmSync(memoryFile, { force: true }))
+  const caps = ['brainstorm.idea', 'brainstorm.synthesis']
+  await assert.rejects(work.submit({ task: 'No idea Worker.', workflow: 'brainstorm' }), refused(/no Worker with brainstorm.idea is ready/))
+  const ideaOnly = registerWorker('idea-only', ['brainstorm.idea'])
+  try {
+    await assert.rejects(work.submit({ task: 'No synthesis Worker.', workflow: 'brainstorm' }), refused(/no Worker with brainstorm.synthesis is ready/))
+  } finally { ideaOnly() }
+  const remove = registerWorker('prose/1', caps)
+  t.after(remove)
+  behave.worker = async (request) => {
+    writeFileSync(memoryFile, 'Changed after admission.\n')
+    return { status: 'succeeded', text: `Text of ${request.step}.`, log: 'a log', prompt: 'a prompt', usage: { outputTokens: 10 } }
+  }
+  const params = { task: 'Choose a course.', workflow: 'brainstorm' as const, project: 'named' }
+  const receipt = await work.submit(params)
+  assert.equal('base' in receipt, false)
+  const view = await finished(receipt.work)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.equal(view.project, 'named')
+  assert.deepEqual(view.integration, { state: 'none' })
+  for (const key of ['repository', 'base', 'candidate', 'check']) assert.equal(key in view, false)
+  assert.deepEqual(seen.worker.map((r) => r.step), ['idea-a', 'idea-b', 'synthesis'])
+  for (const r of seen.worker) {
+    assert.equal('base' in r, false)
+    assert.equal('check' in r, false)
+    assert.equal(r.produces, 'text')
+    assert.equal(r.memory, 'Pinned prose Memory.\n')
+    assert.ok(r.stepInstructions)
+    assert.equal(r.instructions, params.task)
+  }
+  assert.deepEqual(seen.worker.map((r) => r.inputs), [[], [], [{ step: 'idea-a', text: 'Text of idea-a.' }, { step: 'idea-b', text: 'Text of idea-b.' }]])
+  assert.deepEqual(await Promise.all(view.steps.map((s) => read(s.attempts[0]!.output))), ['Text of idea-a.', 'Text of idea-b.', 'Text of synthesis.'])
+  assert.equal(view.result, view.steps[2]!.attempts[0]!.output)
+  assert.equal(await read(view.result), 'Text of synthesis.')
+  assert.equal(await read(view.steps[0]!.attempts[0]!.log), 'a log')
+  assert.equal(await read(view.steps[0]!.attempts[0]!.prompt), 'a prompt')
+  assert.deepEqual(view.steps[0]!.attempts[0]!.usage, { outputTokens: 10 })
+  const duplicate = await work.submit(params)
+  assert.equal(duplicate.work, receipt.work)
+  assert.equal(duplicate.duplicate, true)
+  assert.equal('base' in duplicate, false)
+  assert.ok(work.list().some((w) => w.id === receipt.work && !('repository' in w)))
+  assert.equal(seen.check.length, 0)
+  await assert.rejects(work.submit({ ...params, repository: repo }), refused(/the Workflow brainstorm changes no repository/))
+  await assert.rejects(work.submit({ ...params, ref: 'HEAD' }), refused(/the Workflow brainstorm changes no repository/))
+  await assert.rejects(work.submit({ ...params, project: 'unknown' }), refused(/Project unknown/))
+  await assert.rejects(work.submit({ task: 'Missing repository.', workflow: 'development' }), refused(/repository.*required/))
+  await assert.rejects(submit({ project: 'named' }), refused(/project.*repository/i))
+
+  const plain = await finished((await work.submit({ task: params.task, workflow: 'brainstorm' })).work)
+  assert.notEqual(plain.id, view.id, 'the Project participates in the default key')
+  assert.equal('project' in plain, false)
+  assert.equal('memory' in plain, false)
+  assert.ok(seen.worker.slice(3).every((r) => !('memory' in r)))
+})
+
+test('a prose step fails on missing, blank or oversized text, and an unavailable Worker hands it to another', async (t) => {
+  const remove = registerWorker('prose/1', ['brainstorm.idea', 'brainstorm.synthesis'])
+  t.after(remove)
+  for (const [text, reason] of [[undefined, /without writing anything/], [' \n\t', /without writing anything/], ['é'.repeat(128 * 1024 + 1), /256 KiB/]] as const) {
+    behave.worker = async () => ({ status: 'succeeded', text })
+    const view = await finished((await work.submit({ task: `Invalid text ${++serial}`, workflow: 'brainstorm' })).work)
+    assert.equal(view.status, 'failed')
+    assert.match(view.reason ?? '', reason)
+    assert.equal(view.steps[0]!.attempts[0]!.output, undefined)
+    assert.equal(view.result, undefined)
+  }
+  behave.worker = async () => ({ status: 'succeeded', text: 'é'.repeat(128 * 1024) })
+  const boundary = await finished((await work.submit({ task: 'Text at the byte limit.', workflow: 'brainstorm' })).work)
+  assert.equal(boundary.status, 'succeeded', boundary.reason)
+  assert.equal(Buffer.byteLength((await read(boundary.result))!, 'utf8'), 256 * 1024)
+  const second = registerWorker('prose/2', ['brainstorm.idea', 'brainstorm.synthesis'])
+  t.after(second)
+  let first = true
+  behave.worker = async () => first ? (first = false, { status: 'failed', unavailable: 'quota', reason: 'out of quota' }) : { status: 'succeeded', text: 'A proposal.' }
+  const view = await finished((await work.submit({ task: 'Try another Worker.', workflow: 'brainstorm' })).work)
+  assert.equal(view.status, 'succeeded', view.reason)
+  const attempts = view.steps[0]!.attempts
+  assert.deepEqual(attempts.map((a) => [a.status, a.unavailable]), [['failed', 'quota'], ['succeeded', undefined]])
+  assert.notEqual(attempts[0]!.worker, attempts[1]!.worker)
 })

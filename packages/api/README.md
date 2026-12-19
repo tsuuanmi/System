@@ -11,8 +11,8 @@ generated from this table, so the two always offer the same operations. Built on
 | Operation | Changes state | What it does |
 | --- | --- | --- |
 | `host.status` | No | Whether the Host is ready, the rows its Profile mounted, how many Works it holds. |
-| `work.submit` | Yes | Admits a Work on a repository: `repository`, `task`, `workflow` (default `development`), `ref` (default `HEAD`), `tier` (`economy`, `standard` or `frontier`), `key`. The receipt names the Work and the exact base commit. The same request again returns the same Work with `duplicate: true`. |
-| `work.show` | No | One Work by its ID: status, the tier it was submitted with, what it waits for, its steps and Attempts, the candidate, the Check result, the integration and the events. |
+| `work.submit` | Yes | Admits a Work: `task`, `workflow` (`development` by default, or `brainstorm`), `tier` (`economy`, `standard` or `frontier`), `key`. Development requires `repository`, with optional `ref` (default `HEAD`); its receipt names the exact base. Brainstorm refuses `repository` and `ref`, accepts an optional approved workspace name as `project` for its Memory, and has no base in its receipt. The same request again returns the same Work with `duplicate: true`. |
+| `work.show` | No | One Work by its ID: status, the tier it was submitted with, what it waits for, its steps and Attempts, its Project name when pinned, the candidate or text `result`, the Check result, the integration and the events. A prose Work has no repository, base, candidate or Check Verdict; each Attempt names its text Artifact as `output`, and the last step's output is the Work's `result`, with `integration.state: none`. |
 | `work.list` | No | Every Work, newest first. |
 | `worker.list` | No | The Workers ready on the Host: what each offers, its `state` (`headroom`, `blind`, `over` the quota ceiling or `signed-out`), the last Quota reading, and `until` when it is over. |
 | `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. |

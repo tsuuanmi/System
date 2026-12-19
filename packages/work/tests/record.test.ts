@@ -1,7 +1,7 @@
 /** The next-move decision at the points a Host could have stopped: states the controller tests cannot reach without killing it. */
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { fold, nextMove, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
+import { fold, nextMove, recordSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { parseWorkflow, workflows } from '../src/workflows.ts'
 
 const at = '2026-12-19T00:00:00.000Z'
@@ -71,6 +71,50 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(`${text}colour: red\n`, '/w/one.yml'), /\/w\/one\.yml[^]*colour/)
   assert.throws(() => parseWorkflow(`${text}version: 2\n`, '/w/one.yml'), /\/w\/one\.yml[^]*unique/)
   assert.throws(() => parseWorkflow(text, '/w/two.yml'), /\/w\/two\.yml holds the id one/)
-  assert.deepEqual(Object.keys(workflows), ['development'], 'the Workflows distributed with the Host are the files of the package')
+  assert.deepEqual(Object.keys(workflows), ['brainstorm', 'development'], 'the Workflows distributed with the Host are the files of the package')
 })
 
+
+test('a prose record carries outputs and ordered reads, then finishes without integration', () => {
+  const first = { type: 'admitted', at, key: 'p', request: 'p', workflow: workflows.brainstorm, task: 'task' }
+  const record = recordSchema.parse({ id: 'w', events: [first] })
+  for (const step of ['idea-a', 'idea-b', 'synthesis']) {
+    const state = fold(record)
+    const move = nextMove(state)
+    assert.equal(move.kind, 'worker')
+    if (move.kind !== 'worker') throw new Error('expected Worker move')
+    assert.equal(move.produces, 'text')
+    assert.deepEqual(move.inputs, step === 'synthesis' ? [{ step: 'idea-a', output: 'output-idea-a' }, { step: 'idea-b', output: 'output-idea-b' }] : [])
+    assert.equal(state.view.result, undefined)
+    record.events.push(dispatched(step), { type: 'observed', at, step, attempt: `w.${step}.1`, status: 'succeeded', output: `output-${step}` })
+  }
+  const state = fold(record)
+  for (const field of ['repository', 'base', 'candidate', 'check']) assert.equal(field in state.view, false)
+  assert.deepEqual(state.view.integration, { state: 'none' })
+  assert.equal(state.view.result, 'output-synthesis')
+  assert.deepEqual(state.view.steps.map((step) => step.attempts[0]!.output), ['output-idea-a', 'output-idea-b', 'output-synthesis'])
+  assert.deepEqual(nextMove(state), { kind: 'finish', status: 'succeeded' })
+  assert.equal(fold(recordSchema.parse({ id: 'w', events: [admitted] })).view.project, undefined, 'records without a Project still read')
+})
+
+test('admission records require repository, base and Check together', () => {
+  for (const fields of [[], ['repository'], ['base'], ['check'], ['repository', 'base'], ['repository', 'check'], ['base', 'check'], ['repository', 'base', 'check']]) {
+    const { repository, base, check, ...rest } = admitted
+    const parsed = recordSchema.safeParse({ id: 'w', events: [{ ...rest, ...Object.fromEntries(fields.map((field) => [field, admitted[field as keyof Admitted]])) }] })
+    assert.equal(parsed.success, fields.length === 0 || fields.length === 3, fields.join(', '))
+  }
+})
+
+test('prose Workflows refuse mixed steps and reads that are not unique earlier texts', () => {
+  const a = { id: 'a', kind: 'worker', capability: 'idea', produces: 'text' }
+  const b = { ...a, id: 'b', reads: ['a'] }
+  const parse = (steps: unknown[]) => parseWorkflow(JSON.stringify({ id: 'prose', version: 1, steps }), 'prose.yml')
+  assert.deepEqual(parse([a, b]).steps, [a, b])
+  assert.equal(parse([{ ...a, produces: 'change' }]).steps.length, 1, 'produces: change is explicit development behaviour')
+  for (const steps of [[a, { id: 'check', kind: 'check' }], [a, { ...b, produces: 'change' }], [{ ...a, produces: 'change', reads: [] }]]) {
+    assert.throws(() => parse(steps), /mix/i)
+  }
+  for (const reads of [['b'], ['missing'], ['a', 'a']]) assert.throws(() => parse([a, { ...b, reads }]), /reads/i)
+  assert.throws(() => parse([{ ...a, reads: ['b'] }, b]), /reads/i)
+  assert.throws(() => parse([a, { ...a, reads: ['a'] }]), /reads/i, 'a step cannot read itself even if its id also appeared earlier')
+})

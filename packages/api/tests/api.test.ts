@@ -64,8 +64,34 @@ test('a call reaches its handler with the defaults filled in, and the result com
   const path = await host(t, handlers(seen))
   const receipt = await call(path, 'work.submit', { repository: '/repo', task: 'do it' })
   assert.deepEqual(receipt, { work: 'work:1', status: 'running', base, key: 'derived', duplicate: false })
-  assert.deepEqual(seen, [{ repository: '/repo', task: 'do it', workflow: 'development', ref: 'HEAD' }])
+  assert.deepEqual(seen, [{ repository: '/repo', task: 'do it', workflow: 'development' }])
   assert.deepEqual(await call(path, 'work.show', { work: 'work:1' }), view)
+})
+
+test('prose submission and views carry text Artifacts without repository fields', async (t) => {
+  const seen: unknown[] = []
+  const table = handlers(seen)
+  table['work.submit'] = (params) => {
+    seen.push(params)
+    return { work: 'prose', status: 'succeeded', key: 'prose', duplicate: false }
+  }
+  const { repository: omittedRepository, base: omittedBase, ...prose } = view
+  table['work.show'] = () => ({
+    ...prose,
+    id: 'prose', status: 'succeeded', workflow: { id: 'brainstorm', version: 1 }, project: 'named',
+    task: 'task', steps: [{ id: 'synthesis', kind: 'worker', state: 'succeeded', attempts: [{ id: 'a', status: 'succeeded', output: 'output' }] }],
+    result: 'output', integration: { state: 'none' },
+  })
+  const path = await host(t, table)
+  assert.equal('base' in await call(path, 'work.submit', { task: 'Propose.', workflow: 'brainstorm', project: 'named' }), false)
+  assert.deepEqual(seen, [{ task: 'Propose.', workflow: 'brainstorm', project: 'named' }])
+  const result = await call(path, 'work.show', { work: 'prose' })
+  assert.equal(result.result, 'output')
+  assert.equal(result.steps[0]!.attempts[0]!.output, 'output')
+  assert.equal(result.project, 'named')
+  assert.deepEqual(result.integration, { state: 'none' })
+  assert.equal('repository' in result, false)
+  assert.equal('base' in result, false)
 })
 
 test('parameters that do not fit the contract never reach the handler', async (t) => {

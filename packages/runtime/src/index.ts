@@ -37,12 +37,12 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     request.instructions,
     '',
     `Your working directory is ${worktree}.`,
-    `It is a git checkout of commit ${request.base.commit}. Make your changes there and leave them in the working tree: System captures the working tree as one commit.`,
+    `It is a git checkout of commit ${request.base!.commit}. Make your changes there and leave them in the working tree: System captures the working tree as one commit.`,
     'Committing is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.',
     '',
     'Do not read or change anything outside the working directory.',
     'Run each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.',
-    `Your change must pass this Check, which System runs after you finish: \`${request.check.run}\`. Leave the full Check to System. If a check cannot pass for a reason outside your change, say so in your final message.`,
+    `Your change must pass this Check, which System runs after you finish: \`${request.check!.run}\`. Leave the full Check to System. If a check cannot pass for a reason outside your change, say so in your final message.`,
     '',
     'End with the structured result: status "done" when the change is complete, or "blocked" with the reason when you cannot complete it.',
   ].join('\n')
@@ -118,6 +118,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const { request, root } = o
+  if (!request.base) return { status: 'failed', reason: 'this Runtime cannot carry a step that produces a text yet' }
   const { repository, commit } = request.base
   const stopper = new AbortController()
   const forward = () => stopper.abort()
