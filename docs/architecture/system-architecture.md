@@ -1,16 +1,20 @@
 ---
 type: architecture
 status: draft
-summary: Logical architecture for durable Work, evidence, authority and recovery.
+summary: Logical architecture for durable Work, evidence, authority and recovery, and the stack System reuses.
 related: [architecture/component-boundaries, ADR-0001, ADR-0002, ADR-0003, ADR-0004, ADR-0005, ADR-0007, ADR-0008]
+decided-by: [ADR-0001, ADR-0009]
 ---
 
 # System Architecture
 
 Proposed architecture. System owns Work, evidence, authorization and recovery.
 Callers coordinate with the operator; execution tools do not own Work or
-decide whether it is accepted. These views do not assert an implementation,
-deployment topology or package layout.
+decide whether it is accepted. System builds on DSH and Cordis for composition
+and on the MCP SDK at the caller boundary ([Stack and reuse](#stack-and-reuse));
+Work, evidence, authority and recovery remain System's own and independent of
+them. These views do not assert an implementation, deployment topology or
+package layout.
 
 ## Target architecture
 
@@ -52,8 +56,11 @@ flowchart TB
     class Coding,Web,Models,Tools execution
 ```
 
-Claude Projects is an example, not a required provider. The optional research
-planner (the “Professor” capability) offers advice; it does not admit Work,
+The Claude Projects coordinator, the optional planner and the Workers mirror
+the coordinator, "Professor" and Workers arrangement Anthropic has described
+for multi-agent research; here the Workers may differ in provider, model,
+Runtime and Machine. Claude Projects is an example, not a required provider.
+The planner offers advice; it does not admit Work,
 approve results or dispatch Workers. The caller can submit directly without it.
 System dispatches only when capability, data access, environment and authority
 match. Each execution path in the diagram is a candidate, not proof of support.
@@ -73,15 +80,19 @@ flowchart TB
         Work -->|"Record state and receipts"| Ledger["Durable Work ledger"]
         Work -->|"Store and resolve evidence IDs"| Artifacts["Artifact store"]
         Work -->|"Dispatch an Attempt"| Worker["Worker port"]
-        Work -->|"Check pinned subject"| Verify["Verifier port"]
+        Work -->|"Run the Check on the exact change"| Check["Check runner"]
+        Work -->|"Evaluate pinned subject"| Verify["Verifier port"]
         Work -->|"Apply or reconcile recorded intent"| Effect["Effect port"]
     end
     Worker --> Runtime["Runtime adapters"]
-    Verify --> Checks["Check implementations"]
+    Check --> Commands["Repository Check commands"]
+    Verify --> Verifiers["Verifier implementations"]
     Effect --> Destinations["Effect adapters"]
 ```
 
-The controller is the only authority over Work transitions. A **Task** carries
+The controller is the only authority over Work transitions. Before a merge it
+runs the repository's **Check** on the exact change; it calls a **Verifier**
+only where a Workflow asks for one. A **Task** carries
 instructions and scope, optionally for an **Item** under an **Intent**.
 Admission creates **Work**: one direct Task or a resolved **Workflow**, with
 separately tracked **Attempts** for steps. Admission validates scope,
@@ -125,6 +136,12 @@ sequenceDiagram
     H-->>C: Result, Artifact, Verdict, blocker and next decision
 ```
 
+In the Development phase the verification step is the single Check. With
+`verifiers` disabled, a result that has no Verdict is unverified and the
+operator accepts it by hand; the
+[rule](component-boundaries.md#profile-and-the-development-phase) has its home
+in Component Boundaries.
+
 An Artifact is immutable and attributable to its producer and exact inputs;
 its ID does not grant access. A Verdict binds the exact subject, criteria,
 verifier, evidence and relevant check environment. Missing evidence or a
@@ -152,6 +169,42 @@ Work does not prove its entire Intent.
   which policy and whether it was a human confirmation or standing
   delegation. Enforce credentials, data locality and egress outside
   untrusted Workers and candidate code; a worktree is not a sandbox.
+- **Development phase.** The `sandbox` row is
+  [disabled](component-boundaries.md#profile-and-the-development-phase). A
+  Worker runs under its own CLI's confinement, which limits writes and does
+  not hide data from reads, so System takes no Work on a repository that holds
+  sensitive data until `sandbox` is enabled.
+
+## Stack and reuse
+
+System builds on DSH, Cordis and the official MCP SDK, and reuses an existing
+tool before writing its own ([ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md)).
+The tools below are those System v1 ran on; the new workspace takes their
+current releases, not v1's pins.
+
+| Need | Reused | What System builds or owns at that boundary |
+| --- | --- | --- |
+| Composition, plugin lifecycle, Profile | Cordis and DSH app boot | The choice of Plugins in the Host's Profile; loading one grants no authority. |
+| Durable storage | DSH storage on SQLite | The Work ledger, its transitions and receipts. |
+| Starting and supervising processes | DSH subprocess | Attempt records, retries and reattachment. |
+| Isolation of an Attempt | DSH local sandbox (the `sandbox` row) | Which Attempts must run inside it. |
+| Credentials | DSH credentials | Which Account a Worker may use; credentials are never Artifacts. |
+| Attachments, atomic writes, output retention, command line | DSH helper packages | Only the wiring. |
+| Config schema | schemastery, zod | The schemas of Tasks, Workflows and caller operations. |
+| Caller boundary | Official MCP SDK | The caller operations, their receipts and the Approval path. |
+| Workers | Claude Code, Codex and Antigravity CLIs; ChatGPT and Gemini in a browser | Runtime adapters and the choice of Worker for each step. |
+| Callers | Claude Code, Claude Projects | Nothing: a caller coordinates, the Host owns Work. |
+| Repository work | git worktrees, GitHub pull requests | Exact capture of a change and its merge after the Check. |
+| Timers | systemd | Nothing: a timer starts a caller. |
+| Toolchain | Node.js, pnpm, TypeScript | Nothing. |
+
+System itself builds only:
+
+- the Work ledger and controller;
+- Artifact identity and provenance;
+- the binding of a Verdict to its exact subject;
+- Approvals;
+- recovery.
 
 See [module boundaries](component-boundaries.md) and the [proposed ADRs](../decisions/README.md)
 for ownership, trade-offs and what must be proved before implementation.

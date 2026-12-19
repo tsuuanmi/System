@@ -2,6 +2,7 @@
 type: operations
 status: draft
 summary: Qualify Host environments, authorize Accounts and Machines, and schedule without duplicate work.
+decided-by: [ADR-0009]
 related: [architecture/component-boundaries, governance/documentation]
 ---
 
@@ -25,8 +26,11 @@ others. The Host is the authority for Work regardless of where the caller runs.
    release, platform, transport and which checks were actually exercised.
 
 Dot Cloud and other managed environments need their own qualification. Prove the
-required transport and sandbox separately; a working MCP session alone establishes
-neither complete Host behavior nor verification support.
+required transport and, once the `sandbox` row is enabled, the Sandbox separately; a
+working MCP session alone establishes neither complete Host behavior nor verification
+support. Until then the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase)
+applies: a Worker runs under its own CLI's confinement, which limits writes but not
+reads, so take no Work on a repository that holds sensitive data.
 
 ## Admit execution resources
 

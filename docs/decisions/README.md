@@ -1,10 +1,11 @@
 # Architecture Decision Records
 
 An ADR records one decision, its rationale and the consequences. Proposed ADRs
-are open choices, not approved policy or implementation status.
+are open choices, not approved policy. Accepted ADRs are the operator's decisions;
+neither status says that anything is implemented.
 
 <!-- docs:begin index:decision -->
-- [ADR-0001 — Keep the control plane independent of the execution framework](ADR-0001-control-plane-boundaries.md) — proposed — System owns Work, evidence and authority; reuse composition without locking into a package layout.
+- [ADR-0001 — Build on DSH and Cordis; keep Work independent of them](ADR-0001-control-plane-boundaries.md) — accepted — System builds on DSH, Cordis and the MCP SDK; Work, evidence and authority stay its own.
 - [ADR-0002 — Pin Work and bind acceptance to immutable evidence](ADR-0002-pin-work-and-evidence.md) — proposed — Resume by exact Work and Artifact identity, not by session or model judgment.
 - [ADR-0003 — Resume admitted Work without letting the Host invent it](ADR-0003-host-and-caller.md) — proposed — Keep Work recovery in the Host and Item selection in the caller.
 - [ADR-0004 — Enforce operator authority at the execution boundary](ADR-0004-authorization-and-isolation.md) — proposed — Keep protected operations separate from untrusted Work and candidate code.
@@ -12,4 +13,5 @@ are open choices, not approved policy or implementation status.
 - [ADR-0006 — Use one Worker registry for replaceable runtimes](ADR-0006-replaceable-worker-runtimes.md) — proposed — Keep provider-specific execution and Account state behind capability contracts.
 - [ADR-0007 — Version Items and repository policy outside the checkout](ADR-0007-version-items-and-repository-policy.md) — proposed — Use pinned, immutable Item and repo-config versions with guarded current pointers.
 - [ADR-0008 — Expose Work through MCP without moving authority](ADR-0008-mcp-tasks-events-and-operator-approval.md) — proposed — MCP presents durable Work, complete event pages, and confirmed operator actions.
+- [ADR-0009 — Run the Development phase with Verifiers and the Sandbox off](ADR-0009-development-phase.md) — accepted — While System is being built, Verifiers and the Sandbox are disabled and one Check gates each merge; each is enabled by a stated event.
 <!-- docs:end index:decision -->

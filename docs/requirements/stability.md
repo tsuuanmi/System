@@ -1,6 +1,7 @@
 ---
 type: requirement
 status: active
+decided-by: [ADR-0009]
 related: [requirements/purpose, architecture/system-architecture, governance/documentation]
 ---
 
@@ -23,4 +24,4 @@ Engineering is a [product priority](purpose.md), but these cases do not qualify 
 3. **Exercise recovery and safety.** Test interruption and restart, update and rollback or a failed update. Disqualifiers include lost records or evidence, stale Verdicts accepted as current, unauthorized or duplicate effects, and blockers in the qualified workflows. Record skipped checks and limitations of test coverage.
 4. **Review the evidence.** Record exact Work, Artifacts and Verdicts, known incidents, interventions, costs and unknowns in a reviewable result. The operator accepts the pinned release, not a moving branch. If only one use case qualifies, name that limit instead of silently broadening the label.
 
-No candidate is qualified by this document.
+No candidate qualifies as stable while `verifiers` or `sandbox` is disabled, or while only the single Check of the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase) gates merges. No candidate is qualified by this document.

@@ -2,6 +2,7 @@
 type: operations
 status: draft
 summary: Submit and reopen Work by ID, find its evidence, and handle holds without retrying blindly.
+decided-by: [ADR-0009]
 related: [governance/documentation]
 ---
 
@@ -28,7 +29,7 @@ ID, not a transcript or the previous operator's credentials.
 |---|---|
 | Running or waiting | Distinguish an active Attempt from waiting for resources. Detaching or reconnecting does not cancel Work. |
 | Held | Identify the missing evidence or authorized decision, who can supply it and what exact subject it concerns. A hold is not a pass. |
-| Terminal | Read current result Artifacts and the Verdict for the exact subject, criteria and check tier. Name missing evidence. A successful run alone is not a merge or proof that an Item is done. |
+| Terminal | Read current result Artifacts and the Verdict for the exact subject and criteria. Name missing evidence. A result with no Verdict, such as any result a Verifier would judge while `verifiers` is disabled in the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), is shown as unverified and accepted by hand, never as a pass. A successful run alone is not a merge or proof that an Item is done. |
 | Cannot reach the same Host | Say **not connected**. Do not infer state from a previous chat or start a new Work to recover the old one. |
 
 Handoff: give the next caller the repository, Work ID, last observed event

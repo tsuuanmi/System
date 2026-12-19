@@ -4,7 +4,7 @@ type: decision
 status: proposed
 date: 2026-12-19
 summary: "Use pinned, immutable Item and repo-config versions with guarded current pointers."
-related: [architecture/system-architecture, RES-0003]
+related: [architecture/system-architecture, ADR-0009, RES-0003]
 ---
 
 # Version Items and repository policy outside the checkout
@@ -54,6 +54,8 @@ to change the Item or verification rules for the Work it is carrying out.
   required.
 
 ## Consequences
+
+ADR-0009 leaves the anchor check and gate paths off during the Development phase; they are enabled with the full set of Checks.
 
 Test two concurrent edits, restart with a stale pointer, immutable history,
 bad anchors, policy changes during Work, no-effect success and skipped-step

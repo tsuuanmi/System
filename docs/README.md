@@ -1,12 +1,13 @@
 # System documentation
 
 Start with the [Vision](requirements/vision.md) for the outcome System aims to make possible,
-the [Purpose](requirements/purpose.md) for its scope, and the
+the [Purpose](requirements/purpose.md) for its scope, the [Philosophy](requirements/philosophy.md)
+for how it decides what to reuse and build, and the
 [Architecture](architecture/system-architecture.md) for how responsibilities fit together.
 
 | Need | Start here |
 | --- | --- |
-| Product scope and qualification | [Requirements](requirements/README.md) |
+| Product scope, philosophy and qualification | [Requirements](requirements/README.md) |
 | Context, components, composition and Work lifecycle | [Architecture](architecture/README.md) |
 | Architectural choices under review | [Decisions](decisions/README.md) |
 | Comparisons, evidence and experiments | [Research](research/README.md) |

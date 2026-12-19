@@ -1,8 +1,9 @@
 ---
 type: architecture
 status: draft
-summary: Distinguish logical components, runtime composition, packages and plugins, and map responsibilities to candidate owners.
+summary: Distinguish logical components, runtime composition, packages and plugins, map responsibilities to candidate owners, and define the Profile and the Development phase.
 related: [architecture/system-architecture, ADR-0001, ADR-0004, ADR-0006, ADR-0008]
+decided-by: [ADR-0001, ADR-0009]
 ---
 
 # Component Boundaries
@@ -18,7 +19,7 @@ means that a package, plugin or deployment exists.
 | **Component** | Who owns this responsibility and its contract? | The Work Controller admits Work; the Work Ledger keeps durable transitions and receipts. |
 | **Composition** | Which implementations are selected, configured and connected for this running instance? | A Host uses one ledger, an Artifact store, a CLI Worker adapter and a verifier. The **composition root** is the entry point that wires them. |
 | **Package** | Where is code built, imported or distributed? | Proposed `work` can contain both the controller and ledger components. A package can also expose a shared contract or CLI entry without being a plugin. |
-| **Plugin** | Which implementation connects at a supported extension port and under what lifecycle? | A selected Worker or Verifier implementation may register at its port with declared capabilities, dependencies and lifecycle. It may be built in or packaged separately. |
+| **Plugin** | Which implementation connects at a supported extension port and under what lifecycle? | A selected Worker or Verifier implementation may register at its port with declared capabilities, dependencies and lifecycle. It may be built in or packaged separately, and it is a row in the [Profile](#profile-and-the-development-phase). |
 
 There is **no one-to-one mapping**. A component can span packages, and a package can
 hold components and adapters. A plugin may be required for one composition and absent
@@ -29,8 +30,7 @@ being a plugin nor running in a separate process grants authority or proves isol
 ## Proposed placement
 
 Package names below are candidates. The [package index](../../packages/README.md)
-links to the current README references and tracks decisions to keep, combine or defer
-them.
+holds the target package layout; rows marked deferred are not part of it.
 
 | Component or role | Candidate package or placement | Extension and authority |
 | --- | --- | --- |
@@ -39,17 +39,19 @@ them.
 | Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown. Composition root initially lives here; no second Work controller. |
 | Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
-| Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus a supported CLI adapter | Runtime manages execution and cancellation; Work owns Attempt records and retries. Browser execution is absent initially and may become an explicitly selected `browser` plugin if qualified. |
-| Verifier implementations | `verifiers` | A composition selects implementations behind a Verifier port. Results bind exact subjects and criteria; they cannot grant approval or publish. |
+| Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus the CLI Worker adapters, Claude Code first | Runtime manages execution and cancellation; Work owns Attempt records and retries. Browser execution is absent initially and may become an explicitly selected `browser` plugin if qualified. |
+| Check runner and Verifier implementations | `verifiers`, as two plugin entries: `checks` and `verifiers` | `checks` runs the repository's Check before a merge; `verifiers` selects implementations behind the Verifier port. Results bind exact subjects and criteria; they cannot grant approval or publish. |
+| Attempt isolation | DSH's own Sandbox plugin, the `sandbox` row; not a System package | Reused, not built. A worktree is not a Sandbox. |
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
-| Workflow definitions | Versioned configuration, validated and pinned by `work` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
+| Workflow definitions | Versioned configuration, validated and pinned by `work`; three bundled: `engineering`, `develop`, `research` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
 | Scheduled submission, installation and test fixtures | Deferred `schedule` and `install`; test-only area | A timer calls `api`; installation is a distinct lifecycle operation; fixtures must not enter the production composition. |
 
 ## Composition and lifecycle
 
-Start with explicit, static wiring. Do not introduce discovery or a plugin framework
-for built-in implementations. A composition selects required and optional
+Composition is a DSH Profile on Cordis, which System reuses rather than introduces.
+System adds no plugin framework of its own and no discovery beyond the Profile.
+A composition selects required and optional
 implementations; it validates dependencies and reports availability. Missing required
 dependencies block readiness; absent optional capabilities do not stop unrelated Work.
 
@@ -58,7 +60,8 @@ Track separate facts: **installed**, **enabled**, **ready**, **qualified**, and
 Installation makes code available; configuration selects it; a health check
 establishes current readiness. Qualification records what has been proven in the
 target environment and use case. Only policy grants the scoped action. Disabled
-implementations neither initialize nor advertise a capability. An authorized Account, available quota or successful probe alone is not consent.
+implementations neither initialize nor advertise a capability: that is what a
+disabled row in the Profile means. An authorized Account, available quota or successful probe alone is not consent.
 A missing required capability is reported before admission, or held with evidence if
 it becomes unavailable after admission. Do not silently substitute an implementation.
 
@@ -66,6 +69,36 @@ A Workflow is per-Work configuration. The Host pins its resolved definition and
 approved policy at admission. A composition change may affect later availability,
 but cannot rewrite the pinned acceptance criteria or replay an uncertain effect.
 Drain and reconcile in-flight Attempts before removing or switching their implementation.
+
+## Profile and the Development phase
+
+The Profile is the configuration that lists the Host's Plugins and says which are
+enabled, as DSH config does. The Development phase is the period while System
+itself is still being built; [ADR-0009](../decisions/ADR-0009-development-phase.md)
+gives the rationale. Three separate rows decide how much is checked and isolated:
+
+| Row | Development phase | Enabled when |
+| --- | --- | --- |
+| `checks` | Enabled with one Check: build and tests of the changed part, a few minutes long, blocking the merge | The full set of Checks: when two or more Workers merge into one branch in parallel |
+| `verifiers` | Disabled | Before the benefit is measured ([Plan](../../PLAN.md), checkpoint 3) |
+| `sandbox` | Disabled | Last |
+
+"Disabled" is a Profile setting, as in DSH config: the row stays and its plugin is
+not loaded. Nothing is deleted.
+
+- **Unverified, not passed.** A result that has no Verdict is shown as unverified
+  and the operator accepts it by hand. It is never recorded as a pass.
+- **Worker confinement.** While `sandbox` is disabled, a Worker runs under its own
+  CLI's confinement (for example a workspace-write mode), not with full access.
+  That confinement limits writes; it does not hide data from reads. So System
+  takes no Work on a repository that holds sensitive data until `sandbox` is
+  enabled.
+- **Also off.** Everything else System v1 enforced as a gate: the documentation
+  checker as a merge gate, package-layer tests, the upgrade rehearsal, the Item
+  anchor rule, gate paths and the citation ratio.
+
+The rows are enabled in this order: `verifiers`, then the full set of Checks, then
+`sandbox`.
 
 ## Dependency direction
 

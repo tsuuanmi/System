@@ -3,7 +3,7 @@ id: ADR-0004
 type: decision
 status: proposed
 summary: "Keep protected operations separate from untrusted Work and candidate code."
-related: [operations/execution-and-portability, RES-0004]
+related: [operations/execution-and-portability, ADR-0009, RES-0004]
 ---
 
 # Enforce operator authority at the execution boundary
@@ -27,5 +27,7 @@ Remote machines are execution boundaries, not schedulers or ledgers. Verify peer
 Qualify each platform and mode separately. A macOS Worker pass is not Linux verification or native Host support. Test the exact transport, isolation, denial, credential containment, safe interruption and cleanup.
 
 ## Consequences
+
+ADR-0009 defers this enforcement during the Development phase: the `sandbox` row is disabled and repositories that hold sensitive data are excluded instead.
 
 Build a safe offline rejection fixture before admitting real Workers. Explicitly qualified post-install checks are a separate release stage, not permission to run arbitrary candidate code against production.

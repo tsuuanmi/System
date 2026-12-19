@@ -2,6 +2,7 @@
 type: operations
 status: draft
 summary: Protect durable state, reconcile interrupted attempts and effects, and verify controlled releases.
+decided-by: [ADR-0009]
 related: [governance/documentation]
 ---
 
@@ -27,6 +28,10 @@ missing. An integrity check is not repair. A release rollback is not a state
 restore, and an older release needs proven read/write compatibility.
 
 ## Release or rollback
+
+In the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase) the one Check is
+the only required check and the upgrade rehearsal in step 2 is not a gate; a result
+without a Verdict stays unverified.
 
 1. Pin the candidate, base and test subject; inspect the required checks and
    their exact Verdicts. Keep pull request, integration and post-install
