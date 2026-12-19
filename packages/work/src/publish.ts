@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
-import { git, GitError, snapshot } from '@system/git'
+import { git, GitError, resolve, snapshot, type GitTree } from '@system/git'
 import type { WorkView } from '@system/api'
 import type { WorkState } from './record.ts'
 import type { Criterion, Task } from './task.ts'
@@ -35,6 +35,52 @@ function remoteGit(repository: string, args: string[]): Promise<string> {
 export async function repairHead(repository: string, remote: string, branch: string) {
   await remoteGit(repository, ['fetch', '--no-tags', '--', remote, `refs/heads/${branch}`])
   return snapshot(repository, 'FETCH_HEAD')
+}
+
+/** The head of a pull request's branch and its merge base with the base branch, both as the remote has them now. Nothing is branched or pinned. */
+export async function reviewHead(repository: string, remote: string, branch: string, base: string): Promise<{ head: GitTree; mergeBase: string }> {
+  const head = await repairHead(repository, remote, branch)
+  await remoteGit(repository, ['fetch', '--no-tags', '--', remote, `refs/heads/${base}`])
+  const tip = await resolve(repository, 'FETCH_HEAD')
+  if (!tip) throw new Error(`the base branch ${base} has no commit on ${remote}`)
+  let mergeBase: string
+  try {
+    mergeBase = (await git(repository, ['merge-base', head.commit, tip])).trim()
+  } catch {
+    throw new Error(`the head ${head.commit} and the base branch ${base} have no merge base`)
+  }
+  return { head, mergeBase }
+}
+
+/** A mention of a user or team notifies them: put each one outside a code block in a code span, where it is shown and notifies nobody. */
+export function inertMentions(text: string): string {
+  let fenced = false
+  return text.split('\n').map(line => {
+    if (/^\s*(```|~~~)/.test(line)) { fenced = !fenced; return line }
+    return fenced ? line : line.replace(/(^|[^\w`@/])(@[A-Za-z0-9][\w-]*(?:\/[\w.-]+)?)/g, '$1`$2`')
+  }).join('\n')
+}
+
+/** The first line of a review's comment: the role, the Worker and its model, the review Work and the head it read. */
+export const reviewLine = (worker: string, model: string | undefined, work: string, head: string): string =>
+  `Reviewer: ${worker}, model ${model ?? 'not reported'}; review Work ${work}; head ${head}`
+
+/** Post a review as one comment, unless the pull request already holds it: the answer of an earlier post may have been lost. */
+export async function postReview(repository: string, number: number, line: string, text: string): Promise<Omit<Outcome, 'at'>> {
+  let pr: PullRequest | undefined
+  try {
+    const found = (current: PullRequest) => current.comments?.find(comment => comment.body.split('\n')[0] === line)
+    pr = await readPullRequest(repository, number, true)
+    const earlier = found(pr)
+    if (earlier) return { outcome: 'found', number, url: pr.url, comment: earlier.url }
+    await withBody(`${line}\n\n${inertMentions(text.trim())}\n`, file => gh(['comment', String(number), '--repo', repository, '--body-file', file]))
+    pr = await readPullRequest(repository, number, true)
+    const posted = found(pr)
+    if (!posted) throw new Error('the git host did not return the posted comment')
+    return { outcome: 'opened', number, url: pr.url, comment: posted.url }
+  } catch (error) {
+    return { outcome: 'failed', reason: message(error), number, ...(pr ? { url: pr.url } : {}) }
+  }
 }
 
 /** Read the named remote, never infer a GitHub repository from the working directory. */

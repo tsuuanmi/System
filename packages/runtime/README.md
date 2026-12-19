@@ -15,7 +15,7 @@ service, which holds the token of each Account; and on
 
 | Path | What it is |
 | --- | --- |
-| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change, or an empty directory for a text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
+| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change or for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota or a sign-out from any other failure. |
@@ -50,7 +50,11 @@ evidence.
 The Task's fields appear under plain headings in Workflow declaration order,
 with omitted fields absent and criteria listed as `id: requirement`.
 
-For a text step, `<root>/<attempt>/work` is empty, with no git worktree. The prompt
+For a text step, `<root>/<attempt>/work` is empty, with no git worktree, unless the
+request has a `base` (a step that reads a repository, such as `review`): then it is a
+detached worktree of that commit, locked and removed like a change's, and what the
+Worker writes there is thrown away, with no capture. The prompt names the commit and,
+after the inputs, carries the `evidence` the Host pinned under `Evidence:`. The prompt
 says the Worker writes a text, changes no repository and keeps nothing written to
 disk. It carries the step, what the Workflow says of it, any Memory, the Task,
 then each input in order under `Text of step <id>:`. It ends by asking for the whole
@@ -60,7 +64,9 @@ where the change schema requires exactly `status`, `reason` and `criteria`. A mi
 invalid; the controller checks whether it is blank or too large. A `blocked`
 result fails with its reason. The Account, environment, sandbox, usage, Quota
 reading, log and stored prompt are carried as for a change step; Claude Code's
-sandbox settings have no git guards for a text step. Cancel, time limit and turn
+sandbox settings have git guards for a text step only when it has a `base`.
+Each result carries `model`, the model passed to the CLI (`--model`, `-m`), and
+absent when the CLI chose its own; the Attempt's record holds it. Cancel, time limit and turn
 failure have the same order, and the whole Attempt directory is always removed.
 
 ## The row

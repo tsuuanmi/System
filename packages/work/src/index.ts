@@ -18,7 +18,7 @@ import { rankByHeadroom } from './headroom.ts'
 import type { CheckPort, Registry, WorkerPort, WorkerResult } from './ports.ts'
 import { checkSchema, fold, nextMove, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { workflows } from './workflows.ts'
-import { destinationRepository, findPullRequest, readPullRequest, publishCandidate, publicationBody, repairHead } from './publish.ts'
+import { destinationRepository, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, repairHead, reviewHead, reviewLine } from './publish.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
 export type { Check, CheckPort, CheckRequest, CheckResult, Registry, WorkerPort, WorkerRequest, WorkerResult } from './ports.ts'
@@ -170,7 +170,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const used = new Map<string, number>()
   let turn = 0
   const ceiling = config.quotaCeilingPercent
-  const capable = (required: readonly string[]): WorkerPort[] => workers.filter((worker) => required.every((capability) => worker.capabilities.includes(capability)))
+  /** The Workers with every capability, less those whose login is barred: a review never goes to a login that wrote the change. */
+  const capable = (required: readonly string[], barred: readonly string[] = []): WorkerPort[] =>
+    workers.filter((worker) => required.every((capability) => worker.capabilities.includes(capability)) && !barred.includes(worker.login ?? worker.ref))
   const rank = (list: readonly WorkerPort[]) =>
     rankByHeadroom(
       list.map((worker) => {
@@ -183,8 +185,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       Date.now(),
     )
   /** The Workers that can take a step, best first: the most headroom, then blind ones; never one over, signed out, or that already tried. */
-  const candidates = (required: readonly string[], tried: readonly string[] = []): WorkerPort[] => {
-    const { order } = rank(capable(required))
+  const candidates = (required: readonly string[], tried: readonly string[] = [], barred: readonly string[] = []): WorkerPort[] => {
+    const { order } = rank(capable(required, barred))
     return order.filter((ref) => !tried.includes(ref)).map((ref) => workers.find((worker) => worker.ref === ref)!)
   }
 
@@ -267,9 +269,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const criteria = taskCriteria(structured, work.admitted.workflow.task)
     const memory = work.admitted.memory === undefined ? undefined : await artifacts.readText(work.admitted.memory)
     if (work.admitted.memory !== undefined && !memory) throw new Error(`the Memory ${work.admitted.memory} is missing from the Artifact store`)
+    const review = work.admitted.review
     let result: WorkerResult
     let output: string | undefined
     try {
+      const evidence = review && move.repository === 'read' ? (await artifacts.readText(review.evidence))?.text : undefined
+      if (review && move.repository === 'read' && evidence === undefined) throw new Error(`the evidence ${review.evidence} is missing from the Artifact store`)
       const inputs = move.produces !== 'text' ? undefined : await Promise.all((move.inputs ?? []).map(async ({ step, output }) => {
         const artifact = await artifacts.readText(output)
         if (!artifact) throw new Error(`the output ${output} of step ${step} is missing from the Artifact store`)
@@ -282,7 +287,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         instructions: taskInstructions(structured, work.admitted.workflow.task),
         ...(memory === undefined ? {} : { memory: memory.text }),
         ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
-        ...(move.produces === 'text' ? { produces: 'text' as const, inputs } : { base: work.admitted.base, check: work.admitted.check }),
+        ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' && review ? { base: review.head, ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: work.admitted.base, check: work.admitted.check }),
         ...(move.tier === undefined ? {} : { tier: move.tier }),
         signal: stopping.signal,
       })
@@ -327,6 +332,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       ...(log === undefined ? {} : { log }),
       ...(prompt === undefined ? {} : { prompt }),
       ...(result.usage === undefined ? {} : { usage: result.usage }),
+      ...(result.model === undefined ? {} : { model: result.model }),
     }
   }
 
@@ -408,9 +414,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     const taken = active.filter(one => one.step.kind === 'worker').length
     if (taken >= config.slots) return `a slot: ${taken} of ${config.slots} taken${unconfirmed().filter(one => one.step.kind === 'worker').map(one => earlier(one.work)).join('')}`
-    const eligible = capable(move.capabilities).filter(worker => !move.tried.includes(worker.ref))
+    const barred = work.admitted.review?.writers ?? []
+    const eligible = capable(move.capabilities, barred).filter(worker => !move.tried.includes(worker.ref))
     if (capable(move.capabilities).length === 0) return `a Worker with ${move.capabilities.join(', ')}: none is registered`
-    if (eligible.some(busy) && candidates(move.capabilities, move.tried).every(busy)) return `an Account: ${eligible.filter(busy).map(worker => {
+    if (eligible.some(busy) && candidates(move.capabilities, move.tried, barred).every(busy)) return `an Account: ${eligible.filter(busy).map(worker => {
       const holder = active.find(one => one.step.kind === 'worker' && one.login === login(worker))!
       return `${login(worker)} runs Attempt ${holder.attempt.id}${earlier(holder.work)}`
     }).join(', ')}`
@@ -459,26 +466,28 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
           await append(id, { type: 'terminal', at: now(), status: move.status, ...(move.reason === undefined ? {} : { reason: move.reason }) })
-          if (move.status === 'succeeded' && work.admitted.destination) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
+          if (move.status === 'succeeded' && (work.admitted.destination || work.admitted.review)) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
           return true
         }
         if (stopping.signal.aborted) continue
         if (blocked(work, move)) continue
         if (move.kind === 'worker') {
-          const idle = capable(move.capabilities).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
+          const barred = work.admitted.review?.writers ?? []
+          const idle = capable(move.capabilities, barred).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
           await refresh(idle)
           if (stopping.signal.aborted) continue
-          const [worker] = candidates(move.capabilities, move.tried).filter(worker => !busy(worker))
+          const [worker] = candidates(move.capabilities, move.tried, barred).filter(worker => !busy(worker))
           if (worker) {
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
             launch(work, move, () => runWorker(work, move, worker))
             return true
           }
           // An untried busy login can become available; exhaustion of idle Workers is not a failure yet.
-          if (capable(move.capabilities).some(worker => !move.tried.includes(worker.ref) && busy(worker))) continue
+          if (capable(move.capabilities, barred).some(worker => !move.tried.includes(worker.ref) && busy(worker))) continue
           const step = work.view.steps.find(candidate => candidate.id === move.step)!
           const { states } = rank(capable(move.capabilities))
           const each = capable(move.capabilities).map(member => {
+            if (barred.includes(login(member))) return `${member.ref} (wrote the change under review)`
             const said = step.attempts.findLast(attempt => attempt.worker === member.ref)
             if (said?.unavailable !== undefined) return `${member.ref} (${said.unavailable === 'signed-out' ? 'signed out' : 'out of quota'})`
             const { state, until } = states[member.ref]!
@@ -558,6 +567,75 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return undefined
   }
 
+  /** The logins that wrote an Attempt of a Work: the Worker of its dispatch, or of the Attempt when the record names no login. */
+  const writersOf = (work: WorkState): string[] => {
+    const events = table.get(work.view.id)!.events
+    return work.view.steps.flatMap(step => step.kind === 'worker' ? step.attempts.flatMap(attempt => {
+      const dispatch = events.findLast(event => event.type === 'dispatched' && event.attempt === attempt.id)
+      const login = (dispatch?.type === 'dispatched' ? dispatch.login : undefined) ?? attempt.worker
+      return login === undefined ? [] : [login]
+    }) : [])
+  }
+
+  /** What a review reads: the pull request the Host recorded for a Work, open now, its head and merge base as the remote has them, and the evidence. */
+  const admitReview = async (named: string): Promise<{ review: NonNullable<Admitted['review']> & { evidence: string }; evidence: string }> => {
+    const refuse = (why: string): never => { throw new ApiError('refused', `reviews: ${why}`) }
+    const reviewed = state(named)
+    if (!reviewed) return refuse(`unknown Work ${named}`)
+    const root = reviewed.admitted.repair ? state(reviewed.admitted.repair.work) : reviewed
+    const publication = root?.view.publication
+    if (!root || root.admitted.review || !root.admitted.repository || !root.admitted.destination || publication?.number === undefined || publication.repository === undefined) return refuse(`Work ${named} has no recorded pull request`)
+    const { repository: target, number } = { repository: publication.repository, number: publication.number }
+    let pr
+    try {
+      pr = await readPullRequest(target, number)
+    } catch (error) {
+      return refuse(`the pull request of Work ${named} could not be read: ${message(error)}`)
+    }
+    if (pr.state !== 'OPEN') return refuse(`the pull request ${pr.url} of Work ${named} is ${pr.state.toLowerCase()}, not open`)
+    let found
+    try {
+      found = await reviewHead(root.admitted.repository, root.admitted.destination.remote, pr.headRefName, pr.baseRefName)
+    } catch (error) {
+      return refuse(`the head of the pull request ${pr.url} could not be fetched: ${message(error)}`)
+    }
+    const chain = [root, ...[...table.entries()].map(([, record]) => fold(record)).filter(other => other.admitted.repair?.work === root.view.id).sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : 1))]
+    const landed = chain.filter(work => work.view.publication?.attempts.some(attempt => attempt.outcome !== 'failed'))
+    const text = await artifacts.readText(reviewed.view.task)
+    if (!text) throw new ApiError('refused', `reviews: the Task of Work ${named} is missing from the Artifact store`)
+    const declaration = reviewed.admitted.workflow.task
+    const reports = await Promise.all(landed.map(async work => {
+      const lines = [`Work ${work.view.id}${work.admitted.repair ? ` (a repair of Work ${work.admitted.repair.work})` : ''}:`]
+      for (const step of work.view.steps) for (const attempt of step.attempts) {
+        if (step.kind !== 'worker') continue
+        lines.push(`- Attempt ${attempt.id} by ${attempt.worker ?? 'unknown Worker'}: ${attempt.status}${attempt.reason ? `: ${attempt.reason}` : ''}`)
+        if (attempt.report) lines.push(`  report: ${attempt.report.reason}`, ...attempt.report.criteria.map(c => `  - ${c.id}: ${c.status}: ${c.evidence}`))
+        else if (attempt.summary) lines.push(`  summary: ${attempt.summary}`)
+      }
+      const check = work.view.check
+      lines.push(check ? `- Check Verdict of the Host: ${check.verdict} on ${check.subject}; command ${check.run}; exit status ${check.exitCode}; timed out: ${check.timedOut}` : '- no Check Verdict')
+      return lines.join('\n')
+    }))
+    const workspaceCheck = root.admitted.check
+    const evidence = [
+      `Pull request: #${number}, ${pr.url}`,
+      `Head you read: ${found.head.commit}`,
+      `Merge base of the head and ${pr.baseRefName}: ${found.mergeBase}`,
+      `The change between them: git diff ${found.mergeBase} ${found.head.commit}`,
+      ...(workspaceCheck ? [`The Check command of the workspace: ${workspaceCheck.run}`] : []),
+      '',
+      `Task of the reviewed Work ${named}, in full:`,
+      declaration ? taskInstructions(JSON.parse(text.text) as Task, declaration).trimEnd() : text.text,
+      '',
+      'Reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:',
+      ...reports,
+    ].join('\n')
+    return {
+      review: { work: named, number, url: pr.url, repository: target, head: found.head, mergeBase: found.mergeBase, evidence: '', writers: [...new Set(chain.flatMap(writersOf))] },
+      evidence,
+    }
+  }
+
   const admit = async (params: Params<'work.submit'>): Promise<Receipt> => {
     if (stopping.signal.aborted) throw new ApiError('refused', 'the Host is stopping and admits no Work')
     const workflow = workflows[params.workflow]
@@ -571,11 +649,20 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     let approved: typeof config.workspaces[number] | undefined
     let repair: Admitted['repair']
     let destination: Admitted['destination']
+    let review: (NonNullable<Admitted['review']> & { evidence: string }) | undefined
+    let evidence = ''
+    const reviewing = workflow.task.reviews !== undefined
     if (prose) {
-      if (params.repository !== undefined || params.ref !== undefined) throw new ApiError('refused', `the Workflow ${workflow.id} changes no repository`)
-      if (params.project !== undefined) {
-        approved = config.workspaces.find((one) => projectName(one) === params.project)
-        if (!approved) throw new ApiError('refused', `the Project ${params.project} is not a workspace of this Host`)
+      if (params.repository !== undefined || params.ref !== undefined) throw new ApiError('refused', reviewing ? `reviews: the Workflow ${workflow.id} changes no repository and reads the one of the pull request; repository and ref cannot be given` : `the Workflow ${workflow.id} changes no repository`)
+      if (reviewing) {
+        const found = await admitReview(String(params.task.reviews))
+        review = found.review
+        evidence = found.evidence
+      }
+      const project = params.project ?? (review === undefined ? undefined : state(review.work)?.view.project)
+      if (project !== undefined) {
+        approved = config.workspaces.find((one) => projectName(one) === project)
+        if (!approved) throw new ApiError('refused', `the Project ${project} is not a workspace of this Host`)
       }
     } else {
       if (params.project !== undefined && params.repository !== undefined) throw new ApiError('refused', 'project cannot be given together with repository')
@@ -624,7 +711,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const about = repository === undefined ? (project === undefined ? {} : { project }) : { repository }
     const asked = params.tier === undefined ? {} : { tier: params.tier }
     const request = hashDomain('system.work.request/v1', { ...about, task: params.task, workflow: workflow.id, ...asked })
-    const key = params.key ?? hashDomain('system.work.key/v1', { ...about, task: params.task, workflow: workflow.id, ...(base === undefined ? {} : { commit: base.commit }), ...asked })
+    const pinned = base?.commit ?? review?.head.commit
+    const key = params.key ?? hashDomain('system.work.key/v1', { ...about, task: params.task, workflow: workflow.id, ...(pinned === undefined ? {} : { commit: pinned }), ...asked })
     const id = workIdOf(key)
     const existing = state(id)
     if (existing) {
@@ -650,9 +738,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     const task = await artifacts.putText({ kind: 'task', text: canonicalJson(params.task), work: id })
     const memory = remembered.trim() === '' ? undefined : await artifacts.putText({ kind: 'memory', text: bounded(remembered), work: id })
+    const evidenceArtifact = review === undefined ? undefined : await artifacts.putText({ kind: 'review-evidence', text: evidence, work: id })
     await inLane(() => table.put(id, {
       id,
-      events: [{ type: 'admitted', at: now(), key, request, workflow, ...(repository === undefined ? {} : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
+      events: [{ type: 'admitted', at: now(), key, request, workflow, ...(repository === undefined ? {} : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
     }))
     kick()
     return { work: id, status: 'running', ...(base === undefined ? {} : { base }), key, duplicate: false }
@@ -678,6 +767,26 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const work = state(id)
     if (!work) return Promise.reject(new ApiError('not_found', `this Host holds no Work ${id}`))
     const { view, admitted } = work
+    const reviewed = admitted.review
+    if (reviewed) {
+      if (view.status !== 'succeeded' || view.result === undefined) return Promise.reject(new ApiError('refused', 'only a review that succeeded is posted'))
+      const posting = Promise.resolve().then(async () => {
+        let outcome: Extract<WorkEvent, { type: 'published' }>
+        try {
+          const attempt = view.steps.at(-1)!.attempts.findLast(one => one.status === 'succeeded')
+          const text = await artifacts.readText(view.result!)
+          if (!attempt || !text) throw new Error('the review text is missing')
+          const result = await postReview(reviewed.repository, reviewed.number, reviewLine(attempt.worker ?? 'unknown Worker', attempt.model, view.id, reviewed.head.commit), text.text)
+          outcome = { type: 'published', at: now(), ...result, repository: reviewed.repository }
+        } catch (error) {
+          outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
+        }
+        await inLane(() => append(id, outcome))
+        return (await inspect(id))!
+      }).finally(() => publishing.delete(id))
+      publishing.set(id, posting)
+      return posting
+    }
     if (view.status !== 'succeeded' || !view.candidate || view.check?.verdict !== 'pass' || view.check.subject !== view.candidate.commit || view.integration.state !== 'done') {
       return Promise.reject(new ApiError('refused', 'no finished candidate that passed its Check is available to publish'))
     }
@@ -797,7 +906,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   ctx.provide('work', service)
   for (const [, record] of table.entries()) {
     const work = fold(record)
-    if (work.view.status === 'succeeded' && work.admitted.destination && !work.view.publication?.attempts.length) void publish(work.view.id).catch(error => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
+    if (work.view.status === 'succeeded' && (work.admitted.destination || work.admitted.review) && !work.view.publication?.attempts.length) void publish(work.view.id).catch(error => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
   }
   kick()
 }

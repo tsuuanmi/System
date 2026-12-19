@@ -200,6 +200,9 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 - 2026-12-20: Publish readable Markdown with the Task unchanged and Worker
   statements inert, so model text cannot notify people or close issues.
 - 2026-12-19: first version, from the operator's decisions.
+- 2026-12-20: a `review` Workflow reads the pull request of a recorded Work at the
+  head the Host pinned, on a login that wrote none of it, and the Host posts its
+  text as one comment that names role, Worker, model, review Work and head.
 - 2026-12-20: implemented explicit workspace destinations, result-first draft
   publishing with durable retries and live GitHub state, repairs on the same
   branch with one evidence comment, and Worker Check Preflight. The Host uses

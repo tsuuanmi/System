@@ -18,7 +18,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a caller sees) and `nextMove` (events to what happens next). Both are pure. |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request. |
 | `src/processes.ts` | Process settlement shared by Worker adapters and the Check runner through `@system/work/processes`. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
 
@@ -260,6 +260,7 @@ steps:
 | `steps` | The steps, in the order they run. |
 | A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. |
 | `produces` on a Worker step | `change` by default, or `text`. |
+| `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
 
@@ -280,6 +281,46 @@ with capability `brainstorm.idea`, each committing to one proposal, then
 `synthesis` with capability `brainstorm.synthesis`, reading both proposals and
 recommending one course. The idea steps receive no inputs from each other.
 Steps run one after the other.
+
+### `review`
+
+[`review.yml`](workflows/review.yml), version 1, has one step, `review`, with
+capability `review.finding`, that produces a text and reads a repository. Its Task
+declares `title`, `reviews` (required: the ID of the Work whose pull request is
+read) and `context`. A Coordinator submits it; the Host starts none by itself.
+
+**Admission.** `reviews` must name a Work of this Host whose pull request the Host
+recorded (for a repair, the pull request of the Work it repairs) and that is open on
+the git host now; otherwise the Task is refused with the path `reviews` and the
+reason. A `repository` or a `ref` is refused. The Host fetches the head of the pull
+request's branch and the base branch from the recorded remote and records the pull
+request, the head and the merge base of head and base in the first event. The review
+is about that head, whatever is pushed later. The Work holds no repository: it takes a
+slot like any Worker step, and it makes no branch, commit or Check. The Project
+defaults to the reviewed Work's, so its Memory is the one the Worker gets.
+
+**What the Worker is given**, besides the Task of the review: the Task of the reviewed
+Work in full; the report, the Check Verdict and the Worker of that Work and of each
+repair that landed on the pull request, in order; the pull request's number and URL;
+the head, the merge base and the `git diff` command between them; the Check command
+of the workspace. This evidence is an Artifact pinned at admission
+(`WorkerRequest.evidence`), and the worktree is at the head.
+
+**Independence.** The step goes only to a Worker whose login wrote no Attempt of the
+reviewed Work or of its repairs. When none is registered or left, the Work fails and
+its reason names each Worker, a writer as `(wrote the change under review)`.
+
+**The comment.** When the Work ended `succeeded`, the Host posts its text as one
+comment on the pull request, as `publish` does: first
+`Reviewer: <Worker>, model <model>; review Work <id>; head <sha>`, then the text as
+the Worker wrote it, with each mention of a user outside a code block put in a code
+span, so it notifies nobody. The pull request's comments are read before posting, so
+a lost answer or a second try posts none. A failed post leaves the Work as it ended
+with `publication.reason`, and `work.publish` tries again. A failed review posts
+nothing. `work show` gives the pull request (`publication.number`, `url`), the comment
+(`publication.comment`) and `reviews` (the reviewed Work, the head, the merge base).
+The Host never merges, approves, requests changes or edits another comment, and a
+review is no Verdict.
 
 ## Routing
 
@@ -317,6 +358,7 @@ When registered Workers are exhausted and none is busy, the Work fails and
 its reason names each Worker and why, for example
 `step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`.
 Nothing waits for a reset. With no capable Worker registered the step waits for one.
+A `review` step passes over any Worker whose login wrote the change under review.
 Admission asks only whether a Worker with the capabilities is registered. What is
 learned is kept in memory: a Host that restarts asks idle Workers afresh.
 `worker.list` shows the state, the last reading and, when `over`, `until`.
@@ -324,8 +366,7 @@ learned is kept in memory: a Host that restarts asks idle Workers afresh.
 ## Not here yet
 
 Approvals and holds (off in the Development phase), a second try of a failed Task,
-Verifier steps and Effects beyond draft pull request publishing. A text step reading a
-repository, `research`, and a Workflow used as a step of another are not here yet.
+Verifier steps and Effects beyond draft pull request publishing and one review comment. `research`, and a Workflow used as a step of another are not here yet.
 Resuming a Work interrupted under an Attempt is checkpoint 2 of the
 [Plan](../../PLAN.md); [settlement](#slots-ownership-and-restart) ends it failed.
 

@@ -24,8 +24,10 @@ export interface WorkerRequest {
   stepInstructions?: string
   /** The Project's Memory pinned at admission: facts about it that stay true. Absent when it has none. */
   memory?: string
-  /** The pinned commit the change is made on. */
+  /** The pinned commit the change is made on; for a text step, the commit its Worker reads in a worktree that is thrown away. */
   base?: GitTree
+  /** The evidence a text step reads besides the Task: what the Host pinned for it. */
+  evidence?: string
   /** The Check the result will have to pass, so the Worker can be told what to run before it finishes. */
   check?: Check
   /** A prose step returns text and reads the full texts of the named earlier steps, in order. */
@@ -62,6 +64,8 @@ export interface WorkerResult {
   /** The Quota reading the Runtime reported during the Attempt, whether it succeeded or failed. */
   quota?: Quota
   usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number; durationMs?: number }
+  /** The model the Runtime passed to its CLI; absent when it passed none. */
+  model?: string
 }
 
 /** A Worker never throws for a failed Attempt: it returns `failed` with a reason. */

@@ -71,7 +71,7 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(`${text}colour: red\n`, '/w/one.yml'), /\/w\/one\.yml[^]*colour/)
   assert.throws(() => parseWorkflow(`${text}version: 2\n`, '/w/one.yml'), /\/w\/one\.yml[^]*unique/)
   assert.throws(() => parseWorkflow(text, '/w/two.yml'), /\/w\/two\.yml holds the id one/)
-  assert.deepEqual(Object.keys(workflows), ['brainstorm', 'development'], 'the Workflows distributed with the Host are the files of the package')
+  assert.deepEqual(Object.keys(workflows), ['brainstorm', 'development', 'review'], 'the Workflows distributed with the Host are the files of the package')
 })
 
 test('a prose record carries outputs and ordered reads, then finishes without integration', () => {

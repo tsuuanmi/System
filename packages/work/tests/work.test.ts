@@ -1030,6 +1030,129 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   assert.equal(github().calls.length, calls)
 })
 
+test('a review pins the head of a recorded open pull request, goes to a Worker that did not write the change, and is posted once as one signed comment', { timeout: 90_000 }, async t => {
+  const oldPath = process.env.PATH
+  process.env.PATH = `${join(home, 'bin')}:${oldPath}`
+  process.env.FAKE_GH_STATE = join(home, 'github.json')
+  t.after(() => { process.env.PATH = oldPath; delete process.env.FAKE_GH_STATE })
+  setGithub(s => { delete s.mode })
+
+  const shape = workflows.review!
+  assert.deepEqual(shape.steps.map(({ id, kind, capability, produces, repository }: any) => ({ id, kind, capability, produces, repository })), [{ id: 'review', kind: 'worker', capability: 'review.finding', produces: 'text', repository: 'read' }])
+  const asked = (shape.steps[0] as { instructions: string }).instructions
+  for (const part of [/Read the Task, then the change, then the reports/, /Never take a report's word/, /each acceptance criterion/, /holds, does not hold or cannot be told/, /Run things for real/, /break the code/, /what it printed/, /deleted, skipped, loosened or isolated/, /`important`[^]*`minor`/, /file and line/, /did not look at/, /Do not push, comment or open/]) assert.match(asked, part)
+
+  // A pull request the Host recorded, written by fake/1; a human then pushes one more commit to its branch.
+  const original = await publication((await submit({ task: { ...taskObject('Make the change under review.'), context: 'Context of the reviewed Work.' } })).work)
+  const number = original.publication!.number!
+  const human = await change(original.candidate!, 'human.txt', 'human contribution')
+  await git(repo, ['push', 'origin', `${human.commit}:system/${original.id}`])
+  const base = original.base!.commit
+  const branches = await git(repo, ['branch', '--list'])
+  const worktrees = await git(repo, ['worktree', 'list'])
+  const remove = registerWorker('reviewer/1', ['review.finding'])
+  t.after(remove)
+  const text = 'The criterion holds. @someone please look.\n\n```\n@kept\n```\n'
+  const reviewer = async () => ({ status: 'succeeded' as const, text, model: 'model-r', prompt: 'p' })
+  behave.worker = reviewer
+  const review = (over: Record<string, unknown> = {}, extra: Record<string, unknown> = {}) => work.submit({ workflow: 'review', task: { title: 'Review it', reviews: original.id, ...over }, ...extra } as any)
+  const checks = seen.check.length
+
+  // Admission.
+  await assert.rejects(work.submit({ workflow: 'review', task: { title: 'No target' } }), refused(/reviews: missing/))
+  await assert.rejects(review({ goal: 'x' }), refused(/goal: not a field/))
+  await assert.rejects(review({ reviews: 'w-unknown' }), refused(/reviews: unknown Work/))
+  behave.worker = async () => ({ status: 'failed', reason: 'nothing' })
+  const nothing = await finished((await submit()).work)
+  await assert.rejects(review({ reviews: nothing.id }), refused(/reviews: .*no recorded pull request/))
+  await assert.rejects(review({}, { repository: repo }), refused(/reviews: .*repository/))
+  await assert.rejects(review({}, { ref: 'HEAD' }), refused(/reviews: .*ref/))
+  setGithub(s => { s.prs.find((p: any) => p.number === number).state = 'CLOSED' })
+  await assert.rejects(review(), refused(/reviews: .*closed/))
+  setGithub(s => { s.prs.find((p: any) => p.number === number).state = 'OPEN' })
+
+  // Admitted: the head as the remote has it, the merge base, no repository, no Check, no branch.
+  behave.worker = reviewer
+  const receipt = await review({ context: 'Look at the tests.' })
+  assert.equal('base' in receipt, false)
+  const done = await finished(receipt.work)
+  assert.equal(done.status, 'succeeded', done.reason)
+  assert.deepEqual(done.reviews, { work: original.id, number, url: original.publication!.url, head: human.commit, mergeBase: base })
+  for (const key of ['repository', 'base', 'candidate', 'check']) assert.equal(key in done, false)
+  assert.equal(seen.check.length, checks, 'no Check ran')
+  assert.equal(await git(repo, ['branch', '--list']), branches)
+  assert.equal(await git(repo, ['worktree', 'list']), worktrees)
+
+  // What the Worker was given.
+  const request = seen.worker.findLast(r => r.step === 'review')!
+  assert.equal(request.produces, 'text')
+  assert.equal(request.base!.commit, human.commit)
+  assert.equal('check' in request, false)
+  assert.match(request.instructions, /context:\nLook at the tests\./)
+  assert.match(request.stepInstructions!, /^You review a pull request you did not write/)
+  for (const part of [`#${number}`, original.publication!.url!, `Head you read: ${human.commit}`, `Merge base of the head and dev: ${base}`, `git diff ${base} ${human.commit}`, CHECK.run, 'Make the change under review.', 'Context of the reviewed Work.', 'add-file: Add the file.', `Work ${original.id}`, 'added.txt:1', 'fake/1', `Check Verdict of the Host: pass on ${original.candidate!.commit}`]) assert.ok(request.evidence!.includes(part), `${part}\n${request.evidence}`)
+  assert.equal(request.memory, undefined)
+  assert.equal(done.steps[0]!.attempts[0]!.model, 'model-r')
+
+  // The one signed comment.
+  const pr = () => github().prs.find((p: any) => p.number === number)
+  const mine = (id: string) => pr().comments.filter((c: any) => c.body.includes(`review Work ${id}`))
+  const posted = async (id: string) => { for (let i = 0; i < 500 && !work.show(id)!.publication?.attempts.length; i++) await new Promise(r => setTimeout(r, 10)); return work.show(id)! }
+  const view = await posted(done.id)
+  assert.equal(mine(done.id).length, 1)
+  const comment = mine(done.id)[0]
+  assert.equal(comment.body.split('\n')[0], `Reviewer: reviewer/1, model model-r; review Work ${done.id}; head ${human.commit}`)
+  assert.ok(comment.body.includes('`@someone`'), 'a mention is shown and inert')
+  assert.ok(comment.body.includes('```\n@kept\n```'), 'a code block is left as written')
+  assert.equal(view.publication!.comment, comment.url)
+  assert.equal(view.publication!.number, number)
+  const before = pr().comments.length
+  await Promise.all([work.publish(done.id), work.publish(done.id)])
+  assert.equal(pr().comments.length, before, 'posting again posts nothing')
+
+  // A lost answer, a failed post and a failed review.
+  behave.worker = async () => { setGithub(s => { s.mode = 'lost-comment' }); return { status: 'succeeded', text: 'Second.', model: 'm' } }
+  const lost = await finished((await review({ context: 'Again.' })).work)
+  assert.equal((await posted(lost.id)).publication!.attempts[0]!.outcome, 'failed')
+  setGithub(s => { delete s.mode })
+  await work.publish(lost.id) // the automatic post may still be finishing
+  const again = await Promise.all([work.publish(lost.id), work.publish(lost.id)])
+  assert.equal(mine(lost.id).length, 1)
+  assert.notEqual(again[0]!.publication!.attempts.at(-1)!.outcome, 'failed')
+  behave.worker = async () => { setGithub(s => { s.mode = 'unreachable' }); return { status: 'succeeded', text: 'Third.', model: 'm' } }
+  const down = await finished((await review({ context: 'Down.' })).work)
+  const stuck = await posted(down.id)
+  assert.equal(stuck.status, 'succeeded')
+  assert.match(stuck.publication!.reason!, /could not reach/)
+  setGithub(s => { delete s.mode })
+  await work.publish(down.id)
+  assert.notEqual((await work.publish(down.id)).publication!.attempts.at(-1)!.outcome, 'failed')
+  assert.equal(mine(down.id).length, 1)
+  const count = pr().comments.length
+  behave.worker = async () => ({ status: 'failed', reason: 'nothing' })
+  const broken = await finished((await review({ context: 'Broken.' })).work)
+  assert.equal(broken.status, 'failed')
+  await assert.rejects(work.publish(broken.id), /only a review that succeeded/)
+  assert.equal(pr().comments.length, count)
+
+  // Independence: a login that wrote the change is passed over; alone, it fails the Work and says why.
+  unregister.worker()
+  const both = registerWorker('both/1', ['develop.implement', 'review.finding'])
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'both.txt'), report })
+  const written = await publication((await submit()).work)
+  const other = registerWorker('other/1', ['review.finding'])
+  behave.worker = async (request, ref) => ({ status: 'succeeded', text: `Read by ${ref}.`, model: 'm' })
+  const second = await finished((await review({ reviews: written.id })).work)
+  assert.equal(second.steps[0]!.attempts[0]!.worker, 'other/1')
+  other()
+  remove()
+  const alone = await finished((await review({ reviews: written.id, context: 'Alone.' })).work)
+  assert.equal(alone.status, 'failed')
+  assert.match(alone.reason!, /both\/1 \(wrote the change/)
+  both()
+  unregister.worker = registerWorker('fake/1')
+})
+
 test('destination reasons describe only a publishable candidate and name an unpublished repair target', async () => {
   await ctx.fiber.dispose()
   await start()

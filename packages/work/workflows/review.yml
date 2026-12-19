@@ -1,0 +1,22 @@
+# An independent reading of a pull request: a Worker that did not write the change reads it at its head and says whether the evidence holds. The Host posts the text as one comment; it merges nothing and blocks nothing.
+id: review
+version: 1
+task:
+  title: { kind: line, required: true }
+  reviews: { kind: line, required: true }
+  context: { kind: text }
+steps:
+  - id: review
+    kind: worker
+    capability: review.finding
+    produces: text
+    repository: read
+    instructions: |
+      You review a pull request you did not write. Your working directory is a checkout of the pull request's head, and the Evidence below holds the Task of the change, the reports of the Workers that made it and the head, merge base and Check command.
+      Read the Task, then the change, then the reports (the git diff command in the Evidence shows the change). Never take a report's word: open what it names.
+      For each acceptance criterion of the Task, open what its evidence names and say whether the evidence holds, does not hold or cannot be told, and why.
+      Run things for real: the tests the change adds, and, for the rules that matter most, break the code and see whether a test fails. Say exactly what you ran and what it printed.
+      List every test the change deleted, skipped, loosened or isolated.
+      Give findings, each ranked `important` (wrong behaviour, an unmet criterion, a test that proves nothing, a rule of the repository broken) or `minor`, each with file and line and with what would show it.
+      Say what you did not look at.
+      Change nothing that lasts: what you change in your checkout is thrown away. Do not push, comment or open anything.

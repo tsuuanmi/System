@@ -29,6 +29,7 @@ export function prompt(request: WorkerRequest, worktree: string): string {
   if (request.produces === 'text') return [
     'You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.',
     'You change no repository, and nothing you write to disk is kept.',
+    ...(request.base ? [`Your working directory is a git checkout of commit ${request.base.commit}; what you change there is thrown away.`] : []),
     '',
     `Step: ${request.step}`,
     ...(request.stepInstructions ? ['', request.stepInstructions.trimEnd()] : []),
@@ -37,6 +38,7 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     'Instructions:',
     request.instructions,
     ...(request.inputs ?? []).flatMap((input) => ['', `Text of step ${input.step}:`, input.text]),
+    ...(request.evidence ? ['', 'Evidence:', request.evidence.trimEnd()] : []),
     '',
     `Your working directory is ${worktree}.`,
     'Do not read or change anything outside the working directory.',
@@ -89,7 +91,7 @@ export function finalResult(value: unknown, produces?: WorkerRequest['produces']
 
 /** What a turn is given. */
 export interface TurnContext {
-  /** The Worker's working directory: a detached checkout for a change, an empty directory for a text. */
+  /** The Worker's working directory: a detached checkout for a change or for a text step that names a repository (never captured), an empty directory for any other text. */
   worktree: string
   /** The Attempt's own directory, outside the worktree, for files the Runtime needs and the Worker must not capture. */
   dir: string
@@ -108,6 +110,8 @@ export interface TurnOutcome {
   log?: string
   prompt?: string
   usage?: WorkerResult['usage']
+  /** The model passed to the CLI; absent when the CLI chose its own. */
+  model?: string
   /** The Quota reading the CLI printed during the turn. */
   quota?: WorkerResult['quota']
 }
@@ -157,10 +161,10 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     if (request.signal.aborted) return cancelled()
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
-      if (text) mkdirSync(worktree)
+      if (text && !request.base) mkdirSync(worktree)
       else await addWorktree(request.base!.repository, worktree, request.base!.commit, attemptEnv)
     } catch (error) {
-      return { status: 'failed', reason: `could not prepare the ${text ? 'working directory' : 'worktree'}: ${message(error)}` }
+      return { status: 'failed', reason: `could not prepare the ${text && !request.base ? 'working directory' : 'worktree'}: ${message(error)}` }
     }
     let failure: string | undefined
     if (!stopper.signal.aborted) {
@@ -194,7 +198,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   } finally {
     clearTimeout(timer)
     request.signal.removeEventListener('abort', forward)
-    if (!text && request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
+    if (request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
     rmSync(dir, { recursive: true, force: true })
   }
 }
@@ -207,6 +211,7 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
     ...(outcome.log === undefined ? {} : { log: outcome.log }),
     ...(outcome.prompt === undefined ? {} : { prompt: outcome.prompt }),
     ...(outcome.usage === undefined ? {} : { usage: outcome.usage }),
+    ...(outcome.model === undefined ? {} : { model: outcome.model }),
     ...(outcome.quota === undefined ? {} : { quota: outcome.quota }),
   }
 }
