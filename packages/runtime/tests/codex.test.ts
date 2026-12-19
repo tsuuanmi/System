@@ -59,15 +59,33 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
 })
 
 test('how the CLI ends decides the Attempt', BOUND, async (t) => {
-  const { run } = await setup(t)
+  const { repo, run } = await setup(t)
+  const base = (await makeRequest(repo)).base.commit
   const failed = (message: string) => run({ mode: 'failed', message })
   const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }]
   const blocked = await run({ mode: 'blocked', criteria })
   assert.deepEqual(blocked.report, { status: 'blocked', reason: 'the schema is missing', criteria })
   assert.deepEqual([blocked.status, blocked.reason, blocked.unavailable], ['failed', 'the Worker is blocked: the schema is missing', undefined])
 
+  for (const [result, file, content] of [
+    [blocked, 'half.txt', 'half done\n'],
+    [await run({ mode: 'edit', criteria }), 'README.md', 'edited by the worker\n'],
+  ] as const) {
+    assert.equal(result.status, 'failed')
+    assert.equal(result.reason, result === blocked ? 'the Worker is blocked: the schema is missing' : 'the Worker is blocked')
+    assert.ok(result.change, 'a final result keeps the change')
+    assert.equal(git(repo, 'rev-list', '--parents', '-1', result.change.commit).trim(), `${result.change.commit} ${base}`)
+    assert.equal(git(repo, 'show', `${result.change.commit}:${file}`), content)
+    assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change.commit}`).trim(), result.change.commit)
+  }
+  // A CLI that did not end normally was interrupted, whatever it printed: nothing is kept.
+  const badExit = await run({ mode: 'blocked', criteria, exit: 2 })
+  assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
+  assert.match(badExit.reason!, /the Worker is blocked: the schema is missing/)
+  const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
+  assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
   const quota = await failed("You've hit your usage limit. Try again later.")
-  assert.deepEqual([quota.status, quota.unavailable], ['failed', 'quota'])
+  assert.deepEqual([quota.status, quota.unavailable, quota.change], ['failed', 'quota', undefined])
   assert.match(quota.reason!, /Codex is out of quota.*usage limit/)
 
   const out = await failed('Your refresh token was already used. Please log out and sign in again.')
@@ -205,4 +223,7 @@ test('a text step runs in an empty directory and returns the text from the final
   assert.equal(observed.schema.additionalProperties, false)
   assert.equal(Object.hasOwn(observed.schema, '$schema'), false)
   assert.deepEqual(readdirSync(root), [])
+
+  const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' }, { produces: 'text', base: undefined, check: undefined, step: 'synthesis' })
+  assert.deepEqual([blocked.status, blocked.reason, blocked.text], ['failed', 'the Worker is blocked: needs a decision', undefined])
 })

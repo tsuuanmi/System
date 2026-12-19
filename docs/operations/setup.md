@@ -379,7 +379,8 @@ In the Host home: `SYSTEM_HOME`, or `~/.system`. A Host creates `state.sqlite`,
 its attachments, `host.sock` and a directory for each Account there, and leaves
 anything else in it alone. Set
 `SYSTEM_HOME` to a scratch directory to try something without touching that home;
-the tests always do. The launcher never uses `~/.dsh` or a `DSH_HOME` from the
+the tests always do; a release is rehearsed that way
+([steps](recovery-and-releases.md#rehearse-a-release-on-a-machine)). The launcher never uses `~/.dsh` or a `DSH_HOME` from the
 environment, so a DSH installation on the same machine is left alone. The
 [host package](../../packages/host/README.md#the-host-home) owns the details.
 

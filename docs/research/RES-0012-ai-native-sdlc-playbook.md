@@ -19,9 +19,10 @@ pull request record.
 **Question.** Which of the playbook's practices does System already have, which
 does it lack, and which does it leave alone?
 
-**Source and limits.** *The AI-Native SDLC Playbook*, a technical playbook that
-Anthropic published for Claude Code (author Louis Claxton, 54 pages), read whole on
-2026-12-19. It is a vendor's guide for organizations with separate product,
+**Source and limits.**
+[*The AI-Native SDLC Playbook*](https://resources.anthropic.com/hubfs/The%20AI-native%20SDLC%20playbook.pdf),
+a technical playbook that Anthropic published for Claude Code (author Louis
+Claxton, 54 pages), read whole on 2026-12-19. It is a vendor's guide for organizations with separate product,
 security and release roles. It reports practices, gives no measurements, and names
 its own products throughout. Nothing in it was run for this review. System's side
 of each row was read from the repository at the

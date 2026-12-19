@@ -24,8 +24,13 @@ service, which holds the token of each Account; and on
 ## The Attempt
 
 The result is, in this order: **cancelled** (the request's signal), **failed by the
-time limit**, **failed by the turn** (its reason), **succeeded**. Only a
-successful change is captured; any other result carries no change. The commit's author is `System` and
+time limit**, **failed by the turn** (its reason), **succeeded**. A change step
+that ends normally with a valid final result is captured and pinned even when
+the Worker reports `blocked` or a criterion not met. That Attempt stays failed;
+an unchanged failed Attempt carries no change. Cancelled, timed-out, unavailable
+(out of quota or signed out), invalid-result and CLI failures keep nothing.
+If capture fails, the reason includes both the step failure and the capture
+failure. Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
@@ -43,9 +48,9 @@ nonempty `evidence`. Evidence for `met` names a test, a file and line, or a comm
 with its output; files are named by their paths in the repository, so evidence
 still names them after the working directory is removed. Both adapters ask their
 CLI for a schema without `$schema`, for change and text steps. The Runtime checks
-only the final result's shape and returns the report even when the Worker ends
-blocked. The controller matches criterion IDs against the pinned Task and blocks
-a step with any criterion not met; it checks presence and IDs, never the truth of
+the final result's shape, fails a change with any criterion not met, and returns
+the report even when the Worker ends blocked. The controller matches criterion
+IDs against the pinned Task and blocks a step with any criterion not met; it checks presence and IDs, never the truth of
 evidence.
 The Task's fields appear under plain headings in Workflow declaration order,
 with omitted fields absent and criteria listed as `id: requirement`.
@@ -196,6 +201,14 @@ sandbox on:
 - `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, the CLI's own switch for keeping its login
   from its commands, broke its sandbox here (`bwrap: Can't create file at
   /run/docker.sock`, bubblewrap 0.4.0), so it is not used.
+- An Attempt on an Account, signed in with the token the credentials service
+  holds: a `development` step that returned a report for each criterion (13 s on
+  the standard model), one that ended `blocked` naming the criterion it could not
+  meet, and the `synthesis` of a `brainstorm` as a text step.
+- A login over its weekly limit: the CLI reaches the API, which answers 429,
+  "You've hit your weekly limit · resets 2am (Asia/Ho_Chi_Minh)". The Attempt ended
+  `unavailable: quota`, and the next step passed that Worker over until the reset
+  time its `rate_limit_event` gave.
 
 ### Known limits
 
@@ -219,10 +232,9 @@ sandbox on:
   a Worker cannot install packages: dependencies come from the checkout or from a
   store in `allowWrite`.
 
-Not verified: an Attempt on a real Account (the token path ran only against the
-stand-in CLI), that the env file removes the token itself and not only a stand-in
-variable, a run that meets the real quota (its wording is tested on a stand-in
-message), `allowedDomains` with a real domain, macOS.
+Not verified: that the env file removes the token itself and not only a stand-in
+variable, the wording of a five-hour limit (the weekly one was seen),
+`allowedDomains` with a real domain, macOS.
 
 ## The Codex row
 
