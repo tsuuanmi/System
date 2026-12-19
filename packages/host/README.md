@@ -15,12 +15,13 @@ only the plugins the Profile names are installed.
 | Path | What it is |
 | --- | --- |
 | `cordis.yml` | The Profile: the rows a Host mounts and which are enabled. A plain Cordis configuration file, read as it is. |
-| `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve` and `unit`. |
+| `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit` and `update`. |
 | `src/index.ts` | The readiness report: the state of every row the Loader mounted. |
 | `src/handlers.ts` | The operations of the [caller contract](../api/README.md), answered from the mounted services. |
 | `src/unit.ts` | The systemd user unit that `host unit` prints. |
-| `src/lock.ts` | The Host lock: one Host per home, held by the kernel and released when the process dies. Linux only. |
-| `tests/` | `boot.test.ts` boots a real Host in a temporary home; `readiness.test.ts` covers the report alone; `work.test.ts` is the whole path of a Work through a real `host serve`. |
+| `src/lock.ts` | The locks of a home, `Host` (one Host per home) and `Host update` (one update per home), held by the kernel and released when the process dies. Linux only. |
+| `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
+| `tests/` | `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `readiness.test.ts` covers the report alone; `work.test.ts` is the whole path of a Work through a real `host serve`. |
 
 ## Rows
 
@@ -48,15 +49,16 @@ decided in [Component Boundaries](../../docs/architecture/component-boundaries.m
 ```sh
 pnpm host check    # boot, print every row's state as JSON, exit
 pnpm host serve    # boot and serve callers until SIGTERM or SIGINT
-pnpm host unit    # print the systemd user unit that runs serve from this checkout
+pnpm host unit    # print the systemd user unit that runs serve from this checkout or install
+pnpm host update [--to <rev>]    # install origin/main (or <rev>) in the Host home and switch to it
 ```
 
 | Exit status | Meaning |
 | --- | --- |
-| 0 | `check`: ready. `serve`: stopped cleanly after a signal. |
-| 1 | A row did not mount, so the Host is not ready; `serve` does not start. |
+| 0 | `check`: ready. `serve`: stopped cleanly after a signal. `update`: done. |
+| 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start. `update`: the update failed and `current` names what it named before. |
 | 2 | Usage. |
-| 3 | A Host is already running on this home. Ask it instead: `pnpm system host status`. |
+| 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. |
 
 `unit` prints a systemd user unit that runs `host serve` from this checkout, with
 the Node it was run with and the `PATH` of the shell that asked, and boots
@@ -104,3 +106,32 @@ patches over the Profile in DSH's patch format:
 A patch's `config` replaces the row's whole config; it is not merged with the
 Profile's. The launcher never writes that file. One that is present and cannot be
 applied stops the boot.
+
+### The install
+
+`host update` keeps four paths in the Host home. They follow `origin/main` of the
+repository the running code is in, and only `host update` changes them.
+
+| Path | What it is |
+| --- | --- |
+| `source/` | A clone of that repository, cloned at the first update and fetched at every one. |
+| `releases/<commit>/` | One release: a detached worktree of `source/` at that commit (the full 40-character id), with its production dependencies installed. |
+| `current` | A relative symlink to `releases/<commit>`: the release a Host start runs. `host unit` run from a release names `current`, so a restart runs whatever `current` names. |
+| `bin/system` | The launcher, a small `sh` script: `system mcp` runs the MCP server, `system update` and `system unit` run `host`, and any other command runs the command line, each from the release `current` names, with `SYSTEM_HOME` set to this home. |
+
+`host update [--to <rev>]` does these in order, and writes to the Host home nothing
+else (the store, the attachments and `accounts/` are never read or changed):
+
+1. Takes the update lock; a second update exits 3. It does not take the Host lock: the Host serves during an update.
+2. Clones `source/` from the `origin` of the running code when it is missing, then runs `git fetch --prune origin` in it.
+3. Resolves the target, `--to <rev>` (a commit id or any rev, such as `origin/dev`) or `origin/main`, to a commit. A rev that names no commit fails.
+4. Adds `releases/<commit>` when it is missing, then always runs `corepack pnpm install --frozen-lockfile --prod` in it, so an update that was killed is finished by running it again. A failed install fails the update.
+5. Runs a boot trial: the release's own `host check` on a temporary `SYSTEM_HOME` that holds copies of `cordis.patch.yml` and `.credentials.yaml`, removed afterwards. The trial never opens the real home. Anything but exit 0 fails the update.
+6. Asks the Host of this home for `host.status`. With no Host, it switches. With a Host that runs from a checkout (its `root` is not under `releases/`), it switches and says so: that Host moves to the install when the unit that `system unit` prints is installed and restarted. With a Host that runs from a release, it waits, with no time limit, until no Work is running, and then switches and restarts; a Host that already runs the target is left as it is.
+7. Switches `current` atomically, under a temporary name and a rename.
+8. Runs `systemctl --user restart system-host` and asks `host.status` until the Host is ready on the new release, for at most 60 s.
+9. When the restart fails or the Host does not come up in time, points `current` back at the release it named before, restarts again, and exits 1 with a message that names both commits and whether the Host answers on the previous one.
+10. Writes `bin/system`, and removes every release other than the one `current` names now and the one it named before. A failed update removes nothing.
+
+It prints `{"release": "<commit>", "previous": "<commit>" | null, "restarted": true | false}`
+on success; progress and errors go to stderr. The update never writes a unit file.

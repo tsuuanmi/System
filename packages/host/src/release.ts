@@ -1,0 +1,219 @@
+/**
+ * The install in the Host home and its one command, `host update`: a clone of the repository (`source/`), one detached
+ * worktree per release (`releases/<commit>/`), the symlink `current` that a Host start runs, and the launcher
+ * `bin/system`. An update switches `current` to a release only when that release boots, and switches back when the Host
+ * does not come up on it. It changes code only: the store, the attachments and the Accounts are never touched.
+ */
+import { spawn } from 'node:child_process'
+import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { basename, dirname, isAbsolute, join, relative } from 'node:path'
+import { ApiError } from '@system/api'
+import { call, socketPath } from '@system/api/socket'
+import { addWorktree, git, removeWorktree, resolve } from '@system/git'
+import { acquireLock } from './lock.ts'
+
+/** The update failed and `current` names what it named before; the message says why. */
+export class UpdateFailed extends Error {}
+
+const TRIAL_FILES = [['cordis.patch.yml', 0o644], ['.credentials.yaml', 0o600]] as const
+const VERIFY_LIMIT_MS = 60_000
+
+/** Is `root` (a real path) a release of `home` (a real path)? Pure: it looks at the two paths only. */
+export function inRelease(home: string, root: string): boolean {
+  const inside = relative(join(home, 'releases'), root)
+  return inside !== '' && !inside.startsWith('..') && !isAbsolute(inside)
+}
+
+/** The launcher path a unit names: `current` of the home for code that runs from one of its releases, else the file itself. */
+export function unitLauncher(home: string, root: string, own: string): string {
+  return inRelease(home, root) ? join(home, 'current', 'packages', 'host', 'bin', 'host.ts') : own
+}
+
+const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
+
+/** The text of `bin/system`: it runs the bin of the release `current` names. */
+export function launcherText(home: string, node: string): string {
+  return `#!/bin/sh
+# Written by \`system update\`. Runs the release that \`current\` names in this Host home.
+export SYSTEM_HOME=${quote(home)}
+PATH=${quote(dirname(node))}:"$PATH"; export PATH
+node=${quote(node)}
+current="$SYSTEM_HOME/current"
+case "\${1-}" in
+  mcp) shift; exec "$node" "$current/packages/mcp/bin/mcp.ts" "$@" ;;
+  update|unit) exec "$node" "$current/packages/host/bin/host.ts" "$@" ;;
+  *) exec "$node" "$current/packages/cli/bin/system.ts" "$@" ;;
+esac
+`
+}
+
+interface Status {
+  ready: boolean
+  root: string
+  works: { running: number }
+}
+
+/** What the Host of `home` says, or undefined when none answers. */
+async function ask(home: string, timeoutMs: number): Promise<Status | undefined> {
+  try {
+    return await call(socketPath(home), 'host.status', {}, { timeoutMs })
+  } catch (error) {
+    if (error instanceof ApiError && (error.code === 'not_connected' || error.code === 'not_answering')) return undefined
+    throw error
+  }
+}
+
+const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms))
+const say = (text: string) => process.stderr.write(`host update: ${text}\n`)
+
+/** Run a command; its standard output goes to our standard error and the end of its standard error is returned. */
+function exec(command: string, args: string[], options: { cwd?: string; env?: NodeJS.ProcessEnv; show: boolean }): Promise<{ code: number | null; stderr: string }> {
+  return new Promise((done) => {
+    const child = spawn(command, args, { cwd: options.cwd, env: options.env, stdio: ['ignore', options.show ? 2 : 'ignore', 'pipe'] })
+    let stderr = ''
+    child.stderr?.on('data', (chunk: Buffer) => {
+      if (options.show) process.stderr.write(chunk)
+      stderr = (stderr + chunk.toString()).slice(-2000)
+    })
+    child.on('error', (error) => done({ code: null, stderr: error.message }))
+    child.on('close', (code) => done({ code, stderr }))
+  })
+}
+
+function point(home: string, commit: string): void {
+  const temporary = join(home, `.current-${process.pid}`)
+  rmSync(temporary, { force: true })
+  symlinkSync(join('releases', commit), temporary)
+  renameSync(temporary, join(home, 'current'))
+}
+
+function writeLauncher(home: string, node: string): void {
+  mkdirSync(join(home, 'bin'), { recursive: true })
+  const temporary = join(home, 'bin', `.system-${process.pid}`)
+  writeFileSync(temporary, launcherText(home, node), { mode: 0o755 })
+  chmodSync(temporary, 0o755)
+  renameSync(temporary, join(home, 'bin', 'system'))
+}
+
+async function trial(home: string, release: string): Promise<void> {
+  const dir = mkdtempSync(join(tmpdir(), 'system-trial-'))
+  try {
+    for (const [name, mode] of TRIAL_FILES) {
+      if (!existsSync(join(home, name))) continue
+      copyFileSync(join(home, name), join(dir, name))
+      chmodSync(join(dir, name), mode)
+    }
+    const run = await exec(process.execPath, [join(release, 'packages', 'host', 'bin', 'host.ts'), 'check'], { env: { ...process.env, SYSTEM_HOME: dir }, show: false })
+    if (run.code !== 0) throw new UpdateFailed(`the release does not boot (exit ${run.code}): ${run.stderr.trim()}`)
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
+async function ready(home: string, root: string): Promise<boolean> {
+  for (let waited = 0; waited < VERIFY_LIMIT_MS; waited += 500) {
+    const status = await ask(home, 2000)
+    if (status?.ready && status.root === root) return true
+    await sleep(500)
+  }
+  return false
+}
+
+async function restart(home: string, root: string): Promise<boolean> {
+  const run = await exec('systemctl', ['--user', 'restart', 'system-host'], { show: true })
+  return run.code === 0 && (await ready(home, root))
+}
+
+export interface UpdateInput {
+  /** The Host home, with symlinks resolved. */
+  home: string
+  /** The directory the running code is in, with symlinks resolved. */
+  root: string
+  /** The rev to install; `origin/main` when absent. */
+  to?: string
+}
+
+export interface UpdateReport {
+  release: string
+  previous: string | null
+  restarted: boolean
+}
+
+/** Install the target release and switch the Host home to it. Rejects with LockHeld when another update runs, UpdateFailed when this one fails. */
+export async function update({ home, root, to }: UpdateInput): Promise<UpdateReport> {
+  const lock = await acquireLock(home, 'Host update')
+  try {
+    return await run(home, root, to)
+  } finally {
+    await lock.release()
+  }
+}
+
+async function run(home: string, root: string, to: string | undefined): Promise<UpdateReport> {
+  const source = join(home, 'source')
+  const ssh: Record<string, string> = process.env.SSH_AUTH_SOCK ? { SSH_AUTH_SOCK: process.env.SSH_AUTH_SOCK } : {}
+  if (!existsSync(source)) {
+    const origin = await git(root, ['remote', 'get-url', 'origin']).then((out) => out.trim(), () => undefined)
+    if (!origin) throw new UpdateFailed(`the running code in ${root} is in no repository with an origin, so there is nothing to clone ${source} from`)
+    say(`cloning ${origin}`)
+    await git(home, ['clone', '--quiet', origin, source], ssh)
+  }
+  await git(source, ['fetch', '--quiet', '--prune', 'origin'], ssh)
+
+  const rev = to ?? 'origin/main'
+  const commit = rev.startsWith('-') ? undefined : await resolve(source, rev)
+  if (!commit) throw new UpdateFailed(`${rev} names no commit in ${source}`)
+
+  const release = join(home, 'releases', commit)
+  if (!existsSync(release)) {
+    mkdirSync(join(home, 'releases'), { recursive: true })
+    await addWorktree(source, release, commit)
+  }
+  say(`installing ${commit}`)
+  const install = await exec('corepack', ['pnpm', 'install', '--frozen-lockfile', '--prod'], { cwd: release, show: true })
+  if (install.code !== 0) throw new UpdateFailed(`the install in ${release} failed (exit ${install.code}): ${install.stderr.trim()}`)
+  await trial(home, release)
+
+  const link = join(home, 'current')
+  const named = readlinkOrNull(link)
+  const previous = named === null ? null : basename(named)
+  const realRelease = realpathSync(release)
+  let status = await ask(home, 3000)
+  let restarted = false
+  if (status && !inRelease(home, status.root)) {
+    say(`the Host of this home runs from the checkout ${status.root}; it moves to the install when the unit that \`system unit\` prints is installed and restarted`)
+  } else if (status && !(status.ready && status.root === realRelease)) {
+    let announced = false
+    while (status && status.works.running > 0) {
+      if (!announced) say(`waiting for ${status.works.running} running Work(s) to finish before the Host restarts`)
+      announced = true
+      await sleep(1000)
+      status = await ask(home, 3000)
+    }
+    if (status) {
+      point(home, commit)
+      if (!(await restart(home, realRelease))) {
+        if (previous) point(home, previous)
+        else rmSync(link, { force: true })
+        const back = previous ? await restart(home, realpathSync(join(home, 'releases', previous))) : false
+        throw new UpdateFailed(`the Host did not come up on ${commit}; the update is back on ${previous ?? 'nothing'}, and current names ${previous ?? 'nothing'} and the Host ${back ? 'answers' : 'does not answer'} on it`)
+      }
+      restarted = true
+    }
+  }
+  if (!restarted) point(home, commit)
+  writeLauncher(home, process.execPath)
+
+  const keep = new Set([commit, previous])
+  for (const name of readdirSync(join(home, 'releases'))) if (!keep.has(name)) await removeWorktree(source, join(home, 'releases', name))
+  return { release: commit, previous, restarted }
+}
+
+function readlinkOrNull(path: string): string | null {
+  try {
+    return readlinkSync(path)
+  } catch {
+    return null
+  }
+}

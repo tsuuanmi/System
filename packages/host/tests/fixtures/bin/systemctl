@@ -1,0 +1,18 @@
+#!/usr/bin/env node
+// Stands in for `systemctl --user restart system-host`: stops the fake Host of the home and starts the one `current` names.
+import { spawn } from 'node:child_process'
+import { readFileSync, writeFileSync } from 'node:fs'
+
+const home = process.env.SYSTEM_HOME
+if (process.argv.slice(2).join(' ') !== '--user restart system-host') process.exit(2)
+try {
+  const pid = Number(readFileSync(`${home}/host.pid`, 'utf8'))
+  process.kill(pid, 'SIGTERM')
+  for (let i = 0; i < 100; i++) {
+    try { process.kill(pid, 0) } catch { break }
+    await new Promise((done) => setTimeout(done, 50))
+  }
+} catch {}
+const child = spawn(process.execPath, [`${home}/current/packages/host/bin/host.ts`, 'serve'], { detached: true, stdio: 'ignore' })
+child.unref()
+writeFileSync(`${home}/host.pid`, String(child.pid))

@@ -326,6 +326,9 @@ importers:
       '@system/artifacts':
         specifier: workspace:*
         version: link:../artifacts
+      '@system/git':
+        specifier: workspace:*
+        version: link:../git
       '@system/runtime':
         specifier: workspace:*
         version: link:../runtime

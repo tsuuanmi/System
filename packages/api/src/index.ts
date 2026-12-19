@@ -148,10 +148,10 @@ const operation = <P extends z.ZodType, R extends z.ZodType>(definition: Operati
 
 export const operations = {
   'host.status': operation({
-    summary: 'Report whether the Host is ready, the rows its Profile mounted, and how many Works it holds.',
+    summary: 'Report whether the Host is ready, the directory its code runs from, the rows its Profile mounted, and how many Works it holds.',
     read: true,
     params: z.object({}).strict(),
-    result: z.object({ ready: z.boolean(), rows: z.array(rowView), works: z.object({ total: count, running: count }).strict() }).strict(),
+    result: z.object({ ready: z.boolean(), root: z.string(), rows: z.array(rowView), works: z.object({ total: count, running: count }).strict() }).strict(),
   }),
   'work.submit': operation({
     summary:

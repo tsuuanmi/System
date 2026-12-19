@@ -12,7 +12,7 @@ const SHA = 'a'.repeat(40)
 const base = { repository: '/repo', commit: SHA, tree: SHA }
 
 const handlers: Handlers = {
-  'host.status': () => ({ ready: true, rows: [], works: { total: 0, running: 0 } }),
+  'host.status': () => ({ ready: true, root: '/r', rows: [], works: { total: 0, running: 0 } }),
   'work.submit': () => ({ work: 'work:1', status: 'running', base, key: 'k', duplicate: false }),
   'work.show': ({ work }) => {
     throw new ApiError('not_found', `no Work ${work}`)

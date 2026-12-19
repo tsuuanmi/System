@@ -121,6 +121,7 @@ test('a caller submits a Task through MCP: a Worker changes a worktree, the Chec
   assert.match((await call(socketPath(home), 'artifact.read', { artifact: view.check!.stdout! })).text, /pass 1/)
   const status = await call(socketPath(home), 'host.status', {})
   assert.deepEqual([status.ready, status.works], [true, { total: 1, running: 0 }])
+  assert.equal(status.root, realpathSync(resolve(import.meta.dirname, '..', '..', '..')), 'the Host reports the checkout it runs from')
 })
 
 test('a Work whose Account is out of quota goes on with the next Account, each signed in with its own token, and the next Work starts where there is quota', { timeout: 240_000 }, async (t) => {

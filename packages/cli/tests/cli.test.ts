@@ -15,7 +15,7 @@ const receipt = { work: 'work:1', status: 'running', base, key: 'k', duplicate: 
 
 function handlers(seen: unknown[]): Handlers {
   return {
-    'host.status': () => ({ ready: true, rows: [], works: { total: 0, running: 0 } }),
+    'host.status': () => ({ ready: true, root: '/r', rows: [], works: { total: 0, running: 0 } }),
     'work.submit': (params) => {
       seen.push(params)
       return { work: 'work:1', status: 'running', base, key: 'k', duplicate: false }

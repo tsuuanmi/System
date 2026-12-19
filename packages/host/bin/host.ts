@@ -2,38 +2,66 @@
 /**
  * The Host launcher. It boots the Profile, the Cordis configuration file beside this package, in this process: DSH's boot
  * library starts Cordis, mounts the Loader on the file and waits for the rows. `check` reports the rows and exits;
- * `serve` keeps the Host running and answers callers on a socket in the Host home. `unit` boots nothing: it prints the
- * systemd unit that runs `serve` from this checkout.
+ * `serve` keeps the Host running and answers callers on a socket in the Host home. `unit` and `update` boot nothing in
+ * this process: `unit` prints the systemd unit that runs `serve`, and `update` installs a release into the Host home and
+ * switches the Host to it.
  */
-import { mkdirSync } from 'node:fs'
+import { mkdirSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { perform } from '@system/api'
 import { hostHome, serve, socketPath } from '@system/api/socket'
 import { handlers } from '../src/handlers.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
-import { acquireHostLock, HostRunning } from '../src/lock.ts'
+import { acquireLock, LockHeld } from '../src/lock.ts'
+import { unitLauncher, update, UpdateFailed } from '../src/release.ts'
 import { unitText } from '../src/unit.ts'
 
 const NAME = 'host'
 const USAGE = `usage: host check    boot the Profile, print the state of every row as JSON, and exit
        host serve    boot the Profile and answer callers until stopped (SIGTERM or SIGINT)
-       host unit     print the systemd user unit that runs serve from this checkout, and exit
+       host unit     print the systemd user unit that runs serve from this checkout or install, and exit
+       host update [--to <rev>]
+                     install a release (origin/main, or <rev>) in the Host home and switch the Host to it
 `
 const PROFILE = resolve(import.meta.dirname, '..', 'cordis.yml')
 /** A Host that cannot finish stopping in this long exits anyway; the Attempt it leaves is marked lost at the next boot. */
 const STOP_LIMIT_MS = 10_000
 
+/** The directory the code runs from, symlinks resolved: a checkout, or `<home>/releases/<commit>`. */
+const ROOT = realpathSync(resolve(import.meta.dirname, '..', '..', '..'))
+
 const args = process.argv.slice(2)
 const command = args[0]
-if (args.length !== 1 || (command !== 'check' && command !== 'serve' && command !== 'unit')) {
+const to = args[1] === '--to' ? args[2] : undefined
+const shaped = command === 'update' ? args.length === 1 || (args.length === 3 && to !== undefined) : args.length === 1
+if (!shaped || (command !== 'check' && command !== 'serve' && command !== 'unit' && command !== 'update')) {
   process.stderr.write(USAGE)
   process.exit(2)
 }
 if (command === 'unit') {
   const home = process.env.SYSTEM_HOME
-  process.stdout.write(unitText({ node: process.execPath, launcher: import.meta.filename, path: process.env.PATH ?? '', ...(home ? { home: resolve(home) } : {}) }))
+  const canonical = home ? resolve(home) : undefined
+  // A home that does not exist yet holds no release.
+  const real = canonical && (() => { try { return realpathSync(canonical) } catch { return canonical } })()
+  const launcher = real ? unitLauncher(real, ROOT, import.meta.filename) : import.meta.filename
+  process.stdout.write(unitText({ node: process.execPath, launcher, path: process.env.PATH ?? '', ...(canonical ? { home: canonical } : {}) }))
   process.exit(0)
+}
+if (command === 'update') {
+  const target = hostHome()
+  mkdirSync(target, { recursive: true, mode: 0o700 })
+  try {
+    process.stdout.write(`${JSON.stringify(await update({ home: realpathSync(target), root: ROOT, ...(to ? { to } : {}) }))}\n`)
+    process.exit(0)
+  } catch (error) {
+    if (error instanceof LockHeld) {
+      process.stderr.write(`host update: ${error.message}\n`)
+      process.exit(3)
+    }
+    process.stderr.write(`host update: ${error instanceof UpdateFailed ? error.message : (error as Error).stack ?? String(error)}\n`)
+    process.exit(1)
+  }
 }
 
 // Never DSH's default home, which another DSH installation may own.
@@ -43,8 +71,8 @@ mkdirSync(home, { recursive: true, mode: 0o700 })
 process.env.DSH_HOME = home
 
 // One Host per home: a second boot would open the same store and take a running Attempt for a lost one.
-const lock = await acquireHostLock(home).catch((error: unknown) => {
-  if (!(error instanceof HostRunning)) throw error
+const lock = await acquireLock(home, 'Host').catch((error: unknown) => {
+  if (!(error instanceof LockHeld)) throw error
   process.stderr.write(`host: ${error.message}; ask it with: system host.status\n`)
   process.exit(3)
 })
@@ -66,7 +94,7 @@ if (!report.ready) {
   process.exit(1)
 }
 const path = socketPath(home)
-const served = await serve(path, (name, params) => perform(handlers(ctx), name, params))
+const served = await serve(path, (name, params) => perform(handlers(ctx, ROOT), name, params))
 process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid })}\n`)
 
 let stopping = false
