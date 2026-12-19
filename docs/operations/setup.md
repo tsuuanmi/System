@@ -1,7 +1,7 @@
 ---
 type: operations
 status: active
-summary: Install the toolchain and the workspace, run the Check, boot a Host from a checkout and carry one Work through it.
+summary: Install the toolchain and the workspace, run the Check, boot a Host from a checkout, carry one Work through it and keep the Host running as a service.
 related: [operations/execution-and-portability, architecture/component-boundaries, RES-0010, governance/bootstrap]
 ---
 
@@ -79,7 +79,8 @@ with one entry for each row the
    [`runtime`](../../packages/runtime/README.md#the-row) packages own the fields.
 
 2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. One Host
-   runs per home; a second one exits 3.
+   runs per home; a second one exits 3. For a Host that outlives the shell, see
+   [Run the Host as a service](#run-the-host-as-a-service).
 
 3. **Call it**, from the command line or from a Claude Code session:
 
@@ -134,6 +135,40 @@ an Account is out of quota.
 The [`runtime`](../../packages/runtime/README.md#accounts) package owns the fields,
 and [`work`](../../packages/work/README.md#routing) how a step finds its Worker.
 
+## Run the Host as a service
+
+A systemd user unit keeps a Host serving without a shell. Linux with systemd only.
+
+1. **Write the unit.** Run it from the checkout the service is to run, in a shell
+   whose `PATH` finds `claude`, `git` and Node 24: the unit keeps that `PATH`, and
+   a Worker's commands and the Check run with it.
+2. **Start it.** Reload systemd, then enable and start the unit.
+3. **Keep it running without a login.** Lingering lets the user's services run
+   when no session is open.
+4. **Look.** The unit's status, the Host's own status and the log.
+
+```sh
+mkdir -p ~/.config/systemd/user
+pnpm --silent host unit > ~/.config/systemd/user/system-host.service
+systemctl --user daemon-reload
+systemctl --user enable --now system-host
+loginctl enable-linger "$USER"
+systemctl --user status system-host
+pnpm --silent system host status
+journalctl --user -u system-host
+```
+
+`host unit` boots nothing and writes only to stdout. What to know about the unit:
+
+| Topic | Behaviour |
+| --- | --- |
+| Which code runs | The checkout the unit was written from, at whatever commit it is on when the unit starts. |
+| Moving or changing | Write the unit again after moving the checkout or changing Node or `PATH`, then run `daemon-reload` and restart. |
+| Host home | A home other than `~/.system` is kept in the unit when `SYSTEM_HOME` is set while writing it. |
+| Restart | `systemctl --user restart system-host` stops the running Attempt and its Work ends `failed`. Restart when `system host status` shows no Work running. |
+| After a failure | systemd starts the Host again after a crash, 5 times in 5 minutes at most. It does not after a usage error (exit 2) or when a Host already serves the home (exit 3). |
+| Remove | `systemctl --user disable --now system-host`, then delete the unit file. |
+
 ## Where a Host keeps its state
 
 In the Host home: `SYSTEM_HOME`, or `~/.system`. A Host creates `state.sqlite`,
@@ -160,7 +195,7 @@ uses in this repository and the one plugin to install.
 | A Host test fails with status `null` | The Host did not exit within the test's bound. Run `SYSTEM_HOME=$(mktemp -d) pnpm host check` to see why. |
 | The boot stops on `cordis.patch.yml` | Your settings in the Host home cannot be applied. The message names the file; fix or remove it. |
 | With `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
-| `not connected` from the command line or an MCP tool | No Host is serving this home. Start `pnpm host serve`; do not submit a new Work to recover an old one. |
+| `not connected` from the command line or an MCP tool | No Host is serving this home. Start the service or `pnpm host serve`; do not submit a new Work to recover an old one. |
 
 An older Node only warns outside the install: a Host was seen to boot on
 Node 22, which DSH does not support. Check `node --version` before trusting a run.
