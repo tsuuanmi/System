@@ -18,6 +18,8 @@ const stepSchema = z.discriminatedUnion('kind', [
       id,
       kind: z.literal('worker'),
       capability: z.string().min(1),
+      produces: z.enum(['change', 'text']).optional(),
+      reads: z.array(id).optional(),
       /** What the Workflow tells the Worker of this step: how it is done, whatever the Task. */
       instructions: z.string().min(1).max(8192).optional(),
     })
@@ -25,7 +27,21 @@ const stepSchema = z.discriminatedUnion('kind', [
   z.object({ id, kind: z.literal('check') }).strict(),
 ])
 /** A Workflow as a Work pins it: the steps, in the order they run. */
-export const workflowSchema = z.object({ id, version: z.number().int().positive(), steps: z.array(stepSchema).min(1) }).strict()
+export const workflowSchema = z.object({ id, version: z.number().int().positive(), steps: z.array(stepSchema).min(1) }).strict().superRefine((workflow, ctx) => {
+  const prose = workflow.steps.some((step) => step.kind === 'worker' && (step.produces === 'text' || step.reads !== undefined))
+  if (prose && !workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')) {
+    ctx.addIssue({ code: 'custom', message: 'a Workflow cannot mix prose steps with change or check steps' })
+  }
+  const earlier = new Set<string>()
+  for (const [index, step] of workflow.steps.entries()) {
+    if (step.kind !== 'worker') continue
+    const reads = step.reads ?? []
+    if (new Set(reads).size !== reads.length || reads.some((read) => read === step.id || !earlier.has(read))) {
+      ctx.addIssue({ code: 'custom', path: ['steps', index, 'reads'], message: 'reads must name unique earlier steps that produce a text' })
+    }
+    if (step.produces === 'text') earlier.add(step.id)
+  }
+})
 export type Workflow = z.infer<typeof workflowSchema>
 
 const admitted = z
@@ -36,8 +52,9 @@ const admitted = z
     key: z.string(),
     request: z.string(),
     workflow: workflowSchema,
-    repository: z.string(),
-    base: gitTree,
+    repository: z.string().optional(),
+    base: gitTree.optional(),
+    project: z.string().optional(),
     /** The Artifact holding the instructions. */
     task: id,
     /** The Artifact holding the Project's Memory as it was at admission; absent when the Project had none. */
@@ -45,9 +62,13 @@ const admitted = z
     /** The tier the caller asked for, if any. */
     tier: tier.optional(),
     /** The Check as the operator approved it when the Work was admitted. A later change of the Profile does not reach this Work. */
-    check: checkSchema,
+    check: checkSchema.optional(),
   })
   .strict()
+  .refine((event) => {
+    const present = [event.repository, event.base, event.check].filter((value) => value !== undefined).length
+    return present === 0 || present === 3
+  }, 'repository, base and check must be present together or absent together')
 
 const laterEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('dispatched'), at, step: id, attempt: id, worker: z.string().optional() }).strict(),
@@ -59,6 +80,7 @@ const laterEvent = z.discriminatedUnion('type', [
       attempt: id,
       status: z.enum(['succeeded', 'failed', 'cancelled']),
       change: gitTree.optional(),
+      output: id.optional(),
       reason: z.string().optional(),
       unavailable: unavailable.optional(),
       summary: z.string().optional(),
@@ -116,12 +138,12 @@ export function fold(record: WorkRecord): WorkState {
     id: record.id,
     status: 'running',
     workflow: { id: first.workflow.id, version: first.workflow.version },
-    repository: first.repository,
-    base: first.base,
+    ...(first.repository === undefined ? {} : { repository: first.repository, base: first.base }),
+    ...(first.project === undefined ? {} : { project: first.project }),
     task: first.task,
     ...(first.memory === undefined ? {} : { memory: first.memory }),
     steps,
-    integration: { state: 'pending' },
+    integration: { state: first.repository === undefined ? 'none' : 'pending' },
     acceptance: 'unverified',
     events: record.events.length,
     admittedAt: first.at,
@@ -147,7 +169,7 @@ export function fold(record: WorkRecord): WorkState {
       case 'observed': {
         const { step, attempt } = find(event.step, event.attempt)
         // A development step that leaves the base as it was has produced nothing to check or integrate.
-        const unchanged = step.kind === 'worker' && event.status === 'succeeded' && event.change?.commit === first.base.commit
+        const unchanged = first.base !== undefined && step.kind === 'worker' && event.status === 'succeeded' && event.change?.commit === first.base.commit
         attempt.status = unchanged ? 'failed' : event.status
         const reason = unchanged ? 'the Worker finished without changing anything' : event.reason
         if (reason !== undefined) attempt.reason = reason
@@ -157,9 +179,11 @@ export function fold(record: WorkRecord): WorkState {
         if (event.summary !== undefined) attempt.summary = event.summary
         if (event.log !== undefined) attempt.log = event.log
         if (event.prompt !== undefined) attempt.prompt = event.prompt
+        if (event.output !== undefined) attempt.output = event.output
         if (event.usage !== undefined) attempt.usage = event.usage
         step.state = attempt.status === 'succeeded' ? 'succeeded' : open ? 'pending' : 'failed'
         if (step.kind === 'worker' && attempt.status === 'succeeded' && event.change) view.candidate = event.change
+        if (step === steps.at(-1) && attempt.status === 'succeeded' && event.output !== undefined) view.result = event.output
         break
       }
       case 'verified': {
@@ -211,7 +235,7 @@ export type Move =
   /** An Attempt of this step is running in this Host. */
   | { kind: 'wait'; step: string }
   /** `tried` are the Workers that already had an Attempt of this step; none of them is asked again. */
-  | { kind: 'worker'; step: string; capabilities: string[]; tier?: Tier; instructions?: string; attempt: string; tried: string[] }
+  | { kind: 'worker'; step: string; capabilities: string[]; tier?: Tier; instructions?: string; produces?: 'text'; inputs?: { step: string; output: string }[]; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
   | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
@@ -241,6 +265,10 @@ export function nextMove({ admitted, view }: WorkState): Move {
         capabilities: [definition.capability, ...(asked === undefined ? [] : [`tier.${asked}`])],
         ...(asked === undefined ? {} : { tier: asked }),
         ...(definition.instructions === undefined ? {} : { instructions: definition.instructions }),
+        ...(definition.produces !== 'text' ? {} : {
+          produces: 'text' as const,
+          inputs: (definition.reads ?? []).map((step) => ({ step, output: view.steps.find((one) => one.id === step)!.attempts.at(-1)!.output! })),
+        }),
         attempt,
         tried: step.attempts.flatMap((earlier) => earlier.worker ?? []),
       }
@@ -249,6 +277,7 @@ export function nextMove({ admitted, view }: WorkState): Move {
     if (!view.candidate) return { kind: 'finish', status: 'failed', reason: 'there is no candidate for the Check to run on' }
     return { kind: 'check', step: step.id, attempt, subject: view.candidate }
   }
+  if (view.integration.state === 'none') return { kind: 'finish', status: 'succeeded' }
   if (view.integration.state !== 'done') {
     if (!view.candidate) return { kind: 'finish', status: 'failed', reason: 'every step succeeded and none produced a candidate' }
     return { kind: 'integrate', candidate: view.candidate }

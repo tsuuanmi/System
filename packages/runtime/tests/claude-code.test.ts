@@ -16,6 +16,8 @@ interface Seen {
   prompt: string
   cwd: string
   settings: any
+  entries: string[]
+  git: boolean
   envFile?: string
 }
 
@@ -208,6 +210,9 @@ test('how the CLI ends decides the Attempt: only a done result is captured, and 
     assert.match(result.reason!, reason, mode)
     assert.ok(result.log !== undefined && result.prompt !== undefined, `${mode}: what the CLI printed and was given is kept`)
   }
+  const extra = await run({ mode: 'text', text: 'a text nobody asked for' })
+  assert.deepEqual([extra.status, extra.change], ['failed', undefined], 'a change step ends with status and reason, and nothing else')
+  assert.match(extra.reason!, /invalid structured final result/)
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const absent = await claudeCodeWorkers({ command: '/nonexistent/claude', root }, { subprocess })[0]!.run(await makeRequest(repo))
   assert.deepEqual([absent.status, absent.change], ['failed', undefined])
@@ -257,4 +262,44 @@ test('a mistake in the config of the row is refused with the name of the field',
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
   assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
+})
+
+test('a text step runs in an empty directory, reads its inputs, returns its text and cleans up', BOUND, async (t) => {
+  const { root, worker, instructions, seen } = await setup(t, { sandbox: true })
+  const run = (plan: Record<string, unknown>) => worker.run({
+    work: 'prose', attempt: 'prose.synthesis.1', step: 'synthesis', produces: 'text',
+    stepInstructions: 'Combine the proposals.', memory: 'Prefer small experiments.',
+    instructions: instructions(plan, 'Choose a course.'),
+    inputs: [{ step: 'idea-a', text: 'First proposal.' }, { step: 'idea-b', text: 'Second proposal.' }],
+    signal: new AbortController().signal,
+  })
+  const result = await run({ mode: 'text', text: '# A course\nTry it.', reason: 'a recommendation' })
+  assert.deepEqual([result.status, result.text, result.summary, result.change], ['succeeded', '# A course\nTry it.', 'a recommendation', undefined], result.reason)
+  const observed = seen()
+  assert.deepEqual([observed.entries, observed.git], [[], false])
+  assert.equal(observed.cwd, join(root, 'prose.synthesis.1', 'work'))
+  const parts = ['Step: synthesis', 'Combine the proposals.', 'Prefer small experiments.', 'Choose a course.', 'Text of step idea-a:\nFirst proposal.', 'Text of step idea-b:\nSecond proposal.']
+  let previous = -1
+  for (const part of parts) {
+    const at = observed.prompt.indexOf(part)
+    assert.ok(at > previous, part)
+    previous = at
+  }
+  assert.doesNotMatch(observed.prompt, /Check|worktree|commit/i)
+  assert.match(observed.prompt, /Markdown/)
+  assert.match(observed.prompt, /nothing you write to disk is kept/)
+  assert.equal(result.prompt, observed.prompt)
+  const schema = JSON.parse(observed.argv[observed.argv.indexOf('--json-schema') + 1]!)
+  assert.deepEqual(schema.required, ['status', 'reason', 'text'])
+  assert.equal(schema.additionalProperties, false)
+  assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [])
+  assert.equal(observed.settings.sandbox.enabled, true)
+  assert.deepEqual(readdirSync(root), [])
+
+  const missing = await run({ mode: 'noop' })
+  assert.equal(missing.status, 'failed')
+  assert.match(missing.reason!, /invalid structured final result/)
+  const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' })
+  assert.deepEqual([blocked.status, blocked.reason], ['failed', 'the Worker is blocked: needs a decision'])
+  assert.deepEqual(readdirSync(root), [])
 })

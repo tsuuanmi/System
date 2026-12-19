@@ -1,7 +1,7 @@
 /**
- * One Attempt of a Worker, whatever the Runtime: a worktree at the pinned base commit, one turn in it, the result captured
- * as one exact commit, and the cleanup. Also the process helper, over DSH's subprocess service, and the environment every
- * Worker is started with.
+ * One Attempt of a Worker, whatever the Runtime: one turn in a worktree or an empty directory,
+ * the change captured as one exact commit or the text returned, and the cleanup. Also the process helper, over DSH's
+ * subprocess service, and the environment every Worker is started with.
  */
 import { mkdirSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
@@ -10,8 +10,8 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, captureTree, IDENTITY, pin, removeWorktree } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '@system/work'
 
-/** The structured result the Worker ends with. */
-export const FINAL_RESULT_SCHEMA = JSON.stringify({
+/** The structured result of a change step. */
+const changeResultSchema = {
   type: 'object',
   properties: {
     status: { type: 'string', enum: ['done', 'blocked'] },
@@ -19,13 +19,37 @@ export const FINAL_RESULT_SCHEMA = JSON.stringify({
   },
   required: ['status', 'reason'],
   additionalProperties: false,
+}
+export const FINAL_RESULT_SCHEMA = JSON.stringify(changeResultSchema)
+
+/** A text step returns its full text as well as its status and reason. */
+export const TEXT_FINAL_RESULT_SCHEMA = JSON.stringify({
+  ...changeResultSchema,
+  properties: { ...changeResultSchema.properties, text: { type: 'string' } },
+  required: ['status', 'reason', 'text'],
 })
 
-/**
- * The prompt of one Attempt: the role, what the Workflow says of the step, the Project's Memory, the Task's instructions, where the Worker is and
- * what System does with its work, and the Check it will have to pass.
- */
+/** The shared prompt: the role, step, Memory, Task and the instructions for its kind of result. */
 export function prompt(request: WorkerRequest, worktree: string): string {
+  if (request.produces === 'text') return [
+    'You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.',
+    'You change no repository, and nothing you write to disk is kept.',
+    '',
+    `Step: ${request.step}`,
+    ...(request.stepInstructions ? ['', request.stepInstructions.trimEnd()] : []),
+    ...(request.memory ? ['', 'Memory of this Project: facts about it that stay true, written by the operator and by coordinators.', '', request.memory.trimEnd()] : []),
+    '',
+    'Instructions:',
+    request.instructions,
+    ...(request.inputs ?? []).flatMap((input) => ['', `Text of step ${input.step}:`, input.text]),
+    '',
+    `Your working directory is ${worktree}.`,
+    'Do not read or change anything outside the working directory.',
+    'Run each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.',
+    '',
+    'End with the structured result: status "done" when the text is complete, or "blocked" with the reason when you cannot complete it.',
+    'Put the whole text in text of the final result, in Markdown, and reason is one line saying what it is.',
+  ].join('\n')
   return [
     'You are a Worker for System, a work control plane. Complete this one step, then stop.',
     '',
@@ -37,12 +61,12 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     request.instructions,
     '',
     `Your working directory is ${worktree}.`,
-    `It is a git checkout of commit ${request.base.commit}. Make your changes there and leave them in the working tree: System captures the working tree as one commit.`,
+    `It is a git checkout of commit ${request.base!.commit}. Make your changes there and leave them in the working tree: System captures the working tree as one commit.`,
     'Committing is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.',
     '',
     'Do not read or change anything outside the working directory.',
     'Run each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.',
-    `Your change must pass this Check, which System runs after you finish: \`${request.check.run}\`. Leave the full Check to System. If a check cannot pass for a reason outside your change, say so in your final message.`,
+    `Your change must pass this Check, which System runs after you finish: \`${request.check!.run}\`. Leave the full Check to System. If a check cannot pass for a reason outside your change, say so in your final message.`,
     '',
     'End with the structured result: status "done" when the change is complete, or "blocked" with the reason when you cannot complete it.',
   ].join('\n')
@@ -55,21 +79,22 @@ export const clip = (text: string) => {
   return one.length <= REASON_CHARS ? one : `${one.slice(0, REASON_CHARS - 1)}…`
 }
 
-/** The `{status: done|blocked, reason}` the Worker ended with, or what is wrong with it. */
-export function finalResult(value: unknown): { status: 'done' | 'blocked'; reason: string } | string {
+/** The final result for the step kind, or what is wrong with it. */
+export function finalResult(value: unknown, produces?: WorkerRequest['produces']): { status: 'done' | 'blocked'; reason: string; text?: string } | string {
   if (value === undefined) return 'missing structured final result'
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 'invalid structured final result: expected an object'
   const obj = value as Record<string, unknown>
-  if (Object.keys(obj).length !== 2 || (obj.status !== 'done' && obj.status !== 'blocked') || typeof obj.reason !== 'string')
-    return 'invalid structured final result: expected {status: done|blocked, reason}'
-  return { status: obj.status, reason: obj.reason }
+  const text = produces === 'text'
+  if (Object.keys(obj).length !== (text ? 3 : 2) || (text && typeof obj.text !== 'string') || (obj.status !== 'done' && obj.status !== 'blocked') || typeof obj.reason !== 'string')
+    return `invalid structured final result: expected {status: done|blocked, reason${text ? ', text' : ''}}`
+  return { status: obj.status, reason: obj.reason, ...(text ? { text: obj.text as string } : {}) }
 }
 
 
 
 /** What a turn is given. */
 export interface TurnContext {
-  /** The worktree, a detached checkout of the base commit: the Worker's working directory. */
+  /** The Worker's working directory: a detached checkout for a change, an empty directory for a text. */
   worktree: string
   /** The Attempt's own directory, outside the worktree, for files the Runtime needs and the Worker must not capture. */
   dir: string
@@ -83,6 +108,7 @@ export interface TurnOutcome {
   /** With a failure: the Worker itself could not work (out of quota, signed out), so another Worker may take the step. */
   unavailable?: WorkerResult['unavailable']
   summary?: string
+  text?: string
   log?: string
   prompt?: string
   usage?: WorkerResult['usage']
@@ -114,11 +140,12 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 /**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
  * failure, then success; only a success is captured, and nothing else carries a `change`. It never throws: whatever goes
- * wrong is a `failed` result with a reason. The worktree and the Attempt directory are removed whatever happens.
+ * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
+ * the Attempt directory are removed whatever happens.
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const { request, root } = o
-  const { repository, commit } = request.base
+  const text = request.produces === 'text'
   const stopper = new AbortController()
   const forward = () => stopper.abort()
   if (request.signal.aborted) forward()
@@ -133,9 +160,10 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     if (request.signal.aborted) return cancelled()
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
-      await addWorktree(repository, worktree, commit)
+      if (text) mkdirSync(worktree)
+      else await addWorktree(request.base!.repository, worktree, request.base!.commit)
     } catch (error) {
-      return { status: 'failed', reason: `could not prepare the worktree: ${message(error)}` }
+      return { status: 'failed', reason: `could not prepare the ${text ? 'working directory' : 'worktree'}: ${message(error)}` }
     }
     let failure: string | undefined
     if (!stopper.signal.aborted) {
@@ -156,7 +184,9 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     if (request.signal.aborted) return cancelled()
     if (timedOut) return { ...carry(outcome), status: 'failed', reason: `attempt timed out after ${describe(o.timeoutMs!)}` }
     if (failure !== undefined) return { ...carry(outcome), status: 'failed', reason: failure, ...(outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }) }
+    if (text) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
     try {
+      const { repository, commit } = request.base!
       const subject = request.step
       const change = await captureTree(repository, worktree, commit, `system: ${subject} of ${request.work}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`)
       await pin(repository, change.commit)
@@ -167,7 +197,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   } finally {
     clearTimeout(timer)
     request.signal.removeEventListener('abort', forward)
-    await removeWorktree(repository, worktree)
+    if (!text && request.base) await removeWorktree(request.base.repository, worktree)
     rmSync(dir, { recursive: true, force: true })
   }
 }

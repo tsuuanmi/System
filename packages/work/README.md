@@ -16,7 +16,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a caller sees) and `nextMove` (events to what happens next). Both are pure. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. Today `development`: a Worker step `implement`, then the `check` step. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
 
 ## Config
@@ -61,9 +61,16 @@ after what the Workflow says of the step and before the Task's instructions.
 `work.show` has `memory`, the Artifact ID, absent when the Work has none. Workers
 only read a Memory; the Host never writes one, and no operation changes it.
 
+A Work with a repository is about that workspace's Project. A prose Work may name
+an approved workspace with `project`, without reading or changing its repository;
+its Memory is pinned and given to every step in the same way. An unknown name,
+or `project` together with `repository`, is refused. Without `project` a prose Work
+has no Memory. `work.show` shows the Project's name as `project` when one is pinned;
+a record admitted without a Project name shows none.
+
 ## How a Work moves
 
-1. **Admission.** The repository must be an approved workspace, and a Worker that
+1. **Admission of a repository change.** The repository must be an approved workspace, and a Worker that
    can take each step and the Check runner must be registered. The ref is resolved to an exact commit,
    and that commit, the Task, the Workflow's steps and the Check are pinned in the
    first event. The Work ID is derived from the idempotency key (the caller's
@@ -78,6 +85,21 @@ only read a Memory; the Host never writes one, and no operation changes it.
 4. **Integration.** Only after a `pass` on that exact commit: the branch
    `system/<work-id>` is created at the candidate. A branch is never moved, and
    nothing is pushed. A failed Check leaves `integration: blocked` and no branch.
+
+For a prose Workflow, admission needs a Worker for each capability, but no
+repository, ref, base, Check or Check runner. Giving `repository` or `ref` is
+refused. Its default idempotency key is made of the Task, Workflow and Project
+when named (and the tier when asked for).
+
+Each prose Worker gets the Task, the step's instructions, any pinned Memory,
+`produces: text` and `inputs`: the full texts of the steps in `reads`, in that
+order. It returns `text`. Missing or blank text fails the step; text over 256 KiB
+of UTF-8 fails it too. The text is stored as an Artifact named by `output` on the
+Attempt, beside its log, prompt and usage. An unavailable Worker opens the step
+for another, as for a change. After the last step succeeds, the Work succeeds
+with `result` naming that step's output Artifact and `integration: { state: none }`.
+Its view and receipt have no repository or base, and it has no candidate or Check
+Verdict. A failed step ends the Work with its reason.
 
 Works run one at a time, in the order they were admitted. Nothing else about a
 Work is stored than its events; status, steps and `waiting` are read off them.
@@ -105,6 +127,8 @@ steps:
 | `id`, `version` | The name a caller submits, and a number raised with each change of the file. A Work shows both. |
 | `steps` | The steps, in the order they run. |
 | A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. |
+| `produces` on a Worker step | `change` by default, or `text`. |
+| `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
 
 The file is YAML because a step's instructions are prose over several lines, and a
@@ -114,8 +138,16 @@ definition a Work pins, which the Work's first event stores as JSON. A field the
 schema lacks, a key written twice or a file not named for its `id` refuses the
 file. A changed file reaches only the Works admitted afterwards.
 
-`research`, and a Workflow used as a step of another, arrive with the second
-Workflow ([Plan](../../PLAN.md)).
+A Workflow has one of two kinds: every step is a Worker that produces a text
+(a **prose** Workflow), or no step produces a text or has `reads`. A mix is
+refused. A prose Workflow has no Check step.
+
+`work.submit` takes `workflow: development` (the default) or `brainstorm`.
+[`brainstorm.yml`](workflows/brainstorm.yml), version 1, runs `idea-a` and `idea-b`
+with capability `brainstorm.idea`, each committing to one proposal, then
+`synthesis` with capability `brainstorm.synthesis`, reading both proposals and
+recommending one course. The idea steps receive no inputs from each other.
+Steps run one after the other.
 
 ## Routing
 
@@ -160,7 +192,9 @@ learned is kept in memory: a Host that restarts asks every Worker afresh.
 ## Not here yet
 
 Approvals and holds (off in the Development phase), a second try of a failed Task,
-several Works at once, Verifier steps and Effects. A Host that stops
+several Works at once, Verifier steps and Effects. A text step reading a
+repository, `research`, and a Workflow used as a step of another are not here yet.
+A Host that stops
 under a running Attempt marks it `lost` and the Work `failed` when it starts
 again; resuming such a Work is checkpoint 2 of the [Plan](../../PLAN.md).
 

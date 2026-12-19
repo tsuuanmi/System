@@ -9,7 +9,7 @@ import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { WorkerPort, WorkerRequest, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, hostHome, prompt, runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, prompt, runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -218,7 +218,7 @@ async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, 
   const model = (request.tier ? account.models[request.tier] : account.models.standard) ?? undefined
   const schemaFile = join(dir, 'result-schema.json')
   const resultFile = join(dir, 'result.json')
-  writeFileSync(schemaFile, FINAL_RESULT_SCHEMA, { mode: 0o600 })
+  writeFileSync(schemaFile, request.produces === 'text' ? TEXT_FINAL_RESULT_SCHEMA : FINAL_RESULT_SCHEMA, { mode: 0o600 })
   const started = Date.now()
   const handle = (() => {
     try {
@@ -259,11 +259,11 @@ async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, 
   } catch {
     value = undefined
   }
-  const final = finalResult(value)
+  const final = finalResult(value, request.produces)
   if (typeof final === 'string') return { ...kept, failure: final }
   if (final.status === 'blocked') return { ...kept, failure: clip(`the Worker is blocked: ${final.reason || 'no reason given'}`) }
   if (exited) return { ...kept, failure: ended }
-  return { ...kept, summary: final.reason }
+  return { ...kept, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
 }
 
 export function apply(ctx: Context, config: unknown): void {

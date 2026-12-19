@@ -35,7 +35,7 @@ export function makeRepo(t: TestContext): string {
   return repo
 }
 
-export async function makeRequest(repo: string, over: Partial<WorkerRequest> = {}): Promise<WorkerRequest> {
+export async function makeRequest(repo: string, over: Partial<Omit<WorkerRequest, 'base' | 'check'>> = {}): Promise<WorkerRequest & Required<Pick<WorkerRequest, 'base' | 'check'>>> {
   return {
     work: 'w-1',
     attempt: 'w-1/a-1',

@@ -25,9 +25,12 @@ export interface WorkerRequest {
   /** The Project's Memory pinned at admission: facts about it that stay true. Absent when it has none. */
   memory?: string
   /** The pinned commit the change is made on. */
-  base: GitTree
+  base?: GitTree
   /** The Check the result will have to pass, so the Worker can be told what to run before it finishes. */
-  check: Check
+  check?: Check
+  /** A prose step returns text and reads the full texts of the named earlier steps, in order. */
+  produces?: 'text' | 'change'
+  inputs?: { step: string; text: string }[]
   /** Aborted when the Attempt must stop: the Host is stopping. */
   /** The tier the Work asks for; absent, the Worker uses its standard model. */
   tier?: Tier
@@ -38,10 +41,12 @@ export interface WorkerRequest {
 export interface WorkerResult {
   status: 'succeeded' | 'failed' | 'cancelled'
   /**
-   * The captured change: one commit on `base` holding the worktree as the Worker left it. Required when `succeeded`.
+   * The captured change: one commit on `base` holding the worktree as the Worker left it. Required when a change step succeeds.
    * A Worker that changed nothing returns `base` itself here; the controller decides what that means.
    */
   change?: GitTree
+  /** The full output of a step that produces a text. */
+  text?: string
   /** Why the Attempt failed or was cancelled, in one line a caller can act on. */
   reason?: string
   /** The Worker itself could not work: out of quota, or signed out. The controller then asks another Worker. */

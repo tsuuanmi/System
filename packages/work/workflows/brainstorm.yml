@@ -1,0 +1,26 @@
+# Two independent proposals answering a Task, followed by a synthesis that recommends one course.
+id: brainstorm
+version: 1
+steps:
+  - id: idea-a
+    kind: worker
+    capability: brainstorm.idea
+    produces: text
+    instructions: |
+      Write one proposal that answers the Task: the idea, why it fits, what it costs, what could prove it wrong, the first step.
+      Do not try to cover every option; commit to one.
+  - id: idea-b
+    kind: worker
+    capability: brainstorm.idea
+    produces: text
+    instructions: |
+      Write one proposal that answers the Task: the idea, why it fits, what it costs, what could prove it wrong, the first step.
+      Do not try to cover every option; commit to one.
+  - id: synthesis
+    kind: worker
+    capability: brainstorm.synthesis
+    produces: text
+    reads: [idea-a, idea-b]
+    instructions: |
+      You are given two proposals written independently. Say where they agree, where they differ and why it matters,
+      then recommend one course (one of them, or a combination), with the reason and the first step. Do not average them.

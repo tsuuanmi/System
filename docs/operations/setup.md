@@ -194,6 +194,58 @@ $EDITOR ~/.system/projects/System/memory.md
 The [`work`](../../packages/work/README.md#projects-and-memory) package owns the
 details.
 
+## Ask for a brainstorm
+
+`brainstorm` is a Workflow that changes no repository. Two Workers each write one
+proposal that answers the Task, without seeing the other's; a third reads both and
+recommends one course.
+
+1. **Let Accounts take its steps.** An Account takes only the steps its
+   `capabilities` name, and without that field it takes `develop.implement` alone.
+   In `cordis.patch.yml`, add the two capabilities of `brainstorm` to the Accounts
+   that may write for it:
+
+   ```yaml
+   - id: claude-code
+     config:
+       accounts:
+         - ref: claude-code/2
+           tokenRef: CLAUDE_CODE_OAUTH_TOKEN_2
+           models: { economy: haiku, standard: sonnet, frontier: opus }
+           capabilities: [develop.implement, brainstorm.idea, brainstorm.synthesis]
+   ```
+
+   A Codex Account takes the same field. Restart the Host; `worker list` shows
+   what each Worker offers.
+
+2. **Submit**, with no repository:
+
+   ```sh
+   pnpm --silent system work submit --workflow brainstorm --project System --task 'Which of ... should we build first, and why?'
+   ```
+
+   `--project` is optional. It names an approved workspace, and every step then
+   gets that [Project's Memory](#give-a-project-its-memory); the workspace's
+   repository is not read.
+
+3. **Read the result.** `work show` names `result`, the Artifact that holds the
+   synthesis, and the `output` of each Attempt:
+
+   ```sh
+   pnpm --silent system artifact read --artifact <result>
+   ```
+
+| Topic | Behaviour |
+| --- | --- |
+| Where a step runs | In an empty directory of its own, removed afterwards. Nothing a Worker writes there is kept: its text comes back in its final result. |
+| Who writes which step | Each step goes to the Worker with the most headroom among those that offer its capability. Nothing makes the two proposals come from different Accounts. |
+| A step that fails | A missing, blank or over-256-KiB text fails the step and the Work. An Account out of quota hands the step to another. |
+| What such a Work lacks | A base, a candidate, a Check Verdict and a branch: its `integration` is `none`, and its `acceptance` stays `unverified`. |
+
+The [`work`](../../packages/work/README.md#workflows) package owns the Workflow,
+and [`runtime`](../../packages/runtime/README.md#the-attempt) what an Attempt of a
+text step is.
+
 ## Install the Host
 
 A Host that carries Works runs from an **install** in the Host home, not from a

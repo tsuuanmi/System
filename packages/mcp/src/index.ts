@@ -12,10 +12,11 @@ import type { z } from 'zod'
 /** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. */
 export type CallHost = (name: OperationName, params: unknown) => Promise<unknown>
 
-export const instructions = `System holds durable Works for repositories: a Worker changes a repository in a worktree and the Check runs on the exact result.
+export const instructions = `System holds durable Works. For a Workflow that changes a repository, a Worker runs in a worktree and the Check runs on the exact result.
 Submit a Work once with work_submit and keep the Work ID. The same request returns the same Work (duplicate: true), so repeating it is safe, but a new key starts a new run.
 To see a Work again, use work_show with its ID; never submit again to recover one. If a call says "not connected", the Host is not running: say so and stop.
 Read a Work this way: candidate is the commit the Worker produced and integration.branch is where it sits; check.verdict is the Check Verdict for that exact commit (pass or fail); acceptance "unverified" means no Verifier judged the outcome, so a pass is not a verified result; integration "blocked" means the Check failed and nothing was integrated.
+A Work of a Workflow that changes no repository has no candidate and no Check; result names the Artifact holding its text, read with artifact_read.
 Artifacts named by a Work (the task, the Worker log, the Check output) are read with artifact_read; use offset for a long one.
 Every tool is also a command: system <operation>, for example system work show --work <id>.`
 

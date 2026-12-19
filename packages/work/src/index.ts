@@ -237,22 +237,31 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (work.admitted.memory !== undefined && !memory) throw new Error(`the Memory ${work.admitted.memory} is missing from the Artifact store`)
     await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref })
     let result: WorkerResult
+    let output: string | undefined
     try {
-      result = await bind(
-        await worker.run({
-          work: id,
-          attempt: move.attempt,
-          step: move.step,
-          instructions: task.text,
-          ...(memory === undefined ? {} : { memory: memory.text }),
-          ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
-          base: work.admitted.base,
-          check: work.admitted.check,
-          ...(move.tier === undefined ? {} : { tier: move.tier }),
-          signal: stopping.signal,
-        }),
-        work.admitted.base,
-      )
+      const inputs = move.produces !== 'text' ? undefined : await Promise.all((move.inputs ?? []).map(async ({ step, output }) => {
+        const artifact = await artifacts.readText(output)
+        if (!artifact) throw new Error(`the output ${output} of step ${step} is missing from the Artifact store`)
+        return { step, text: artifact.text }
+      }))
+      result = await worker.run({
+        work: id,
+        attempt: move.attempt,
+        step: move.step,
+        instructions: task.text,
+        ...(memory === undefined ? {} : { memory: memory.text }),
+        ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
+        ...(move.produces === 'text' ? { produces: 'text' as const, inputs } : { base: work.admitted.base, check: work.admitted.check }),
+        ...(move.tier === undefined ? {} : { tier: move.tier }),
+        signal: stopping.signal,
+      })
+      if (move.produces === 'text') {
+        if (result.status === 'succeeded') {
+          if (result.text === undefined || result.text.trim() === '') result = { ...result, status: 'failed', reason: 'the Worker finished without writing anything' }
+          else if (Buffer.byteLength(result.text, 'utf8') > 256 * 1024) result = { ...result, status: 'failed', reason: 'the Worker text exceeds the limit of 256 KiB' }
+          else output = (await artifacts.putText({ kind: 'worker-output', text: result.text, work: id, attempt: move.attempt })).id
+        }
+      } else result = await bind(result, work.admitted.base!)
     } catch (error) {
       result = { status: 'failed', reason: `the Worker could not be run: ${message(error)}` }
     }
@@ -267,7 +276,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       step: move.step,
       attempt: move.attempt,
       status: result.status,
-      ...(result.change === undefined ? {} : { change: result.change }),
+      ...(move.produces === 'text' || result.change === undefined ? {} : { change: result.change }),
+      ...(output === undefined ? {} : { output }),
       ...(result.reason === undefined ? {} : { reason: result.reason }),
       ...(away === undefined ? {} : { unavailable: away }),
       ...(result.summary === undefined ? {} : { summary: result.summary }),
@@ -279,7 +289,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   const runCheck = async (work: WorkState, move: Extract<Move, { kind: 'check' }>, runner: CheckPort): Promise<void> => {
     const { id } = work.view
-    const check = work.admitted.check
+    const check = work.admitted.check!
     await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt })
     const failed = (reason: string) => append(id, { type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: stopping.signal.aborted ? 'cancelled' : 'failed', reason })
     let result
@@ -405,7 +415,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (move.kind === 'wait') {
       const step = work.view.steps.find((candidate) => candidate.id === move.step)!
       const attempt = step.attempts.at(-1)!
-      return step.kind === 'worker' ? `the Worker ${attempt.worker ?? ''} on step ${step.id}`.replace('  ', ' ') : `the Check "${work.admitted.check.name}" on ${work.view.candidate?.commit.slice(0, 12)}`
+      return step.kind === 'worker' ? `the Worker ${attempt.worker ?? ''} on step ${step.id}`.replace('  ', ' ') : `the Check "${work.admitted.check!.name}" on ${work.view.candidate?.commit.slice(0, 12)}`
     }
     if (head && head.view.id !== work.view.id) return `its turn: Work ${head.view.id} runs first`
     if (move.kind === 'worker' && candidates(move.capabilities, move.tried).length === 0) return `a Worker with ${move.capabilities.join(', ')}: none is ready`
@@ -426,33 +436,47 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (stopping.signal.aborted) throw new ApiError('refused', 'the Host is stopping and admits no Work')
     const workflow = workflows[params.workflow]
     if (!workflow) throw new ApiError('refused', `the Workflow ${params.workflow} is not one of ${Object.keys(workflows).join(', ')}`)
-    if (!isAbsolute(params.repository)) throw new ApiError('refused', `the repository ${params.repository} is not an absolute path`)
-    let repository: string
-    try {
-      repository = await toplevel(params.repository)
-    } catch (error) {
-      throw new ApiError('refused', `${params.repository} is not a git repository: ${message(error)}`)
+    const prose = workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')
+    let repository: string | undefined
+    let base: GitTree | undefined
+    let approved: typeof config.workspaces[number] | undefined
+    if (prose) {
+      if (params.repository !== undefined || params.ref !== undefined) throw new ApiError('refused', `the Workflow ${workflow.id} changes no repository`)
+      if (params.project !== undefined) {
+        approved = config.workspaces.find((one) => projectName(one) === params.project)
+        if (!approved) throw new ApiError('refused', `the Project ${params.project} is not a workspace of this Host`)
+      }
+    } else {
+      if (params.project !== undefined && params.repository !== undefined) throw new ApiError('refused', 'project cannot be given together with repository')
+      if (params.repository === undefined) throw new ApiError('refused', `repository is required for the Workflow ${workflow.id}`)
+      if (!isAbsolute(params.repository)) throw new ApiError('refused', `the repository ${params.repository} is not an absolute path`)
+      try {
+        repository = await toplevel(params.repository)
+      } catch (error) {
+        throw new ApiError('refused', `${params.repository} is not a git repository: ${message(error)}`)
+      }
+      approved = workspace(repository)
+      if (!approved) {
+        throw new ApiError('refused', `the repository ${repository} is not a workspace of this Host; the operator approves one by listing it, with its Check, under workspaces in the work row of the Profile`)
+      }
+      try {
+        base = await snapshot(repository, params.ref ?? 'HEAD')
+      } catch (error) {
+        throw new ApiError('refused', `the ref ${params.ref ?? 'HEAD'} names no commit in ${repository}: ${message(error)}`)
+      }
     }
-    const approved = workspace(repository)
-    if (!approved) {
-      throw new ApiError('refused', `the repository ${repository} is not a workspace of this Host; the operator approves one by listing it, with its Check, under workspaces in the work row of the Profile`)
-    }
-    let base: GitTree
-    try {
-      base = await snapshot(repository, params.ref)
-    } catch (error) {
-      throw new ApiError('refused', `the ref ${params.ref} names no commit in ${repository}: ${message(error)}`)
-    }
+    const project = approved === undefined ? undefined : projectName(approved)
+    const about = repository === undefined ? (project === undefined ? {} : { project }) : { repository }
     const asked = params.tier === undefined ? {} : { tier: params.tier }
-    const request = hashDomain('system.work.request/v1', { repository, task: params.task, workflow: workflow.id, ...asked })
-    const key = params.key ?? hashDomain('system.work.key/v1', { repository, task: params.task, workflow: workflow.id, commit: base.commit, ...asked })
+    const request = hashDomain('system.work.request/v1', { ...about, task: params.task, workflow: workflow.id, ...asked })
+    const key = params.key ?? hashDomain('system.work.key/v1', { ...about, task: params.task, workflow: workflow.id, ...(base === undefined ? {} : { commit: base.commit }), ...asked })
     const id = workIdOf(key)
     const existing = state(id)
     if (existing) {
       if (existing.admitted.request !== request) {
         throw new ApiError('refused', `the key ${key} already admitted Work ${id} for a different request; a new request needs a new key`)
       }
-      return { work: id, status: existing.view.status, base: existing.admitted.base, key, duplicate: true }
+      return { work: id, status: existing.view.status, ...(existing.admitted.base === undefined ? {} : { base: existing.admitted.base }), key, duplicate: true }
     }
     for (const step of workflow.steps) {
       const required = step.kind === 'worker' ? [step.capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])] : []
@@ -460,7 +484,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (step.kind === 'check' && !checkRunner) throw new ApiError('refused', 'no Check runner is ready on this Host, so the result could not be checked')
     }
     const home = process.env.DSH_HOME
-    const file = home === undefined ? undefined : join(home, 'projects', projectName(approved), 'memory.md')
+    const file = home === undefined || project === undefined ? undefined : join(home, 'projects', project, 'memory.md')
     let remembered = ''
     if (file !== undefined) {
       try {
@@ -471,13 +495,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     const task = await artifacts.putText({ kind: 'task', text: params.task, work: id })
     const memory = remembered.trim() === '' ? undefined : await artifacts.putText({ kind: 'memory', text: bounded(remembered), work: id })
-    const { name: checkName, run, timeoutSeconds } = approved.check
     await table.put(id, {
       id,
-      events: [{ type: 'admitted', at: now(), key, request, workflow, repository, base, task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked, check: { name: checkName, run, timeoutSeconds } }],
+      events: [{ type: 'admitted', at: now(), key, request, workflow, ...(repository === undefined ? {} : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
     })
     kick()
-    return { work: id, status: 'running', base, key, duplicate: false }
+    return { work: id, status: 'running', ...(base === undefined ? {} : { base }), key, duplicate: false }
   }
 
   const service: WorkService = {
@@ -519,7 +542,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return [...table.entries()]
         .map(([, record]) => fold(record).view)
         .sort((a, b) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : 1))
-        .map((view) => ({ id: view.id, status: view.status, repository: view.repository, admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }))
+        .map((view) => ({ id: view.id, status: view.status, ...(view.repository === undefined ? {} : { repository: view.repository }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }))
     },
     workers() {
       const { states } = rank(workers)

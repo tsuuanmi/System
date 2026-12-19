@@ -55,6 +55,7 @@ export const attemptView = z
     /** Artifacts: what the Worker printed, and the prompt it was given. */
     log: id.optional(),
     prompt: id.optional(),
+    output: id.optional(),
     /** What the Attempt cost, as the Runtime reported it. Absent when it reported nothing. */
     usage: usage.optional(),
   })
@@ -99,9 +100,10 @@ export const workView = z
     /** Why a finished Work ended as it did. */
     reason: z.string().optional(),
     workflow: z.object({ id: z.string(), version: z.number().int() }).strict(),
-    repository: z.string(),
+    repository: z.string().optional(),
+    project: z.string().optional(),
     /** The commit the Task was pinned to at admission. */
-    base: gitTree,
+    base: gitTree.optional(),
     /** The Artifact holding the Task's instructions. */
     task: id,
     /** The Artifact holding the Project's Memory pinned at admission; absent when the Project had none. */
@@ -109,9 +111,10 @@ export const workView = z
     steps: z.array(stepView),
     /** The exact change the Worker produced: one commit on the base. */
     candidate: gitTree.optional(),
+    result: id.optional(),
     check: checkVerdict.optional(),
-    /** `blocked` when the Check failed; `done` when the candidate is on `branch`. */
-    integration: z.object({ state: z.enum(['pending', 'blocked', 'done']), branch: z.string().optional() }).strict(),
+    /** `none` for prose; `blocked` when the Check failed; `done` when the candidate is on `branch`. */
+    integration: z.object({ state: z.enum(['none', 'pending', 'blocked', 'done']), branch: z.string().optional() }).strict(),
     /** No Verifier has judged the outcome. A passing Check is not a verified outcome. */
     acceptance: z.literal('unverified'),
     /** How many events the record holds: the sequence a handoff names. */
@@ -126,7 +129,7 @@ export const receipt = z
   .object({
     work: id,
     status: workStatus,
-    base: gitTree,
+    base: gitTree.optional(),
     /** The idempotency key the Work is recorded under. */
     key: z.string(),
     /** True when this request found the Work it had already admitted. */
@@ -157,15 +160,16 @@ export const operations = {
   }),
   'work.submit': operation({
     summary:
-      'Admit one Work: a Worker carries out the task in a worktree of the repository, and the Check runs on the exact result. ' +
+      'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm. ' +
       'The same request, or the same key, returns the Work already admitted instead of a second one.',
     read: false,
     params: z
       .object({
-        repository: z.string().min(1).describe('Absolute path of a repository the operator approved in the Host Profile.'),
-        task: z.string().min(1).describe('The instructions for the Worker: what to change, and what shows it is done.'),
-        workflow: z.literal('development').default('development').describe('The Workflow. `development` is the one bundled so far.'),
-        ref: z.string().min(1).default('HEAD').describe('The commit, branch or tag the Task starts from. It is pinned to a commit at admission.'),
+        repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
+        task: z.string().min(1).describe('The instructions for the Worker: what to produce, and what shows it is done.'),
+        workflow: z.enum(['development', 'brainstorm']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis.'),
+        project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. Omit with repository.'),
+        ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development. It is pinned to a commit at admission.'),
         tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),
         key: z.string().min(1).optional().describe('An idempotency key. Without one, the request itself is the key; pass a new key to run the same Task again.'),
       })
@@ -173,7 +177,7 @@ export const operations = {
     result: receipt,
   }),
   'work.show': operation({
-    summary: 'Reopen a Work by ID: its status, what it waits for, its Attempts, the candidate commit, the Check Verdict and its Artifacts.',
+    summary: 'Reopen a Work by ID: its status, what it waits for, its Attempts, the candidate or text result, the Check Verdict and its Artifacts.',
     read: true,
     params: z.object({ work: id.describe('The Work ID from the receipt.') }).strict(),
     result: workView,
@@ -182,7 +186,7 @@ export const operations = {
     summary: 'List the Works the Host holds, newest first.',
     read: true,
     params: z.object({}).strict(),
-    result: z.object({ works: z.array(z.object({ id, status: workStatus, repository: z.string(), admittedAt: z.string(), reason: z.string().optional() }).strict()) }).strict(),
+    result: z.object({ works: z.array(z.object({ id, status: workStatus, repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()) }).strict(),
   }),
   'worker.list': operation({
     summary:

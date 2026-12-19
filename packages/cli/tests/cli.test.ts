@@ -70,7 +70,7 @@ test('flags reach the Host with the types its parameters have, a value of - come
   const read = await system(home, ['artifact.read', '--artifact', 'x', '--offset', '10', '--maxBytes', '20'])
   assert.equal(read.status, 0, read.stderr)
   assert.deepEqual(seen, [
-    { repository: '/r', task: 'a long\ntask\n', workflow: 'development', ref: 'HEAD' },
+    { repository: '/r', task: 'a long\ntask\n', workflow: 'development' },
     { artifact: 'x', offset: 10, maxBytes: 20 },
   ])
 })
@@ -85,8 +85,8 @@ test('help lists every operation with its summary, and the help of an operation 
   for (const args of [['help', 'work.submit'], ['work', 'submit', '--help']]) {
     const one = await system(home, args)
     assert.equal(one.status, 0, one.stderr)
-    assert.match(one.stdout, /--repository <string> {2}\(required\) {2}Absolute path of a repository/)
-    assert.match(one.stdout, /--ref <string> {2}\(default "HEAD"\)/)
+    assert.match(one.stdout, /--repository <string> {2}\(optional\) {2}Absolute path of a repository/)
+    assert.match(one.stdout, /--ref <string> {2}\(optional\)/)
     assert.match(one.stdout, /--key <string> {2}\(optional\)/)
   }
   assert.match((await system(home, ['help', 'artifact.read'])).stdout, /--maxBytes <integer> {2}\(default 65536\)/)
