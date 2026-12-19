@@ -104,6 +104,8 @@ export const workView = z
     base: gitTree,
     /** The Artifact holding the Task's instructions. */
     task: id,
+    /** The Artifact holding the Project's Memory pinned at admission; absent when the Project had none. */
+    memory: id.optional(),
     steps: z.array(stepView),
     /** The exact change the Worker produced: one commit on the base. */
     candidate: gitTree.optional(),

@@ -22,6 +22,8 @@ export interface WorkerRequest {
   instructions: string
   /** What the Workflow says of this step, whatever the Task: how such a step is done. */
   stepInstructions?: string
+  /** The Project's Memory pinned at admission: facts about it that stay true. Absent when it has none. */
+  memory?: string
   /** The pinned commit the change is made on. */
   base: GitTree
   /** The Check the result will have to pass, so the Worker can be told what to run before it finishes. */

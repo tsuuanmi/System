@@ -173,6 +173,56 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.deepEqual(work.list()[0], { id: view.id, status: 'succeeded', repository: repo, admittedAt: view.admittedAt })
 })
 
+test('a Project\'s Memory is pinned at admission, bounded, and given to every Attempt; no file is no Memory', async () => {
+  const file = join(home, 'projects', 'repo', 'memory.md')
+  const asked = async (task: string) => {
+    seen.worker = []
+    const view = await finished((await submit({ task })).work)
+    return { view, memory: seen.worker[0]!.memory }
+  }
+  const none = await asked('No file.')
+  assert.deepEqual([none.view.memory, none.memory], [undefined, undefined])
+
+  mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
+  writeFileSync(file, '')
+  assert.equal((await asked('Empty file.')).view.memory, undefined, 'an empty file is no Memory')
+
+  writeFileSync(file, 'The Check needs Node 24.\n')
+  const first = await asked('First.')
+  assert.equal(first.memory, 'The Check needs Node 24.\n')
+  assert.equal(await read(first.view.memory), 'The Check needs Node 24.\n')
+  writeFileSync(file, 'Changed.\n')
+  const again = await submit({ task: 'First.' })
+  assert.equal(again.duplicate, true)
+  assert.equal(work.show(again.work)!.memory, first.view.memory, 'a Work keeps the Memory it pinned')
+  assert.equal((await asked('Second.')).memory, 'Changed.\n')
+
+  const line = `${'x'.repeat(99)}\n`
+  writeFileSync(file, line.repeat(200))
+  const cut = (await asked('Long.')).memory!
+  const kept = Buffer.byteLength(line.repeat(163))
+  assert.ok(cut.startsWith(line.repeat(163)) && !cut.startsWith(line.repeat(164)), 'cut at the last line that fits')
+  assert.match(cut.slice(kept), new RegExp(`^[^\\n]*${Buffer.byteLength(line.repeat(200)) - kept} bytes[^\\n]*\\n?$`), 'one line says how much was left out')
+  assert.ok(Buffer.byteLength(line.repeat(163)) <= 16384)
+
+  rmSync(file)
+  mkdirSync(file)
+  await assert.rejects(submit({ task: 'Unreadable.' }), refused(/memory\.md/))
+  rmSync(file, { recursive: true })
+})
+
+test('two workspaces with one name are refused when the row starts, with both paths', async () => {
+  const other = join(scratch, 'elsewhere', 'repo')
+  // A row that fails to start is logged and provides nothing.
+  const written: string[] = []
+  const write = process.stderr.write
+  process.stderr.write = ((chunk: string | Uint8Array) => (written.push(String(chunk)), true)) as typeof process.stderr.write
+  const second = await boot('work-test', profile, [{ id: 'work', config: { workspaces: [{ path: repo, check: CHECK }, { path: other, check: CHECK }] } }]).finally(() => void (process.stderr.write = write))
+  await second.fiber.dispose()
+  assert.equal(second.get('work'), undefined)
+  assert.ok(written.join('').includes(repo) && written.join('').includes(other), 'the message names both paths')
+})
+
 test('a failing Check blocks integration: the Work fails, the Verdict names the exact commit, and no branch is made', async () => {
   behave.check = async (request) => passing(request, { exitCode: 1, stdout: '', stderr: 'not ok 1 - adds\n' })
   const view = await finished((await submit()).work)

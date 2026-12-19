@@ -22,7 +22,7 @@ export const FINAL_RESULT_SCHEMA = JSON.stringify({
 })
 
 /**
- * The prompt of one Attempt: the role, what the Workflow says of the step, the Task's instructions, where the Worker is and
+ * The prompt of one Attempt: the role, what the Workflow says of the step, the Project's Memory, the Task's instructions, where the Worker is and
  * what System does with its work, and the Check it will have to pass.
  */
 export function prompt(request: WorkerRequest, worktree: string): string {
@@ -31,6 +31,7 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     '',
     `Step: ${request.step}`,
     ...(request.stepInstructions ? ['', request.stepInstructions.trimEnd()] : []),
+    ...(request.memory ? ['', 'Memory of this Project: facts about it that stay true, written by the operator and by coordinators.', '', request.memory.trimEnd()] : []),
     '',
     'Instructions:',
     request.instructions,
