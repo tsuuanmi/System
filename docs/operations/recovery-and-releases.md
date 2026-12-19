@@ -74,8 +74,11 @@ Steps, with `<...>` for what differs between machines:
    home, and remove the link afterwards. Never copy a token file or a login
    directory. A Codex login renews its refresh token inside its directory
    ([Runtime](../../packages/runtime/README.md)), so a copy goes stale and can
-   sign the original out. Rehearse while the installed Host has no Work running,
-   because the two would use the same logins.
+   sign the original out. A login carries one Attempt at a time within a Host;
+   Hosts do not know of each other. Rehearse either while the installed Host has
+   no Work running, or give the rehearsal only Accounts the installed Host is not
+   running a Work on at that moment (`system work show` names the Workers of its
+   running Works).
 4. **Works.** Submit, and check what each must show:
    - on each Runtime, one `development` Work whose Task can be met: it ends
      `succeeded` with a passing Check and a report that says `met` for each
@@ -86,7 +89,8 @@ Steps, with `<...>` for what differs between machines:
      that offers it;
    - one Task that does not fit its Workflow: it is refused, each path named.
 
-   The structured Task release was rehearsed with four Works in three minutes.
+   A structured Task release rehearsal with four Works whose Tasks take a Worker
+   seconds takes about three minutes.
 5. **Afterwards.** Stop the rehearsal's Host by its own process ID, remove the
    `accounts` link, and look for process scopes the run left behind:
    `systemctl --user list-units --all 'dsh-subprocess-*'`.
