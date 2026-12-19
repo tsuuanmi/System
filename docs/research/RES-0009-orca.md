@@ -222,8 +222,11 @@ so a caller comparing independent Hosts must use Host + Work + Attempt
 identity and its current observation generation. In a fake A→B→A read with
 equal IDs, let A's old USD result arrive after the switch. B's token-only
 result stays “USD unknown,” not zero or a carry-over. An intentional aggregate
-labels a known subtotal as incomplete. Use existing views, not a pricing
-engine or a telemetry service.
+labels a known subtotal as incomplete and groups by Host-scoped project
+identity, never by label. Orca [now picks its top project by key](https://github.com/stablyai/orca/blob/94591abbae741fa5e8590423289e200898dd51e8/src/main/usage/rollups/highest-usage-key.ts#L18-L24);
+in the same fixture, two identically named projects with 6 tokens each must
+not outrank a third project with 9. Use existing views, not a new rollup,
+pricing engine or telemetry service.
 
 **Do not inherit authorization across projects.** Orca's replacement-Host
 flow [checks ownership, registration and folder presence per project](https://github.com/stablyai/orca/blob/dfbb75586cee2d3cbadcb5a830094ca2d86c156a/src/main/persistence/moving-wsl-projects/cutover-recovery/wsl-move-new-host-release.ts#L153-L179).
@@ -260,16 +263,14 @@ automatic crash capture or a telemetry pipeline.
 
 ## Action plan for System
 
-Use the [PLAN](../../PLAN.md) to order work. O1/O2 qualify workspace and
-process ownership; T1 owns receipt recovery and T4 owns review fixtures.
-The rows below add Orca-specific controls, not a competing roadmap.
+The [PLAN](../../PLAN.md) orders work. O1/O2 cover workspace ownership and
+exit; reuse [T1/T4](RES-0008-t3-code.md#action-plan-for-system) for receipt
+recovery and review freshness.
 
 [System's existing Worktree helper](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/git/src/index.ts#L139-L154)
 keeps the pinned detached workspace; the
 [Runtime finalizer](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/runtime/src/index.ts#L127-L171) is where
-checkout ownership should first be tested. A
-[restarted Host](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/host/tests/work.test.ts#L194-L220) finds the
-same Work and reports a lost Attempt; that is not proof of process exit or resume.
+checkout ownership should first be tested.
 
 | Priority / owner | Smallest change or discriminating test | Exit evidence |
 | --- | --- | --- |
@@ -283,6 +284,4 @@ same Work and reports a lost Attempt; that is not proof of process exit or resum
 
 Use disposable workspaces, stand-in processes and no real provider or connector.
 Do not infer remote authorization from the current local caller contract or an
-MCP read-only hint. The separate
-[T3 plan](RES-0008-t3-code.md#action-plan-for-system) owns receipt and
-freshness tests; reuse the same fixtures where they overlap.
+MCP read-only hint.
