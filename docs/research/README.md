@@ -14,5 +14,6 @@ and describe what would justify adoption. A report does not establish product po
 - [RES-0008 — T3 Code Evaluation](RES-0008-t3-code.md) — active — Evaluate T3 Code thread continuity, exact-context review and client freshness without adding another System control plane
 - [RES-0009 — Orca Evaluation](RES-0009-orca.md) — active — Orca's workspace lifecycle, remote access and Bots, and what System should adopt or leave at the caller boundary.
 - [RES-0010 — DSH 0.3 Stack Qualification](RES-0010-dsh-0-3-stack-qualification.md) — active — DSH 0.3.0-rc.4, Cordis 4.2.1 and MCP SDK 2.6.0 resolve together and boot a Host unpatched from one Cordis configuration file; four known DSH faults remain and none needs a patch yet.
+- [RES-0011 — Claude Projects and Claude Code Evaluation](RES-0011-claude.md) — active — Reuse Claude Projects and Code without duplicating coordination, Work evidence or authority.
 - [RES-0012 — AI-Native SDLC Playbook Evaluation](RES-0012-ai-native-sdlc-playbook.md) — active — A vendor playbook for an agent-run development lifecycle confirms System's artifact chain and shows its gaps on the review side.
 <!-- docs:end index:research -->

@@ -4,7 +4,7 @@ type: research
 status: active
 created: 2026-12-19
 summary: Evaluate T3 Code thread continuity, exact-context review and client freshness without adding another System control plane
-related: [governance/documentation]
+related: [RES-0009, RES-0011, architecture/system-architecture, governance/documentation]
 ---
 
 # T3 Code Evaluation
@@ -26,9 +26,27 @@ related: [governance/documentation]
 
 The pinned [root license](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/LICENSE) is MIT (T3 Tools Inc.). That is not permission to reuse the [branding](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/TRADEMARK.md) or hosted services; any actual code port must verify file-specific and dependency notices and retain required attribution. This report ports no code.
 
-## First bounded trial
+## First fit in System
 
-Use a synthetic Host and caller fixture; no product surface is assumed. Baseline: reopen the same Work without the proposed projection. Candidate: one status response with Work identity, checked subject, state age, waiting reason/owner, and evidence references. Keep the trial read-only except for simulated operations.
+[The existing Host fixture](https://github.com/tsuuanmi/System/blob/5cd01684036e34c843f1dd33768b4745d9e2fbe3/packages/host/tests/work.test.ts#L85-L121)
+already reopens the same Work by ID from a fresh MCP caller and reads its exact
+Check and Artifact evidence, with acceptance still unverified. The separate
+[Host-loss fixture](https://github.com/tsuuanmi/System/blob/5cd01684036e34c843f1dd33768b4745d9e2fbe3/packages/host/tests/work.test.ts#L189-L215)
+finds the Work with a lost Attempt; this is not resumption.
+
+A later [T3 connection snapshot](https://github.com/pingdotgg/t3code/blob/ceac7e8b3d4b29384ee13721b9859e75102186a1/docs/internals/09_connection-runtime.md#L43-L88)
+still distinguishes a live connection from fresh data and does not replay
+mutations on reconnect. Borrow that behavior for existing Work reads, not a
+second timeline. A small first test is
+[Artifact paging](https://github.com/tsuuanmi/System/blob/5cd01684036e34c843f1dd33768b4745d9e2fbe3/packages/artifacts/src/index.ts#L124-L148):
+with a legal byte limit smaller than the leading UTF-8 character, require a
+precise error or a page that advances within the byte limit without changing
+the text. This is a source-observed edge, not a production incident.
+
+## Follow-up trial
+
+Use a synthetic Host and caller fixture; no product surface is assumed. Baseline: reopen the same Work without the proposed projection. Candidate: one status response with Work identity, checked subject, state age, waiting reason/owner, and evidence references. Keep the trial read-only except for simulated operations. Effect and Approval
+scenarios below are future fixtures, not current Development behavior.
 
 1. **Recovery:** Disconnect after a simulated effect accepts but before the receipt arrives; restart and reopen twice with reconciliation unavailable. Both reads show the same Work and unresolved outcome with no repeated mutation. Make reconciliation available and verify it records the applied result exactly once. A lost provider process is not evidence of settlement.
 2. **Stale and partial reads:** Feed duplicate/reordered events, an outdated cursor, and a multibyte over-limit entry. Do not move the cursor ahead of applied state, discard the large entry silently, or mark an unlisted Work deleted. Provide a route to full evidence. Switch the commit while the old result is cached; the old Verdict cannot qualify the new head.

@@ -17,7 +17,8 @@ integration gate would let a non-building change become the next Work's base.
 Use a single scoped Check. Turn off every other control
 that building System does not need yet, so development is not slowed by limits
 that protect nothing so far, and document the event that turns each back on.
-System is stable when all of them are on.
+Re-enabling them is necessary, not sufficient, for
+[stable release qualification](../requirements/stability.md).
 
 ## Decision
 
@@ -31,9 +32,9 @@ same integration branch, then the DSH Sandbox. Keep integration writes serialize
 No operation asks for operator Approval in this phase. Every operation of the
 caller contract runs when it is called, through MCP or the command line, with no
 confirmation, hold or Approval record. The two routes are generated from one
-operation table, so they offer the same operations. This is safe only because
-nothing a Work does leaves the machine: integration is a local branch, and a Work
-cannot push, publish or cause an external Effect. Approval as
+operation table, so they offer the same operations. Integration creates a local
+branch; there is no supported Work push, publication or external Effect operation.
+That does not mean a Worker or Check cannot access the network. Approval as
 [ADR-0008](ADR-0008-mcp-tasks-events-and-operator-approval.md) describes it returns
 before a Work can do any of those, and before sensitive Work is admitted.
 
@@ -44,13 +45,11 @@ operator may accept the result manually without recording missing or unverified
 evidence as a pass.
 
 Development Work is limited to an explicitly approved, non-sensitive workspace.
-No sandbox is used in this phase. The Claude Code CLI's own sandbox for a Worker's
-commands and the bubblewrap containment of the Check are present and off;
-`sandbox: true` on the `claude-code` and `checks` rows turns each on. With them
-off, a command a Worker runs and the Check have the operator's own access: the
-disk, the home and the network. That is what lets a Worker install and run a
-repository's toolchain. It is acceptable only because the workspaces hold nothing
-sensitive and a Work pushes nothing.
+Worker and Check containment are off by default; see the row settings in the
+Development Profile. With them off, commands have the operating-system user's
+access to disk, home and network. Workspace approval scopes admission, not
+isolation. Do not use this mode where those commands could reach unrelated
+sensitive data or credentials.
 
 What stays is not a boundary: the Host's environment is kept from the Worker and
 the Check, the Read and Edit tools are refused the Host home, an Account's token
@@ -72,8 +71,8 @@ for qualification order.
 
 - 2026-12-19: operator Approval is off in this phase, and the MCP server and the
   command line are generated from one operation table. The first slice has no
-  operation whose result leaves the machine, so a confirmation protected nothing
-  and slowed every run.
+  Work publication or external Effect operation; confirmations added no
+  publication control and slowed every run.
 - 2026-12-19: no sandbox in this phase, by the operator's decision. The CLI's
   sandbox for a Worker's commands and the containment of the Check are off by
   default, one setting each. With the sandbox on, a Worker had no network and

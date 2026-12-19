@@ -11,7 +11,7 @@ related: [architecture/system-architecture, architecture/component-boundaries, r
 
 ## Context
 
-System needs composition, storage, process lifecycle, credentials and a way to isolate Attempts. It also needs an official MCP client boundary. The [Philosophy](../requirements/philosophy.md) favors composing maintained tools over building a parallel framework.
+System needs composition, storage, process lifecycle, credentials and a way to isolate Attempts. It also needs an MCP server boundary built with the official SDK. The [Philosophy](../requirements/philosophy.md) favors composing maintained tools over building a parallel framework.
 
 | Course | Benefit | Cost |
 | --- | --- | --- |
@@ -23,7 +23,7 @@ System needs composition, storage, process lifecycle, credentials and a way to i
 Build on DSH and Cordis, and on the official MCP SDK. The operator decided this on 2026-12-19.
 
 - **Composition** is a DSH Profile on Cordis: a list of Plugin rows, each enabled or disabled. System adds no plugin framework, no discovery beyond the Profile and no agent loop of its own.
-- **Storage, process supervision, credentials and the Sandbox** come from DSH packages. **Callers** reach System through MCP, using the official SDK.
+- **Storage, process supervision, credentials and the Sandbox capability** reuse DSH packages. See the [Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase) for what is enabled. MCP and the CLI share the caller contract.
 - **Work, evidence and operator authority are System's own.** A DSH session or a Cordis context never owns Work. Clients share the application contract; adapters do not import each other; Workflow definitions are data. Add a package only for a clear ownership or dependency boundary.
 - **Version candidates.** Qualify the published versions linked under [Stack and reuse](../architecture/system-architecture.md#stack-and-reuse) together before pinning them. Reassess each patch against the selected revision: application is not evidence that a patch is necessary or that its behavior is correct.
 - **Reuse order.** Prefer supported existing tools as supplied; adapt a proven implementation only where needed, recording its source, revision and license. Build only missing Work-spine behavior. One end-to-end run demonstrates the tested path, not readiness for every client, provider or recovery case.

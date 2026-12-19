@@ -15,6 +15,8 @@ Individually passing changes can fail together, and a branch can move after appr
 
 ## Decision
 
+### Proposed release safeguards
+
 Apply the approved gates to the exact candidate against its integration tip. Serialize updates and advance only if the base still matches; otherwise recompose and recheck. Reconcile an unknown push by readback. Worker preflight gives feedback, not acceptance evidence.
 
 Use pull-request, integration and release tiers with conservative affected selection. Include transitive dependents; when coverage is uncertain, broaden the suite. Reuse a pass only when subject, criteria and environment still match. Measure slow checks and defects first caught late before changing tier membership.
@@ -47,15 +49,15 @@ Host ran before, which is the way back.
 
 A Host runs one release of `main` from an install in its home and takes the next one
 with `system update` ([setup guide](../operations/setup.md#update-and-go-back)). The
-update is the gate between a merged commit and a running Host:
+update gates installation and startup, not stable release qualification:
 
 - It installs the release from the lockfile and boots it once on a copy of the
   operator's settings. A release that does not boot is never switched to.
-- It waits until the Host has no unfinished Work, without a limit and with no way to
-  force it, and then switches and restarts. There is no drain protocol: a new Work
-  submitted while it waits is waited for as well.
-- The Host must answer ready from the new commit. Otherwise the update puts the
-  release before back and restarts again, so a failed release is not left active.
+- A managed update waits for observed running Work to finish before switching.
+  There is no admission drain; avoid submitting new Work during an update.
+- Readiness checks the serving process and release root. When the updater detects
+  a failed restart, it attempts to restore the previous code and reports whether
+  that Host answers. This does not prove recovery from every update failure.
 - It runs no Check. The Check ran on that commit before the merge into `main`.
 
 The update switches code only; a release that changes what the store holds needs its

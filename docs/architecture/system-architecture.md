@@ -13,8 +13,25 @@ Callers coordinate with the operator; execution tools do not own Work or
 decide whether it is accepted. System builds on DSH and Cordis for composition
 and on the MCP SDK at the caller boundary ([Stack and reuse](#stack-and-reuse));
 Work, evidence, authority and recovery remain System's own and independent of
-them. These views do not assert an implementation, deployment topology or
-package layout.
+them. The diagrams describe the target. The implemented slice is stated separately.
+
+## Current Development slice
+
+One Linux Host owns the Work ledger. MCP and CLI expose the same caller
+operations. The only callable Workflow is `development`: one local Claude Code
+Worker or an explicitly configured Codex Worker uses a Git worktree. One Check
+judges the exact candidate before creating a local `system/<work>` branch. That
+pass is not acceptance. See the [Work package](../../packages/work/README.md)
+and the [Development Profile](component-boundaries.md#profile-and-the-development-phase).
+
+The current MCP server speaks stdio to its caller but still calls the Host over
+a filesystem Unix socket. The Host also takes a separate Linux abstract-socket
+lock before boot. Stdio alone does not qualify the Host on a socket-restricted
+environment. A boot report only describes mounted rows; use a disposable home
+for probes because boot can reconcile Work. An in-process route is a proposal,
+not a fallback; it must retain
+the same validated operations, one owner per store, and the required execution
+boundaries. An interrupted Attempt is currently recorded as lost, not resumed.
 
 ## Target architecture
 
@@ -23,7 +40,7 @@ caller, the Work control plane and its replaceable execution capabilities.
 
 ```mermaid
 flowchart TB
-    Caller["Claude Projects / Coordinator<br/>Example caller for intent and coordination"]
+    Caller["Claude Projects / Coordinator<br/>Example caller for goal and coordination"]
     Plan["Research planning (optional)<br/>Proposes a strategy and an experiment plan"]
     Core["System<br/>Work · Artifact · Verifier<br/>Admission, capability matching, provenance, recovery and verification"]
 
@@ -56,14 +73,13 @@ flowchart TB
     class Coding,Web,Models,Tools execution
 ```
 
-The Claude Projects coordinator, the optional planner and the Workers mirror
-the coordinator, "Professor" and Workers arrangement Anthropic has described
-for multi-agent research; here the Workers may differ in provider, model,
-Runtime and Machine. Claude Projects is an example, not a required provider.
-The planner offers advice; it does not admit Work,
-approve results or dispatch Workers. The caller can submit directly without it.
-System dispatches only when capability, data access, environment and authority
-match. Each execution path in the diagram is a candidate, not proof of support.
+Claude Projects is an example caller, not a required provider; optional
+planning is advisory and never grants authority. A caller device submits or
+reads Work, a Machine provides execution resources, and an Account provides
+an authorized provider identity. Access to one grants neither of the others.
+A separate execution Machine must prove identity, approved data scope, isolation
+and reconciliation after disconnect; it must not own another ledger. See the
+[Claude evaluation](../research/RES-0011-claude.md) for the reuse boundary.
 
 ## Logical components
 
@@ -90,9 +106,9 @@ flowchart TB
     Effect --> Destinations["Effect adapters"]
 ```
 
-The controller is the only authority over Work transitions. Before a merge it
-runs the repository's **Check** on the exact change; it calls a **Verifier**
-only where a Workflow asks for one. A **Task** carries
+The controller is the only authority over Work transitions. A repository
+**Check** judges the exact integration candidate. In the target, the controller
+calls a **Verifier** only where a Workflow asks for one. A **Task** carries
 instructions and scope, optionally for an **Item** under an **Intent**.
 Admission creates **Work**: one direct Task or a resolved **Workflow**, with
 separately tracked **Attempts** for steps. Admission validates scope,
@@ -103,11 +119,11 @@ Changing a definition does not rewrite admitted Work.
 Workflows may compose Workers, verifiers and effects; they cannot acquire
 credentials, install a dependency, grant egress or authorize an effect.
 A schedule is a caller under preauthorized rules, not a second planner or
-Work ledger. The Host resumes admitted Work; only the caller selects Items.
+Work ledger. Recovery should preserve the same admitted Work; only the caller selects Items.
 
 ## From submission to evidence
 
-This sequence shows a Workflow with a verification step and an optional
+This target sequence shows a Workflow with a verification step and an optional
 external effect. Some Work only delivers an Artifact.
 
 ```mermaid
@@ -151,6 +167,8 @@ Work does not prove its entire Intent.
 
 ## Recovery and trust boundaries
 
+These are target properties; the current Development scope is narrower.
+
 - **Reattach, don't resubmit.** Record dispatch before execution and serialize
   Work transitions with their command receipts. Replay observations without
   calling models again or rerunning completed steps. Retry reads, idempotent operations or
@@ -170,9 +188,8 @@ Work does not prove its entire Intent.
   delegation. Enforce credentials, data locality and egress outside
   untrusted Workers and candidate code; a worktree is not a sandbox.
 - **Development phase.** The [Profile rule](component-boundaries.md#profile-and-the-development-phase)
-  limits the approved scope while the DSH Sandbox is disabled. Containment of
-  the Worker and executable Check commands still matters; a successful build
-  does not qualify isolation.
+  limits the approved scope while the DSH Sandbox is disabled. Worker and Check containment defaults are also off. Workspace approval scopes
+  admission, not OS-level access; a successful build does not qualify isolation.
 
 ## Stack and reuse
 
@@ -198,14 +215,14 @@ qualification.
 | Composition, plugin lifecycle, Profile | Cordis and DSH app boot | The choice of Plugins in the Host's Profile; loading one grants no authority. |
 | Durable storage | DSH storage on SQLite | The Work ledger, its transitions and receipts. |
 | Starting and supervising processes | DSH subprocess | Attempt records, retries and reattachment. |
-| Isolation of execution | DSH local Sandbox (the `sandbox` row) when qualified; approved containment for the first slice | Require effective isolation for the Worker and candidate Check. |
+| Isolation of execution | DSH local Sandbox (the `sandbox` row) and separate Worker and Check containment when qualified | Require effective isolation for the Worker and candidate Check. |
 | Credentials | DSH credentials | Which Account a Worker may use; credentials are never Artifacts. |
 | Attachments, atomic writes, output retention, command line | DSH helper packages | Only the wiring. |
 | Config schema | schemastery, zod | The schemas of Tasks, Workflows and caller operations. |
 | Caller boundary | Official MCP SDK | The caller operations, their receipts and the Approval path. |
 | Workers | Claude Code, and Codex since its adapter carried one Work end to end. Antigravity and permitted browser runtimes are candidates that require separate qualification. | Runtime adapters and the choice of Worker for each step. |
 | Callers | Claude Code for the first slice; Claude Projects as a target caller | Nothing: a caller coordinates, the Host owns Work. |
-| Repository work | git worktrees, GitHub pull requests | Exact capture of a change and its merge after the Check. |
+| Repository work | git worktrees, GitHub pull requests | Exact capture and local integration after the Check. |
 | Timers | systemd | Nothing: a timer starts a caller. |
 | Toolchain | Node.js, pnpm, TypeScript | Nothing. |
 
