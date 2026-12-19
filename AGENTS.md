@@ -16,9 +16,9 @@ own Work ([Plan](PLAN.md)).
 - Commands, where tests live and what proves a claim: [.agents/project.md](.agents/project.md). A new machine: the [setup guide](docs/operations/setup.md). Which skill fits a task: [.agents/README.md](.agents/README.md).
 - **The Check** is `pnpm check`: typecheck, then every test. It is the one gate on a pull request to `dev`, so run it before every push.
 - A change of behaviour starts with a test seen red for the predicted reason. A test of the Host boots a real one in a temporary home, with `SYSTEM_HOME` set by the test.
-- Facts about DSH, Cordis or a plugin's shape come from the installed version through the `dsh-doc` skill, not from memory.
+- DSH is used as a library of plugins on Cordis, not as an application. Facts about DSH, Cordis or a plugin's shape come from the installed version through the `dsh-doc` skill, not from memory.
 - Sources are TypeScript that Node runs directly: erasable syntax only, relative imports with the `.ts` extension, no build output.
-- A stack version is chosen once, in the catalog of `pnpm-workspace.yaml`; a `package.json` says `catalog:`. A new dependency with an install script gets an explicit `allowBuilds` answer, `false` unless the script is needed. The install is trimmed by `.pnpmfile.cjs`; a package DSH's launcher newly imports is added there.
+- A stack version is chosen once, in the catalog of `pnpm-workspace.yaml`; a `package.json` says `catalog:`. A new dependency with an install script gets an explicit `allowBuilds` answer, `false` unless the script is needed. The Host installs only the plugins its Profile (`packages/host/cordis.yml`) names: a row and its package are added together, and removed together.
 
 ## Reuse before building
 

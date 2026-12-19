@@ -13,7 +13,7 @@ From the repository root.
 | Build | None: Node runs the TypeScript sources. `pnpm typecheck` is the compile check |
 | One test | `node --test [--test-name-pattern '<name>'] <file>` |
 | Affected tests | The test files of each package you changed: `node --test "packages/<package>/tests/*.test.ts"` |
-| Full checks | `pnpm check` (typecheck, then every test), about 10 seconds. CI runs the same command: `.github/workflows/check.yml` |
+| Full checks | `pnpm check` (typecheck, then every test), about 5 seconds. CI runs the same command: `.github/workflows/check.yml` |
 | Typecheck, lint | `pnpm typecheck`; no linter yet |
 | Docs checks | `python3 scripts/docs.py check`, `python3 scripts/docs.py sync --check`, `python3 scripts/docs.py impact origin/dev`. CI runs them on a pull request that touches documents: `.github/workflows/docs.yml` |
 | Stack upgrades | Dependabot proposes new versions as pull requests to `dev` (`.github/dependabot.yml`, active once `main` holds it); the Check qualifies each one |
