@@ -146,6 +146,43 @@ create the local ref once without rerunning Worker or Check. Keep result
 durability distinct from process survival, as T3 does for a
 [pending capture effect](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/orchestration-v2/ProviderRuntimeRecoveryService.ts#L267-L287).
 
+## Running independent Works in parallel
+
+**Baseline.** At System `04b9838` a Host can admit several Works but executes one
+at a time: the [pump picks the oldest unfinished Work](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/work/src/index.ts#L338-L384)
+and waits for its Worker, Check or integration before selecting again.
+[Admission is separately serialized for receipt deduplication](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/work/src/index.ts#L526-L534).
+The [barrier test](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/work/tests/work.test.ts#L348-L371)
+shows three Works counted as running with only one Worker entered. More
+Accounts or concurrent quota reads do not change that. Within one Work the
+[reducer selects one step in order](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/work/src/record.ts#L244-L274);
+the two brainstorm proposals are blind to one another, not simultaneous.
+
+**What to learn from T3.** T3
+[checks active runs per Thread](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/orchestration-v2/ProjectionStore.ts#L8974-L8987)
+and [preserves order within queue lanes](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/orchestration-v2/QueuedRunOrder.ts#L30-L71).
+Its [effect worker uses bounded in-flight permits](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/orchestration-v2/EffectWorker.ts#L1134-L1225),
+separate from what a waiting caller sees. A soft wait expiring does not
+prove the underlying operation has stopped. This shows how unrelated lanes can
+make progress without allowing two moves through the same owner. A Thread
+is not an Account or repository lock, and delegated-launch bounds are not
+proof of provider-wide response concurrency. One upstream [fixture starts Codex and Claude at the same checkout path](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/stories/ProviderTurnStart.story.ts#L212-L246): do not infer a workspace write lock from Account admission. Do not import the thread store,
+outbox, scheduler or startup limits wholesale.
+
+| Stage | Change in existing packages | Proof before expanding |
+| --- | --- | --- |
+| **0 · `work`: choose the oldest eligible Work, still one slot** | Distinguish a blocked Work from a slot already occupied; a missing capability, a busy Account and an unknown start/exit are different states. Bound quota observation and keep explicit retry/stop rules, not idle polling. | An older Work without an eligible Worker does not block independent ready Work; when eligible again, it wins over newer eligible work. No duplicate admission and no stale wait reason. |
+| **1 · `work`, `runtime`, `git`: opt-in two active Workers** | Keep default one; claim one Attempt per Work and one active Attempt per proven Account/login identity, with a conservative Host cap of two. Serialize re-read/claim/dispatch and exact Attempt settlement in the existing controller; await execution outside that mutation lane. Start with distinct approved repositories and disposable worktrees; keep Check and branch writes serial. A linked checkout is not a new repository: use canonical Git common-dir identity, not just the [checkout root](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/git/src/index.ts#L117-L129). | With barriers, hold A1 in repo A. A2 on a linked checkout of A waits; B on another repo starts before A1 finishes; independent C waits at cap. Release B, C can start; A2 still waits until A1's Check and local integration settle. Control: distinct repos with one Account or two aliases never overlap. Measure actual Worker start/end, peak concurrency and queue wait versus cap one. |
+| **2 · `host`, `verification`: qualify crash recovery, then expand only if measured** | For the production gate of Stage 1, stop admitting during drain, retain queued Work, track every in-flight claim, and reconcile unknown exits before releasing a slot. Keep exact Check subject and serialized branch writes. Parallel Checks require independently scoped writable caches, toolchain and other shared resources; do not enable another Check slot by default. | Use fake Workers and Checks to prove lost-reply, cancellation, idle wake and two restarts produce no duplicate dispatch or wrong-subject result. Let a stale callback arrive after replacement; it cannot settle a newer Attempt. No release, push, provider or real Account needed for the fixture. |
+
+Do not implement same-Work step parallelism or same-target branch concurrency
+in this slice. The [Development profile](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/docs/architecture/component-boundaries.md#L74-L85)
+requires the full Checks before concurrent Workers can submit candidates to the
+same integration branch, and branch updates remain serialized. Worktree
+separation alone is not a containment or acceptance guarantee. See the
+[Orca dispatch controls](RES-0009-orca.md#parallel-dispatch-and-resource-ownership)
+for the narrower claims to enforce at launch and exit.
+
 ## Action plan for System
 
 The [existing Host fixtures](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/host/tests/work.test.ts#L85-L124)

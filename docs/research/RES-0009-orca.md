@@ -136,6 +136,30 @@ Attempt but must not freshen the replacement's state. This tests the
 [Attempt quota assignment](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/work/src/index.ts#L268-L270)
 using stand-ins, not a live Account incident.
 
+## Parallel dispatch and resource ownership
+
+Orca [documents parallel starts with distinct Tasks and worktrees](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/cli/skills/guides/orchestration/references/parallel-start.md#L1-L26).
+Its suggested start batch size is caller guidance, not an active-Worker cap. The [ready list is ordered by creation](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/runtime/orchestration/db/tasks/task-store.ts#L138-L162);
+[the start claim runs inside a write transaction](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/runtime/orchestration/db/tasks/task-start-claim.ts#L14-L30)
+and refuses a second start while remote placement is reserved. This protects
+one Task's dispatch; the caller still chooses what to start. Neither a
+ready-list filter, nesting depth nor a [per-terminal memory limit](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/docs/site/content/docs/remote-servers.mdx#L236-L250)
+establishes a global or Account concurrency cap, automatic fairness or quota
+independence. No live concurrent provider turns were measured.
+
+**System application.** Copy the reservation rule, not the Run or worker
+fleet manager. Before launching, bind each claim to the exact Work, step and
+Attempt plus the eligible Account and target resource. Two scanners must not
+choose the same next step. A busy slot is not missing capability or spent
+quota; rank only eligible, idle identities, avoid an unbounded quota probe
+stalling other owners, and let an unrelated ready Work make progress. An
+unknown termination holds the affected claim until reconciled, but must not
+pretend another independent resource is occupied. Keep publish and merge
+outside this experiment. The
+[T3 study's staged trial](RES-0008-t3-code.md#running-independent-works-in-parallel)
+owns the cap/two-repo barrier fixture; extend O1/O2 with wrong-owner cleanup
+and late completion rather than maintaining a second concurrency plan.
+
 ## Action plan for System
 
 [System's existing Worktree helper](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/git/src/index.ts#L139-L154)
