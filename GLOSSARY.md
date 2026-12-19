@@ -6,12 +6,13 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | --- | --- |
 | Intent | The goal and reason for delegating it, including the desired outcome and relevant limits. |
 | Outcome | The state the operator wants. A successful run can support it without proving it. |
+| Accepted outcome | A Work whose pull request a Coordinator merged into the integration branch. For a Work that has no pull request, acceptance stays unknown until someone records that its result was used. |
 | Task | The unit of work: the request a Work carries, pinned when it is submitted. It states a goal and its Acceptance criteria, in the form its Workflow asks for. A plan that was not submitted is not a Task. |
 | Acceptance criterion | One requirement of a Task, under an ID that stays the same. A Worker reports each as met, unmet or blocked, with its evidence. That report is the Worker's statement, not a Verdict. |
 | Repair | A Task that names an earlier Work and continues from its result, to fix what a review or a run found. |
 | Workflow | A versioned configuration of steps, dependencies and checks. It says what a Task for it must hold. A Task need not be split into multiple steps. |
 | Project | An approved workspace under a name, with its Check and its Memory. |
-| Memory | Facts about a Project that stay true and are not in its repository; the Host gives them to every Worker. |
+| Memory | Facts about a Project on one Host that stay true and do not belong in its repository, such as where a tool is on that machine; the Host gives them to every Worker. What is true of the repository is written in the repository. |
 | Work | One durable run of a Task. A retry can create another Attempt without replacing the Work. |
 | Pull request | The record of a Work that changed a repository: where its Task and its evidence are read, where it is reviewed, and what a Coordinator merges. A Work that changes no repository has none. |
 | Attempt | One execution of a step by a Worker or Verifier. |
@@ -25,6 +26,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Approval | An Operator's recorded decision on a pending action, bound to the exact subject it covers. |
 | Effect | An authorized external change, such as publishing a result. A successful Attempt does not authorize it. |
 | Operator | The person who delegates work and makes decisions reserved for human approval. |
+| Operator act | A decision asked of the Operator, or a command the Operator has to type, so that a Work can go on. |
 | Coordinator | Whoever acts for an Operator towards the Host: writes Tasks, submits Works, reads their results, reviews and merges. A coding-agent session, a schedule under rules the Operator approved beforehand, or the Operator at the command line. A chat thread is not the Work record. The program it reaches the Host with is a client, a plain word and not a term. Earlier called Caller; do not use that word for the role. |
 | Host | The System service responsible for durable Work, policy and evidence. Distinct from the machine it runs on. |
 | Worker | An eligible executor; it may use an account, model, deterministic tool or runtime. |

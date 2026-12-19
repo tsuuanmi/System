@@ -209,7 +209,7 @@ $EDITOR ~/.system/projects/System/memory.md
 | Topic | Behaviour |
 | --- | --- |
 | Who reads it | The Host, when a Work is admitted. Every Worker of that Work gets the text in its prompt, before the Task. A change to the file reaches the Works admitted afterwards. |
-| What belongs in it | Facts that stay true and that a Worker needs: where the toolchain is on this machine, what never to touch, conventions the repository does not state. No secret, and nothing only a coordinator needs. |
+| What belongs in it | Facts about this machine and this Host that stay true and that a Worker needs: where the toolchain is, what never to touch here. A rule or a convention of the repository belongs in the repository, where a pull request reviews it. No secret, and nothing only a coordinator needs. |
 | Size | 16 KiB reach a Worker. A longer file is cut at a line, and the Worker is told that it was cut. |
 | Seeing what a Worker was told | `system work show --work <id>` names the `memory` Artifact and each Attempt's `prompt`; `system artifact read --artifact <id>` prints either. |
 | Who writes it | You, and a session that coordinates the work. A Host never writes it, and a Worker cannot. |

@@ -39,8 +39,12 @@ From the repository root.
 | A plugin is mounted, or disabled | The same report: `"state": "mounted"` or `"disabled"` |
 | Merged into `dev` | After `git fetch`: `git merge-base --is-ancestor <commit> origin/dev` |
 | A stack version is in use | `pnpm-lock.yaml`, or `pnpm why <package>` |
+| A change at a boundary with the outside works: an agent CLI, the processes of the machine, the git host, the update path | One real run on a Host booted on its own `SYSTEM_HOME`, with its output in the pull request. A test with a stand-in is not this evidence |
+| A commit is fit to release | A Host booted from that commit on its own `SYSTEM_HOME` carried one Work on each enabled Runtime. When the update path changed: `system update` and the way back ran on a scratch home |
 
 ## Rules
 
 - A Host test never uses the default Host home: it passes `SYSTEM_HOME`.
 - A test that can hang gets a bound that fails it, as `spawnSync`'s `timeout` does in the boot tests.
+- A stand-in refuses what the real program refuses.
+- A test meets what the code meets on a real machine. A change that deletes a test, skips it, loosens it or runs it in an isolation that hides the machine says so, and a review names each such test.

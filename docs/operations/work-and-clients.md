@@ -51,7 +51,8 @@ it yet, so the Coordinator does, in the shape the Host will use:
    and the cost. Leave out the Memory and anything that may not be published.
 3. Review on the pull request with a comment review. The first line of a comment an
    agent writes names its role and its model, such as `**Coordinator (model name)**`.
-   Post your own proof of the tests there too.
+   Post your own proof of the tests there too: what you ran for real, and every
+   test the change deleted, skipped, loosened or isolated.
 4. To fix what a review found, submit a repair: a Task that names the Work, with
    the pull request's branch as its ref. Push its candidate to the same branch.
 5. When the check named `check` has passed and no conversation is open, mark the
