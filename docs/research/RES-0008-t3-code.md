@@ -241,8 +241,14 @@ Attempt's observation or change routing to expose this distinction.
 For `runtime`/`work`, test an absent fake executable beside a present
 runtime whose optional quota read times out. The first is unavailable with
 an actionable reason; the second remains quota-unknown and can run if
-otherwise eligible. Reuse the existing Worker view. Do not auto-install or
-copy a model fallback.
+otherwise eligible. T3 [derives session capabilities from its Initialize result
+and session setup](https://github.com/pingdotgg/t3code/blob/290357719a7cc4c71c41de7bd84706f89471e794/packages/provider-acp/src/server/adapter.ts#L1152-L1189).
+Extend the same offline `runtime` fixture: the [Codex quota probe](https://github.com/tsuuanmi/System/blob/301131ed4a89654bea32b20953240eb0be0899d9/packages/runtime/src/codex.ts#L178-L205)
+currently checks the matching reply for an error, not for a success result.
+A reply with neither result nor error must not trigger the quota request; a
+valid result with unfamiliar extra fields still proceeds. An unsupported
+quota method leaves quota unknown, not the Worker unavailable. Keep the
+existing Worker view; no ACP adapter, auto-install or model fallback.
 
 **Measure verification cost separately from page size.** T3's
 [preview renewal fixture](https://github.com/pingdotgg/t3code/blob/3334902019239a5b98e87d7b7879de8e6ea2d690/apps/web/src/components/files/AudioPreview.browser.test.tsx#L38-L52)
