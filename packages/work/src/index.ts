@@ -20,8 +20,6 @@ import { checkSchema, fold, nextMove, recordSchema, type Admitted, type Move, ty
 import { workflows } from './workflows.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
-export { reportErrors, unmetCriteria } from './task.ts'
-
 export type { Check, CheckPort, CheckRequest, CheckResult, Registry, WorkerPort, WorkerRequest, WorkerResult } from './ports.ts'
 
 export const name = 'work'
@@ -255,7 +253,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         attempt: move.attempt,
         step: move.step,
         instructions: taskInstructions(structured, work.admitted.workflow.task),
-        ...(move.produces === 'text' ? {} : { criteria }),
         ...(memory === undefined ? {} : { memory: memory.text }),
         ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
         ...(move.produces === 'text' ? { produces: 'text' as const, inputs } : { base: work.admitted.base, check: work.admitted.check }),
@@ -273,7 +270,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const errors = reportErrors(result.report?.criteria, criteria)
           const unmet = errors.length || result.report === undefined ? [] : unmetCriteria(result.report.criteria)
           if (errors.length) result = { ...result, report: undefined, status: 'failed', change: undefined, reason: `invalid structured final result: ${errors.join('; ')}` }
-          else if (unmet.length) result = { ...result, status: 'failed', change: undefined, reason: `the Worker is blocked: criteria not met: ${unmet.join(', ')}` }
+          else if (unmet.length) {
+            const reason = result.report?.status === 'blocked' ? result.reason || `the Worker is blocked: ${result.report.reason}` : 'the Worker is blocked'
+            result = { ...result, status: 'failed', change: undefined, reason: `${reason}; criteria not met: ${unmet.join(', ')}` }
+          }
         }
         result = await bind(result, work.admitted.base!)
       }

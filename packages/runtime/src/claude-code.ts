@@ -222,7 +222,7 @@ function readQuota(stdout: string): Quota | undefined {
 }
 
 /** `stream-json` prints one `result` per turn, so a follow-up turn adds one; usage is summed over all of them. */
-function parse(stdout: string, produces?: WorkerRequest['produces'], criteria?: WorkerRequest['criteria']): Parsed {
+function parse(stdout: string, produces?: WorkerRequest['produces']): Parsed {
   const results: ClaudeResult[] = []
   for (const line of stdout.split('\n')) {
     if (!line.includes('"result"')) continue
@@ -246,7 +246,7 @@ function parse(stdout: string, produces?: WorkerRequest['produces'], criteria?: 
     const apiStatus = typeof last.api_error_status === 'number' ? { apiStatus: last.api_error_status } : {}
     return { ...base, ...apiStatus, ok: false, message: String(last.result ?? last.subtype ?? 'Claude Code reported an error') }
   }
-  const final = finalResult(last.structured_output, produces, criteria)
+  const final = finalResult(last.structured_output, produces)
   if (typeof final === 'string') return { ...base, ok: false, message: final }
   const report = final.criteria === undefined ? undefined : { status: final.status, reason: final.reason, criteria: final.criteria }
   if (final.status === 'blocked') return { ...base, report, ok: false, message: `the Worker is blocked: ${final.reason || 'no reason given'}` }
@@ -399,7 +399,7 @@ async function turnOf(
   }
   const log = handle.stdout()
   const durationMs = Date.now() - started
-  const parsed = parse(log, request.produces, request.criteria)
+  const parsed = parse(log, request.produces)
   const usage: WorkerResult['usage'] = { ...parsed.usage, durationMs }
   const kept = { log, prompt: text, usage, ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
   const stderr = handle.stderr().trim()

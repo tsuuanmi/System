@@ -132,7 +132,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
     branchDuringCheck = await branch(request.work)
     return passing(request)
   }
-  const receipt = await submit({ task: taskObject('Add added.txt with a test.') })
+  const receipt = await submit({ task: { ...taskObject('Add added.txt with a test.'), constraints: ['First constraint.', 'Second constraint.'] } })
   assert.deepEqual({ ...receipt, key: 'k', work: 'w' }, { work: 'w', status: 'running', base: { repository: repo, commit: base, tree: receipt.base!.tree }, key: 'k', duplicate: false })
   assert.match(receipt.work, /^w-[0-9a-f]{16}$/)
   const view = await finished(receipt.work)
@@ -162,12 +162,12 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.events, 7)
 
   assert.deepEqual(seen.worker.map(({ work: id, attempt, step, instructions, base: from, check }) => ({ id, attempt, step, instructions, from, check })), [
-    { id: view.id, attempt: `${view.id}.implement.1`, step: 'implement', instructions: 'title:\nTest Task\n\ngoal:\nAdd added.txt with a test.\n\nacceptance:\n- add-file: Add the file.\n', from: receipt.base, check: CHECK },
+    { id: view.id, attempt: `${view.id}.implement.1`, step: 'implement', instructions: 'title:\nTest Task\n\ngoal:\nAdd added.txt with a test.\n\nconstraints:\n- First constraint.\n- Second constraint.\n\nacceptance:\n- add-file: Add the file.\n', from: receipt.base, check: CHECK },
   ])
   assert.match(seen.worker[0]!.stepInstructions ?? '', /^Write the test first/, 'what the Workflow says of the step reaches the Worker with the Task')
   assert.deepEqual(seen.check.map(({ work: id, attempt, subject, check }) => ({ id, attempt, subject, check })), [{ id: view.id, attempt: `${view.id}.check.1`, subject: candidate, check: CHECK }])
 
-  assert.deepEqual(JSON.parse((await read(view.task))!), taskObject('Add added.txt with a test.'))
+  assert.deepEqual(JSON.parse((await read(view.task))!), { ...taskObject('Add added.txt with a test.'), constraints: ['First constraint.', 'Second constraint.'] })
   const attempt = view.steps[0]!.attempts[0]!
   assert.equal(attempt.summary, 'done')
   assert.equal(await read(attempt.log), 'worker output\n')
@@ -407,16 +407,29 @@ test('stopping the Host cancels the running Attempt, and a restart finds every W
   assert.deepEqual({ work: again.work, status: again.status, duplicate: again.duplicate }, { work: done.id, status: 'succeeded', duplicate: true }, 'the request still finds its Work')
 })
 
-test('criterion reports with unmet or blocked entries fail before the Check and remain on the Attempt', async () => {
-  for (const status of ['unmet', 'blocked'] as const) {
-    const blockedReport = { ...report, criteria: [{ ...report.criteria[0]!, status }] }
-    behave.worker = async request => ({ status: 'succeeded', report: blockedReport, change: await change(request.base!) })
+test('the controller refuses wrong criterion IDs and keeps reports with unmet criteria before the Check', async () => {
+  for (const status of ['unmet', 'blocked', 'worker-blocked'] as const) {
+    const blockedReport = { ...report, status: status === 'worker-blocked' ? 'blocked' as const : 'done' as const, criteria: [{ ...report.criteria[0]!, status: status === 'worker-blocked' ? 'unmet' as const : status }] }
+    behave.worker = async request => ({ status: status === 'worker-blocked' ? 'failed' : 'succeeded', reason: status === 'worker-blocked' ? 'the Worker is blocked: needs a decision' : undefined, report: blockedReport, change: await change(request.base!) })
     const view = await finished((await submit()).work)
     assert.equal(view.status, 'failed')
     assert.match(view.reason!, /blocked.*add-file/)
+    if (status === 'worker-blocked') assert.match(view.steps[0]!.attempts[0]!.reason!, /needs a decision.*add-file/)
     assert.equal(view.candidate, undefined)
     assert.equal(view.check, undefined)
     assert.deepEqual(view.steps[0]!.attempts[0]!.report, blockedReport)
+  }
+  for (const [criteria, reason] of [
+    [[{ ...report.criteria[0]!, id: 'unknown' }], /unknown.*add-file/],
+    [[], /add-file.*missing/],
+    [[...report.criteria, ...report.criteria], /add-file.*repeated/],
+  ] as const) {
+    behave.worker = async request => ({ status: 'succeeded', report: { ...report, criteria: [...criteria] }, change: await change(request.base!) })
+    const view = await finished((await submit()).work)
+    const attempt = view.steps[0]!.attempts[0]!
+    assert.equal(attempt.status, 'failed')
+    assert.match(attempt.reason!, reason)
+    assert.equal(view.candidate, undefined)
   }
   assert.equal(seen.check.length, 0)
 })
@@ -515,6 +528,7 @@ test('brainstorm stores three texts, supplies ordered inputs and pinned Project 
     return { status: 'succeeded', text: `Text of ${request.step}.`, change: { repository: repo, commit: 'f'.repeat(40), tree: 'e'.repeat(40) }, log: 'a log', prompt: 'a prompt', usage: { outputTokens: 10 } }
   }
   const params = { task: { title: 'Idea', goal: 'Choose a course.' }, workflow: 'brainstorm' as const, project: 'named' }
+  await assert.rejects(work.submit({ ...params, task: { title: 'Idea' } }), refused(/goal: missing/))
   const receipt = await work.submit(params)
   assert.equal('base' in receipt, false)
   const view = await finished(receipt.work)
@@ -592,5 +606,10 @@ test('Task refusal lists all wrong paths and declared fields without admitting a
     assert.match(error.message, /Declared fields: title \(line, required\), goal \(text, required\), context \(text\), constraints \(list\), acceptance \(criteria, required\)/)
     return true
   })
+  for (const [fields, reason] of [
+    [{ title: 'Two\nlines' }, /title: not one line/],
+    [{ constraints: [] }, /constraints: empty/],
+    [{ acceptance: [{ id: 'add-file', requirement: 'Add the file.', extra: true }] }, /acceptance\[0\].extra: not a field/],
+  ] as const) await assert.rejects(work.submit({ repository: repo, workflow: 'development', task: { ...taskObject('Refuse invalid fields.'), ...fields } }), refused(reason))
   assert.equal(work.counts().total, count)
 })

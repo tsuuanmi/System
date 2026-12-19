@@ -173,7 +173,7 @@ export const operations = {
     params: z
       .object({
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
-        task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow. On the command line: --task task.yml, or --task - for YAML on standard input.'),
+        task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
         workflow: z.enum(['development', 'brainstorm']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis.'),
         project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. Omit with repository.'),
         ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development. It is pinned to a commit at admission.'),

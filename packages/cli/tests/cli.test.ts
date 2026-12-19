@@ -92,7 +92,7 @@ test('help lists every operation with its summary, and the help of an operation 
     assert.equal(one.status, 0, one.stderr)
     assert.match(one.stdout, /--repository <string> {2}\(optional\) {2}Absolute path of a repository/)
     assert.match(one.stdout, /--ref <string> {2}\(optional\)/)
-    assert.match(one.stdout, /YAML/)
+    assert.ok(one.stdout.includes('Object parameters read a YAML map from a file, or from standard input with -.'))
   }
   assert.match((await system(home, ['help', 'artifact.read'])).stdout, /--maxBytes <integer> {2}\(default 65536\)/)
 })

@@ -36,11 +36,13 @@ For a change step, the Worker reads what its Workflow says of the step (for
 structured result with `status` (`done` or `blocked`), `reason` and `criteria`.
 Each criterion entry holds its `id`, `status` (`met`, `unmet`, `blocked`) and
 nonempty `evidence`. Evidence for `met` names a test, a file and line, or a command
-with its output. Both adapters ask their CLI for this schema. Shared validation
-matches every Task criterion exactly once; a wrong report fails as an invalid
-final result. A criterion not met blocks the Attempt before any change is
-captured, whatever the overall status. The report is returned and kept even for
-a blocked Attempt. The Host checks IDs and presence, not whether evidence is true.
+with its output; files are named by their paths in the repository, so evidence
+still names them after the working directory is removed. Both adapters ask their
+CLI for a schema without `$schema`, for change and text steps. The Runtime checks
+only the final result's shape and returns the report even when the Worker ends
+blocked. The controller matches criterion IDs against the pinned Task and blocks
+a step with any criterion not met; it checks presence and IDs, never the truth of
+evidence.
 The Task's fields appear under plain headings in Workflow declaration order,
 with omitted fields absent and criteria listed as `id: requirement`.
 
@@ -162,6 +164,10 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 Claude Code 2.1.353, `--model haiku`, throwaway repositories, 2026-12-19, with the
 sandbox on:
 
+- A change step's report schema with `$schema` was refused before the Worker ran:
+  exit status 1, `Error: --json-schema is not a valid JSON Schema: no schema with key or ref "https://json-schema.org/draft/2020-12/schema"`.
+  The text schema carried the same unsupported declaration. Both schemas now omit it;
+  the repaired schemas await a real-CLI run.
 - Edits, `node --test` and `git status` work in the linked worktree. Compound Bash
   commands were refused without `--allowedTools Bash`.
 - A denied path: the Read tool and `cat` are refused by rule; `sh -c cat` and Node's
@@ -275,6 +281,9 @@ usage limit or a sign-in message is `unavailable` and the step moves to another 
 
 `codex-cli 0.171.0`, 2026-12-19:
 
+- The criterion report schema, including `$schema` and `minLength`, was accepted
+  and the Worker returned a report by criterion. The schemas now omit `$schema`
+  for compatibility with Claude Code; that repair awaits a real-CLI run.
 - The prompt is read from stdin with `-`; a prompt argument with stdin left open makes
   the CLI wait for stdin.
 - `-s` takes `read-only`, `workspace-write` or `danger-full-access`.

@@ -8,14 +8,20 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, captureTree, IDENTITY, pin, removeWorktree } from '@system/git'
-import { reportErrors, unmetCriteria, type WorkerRequest, type WorkerResult } from '@system/work'
+import type { WorkerRequest, WorkerResult } from '@system/work'
 import { workerReport, type WorkerReport } from '@system/api'
 import { z } from 'zod'
 
+/** Claude Code does not support the draft declaration emitted by zod. */
+function cliSchema(schema: z.ZodType): string {
+  const { $schema, ...result } = z.toJSONSchema(schema)
+  return JSON.stringify(result)
+}
+
 /** Both CLIs request the same change report that the Work record stores. */
-export const FINAL_RESULT_SCHEMA = JSON.stringify(z.toJSONSchema(workerReport))
+export const FINAL_RESULT_SCHEMA = cliSchema(workerReport)
 const textResultSchema = workerReport.pick({ status: true, reason: true }).extend({ text: z.string() })
-export const TEXT_FINAL_RESULT_SCHEMA = JSON.stringify(z.toJSONSchema(textResultSchema))
+export const TEXT_FINAL_RESULT_SCHEMA = cliSchema(textResultSchema)
 
 /** The shared prompt: the role, step, Memory, Task and the instructions for its kind of result. */
 export function prompt(request: WorkerRequest, worktree: string): string {
@@ -57,7 +63,7 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     `Your change must pass this Check, which System runs after you finish: \`${request.check!.run}\`. Leave the full Check to System. If a check cannot pass for a reason outside your change, say so in your final message.`,
     '',
     'End with the structured result: status "done" when the change is complete, or "blocked" with the reason when you cannot complete it.',
-    'Include criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output.',
+    'Include criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository.',
   ].join('\n')
 }
 
@@ -69,15 +75,12 @@ export const clip = (text: string) => {
 }
 
 /** The final result for the step kind, or what is wrong with it. */
-export function finalResult(value: unknown, produces?: WorkerRequest['produces'], criteria: NonNullable<WorkerRequest['criteria']> = []): { status: 'done' | 'blocked'; reason: string; text?: string; criteria?: WorkerReport['criteria'] } | string {
+export function finalResult(value: unknown, produces?: WorkerRequest['produces']): { status: 'done' | 'blocked'; reason: string; text?: string; criteria?: WorkerReport['criteria'] } | string {
   if (value === undefined) return 'missing structured final result'
   if (!value || typeof value !== 'object' || Array.isArray(value)) return 'invalid structured final result: expected an object'
-  const obj = value as Record<string, unknown>
   if (produces !== 'text') {
-    const errors = reportErrors(obj.criteria, criteria)
-    if (errors.length) return `invalid structured final result: ${errors.join('; ')}`
     const parsed = workerReport.safeParse(value)
-    return parsed.success ? parsed.data : 'invalid structured final result: expected {status: done|blocked, reason, criteria}'
+    return parsed.success ? parsed.data : `invalid structured final result: ${parsed.error.issues.map(issue => `${issue.path.join('.')}: ${issue.message}`).join('; ')}`
   }
   const parsed = textResultSchema.safeParse(value)
   return parsed.success ? parsed.data : 'invalid structured final result: expected {status: done|blocked, reason, text}'
@@ -175,8 +178,6 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     }
     if (request.signal.aborted) return cancelled()
     if (timedOut) return { ...carry(outcome), status: 'failed', reason: `attempt timed out after ${describe(o.timeoutMs!)}` }
-    const unmet = text || !outcome.report ? [] : unmetCriteria(outcome.report.criteria)
-    if (unmet.length) return { ...carry(outcome), status: 'failed', reason: `the Worker is blocked: criteria not met: ${unmet.join(', ')}` }
     if (failure !== undefined) return { ...carry(outcome), status: 'failed', reason: failure, ...(outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }) }
     if (text) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
     try {

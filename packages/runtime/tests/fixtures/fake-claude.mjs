@@ -10,6 +10,14 @@ import { spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 const argv = process.argv.slice(2)
+const schemaIndex = argv.indexOf('--json-schema')
+if (schemaIndex !== -1) {
+  const schema = JSON.parse(argv[schemaIndex + 1])
+  if (Object.hasOwn(schema, '$schema')) {
+    process.stderr.write(`Error: --json-schema is not a valid JSON Schema: no schema with key or ref "${schema.$schema}"\n`)
+    process.exit(1)
+  }
+}
 let prompt = ''
 for await (const chunk of process.stdin) prompt += chunk
 const line = prompt.split('\n').find((l) => l.startsWith('FAKE '))

@@ -37,7 +37,8 @@ To add an operation, add its row to the table and its handler to
 [`packages/host/src/handlers.ts`](../host/src/handlers.ts). Both routes then
 offer it; `packages/cli/tests/sync.test.ts` fails if one does not.
 
-`task` is never a text. The Host validates all fields against the pinned Workflow,
+`task` is an object of fields declared by its Workflow; its operation description
+applies to both MCP and the command line. The Host validates all fields against the pinned Workflow,
 with one refusal naming every wrong path and the declared fields. Task Artifacts
 hold canonical JSON; `artifact.read` returns its JSON text. The declaration and
 report rules live in [work](../work/README.md#the-task-and-criterion-report).

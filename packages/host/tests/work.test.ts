@@ -266,18 +266,19 @@ test('a brainstorm Work without a repository stores its synthesis and gives it b
   assert.match(told, /Text of step idea-b:\nSecond proposal\./)
 })
 
-test('invalid criterion reports fail and unmet criteria block before capture through the Host', { timeout: 120_000 }, async (t) => {
+test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 120_000 }, async (t) => {
   const { home, repo } = site(t)
   await serve(t, home)
-  for (const [report, expected] of [
+  for (const [report, expected, mode = 'write'] of [
     [[{ id: 'unknown', status: 'met', evidence: 'test.ts:1' }], /invalid structured final result.*unknown.*sum-adds/],
     [[], /invalid structured final result.*sum-adds/],
     [[...criteria, ...criteria], /invalid structured final result.*sum-adds.*repeated/],
-    [[{ ...criteria[0], evidence: ' ' }], /invalid structured final result.*sum-adds.*empty/],
+    [[{ ...criteria[0], evidence: ' ' }], /invalid structured final result.*criteria.0.evidence/],
     [[{ ...criteria[0], status: 'unmet' }], /blocked.*sum-adds/],
     [[{ ...criteria[0], status: 'blocked' }], /blocked.*sum-adds/],
+    [[{ ...criteria[0], status: 'unmet' }], /blocked: the schema is missing.*sum-adds/, 'blocked'],
   ] as const) {
-    const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum.', { ...adds, criteria: report }) })
+    const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum.', { ...adds, mode, criteria: report }) })
     const view = await finished(home, receipt.work)
     assert.equal(view.status, 'failed')
     assert.match(view.reason!, expected)

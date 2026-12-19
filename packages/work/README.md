@@ -78,8 +78,8 @@ declares `repairs`. The tier, Workflow, repository, ref and Project remain submi
 parameters, and Memory stays separate.
 
 Admission names every wrong path and its reason in one refusal, followed by the
-declared fields. Text must be nonempty; a line has no newline, a list holds texts,
-and criteria hold unique lower-case slug `id`s and nonempty `requirement`s.
+declared fields. Text must be nonempty; a line has no newline, a list is nonempty and holds texts,
+and criteria hold only unique lower-case slug `id`s and nonempty `requirement`s.
 The Task Artifact is canonical JSON of the object, read through `artifact.read` as
 JSON text. Changing key order changes neither the request nor its default key.
 The Worker sees plain field headings in declaration order; omitted fields have no
@@ -87,9 +87,11 @@ heading and criteria are listed as `id: requirement`.
 
 A change Attempt keeps the Worker's `report`: `status`, `reason` and `criteria`,
 each with `id`, `status` (`met`, `unmet`, `blocked`) and nonempty `evidence`.
-Unknown, missing or repeated IDs and empty evidence fail as an invalid final result.
-Any criterion not met blocks the step, even with `status: done`; no candidate or
-Check follows. `work.show` returns the report on the Attempt, including a blocked
+The Runtime validates the shape, including nonempty evidence. Only the controller
+matches the report to the pinned Task: unknown, missing or repeated IDs fail as an
+invalid final result. Any criterion not met blocks the step, even with
+`status: done`; no candidate or Check follows. If the Worker itself ends blocked,
+the Attempt keeps its reason followed by the IDs of criteria not met. `work.show` returns the report on the Attempt, including a blocked
 one. System checks presence and IDs, never the truth of evidence. Text steps
 report no criteria. Records pinned before Task declarations remain readable by
 `work.list` and `work.show`; they need not run.

@@ -27,7 +27,7 @@ An operation is written `work.submit` or `work submit`. Each parameter is a flag
 the same name (`--maxBytes`, not `--max-bytes`); a value is converted to a number
 when the schema says so. Every object parameter reads a YAML file (for example
 `--task task.yml`), or YAML from standard input with `--task -`. The top level must
-be a map. Invalid YAML, a non-map or an unreadable file is refused by name before
+be a map. The operation help explains this object parameter convention. Invalid YAML, a non-map or an unreadable file is refused by name before
 calling the Host. Task fields and reports follow the
 [Workflow declaration](../work/README.md#the-task-and-criterion-report). `--<parameter> -` reads that one value from standard input. Only
 the result is printed on stdout; messages go to stderr.

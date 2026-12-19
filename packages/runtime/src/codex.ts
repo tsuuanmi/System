@@ -259,7 +259,7 @@ async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, 
   } catch {
     value = undefined
   }
-  const final = finalResult(value, request.produces, request.criteria)
+  const final = finalResult(value, request.produces)
   if (typeof final === 'string') return { ...kept, failure: final }
   const report = final.criteria === undefined ? {} : { report: { status: final.status, reason: final.reason, criteria: final.criteria } }
   if (final.status === 'blocked') return { ...kept, ...report, failure: clip(`the Worker is blocked: ${final.reason || 'no reason given'}`) }

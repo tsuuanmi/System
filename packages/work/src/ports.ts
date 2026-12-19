@@ -20,8 +20,6 @@ export interface WorkerRequest {
   step: string
   /** Task fields under plain headings, in Workflow declaration order. */
   instructions: string
-  /** The Task’s acceptance criteria; absent for a text step. */
-  criteria?: { id: string; requirement: string }[]
   /** What the Workflow says of this step, whatever the Task: how such a step is done. */
   stepInstructions?: string
   /** The Project's Memory pinned at admission: facts about it that stay true. Absent when it has none. */
