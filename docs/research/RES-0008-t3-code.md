@@ -269,6 +269,21 @@ Keep that command a scratch-home rehearsal, not live inspection or proof of
 RPC readiness. Use live status without auto-boot. If an offline inspection
 path is needed, test repeated reads of an interrupted Work with no ledger
 or Artifact change and zero fake Worker starts; actual boot is the control.
+T3's [conflict diagnostic corroborates the owning machine](https://github.com/pingdotgg/t3code/blob/db9d1e7942061b3f13986d665dc18bec6eecdb73/apps/server/src/serverOwnerMachine.ts#L58-L87);
+System's [abstract-socket lock](https://github.com/tsuuanmi/System/blob/301131ed4a89654bea32b20953240eb0be0899d9/packages/host/src/lock.ts#L12-L24)
+is local to a Linux network namespace. For T6 keep the writable System home
+private to its Host; shared homes across machines or namespaces are unqualified.
+No local listener is not proof that a shared home has no owner. Do not port SSH.
+
+For the existing [release rehearsal](../operations/recovery-and-releases.md),
+learn from T3's [packaged-app smoke opening an older build's seeded data](https://github.com/pingdotgg/t3code/blob/290357719a7cc4c71c41de7bd84706f89471e794/scripts/smoke-desktop-app.ts#L13-L38):
+pin two installed builds. The previous build writes a synthetic terminal Work;
+the candidate opens a disposable copy and reads the same Work ID, Artifact
+bytes and exact Check subject through CLI/MCP. To claim rollback after new
+writes, let the candidate write a second record on a separate copy, then
+reopen both records with the previous build without restoring a pre-upgrade
+snapshot. A successful boot or code fallback alone proves neither direction.
+Record the writer/reader SHA and platform; no live Accounts or new CI workflow.
 
 **Order follows the System Plan.** [Steps 11–13](https://github.com/tsuuanmi/System/blob/e24454127c7ac0a5089c8020256b9fd740e83f53/PLAN.md#L26-L28)
 separate the bounded two-slot trial from normal second-slot operation. First

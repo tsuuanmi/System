@@ -174,6 +174,14 @@ The [current restart fixture](https://github.com/tsuuanmi/System/blob/a3c69472ec
 does not prove this positive/negative pairing. It is a test target, not a
 claim of current concurrent recovery.
 
+Extend O2 with a fake Worker that returns cancellation and an unmet partial
+report together. Orca's [SessionEnd regression test](https://github.com/stablyai/orca/blob/ae6ef9490239aacb5a0f212910f69537a7bb0d3b/src/shared/agent-hook-listener/providers/copilot/copilot-events.test.ts#L55-L70)
+preserves interruption in its UI lifecycle, not a Check Verdict. System's
+[report validation can replace the Attempt status with failure](https://github.com/tsuuanmi/System/blob/301131ed4a89654bea32b20953240eb0be0899d9/packages/work/src/index.ts#L269-L278).
+After reopening, the cancelled Attempt should retain its reason and start no
+Check; a non-cancelled unmet report still fails. Keep any valid partial report
+advisory. This is source-inferred; the Work-level status need not change.
+
 **Clear only the notice that was resolved.** Orca
 [emits a notification dismissal with a version](https://github.com/stablyai/orca/blob/ea5cd6b682fd17ee345a2563f950bb41430449a4/src/main/runtime/push/push-dispatcher.ts#L170-L190)
 and [matches that version when clearing its tray](https://github.com/stablyai/orca/blob/ea5cd6b682fd17ee345a2563f950bb41430449a4/mobile/src/notifications/dismissal/push-tray-dismissal.ts#L53-L81).
