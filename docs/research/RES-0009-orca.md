@@ -17,12 +17,10 @@ or orchestration store.
 
 ## Evidence and scope
 
-Source review at [Orca `9953e0f`](https://github.com/stablyai/orca/commit/9953e0f7a456e1f5aceced2e9bc592644e2eee9f) and comparison against
-[System `6a9a348`](https://github.com/tsuuanmi/System/commit/6a9a34830ea477285d01f0703c8d96d0ee9368e2). Public code establishes the mechanism at
-the pin, not its fault tolerance or production fitness. Documentation describes
-the intended surfaces. No live Orca server, terminal, provider, Bot or paired
-device was exercised. The inventory covers transferable strengths and
-product-specific capabilities that System should leave outside the Host.
+Initial comparison: [Orca `9953e0f`](https://github.com/stablyai/orca/commit/9953e0f7a456e1f5aceced2e9bc592644e2eee9f) and
+[System `6a9a348`](https://github.com/tsuuanmi/System/commit/6a9a34830ea477285d01f0703c8d96d0ee9368e2).
+Follow-ups cite their own revisions. Sources describe mechanisms, not live
+qualification. No Orca server, terminal, provider, Bot or device was exercised.
 
 **Task follow-up ([System #14](https://github.com/tsuuanmi/System/pull/14)).**
 Keep reflection tied to a caller's explicit Task. `brainstorm` already gives a
@@ -249,11 +247,9 @@ In the same fixture, a reconciliation read refused before send leaves the
 original submit unknown. It does not prove non-admission or allow a new key.
 Earlier completed calls stay complete. No replay helper or transport change.
 
-O1/O2 are offline inputs to [Plan step 11](https://github.com/tsuuanmi/System/blob/e24454127c7ac0a5089c8020256b9fd740e83f53/PLAN.md#L26-L28),
-not permission to enable parallel production Work. Keep the default one slot;
-normal second-slot use follows the measured trial and the independent review
-gate in step 13. Orca's advisory UI and merge controls do not transfer
-operator or forge authority.
+O1/O2 supply offline evidence for [PLAN step 11](../../PLAN.md#first-steps).
+The Plan and [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md) govern
+second-slot use and forge authority.
 
 **Keep incident notes local and scoped.** Orca
 [redacts crash details before saving and records source and build](https://github.com/stablyai/orca/blob/aeb5a5d0354849923fba2e91aa747835af47334b/mobile/src/diagnostics/crash/mobile-crash-store.ts#L100-L135).
@@ -280,7 +276,7 @@ checkout ownership should first be tested.
 | **O1 · offline ownership proof · `runtime`, `git`** | Keep one fixture for failed acquisition, cancellation, a replacement checkout at the same path, duplicate cleanup and a Git cleanup call that never replies after Worker return. Orca [retains cleanup command and a matching recipe timeout after project removal](https://github.com/stablyai/orca/blob/5b253d30d6ed5cb3fd2fcca2c11b17426b6bd524/src/main/ipc/ephemeral-vm/ephemeral-vm-recipe-context.ts#L100-L152); System [stops the Worker timer before cleanup](https://github.com/tsuuanmi/System/blob/301131ed4a89654bea32b20953240eb0be0899d9/packages/runtime/src/index.ts#L164-L196). | Bounded cleanup reports unresolved on timeout and preserves produced candidate/evidence. A foreign or replacement checkout survives; the ordinary owned checkout is cleaned once. Unknown cleanup is neither success nor permission to reuse the resource. No VM or recipe port. |
 | **O2 · offline exit proof · `runtime`, `work`, `host`** | Keep DSH subprocess; test whether the [group-drain path](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/runtime/src/index.ts#L217-L237) can confirm exit when a leader finishes before its child. Separately interrupt the Host before settlement and reopen twice. | No slot/worktree reuse until the old execution is settled; stale completion cannot advance the Work or start a second Check. Same Work and surviving evidence after restart. |
 | **O3 · next · `runtime`, `work`, `api`** | Validate canonical login identity and expose a reading's source, observed time and policy cooldown separately. Test the [existing quota refresh](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/work/src/index.ts#L139-L202) with a fake Clock/provider and stale samples. | Two aliases of one login do not inflate capacity. A failed probe does not freshen an old reading; unknown quota stays unknown, and an unavailable requested Account cannot silently become another login. |
-| **O4 · next · caller, `api`, `artifacts`** | With a trusted local or isolated caller and approved synthetic metadata, try one bounded reflection: evidence, disconfirming next check or stop; no automatic submission. Optional review feedback stays pinned to exact base/candidate/path. | Unavailable or stale evidence produces an explicit stop or re-read. The trial starts no Work and changes no repo. Compare useful proposals and review time against an ordinary read, not against an unmeasured agent count. |
+| **O4 · next · caller, `api`, `artifacts`** | With a trusted local or isolated caller and approved synthetic metadata, try one bounded reflection: evidence, disconfirming next check or stop; no automatic submission. | Unavailable or stale evidence produces an explicit stop or re-read. The trial starts no Work and changes no repo. Compare useful proposals and review time against an ordinary read, not against an unmeasured agent count. |
 | **O5 · next if needed · caller connector, `api` reads** | Before any Bot pilot, model origin, exact Work/Attempt, Artifact ref and delivery outcome separately. In the same failed-send and duplicate-origin fixture, reopen the same Work from an authorized replacement thread. Orca's [queued-run handoff test](https://github.com/stablyai/orca/blob/a66b78adb2786be159026b8ec638e8f903cc4517/src/main/bots/bot-run-own-new-chat.test.ts#L135-L195) distinguishes the observed Chat from the original launch. | One origin receipt; a retired watcher or newer Work neither substitutes evidence nor changes the recipient. No resubmit or auto-publish. Unconfirmed handoff after restart means re-read the same Work, not send again. |
 | **O6 · later · `host`, `runtime`, `api`** | Only if a measured need justifies another Machine, qualify one approved target. Test two Hosts with the same path. After reviewing an operation on A, disconnect A, select B and try the old approval. Orca [binds setup review to its original target](https://github.com/stablyai/orca/blob/bdd83a3edc1942d7898b8240ee9c03414be6be16/mobile/src/new-workspace/creation/runtime/use-new-workspace-setup-trust.ts#L49-L98). | No automatic fallback, no mutation on B from A's approval, and a revoked caller cannot read or dispatch. Existing receipts stay scoped to A. Real remote operation also needs independent isolation and outage tests. No fleet manager or remote terminal. |
 | **O7 · later · caller** | If interventions are repeatedly missed, try a redacted notice for an explicit operator decision, keyed by Work and its transition. Do not import Orca's [grouping of waiting, blocked and needs-input](https://github.com/stablyai/orca/blob/a897b7b6541ec3511bd7cd82026a711f486ceb84/src/shared/notifications/mobile-push-alert.ts#L27-L63). | Only the exact held decision alerts; queued Work and a completed Check alone do not. No stale notice authorizes action; re-read the Host. Preflight stays read-only and reports skipped runs. |
