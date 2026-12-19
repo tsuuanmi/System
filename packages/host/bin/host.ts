@@ -2,7 +2,8 @@
 /**
  * The Host launcher. It boots the Profile, the Cordis configuration file beside this package, in this process: DSH's boot
  * library starts Cordis, mounts the Loader on the file and waits for the rows. `check` reports the rows and exits;
- * `serve` keeps the Host running and answers callers on a socket in the Host home.
+ * `serve` keeps the Host running and answers callers on a socket in the Host home. `unit` boots nothing: it prints the
+ * systemd unit that runs `serve` from this checkout.
  */
 import { mkdirSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -12,10 +13,12 @@ import { hostHome, serve, socketPath } from '@system/api/socket'
 import { handlers } from '../src/handlers.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
 import { acquireHostLock, HostRunning } from '../src/lock.ts'
+import { unitText } from '../src/unit.ts'
 
 const NAME = 'host'
 const USAGE = `usage: host check    boot the Profile, print the state of every row as JSON, and exit
        host serve    boot the Profile and answer callers until stopped (SIGTERM or SIGINT)
+       host unit     print the systemd user unit that runs serve from this checkout, and exit
 `
 const PROFILE = resolve(import.meta.dirname, '..', 'cordis.yml')
 /** A Host that cannot finish stopping in this long exits anyway; the Attempt it leaves is marked lost at the next boot. */
@@ -23,9 +26,14 @@ const STOP_LIMIT_MS = 10_000
 
 const args = process.argv.slice(2)
 const command = args[0]
-if (args.length !== 1 || (command !== 'check' && command !== 'serve')) {
+if (args.length !== 1 || (command !== 'check' && command !== 'serve' && command !== 'unit')) {
   process.stderr.write(USAGE)
   process.exit(2)
+}
+if (command === 'unit') {
+  const home = process.env.SYSTEM_HOME
+  process.stdout.write(unitText({ node: process.execPath, launcher: import.meta.filename, path: process.env.PATH ?? '', ...(home ? { home: resolve(home) } : {}) }))
+  process.exit(0)
 }
 
 // Never DSH's default home, which another DSH installation may own.

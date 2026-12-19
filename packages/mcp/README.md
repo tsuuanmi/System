@@ -17,6 +17,10 @@ written to stdout; problems go to stderr.
 
 ## Use
 
+An agent that calls a Host uses these tools first. The
+[command line](../cli/README.md) offers the same operations and is for when the
+server is not connected, and for a shell.
+
 Register it with Claude Code from the repository checkout:
 
 ```sh
