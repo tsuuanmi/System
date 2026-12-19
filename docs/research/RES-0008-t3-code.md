@@ -282,7 +282,9 @@ The [existing Host fixtures](https://github.com/tsuuanmi/System/blob/6a9a34830ea
 already reopen Work by ID and read exact evidence. The
 [Host-loss fixture](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/host/tests/work.test.ts#L194-L220)
 records a lost Attempt, not a resumed one. Extend those paths instead of
-building another store. An Artifact ID identifies bytes, not a verdict:
+building another store. T1–T3 qualify durable Work, T4 qualifies caller
+evidence, and T5–T6 wait for measured Account or remote needs. An Artifact ID
+identifies bytes, not a verdict:
 pair two Checks with different subjects and opposing outcomes but identical
 stdout, and reopen both Works after restart to confirm that the shared stdout
 cannot change either subject or outcome. Order below proposes tests within
@@ -290,7 +292,7 @@ the [PLAN](../../PLAN.md), not another roadmap or gate.
 
 | Priority / owner | Smallest change or discriminating test | Exit evidence |
 | --- | --- | --- |
-| **T1 · now · `work`, `api`** | [Receipt lookup](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/work/src/index.ts#L425-L455) resolves a mutable ref first. Define retry by the same explicit key and original selector. Reconnect does a read, not an implicit resubmit. | Drop a response, move or remove the ref, restart and retry: same Work/base and one admission. Same key with a different selector is refused. |
+| **T1 · first Core proof · `work`, `api`** | [Admission](https://github.com/tsuuanmi/System/blob/301131ed4a89654bea32b20953240eb0be0899d9/packages/work/src/index.ts#L451-L503) validates current schema and resolves mutable ref before receipt lookup. Define exact retry by explicit key and original selector; reconnect performs a read. Like [T3 keeping draft selection across tabs](https://github.com/pingdotgg/t3code/blob/4c252e47c32828925b7d5dc4c01af983c4a60075/apps/mobile/src/features/threads/new-task-flow-state.test.ts#L63-L85), preserve what the caller selected, including absence. | Lose the reply, move/delete the ref or change schema, then retry exactly: same Work/base, once. Refuse a different selector or same key with `standard` injected into an originally omitted tier; omission permits an eligible Worker default, explicit tier requires its capability. No new draft store. |
 | **T2 · now · `artifacts`, `api`** | Extend [Artifact paging](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/artifacts/src/index.ts#L124-L148) to require progress or a clear error for a budget smaller than the next UTF-8 character. | Read an Artifact with an emoji and Vietnamese text through the same API using tiny pages; no repeated offset, replacement characters or changed bytes. |
 | **T3 · next · `work`, `git`** | Exercise the gap between [local ref creation and the recorded integration event](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/work/src/index.ts#L317-L325). Reuse the existing create-once Git rule. | Interrupt there and reopen twice. A matching ref settles once without dispatch; a conflicting ref is not moved and is not reported integrated. |
 | **T4 · next · `api`, caller, `artifacts`** | Prototype the smallest Work read with exact subject, wait reason/owner if known, state age and evidence refs. Add advisory head/path/range feedback only if needed. | Paired reviews cover pending Check, failed Check, unavailable Artifact and head advance. No stale pass or unrelated evidence; measure time to correct next action and response bytes against today's read. |
