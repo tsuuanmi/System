@@ -61,7 +61,7 @@ match. Each execution path in the diagram is a candidate, not proof of support.
 ## Logical components
 
 The component view zooms in on the Host. Solid arrows show interactions;
-the boxes are responsibilities, not separate processes.
+the boxes are responsibilities, not separate processes. The [placement map](component-boundaries.md#proposed-placement) shows which component may share a package or use a plugin.
 
 ```mermaid
 flowchart TB

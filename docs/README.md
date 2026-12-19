@@ -7,7 +7,7 @@ the [Purpose](requirements/purpose.md) for its scope, and the
 | Need | Start here |
 | --- | --- |
 | Product scope and qualification | [Requirements](requirements/README.md) |
-| Context, components and Work lifecycle | [Architecture](architecture/README.md) |
+| Context, components, composition and Work lifecycle | [Architecture](architecture/README.md) |
 | Architectural choices under review | [Decisions](decisions/README.md) |
 | Comparisons, evidence and experiments | [Research](research/README.md) |
 | Operating and recovery procedures | [Operations](operations/README.md) |

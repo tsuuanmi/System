@@ -1,5 +1,5 @@
 ---
-description: "Resolve exact refs and read repository snapshots without altering them. Distinguish absence from a failed read."
+description: "Exact Git identity, repository snapshots and isolated worktrees."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Resolve exact refs and read repository snapshots without altering them. Distinguish absence from a failed read.
+Exact Git identity, repository snapshots and isolated worktrees.
+
+**Design placement:** Repository tools in `git`; a library, not a plugin or publication authority.
 
 ## Table of Contents
 
@@ -41,7 +43,7 @@ Create two worktrees from one commit in a disposable repository. Capture and rem
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

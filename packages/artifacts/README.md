@@ -1,5 +1,5 @@
 ---
-description: "Validate versioned Artifact kinds and preserve immutable content,"
+description: "Immutable Artifact identity, content and provenance."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Validate versioned Artifact kinds and preserve immutable content,
+Immutable Artifact identity, content and provenance.
+
+**Design placement:** Artifact Store in `artifacts`; a selected storage implementation is not access policy.
 
 ## Table of Contents
 
@@ -45,7 +47,7 @@ content and both producer records.
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

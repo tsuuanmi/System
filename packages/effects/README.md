@@ -1,5 +1,5 @@
 ---
-description: "Apply only authorized external changes with a stable operation ID and exact subject."
+description: "Authorized external changes and reconciliation of uncertain outcomes."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Apply only authorized external changes with a stable operation ID and exact subject.
+Authorized external changes and reconciliation of uncertain outcomes.
+
+**Design placement:** Effect-port implementations in deferred `effects`; each write needs separate authority.
 
 ## Table of Contents
 
@@ -41,7 +43,7 @@ Use a disposable remote that applies an update but drops its reply. Recover the 
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

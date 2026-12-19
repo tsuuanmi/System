@@ -1,5 +1,5 @@
 ---
-description: "Wire the configured storage, Work controller and adapters to their declared interfaces."
+description: "Explicit wiring of selected implementations and lifetime boundaries."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Wire the configured storage, Work controller and adapters to their declared interfaces.
+Explicit wiring of selected implementations and lifetime boundaries.
+
+**Design placement:** Composition root inside `host`, not a separate controller or a plugin.
 
 ## Table of Contents
 
@@ -41,7 +43,7 @@ Start an isolated Host with the minimal configuration. Confirm that only the dec
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

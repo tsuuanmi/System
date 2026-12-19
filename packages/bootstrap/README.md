@@ -1,5 +1,5 @@
 ---
-description: "Inspect a repository's integration ref, required tools and configured checks."
+description: "Non-mutating repository readiness and configuration proposals."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Inspect a repository's integration ref, required tools and configured checks.
+Non-mutating repository readiness and configuration proposals.
+
+**Design placement:** Readiness component inside `host`; a report does not apply configuration.
 
 ## Table of Contents
 
@@ -45,7 +47,7 @@ refs and effective policy did not change.
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

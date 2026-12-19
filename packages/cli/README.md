@@ -1,5 +1,5 @@
 ---
-description: "Map terminal input to the shared caller operations."
+description: "Thin terminal access to the shared caller API."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Map terminal input to the shared caller operations.
+Thin terminal access to the shared caller API.
+
+**Design placement:** Caller adapter through `api`; general CLI parity is deferred, but a trusted operator route is required.
 
 ## Table of Contents
 
@@ -41,10 +43,12 @@ authority from terminal presence or define a separate caller contract.
 Read an existing Work from a terminal and compare its ID, state and
 Artifact and Verdict references with the Host response. When the Host is
 unavailable, report a clear error and leave the Work record unchanged.
+With MCP disabled but the Host healthy, exercise the authenticated operator
+route on an exact held Work and refuse the same request from an ordinary caller.
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

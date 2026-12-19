@@ -1,5 +1,5 @@
 ---
-description: "Report required and optional components, effective configuration and"
+description: "Redacted Host, storage and composition diagnostics."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Report required and optional components, effective configuration and
+Redacted Host, storage and composition diagnostics.
+
+**Design placement:** Diagnostics component inside `host`; a probe does not repair business state.
 
 ## Table of Contents
 
@@ -47,7 +49,7 @@ and storage as failed; prove no Work or Artifact record changed.
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

@@ -1,5 +1,5 @@
 ---
-description: "Validate Task scope and pin the resolved Workflow, input Artifact IDs,"
+description: "Admission, policy enforcement and recovery through one durable Work ledger."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Validate Task scope and pin the resolved Workflow, input Artifact IDs,
+Admission, policy enforcement and recovery through one durable Work ledger.
+
+**Design placement:** Work Controller, policy and Work Ledger in `work`; separate logical responsibilities within one package.
 
 ## Table of Contents
 
@@ -46,7 +48,7 @@ the ledger shows one admission and one dispatch for the completed step.
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

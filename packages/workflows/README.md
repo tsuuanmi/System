@@ -1,5 +1,5 @@
 ---
-description: "Maintain reusable, versioned Workflow definitions as data."
+description: "Versioned Workflow definitions resolved and pinned at admission."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Maintain reusable, versioned Workflow definitions as data.
+Versioned Workflow definitions resolved and pinned at admission.
+
+**Design placement:** Declarative composition data validated by `work`; not executable plugins or a mandatory package.
 
 ## Table of Contents
 
@@ -41,7 +43,7 @@ Admit Work against a small definition with a verifier, then change the definitio
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

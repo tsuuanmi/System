@@ -1,5 +1,5 @@
 ---
-description: "Validate the configured services and report readiness before accepting Work."
+description: "Host readiness, drain, shutdown and initial component assembly."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Validate the configured services and report readiness before accepting Work.
+Host readiness, drain, shutdown and initial component assembly.
+
+**Design placement:** Host lifecycle component and composition root in `host`; `work` owns Work state.
 
 ## Table of Contents
 
@@ -43,7 +45,7 @@ Work ID without a duplicate admission.
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

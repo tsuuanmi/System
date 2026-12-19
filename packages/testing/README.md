@@ -1,5 +1,5 @@
 ---
-description: "Provide deterministic Worker, Verifier and Effect test substitutes and reusable fixtures."
+description: "Test-only fixtures and system-level acceptance checks."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Provide deterministic Worker, Verifier and Effect test substitutes and reusable fixtures.
+Test-only fixtures and system-level acceptance checks.
+
+**Design placement:** Test-only placement, outside the runtime composition.
 
 ## Table of Contents
 
@@ -41,7 +43,7 @@ Submit a fixture Task, interrupt its Attempt and restart the Host. Reopen the sa
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

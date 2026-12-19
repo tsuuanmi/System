@@ -1,5 +1,5 @@
 ---
-description: "Provide optional browser-backed execution where the service explicitly supports the intended use."
+description: "Optional browser execution subject to provider rules and isolation."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Provide optional browser-backed execution where the service explicitly supports the intended use.
+Optional browser execution subject to provider rules and isolation.
+
+**Design placement:** Absent from the initial composition. If qualified later, a `browser` plugin is selectable and off by default.
 
 ## Table of Contents
 
@@ -38,11 +40,9 @@ Owns browser-specific interaction, not Work state, permissions, or durable crede
 
 Use a local fixture site and two authorized test sessions with separate data. Check that neither session can read the other's data, and that an expired session produces no successful output. Run the core path with no browser enabled.
 
-See
-
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

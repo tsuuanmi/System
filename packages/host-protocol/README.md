@@ -1,5 +1,5 @@
 ---
-description: "Define typed caller requests, results and errors shared by the CLI and MCP."
+description: "Typed caller operations, errors and request receipts."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Define typed caller requests, results and errors shared by the CLI and MCP.
+Typed caller operations, errors and request receipts.
+
+**Design placement:** Shared caller contract in proposed `api`; no fixed transport or extension lifecycle.
 
 ## Table of Contents
 
@@ -44,7 +46,7 @@ is denied without adding an Approval to the Work record.
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

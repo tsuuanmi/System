@@ -1,5 +1,5 @@
 ---
-description: "Stage a release pinned to an exact commit, check startup compatibility and"
+description: "Pinned installation, release switching and compatible rollback."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Stage a release pinned to an exact commit, check startup compatibility and
+Pinned installation, release switching and compatible rollback.
+
+**Design placement:** Deferred `install` lifecycle tool, not a Host plugin or authorization path.
 
 ## Table of Contents
 
@@ -47,7 +49,7 @@ and readable. If rollback is incompatible, report it without mutating state.
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

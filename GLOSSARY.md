@@ -20,4 +20,10 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Host | The System service responsible for durable Work, policy and evidence. Distinct from the machine it runs on. |
 | Worker | An eligible executor; it may use an account, model, deterministic tool or runtime. |
 | Account | A configured identity with its own access and service limits. Credentials are not Work artifacts. |
+| Component | A logical responsibility with an owning contract; not a folder, package or process. |
+| Composition | The selected implementations and wiring for one running instance. The composition root establishes that wiring. |
+| Package | A unit of build, dependencies or distribution; it can contain multiple components, contracts or plugin entries. |
+| Plugin | A selectable implementation at a supported extension port with a declared lifecycle; loading it does not grant authority. |
 | Capability | What an executor can do. Distinct from permission to do it and evidence that it can meet this task's acceptance criteria. |
+
+See [Component Boundaries](docs/architecture/component-boundaries.md) for placement and activation rules.

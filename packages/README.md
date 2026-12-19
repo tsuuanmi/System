@@ -2,7 +2,7 @@
 
 These are package references, not a workspace manifest or an implementation claim.
 Read [Component Boundaries](../docs/architecture/component-boundaries.md) for ownership and
-dependency direction. Each README separates intended use, design, acceptance evidence and
+dependency direction and the [component-to-package mapping](../docs/architecture/component-boundaries.md#proposed-placement). Each README separates intended use, design, acceptance evidence and
 deferred work. Add source maps and runnable commands only after the corresponding source exists.
 
 ## Naming and package boundaries
@@ -10,7 +10,7 @@ deferred work. Add source maps and runnable commands only after the correspondin
 Prefer a single lowercase word for each package. Name it for the responsibility it
 owns, not a provider, platform, transport implementation or command spelling. Use
 folders inside a package for adapters that have the same build and lifecycle.
-A second package needs a real ownership, dependency, distribution or trust boundary.
+A second package needs a real ownership, dependency, distribution or trust boundary. A composition can wire multiple components inside one package; a plugin is chosen through a supported port, not inferred from a package name.
 
 **Recommendation:** Start with eight candidates: `api`, `artifacts`, `git`, `host`,
 `mcp`, `runtime`, `verifiers` and `work`. Use `git` only for flows that require repository
@@ -34,8 +34,8 @@ requirement to create eight packages before the first useful Work.
 | [`runtime-web`](runtime-web/README.md) | **Omit initially; optional `browser` later** | No browser dependencies, login or background activity in the initial build. Only add a permitted capability gap, default off, after isolated and authorized qualification. |
 | [`cli`](cli/README.md) | **Defer general CLI parity** | MCP is the primary caller integration. Keep a minimal trusted operator route for approval and recovery when MCP is unavailable. |
 | [`install`](install/README.md) | **Defer `install`** | Start with a reproducible run. Add independent install, upgrade and compatible rollback when there is a distributable release. |
-| [`schedule`](schedule/README.md) | **Defer `schedule`; default off** | Reuse an approved timer as a caller. Do not add a second scheduler or Work store; prove duplicate-safe admission first. |
-| [`effects`](effects/README.md) | **Defer external writes; default off** | Keep the effect port separate from Git and callers. Enable an adapter only for exact-subject approval and proven retry/reconciliation behavior. |
+| [`schedule`](schedule/README.md) | **Defer `schedule`; off if introduced** | Reuse an approved timer as a caller. Do not add a second scheduler or Work store; prove duplicate-safe admission first. |
+| [`effects`](effects/README.md) | **Defer external writes; off if introduced** | Keep the effect port separate from Git and callers. Enable an adapter only for exact-subject approval and proven retry/reconciliation behavior. |
 
 ## Acceptance before changing the layout
 

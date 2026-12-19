@@ -1,5 +1,5 @@
 ---
-description: "Act as a deterministic caller under authorized recurring rules. Pin the selected Item version and reject a stale selection."
+description: "Bounded recurring Work submission through the caller API."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Act as a deterministic caller under authorized recurring rules. Pin the selected Item version and reject a stale selection.
+Bounded recurring Work submission through the caller API.
+
+**Design placement:** Deferred caller using `api`; not a Host plugin, a second scheduler layer or a second ledger.
 
 ## Table of Contents
 
@@ -41,7 +43,7 @@ Overlap two firings and interrupt one after admission but before the reply. Afte
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

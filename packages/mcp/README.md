@@ -1,5 +1,5 @@
 ---
-description: "Present the shared caller operations as typed tools using the official MCP SDK."
+description: "MCP views and calls over the shared Work API."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Present the shared caller operations as typed tools using the official MCP SDK.
+MCP views and calls over the shared Work API.
+
+**Design placement:** Caller adapter in `mcp`; no plugin is required for fixed SDK wiring.
 
 ## Table of Contents
 
@@ -45,7 +47,7 @@ without losing an event or submitting new Work.
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

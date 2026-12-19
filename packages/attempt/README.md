@@ -1,5 +1,5 @@
 ---
-description: "Run one Attempt in an isolated workspace from pinned inputs."
+description: "Isolated Attempt execution, cancellation and bounded partial output."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Run one Attempt in an isolated workspace from pinned inputs.
+Isolated Attempt execution, cancellation and bounded partial output.
+
+**Design placement:** Attempt execution inside proposed `runtime`; `work` owns the record and retry policy.
 
 ## Table of Contents
 
@@ -38,11 +40,9 @@ Owns shared execution mechanics, not provider sign-in, Work scheduling, or accep
 
 Cancel a fixture process with a running child after it writes a declared output. Check that both processes stop, the captured output remains attributed to the Attempt, the base checkout is unchanged, and diagnostic output omits secret values.
 
-See
-
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience

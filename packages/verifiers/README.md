@@ -1,5 +1,5 @@
 ---
-description: "Evaluate exact subject Artifacts against pinned, versioned criteria."
+description: "Check implementations and evidence for exact subjects and criteria."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,9 @@ kind: "package-reference"
 
 Status: Planned.
 
-Evaluate exact subject Artifacts against pinned, versioned criteria.
+Check implementations and evidence for exact subjects and criteria.
+
+**Design placement:** Verifier implementations in `verifiers`, selected at a Verifier port without gaining approval authority.
 
 ## Table of Contents
 
@@ -46,7 +48,7 @@ not reuse the first tree's pass.
 
 ## Further Exploration
 
-[Component boundaries](../../docs/architecture/component-boundaries.md)
+[Component boundaries](../../docs/architecture/component-boundaries.md#proposed-placement)
 and the [System architecture](../../docs/architecture/system-architecture.md).
 
 ## Model Experience
