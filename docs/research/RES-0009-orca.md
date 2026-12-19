@@ -75,15 +75,32 @@ an explicit retry starts another Dispatch for the same Task. A passive
 [note](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/cli/orchestration/tasks/task-handlers.ts#L121-L145)
 is not a status transition.
 
-**Coordinator handoff.** Keep planning and cross-Task priorities in the caller
-(or existing Item layer if applicable). Use Workflow dependencies only for
-steps of the same Work. Keep Task text immutable after admission; use a new
-Task/Work for changed intent, and an eligible new Attempt for retrying the same
-step. Extend O2 with late-result/duplicate-result tests keyed to Work + step +
-Attempt, and a failed-Check case where the Worker finishes but the candidate
-does not integrate. Confirm unresolved dependencies do not fabricate a ready
-step and an unconfirmed stop is not safe to retry. Do not add Orca's Run inbox,
-mutable Task graph or terminal identity to System.
+**Coordinator handoff ([ADR-0010](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/docs/decisions/ADR-0010-task-and-pull-request.md#L38-L80)).**
+Keep planning in the Plan or Coordinator notes, not an Item/Claim store.
+Submit one whole Task unless there is a reason to split. Orca's `deps` refers
+to other Tasks and gates readiness. System's `acceptance[].id` names a
+criterion inside its pinned Task, not an execution edge; Workflow dependencies
+are between steps of the same Work. Changed intent creates a new Task/Work;
+`repairs` names the previous Work, not a reused result. The structured Task
+and per-criterion report are accepted design;
+[the current API](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/api/src/index.ts#L161-L176)
+still takes Task text.
+
+Keep O2's late/duplicate result tests keyed to Work + step + Attempt. Orca's
+`succeeded` means the worker finished its report, even if it found failures.
+System should also test a structurally valid `met` entry pointing to openable
+but irrelevant or stale evidence, with a green Check on the exact current
+candidate. Keep the Worker report and Check pass visible; neither establishes
+Coordinator acceptance. As a positive control, review evidence on the current
+head that actually addresses the criterion. This is a review boundary, not a
+new semantic checker, Run inbox or Task graph.
+
+**Keep review pinned through a repair.** Orca
+[does not attach outdated inline comments to current code](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/shared/github/comments/pr-inline-comment-placement.ts#L9-L21)
+and can [pass an expected head to the ordinary forge merge](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/github/client/merge/merge-pr.ts#L94-L102).
+Use the forge's head condition in the Coordinator test: a concurrent push after
+re-review must fail the expected-head merge without erasing the old discussion.
+This does not prove the base stayed fixed and does not add a Host comment reader.
 
 **Preserve an unresolved question across caller handoff.** Orca's
 [mailbox hand-back](https://github.com/stablyai/orca/blob/9953e0f7a456e1f5aceced2e9bc592644e2eee9f/src/main/runtime/orchestration/db/messages/helper-mailbox-hand-back.ts#L11-L19)

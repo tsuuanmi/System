@@ -69,18 +69,18 @@ child work pending. Reading final status can acknowledge delivery in T3; do
 not copy that side effect into System's ordinary Work reads. A summary or
 delivery acknowledgment is not a verified result.
 
-**Coordinator handoff.** Keep the Task brief self-contained: goal, expected
-output, scope and how to check it. Pin it with explicitly supplied context
-instead of reconstructing it from conversation. Keep Worker placement, model
-and step order in the existing request/Workflow boundaries; do not use the
-Thread ID as the Work identity. Use T1/T4 and add two focused cases:
-(a) retry the original request after a lost reply and confirm that the same
-Work exposes the original Task and creates no duplicate Attempt;
-(b) read an unresolved Work twice and show the exact pending reason without
-acknowledging delivery, resubmitting, or displaying a Verdict that does not
-exist. Where a real descendant exists, a terminal provider turn alone cannot
-mark the parent done. Do not add a Thread store, nested executor or mail system
-to make these tests pass.
+**Coordinator handoff ([ADR-0010](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/docs/decisions/ADR-0010-task-and-pull-request.md#L38-L80)).**
+Keep a self-contained brief, but do not copy T3's child prompt as the System
+schema. System's accepted design declares a typed Task per Workflow, validates
+and pins it at admission, and leaves tier, repo/ref and Project in the submit
+envelope. Start with one whole Task; it needs no child Thread. The
+[API at the comparison pin](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/packages/api/src/index.ts#L161-L176)
+still takes a string: the structured contract is a design, not shipped behavior.
+The receipt names Work; it is not a Worker claim or a Verdict. In T1/T4, retry
+the exact admitted request after a lost reply; an ordinary read of an
+unresolved Work must not acknowledge delivery, submit again or invent a Verdict.
+Where a real descendant exists, a terminal provider turn alone cannot mark
+the parent done.
 
 **Separate reading from delivery.** In T3, a completion acknowledgment can
 remove the last result from a queued parent wake and cancel that wake, or
@@ -113,6 +113,28 @@ Extend T1 with a dropped-reply fixture before local spawn: recover the same
 Work and Attempt without another launch; report only recorded dispatch until
 start is observed. A local start alone does not prove provider delivery, a
 result, or safe retry. This is a projection and test first, not a new ledger.
+
+**Repair and publish by exact subject.** T3's
+[review guide rechecks requested head](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/pullRequest/PullRequestReviewGuideService.ts#L495-L531)
+before using cached feedback. In the
+[ADR-0010 design](https://github.com/tsuuanmi/System/blob/04b9838b7a29d82cdab0c1661575c275dbe65799/docs/decisions/ADR-0010-task-and-pull-request.md#L82-L120),
+a repair adds a commit to the same PR; old feedback remains visible but is not
+review of the repaired head. Expand T4 with head A reviewed, head B green after
+a repair, and B not yet reviewed. Compare the full reviewed head at the merge
+boundary and verify the target base separately; a head match alone does not
+prove the tested merge. The Coordinator, not the Host, accepts the result.
+
+**Publication is a separate effect.** T3
+[looks for an open PR by head and base before creation](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/git/GitManager.ts#L3223-L3239)
+and [can return created without a number after readback fails](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/git/GitManager.ts#L3281-L3327).
+Neither proves safe retry after a lost create reply. For ADR-0010, simulate one
+forge-side draft creation followed by a lost reply and an inconclusive first
+read after restart. Keep outcome unknown, do not create again, and bind the
+original Work only when readback confirms the exact repo, head, base and
+candidate. A repair racing a different head does not overwrite it or open
+another PR. With fake public/private markers, also verify that the draft
+contains the intended publishable Task and report, never the pinned Project
+Memory, raw prompt or logs. T3 can include a [bounded thread digest](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/git/GitManager.ts#L3354-L3377) in PR text generation; a context budget or secret scanner is not authorization to publish that context.
 
 ## Action plan for System
 
