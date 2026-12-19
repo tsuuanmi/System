@@ -1,0 +1,396 @@
+/**
+ * The `work` row: provides `ctx.work`, the Work Controller with its ledger. It admits a Work, pins what the Work is about,
+ * moves it through the steps of its Workflow one move at a time, and answers what a Work is doing. Workers and the Check
+ * runner are other rows; they register here and carry out one Attempt when asked.
+ *
+ * The records live in the storage domain `system_work`. A Work ID is derived from the idempotency key, one key for two
+ * different requests is refused, and a restart marks a running Attempt lost.
+ */
+import { realpathSync } from 'node:fs'
+import { isAbsolute } from 'node:path'
+import type { Context } from '@deepseek-ai/cordis'
+import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
+import { ApiError, type Params, type Receipt, type Result, type WorkView } from '@system/api'
+import { hashDomain, type Artifacts } from '@system/artifacts'
+import { createBranch, resolve, snapshot, toplevel, type GitTree } from '@system/git'
+import { z } from 'zod'
+import type { CheckPort, Registry, WorkerPort, WorkerResult } from './ports.ts'
+import { checkSchema, fold, nextMove, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
+import { workflows } from './workflows.ts'
+
+export type { Check, CheckPort, CheckRequest, CheckResult, Registry, WorkerPort, WorkerRequest, WorkerResult } from './ports.ts'
+
+export const name = 'work'
+export const inject = ['storageDomain', 'artifacts']
+
+const configSchema = z
+  .object({
+    /** The repositories this Host may work in, each with its one Check. The operator approves a repository by listing it. */
+    workspaces: z
+      .array(
+        z
+          .object({
+            path: z.string().refine(isAbsolute, 'a workspace path is absolute'),
+            check: checkSchema.extend({ timeoutSeconds: checkSchema.shape.timeoutSeconds.default(600) }),
+          })
+          .strict(),
+      )
+      .default([]),
+  })
+  .strict()
+export type Config = z.input<typeof configSchema>
+
+export interface WorkService extends Registry {
+  /** Admit a Work, or find the one this request already admitted. */
+  submit(params: Params<'work.submit'>): Promise<Receipt>
+  show(id: string): WorkView | undefined
+  list(): Result<'work.list'>['works']
+  counts(): { total: number; running: number }
+  /** Stop starting moves, cancel the Attempt that is running, and wait until its outcome is recorded. */
+  stop(): Promise<void>
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    work: WorkService
+  }
+}
+
+const domainSpec = defineDomain({ name: 'system_work', version: 1, tables: { work: domainTable<string, WorkRecord>(recordSchema) } })
+
+/** The Work a key admits: the ID is derived, so a request sent again finds its Work without a second index. */
+function workIdOf(key: string): string {
+  return `w-${hashDomain('system.work/v1', key).slice('sha256:'.length, 'sha256:'.length + 16)}`
+}
+
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const now = () => new Date().toISOString()
+
+export async function apply(ctx: Context, raw: Config | undefined): Promise<void> {
+  const parsed = configSchema.safeParse(raw ?? {})
+  if (!parsed.success) throw new Error(`the config of the work row is not valid: ${z.prettifyError(parsed.error)}`)
+  const config = parsed.data
+  const artifacts: Artifacts = ctx.artifacts
+  const domain = await ctx.storageDomain.open(domainSpec)
+  const close = () =>
+    domain.close().catch((error: unknown) => {
+      process.stderr.write(`work: closing the ledger failed: ${message(error)}\n`)
+    })
+  // A dispose requested during the open has already disabled new effects on this fiber.
+  if (ctx.fiber.uid === null) return close()
+  const table = domain.table('work')
+
+  const workers: WorkerPort[] = []
+  let checkRunner: CheckPort | undefined
+  const stopping = new AbortController()
+  let pumping: Promise<void> | undefined
+  let requested = false
+  let admitting: Promise<unknown> = Promise.resolve()
+
+  const state = (id: string): WorkState | undefined => {
+    const record = table.get(id)
+    return record && fold(record)
+  }
+  const append = (id: string, event: Exclude<WorkEvent, Admitted>) => table.update(id, (record) => ({ ...record, events: [...record.events, event] }))
+  /** The Works that are not finished, oldest first: the order they take their turn in. */
+  const running = (): WorkState[] =>
+    [...table.entries()]
+      .map(([, record]) => fold(record))
+      .filter((work) => work.view.status === 'running')
+      .sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : a.view.admittedAt > b.view.admittedAt ? 1 : a.view.id < b.view.id ? -1 : 1))
+
+  const workerFor = (capability: string) => workers.find((worker) => worker.capabilities.includes(capability))
+
+  /** Store what an Attempt printed. Text that cannot be stored is not worth losing the Attempt's outcome for. */
+  const keep = async (kind: string, text: string | undefined, work: string, attempt: string): Promise<string | undefined> => {
+    if (text === undefined) return undefined
+    try {
+      return (await artifacts.putText({ kind, text, work, attempt })).id
+    } catch (error) {
+      process.stderr.write(`work: the ${kind} of Attempt ${attempt} could not be stored: ${message(error)}\n`)
+      return undefined
+    }
+  }
+
+  /** What the Worker returned, bound to the repository: a success is exactly one commit on the base, or the base itself. */
+  const bind = async (result: WorkerResult, base: GitTree): Promise<WorkerResult> => {
+    if (result.status !== 'succeeded') return result
+    const change = result.change
+    if (!change) return { ...result, status: 'failed', reason: 'the Worker reported success and returned no change' }
+    const refuse = (why: string): WorkerResult => ({ ...result, status: 'failed', change: undefined, reason: `the Worker returned a change that is not usable: ${why}` })
+    if (change.repository !== base.repository) return refuse(`it is in ${change.repository}`)
+    const tree = await resolve(base.repository, change.commit, 'tree')
+    if (tree === undefined || tree !== change.tree) return refuse(`commit ${change.commit} with tree ${change.tree} is not in the repository`)
+    if (change.commit === base.commit) return result
+    const parents = [await resolve(base.repository, `${change.commit}^1`), await resolve(base.repository, `${change.commit}^2`)]
+    if (parents[0] !== base.commit || parents[1] !== undefined) return refuse(`commit ${change.commit} is not one commit on the base ${base.commit}`)
+    return { ...result, change: { repository: base.repository, commit: change.commit, tree, parent: base.commit } }
+  }
+
+  const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: WorkerPort): Promise<void> => {
+    const { id } = work.view
+    const task = await artifacts.readText(work.admitted.task)
+    if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
+    await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref })
+    let result: WorkerResult
+    try {
+      result = await bind(
+        await worker.run({ work: id, attempt: move.attempt, step: move.step, instructions: task.text, base: work.admitted.base, check: work.admitted.check, signal: stopping.signal }),
+        work.admitted.base,
+      )
+    } catch (error) {
+      result = { status: 'failed', reason: `the Worker could not be run: ${message(error)}` }
+    }
+    const log = await keep('worker-log', result.log, id, move.attempt)
+    const prompt = await keep('worker-prompt', result.prompt, id, move.attempt)
+    await append(id, {
+      type: 'observed',
+      at: now(),
+      step: move.step,
+      attempt: move.attempt,
+      status: result.status,
+      ...(result.change === undefined ? {} : { change: result.change }),
+      ...(result.reason === undefined ? {} : { reason: result.reason }),
+      ...(result.summary === undefined ? {} : { summary: result.summary }),
+      ...(log === undefined ? {} : { log }),
+      ...(prompt === undefined ? {} : { prompt }),
+      ...(result.usage === undefined ? {} : { usage: result.usage }),
+    })
+  }
+
+  const runCheck = async (work: WorkState, move: Extract<Move, { kind: 'check' }>, runner: CheckPort): Promise<void> => {
+    const { id } = work.view
+    const check = work.admitted.check
+    await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt })
+    const failed = (reason: string) => append(id, { type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: stopping.signal.aborted ? 'cancelled' : 'failed', reason })
+    let result
+    try {
+      result = await runner.run({ work: id, attempt: move.attempt, subject: move.subject, check, signal: stopping.signal })
+    } catch (error) {
+      await failed(`the Check could not be run: ${message(error)}`)
+      return
+    }
+    // A result for another commit says nothing about this candidate.
+    if (result.commit !== move.subject.commit) {
+      await failed(`the Check ran on ${result.commit}, not on the candidate ${move.subject.commit}`)
+      return
+    }
+    const stdout = await keep('check-stdout', result.stdout, id, move.attempt)
+    const stderr = await keep('check-stderr', result.stderr, id, move.attempt)
+    await append(id, {
+      type: 'verified',
+      at: now(),
+      step: move.step,
+      attempt: move.attempt,
+      verdict: result.exitCode === 0 && !result.timedOut ? 'pass' : 'fail',
+      subject: result.commit,
+      name: check.name,
+      run: check.run,
+      exitCode: result.exitCode,
+      signal: result.signal,
+      timedOut: result.timedOut,
+      durationMs: Math.max(0, Math.round(result.durationMs)),
+      ...(stdout === undefined ? {} : { stdout }),
+      ...(stderr === undefined ? {} : { stderr }),
+    })
+  }
+
+  /** Put the candidate on its own branch. This is the integration of the slice, and it happens only behind a passing Check on this exact commit. */
+  const integrate = async (work: WorkState, candidate: GitTree): Promise<void> => {
+    const { id, check } = work.view
+    if (check?.verdict !== 'pass' || check.subject !== candidate.commit) {
+      throw new Error(`refusing to integrate ${candidate.commit}: the Check has not passed on it`)
+    }
+    const branch = `system/${id}`
+    await createBranch(candidate.repository, branch, candidate.commit)
+    await append(id, { type: 'integrated', at: now(), branch, commit: candidate.commit })
+  }
+
+  /** Carry out one move of the oldest unfinished Work. False when nothing can be done now. */
+  const advance = async (): Promise<boolean> => {
+    const work = running()[0]
+    if (!work) return false
+    const { id } = work.view
+    const move = nextMove(work)
+    try {
+      switch (move.kind) {
+        case 'none':
+        case 'wait':
+          return false
+        case 'finish':
+          await append(id, { type: 'terminal', at: now(), status: move.status, ...(move.reason === undefined ? {} : { reason: move.reason }) })
+          return true
+        case 'worker': {
+          const worker = workerFor(move.capability)
+          if (!worker || stopping.signal.aborted) return false
+          await runWorker(work, move, worker)
+          return true
+        }
+        case 'check':
+          if (!checkRunner || stopping.signal.aborted) return false
+          await runCheck(work, move, checkRunner)
+          return true
+        case 'integrate':
+          if (stopping.signal.aborted) return false
+          await integrate(work, move.candidate)
+          return true
+      }
+    } catch (error) {
+      // A move that broke is the end of the Work, said plainly, so the lane goes on to the next one.
+      await append(id, { type: 'terminal', at: now(), status: 'failed', reason: `the Host could not carry out the ${move.kind} move: ${message(error)}` })
+      return true
+    }
+  }
+
+  const pump = async (): Promise<void> => {
+    while (requested) {
+      requested = false
+      try {
+        while (await advance());
+      } catch (error) {
+        process.stderr.write(`work: the lane stopped: ${message(error)}\n`)
+      }
+    }
+  }
+  const kick = (): void => {
+    requested = true
+    pumping ??= pump().finally(() => {
+      pumping = undefined
+    })
+  }
+
+  /** What a running Work is waiting for, in words a caller can show. */
+  const waiting = (work: WorkState): string | undefined => {
+    if (work.view.status !== 'running') return undefined
+    const head = running()[0]
+    const move = nextMove(work)
+    if (move.kind === 'wait') {
+      const step = work.view.steps.find((candidate) => candidate.id === move.step)!
+      const attempt = step.attempts.at(-1)!
+      return step.kind === 'worker' ? `the Worker ${attempt.worker ?? ''} on step ${step.id}`.replace('  ', ' ') : `the Check "${work.admitted.check.name}" on ${work.view.candidate?.commit.slice(0, 12)}`
+    }
+    if (head && head.view.id !== work.view.id) return `its turn: Work ${head.view.id} runs first`
+    if (move.kind === 'worker' && !workerFor(move.capability)) return `a Worker with capability ${move.capability}: none is ready`
+    if (move.kind === 'check' && !checkRunner) return 'the Check runner: none is ready'
+    return 'the Host to carry out its next move'
+  }
+
+  const workspace = (repository: string) =>
+    config.workspaces.find((candidate) => {
+      try {
+        return realpathSync(candidate.path) === repository
+      } catch {
+        return false
+      }
+    })
+
+  const admit = async (params: Params<'work.submit'>): Promise<Receipt> => {
+    if (stopping.signal.aborted) throw new ApiError('refused', 'the Host is stopping and admits no Work')
+    const workflow = workflows[params.workflow]
+    if (!workflow) throw new ApiError('refused', `the Workflow ${params.workflow} is not one of ${Object.keys(workflows).join(', ')}`)
+    if (!isAbsolute(params.repository)) throw new ApiError('refused', `the repository ${params.repository} is not an absolute path`)
+    let repository: string
+    try {
+      repository = await toplevel(params.repository)
+    } catch (error) {
+      throw new ApiError('refused', `${params.repository} is not a git repository: ${message(error)}`)
+    }
+    const approved = workspace(repository)
+    if (!approved) {
+      throw new ApiError('refused', `the repository ${repository} is not a workspace of this Host; the operator approves one by listing it, with its Check, under workspaces in the work row of the Profile`)
+    }
+    let base: GitTree
+    try {
+      base = await snapshot(repository, params.ref)
+    } catch (error) {
+      throw new ApiError('refused', `the ref ${params.ref} names no commit in ${repository}: ${message(error)}`)
+    }
+    const request = hashDomain('system.work.request/v1', { repository, task: params.task, workflow: workflow.id })
+    const key = params.key ?? hashDomain('system.work.key/v1', { repository, task: params.task, workflow: workflow.id, commit: base.commit })
+    const id = workIdOf(key)
+    const existing = state(id)
+    if (existing) {
+      if (existing.admitted.request !== request) {
+        throw new ApiError('refused', `the key ${key} already admitted Work ${id} for a different request; a new request needs a new key`)
+      }
+      return { work: id, status: existing.view.status, base: existing.admitted.base, key, duplicate: true }
+    }
+    for (const step of workflow.steps) {
+      if (step.kind === 'worker' && !workerFor(step.capability)) throw new ApiError('refused', `no Worker with capability ${step.capability} is ready on this Host`)
+      if (step.kind === 'check' && !checkRunner) throw new ApiError('refused', 'no Check runner is ready on this Host, so the result could not be checked')
+    }
+    const task = await artifacts.putText({ kind: 'task', text: params.task, work: id })
+    const { name: checkName, run, timeoutSeconds } = approved.check
+    await table.put(id, {
+      id,
+      events: [{ type: 'admitted', at: now(), key, request, workflow, repository, base, task: task.id, check: { name: checkName, run, timeoutSeconds } }],
+    })
+    kick()
+    return { work: id, status: 'running', base, key, duplicate: false }
+  }
+
+  const service: WorkService = {
+    registerWorker(worker) {
+      if (workers.some((known) => known.ref === worker.ref)) throw new Error(`a Worker named ${worker.ref} is already registered`)
+      workers.push(worker)
+      kick()
+      return () => {
+        const index = workers.indexOf(worker)
+        if (index >= 0) workers.splice(index, 1)
+      }
+    },
+    registerCheck(runner) {
+      if (checkRunner) throw new Error('a Check runner is already registered; a Host has one')
+      checkRunner = runner
+      kick()
+      return () => {
+        if (checkRunner === runner) checkRunner = undefined
+      }
+    },
+    // One admission at a time: two requests with one key must not both find the key unused.
+    submit(params) {
+      const turn = admitting.then(
+        () => admit(params),
+        () => admit(params),
+      )
+      admitting = turn.catch(() => {})
+      return turn
+    },
+    show(id) {
+      const work = state(id)
+      if (!work) return undefined
+      const wait = waiting(work)
+      return wait === undefined ? work.view : { ...work.view, waiting: wait }
+    },
+    list() {
+      return [...table.entries()]
+        .map(([, record]) => fold(record).view)
+        .sort((a, b) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : 1))
+        .map((view) => ({ id: view.id, status: view.status, repository: view.repository, admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }))
+    },
+    counts() {
+      return { total: table.size, running: running().length }
+    },
+    async stop() {
+      stopping.abort(new Error('the Host is stopping'))
+      await admitting
+      kick()
+      await pumping
+    },
+  }
+
+  // An Attempt that was running when the last Host stopped is lost: nothing here knows what it did.
+  for (const work of running()) {
+    for (const step of work.view.steps) {
+      const attempt = step.attempts.at(-1)
+      if (step.state === 'running' && attempt) await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id })
+    }
+  }
+
+  ctx.effect(() => async () => {
+    await service.stop()
+    await close()
+  }, 'work controller')
+  ctx.provide('work', service)
+  kick()
+}

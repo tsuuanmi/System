@@ -10,7 +10,7 @@ Publish provider commands, service units and release-specific troubleshooting on
 when they are supported and tested.
 
 - [Set up a development workspace](setup.md): install the toolchain, run the
-  Check and boot an empty Host from a checkout. This one is tested.
+  Check, boot a Host from a checkout and carry one Work through it. This one is tested.
 - [Use System through a caller](work-and-clients.md): submit or reopen Work,
   follow evidence and hand off safely.
 - [Choose an execution environment](execution-and-portability.md): place Work on

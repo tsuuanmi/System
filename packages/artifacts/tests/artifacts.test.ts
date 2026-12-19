@@ -1,0 +1,91 @@
+/** The Artifact store on real DSH storage and attachments, booted in this process on a temporary home. */
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { after, before, test } from 'node:test'
+import type { Context } from '@deepseek-ai/cordis'
+import { boot } from '@deepseek-ai/dsh-app-boot'
+import type { Artifacts } from '../src/index.ts'
+
+const profile = resolve(import.meta.dirname, 'cordis.yml')
+const home = mkdtempSync(join(tmpdir(), 'system-artifacts-'))
+let ctx: Context
+let artifacts: Artifacts
+
+async function start(): Promise<void> {
+  process.env.DSH_HOME = home
+  ctx = await boot('artifacts-test', profile, [])
+  const mounted = ctx.get('artifacts')
+  assert.ok(mounted, 'the artifacts row provides ctx.artifacts')
+  artifacts = mounted
+}
+
+before(start)
+after(async () => {
+  await ctx.fiber.dispose()
+  rmSync(home, { recursive: true, force: true })
+})
+
+test('text put as an Artifact is read back, with its kind, size and where it came from', async () => {
+  const stored = await artifacts.putText({ kind: 'task', text: 'Add a test.\n', work: 'w-1' })
+  assert.match(stored.id, /^sha256:[0-9a-f]{64}$/)
+  assert.equal(stored.kind, 'task')
+  assert.equal(stored.bytes, 12)
+  assert.deepEqual(stored.occurrences.map(({ work, attempt }) => ({ work, attempt })), [{ work: 'w-1', attempt: undefined }])
+  assert.deepEqual(artifacts.get(stored.id), stored)
+  assert.deepEqual(await artifacts.readText(stored.id), { id: stored.id, kind: 'task', bytes: 12, offset: 0, text: 'Add a test.\n', more: false })
+})
+
+test('equal text of one kind is one Artifact with an occurrence per producer; another kind is another Artifact', async () => {
+  const first = await artifacts.putText({ kind: 'worker-log', text: 'same', work: 'w-1', attempt: 'a-1' })
+  const again = await artifacts.putText({ kind: 'worker-log', text: 'same', work: 'w-1', attempt: 'a-1' })
+  const elsewhere = await artifacts.putText({ kind: 'worker-log', text: 'same', work: 'w-2', attempt: 'a-9' })
+  const other = await artifacts.putText({ kind: 'check-stdout', text: 'same' })
+  assert.equal(again.id, first.id)
+  assert.equal(elsewhere.id, first.id)
+  assert.notEqual(other.id, first.id)
+  assert.deepEqual(
+    artifacts.get(first.id)!.occurrences.map(({ work, attempt }) => `${work}/${attempt}`),
+    ['w-1/a-1', 'w-2/a-9'],
+  )
+  assert.equal(artifacts.get(first.id)!.createdAt, first.createdAt, 'a later occurrence does not change when the Artifact was created')
+})
+
+test('a long Artifact is read in parts that never cut a character, each naming the offset of the next', async () => {
+  const text = 'aé€😀'.repeat(50) + 'end'
+  const stored = await artifacts.putText({ kind: 'worker-log', text })
+  let offset = 0
+  let joined = ''
+  let parts = 0
+  for (;;) {
+    const part = await artifacts.readText(stored.id, { offset, maxBytes: 7 })
+    assert.ok(part)
+    assert.ok(Buffer.byteLength(part.text) <= 7 && part.text.length > 0, 'a part holds at most maxBytes and at least one character')
+    assert.ok(!part.text.includes('�'), 'no character is cut in two')
+    assert.equal(part.offset, offset)
+    joined += part.text
+    parts++
+    if (!part.more) {
+      assert.equal(part.next, undefined)
+      break
+    }
+    assert.equal(part.next, offset + Buffer.byteLength(part.text))
+    offset = part.next!
+  }
+  assert.equal(joined, text)
+  assert.ok(parts > 50)
+  assert.deepEqual(await artifacts.readText(stored.id, { offset: stored.bytes + 10 }), { id: stored.id, kind: 'worker-log', bytes: stored.bytes, offset: stored.bytes, text: '', more: false })
+})
+
+test('an unknown Artifact is absent, an empty one is stored, and both survive a restart of the store', async () => {
+  assert.equal(artifacts.get(`sha256:${'0'.repeat(64)}`), undefined)
+  assert.equal(await artifacts.readText(`sha256:${'0'.repeat(64)}`), undefined)
+  const empty = await artifacts.putText({ kind: 'check-stderr', text: '' })
+  const kept = await artifacts.putText({ kind: 'task', text: 'kept across a restart' })
+  await ctx.fiber.dispose()
+  await start()
+  assert.equal((await artifacts.readText(empty.id))?.text, '')
+  assert.equal((await artifacts.readText(kept.id))?.text, 'kept across a restart')
+  assert.deepEqual(artifacts.get(kept.id), kept)
+})

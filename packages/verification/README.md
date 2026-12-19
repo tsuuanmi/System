@@ -1,0 +1,114 @@
+# verification
+
+Runs a repository's one Check on one exact commit, under enforced containment, and reports what happened. It decides
+nothing: the Work Controller turns the result into a Verdict. No Verifier exists yet.
+
+Built on [bubblewrap](https://github.com/containers/bubblewrap) for the containment, `timeout` of coreutils for the limit,
+the DSH subprocess service for the process and [`git`](../git/README.md) for the checkout.
+
+## What is here
+
+| Path | What it is |
+| --- | --- |
+| `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). Pure apart from reading the file system for PATH entries. |
+| `src/checks.ts` | The `checks` row and `checkRunner(config, { subprocess })`, which returns the `CheckPort` of `@system/work`. |
+| `src/index.ts` | The `verifiers` row. It throws when applied: no Verifier is implemented, so the row stays disabled. |
+| `tests/` | Real git repositories in temporary directories, a real `ctx.subprocess` from a small Cordis tree (`tests/support/`) and the real `bwrap`. |
+
+## Rows
+
+| Row | Module | State |
+| --- | --- | --- |
+| `checks` | `src/checks.ts`, injects `work` and `subprocess` | Registers the runner with `ctx.work.registerCheck` and takes it out when the tree is disposed. |
+| `verifiers` | `src/index.ts` | Disabled in the Development phase. Enabling it fails with "no Verifier is implemented". |
+
+### `checks` config
+
+Every field is optional; a mistake in one stops the row from mounting and names the field.
+
+| Field | Meaning |
+| --- | --- |
+| `env` | Extra variables for the Check. It may not set `HOME`, `PATH` or `CI`. |
+| `readable` | Absolute paths bound read-only after the hiding. |
+| `writable` | Absolute paths bound read-write, for example a package cache. |
+| `network` | Default `true`. `false` gives the Check a network namespace with only `lo`. |
+| `hide` | More roots to replace by an empty directory. Always hidden: the operator's home directory, the Host home and the operator's runtime directory (`/run/user/<uid>`: the session bus and key agents). |
+| `bwrap` | The bubblewrap executable. Default `bwrap`. |
+
+## What a run does
+
+1. Makes a scratch directory (`system-check-*` under the system temp directory, mode 0700), and a linked worktree of the
+   subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit.
+2. Builds the policy, and runs `/bin/true` under the same arguments. If `bwrap` is missing or that fails, the run rejects
+   and the command never runs unconfined.
+3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, in a small script that also waits for every
+   process holding the output, inside bubblewrap. The environment is nothing of the Host's, then `PATH` (the Host's), `HOME`
+   (`<scratch>/home`), `LANG`, `CI=1`, `SYSTEM_CHECK_NAME` and the config `env`.
+4. Keeps the last 16 KiB of each stream. `timedOut` is true when the backstop (limit + 20 s) fired or the status is 124.
+   A command that ignores the interrupt is killed after 10 s with status 137 and is not `timedOut`.
+5. Removes the worktree (and its registration) and the scratch directory, also after a failure or an abort. An abort of
+   `request.signal` stops the command and rejects with the signal's reason. A checkout that fails or a containment that
+   cannot be established rejects too: that is no result.
+
+## What the containment enforces
+
+- The whole file system is read-only. `/dev` and `/proc` are fresh mounts, `/tmp` is a private tmpfs.
+- Each hidden root is an empty tmpfs. After that the Check sees again, read-only: the toolchain directories of `PATH` that lie
+  under a hidden root (a `.../bin` entry by its parent, so a Node installation's `lib` comes too), the repository's git common
+  directory (so `git` works in the linked worktree), and `readable`.
+- Read-write: the scratch directory (the checkout and the Check's `HOME`) and `writable`.
+- Its own PID namespace; it dies with its parent; the working directory is the checkout.
+
+Not enforced:
+
+- The network is open unless `network: false`. A Check that installs dependencies needs it.
+- Everything outside the hidden roots is readable: `/etc`, `/usr`, `/var`, other users' world-readable files. Add other
+  secret locations to `hide`.
+- A `PATH` entry under the home directory makes that toolchain readable again; for `~/.local/bin` only `bin` and `lib`
+  come back, not the data beside them.
+- Abstract Unix sockets of the machine are reachable while the network is shared; `network: false` closes them.
+- A repository whose objects live elsewhere through `objects/info/alternates` is not handled.
+- It is bubblewrap, not the DSH Sandbox row. Same user, no seccomp filter, no resource limits (memory, CPU, disk).
+- The Check can write to anything in `writable`, and read the whole repository history through the git directory.
+
+## What a repository's Check needs from the operator
+
+The Check's `HOME` is empty and new on every run, so a package manager downloads everything each time. For this repository
+the default config passes (below). Give a Check a persistent cache with `writable` and `env`:
+
+```yaml
+- id: checks
+  name: '@system/verification/checks'
+  config:
+    writable: [/var/tmp/system-check-cache]
+    env:
+      npm_config_store_dir: /var/tmp/system-check-cache/store
+      COREPACK_HOME: /var/tmp/system-check-cache/corepack
+```
+
+The cache is shared by every Check that gets it, so it is a path from one Check to the next: give it only to repositories
+that trust each other.
+
+## Use and tests
+
+```sh
+node --test packages/verification/tests/*.test.ts     # about 10 s
+node --run typecheck
+```
+
+The tests use `/var/tmp` for directories that must lie outside the Check's private `/tmp`, and a `TMPDIR` of their own.
+When the suite runs inside a Check, give that Check `writable: [/var/tmp]`.
+
+## Verified
+
+On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4, git 2.55, Node 24.22.3:
+
+- The suite: pass, hidden roots, write and read policy, `git status` in the linked checkout, environment, time-out, output
+  tail, abort and cleanup, the row registration, and the disabled row.
+- This repository's own Check on commit `9bcacaa`, `corepack pnpm install --frozen-lockfile && node --run check`, with the
+  default config (`{}`): exit 0 in 14.5 s with an empty home (everything downloaded). With the cache config above, 12.7 s
+  the first time and 10.6 s the second; the tests are 6 s of that.
+- Bubblewrap inside bubblewrap works here: this package's own suite, which runs `bwrap` itself, passed inside a Check
+  with `writable: [/var/tmp]`.
+
+Not verified: other bubblewrap versions, other kernels, a setuid bubblewrap, a Check that uses a display server or Docker.

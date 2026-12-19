@@ -9,25 +9,19 @@ allowBuilds:
 # The one place a version of the stack is chosen; a package.json says `catalog:`.
 catalog:
   '@deepseek-ai/cordis': ~4.2.1
-  '@deepseek-ai/dsh': 0.3.0-rc.4
-  '@deepseek-ai/dsh-agent-preset': 0.3.0-rc.4
+  '@deepseek-ai/dsh-app-boot': 0.3.0-rc.4
+  '@deepseek-ai/dsh-attachment': 0.3.0-rc.4
   '@deepseek-ai/dsh-attachment-local': 0.3.0-rc.4
-  '@deepseek-ai/dsh-cmdline': 0.3.0-rc.4
-  '@deepseek-ai/dsh-credentials-local': 0.3.0-rc.4
   '@deepseek-ai/dsh-sandbox-local': 0.3.0-rc.4
   '@deepseek-ai/dsh-storage': 0.3.0-rc.4
   '@deepseek-ai/dsh-storage-domain': 0.3.0-rc.4
   '@deepseek-ai/dsh-storage-sqlite': 0.3.0-rc.4
+  '@deepseek-ai/dsh-subprocess': 0.3.0-rc.4
   '@deepseek-ai/dsh-subprocess-local': 0.3.0-rc.4
-  '@deepseek-ai/schemastery': ~3.20.1
-  # First used by the `mcp` package (PLAN step 3).
   '@modelcontextprotocol/server': 2.6.0
   '@types/node': 24.19.5
   typescript: 7.1.2
+  # The schema library of the caller contract and of stored records; DSH storage and the MCP SDK take it.
+  zod: ~4.6.6
 # An unsupported Node fails the install instead of warning.
 engineStrict: true
-# pnpm links an approved skill of a dependency into .agents/skills and .claude/skills.
-# DSH's own documentation skill is the one approved: it always matches the pinned DSH.
-permissions:
-  '@deepseek-ai/dsh-agent-preset':
-    skills: [dsh-doc]

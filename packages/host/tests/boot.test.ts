@@ -1,10 +1,10 @@
 /**
- * Boots a real Host through the launcher, each test in its own home. These are the exit evidence of PLAN step 2 and the
- * guard for a DSH upgrade: a row that stops mounting, or a Sandbox row that is no longer disabled, turns them red.
+ * Boots a real Host through the launcher, each test in its own home. These guard a DSH upgrade and an edit of the Profile:
+ * a row that stops mounting, or a Sandbox row that is no longer disabled, turns them red.
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -25,7 +25,7 @@ function host(args: string[], homes: Record<string, string>) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
-test('an empty Host boots: every DSH row is mounted, the Sandbox row is disabled, and a second boot does the same', (t) => {
+test('a Host boots the Profile: its rows are mounted, the Sandbox and Verifiers rows are disabled, and a second boot does the same', (t) => {
   const home = scratch(t)
   const expected = {
     ready: true,
@@ -35,9 +35,12 @@ test('an empty Host boots: every DSH row is mounted, the Sandbox row is disabled
       { id: 'storage-domain', name: '@deepseek-ai/dsh-storage-domain', state: 'mounted' },
       { id: 'attachment-local', name: '@deepseek-ai/dsh-attachment-local', state: 'mounted' },
       { id: 'subprocess', name: '@deepseek-ai/dsh-subprocess-local', state: 'mounted' },
-      { id: 'credentials', name: '@deepseek-ai/dsh-credentials-local', state: 'mounted' },
       { id: 'sandbox', name: '@deepseek-ai/dsh-sandbox-local', state: 'disabled' },
-      { id: 'host', name: '@system/host', state: 'mounted' },
+      { id: 'artifacts', name: '@system/artifacts', state: 'mounted' },
+      { id: 'work', name: '@system/work', state: 'mounted' },
+      { id: 'claude-code', name: '@system/runtime/claude-code', state: 'mounted' },
+      { id: 'checks', name: '@system/verification/checks', state: 'mounted' },
+      { id: 'verifiers', name: '@system/verification', state: 'disabled' },
     ],
   }
   for (const boot of ['first', 'second']) {
@@ -46,6 +49,7 @@ test('an empty Host boots: every DSH row is mounted, the Sandbox row is disabled
     assert.deepEqual(JSON.parse(run.stdout), expected, `${boot} boot`)
   }
   assert.ok(existsSync(join(home, 'state.sqlite')), 'the store is created in the Host home')
+  assert.deepEqual(readdirSync(home).filter((name) => !name.startsWith('state.sqlite')), [], 'a boot writes nothing but the store')
 })
 
 test('the Host home is ~/.system, never the DSH home of the environment', (t) => {
@@ -68,55 +72,40 @@ test('without a command the Host prints its usage and exits 2', (t) => {
   assert.equal(run.stdout, '', 'no readiness report is printed')
 })
 
-test('an overlay row that cannot mount makes the Host not ready: check names the row and exits 1', (t) => {
+/** The operator's own layer over the Profile: `cordis.patch.yml` in the Host home. */
+function overrides(home: string, text: string): string {
+  const file = join(home, 'cordis.patch.yml')
+  writeFileSync(file, text)
+  return file
+}
+
+test('a row that cannot mount makes the Host not ready: check names the row and exits 1', (t) => {
   const home = scratch(t)
-  const overlay = join(home, 'overlay.yml')
   // The row waits for a service that no row provides, so it never mounts.
-  writeFileSync(overlay, "- insert:\n    - id: waiting\n      name: '@deepseek-ai/dsh-attachment-local'\n      inject: [serviceNobodyProvides]\n")
-  const run = host(['--patch', overlay, 'check'], { SYSTEM_HOME: home })
+  overrides(home, "- insert:\n    - id: waiting\n      name: '@deepseek-ai/dsh-attachment-local'\n      inject: [serviceNobodyProvides]\n")
+  const run = host(['check'], { SYSTEM_HOME: home })
   assert.equal(run.status, 1, run.stderr)
   const report = JSON.parse(run.stdout) as { ready: boolean; rows: { id: string; state: string }[] }
   assert.equal(report.ready, false)
   assert.deepEqual(report.rows.filter((row) => row.state === 'not mounted').map((row) => row.id), ['waiting'])
 })
 
-test("a later boot keeps the operator's own patch file in the profile", (t) => {
+test("the operator's overrides in the Host home are applied and left as written", (t) => {
   const home = scratch(t)
-  const patch = join(home, 'profiles', 'system', 'cordis.patch.yml')
-  assert.equal(host(['check'], { SYSTEM_HOME: home }).status, 0)
-  const mine = "# The operator's overrides.\n- id: attachment-local\n  disabled: true\n"
-  writeFileSync(patch, mine)
+  const mine = "# The operator's overrides.\n- id: claude-code\n  disabled: true\n"
+  const file = overrides(home, mine)
   const run = host(['check'], { SYSTEM_HOME: home })
   assert.equal(run.status, 0, run.stderr)
-  assert.equal(readFileSync(patch, 'utf8'), mine)
+  assert.equal(readFileSync(file, 'utf8'), mine)
   const rows = (JSON.parse(run.stdout) as { rows: { id: string; state: string }[] }).rows
-  assert.equal(rows.find((row) => row.id === 'attachment-local')?.state, 'disabled', 'the override is applied')
+  assert.equal(rows.find((row) => row.id === 'claude-code')?.state, 'disabled')
 })
 
-/** A Host home whose profile already links another checkout's bundle. */
-function homeOf(t: TestContext, otherBundle: string): { home: string; manifest: string; before: string } {
+test('overrides that cannot be read as a list of patches stop the boot', (t) => {
   const home = scratch(t)
-  const manifest = join(home, 'profiles', 'system', 'package.json')
-  const before = `${JSON.stringify({ name: 'dsh-profile-system', private: true, dependencies: { '@system/host': `link:${otherBundle}` } })}\n`
-  mkdirSync(join(home, 'profiles', 'system'), { recursive: true })
-  writeFileSync(manifest, before)
-  return { home, manifest, before }
-}
-
-test("a home that belongs to another checkout's Host is refused and left as it was", (t) => {
-  const other = scratch(t)
-  const { home, manifest, before } = homeOf(t, other)
+  overrides(home, 'not: a list\n')
   const run = host(['check'], { SYSTEM_HOME: home })
-  assert.equal(run.status, 3, run.stderr)
-  assert.ok(run.stderr.includes(other), 'the message names the checkout that owns the home')
-  assert.equal(readFileSync(manifest, 'utf8'), before)
-  assert.ok(!existsSync(join(home, 'state.sqlite')), 'no Host was started in that home')
-})
-
-test('a home whose checkout is gone is taken over', (t) => {
-  const { home, manifest } = homeOf(t, join(scratch(t), 'removed-checkout', 'packages', 'host'))
-  const run = host(['check'], { SYSTEM_HOME: home })
-  assert.equal(run.status, 0, run.stderr)
-  const linked = (JSON.parse(readFileSync(manifest, 'utf8')) as { dependencies: Record<string, string> }).dependencies['@system/host']
-  assert.equal(linked, `link:${resolve(import.meta.dirname, '..')}`)
+  assert.notEqual(run.status, 0)
+  assert.equal(run.stdout, '', 'no readiness report is printed')
+  assert.match(run.stderr, /cordis\.patch\.yml/)
 })

@@ -1,0 +1,83 @@
+#!/usr/bin/env node
+/**
+ * Stands in for the `claude` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
+ * `mode` is what to do (edit, write, noop, blocked, exit3, hang, quota, nostructured), `out` a file to write what the CLI saw
+ * (argv, environment, prompt, working directory, the settings file it was given). It prints stream-json events like the
+ * real CLI, ending with a `result` event.
+ */
+import { spawn } from 'node:child_process'
+import { copyFileSync, readFileSync, writeFileSync } from 'node:fs'
+
+const argv = process.argv.slice(2)
+let prompt = ''
+for await (const chunk of process.stdin) prompt += chunk
+const line = prompt.split('\n').find((l) => l.startsWith('FAKE '))
+const plan = line ? JSON.parse(line.slice(5)) : { mode: 'noop' }
+const settingsPath = argv[argv.indexOf('--settings') + 1]
+const say = (event) => process.stdout.write(`${JSON.stringify(event)}\n`)
+
+if (plan.out) {
+  let settings
+  try {
+    settings = JSON.parse(readFileSync(settingsPath, 'utf8'))
+    if (plan.settingsCopy) copyFileSync(settingsPath, plan.settingsCopy)
+  } catch {
+    settings = undefined
+  }
+  writeFileSync(plan.out, JSON.stringify({ argv, env: process.env, prompt, cwd: process.cwd(), settings }))
+}
+say({ type: 'system', subtype: 'init', mcp_servers: [], plugins: [], tools: ['Bash'] })
+
+const result = (extra) =>
+  say({
+    type: 'result',
+    subtype: 'success',
+    is_error: false,
+    result: 'finished',
+    duration_ms: 5,
+    num_turns: 2,
+    total_cost_usd: 0.0123,
+    usage: { input_tokens: 10, cache_creation_input_tokens: 100, cache_read_input_tokens: 1000, output_tokens: 50 },
+    ...extra,
+  })
+
+switch (plan.mode) {
+  case 'edit':
+    writeFileSync('README.md', 'edited by the worker\n')
+    writeFileSync('new.txt', 'a new file\n')
+    say({ type: 'assistant', message: { content: [{ type: 'text', text: 'editing' }] } })
+    result({ structured_output: { status: 'done', reason: 'edited README and added new.txt' } })
+    break
+  case 'write':
+    // The files a test names, as a Worker carrying out its Task would leave them.
+    for (const [path, content] of Object.entries(plan.files)) writeFileSync(path, content)
+    result({ structured_output: { status: 'done', reason: `wrote ${Object.keys(plan.files).join(', ')}` } })
+    break
+  case 'noop':
+    result({ structured_output: { status: 'done', reason: 'nothing to change' } })
+    break
+  case 'blocked':
+    writeFileSync('half.txt', 'half done\n')
+    result({ structured_output: { status: 'blocked', reason: 'the schema is missing' } })
+    break
+  case 'nostructured':
+    result({ result: 'I forgot the schema' })
+    break
+  case 'quota':
+    say({ type: 'result', subtype: 'success', is_error: true, result: 'You have hit your usage limit', api_error_status: 429, usage: {}, total_cost_usd: 0 })
+    process.exit(1)
+    break
+  case 'exit3':
+    process.stderr.write('boom: the fake CLI crashed\n')
+    process.exit(3)
+    break
+  case 'hang': {
+    // A grandchild in the same process group, so the test can see the whole group die.
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+    writeFileSync(plan.pids, JSON.stringify([process.pid, child.pid]))
+    setInterval(() => {}, 1000)
+    break
+  }
+  default:
+    throw new Error(`unknown mode ${plan.mode}`)
+}

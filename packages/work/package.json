@@ -1,0 +1,24 @@
+{
+  "name": "@system/work",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./ports": "./src/ports.ts"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/dsh-storage-domain": "catalog:",
+    "@system/api": "workspace:*",
+    "@system/artifacts": "workspace:*",
+    "@system/git": "workspace:*",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@deepseek-ai/dsh-app-boot": "catalog:",
+    "@deepseek-ai/dsh-attachment-local": "catalog:",
+    "@deepseek-ai/dsh-storage": "catalog:",
+    "@deepseek-ai/dsh-storage-sqlite": "catalog:"
+  }
+}

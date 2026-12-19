@@ -10,10 +10,10 @@
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test \"packages/*/tests/*.test.ts\"",
     "check": "node --run typecheck && node --run test",
-    "host": "node packages/host/bin/host.ts"
+    "host": "node packages/host/bin/host.ts",
+    "system": "node packages/cli/bin/system.ts"
   },
   "devDependencies": {
-    "@deepseek-ai/dsh-agent-preset": "catalog:",
     "@types/node": "catalog:",
     "typescript": "catalog:"
   }

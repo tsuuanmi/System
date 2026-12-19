@@ -1,0 +1,214 @@
+/**
+ * The caller contract: every operation a caller can ask of a Host, with the shape of its parameters and of its result.
+ *
+ * This table is the one source of the operations. The MCP tools (packages/mcp) and the CLI commands (packages/cli) are
+ * generated from it, so the two routes always offer the same operations; the Host validates against the same schemas.
+ * No operation asks for a confirmation or an Approval: in the Development phase a caller may run each of them directly.
+ */
+import { z } from 'zod'
+
+const id = z.string().min(1)
+const sha = z.string().regex(/^[0-9a-f]{40}$/)
+const count = z.number().int().nonnegative()
+
+/** An exact state of a repository. `parent` is the commit a captured change was made on. */
+export const gitTree = z.object({ repository: z.string(), commit: sha, tree: sha, parent: sha.optional() }).strict()
+export type GitTree = z.infer<typeof gitTree>
+
+/** `running` covers a Work that waits; `waiting` on the Work then says for what. */
+export const workStatus = z.enum(['running', 'succeeded', 'failed'])
+export type WorkStatus = z.infer<typeof workStatus>
+
+/** What a Runtime reported an Attempt used. Each figure is absent when the Runtime did not report it. */
+export const usage = z
+  .object({ inputTokens: count.optional(), outputTokens: count.optional(), costUsd: z.number().nonnegative().optional(), durationMs: count.optional() })
+  .strict()
+export type Usage = z.infer<typeof usage>
+
+/** One execution of a step by a Worker or by the Check runner. `lost` is an Attempt the Host stopped under. */
+export const attemptView = z
+  .object({
+    id,
+    status: z.enum(['running', 'succeeded', 'failed', 'cancelled', 'lost']),
+    worker: z.string().optional(),
+    reason: z.string().optional(),
+    summary: z.string().optional(),
+    /** Artifacts: what the Worker printed, and the prompt it was given. */
+    log: id.optional(),
+    prompt: id.optional(),
+    /** What the Attempt cost, as the Runtime reported it. Absent when it reported nothing. */
+    usage: usage.optional(),
+  })
+  .strict()
+
+export const stepView = z
+  .object({
+    id,
+    kind: z.enum(['worker', 'check']),
+    state: z.enum(['pending', 'running', 'succeeded', 'failed']),
+    attempts: z.array(attemptView),
+  })
+  .strict()
+
+/** The recorded result of the one Check, for the exact commit it ran on. It covers that Check only. */
+export const checkVerdict = z
+  .object({
+    verdict: z.enum(['pass', 'fail']),
+    /** The commit the Check ran on. */
+    subject: sha,
+    /** The criteria: the Check as the operator approved it for the repository. */
+    name: z.string(),
+    run: z.string(),
+    exitCode: z.number().int().nullable(),
+    timedOut: z.boolean(),
+    durationMs: count,
+    /** Artifacts holding the end of each output stream. */
+    stdout: id.optional(),
+    stderr: id.optional(),
+  })
+  .strict()
+export type CheckVerdict = z.infer<typeof checkVerdict>
+
+export const workView = z
+  .object({
+    id,
+    status: workStatus,
+    /** What a running Work is waiting for. */
+    waiting: z.string().optional(),
+    /** Why a finished Work ended as it did. */
+    reason: z.string().optional(),
+    workflow: z.object({ id: z.string(), version: z.number().int() }).strict(),
+    repository: z.string(),
+    /** The commit the Task was pinned to at admission. */
+    base: gitTree,
+    /** The Artifact holding the Task's instructions. */
+    task: id,
+    steps: z.array(stepView),
+    /** The exact change the Worker produced: one commit on the base. */
+    candidate: gitTree.optional(),
+    check: checkVerdict.optional(),
+    /** `blocked` when the Check failed; `done` when the candidate is on `branch`. */
+    integration: z.object({ state: z.enum(['pending', 'blocked', 'done']), branch: z.string().optional() }).strict(),
+    /** No Verifier has judged the outcome. A passing Check is not a verified outcome. */
+    acceptance: z.literal('unverified'),
+    /** How many events the record holds: the sequence a handoff names. */
+    events: count,
+    admittedAt: z.string(),
+    updatedAt: z.string(),
+  })
+  .strict()
+export type WorkView = z.infer<typeof workView>
+
+export const receipt = z
+  .object({
+    work: id,
+    status: workStatus,
+    base: gitTree,
+    /** The idempotency key the Work is recorded under. */
+    key: z.string(),
+    /** True when this request found the Work it had already admitted. */
+    duplicate: z.boolean(),
+  })
+  .strict()
+export type Receipt = z.infer<typeof receipt>
+
+export const rowView = z.object({ id: z.string(), name: z.string(), state: z.enum(['mounted', 'disabled', 'not mounted']) }).strict()
+
+export interface Operation<P extends z.ZodType = z.ZodType, R extends z.ZodType = z.ZodType> {
+  /** One sentence: the MCP tool's description and the CLI command's help. */
+  summary: string
+  /** True when the operation changes nothing, so a caller may repeat it freely. */
+  read: boolean
+  params: P
+  result: R
+}
+
+const operation = <P extends z.ZodType, R extends z.ZodType>(definition: Operation<P, R>): Operation<P, R> => definition
+
+export const operations = {
+  'host.status': operation({
+    summary: 'Report whether the Host is ready, the rows its Profile mounted, and how many Works it holds.',
+    read: true,
+    params: z.object({}).strict(),
+    result: z.object({ ready: z.boolean(), rows: z.array(rowView), works: z.object({ total: count, running: count }).strict() }).strict(),
+  }),
+  'work.submit': operation({
+    summary:
+      'Admit one Work: a Worker carries out the task in a worktree of the repository, and the Check runs on the exact result. ' +
+      'The same request, or the same key, returns the Work already admitted instead of a second one.',
+    read: false,
+    params: z
+      .object({
+        repository: z.string().min(1).describe('Absolute path of a repository the operator approved in the Host Profile.'),
+        task: z.string().min(1).describe('The instructions for the Worker: what to change, and what shows it is done.'),
+        workflow: z.literal('develop').default('develop').describe('The Workflow. `develop` is the one bundled so far.'),
+        ref: z.string().min(1).default('HEAD').describe('The commit, branch or tag the Task starts from. It is pinned to a commit at admission.'),
+        key: z.string().min(1).optional().describe('An idempotency key. Without one, the request itself is the key; pass a new key to run the same Task again.'),
+      })
+      .strict(),
+    result: receipt,
+  }),
+  'work.show': operation({
+    summary: 'Reopen a Work by ID: its status, what it waits for, its Attempts, the candidate commit, the Check Verdict and its Artifacts.',
+    read: true,
+    params: z.object({ work: id.describe('The Work ID from the receipt.') }).strict(),
+    result: workView,
+  }),
+  'work.list': operation({
+    summary: 'List the Works the Host holds, newest first.',
+    read: true,
+    params: z.object({}).strict(),
+    result: z.object({ works: z.array(z.object({ id, status: workStatus, repository: z.string(), admittedAt: z.string(), reason: z.string().optional() }).strict()) }).strict(),
+  }),
+  'artifact.read': operation({
+    summary: 'Read an Artifact as text, such as a Task, a Worker log or the output of the Check. A long one is read in parts with offset.',
+    read: true,
+    params: z
+      .object({
+        artifact: id.describe('The Artifact ID, as a Work names it.'),
+        offset: count.default(0).describe('The byte to start from.'),
+        maxBytes: z.number().int().min(1).max(262144).default(65536).describe('The most bytes to return.'),
+      })
+      .strict(),
+    result: z
+      .object({ id, kind: z.string(), bytes: count, offset: count, text: z.string(), more: z.boolean(), next: count.optional().describe('The offset of the next part, when there is more.') })
+      .strict(),
+  }),
+} as const
+
+export type OperationName = keyof typeof operations
+export type Params<N extends OperationName> = z.output<(typeof operations)[N]['params']>
+/** What a caller sends: fields with a default may be left out. */
+export type Input<N extends OperationName> = z.input<(typeof operations)[N]['params']>
+export type Result<N extends OperationName> = z.output<(typeof operations)[N]['result']>
+export const operationNames = Object.keys(operations) as OperationName[]
+
+/** Why an operation was not carried out. `not_connected` and `not_answering` are raised by the caller's side of a transport. */
+export type ErrorCode = 'invalid_params' | 'unknown_operation' | 'not_found' | 'refused' | 'internal' | 'not_connected' | 'not_answering'
+
+export class ApiError extends Error {
+  readonly code: ErrorCode
+  constructor(code: ErrorCode, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.code = code
+  }
+}
+
+/** What a Host supplies: one function per operation. */
+export type Handlers = { [N in OperationName]: (params: Params<N>) => Promise<Result<N>> | Result<N> }
+
+/**
+ * Carry out one operation by name: the parameters are checked against the contract before the handler sees them, and the
+ * result is checked before the caller does.
+ */
+export async function perform(handlers: Handlers, name: string, params: unknown): Promise<unknown> {
+  if (!Object.hasOwn(operations, name)) throw new ApiError('unknown_operation', `unknown operation ${name}; the operations are ${operationNames.join(', ')}`)
+  const definition = operations[name as OperationName] as Operation
+  const parsed = definition.params.safeParse(params ?? {})
+  if (!parsed.success) throw new ApiError('invalid_params', `invalid parameters for ${name}: ${z.prettifyError(parsed.error)}`)
+  const result = await (handlers[name as OperationName] as (params: unknown) => unknown)(parsed.data)
+  const checked = definition.result.safeParse(result)
+  if (!checked.success) throw new ApiError('internal', `the Host's result for ${name} does not fit the contract: ${z.prettifyError(checked.error)}`)
+  return checked.data
+}

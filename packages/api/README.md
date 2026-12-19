@@ -1,0 +1,42 @@
+# api
+
+The caller contract: one table of the operations a caller can ask a Host for, with
+the schema of each one's parameters and result, and the errors. The
+[MCP server](../mcp/README.md) and the [command line](../cli/README.md) are both
+generated from this table, so the two always offer the same operations. Built on
+[zod](https://zod.dev), which validates and gives each route its JSON Schema.
+
+## Operations
+
+| Operation | Changes state | What it does |
+| --- | --- | --- |
+| `host.status` | No | Whether the Host is ready, the rows its Profile mounted, how many Works it holds. |
+| `work.submit` | Yes | Admits a Work on a repository: `repository`, `task`, `workflow` (default `develop`), `ref` (default `HEAD`), `key`. The receipt names the Work and the exact base commit. The same request again returns the same Work with `duplicate: true`. |
+| `work.show` | No | One Work by its ID: status, what it waits for, its steps and Attempts, the candidate, the Check result, the integration and the events. |
+| `work.list` | No | Every Work, oldest first. |
+| `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. |
+
+No operation asks for a confirmation or an Approval: the Development phase lets a
+caller run each one directly
+([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)). A Work's
+`acceptance` is always `unverified`: a passing Check is not a verified outcome.
+
+## What is here
+
+| File | What it is |
+| --- | --- |
+| `src/index.ts` | The schemas, the `operations` table, and `perform(handlers, name, params)`, which validates the parameters before the handler runs and the result after. It names no transport. |
+| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. `serve` is the Host's side; `call` (typed) and `request` are the caller's. |
+
+An error is an `ApiError` with one code: `invalid_params`, `unknown_operation`,
+`not_found`, `refused`, `internal`, and from the transport `not_connected` (no
+Host is listening) and `not_answering`.
+
+To add an operation, add its row to the table and its handler to
+[`packages/host/src/handlers.ts`](../host/src/handlers.ts). Both routes then
+offer it; `packages/cli/tests/sync.test.ts` fails if one does not.
+
+## Tests
+
+`node --test packages/api/tests/api.test.ts` runs the contract over a real socket
+in a temporary directory.

@@ -1,0 +1,227 @@
+/**
+ * The Work record: the events of one Work in the order they happened, and what they fold to. Nothing else about a Work is
+ * stored; its status, its steps and what it waits for are read off the events each time: a pure fold, and a pure
+ * decision of the next move.
+ */
+import { gitTree, usage, type CheckVerdict, type GitTree, type WorkView } from '@system/api'
+import { z } from 'zod'
+
+const at = z.string()
+const id = z.string().min(1)
+const sha = z.string().regex(/^[0-9a-f]{40}$/)
+
+export const checkSchema = z.object({ name: z.string().min(1), run: z.string().min(1), timeoutSeconds: z.number().int().positive() }).strict()
+
+const stepSchema = z.discriminatedUnion('kind', [
+  z.object({ id, kind: z.literal('worker'), capability: z.string().min(1) }).strict(),
+  z.object({ id, kind: z.literal('check') }).strict(),
+])
+/** A Workflow as a Work pins it: the steps, in the order they run. */
+const workflowSchema = z.object({ id, version: z.number().int().positive(), steps: z.array(stepSchema).min(1) }).strict()
+export type Workflow = z.infer<typeof workflowSchema>
+
+const admitted = z
+  .object({
+    type: z.literal('admitted'),
+    at,
+    /** The idempotency key, and the digest of the request it stands for. */
+    key: z.string(),
+    request: z.string(),
+    workflow: workflowSchema,
+    repository: z.string(),
+    base: gitTree,
+    /** The Artifact holding the instructions. */
+    task: id,
+    /** The Check as the operator approved it when the Work was admitted. A later change of the Profile does not reach this Work. */
+    check: checkSchema,
+  })
+  .strict()
+
+const laterEvent = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('dispatched'), at, step: id, attempt: id, worker: z.string().optional() }).strict(),
+  z
+    .object({
+      type: z.literal('observed'),
+      at,
+      step: id,
+      attempt: id,
+      status: z.enum(['succeeded', 'failed', 'cancelled']),
+      change: gitTree.optional(),
+      reason: z.string().optional(),
+      summary: z.string().optional(),
+      log: id.optional(),
+      prompt: id.optional(),
+      usage: usage.optional(),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('verified'),
+      at,
+      step: id,
+      attempt: id,
+      verdict: z.enum(['pass', 'fail']),
+      subject: sha,
+      name: z.string(),
+      run: z.string(),
+      exitCode: z.number().int().nullable(),
+      signal: z.string().nullable(),
+      timedOut: z.boolean(),
+      durationMs: z.number().int().nonnegative(),
+      stdout: id.optional(),
+      stderr: id.optional(),
+    })
+    .strict(),
+  z.object({ type: z.literal('integrated'), at, branch: z.string(), commit: sha }).strict(),
+  /** The Host stopped under a running Attempt: nothing is known about what it did. */
+  z.object({ type: z.literal('attempt-lost'), at, step: id, attempt: id }).strict(),
+  z.object({ type: z.literal('terminal'), at, status: z.enum(['succeeded', 'failed']), reason: z.string().optional() }).strict(),
+])
+export type Admitted = z.infer<typeof admitted>
+export type WorkEvent = Admitted | z.infer<typeof laterEvent>
+
+/** A record starts with the admission, once; the store refuses one that does not. */
+export const recordSchema = z.object({ id, events: z.tuple([admitted]).rest(laterEvent) }).strict()
+export type WorkRecord = z.infer<typeof recordSchema>
+
+type StepView = WorkView['steps'][number]
+type AttemptView = StepView['attempts'][number]
+
+export interface WorkState {
+  admitted: Admitted
+  /** The Work as a caller sees it, without `waiting`: that depends on what the Host is doing now. */
+  view: WorkView
+}
+
+const short = (commit: string) => commit.slice(0, 12)
+
+/** Read the state of a Work off its events. */
+export function fold(record: WorkRecord): WorkState {
+  const [first, ...later] = record.events
+  const steps: StepView[] = first.workflow.steps.map((step) => ({ id: step.id, kind: step.kind, state: 'pending', attempts: [] }))
+  const view: WorkView = {
+    id: record.id,
+    status: 'running',
+    workflow: { id: first.workflow.id, version: first.workflow.version },
+    repository: first.repository,
+    base: first.base,
+    task: first.task,
+    steps,
+    integration: { state: 'pending' },
+    acceptance: 'unverified',
+    events: record.events.length,
+    admittedAt: first.at,
+    updatedAt: record.events.at(-1)!.at,
+  }
+  const find = (stepId: string, attemptId: string): { step: StepView; attempt: AttemptView } => {
+    const step = steps.find((candidate) => candidate.id === stepId)
+    const attempt = step?.attempts.find((candidate) => candidate.id === attemptId)
+    if (!step || !attempt) throw new Error(`the record of Work ${record.id} names Attempt ${attemptId} of step ${stepId} before dispatching it`)
+    return { step, attempt }
+  }
+
+  for (const event of later) {
+    switch (event.type) {
+      case 'dispatched': {
+        const step = steps.find((candidate) => candidate.id === event.step)
+        if (!step) throw new Error(`the record of Work ${record.id} dispatches step ${event.step}, which its Workflow does not have`)
+        step.state = 'running'
+        step.attempts.push({ id: event.attempt, status: 'running', ...(event.worker === undefined ? {} : { worker: event.worker }) })
+        break
+      }
+      case 'observed': {
+        const { step, attempt } = find(event.step, event.attempt)
+        // A develop step that leaves the base as it was has produced nothing to check or integrate.
+        const unchanged = step.kind === 'worker' && event.status === 'succeeded' && event.change?.commit === first.base.commit
+        attempt.status = unchanged ? 'failed' : event.status
+        const reason = unchanged ? 'the Worker finished without changing anything' : event.reason
+        if (reason !== undefined) attempt.reason = reason
+        if (event.summary !== undefined) attempt.summary = event.summary
+        if (event.log !== undefined) attempt.log = event.log
+        if (event.prompt !== undefined) attempt.prompt = event.prompt
+        if (event.usage !== undefined) attempt.usage = event.usage
+        step.state = attempt.status === 'succeeded' ? 'succeeded' : 'failed'
+        if (step.kind === 'worker' && attempt.status === 'succeeded' && event.change) view.candidate = event.change
+        break
+      }
+      case 'verified': {
+        const { step, attempt } = find(event.step, event.attempt)
+        const verdict: CheckVerdict = {
+          verdict: event.verdict,
+          subject: event.subject,
+          name: event.name,
+          run: event.run,
+          exitCode: event.exitCode,
+          timedOut: event.timedOut,
+          durationMs: event.durationMs,
+          ...(event.stdout === undefined ? {} : { stdout: event.stdout }),
+          ...(event.stderr === undefined ? {} : { stderr: event.stderr }),
+        }
+        view.check = verdict
+        if (event.verdict === 'pass') {
+          attempt.status = 'succeeded'
+          step.state = 'succeeded'
+        } else {
+          attempt.status = 'failed'
+          attempt.reason = event.timedOut ? `timed out after ${Math.round(event.durationMs / 1000)} s` : event.exitCode === null ? `ended by ${event.signal ?? 'a signal'}` : `exit status ${event.exitCode}`
+          step.state = 'failed'
+          view.integration = { state: 'blocked' }
+        }
+        break
+      }
+      case 'integrated':
+        view.integration = { state: 'done', branch: event.branch }
+        break
+      case 'attempt-lost': {
+        const { step, attempt } = find(event.step, event.attempt)
+        attempt.status = 'lost'
+        attempt.reason = 'the Host stopped while the Attempt was running'
+        step.state = 'failed'
+        break
+      }
+      case 'terminal':
+        view.status = event.status
+        if (event.reason !== undefined) view.reason = event.reason
+        break
+    }
+  }
+  return { admitted: first, view }
+}
+
+export type Move =
+  | { kind: 'none' }
+  /** An Attempt of this step is running in this Host. */
+  | { kind: 'wait'; step: string }
+  | { kind: 'worker'; step: string; capability: string; attempt: string }
+  | { kind: 'check'; step: string; attempt: string; subject: GitTree }
+  | { kind: 'integrate'; candidate: GitTree }
+  | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
+
+/** What the controller does next for a Work. A pure decision: it reads the state and changes nothing. */
+export function nextMove({ admitted, view }: WorkState): Move {
+  if (view.status !== 'running') return { kind: 'none' }
+  for (const [index, step] of view.steps.entries()) {
+    if (step.state === 'succeeded') continue
+    if (step.state === 'running') return { kind: 'wait', step: step.id }
+    const last = step.attempts.at(-1)
+    if (step.state === 'failed') {
+      const why = last?.reason ?? 'no reason was recorded'
+      if (step.kind === 'check' && view.check?.verdict === 'fail') {
+        return { kind: 'finish', status: 'failed', reason: `the Check "${view.check.name}" failed on ${short(view.check.subject)} (${why}); integration is blocked` }
+      }
+      if (step.kind === 'check') return { kind: 'finish', status: 'failed', reason: `the Check gave no Verdict: ${why}` }
+      return { kind: 'finish', status: 'failed', reason: last?.status === 'lost' ? why : `step ${step.id} failed: ${why}` }
+    }
+    const attempt = `${view.id}.${step.id}.${step.attempts.length + 1}`
+    const definition = admitted.workflow.steps[index]!
+    if (definition.kind === 'worker') return { kind: 'worker', step: step.id, capability: definition.capability, attempt }
+    // A Check runs on the candidate and on nothing else; without one there is nothing it could pass.
+    if (!view.candidate) return { kind: 'finish', status: 'failed', reason: 'there is no candidate for the Check to run on' }
+    return { kind: 'check', step: step.id, attempt, subject: view.candidate }
+  }
+  if (view.integration.state !== 'done') {
+    if (!view.candidate) return { kind: 'finish', status: 'failed', reason: 'every step succeeded and none produced a candidate' }
+    return { kind: 'integrate', candidate: view.candidate }
+  }
+  return { kind: 'finish', status: 'succeeded' }
+}

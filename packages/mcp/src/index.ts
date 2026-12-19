@@ -1,0 +1,59 @@
+/**
+ * The MCP route of the caller contract: one tool per operation of the table in `@system/api`, and nothing else.
+ *
+ * No tool is named here. The table gives each tool its name (the operation's, with `.` shown as `_`), its description,
+ * its input and output schema and its read-only hint, so this route cannot offer an operation the command line lacks.
+ * No tool asks for a confirmation: the Development phase lets a caller run each operation directly.
+ */
+import { McpServer } from '@modelcontextprotocol/server'
+import { ApiError, operationNames, operations, type Operation, type OperationName } from '@system/api'
+import type { z } from 'zod'
+
+/** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. */
+export type CallHost = (name: OperationName, params: unknown) => Promise<unknown>
+
+export const instructions = `System holds durable Works for repositories: a Worker changes a repository in a worktree and the Check runs on the exact result.
+Submit a Work once with work_submit and keep the Work ID. The same request returns the same Work (duplicate: true), so repeating it is safe, but a new key starts a new run.
+To see a Work again, use work_show with its ID; never submit again to recover one. If a call says "not connected", the Host is not running: say so and stop.
+Read a Work this way: candidate is the commit the Worker produced and integration.branch is where it sits; check.verdict is the Check Verdict for that exact commit (pass or fail); acceptance "unverified" means no Verifier judged the outcome, so a pass is not a verified result; integration "blocked" means the Check failed and nothing was integrated.
+Artifacts named by a Work (the task, the Worker log, the Check output) are read with artifact_read; use offset for a long one.
+Every tool is also a command: system <operation>, for example system work show --work <id>.`
+
+/** The name an MCP client sees: `work.submit` is `work_submit`. */
+const toolName = (name: string): string => name.replaceAll('.', '_')
+
+function failure(error: unknown) {
+  const code = error instanceof ApiError ? error.code : 'internal'
+  const message = error instanceof Error ? error.message : String(error)
+  const text =
+    code === 'not_connected'
+      ? `${message.startsWith('not connected') ? message : `not connected: ${message}`}\nThe Host is not running or cannot be reached. Submit no new Work to recover an old one; tell the operator the Host is not connected.`
+      : message
+  return { isError: true as const, content: [{ type: 'text' as const, text }] }
+}
+
+export function createServer(callHost: CallHost): McpServer {
+  const server = new McpServer({ name: 'system', version: '0.0.0' }, { instructions })
+  for (const name of operationNames) {
+    const operation: Operation = operations[name]
+    server.registerTool(
+      toolName(name),
+      {
+        title: name,
+        description: operation.summary,
+        inputSchema: operation.params as z.ZodObject,
+        outputSchema: operation.result as z.ZodObject,
+        annotations: { readOnlyHint: operation.read, openWorldHint: false },
+      },
+      async (args: unknown) => {
+        try {
+          const result = await callHost(name, args)
+          return { content: [{ type: 'text' as const, text: JSON.stringify(result, null, 2) }], structuredContent: result as Record<string, unknown> }
+        } catch (error) {
+          return failure(error)
+        }
+      },
+    )
+  }
+  return server
+}

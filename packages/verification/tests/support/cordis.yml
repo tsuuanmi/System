@@ -1,0 +1,3 @@
+# A Cordis tree of the one DSH row the Check runner needs, so a test has a real `ctx.subprocess`.
+- id: subprocess
+  name: '@deepseek-ai/dsh-subprocess-local'

@@ -1,0 +1,68 @@
+/** The MCP server as a child process on stdio, against a fake Host on a real socket in a temporary home. */
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { test, type TestContext } from 'node:test'
+import { ApiError, operationNames, operations, perform, type Handlers } from '@system/api'
+import { serve, socketPath } from '@system/api/socket'
+import { connect } from './support/client.ts'
+
+const SHA = 'a'.repeat(40)
+const base = { repository: '/repo', commit: SHA, tree: SHA }
+
+const handlers: Handlers = {
+  'host.status': () => ({ ready: true, rows: [], works: { total: 0, running: 0 } }),
+  'work.submit': () => ({ work: 'work:1', status: 'running', base, key: 'k', duplicate: false }),
+  'work.show': ({ work }) => {
+    throw new ApiError('not_found', `no Work ${work}`)
+  },
+  'work.list': () => ({ works: [] }),
+  'artifact.read': () => ({ id: 'a', kind: 'text', bytes: 0, offset: 0, text: '', more: false }),
+}
+
+async function withHost(t: TestContext): Promise<string> {
+  const home = mkdtempSync(join(tmpdir(), 'system-mcp-'))
+  const served = await serve(socketPath(home), (name, params) => perform(handlers, name, params))
+  t.after(async () => {
+    await served.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+  return home
+}
+
+test('initialize carries the instructions for the caller, and tools/list describes every operation from the table', async (t) => {
+  const c = await connect(t, await withHost(t))
+  assert.equal(c.initialized.serverInfo.name, 'system')
+  for (const phrase of ['work_show', 'work_submit', 'artifact_read', 'unverified', 'not connected', 'system <operation>']) assert.ok(c.initialized.instructions.includes(phrase), phrase)
+
+  const { tools } = (await c.rpc('tools/list')).result
+  assert.equal(tools.length, operationNames.length)
+  for (const name of operationNames) {
+    const tool = tools.find((candidate: any) => candidate.name === name.replace('.', '_'))
+    assert.equal(tool.description, operations[name].summary)
+    assert.equal(tool.annotations.readOnlyHint, operations[name].read, name)
+    assert.ok(tool.outputSchema, name)
+  }
+  const submit = tools.find((tool: any) => tool.name === 'work_submit')
+  assert.deepEqual(Object.keys(submit.inputSchema.properties).sort(), ['key', 'ref', 'repository', 'task', 'workflow'])
+  assert.deepEqual(submit.inputSchema.required.sort(), ['repository', 'task'])
+  for (const line of c.lines) assert.equal(JSON.parse(line).jsonrpc, '2.0', 'nothing but the protocol is written to stdout')
+})
+
+test("an operation the Host refuses comes back as an error in the tool's result, with the Host's message", async (t) => {
+  const c = await connect(t, await withHost(t))
+  const result = await c.call('work_show', { work: 'work:nope' })
+  assert.equal(result.isError, true)
+  assert.match(result.content[0].text, /no Work work:nope/)
+})
+
+test('with no Host running, a call says not connected and not to submit a new Work', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'system-mcp-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const c = await connect(t, home)
+  const result = await c.call('work_show', { work: 'work:1' })
+  assert.equal(result.isError, true)
+  assert.match(result.content[0].text, /^not connected/)
+  assert.match(result.content[0].text, /submit no new Work/i)
+})

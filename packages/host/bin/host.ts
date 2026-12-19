@@ -1,92 +1,77 @@
 #!/usr/bin/env node
 /**
- * Start a Host from this checkout: `pnpm host <arguments>`.
- *
- * Creates the DSH profile `system` under the Host home on first use, then boots it with DSH's own launcher, so every
- * launcher option (`--patch <file>`, `--dump-config`) works unchanged.
- *
- * Ported from System v1 (tsuuanmi/system-version-1 at c6276472): the profile from packages/install/src/init.ts, the
- * launch from packages/cli/src/bin.ts.
+ * The Host launcher. It boots the Profile, the Cordis configuration file beside this package, in this process: DSH's boot
+ * library starts Cordis, mounts the Loader on the file and waits for the rows. `check` reports the rows and exits;
+ * `serve` keeps the Host running and answers callers on a socket in the Host home.
  */
-import { spawnSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { createRequire } from 'node:module'
-import { homedir } from 'node:os'
-import { dirname, join, resolve } from 'node:path'
+import { mkdirSync } from 'node:fs'
+import { join, resolve } from 'node:path'
+import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
+import { perform } from '@system/api'
+import { hostHome, serve, socketPath } from '@system/api/socket'
+import { handlers } from '../src/handlers.ts'
+import { readiness, type LoaderView } from '../src/index.ts'
+import { acquireHostLock, HostRunning } from '../src/lock.ts'
 
-const PROFILE = 'system'
-const bundle = resolve(import.meta.dirname, '..')
+const NAME = 'host'
+const USAGE = `usage: host check    boot the Profile, print the state of every row as JSON, and exit
+       host serve    boot the Profile and answer callers until stopped (SIGTERM or SIGINT)
+`
+const PROFILE = resolve(import.meta.dirname, '..', 'cordis.yml')
+/** A Host that cannot finish stopping in this long exits anyway; the Attempt it leaves is marked lost at the next boot. */
+const STOP_LIMIT_MS = 10_000
 
-/** `SYSTEM_HOME`, or `~/.system`. Never DSH's default home, which another DSH installation may own. */
-function hostHome(): string {
-  return process.env.SYSTEM_HOME ? resolve(process.env.SYSTEM_HOME) : join(homedir(), '.system')
+const args = process.argv.slice(2)
+const command = args[0]
+if (args.length !== 1 || (command !== 'check' && command !== 'serve')) {
+  process.stderr.write(USAGE)
+  process.exit(2)
 }
 
+// Never DSH's default home, which another DSH installation may own.
 const home = hostHome()
-const env = { ...process.env, DSH_HOME: home }
-const require = createRequire(join(bundle, 'package.json'))
-const dshBin = join(dirname(require.resolve('@deepseek-ai/dsh/package.json')), 'lib', 'bin.js')
+mkdirSync(home, { recursive: true, mode: 0o700 })
+// DSH's plugins place their files through DSH_HOME. One inherited from the environment is never the Host home.
+process.env.DSH_HOME = home
 
-/** Runs DSH's launcher with the Host home as its home. */
-function dsh(args: string[]): number {
-  const result = spawnSync(process.execPath, [dshBin, ...args], { env, stdio: 'inherit' })
-  if (result.error) throw result.error
-  return result.status ?? 1
+// One Host per home: a second boot would open the same store and take a running Attempt for a lost one.
+const lock = await acquireHostLock(home).catch((error: unknown) => {
+  if (!(error instanceof HostRunning)) throw error
+  process.stderr.write(`host: ${error.message}; ask it with: system host.status\n`)
+  process.exit(3)
+})
+
+// The operator's own settings: a list of patches over the Profile, in DSH's patch format. Absent is fine; unreadable stops the boot.
+const overrides = loadOptionalPatches(NAME, join(home, 'cordis.patch.yml')) ?? []
+const ctx = await boot(NAME, PROFILE, overrides)
+const report = readiness(ctx.get('loader') as LoaderView | undefined)
+
+if (command === 'check') {
+  process.stdout.write(`${JSON.stringify(report, null, 2)}\n`)
+  await ctx.fiber.dispose()
+  process.exit(report.ready ? 0 : 1)
 }
 
-/** Exit status when the home belongs to another checkout's Host. */
-const REFUSED = 3
-
-/** The bundle directory a profile manifest links, when it links one. */
-function linkedBundle(manifestPath: string): string | undefined {
-  try {
-    const spec = (JSON.parse(readFileSync(manifestPath, 'utf8')) as { dependencies?: Record<string, string> }).dependencies?.['@system/host']
-    return spec?.startsWith('link:') ? spec.slice('link:'.length) : undefined
-  } catch {
-    return undefined
-  }
+if (!report.ready) {
+  process.stderr.write(`host: not ready, so it does not serve: ${JSON.stringify(report.rows.filter((row) => row.state === 'not mounted'))}\n`)
+  await ctx.fiber.dispose()
+  process.exit(1)
 }
+const path = socketPath(home)
+const served = await serve(path, (name, params) => perform(handlers(ctx), name, params))
+process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid })}\n`)
 
-/**
- * The profile names one bundle, this package, and resolves it through a link to this checkout. The link is what
- * `dsh plugin install` would make from the manifest; making it here means a boot needs no package manager.
- *
- * A home whose profile links another checkout that still exists is refused: a boot from a second checkout, such as a
- * Worker's worktree, would otherwise repoint the operator's Host at that checkout's code.
- */
-function writeProfile(profileDir: string): void {
-  const manifestPath = join(profileDir, 'package.json')
-  const owner = existsSync(manifestPath) ? linkedBundle(manifestPath) : undefined
-  if (owner !== undefined && owner !== bundle && existsSync(owner)) {
-    process.stderr.write(
-      `host: ${home} is the home of the Host in ${owner}.\n` +
-        `To try this checkout without touching it, set SYSTEM_HOME to another directory.\n` +
-        `To run this checkout's Host there instead, delete ${manifestPath} first.\n`,
-    )
-    process.exit(REFUSED)
-  }
-  const manifest = `${JSON.stringify(
-    {
-      name: `dsh-profile-${PROFILE}`,
-      private: true,
-      dependencies: { '@system/host': `link:${bundle}` },
-      dsh: { profile: { bundles: ['@system/host'] } },
-    },
-    null,
-    2,
-  )}\n`
-  mkdirSync(profileDir, { recursive: true, mode: 0o700 })
-  // The operator's patch layer is created once and never overwritten. DSH refuses an empty file, so it holds a list.
-  const patchPath = join(profileDir, 'cordis.patch.yml')
-  if (!existsSync(patchPath)) writeFileSync(patchPath, '# Operator overrides for the system profile.\n[]\n')
-  if (!existsSync(manifestPath) || readFileSync(manifestPath, 'utf8') !== manifest) writeFileSync(manifestPath, manifest)
-  const link = join(profileDir, 'node_modules', '@system', 'host')
-  if (!existsSync(link) || realpathSync(link) !== realpathSync(bundle)) {
-    mkdirSync(dirname(link), { recursive: true })
-    rmSync(link, { recursive: true, force: true })
-    symlinkSync(bundle, link, 'dir')
-  }
+let stopping = false
+async function stop(): Promise<void> {
+  if (stopping) return
+  stopping = true
+  setTimeout(() => process.exit(1), STOP_LIMIT_MS).unref()
+  await served.close()
+  // The running Attempt is cancelled and its outcome recorded before the rows it uses go away.
+  await ctx.work.stop()
+  await ctx.fiber.dispose()
+  await lock.release()
+  process.exit(0)
 }
-
-writeProfile(join(home, 'profiles', PROFILE))
-process.exit(dsh(['--profile', PROFILE, ...process.argv.slice(2)]))
+process.on('SIGTERM', () => void stop())
+process.on('SIGINT', () => void stop())

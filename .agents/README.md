@@ -9,8 +9,7 @@ tool finds the same files:
 | Codex, Antigravity | `AGENTS.md` | `.agents/skills/<name>` |
 
 - [`project.md`](project.md) is the profile the `craft` skills read first: this repository's commands, where its tests live and its evidence map.
-- `skills/` holds only what this repository needs and no plugin or dependency supplies. A skill written here is a directory `skills/<name>` plus a link of the same name in `.claude/skills/`.
-- `dsh-doc` is DSH's own documentation skill, shipped in `@deepseek-ai/dsh-agent-preset`. `pnpm install` links it into both skill directories, because `permissions` in `pnpm-workspace.yaml` approves that one skill of that one package; pnpm keeps the links out of git. It always matches the pinned DSH. Its text is DSH's: read a DSH upgrade's diff of it as you would any dependency's. Codex documents that it follows a linked skill directory; Antigravity's documentation does not say.
+- `skills/` holds only what this repository needs and no plugin supplies: [`dsh-doc`](skills/dsh-doc/SKILL.md) (where a fact about DSH or Cordis is found in the installed packages) and [`lean`](skills/lean/SKILL.md). A skill written here is a directory `skills/<name>` plus a link of the same name in `.claude/skills/`. No package is installed for a skill.
 - A rule stays in its own home (`AGENTS.md`, a README, an ADR). Where a skill or `project.md` disagrees with `AGENTS.md`, `AGENTS.md` wins and the other is fixed.
 
 ## Skills from plugins
@@ -30,8 +29,9 @@ claude plugin install craft@tsuuanmi
 | Situation | Skill |
 | --- | --- |
 | Code that changes behaviour or fixes a bug | `craft:test` |
+| Adding or changing a test; before calling a change done | [`lean`](skills/lean/SKILL.md): which tests are needed, and what to delete |
 | About to claim done, passing, merged or booted; trusting a subagent's report | `craft:verify` |
-| A fact about DSH, Cordis, a plugin's shape or a Profile row | `dsh-doc` |
+| A fact about DSH, Cordis, a plugin's shape or a Profile row | [`dsh-doc`](skills/dsh-doc/SKILL.md) |
 | Something is broken, failing or slow | `mattpocock-skills:diagnosing-bugs`, then `craft:test` |
 | A question to answer from primary sources | `mattpocock-skills:research` |
 | Stress-test a plan before building | `mattpocock-skills:grilling` |

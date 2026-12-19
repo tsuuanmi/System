@@ -35,12 +35,12 @@ holds the target package layout; rows marked deferred are not part of it.
 | Component or role | Candidate package or placement | Extension and authority |
 | --- | --- | --- |
 | Caller operation contracts | `api` | Typed requests, results, errors and receipts. Contract library, not a plugin, Host or transport requirement. |
-| MCP and terminal entry points | `mcp`; minimal trusted operator path through `api`, general `cli` deferred | Caller adapters; clients cannot grant Approval. Prefer a trusted route that works when MCP is unavailable. |
+| MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Caller adapters that offer the same operations; clients cannot grant Approval. The command line still works when MCP is unavailable. |
 | Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown. Composition root initially lives here; no second Work controller. |
 | Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
 | Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus the CLI Worker adapters, Claude Code first | Runtime manages execution and cancellation; Work owns Attempt records and retries. Browser execution is absent initially and may become an explicitly selected `browser` plugin if qualified. |
-| Check runner and Verifier implementations | `verifiers`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration. The `verifiers` row enables separate implementations behind the Verifier port. Both can return evidence; the controller binds any recorded Verdict. Neither grants Approval or publishes. |
+| Check runner and Verifier implementations | `verification`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration. The `verifiers` row enables separate implementations behind the Verifier port. Both can return evidence; the controller binds any recorded Verdict. Neither grants Approval or publishes. |
 | Attempt isolation | DSH's own Sandbox plugin, the `sandbox` row; not a System package | Reused, not built. A worktree is not a Sandbox. |
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
@@ -97,11 +97,17 @@ not loaded. Nothing is deleted.
   bounded access too, without Host/operator credentials or protected write
   access. If those controls cannot be established, do not admit the run. An
   enabled Sandbox row is not evidence that sensitive-data isolation works.
+- **No operator Approval yet.** Every operation of the caller contract runs when
+  it is called, through MCP or the command line, without a confirmation, a hold
+  or an Approval record. Integration is a local branch; a Work cannot push,
+  publish or cause an external Effect. Approval returns before a Work can do any
+  of those, and before sensitive Work is admitted.
 - **Also off as merge gates:** the documentation checker, package-layer tests,
   the upgrade rehearsal, the Item anchor rule, gate paths and the citation ratio.
 
 The rows are enabled in this order: `verifiers`, then the full set of Checks, then
-`sandbox`.
+`sandbox`. What is off is off to keep development fast, not because it is
+unwanted: a [stable release](../requirements/stability.md) has every one of them on.
 
 ## Dependency direction
 

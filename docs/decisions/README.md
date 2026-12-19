@@ -1,8 +1,11 @@
 # Architecture Decision Records
 
-An ADR records one decision, its rationale and the consequences. Proposed ADRs
-are open choices, not approved policy. Accepted ADRs are the operator's decisions;
-neither status says that anything is implemented.
+An ADR records the decisions of one functional area, their rationale and the
+consequences. It is amended in place as building System teaches more
+([profile](../governance/documentation.md#decisions-by-functional-area)); its
+`Changes` list says what changed. Proposed ADRs are open choices, not approved
+policy. Accepted ADRs are the operator's decisions; neither status says that
+anything is implemented.
 
 <!-- docs:begin index:decision -->
 - [ADR-0001 — Build on DSH and Cordis; keep Work independent of them](ADR-0001-control-plane-boundaries.md) — accepted — System builds on DSH, Cordis and the MCP SDK; Work, evidence and authority stay its own.
@@ -13,5 +16,5 @@ neither status says that anything is implemented.
 - [ADR-0006 — Use one Worker registry for replaceable runtimes](ADR-0006-replaceable-worker-runtimes.md) — proposed — Keep provider-specific execution and Account state behind capability contracts.
 - [ADR-0007 — Version Items and repository policy outside the checkout](ADR-0007-version-items-and-repository-policy.md) — proposed — Use pinned, immutable Item and repo-config versions with guarded current pointers.
 - [ADR-0008 — Expose Work through MCP without moving authority](ADR-0008-mcp-tasks-events-and-operator-approval.md) — proposed — MCP presents durable Work, complete event pages, and confirmed operator actions.
-- [ADR-0009 — Use a lean gate during the Development phase](ADR-0009-development-phase.md) — accepted — Use one exact-candidate integration Check during Development; defer general Verifiers and the dedicated DSH Sandbox row without waiving containment.
+- [ADR-0009 — Use a lean gate during the Development phase](ADR-0009-development-phase.md) — accepted — Use one exact-candidate integration Check during Development; turn off general Verifiers, operator Approval and the dedicated DSH Sandbox row until each is needed, without waiving containment.
 <!-- docs:end index:decision -->
