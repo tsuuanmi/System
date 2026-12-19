@@ -19,6 +19,8 @@ own Work ([Plan](PLAN.md)).
 - **The Check** is `pnpm check`: typecheck, then every test. It is the one gate on a pull request to `dev`, so run it before every push.
 - A change of behaviour starts with a test seen red for the predicted reason. A test of the Host boots a real one in a temporary home, with `SYSTEM_HOME` set by the test.
 - **Lean.** Write only the tests a change needs: each is the one test that goes red for some way the behaviour can break, right and enough. Extend an existing test before adding one. Delete, in the same change, a test that repeats another and any file or logic nothing uses. The method is the [`lean` skill](.agents/skills/lean/SKILL.md).
+- **Your report.** A Coordinator reads your change and proves each new test by breaking the code it covers. Say in your final message which behaviours you saw fail first, which you did not, and whether you ran the whole Check.
+- **Scope.** A Task names what is out of scope. Leave that alone even where it looks wrong, and say what you noticed.
 - DSH is used as a library of plugins on Cordis, not as an application. Facts about DSH, Cordis or a plugin's shape come from the installed version through the `dsh-doc` skill, not from memory.
 - Sources are TypeScript that Node runs directly: erasable syntax only, relative imports with the `.ts` extension, no build output.
 - A stack version is chosen once, in the catalog of `pnpm-workspace.yaml`; a `package.json` says `catalog:`. A new dependency with an install script gets an explicit `allowBuilds` answer, `false` unless the script is needed. The Host installs only the plugins its Profile (`packages/host/cordis.yml`) names: a row and its package are added together, and removed together.
@@ -31,9 +33,11 @@ A session that coordinates (writes Tasks, submits Works, reads their results, me
 | --- | --- | --- |
 | `HANDOFF.md` | The work in progress: branches, pull requests, the Work in flight, what the operator was asked, the next step. | After every merge, release, submitted Work and answer from the operator, and before you stop. |
 | `coordinator.md` | What stays true for whoever coordinates: the operator's decisions and preferences, the machine, how the work is done. | In the turn a fact proves durable, or stops being true. |
-| `memory.md` | The Memory, which the Host gives every Worker with its Task ([setup guide](docs/operations/setup.md#give-a-project-its-memory)). | When every Worker needs the fact. |
+| `memory.md` | The Memory, which the Host gives every Worker with its Task ([setup guide](docs/operations/setup.md#give-a-project-its-memory)). | When every Worker needs a fact about this machine or this Host. |
 
 Write at those moments: a session ends without warning when its quota runs out, and what it had not written is lost. Replace a stale line instead of adding beside it. The notes are current when a new session could continue from them alone.
+
+A fact about the repository is not a note. It goes into this file, a skill or a document by a pull request, and so does a correction a Worker needed twice ([Philosophy](docs/requirements/philosophy.md#add-on-evidence)).
 
 ## Reuse before building
 
@@ -46,11 +50,12 @@ What each package is built on is in the [package layout](packages/README.md#buil
 ## Boundaries
 
 - Development Work stays in this repository and in workspaces the operator approved as holding no sensitive data ([ADR-0009](docs/decisions/ADR-0009-development-phase.md)).
+- Account tokens and login files are secrets: name them, and never print or copy them.
 - Everything System stores is in the Host home, `~/.system` ([host](packages/host/README.md#the-host-home)). The Host that carries Works runs from the install there, and only `system update` moves it ([setup guide](docs/operations/setup.md#update-and-go-back)): never restart or update it to try a change. Anything you boot to try or test gets its own `SYSTEM_HOME`. Leave `~/.dsh` alone: it is DSH's default home, not System's.
-- `dev` is the integration branch and every pull request targets it. A Work that changes the repository has one pull request to `dev`: it is reviewed there, and a Coordinator squash-merges it, so `dev` stays releasable after every merge ([ADR-0010](docs/decisions/ADR-0010-task-and-pull-request.md), [the steps](docs/operations/work-and-clients.md#from-a-work-to-dev)). `main` is the release branch: it moves by a merge of `dev` at a commit whose Check passed, made by the operator or the coordinating session, and the Host follows it with `system update`.
+- `dev` is the integration branch and every pull request targets it. A Work that changes the repository has one pull request to `dev`: it is reviewed there, and a Coordinator squash-merges it, so `dev` stays releasable after every merge ([ADR-0010](docs/decisions/ADR-0010-task-and-pull-request.md), [the steps](docs/operations/work-and-clients.md#from-a-work-to-dev)). `main` is the release branch: it moves by a merge of `dev` at a commit whose Check passed and that was [rehearsed](.agents/project.md#evidence-map), made by the operator or the coordinating session, and the Host follows it with `system update`.
 
 ## Documents
 
-Keep one canonical home per fact. Update it with behavior changes, link related docs, and never hand-edit generated blocks. Research and proposals do not establish requirements. Add a documentation area or ID prefix only with real content. Report what was verified and what was not.
+Documents, code, comments and commit messages describe System as it is. Keep one canonical home per fact. Update it with behavior changes, link related docs, and never hand-edit generated blocks. Research and proposals do not establish requirements. Add a documentation area or ID prefix only with real content. Report what was verified and what was not.
 
 Before opening or updating a PR, run the Check and the documentation checks in the [bootstrap guide](docs/governance/bootstrap.md#check-a-change).
