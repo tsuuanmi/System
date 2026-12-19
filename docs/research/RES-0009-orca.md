@@ -79,12 +79,9 @@ Submit one whole Task unless there is a reason to split. Orca's `deps` refers
 to other Tasks and gates readiness. System's `acceptance[].id` names a
 criterion inside its pinned Task, not an execution edge; Workflow dependencies
 are between steps of the same Work. Changed intent creates a new Task/Work;
-`repairs` names the previous Work, not a reused result. The structured Task
-and per-criterion report are now implemented by
-[System #17](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/index.ts#L451-L457).
-The current development declaration
-[does not yet admit a repair Task](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/tests/work.test.ts#L601-L615),
-and a passing Check still leaves a local branch, not a published PR.
+`repairs` names the previous Work, not a reused result. See the
+[T3 comparison](RES-0008-t3-code.md#how-t3-code-handles-a-delegated-task)
+for shipped Task behavior and the publication candidate.
 
 Keep O2's late/duplicate result tests keyed to Work + step + Attempt. Orca's
 `succeeded` means the worker finished its report, even if it found failures.

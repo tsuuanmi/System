@@ -78,9 +78,11 @@ Tier, repo/ref and Project stay in the submission envelope. Start with one
 whole Task; it needs no child Thread. The
 [criterion report matcher](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/task.ts#L62-L80)
 checks structure, IDs and evidence presence, not whether the evidence proves
-the requirement. Host integration is still a
-[local result branch](https://github.com/tsuuanmi/System/blob/a3c69472ec5ffcea80be1b1fa7a0f19a4a5410d6/packages/work/src/index.ts#L343-L351);
-automatic draft publication and repair are separate ADR work.
+the requirement. On [dev `ed4a9ed`](https://github.com/tsuuanmi/System/blob/ed4a9ed190883a37e7c5f5873559334e406a9f33/docs/operations/work-and-clients.md#L59-L70),
+the Host leaves a local result branch and the Coordinator opens the PR.
+[#23](https://github.com/tsuuanmi/System/pull/23) carries the unmerged
+publication and repair implementation; [#22](https://github.com/tsuuanmi/System/commit/fbfb20c1f9e63beca994f1fad9490479f379656f)
+reports one live trial, not qualification of every failure path.
 
 The receipt names Work; it is not a Worker claim or a Verdict. In T1/T4, retry
 the exact admitted request after a lost reply; an ordinary read of an
@@ -138,9 +140,12 @@ forge-side draft creation followed by a lost reply and an inconclusive first
 read after restart. Keep outcome unknown, do not create again, and bind the
 original Work only when readback confirms the exact repo, head, base and
 candidate. A repair racing a different head does not overwrite it or open
-another PR. With fake public/private markers, also verify that the draft
-contains the intended publishable Task and report, never the pinned Project
-Memory, raw prompt or logs. T3 can include a [bounded thread digest](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/git/GitManager.ts#L3354-L3377) in PR text generation; a context budget or secret scanner is not authorization to publish that context.
+another PR. Build the draft from explicitly publishable Work fields, not by
+stripping strings from a raw execution prompt. In the same fixture, preserve
+a harmless quotation in the approved Task while keeping synthetic markers
+from Memory, prompts and logs out. T3 [tests preserving a quotation while
+removing execution text from a display replay](https://github.com/pingdotgg/t3code/blob/d0b5a7aaf8356c7b12f9baf461ea44c3687ad2d2/packages/provider-core/src/server/orchestrationInstructions.test.ts#L162-L179);
+a display transform, context budget or secret scanner is not publication authority.
 
 **Timer and recovery controls.** T3
 [checks accepted command receipts on scheduler recovery](https://github.com/pingdotgg/t3code/blob/b7d2c80ab99f4cb91e8048b9cc98712115ab135f/apps/server/src/scheduledTasks/ScheduledTaskService.ts#L1881-L1927).
