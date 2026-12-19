@@ -195,6 +195,11 @@ sandbox on:
 
 ### Known limits
 
+- A process that clears its environment is invisible to the Attempt mark. Settlement
+  requires Linux `/proc` and readable environments for this user's processes;
+  without that visibility it returns false. The mark is cleanup identity, not
+  containment against a hostile process.
+
 - **With the sandbox off, a command the Worker runs can read and write whatever
   the operator can**, the Host home and the credentials file included. Only
   approved workspaces that hold nothing sensitive.
@@ -322,3 +327,18 @@ Attempt on the same Account.
 node --test "packages/runtime/tests/*.test.ts"                           # about 15 s
 SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts # the real CLI: a few cents, needs the login
 ```
+
+## Settlement after a restart
+
+Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by
+its children. Quota reads carry no Attempt mark. The ports implement
+`settle(attempt)` using the shared helper in `work/src/processes.ts`: scan this
+user's `/proc/<pid>/environ`, send TERM to marked processes, then KILL after a
+one-second grace, and confirm only when a fresh scan finds none. An unreadable
+process environment prevents confirmation; the controller retains ownership and
+retries. The helper still ends marked processes it can see.
+
+
+The Codex Worker's `login` is the resolved login directory. Claude Code uses the
+credential name for a configured Account and `claude-code/operator` for the
+operator's own login; aliases of one login therefore share its single Attempt.

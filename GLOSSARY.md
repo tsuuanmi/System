@@ -31,6 +31,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Runtime | The tool that executes an Attempt, such as a coding-agent CLI or a browser session. |
 | Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It is observed at a time and goes stale. |
 | Headroom | How much of an Account's quota is left: what the fullest window of its Quota reading leaves. A step goes to the Account with the most. |
+| Slot | Room on a Host for one Attempt of a Worker to run. A Host has one unless its Profile gives it two. |
 | Machine | A computer that supplies execution resources to Workers. |
 | Release | One commit of the release branch, installed in a Host home. A Host runs one release at a time; an update moves it to another one and back. |
 | Account | A configured identity with its own access and service limits. Credentials are not Work artifacts. |

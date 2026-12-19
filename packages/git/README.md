@@ -11,10 +11,14 @@ is not a Sandbox, and nothing here pushes, merges or publishes.
 | --- | --- |
 | `git(dir, args, env?, options?)` | Runs git in `dir` with no hooks, no signing and no prompt, in an environment built from `PATH` and `HOME` alone, as the author `System`. A failure is a `GitError` with the exit status and output. |
 | `snapshot(path, ref)` | The exact commit and tree `ref` names in the repository holding `path`. |
-| `pin(repository, commit)` | Keeps the commit reachable under `refs/system/artifacts/`, so garbage collection cannot drop the subject of a record. |
+| `pin(repository, commit, env?)` | Keeps the commit reachable under `refs/system/artifacts/`, so garbage collection cannot drop the subject of a record. |
 | `addWorktree`, `removeWorktree` | A detached, locked worktree at a commit, and its removal with its registration. |
-| `captureTree(repository, worktree, base, message)` | Everything in the worktree except ignored files, as one commit on `base`. Commits made inside the worktree are flattened into it, and an unchanged worktree is `base` itself. The worktree's own index is not used. |
+| `captureTree(repository, worktree, base, message, env?)` | Everything in the worktree except ignored files, as one commit on `base`. Commits made inside the worktree are flattened into it, and an unchanged worktree is `base` itself. The worktree's own index is not used. |
 | `createBranch(repository, name, commit)` | Creates the branch at the commit. An existing branch is never moved. |
+
+The worktree operations and `pin` accept an optional final `env`, passed to every
+git process. Runtime and Check execution use it to preserve the Attempt mark
+during preparation, capture and cleanup.
 
 ## Tests
 
