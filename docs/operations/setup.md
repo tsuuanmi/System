@@ -23,6 +23,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | Corepack | the one shipped with Node | Provides the pnpm version named in `package.json`. |
 | bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Only for the sandbox, which is off in the Development phase, and for the tests of it that `pnpm check` runs. `bwrap --ro-bind / / true` must exit 0. |
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
+| Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | Git, Python 3.8 or later | | Python is for the [documentation checks](../governance/bootstrap.md#check-a-change). |
 
 ## Steps
@@ -135,6 +136,40 @@ an Account is out of quota.
 
 The [`runtime`](../../packages/runtime/README.md#accounts) package owns the fields,
 and [`work`](../../packages/work/README.md#routing) how a step finds its Worker.
+
+### A Codex Account
+
+A Codex login is a directory, not a token: the CLI signs in into the directory
+`CODEX_HOME` names and keeps refreshing the `auth.json` there. The row `codex`
+registers one Worker for each Account it lists and none without one; it never
+uses your own `~/.codex`.
+
+1. **Sign in** into the Account's directory in the Host home:
+
+   ```sh
+   mkdir -p -m 700 ~/.system/accounts/codex/1
+   CODEX_HOME=~/.system/accounts/codex/1 codex login --device-auth
+   ```
+
+2. **List the Account** in `cordis.patch.yml`, with the model of each tier it
+   offers:
+
+   ```yaml
+   - id: codex
+     config:
+       accounts:
+         - ref: codex/1
+           models: { economy: <model>, standard: <model>, frontier: <model> }
+   ```
+
+3. **Restart the Host and look**, as above. A Codex Worker stays `blind`: it
+   cannot say yet how much of its quota is used, so a step goes to it only when
+   no Worker with a reading has headroom.
+
+Use each login in one place. The refresh token changes when the CLI renews it,
+so a copy of `auth.json` left in another directory stops working once the Host
+has used the Account. The [`runtime`](../../packages/runtime/README.md#the-codex-row)
+package owns the fields and what was seen with the real CLI.
 
 ## Install the Host
 

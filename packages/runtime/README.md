@@ -254,9 +254,17 @@ usage limit or a sign-in message is `unavailable` and the step moves to another 
   `{"type":"error","message":"..."}` line can appear for something the stream recovers
   from (a reconnect). An error carries nothing but its message.
 - With `CODEX_HOME` under `/tmp` the CLI warns on stderr; that is not a failure.
+- One Work through a Host that listed only a Codex Account, at the `economy` tier:
+  the Worker wrote a function and its test in 39 s (102,923 input and 1,017 output
+  tokens), the Check passed on the exact commit and the branch was created.
+  `auth.json` was unchanged afterwards.
+- The CLI keeps state of its own beside `auth.json`, also with `--ephemeral`: SQLite
+  files, a model cache and a few directories, 3 MB after that one run. Nothing of it
+  is read by System, and nothing but `auth.json` is needed to move an Account.
 
-Not verified: an Attempt on a real Account (the tests use a stand-in CLI), the wording
-of a real usage-limit or sign-in message (tested on stand-in messages).
+Not verified: the wording of a real usage-limit or sign-in message (tested on stand-in
+messages), and whether what the CLI keeps in an Account's directory changes a later
+Attempt on the same Account.
 
 ## Tests
 

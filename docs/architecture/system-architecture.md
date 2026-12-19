@@ -203,7 +203,7 @@ qualification.
 | Attachments, atomic writes, output retention, command line | DSH helper packages | Only the wiring. |
 | Config schema | schemastery, zod | The schemas of Tasks, Workflows and caller operations. |
 | Caller boundary | Official MCP SDK | The caller operations, their receipts and the Approval path. |
-| Workers | Claude Code for the first slice. Codex, Antigravity and permitted browser runtimes are candidates that require separate qualification. | Runtime adapters and the choice of Worker for each step. |
+| Workers | Claude Code, and Codex since its adapter carried one Work end to end. Antigravity and permitted browser runtimes are candidates that require separate qualification. | Runtime adapters and the choice of Worker for each step. |
 | Callers | Claude Code for the first slice; Claude Projects as a target caller | Nothing: a caller coordinates, the Host owns Work. |
 | Repository work | git worktrees, GitHub pull requests | Exact capture of a change and its merge after the Check. |
 | Timers | systemd | Nothing: a timer starts a caller. |
