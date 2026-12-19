@@ -192,6 +192,14 @@ sandbox on:
 - `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, the CLI's own switch for keeping its login
   from its commands, broke its sandbox here (`bwrap: Can't create file at
   /run/docker.sock`, bubblewrap 0.4.0), so it is not used.
+- An Attempt on an Account, signed in with the token the credentials service
+  holds: a `development` step that returned a report for each criterion (13 s on
+  the standard model), one that ended `blocked` naming the criterion it could not
+  meet, and the `synthesis` of a `brainstorm` as a text step.
+- A login over its weekly limit: the CLI reaches the API, which answers 429,
+  "You've hit your weekly limit · resets 2am (Asia/Ho_Chi_Minh)". The Attempt ended
+  `unavailable: quota`, and the next step passed that Worker over until the reset
+  time its `rate_limit_event` gave.
 
 ### Known limits
 
@@ -210,10 +218,9 @@ sandbox on:
   a Worker cannot install packages: dependencies come from the checkout or from a
   store in `allowWrite`.
 
-Not verified: an Attempt on a real Account (the token path ran only against the
-stand-in CLI), that the env file removes the token itself and not only a stand-in
-variable, a run that meets the real quota (its wording is tested on a stand-in
-message), `allowedDomains` with a real domain, macOS.
+Not verified: that the env file removes the token itself and not only a stand-in
+variable, the wording of a five-hour limit (the weekly one was seen),
+`allowedDomains` with a real domain, macOS.
 
 ## The Codex row
 
