@@ -315,7 +315,13 @@ Keep any reused login exclusive through cleanup. This rehearsal differs
 from the offline state-compatibility check, which can learn from T3's [packaged-app smoke opening an older build's seeded data](https://github.com/pingdotgg/t3code/blob/290357719a7cc4c71c41de7bd84706f89471e794/scripts/smoke-desktop-app.ts#L13-L38):
 pin two installed builds. The previous build writes a synthetic terminal Work;
 the candidate opens a disposable copy and reads the same Work ID, Artifact
-bytes and exact Check subject through CLI/MCP. To prove rollback readback
+bytes and exact Check subject through CLI/MCP. T3 [checks its database
+backup but excludes attachments](https://github.com/pingdotgg/t3code/blob/ab0396c65e37b460f5abe6fde94157cf8386e85e/docs/internals/07_server-updates.md#L19-L34).
+Keep System's [whole-state recovery boundary](../operations/recovery-and-releases.md#recover-safely):
+in the same fixture, pair the latest Work and Check records with older Artifact
+storage. Boot and metadata readback may succeed, but a missing referenced
+Artifact makes the restore incomplete. Do not port online copying.
+To prove rollback readback
 after new writes, let the candidate write a second record on a separate copy,
 then reopen both with the previous build without restoring a pre-upgrade
 snapshot. This does not prove the previous build can safely write upgraded
