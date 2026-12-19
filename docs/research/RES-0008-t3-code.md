@@ -276,6 +276,11 @@ System's [Claude usage reducer drops cost when token fields are incomplete](http
 Extend the fake result fixture: keep fully reported CLI cost, including zero,
 without inventing token counts. If any turn lacks cost, leave the total
 unknown. This is reported usage, not an invoice or a routing signal.
+The [unmerged #28 report](https://github.com/tsuuanmi/System/blob/a3ba54405cd532c30dfe143b96b93bd5457a75b7/packages/work/src/report.ts#L55-L72)
+adds reported subtotals, but counts missing usage objects rather than missing
+fields. An Attempt with only duration and one with recorded zero cost look
+the same in the USD subtotal. Keep cost coverage separate from token and
+duration coverage before describing an aggregate as complete.
 
 **Measure verification cost separately from page size.** T3's
 [preview renewal fixture](https://github.com/pingdotgg/t3code/blob/3334902019239a5b98e87d7b7879de8e6ea2d690/apps/web/src/components/files/AudioPreview.browser.test.tsx#L38-L52)
