@@ -29,7 +29,7 @@ Verifier-qualified outcomes, full Checks before concurrent Workers target the
 same integration branch, then the DSH Sandbox. Keep integration writes serialized.
 
 No operation asks for operator Approval in this phase. Every operation of the
-caller contract runs when it is called, through MCP or the command line, with no
+client contract runs when it is called, through MCP or the command line, with no
 confirmation, hold or Approval record. The two routes are generated from one
 operation table, so they offer the same operations. A Work's first external
 Effect is publishing its passed candidate as a draft pull request to the
@@ -87,3 +87,4 @@ for qualification order.
 - 2026-12-20: the Host publishes draft pull requests after recording the Work's
   result, without Approval for this scoped Effect; private Task data is forbidden,
   Memory stays local, and the Coordinator keeps review and merge.
+- 2026-12-20: aligned role and client wording with the glossary; no decision changed.

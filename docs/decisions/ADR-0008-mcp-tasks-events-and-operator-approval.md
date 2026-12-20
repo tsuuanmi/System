@@ -2,7 +2,7 @@
 id: ADR-0008
 type: decision
 status: proposed
-date: 2026-12-19
+date: 2026-12-20
 summary: "MCP presents durable Work, complete event pages, and confirmed operator actions."
 related: [operations/work-and-clients, RES-0001, RES-0004]
 ---
@@ -11,7 +11,7 @@ related: [operations/work-and-clients, RES-0001, RES-0004]
 
 ## Context
 
-A caller should reconnect to the same Work, see who or what it awaits, and
+A client should reconnect to the same Work, see who or what it awaits, and
 open its result Artifact and Verdict without relying on its chat history.
 
 ## Decision
@@ -55,3 +55,7 @@ authorized cancel, and multiple read pages including terminal and oversize
 cases. Negative tests cover unprivileged tool invocation, stale and replayed
 forms, untrusted arguments, and `cancel`. Compare supported client behavior
 for clean reconnect. Verify that reconnecting never replays a write.
+
+## Changes
+
+- 2026-12-20: aligned role and client wording with the glossary; no decision changed.

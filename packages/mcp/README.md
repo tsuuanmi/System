@@ -1,8 +1,8 @@
 # mcp
 
 The MCP route to a Host: a stdio server that offers one tool per operation of the
-caller contract in `packages/api`, and nothing else. Built on the official MCP SDK
-(`@modelcontextprotocol/server`), which owns the protocol and the transport. A caller agent (a Claude Code
+client contract in `packages/api`, and nothing else. Built on the official MCP SDK
+(`@modelcontextprotocol/server`), which owns the protocol and the transport. A Coordinator (a Claude Code
 session, for example) uses it to submit a Work and to reopen it by ID.
 
 ## What is here

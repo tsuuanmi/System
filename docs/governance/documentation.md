@@ -36,7 +36,7 @@ in the [retirement ledger](retired.md).
 ## Decisions by functional area
 
 A decision record covers one functional area, not one change: the boundaries of
-the control plane, Work and evidence, the Host and its callers, authority and
+the control plane, Work and evidence, the Host and its Coordinators, authority and
 isolation, integration and release, Worker runtimes, repository policy, the MCP
 surface, the Development phase, the Task and its pull request. Building System teaches things that change
 a decision. When that happens, amend the record of its area in place:

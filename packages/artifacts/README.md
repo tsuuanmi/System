@@ -19,10 +19,10 @@ content-addressed already, and one record per Artifact goes to the storage domai
   instead of making a second Artifact.
 - **Reading.** `readText` returns a part of the text and `next`, the offset of the
   following part, when there is more. A part never cuts a UTF-8 character.
-- An ID grants no permission: who may read is the caller route's question.
+- An ID grants no permission: who may read is the client route's question.
 
 The Work Controller stores a Work's Task, the prompt and log of each Attempt and
-the output of the Check as Artifacts; a caller reads them with `artifact.read`.
+the output of the Check as Artifacts; a Coordinator reads them with `artifact.read`.
 
 ## Tests
 

@@ -8,7 +8,7 @@ related: [operations/execution-and-portability, architecture/component-boundarie
 # Set up a development workspace
 
 Do this once per machine to build System from a checkout. The result is a Host
-that carries a `development` Work: a caller submits a Task, a Claude Code Worker
+that carries a `development` Work: a Coordinator submits a Task, a Claude Code Worker
 changes a worktree, and the repository's Check runs on the exact result. The
 first sections run the Host from the checkout, which is how a change is tried.
 [Install the Host](#install-the-host) then gives the Host that carries Works its
@@ -367,7 +367,14 @@ It prints `{ "release", "previous", "restarted" }` and keeps two releases: the
 one `current` names and the one before it, which is what `--to` goes back to
 without a new install. An update switches code only. It never reads or rewrites
 the store, so going back to a release that cannot read what a newer one wrote is
-not made safe by it ([Recovery and releases](recovery-and-releases.md)).
+not made safe by it ([Recovery and releases](recovery-and-releases.md)). Add a
+setting that only the newer release understands after the update, and remove it
+before going back to the older release. System's rows (`work`, `claude-code`,
+`codex`) reject unknown config keys: a row that rejects its config does not mount,
+nor does a row that needs it. With such a key left in place, the older release
+fails the boot trial and the update exits before switching; if the key were added
+before an update that failed after switching, the automatic rollback would put
+`current` back on a release that cannot mount those rows.
 
 | Case | What the update does |
 | --- | --- |

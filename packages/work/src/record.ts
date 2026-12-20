@@ -71,7 +71,7 @@ const admitted = z
     task: id,
     /** The Artifact holding the Project's Memory as it was at admission; absent when the Project had none. */
     memory: id.optional(),
-    /** The tier the caller asked for, if any. */
+    /** The tier the Coordinator asked for, if any. */
     tier: tier.optional(),
     /** The Check as the operator approved it when the Work was admitted. A later change of the Profile does not reach this Work. */
     check: checkSchema.optional(),
@@ -148,7 +148,7 @@ type AttemptView = StepView['attempts'][number]
 
 export interface WorkState {
   admitted: Admitted
-  /** The Work as a caller sees it, without `waiting`: that depends on what the Host is doing now. */
+  /** The Work as a client sees it, without `waiting`: that depends on what the Host is doing now. */
   view: WorkView
 }
 

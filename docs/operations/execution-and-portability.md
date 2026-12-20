@@ -8,10 +8,10 @@ related: [architecture/component-boundaries, governance/documentation]
 
 # Execution and portability
 
-A **caller device** connects to System, a **Machine** supplies execution
+A **client device** connects to System, a **Machine** supplies execution
 resources, an **Account** is an authorized provider identity, and a **Worker**
 executes with declared capabilities. Changing one does not grant access to the
-others. The Host is the authority for Work regardless of where the caller runs.
+others. The Host is the authority for Work regardless of where the client runs.
 
 ## Qualify the environment
 
@@ -19,7 +19,7 @@ others. The Host is the authority for Work regardless of where the caller runs.
    resources. Keep installable code apart from the Work and Artifact stores.
 2. Check the transport and its authority boundary. Do not assume every cloud
    environment permits listening sockets, Unix sockets or a user service. MCP
-   stdio is a caller transport, not a Host lifetime guarantee. Report unsupported
+   stdio is a client transport, not a Host lifetime guarantee. Report unsupported
    features rather than relabeling an experiment as a full Host.
 3. Use a disposable workspace to prove intake, completion, exact evidence
    readback, restart recovery and denied unauthorized mutations. Report the
@@ -48,7 +48,7 @@ fixture or do not run the Work.
   attempt's status before reusing its capacity or assuming outputs survive a
   takeover. Do not treat queued Works or open tabs as proof of concurrent progress.
 
-## Schedule as a caller
+## Schedule as a Coordinator
 
 A scheduler applies a bounded selection policy and submits via the same Work
 path; it is not another Work ledger. Separate a read-only readiness check from a

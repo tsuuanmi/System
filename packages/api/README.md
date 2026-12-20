@@ -1,6 +1,6 @@
 # api
 
-The caller contract: one table of the operations a caller can ask a Host for, with
+The client contract: one table of the operations a client can ask a Host for, with
 the schema of each one's parameters and result, and the errors. The
 [MCP server](../mcp/README.md) and the [command line](../cli/README.md) are both
 generated from this table, so the two always offer the same operations. Built on
@@ -20,7 +20,7 @@ generated from this table, so the two always offer the same operations. Built on
 | `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. |
 
 No operation asks for a confirmation or an Approval: the Development phase lets a
-caller run each one directly
+client run each one directly
 ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)). A Work's
 `acceptance` is always `unverified`: a passing Check is not a verified outcome.
 
@@ -29,7 +29,7 @@ caller run each one directly
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, and `perform(handlers, name, params)`, which validates the parameters before the handler runs and the result after. It names no transport. |
-| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. `serve` is the Host's side; `call` (typed) and `request` are the caller's. |
+| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
 An error is an `ApiError` with one code: `invalid_params`, `unknown_operation`,
 `not_found`, `refused`, `internal`, and from the transport `not_connected` (no

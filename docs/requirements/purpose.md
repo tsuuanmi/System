@@ -21,7 +21,7 @@ System plans three bundled Workflows, `engineering`, `development` and `research
 
 ## Requirements
 
-- **Use existing callers.** A caller such as Claude Projects can handle the conversation and coordination. Use MCP as the client boundary; keep the Work record independent of chat context.
+- **Use existing clients.** A Coordinator can use a client such as Claude Projects for conversation and coordination. Use MCP as the client boundary; keep the Work record independent of chat context.
 - **Recover the same Work.** After an interruption, reopen by ID. Show what is running or waiting, what evidence remains, and who must act next. Do not promise that unrecorded context or partial output can be recovered.
 - **Verify before accepting.** Record the subject, criteria and verifier version so a Verdict cannot be applied to a changed result. Distinguish successful execution, passing checks and actual acceptance. While the Verifiers are disabled in the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), the single build-and-test Check can pass and make the exact candidate eligible for integration. Any Verdict for that Check applies only to its exact subject and criteria, not to the broader Work outcome. Without a Verifier for the Work outcome, show it as unverified and record any human acceptance separately.
 - **Act within delegated authority.** Require the relevant approval for sensitive or irreversible external changes. Hold unknown effects for reconciliation rather than retrying them blindly.

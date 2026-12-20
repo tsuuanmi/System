@@ -6,7 +6,7 @@ decided-by: [ADR-0009, ADR-0010]
 related: [governance/documentation]
 ---
 
-# Use System through a caller
+# Use System through a client
 
 Claude Projects or another MCP client may organize conversations and handoffs.
 System owns the durable Work. A new thread should need the repository and Work
@@ -62,9 +62,9 @@ rules make one that can be met.
 | Terminal | Read the exact Artifact and any applicable Verdict. In the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase), a Check Verdict covers only the candidate it exercised. Without a Verifier Verdict, show the wider result as unverified and record any manual acceptance separately. A successful run alone is not a merge. |
 | Cannot reach the same Host | Say **not connected**. Do not infer state from a previous chat or start a new Work to recover the old one. |
 
-Handoff: give the next caller the repository, Work ID, last observed event
+Handoff: give the next Coordinator the repository, Work ID, last observed event
 sequence and current Artifact/Verdict references when known. An earlier pass
-does not establish the verdict on another subject or policy. A refreshed caller
+does not establish the verdict on another subject or policy. A Coordinator taking over
 must inspect current state. A handoff does not transfer authorization.
 
 ## Read a failed Worker's change

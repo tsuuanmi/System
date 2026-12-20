@@ -73,6 +73,7 @@ test('without a command the Host prints its usage and exits 2', (t) => {
   const run = host([], { SYSTEM_HOME: scratch(t) })
   assert.equal(run.status, 2, run.stderr)
   assert.equal(run.stdout, '', 'no readiness report is printed')
+  assert.match(run.stderr, /host serve    boot the Profile and answer clients until stopped \(SIGTERM or SIGINT\)/)
 })
 
 /** The operator's own layer over the Profile: `cordis.patch.yml` in the Host home. */

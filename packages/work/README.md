@@ -15,7 +15,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | --- | --- |
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
 | `src/publish.ts` | GitHub CLI lookup, draft publishing and repair comments, and the body made from Task and evidence. |
-| `src/record.ts` | The Work record: its events, `fold` (events to the view a caller sees) and `nextMove` (events to what happens next). Both are pure. |
+| `src/record.ts` | The Work record: its events, `fold` (events to the view a client sees) and `nextMove` (events to what happens next). Both are pure. |
 | `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
@@ -114,7 +114,7 @@ report no criteria. Records pinned before Task declarations remain readable by
 1. **Admission of a repository change.** The repository must be an approved workspace, and a Worker that
    can take each step and the Check runner must be registered. The ref is resolved to an exact commit,
    and that commit, the Task, the Workflow's steps and the Check are pinned in the
-   first event. The Work ID is derived from the idempotency key (the caller's
+   first event. The Work ID is derived from the idempotency key (the client's
    `key`, or one made of the repository, the Task, the Workflow and the base
    commit), so the same request finds its Work. One key for two different requests
    is refused. A `replay` label is part of the request and of the default key, so the same Task on the same
@@ -279,7 +279,7 @@ steps:
 
 | Field | Meaning |
 | --- | --- |
-| `id`, `version` | The name a caller submits, and a number raised with each change of the file. A Work shows both. |
+| `id`, `version` | The name a Coordinator submits, and a number raised with each change of the file. A Work shows both. |
 | `task` | Task fields, in prompt order: each declares `kind` (`line`, `text`, `list`, `criteria`) and optional `required`. A required `title` of kind `line` is mandatory. At most one criteria field, and none for prose. |
 | `steps` | The steps, in the order they run. |
 | A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. |
