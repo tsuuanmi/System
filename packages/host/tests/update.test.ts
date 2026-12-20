@@ -121,6 +121,8 @@ test('an update waits for the running Works, then restarts the Host on the new r
   assert.equal(rival.status, 3, rival.stderr)
   assert.match(rival.stderr, /already running/)
 
+  // One status the Host leaves unanswered does not end the wait.
+  writeFileSync(join(s.home, 'silent'), '1')
   writeFileSync(join(s.home, 'running'), '0')
   const done = await waiting.done
   assert.equal(done.status, 0, done.stderr)
@@ -143,10 +145,21 @@ test('an update waits for the running Works, then restarts the Host on the new r
   assert.deepEqual(readdirSync(join(s.home, 'releases')).sort(), [second, third].sort(), 'the other release is kept')
 })
 
-test('an update that cannot ask systemd which process the unit runs fails before it switches', { timeout: 60_000 }, async (t) => {
+test('an update that cannot ask systemd which process the unit runs fails before it switches', { timeout: 90_000 }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   const hostPid = await startHost(s, true)
+  // A Host that listens and stays silent fails the update before the switch.
+  writeFileSync(join(s.home, 'silent'), '99')
+  const silentTo = commit(s.origin)
+  const silent = await update(s).done
+  assert.equal(silent.status, 1, silent.stderr)
+  assert.match(silent.stderr, /listens and does not answer/)
+  assert.equal(current(s.home), `releases/${s.first}`)
+  assert.equal(existsSync(join(s.home, 'systemctl.log')), false, 'systemd was not asked to restart or anything else')
+  assert.deepEqual(readdirSync(join(s.home, 'releases')).sort(), [s.first, silentTo].sort(), 'no release was removed')
+  rmSync(join(s.home, 'silent'))
+
   writeFileSync(join(s.home, 'no-bus'), '')
   const second = commit(s.origin)
   const run = await update(s).done
@@ -179,6 +192,12 @@ test('a release that does not boot is not switched to, and one that boots but do
   assert.equal(current(s.home), `releases/${s.first}`)
   assert.equal(pid(s.home), before, 'the Host was not restarted')
 
+  commit(s.origin, 'unmounted-check')
+  const rows = await update(s).done
+  assert.equal(rows.status, 1)
+  assert.match(rows.stderr, /does not boot.*row-down/)
+  assert.doesNotMatch(rows.stderr, /row-up|private-/)
+
   const broken = commit(s.origin, 'fail-serve')
   const began = Date.now()
   const failed = await update(s).done
@@ -187,6 +206,63 @@ test('a release that does not boot is not switched to, and one that boots but do
   assert.match(failed.stderr, new RegExp(`${broken}.*${s.first}.*current names ${s.first}.*answers`))
   assert.equal(current(s.home), `releases/${s.first}`)
   assert.equal((await ask(s.home)).root, join(s.home, 'releases', s.first), 'the Host answers from the previous release')
+})
+
+test('a release directory that is not what its commit holds is replaced, unless current names it', { timeout: 60_000 }, async (t) => {
+  const s = site(t)
+  const second = commit(s.origin)
+  const third = commit(s.origin)
+  const dir = (id: string) => join(s.home, 'releases', id)
+  const holds = (id: string) => git(dir(id), 'rev-parse', 'HEAD') === id && git(dir(id), 'status', '--porcelain', '--untracked-files=no') === ''
+  assert.equal((await update(s, '--to', s.first).done).status, 0)
+
+  // Not a worktree at all.
+  mkdirSync(dir(second), { recursive: true })
+  writeFileSync(join(dir(second), 'half'), '')
+  const plain = await update(s, '--to', second).done
+  assert.equal(plain.status, 0, plain.stderr)
+  assert.ok(holds(second) && !existsSync(join(dir(second), 'half')))
+
+  // A worktree at the commit with a tracked file changed; it is `previous`, so it is kept, and current names the other.
+  assert.equal((await update(s, '--to', third).done).status, 0)
+  writeFileSync(join(dir(second), 'version'), 'changed')
+  const changed = await update(s, '--to', second).done
+  assert.equal(changed.status, 0, changed.stderr)
+  assert.ok(holds(second))
+  assert.equal(current(s.home), `releases/${second}`)
+
+  // The release current names is never removed.
+  writeFileSync(join(dir(second), 'version'), 'changed')
+  const installs = readFileSync(join(s.home, 'corepack.log'), 'utf8')
+  const refused = await update(s, '--to', second).done
+  assert.equal(refused.status, 1, refused.stderr)
+  assert.ok(refused.stderr.includes(second), 'the reason names the release')
+  assert.equal(readFileSync(join(s.home, 'corepack.log'), 'utf8'), installs, 'nothing was installed')
+  assert.equal(readFileSync(join(dir(second), 'version'), 'utf8'), 'changed')
+  assert.equal(current(s.home), `releases/${second}`)
+
+  // A directory deleted by hand, its registration left in source/: installed again.
+  rmSync(dir(third), { recursive: true })
+  const deleted = await update(s, '--to', third).done
+  assert.equal(deleted.status, 0, deleted.stderr)
+  assert.ok(holds(third))
+
+  // A worktree of source/ whose HEAD is another commit: replaced.
+  git(s.home + '/source', 'worktree', 'remove', '--force', '--force', dir(second))
+  git(s.home + '/source', 'worktree', 'add', '--quiet', '--detach', dir(second), s.first)
+  const other = await update(s, '--to', second).done
+  assert.equal(other.status, 0, other.stderr)
+  assert.ok(holds(second))
+
+  // An unchanged worktree at the commit of another clone of the origin: replaced by one of source/.
+  git(s.home + '/source', 'worktree', 'remove', '--force', '--force', dir(third))
+  const clone = join(s.home, '..', 'clone')
+  git(s.home, 'clone', '--quiet', s.origin, clone)
+  git(clone, 'worktree', 'add', '--quiet', '--detach', dir(third), third)
+  const foreign = await update(s, '--to', third).done
+  assert.equal(foreign.status, 0, foreign.stderr)
+  assert.ok(holds(third))
+  assert.equal(realpathSync(git(dir(third), 'rev-parse', '--path-format=absolute', '--git-common-dir')), realpathSync(join(s.home, 'source', '.git')))
 })
 
 /** A fake Host of the home started by hand from `current`; `host.pid` is written only when the stand-in `systemctl` is to know it. */

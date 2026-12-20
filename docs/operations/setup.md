@@ -347,10 +347,14 @@ An update never changes the release that is serving until the new one has shown
 it boots:
 
 1. It fetches `origin`, adds `releases/<commit>` and installs its dependencies
-   from the lockfile.
+   from the lockfile. A directory already there is used only when it is a
+   worktree at that commit with its tracked files unchanged; otherwise it is
+   replaced, unless `current` names it: then the update exits 1 before it
+   installs anything, and a Host may be running from that directory.
 2. It boots the new release once, on a copy of your `cordis.patch.yml` and
    `.credentials.yaml` in a temporary home. A release that does not boot with
-   your settings stops the update here; `current` is untouched.
+   your settings stops the update here; `current` is untouched, and the reason
+   names the rows that did not mount.
 3. It asks systemd which process the unit `system-host` runs. Only when that is
    the Host of this home does it restart anything: it waits until the Host has
    no unfinished Work, points `current` at the new release and restarts the unit.
@@ -371,6 +375,7 @@ not made safe by it ([Recovery and releases](recovery-and-releases.md)).
 | The Host of the home is not the unit `system-host` (started by hand, or from a checkout) | Switches `current`, restarts nothing and says so: whoever started that Host restarts it. |
 | A Work is unfinished | Waits, without a limit; there is no force. Interrupting the update is safe, and running it again finishes it. |
 | systemd cannot be asked which process the unit runs (a shell without `XDG_RUNTIME_DIR`, such as one started by `cron` or `sudo -u`) | Exits 1 before it switches, with what `systemctl` said. Run the update from a login session of the user. |
+| A Host listens on the home and does not answer | Asks again; after three unanswered asks in a row it exits 1 before it switches. Run the update again once the Host answers or is stopped. |
 | Another update is running | Exits 3. |
 
 The [host package](../../packages/host/README.md#the-host-home) owns the layout

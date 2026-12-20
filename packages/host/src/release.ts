@@ -18,6 +18,10 @@ export class UpdateFailed extends Error {}
 
 const TRIAL_FILES = [['cordis.patch.yml', 0o644], ['.credentials.yaml', 0o600]] as const
 const VERIFY_LIMIT_MS = 60_000
+/** A Host of the home that leaves this many asks in a row unanswered is silent: the update fails instead of going on without it. */
+const SILENT_ASKS = 3
+/** What is read of the standard output of the trial's `host check`: a readiness report is far smaller. */
+const REPORT_LIMIT = 100_000
 
 /** Is `root` (a real path) a release of `home` (a real path)? Pure: it looks at the two paths only. */
 export function inRelease(home: string, root: string): boolean {
@@ -57,14 +61,24 @@ interface Status {
   works: { running: number }
 }
 
-/** What the Host of `home` says, or undefined when none answers. */
-async function ask(home: string, timeoutMs: number): Promise<Status | undefined> {
+/** What the Host of `home` says: undefined when none listens, `silent` when one listens and does not answer in time. */
+async function ask(home: string, timeoutMs: number): Promise<Status | undefined | 'silent'> {
   try {
     return await call(socketPath(home), 'host.status', {}, { timeoutMs })
   } catch (error) {
-    if (error instanceof ApiError && (error.code === 'not_connected' || error.code === 'not_answering')) return undefined
+    if (error instanceof ApiError && error.code === 'not_connected') return undefined
+    if (error instanceof ApiError && error.code === 'not_answering') return 'silent'
     throw error
   }
+}
+
+/** What the Host of `home` says, or undefined when none listens. A Host that does not answer is asked again; one that stays silent fails the update. */
+async function askHost(home: string, timeoutMs: number): Promise<Status | undefined> {
+  for (let silent = 0; silent < SILENT_ASKS; silent++) {
+    const status = await ask(home, timeoutMs)
+    if (status !== 'silent') return status
+  }
+  throw new UpdateFailed(`a Host of ${home} listens and does not answer (${SILENT_ASKS} asks in a row); nothing was changed. Run the update again once it answers or is stopped`)
 }
 
 const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms))
@@ -84,13 +98,15 @@ function exec(command: string, args: string[], options: { cwd?: string; env?: No
   })
 }
 
-/** Run a command and return its standard output. */
-function capture(command: string, args: string[]): Promise<{ code: number | null; stdout: string; stderr: string; missing: boolean }> {
+/** Run a command and return the start of its standard output (at most about REPORT_LIMIT characters). */
+function capture(command: string, args: string[], env?: NodeJS.ProcessEnv): Promise<{ code: number | null; stdout: string; stderr: string; missing: boolean }> {
   return new Promise((done) => {
-    const child = spawn(command, args, { stdio: ['ignore', 'pipe', 'pipe'] })
+    const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] })
     let stdout = ''
     let stderr = ''
-    child.stdout.on('data', (chunk: Buffer) => (stdout += chunk.toString()))
+    child.stdout.on('data', (chunk: Buffer) => {
+      if (stdout.length < REPORT_LIMIT) stdout += chunk.toString()
+    })
     child.stderr.on('data', (chunk: Buffer) => (stderr = (stderr + chunk.toString()).slice(-2000)))
     child.on('error', (error: NodeJS.ErrnoException) => done({ code: null, stdout: '', stderr: error.message, missing: error.code === 'ENOENT' }))
     child.on('close', (code) => done({ code, stdout, stderr, missing: false }))
@@ -112,6 +128,32 @@ function writeLauncher(home: string, node: string): void {
   renameSync(temporary, join(home, 'bin', 'system'))
 }
 
+/** The `id` of every row a readiness report on `stdout` calls `not mounted`; nothing when `stdout` holds no report. Only ids are taken: the trial runs on a copy of the operator's settings. */
+function unmounted(stdout: string): string[] {
+  try {
+    const rows = (JSON.parse(stdout) as { rows?: unknown }).rows
+    if (!Array.isArray(rows)) return []
+    return rows
+      .filter((row): row is { id: string; state: string } => typeof row?.id === 'string' && row.state === 'not mounted')
+      .slice(0, 20)
+      .map((row) => row.id.slice(0, 100))
+  } catch {
+    return []
+  }
+}
+
+/** Is `release` a worktree of `source` at `commit` whose tracked files are unchanged? Installed dependencies are not tracked and do not count. */
+async function holds(source: string, release: string, commit: string): Promise<boolean> {
+  try {
+    if ((await git(release, ['rev-parse', 'HEAD'])).trim() !== commit) return false
+    const common = (await git(release, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim()
+    if (realpathSync(common) !== realpathSync(join(source, '.git'))) return false
+    return (await git(release, ['status', '--porcelain', '--untracked-files=no'])).trim() === ''
+  } catch {
+    return false
+  }
+}
+
 async function trial(home: string, release: string): Promise<void> {
   const dir = mkdtempSync(join(tmpdir(), 'system-trial-'))
   try {
@@ -121,8 +163,11 @@ async function trial(home: string, release: string): Promise<void> {
       chmodSync(join(dir, name), mode)
     }
     const { DSH_HOME: _inherited, ...inherited } = process.env
-    const run = await exec(process.execPath, [join(release, 'packages', 'host', 'bin', 'host.ts'), 'check'], { env: { ...inherited, SYSTEM_HOME: dir }, show: false })
-    if (run.code !== 0) throw new UpdateFailed(`the release does not boot (exit ${run.code}): ${run.stderr.trim()}`)
+    const run = await capture(process.execPath, [join(release, 'packages', 'host', 'bin', 'host.ts'), 'check'], { ...inherited, SYSTEM_HOME: dir })
+    if (run.code !== 0) {
+      const rows = unmounted(run.stdout)
+      throw new UpdateFailed(`the release does not boot (exit ${run.code}): ${run.stderr.trim()}${rows.length > 0 ? `${run.stderr.trim() ? '; ' : ''}rows not mounted: ${rows.join(', ')}` : ''}`)
+    }
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }
@@ -155,7 +200,7 @@ async function ready(home: string, root: string): Promise<boolean> {
     if ('pid' in main) {
       if (main.pid === 0) return false
       const status = await ask(home, 2000)
-      if (status?.ready && status.pid === main.pid) return status.root === root
+      if (status && status !== 'silent' && status.ready && status.pid === main.pid) return status.root === root
     }
     await sleep(500)
   }
@@ -208,7 +253,19 @@ async function run(home: string, root: string, to: string | undefined): Promise<
   if (!commit) throw new UpdateFailed(`${rev} names no commit in ${source}`)
 
   const release = join(home, 'releases', commit)
+  const link = join(home, 'current')
+  const named = readlinkOrNull(link)
+  if (existsSync(release) && !(await holds(source, release, commit))) {
+    if (named !== null && basename(named) === commit) {
+      throw new UpdateFailed(`the release ${commit} in ${release} is not what the commit holds, and current names it, so a Host may run from it; nothing was changed. Stop the Host, or update to another commit, and run the update again`)
+    }
+    say(`replacing ${release}, which is not what ${commit} holds`)
+    await removeWorktree(source, release)
+    rmSync(release, { recursive: true, force: true })
+  }
   if (!existsSync(release)) {
+    // A registration left for the path, whose directory is gone, would make the add refuse.
+    await removeWorktree(source, release)
     mkdirSync(join(home, 'releases'), { recursive: true })
     await addWorktree(source, release, commit)
   }
@@ -217,10 +274,8 @@ async function run(home: string, root: string, to: string | undefined): Promise<
   if (install.code !== 0) throw new UpdateFailed(`the install in ${release} failed (exit ${install.code}): ${install.stderr.trim()}`)
   await trial(home, release)
 
-  const link = join(home, 'current')
-  const named = readlinkOrNull(link)
   const realRelease = realpathSync(release)
-  let status = await ask(home, 3000)
+  let status = await askHost(home, 3000)
   // The release the Host runs is the one known to work; with no Host in a release, it is what `current` named.
   const ran = status?.root !== undefined && inRelease(home, status.root) ? basename(status.root) : undefined
   const before = named === null ? null : basename(named)
@@ -240,7 +295,7 @@ async function run(home: string, root: string, to: string | undefined): Promise<
       if (!announced) say(`waiting for ${status.works.running} running Work(s) to finish before the Host restarts`)
       announced = true
       await sleep(1000)
-      status = await ask(home, 3000)
+      status = await askHost(home, 3000)
     }
     if (status && !(await runsHost(status))) {
       notUnit(status)
