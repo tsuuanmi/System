@@ -80,7 +80,7 @@ whole Task; it needs no child Thread. The
 checks structure, IDs and evidence presence, not whether the evidence proves
 the requirement. On [dev `8704b2f`](https://github.com/tsuuanmi/System/blob/8704b2f21ba2174fdb68b0166a5a0f97da23fcf0/docs/operations/work-and-clients.md#L90-L108),
 the Host leaves a local result branch and the Coordinator opens the PR.
-[#23](https://github.com/tsuuanmi/System/pull/23) and [#27](https://github.com/tsuuanmi/System/pull/27)
+[#32](https://github.com/tsuuanmi/System/pull/32) (same code as closed #23) and [#27](https://github.com/tsuuanmi/System/pull/27)
 carry unmerged publication/repair and review implementations. [#22 reports a
 live publish/repair trial](https://github.com/tsuuanmi/System/commit/fbfb20c1f9e63beca994f1fad9490479f379656f);
 the scratch Host for [#26 posted two head-attributed advisory comments](https://github.com/tsuuanmi/System/pull/26#issuecomment-7875461344).
@@ -258,6 +258,13 @@ request for A whose provider reports B. Two clients reopening that Work see
 the same A/B attribution; a replacement Attempt without a provider observation
 stays unknown. Do not infer the root model from aggregate usage, copy a prior
 Attempt's observation or change routing to expose this distinction.
+
+[System #31](https://github.com/tsuuanmi/System/commit/482a1ea12dfd080cecc88381a5e67f305a78f79e)
+similarly separates configured CLI arguments from [what test Workers were
+offered](https://github.com/tsuuanmi/System/blob/482a1ea12dfd080cecc88381a5e67f305a78f79e/packages/runtime/README.md#L348-L362).
+The scratch rehearsal observed repository skills on both adapters, not identical
+tool inventories or enforcement under sandboxing. Keep Work authorization
+separate from tool discovery and hand off pinned evidence, not provider sessions.
 
 **Distinguish unavailable runtime from missing metadata.** T3
 [bounds an optional default-model lookup separately from its catalog](https://github.com/pingdotgg/t3code/blob/b5b9a38d6a9fbbc04cdb7313ba2cee4e079ac2d5/packages/provider-opencode/src/server/openCode2Catalog.ts#L18-L38).
