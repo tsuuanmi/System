@@ -119,8 +119,11 @@ the answer as a CLI's structured final result.
 The Worker records the sent prompt, the requested mode separately from the
 reported mode in `log`, the reported mode as `model` (requested mode if unknown),
 and the `c_…` conversation ID in `summary` and `log`. The log retains received
-stream text, including a partial answer on failure. Usage and quota readings
-are unknown and omitted; there is no `quota()` operation. `settle()` returns
+stream text, including a partial answer on failure. In both rows `usage` holds only
+`durationMs`, the time from the Attempt's start to its answer or failure, so
+modes can be compared by latency; the website reports no token count or cost,
+and none is guessed. Quota readings are unknown and omitted; there is no
+`quota()` operation. `settle()` returns
 true because no local process outlives an Attempt.
 
 Both rows keep [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
