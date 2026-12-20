@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
 import { ApiError } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
-import { addWorktree, git, removeWorktree, resolve, toplevel } from '@system/git'
+import { addWorktree, git, removeWorktree, resolve } from '@system/git'
 import { acquireLock } from './lock.ts'
 
 /** The update failed and `current` names what it named before; the message says why. */
@@ -145,7 +145,6 @@ function unmounted(stdout: string): string[] {
 /** Is `release` a worktree of `source` at `commit` whose tracked files are unchanged? Installed dependencies are not tracked and do not count. */
 async function holds(source: string, release: string, commit: string): Promise<boolean> {
   try {
-    if ((await toplevel(release)) !== realpathSync(release)) return false
     if ((await git(release, ['rev-parse', 'HEAD'])).trim() !== commit) return false
     const common = (await git(release, ['rev-parse', '--path-format=absolute', '--git-common-dir'])).trim()
     if (realpathSync(common) !== realpathSync(join(source, '.git'))) return false
@@ -263,9 +262,10 @@ async function run(home: string, root: string, to: string | undefined): Promise<
     say(`replacing ${release}, which is not what ${commit} holds`)
     await removeWorktree(source, release)
     rmSync(release, { recursive: true, force: true })
-    await removeWorktree(source, release)
   }
   if (!existsSync(release)) {
+    // A registration left for the path, whose directory is gone, would make the add refuse.
+    await removeWorktree(source, release)
     mkdirSync(join(home, 'releases'), { recursive: true })
     await addWorktree(source, release, commit)
   }

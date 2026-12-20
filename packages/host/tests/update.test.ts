@@ -240,6 +240,29 @@ test('a release directory that is not what its commit holds is replaced, unless 
   assert.equal(readFileSync(join(s.home, 'corepack.log'), 'utf8'), installs, 'nothing was installed')
   assert.equal(readFileSync(join(dir(second), 'version'), 'utf8'), 'changed')
   assert.equal(current(s.home), `releases/${second}`)
+
+  // A directory deleted by hand, its registration left in source/: installed again.
+  rmSync(dir(third), { recursive: true })
+  const deleted = await update(s, '--to', third).done
+  assert.equal(deleted.status, 0, deleted.stderr)
+  assert.ok(holds(third))
+
+  // A worktree of source/ whose HEAD is another commit: replaced.
+  git(s.home + '/source', 'worktree', 'remove', '--force', '--force', dir(second))
+  git(s.home + '/source', 'worktree', 'add', '--quiet', '--detach', dir(second), s.first)
+  const other = await update(s, '--to', second).done
+  assert.equal(other.status, 0, other.stderr)
+  assert.ok(holds(second))
+
+  // An unchanged worktree at the commit of another clone of the origin: replaced by one of source/.
+  git(s.home + '/source', 'worktree', 'remove', '--force', '--force', dir(third))
+  const clone = join(s.home, '..', 'clone')
+  git(s.home, 'clone', '--quiet', s.origin, clone)
+  git(clone, 'worktree', 'add', '--quiet', '--detach', dir(third), third)
+  const foreign = await update(s, '--to', third).done
+  assert.equal(foreign.status, 0, foreign.stderr)
+  assert.ok(holds(third))
+  assert.equal(realpathSync(git(dir(third), 'rev-parse', '--path-format=absolute', '--git-common-dir')), realpathSync(join(s.home, 'source', '.git')))
 })
 
 /** A fake Host of the home started by hand from `current`; `host.pid` is written only when the stand-in `systemctl` is to know it. */
