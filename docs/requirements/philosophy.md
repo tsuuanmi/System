@@ -1,6 +1,7 @@
 ---
 type: requirement
 status: active
+reviewed: 2026-12-20
 related: [requirements/vision, requirements/purpose, architecture/system-architecture, architecture/component-boundaries, ADR-0001, ADR-0009]
 ---
 
@@ -56,7 +57,7 @@ Rules, checks and parts are added for what happened, not for what might:
 - An instruction that was written and broken again becomes a deterministic check.
 - A new part (a package, a Workflow, a Gate) is added when a named Work failed for want of it, or when it removes an [Operator act](../../GLOSSARY.md). The [conditions for a deferred part](../../packages/README.md#before-a-deferred-part-is-added) still apply.
 
-Each release reports its size beside its changes: source lines, test lines, packages and documents. Growth that nobody decided is then seen.
+Each release reports its size beside its changes: source lines, test lines, packages and documents, plus counts of the operations of the client contract, the kinds of event of a Work's record and the Workflows distributed with the Host. There is no ceiling; a Task that raises one of these three counts says so in its goal. Growth that nobody decided is then seen.
 
 ## Get simpler as AI gets better
 
