@@ -129,6 +129,7 @@ async function writeLauncher(home: string, node: string, release: string): Promi
   try {
     const installed = await import(pathToFileURL(join(release, 'packages', 'host', 'src', 'release.ts')).href)
     text = installed.launcherText(home, node)
+    if (typeof text !== 'string' || !text.startsWith('#!')) throw new Error('invalid launcher text')
   } catch {
     say(`could not read the launcher's text from ${release}; using the updater's own text`)
     text = launcherText(home, node)

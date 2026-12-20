@@ -34,6 +34,7 @@ function commit(origin: string, ...markers: string[]): string {
   if (markers.includes('missing-launcher-module')) rmSync(releaseModule)
   if (markers.includes('missing-launcher-export')) writeFileSync(releaseModule, 'export {}\n')
   if (markers.includes('throwing-launcher')) writeFileSync(releaseModule, 'export function launcherText() { throw new Error("no launcher") }\n')
+  if (markers.includes('empty-launcher')) writeFileSync(releaseModule, 'export function launcherText() { return "" }\n')
   git(origin, 'add', '--all')
   git(origin, 'commit', '--quiet', '-m', `release ${counter}`)
   return git(origin, 'rev-parse', 'HEAD')
@@ -99,26 +100,31 @@ test('a first update installs a release and writes a launcher that runs it', asy
   assert.ok(statSync(join(s.home, 'bin', 'system')).mode & 0o100, 'the launcher is executable')
   assert.match(readFileSync(join(s.home, 'bin', 'system'), 'utf8'), new RegExp(`# Fixture release ${readFileSync(join(release, 'version'), 'utf8')}\n`), 'the launcher text comes from the installed release')
 
-  const system = (...args: string[]) => JSON.parse(spawnSync(join(s.home, 'bin', 'system'), args, { env: { PATH: process.env.PATH }, encoding: 'utf8' }).stdout)
-  const expected = (bin: string, args: string[]) => ({ bin, args, root: `${release}/packages/${bin}/bin/../../..`, home: s.home })
-  assert.deepEqual(system('host', 'status'), expected('cli', ['host', 'status']))
-  assert.deepEqual(system('mcp', 'x'), expected('mcp', ['x']))
-  assert.deepEqual(system('schedule', 'fire', '--file', 'f.yml'), expected('schedule', ['fire', '--file', 'f.yml']))
-  assert.deepEqual(system('release-schedule', 'check'), expected('schedule', ['check']))
-  assert.deepEqual(system('unit'), { bin: 'host', args: ['unit'], root: release, home: s.home })
+  const system = (...args: string[]) => {
+    const command = spawnSync(join(s.home, 'bin', 'system'), args, { env: { PATH: process.env.PATH }, encoding: 'utf8', timeout: 5000 })
+    assert.equal(command.status, 0, command.stderr)
+    return JSON.parse(command.stdout)
+  }
+  assert.deepEqual(system('release-schedule', 'check'), { bin: 'schedule', args: ['check'], root: `${release}/packages/schedule/bin/../../..`, home: s.home })
 
   const fallbacks: { target: string; run: Run; named: string; text: string }[] = []
-  for (const marker of ['missing-launcher-module', 'missing-launcher-export', 'throwing-launcher']) {
+  for (const marker of ['missing-launcher-module', 'missing-launcher-export', 'throwing-launcher', 'empty-launcher']) {
     const target = commit(s.origin, marker)
     fallbacks.push({ target, run: await update(s).done, named: current(s.home), text: readFileSync(join(s.home, 'bin', 'system'), 'utf8') })
   }
-  assert.deepEqual(fallbacks.map(({ run }) => run.status), [0, 0, 0], fallbacks.map(({ run }) => run.stderr).join('\n'))
+  assert.deepEqual(fallbacks.map(({ run }) => run.status), [0, 0, 0, 0], fallbacks.map(({ run }) => run.stderr).join('\n'))
   for (const { target, run: fallback, named, text } of fallbacks) {
     assert.equal(JSON.parse(fallback.stdout).release, target)
     assert.equal(named, `releases/${target}`)
     assert.equal(text, launcherText(s.home, process.execPath))
     assert.match(fallback.stderr, /host update: .*launcher.*using the updater's own text/)
   }
+  const fallbackRelease = realpathSync(join(s.home, 'current'))
+  const expected = (bin: string, args: string[]) => ({ bin, args, root: `${fallbackRelease}/packages/${bin}/bin/../../..`, home: s.home })
+  assert.deepEqual(system('host', 'status'), expected('cli', ['host', 'status']))
+  assert.deepEqual(system('mcp', 'x'), expected('mcp', ['x']))
+  assert.deepEqual(system('schedule', 'fire', '--file', 'f.yml'), expected('schedule', ['fire', '--file', 'f.yml']))
+  assert.deepEqual(system('unit'), { bin: 'host', args: ['unit'], root: fallbackRelease, home: s.home })
 })
 
 test('an update waits for the running Works, then restarts the Host on the new release; older releases are pruned and --to goes back', { timeout: 60_000 }, async (t) => {
