@@ -62,13 +62,18 @@ Its `ref` is `chatgpt-website/<number>`.
 | `accounts[].ref` | Stable `gemini-website/<number>`, starting at 1. Never give a number to a different Account. |
 | `accounts[].cookiesRef` | Credential name holding the signed-in browser's complete Cookie header. Required. |
 | `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]`. |
-| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to `auto`, the only accepted value. Default `{ standard: auto }`. A mapped tier adds `tier.<tier>` to the capabilities. |
+| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: auto }`. A mapped tier adds `tier.<tier>` to the capabilities. |
 | `timeoutMinutes` | Positive Attempt time limit, default 15; bounded to Node's timer range. |
 
-Only `auto` is accepted for every tier on both rows. Another value is refused when
-the config is read, with an error naming `models`. `auto` asks the website to
-select a mode; the returned category or model slug is recorded without requiring a
-match. Unknown fields, a duplicate Account reference, and (for `chatgpt-website`) a
+On `gemini-website` only `auto` is accepted for every tier. On `chatgpt-website` a
+mode is `auto` or a Chat model's slug with an optional thinking effort after a
+colon (`min`, `standard`, `extended`, `xhigh`, `max`, `ultra`). The website's own
+picker calls `gpt-6-thinking:extended` High and `gpt-6-thinking:standard` Medium
+(2026-12-20). A Work-mode slug (ending in `-wm`) is refused: a Work turn spends the
+Account's Codex quota, and a website Worker sends Chat turns only. Another value
+is refused when the config is read, with an error naming `models`. `auto` asks the
+website to select a mode; the returned category or model slug is recorded without
+requiring a match. Unknown fields, a duplicate Account reference, and (for `chatgpt-website`) a
 missing `userAgent` also stop the row with a named error. There is no endpoint
 override in the Profile.
 
@@ -199,6 +204,11 @@ each answered in `auto`, reported model `gpt-6`, and returned a conversation ID,
 with the proof-of-work token alone. A later turn on the first Account ended its
 stream with a finished assistant message and `[DONE]`. These are single
 end-to-end runs, not continuous qualification.
+
+On 2026-12-20 a turn in `gpt-6-thinking` with `thinking_effort: extended` (the
+picker's High) was served as `gpt-6-thinking`, reported the same effort, and sent a
+`reasoning_recap` message ("Worked for a couple of seconds") before the answer.
+The recap is not part of the answer. Two such turns took 3.6 and 6.6 seconds.
 
 **Turnstile and `so` are not answered.** The sentinel also marks a Turnstile token
 and an `so` token as requested. This package never computes, solves, forges or
