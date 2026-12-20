@@ -9,8 +9,8 @@ A test earns its place by being the one test that goes **red** for some way the
 behaviour can break. A file, an export or a branch earns its place by having a
 caller. The rest is **surplus**, and surplus is deleted in the same change.
 
-How a test is written and seen red is `craft:test`. This skill decides which
-tests exist.
+How a test is written and seen red is the [`test`](../test/SKILL.md) skill. This skill decides which
+tests exist, and [`verify`](../verify/SKILL.md) decides what a claim of done needs.
 
 ## 1. List the behaviours
 

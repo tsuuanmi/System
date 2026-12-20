@@ -1,6 +1,6 @@
 # Project profile
 
-Read by the `test` and `verify` skills of the [craft](https://github.com/tsuuanmi/craft) plugin. Rules live in [AGENTS.md](../AGENTS.md); this file holds commands and where things are. Every command below was run on 2026-12-19.
+Read by the [`test`](skills/test/SKILL.md) and [`verify`](skills/verify/SKILL.md) skills. Rules live in [AGENTS.md](../AGENTS.md); this file holds commands and where things are. Every command below was run on 2026-12-19.
 
 ## Commands
 
