@@ -80,7 +80,7 @@ a record admitted without a Project name shows none.
 `work.submit` takes a Task object matching the pinned Workflow's `task` declaration.
 Development requires `title`, `goal` and `acceptance`; `context`, `constraints`,
 `repairs` and `branch` are optional. Brainstorm, investigate and research declare
-`title`, `goal`, `context` and `constraints`. Only development declares `repairs`
+`title`, `goal`, `context` and `constraints`; research also requires `decides` and `evidence`. Only development declares `repairs`
 and `branch`. The tier, Workflow, repository, ref and Project remain submission
 parameters, and Memory stays separate.
 
@@ -402,10 +402,11 @@ required `title` (line) and `goal` (text holding the question), optional `contex
 written form of the [citation Verifier](../verification/README.md#citation-workers). It lists
 sources and what it could not open or find; without source access it says so first.
 
-[`research.yml`](workflows/research.yml), version 2, declares the same Task and uses
+[`research.yml`](workflows/research.yml), version 3, declares the same Task with required `decides` and `evidence` (text: what the answer would change, and what counts as an answer) and uses
 `investigate` as `lane-a` and `lane-b`, then `synthesis` with capability `research.synthesis`,
 reading both lanes' last texts: reports with citation result blocks. Synthesis keeps only found
-quotations, marks unopened sources unchecked and adds no claim neither report sources.
+quotations, marks unopened sources unchecked and adds no claim neither report sources. It opens with
+the answer to `decides`, then an `Evidence:` line, and ends with a `Findings` section.
 The expanded steps are `lane-a.report`, `lane-a.citations`, `lane-b.report`, `lane-b.citations`,
 `synthesis`, `citations`. The last step uses `citations.gate`, reading `synthesis`; words absent
 from an opened page fail the Work. The result is the final text with its citation block.
