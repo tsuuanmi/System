@@ -18,6 +18,7 @@ test('quotations use consecutive Markdown lines and the following Source line on
     ['[the page](https://example.org/d)', 'https://example.org/d'],
     ['(https://example.org/e!?).;:', 'https://example.org/e'],
   ]) assert.deepEqual(readQuotations(`> Words.\nSource: ${source}`), [{ passages: ['Words.'], address }])
+  assert.deepEqual(readQuotations('> Words.\n>\n> More.\n>\nSource: https://source.test/p'), [{ passages: ['Words.', 'More.'], address: 'https://source.test/p' }])
   for (const count of [2, 3]) {
     const run = Array.from({ length: count }, (_, i) => `> Quotation ${i}.`).join('\n\n')
     assert.deepEqual(readQuotations(`${run}\nSource: https://source.test/shared`),
@@ -137,7 +138,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const quote = (words: string, url = address) => `> ${words}\nSource: ${url}`
   const cases: [string, string, string][] = [
     [[quote('Words across tags & entities .'), quote('Case matters. “Curly”—dash.'), quote('`Words` | **across** | tags & entities.'), quote('raw evidence'), quote('“Curly”—dash.')].join('\n'), 'pass', '5 quotations: 5 found, 0 not found, 0 not opened, 0 without a source.'],
-    [[quote('case matters.'), quote('"Curly"-dash.'), quote('“Curly”–dash.'), quote(' ` * | \t'), quote('Words-across tags & entities.')].join('\n'), 'fail', '5 quotations: 0 found, 5 not found, 0 not opened, 0 without a source.'],
+    [[quote('case matters.'), quote('"Curly"-dash.'), quote('“Curly”–dash.'), quote(' ` * | \t'), quote('Words-across tags & entities.'), quote('Words (across) tags & entities.')].join('\n'), 'fail', '6 quotations: 0 found, 6 not found, 0 not opened, 0 without a source.'],
     [[quote('A mapping\'s keys are "unique".'), quote('A mapping’s [keys] are “unique”.'), quote('Words across [tags] & entities.'), quote('The aliases end.'), quote('Case matters.\n>\n> Middle text.\n>\n> The [aliases] end.')].join('\n'), 'pass', '5 quotations: 5 found, 0 not found, 0 not opened, 0 without a source.'],
     ['No written quotations.', 'no verdict', '0 quotations: 0 found, 0 not found, 0 not opened, 0 without a source.'],
     ['> Missing source.', 'no verdict', '1 quotations: 0 found, 0 not found, 0 not opened, 1 without a source.'],

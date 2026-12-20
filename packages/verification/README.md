@@ -78,6 +78,9 @@ by package tests is a function argument, never Profile configuration.
 HTML tags and entities are handled by the page-text parser. Before matching, `‘` and `’` are
 read as `'`, and `“` and `”` as `"`, and then every white space character, backtick, asterisk, pipe
 and square bracket is removed, in the quotation, page text and body as served.
+An empty quotation line separates passages of one quotation; an empty last line adds none. A quotation
+is found when every passage is found, in any order on the page, and the first passage not found is the
+one reported.
 A match in either the page text or the body as served counts as found. A quotation empty after
 this removal is not found on an opened page. Case, dashes and all other characters
 count exactly. An absent quotation on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
