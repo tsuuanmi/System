@@ -50,12 +50,60 @@ fixture or do not run the Work.
 
 ## Schedule as a Coordinator
 
-A scheduler applies a bounded selection policy and submits via the same Work
-path; it is not another Work ledger. Separate a read-only readiness check from a
-run. Persist the pending submission and advance schedule position only after a
-matching Work receipt. Avoid overlapping passes for the same scope. Report
-nothing eligible, blocked, interrupted, and failed distinctly; a timer firing is
-not evidence that Work finished. Follow normal approval rules for every effect.
+A schedule is a Coordinator under rules the operator wrote down beforehand: the
+[`schedule` client](../../packages/schedule/README.md) submits the next Task of a
+declared list through `work.submit`, and the Host has no scheduler. One firing
+admits at most one Work, and a firing does nothing while the Work of the firing
+before is running. A timer firing is not evidence that Work finished.
+
+**Declare.** Write a declaration (its fields are in the package README) and the
+Task files it lists. It is read at every firing, so a correction takes effect at
+the next one. To start a schedule over, give it a new name: the keys of an old
+name still find its old Works.
+
+**Check, then fire.** `system schedule check --file <declaration>` changes nothing
+and reads every Task file of the list, so a file that is not a Task is found before the
+timer runs. It says which firing comes next, its Task file, whether a submission is pending,
+the previous Work with its status, and what a firing would do. `system schedule
+fire --file <declaration>` makes one firing.
+
+**Units.** The operator installs these two as user units; System generates none.
+The timer holds the cadence:
+
+```ini
+# ~/.config/systemd/user/system-schedule-NAME.service
+[Service]
+Type=oneshot
+ExecStart=%h/.system/bin/system schedule fire --file /path/to/declaration.yml
+
+# ~/.config/systemd/user/system-schedule-NAME.timer
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+**Outcomes** (one JSON object on standard output):
+
+| Outcome | Meaning | What to do |
+| --- | --- | --- |
+| `submitted` | The Host admitted a Work for the firing; the position moved. | Nothing. |
+| `found` | An earlier request of this firing had reached the Host and its answer was lost; the Host returned that Work. The position moved. | Nothing. |
+| `waiting` | The previous Work is still running; nothing was sent. | Nothing; the next firing tries again. |
+
+**When a firing fails** (standard error says why; the exit status is 1, 2 usage or
+3 not connected):
+
+- Status 1 with `refused` or `invalid_params`: the Host did not admit the request.
+  The position stays and the next firing reads the declaration and the Task file
+  again: correct the file or the declaration.
+- Status 3, no answer or an internal error: the request may or may not have
+  reached the Host. The position stays and the whole request is kept; the next firing
+  sends it again under the same key, even if its Task file or the declaration has changed since, so
+  it is never a second Work. Start the Host if it is down.
+- Status 2: the declaration or a Task file is wrong; `check` names the path.
 
 See the [module boundaries](../architecture/component-boundaries.md) and
 [recovery runbook](recovery-and-releases.md).

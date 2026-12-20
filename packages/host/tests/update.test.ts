@@ -98,6 +98,7 @@ test('a first update installs a release and writes a launcher that runs it', asy
   const expected = (bin: string, args: string[]) => ({ bin, args, root: `${release}/packages/${bin}/bin/../../..`, home: s.home })
   assert.deepEqual(system('host', 'status'), expected('cli', ['host', 'status']))
   assert.deepEqual(system('mcp', 'x'), expected('mcp', ['x']))
+  assert.deepEqual(system('schedule', 'fire', '--file', 'f.yml'), expected('schedule', ['fire', '--file', 'f.yml']))
   assert.deepEqual(system('unit'), { bin: 'host', args: ['unit'], root: release, home: s.home })
 })
 
