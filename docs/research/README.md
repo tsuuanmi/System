@@ -16,4 +16,5 @@ and describe what would justify adoption. A report does not establish product po
 - [RES-0010 — DSH 0.3 Stack Qualification](RES-0010-dsh-0-3-stack-qualification.md) — active — DSH 0.3.0-rc.4, Cordis 4.2.1 and MCP SDK 2.6.0 resolve together and boot a Host unpatched from one Cordis configuration file; four known DSH faults remain and none needs a patch yet.
 - [RES-0012 — AI-Native SDLC Playbook Evaluation](RES-0012-ai-native-sdlc-playbook.md) — active — A vendor playbook for an agent-run development lifecycle confirms System's artifact chain and shows its gaps on the review side.
 - [RES-0013 — Website Workers](RES-0013-website-workers.md) — active — Qualify Gemini's direct web protocol first for subscription website Workers.
+- [RES-0014 — Research Round 2026-12-20](RES-0014-research-round-2026-12-20.md) — active — The first research round. Six standing questions, each asked by a research Work whose result the Host posts on this record's pull request.
 <!-- docs:end index:research -->
