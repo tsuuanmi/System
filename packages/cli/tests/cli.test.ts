@@ -25,7 +25,7 @@ function handlers(seen: unknown[]): Handlers {
     },
     'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
     'work.list': () => ({ works: [] }),
-    'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [] }),
+    'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], replays: [] }),
     'worker.list': () => ({ workers: [] }),
     'artifact.read': (params) => {
       seen.push(params)

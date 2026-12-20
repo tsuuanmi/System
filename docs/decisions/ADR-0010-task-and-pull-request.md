@@ -90,6 +90,7 @@ approved workspace. The Host records the version of the schema itself.
   Verdict, the Work ID and the cost, in readable Markdown sections.
   The Host uses the operator's GitHub identity until System has one of its own.
   A Worker never pushes.
+- **A replay has none.** A Work submitted with a `replay` label runs a recorded Task again on its base commit and is never published, whatever the workspace names, so it has no pull request even when its Check passed. It is counted apart in the report.
 - **A Work without such a candidate has none**: a Work that failed, and a Work
   whose Workflow changes no repository, such as a `brainstorm`, a quick `research`
   or the text of a web Worker. Its record is in the Host. A report worth keeping

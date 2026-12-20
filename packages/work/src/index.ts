@@ -653,6 +653,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     let review: (NonNullable<Admitted['review']> & { evidence: string }) | undefined
     let evidence = ''
     const reviewing = workflow.task.reviews !== undefined
+    if (params.replay !== undefined && (reviewing || params.task.repairs !== undefined)) throw new ApiError('refused', `replay: a ${reviewing ? 'review' : 'repair'} exists only on a pull request and cannot be a replay`)
     if (prose) {
       if (params.repository !== undefined || params.ref !== undefined) throw new ApiError('refused', reviewing ? `reviews: the Workflow ${workflow.id} changes no repository and reads the one of the pull request; repository and ref cannot be given` : `the Workflow ${workflow.id} changes no repository`)
       if (reviewing) {
@@ -679,7 +680,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (!approved) {
         throw new ApiError('refused', `the repository ${repository} is not a workspace of this Host; the operator approves one by listing it, with its Check, under workspaces in the work row of the Profile`)
       }
-      destination = approved.pullRequest
+      destination = params.replay === undefined ? approved.pullRequest : undefined
       if (typeof params.task.repairs === 'string') {
         const refuse = (why: string): never => { throw new ApiError('refused', `repairs: ${why}`) }
         if (params.ref !== undefined) refuse('ref cannot be given with repairs')
@@ -710,7 +711,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     const project = approved === undefined ? undefined : projectName(approved)
     const about = repository === undefined ? (project === undefined ? {} : { project }) : { repository }
-    const asked = params.tier === undefined ? {} : { tier: params.tier }
+    const asked = { ...(params.tier === undefined ? {} : { tier: params.tier }), ...(params.replay === undefined ? {} : { replay: params.replay }) }
     const request = hashDomain('system.work.request/v1', { ...about, task: params.task, workflow: workflow.id, ...asked })
     const pinned = base?.commit ?? review?.head.commit
     const key = params.key ?? hashDomain('system.work.key/v1', { ...about, task: params.task, workflow: workflow.id, ...(pinned === undefined ? {} : { commit: pinned }), ...asked })
@@ -793,7 +794,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (view.status !== 'succeeded' || !view.candidate || view.check?.verdict !== 'pass' || view.check.subject !== view.candidate.commit || view.integration.state !== 'done') {
       return Promise.reject(new ApiError('refused', 'no finished candidate that passed its Check is available to publish'))
     }
-    if (!admitted.destination) return Promise.reject(new ApiError('refused', 'the workspace names no pull request destination'))
+    if (!admitted.destination) return Promise.reject(new ApiError('refused', admitted.replay === undefined ? 'the workspace names no pull request destination' : 'a replay is never published'))
     const task = Promise.resolve().then(async () => {
       let outcome: Extract<WorkEvent, { type: 'published' }>
       try {
@@ -870,7 +871,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         const { repository, number } = view.publication!
         try {
           const pr = await readPullRequest(repository!, number!)
-          pullRequests.set(view.id, pr.state === 'MERGED' ? (pr.mergedAt ? { state: 'merged', mergedAt: pr.mergedAt } : { state: 'unknown', reason: 'the git host gave no time for the merge' }) : { state: pr.state === 'CLOSED' ? 'closed' : 'open' })
+          pullRequests.set(view.id, pr.state === 'MERGED' ? (pr.mergedAt && !Number.isNaN(Date.parse(pr.mergedAt)) ? { state: 'merged', mergedAt: pr.mergedAt } : { state: 'unknown', reason: 'the git host gave no time, or one that is no time, for the merge' }) : { state: pr.state === 'CLOSED' ? 'closed' : 'open' })
         } catch (error) {
           pullRequests.set(view.id, { state: 'unknown', reason: message(error) })
         }

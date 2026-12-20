@@ -42,7 +42,7 @@ function handlers(seen: unknown[] = []): Handlers {
     'work.list': () => ({ works: [] }),
     'work.report': (params) => {
       seen.push(params)
-      return { works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [] }
+      return { works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], replays: [] }
     },
     'worker.list': () => ({ workers: [] }),
     'artifact.read': () => {
@@ -106,12 +106,17 @@ test('parameters that do not fit the contract never reach the handler', async (t
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'a text Task' }), code('invalid_params'))
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'x', surprise: true }), code('invalid_params'))
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'x', workflow: 'research' }), code('invalid_params'))
+  await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: {}, replay: 'Not a slug' }), (error: unknown) => code('invalid_params')(error) && /replay/.test((error as Error).message))
   assert.deepEqual(seen, [])
   await assert.rejects(request(path, 'work.report', { since: 'yesterday' }), code('invalid_params'))
   await assert.rejects(request(path, 'work.report', { until: '' }), code('invalid_params'))
+  for (const bound of ['2026-12-01T00:00:00', '2026-12-01 00:00', '5', 'yesterday']) {
+    for (const key of ['since', 'until']) await assert.rejects(request(path, 'work.report', { [key]: bound }), (error: unknown) => code('invalid_params')(error) && /zone|Z or an offset/.test((error as Error).message))
+  }
   assert.deepEqual(seen, [])
-  await call(path, 'work.report', { since: '2026-12-01T00:00:00Z' })
-  assert.deepEqual(seen, [{ since: '2026-12-01T00:00:00Z' }])
+  const bounds = ['2026-12-01', '2026-12-01T00:00:00Z', '2026-12-01T08:30:00+07:00', '2026-12-01T00:00:00.000Z']
+  for (const bound of bounds) for (const key of ['since', 'until']) await call(path, 'work.report', { [key]: bound })
+  assert.deepEqual(seen, bounds.flatMap((bound) => [{ since: bound }, { until: bound }]))
 })
 
 test('an error keeps its code across the socket: unknown operation, not found, and a handler that throws', async (t) => {

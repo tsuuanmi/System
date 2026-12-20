@@ -158,22 +158,32 @@ ranked findings. It is no Verdict, merges nothing and blocks nothing; the Coordi
 still decides. It is about the head it read: a later push needs a new review. With
 only the writer's Account offering the capability, the Work fails and says so.
 
+## Run a recorded Task again
+
+`system work submit --replay <label> ...` runs a Task again as a replay: the same Task on the same commit is a Work of its own under each label, and the same label finds that Work again. The Host carries it like any Work (the Worker, the Check, the branch `system/<work id>` in the repository) and publishes nothing, whatever the workspace names; `work show` gives `replay` with the label. A `review` and a repair cannot be replays. The [replay set](../../.agents/replay/README.md) holds recorded Tasks with their base commits.
+
 ## Read the report
 
 `system work report [--since <time>] [--until <time>]` (the MCP tool `work_report`) gives one JSON object for
 a period. A Work is in the period by its admission time: at or after `since`, before `until`; without bounds,
-every Work the Host holds. It is computed when asked from the Work records and from the git host, which is
+every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of that day in UTC) or a date and a time
+that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
 read once for each pull request the period recorded (`gh` missing or signed out leaves each of them under
 `pullRequests.unknown` with the reason, and the rest of the report is given). It stores nothing.
 
-A pull request and the Works on it are one group: the Work that opened it and each repair that names that Work.
+A pull request and the Works on it are one group: the Work that opened it and each repair that names that Work. A repair is counted when it names the Work that opened the pull request, whether or
+not its own commit reached the pull request: a repair that failed is still a repair Task of that pull request, in
+`repairWorks`, in `mergedWithoutRepair` and in the cost.
 
 - `works`: how many, by Workflow and by status.
 - `pullRequests`: recorded, and open, merged and closed now; `mergedWithoutRepair`; `repairWorks` and
   `repairsPerPullRequest`; `unknown`.
 - `acceptedOutcomes`: the groups whose pull request is merged, and the input tokens, output tokens, cost and
   Worker time of every Worker Attempt of those groups, failed ones and repairs included. A figure a Runtime did
-  not report is not guessed: `attemptsWithoutUsage` says how many Attempts reported nothing.
+  not report is not guessed: `attemptsWithoutUsage` says how many Attempts reported nothing, and
+  `attemptsWithoutCost` how many reported usage and no `costUsd`. The cost is the sum of what was reported, so a
+  `costUsd` of 0 beside an `attemptsWithoutCost` above 0 is a cost not reported, not a free run. The same fields are
+  in the `cost` of each entry of `replays`.
 - `criteria`: counted over the first Works of the period, the Works that start from a commit of a repository and
   are no repair. For each, the criteria of the report of its last Worker Attempt that gave one: `declared` is how
   many, `met` how many say `met`. A first Work without any report is in `worksWithoutReport`, and its criteria are
@@ -183,9 +193,13 @@ A pull request and the Works on it are one group: the Work that opened it and ea
 - `timeToMerge`: for merged groups, from the first Work's admission to the merge time the git host gives
   (`count`, `medianMs`, `longestMs`).
 - `failures`: the failed Works by class, with their IDs: `criterion-not-met`, `check-failed`,
-  `check-no-verdict`, `attempt-lost`, `no-worker` (out of quota, signed out, none capable, or the writer of the
-  change under review), `branch-not-made`, and `other` with its reason. The class is read from the record's
+  `check-no-verdict`, `attempt-lost`, `no-worker` (out of quota, signed out, none capable, the writer of the
+  change under review, or the Host could not carry out the move to a Worker: the Worker step is still pending and
+  the record does not tell the two apart), `branch-not-made` (also a Work whose steps all succeeded and that
+  produced no candidate), and `other` with its reason. The class is read from the record's
   steps, Attempts and Verdict, not from the words of a reason.
+
+- `replays`: one entry for each label of the period, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works` and `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and `cost` as `acceptedOutcomes` gives it over every Worker Attempt of those Works. A replay is never published and is in none of the other figures; two labels side by side are the comparison.
 
 A `review` Work is counted in `works` and in no group, and its cost is not a group's. What the report cannot know:
 a Work without a pull request (a prose Work, or a workspace without a destination) is counted as a Work and

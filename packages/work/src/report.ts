@@ -38,7 +38,55 @@ export function failureClass(view: WorkView): Exclude<Report['failures'][number]
 
 const median = (sorted: number[]) => (sorted.length % 2 ? sorted[(sorted.length - 1) / 2]! : (sorted[sorted.length / 2 - 1]! + sorted[sorted.length / 2]!) / 2)
 
-export function report({ views, all, pullRequests }: ReportInput): Report {
+/** The criteria of the first Works: the Workers' own statement in the last report each gave. */
+function criteriaOf(works: WorkView[]): Report['criteria'] {
+  let declared = 0
+  let met = 0
+  let worksWithoutReport = 0
+  for (const first of works.filter((view) => view.base !== undefined && view.repairs === undefined)) {
+    const reported = workerAttempts(first).findLast((attempt) => attempt.report !== undefined)?.report
+    if (!reported) { worksWithoutReport++; continue }
+    declared += reported.criteria.length
+    met += reported.criteria.filter((criterion) => criterion.status === 'met').length
+  }
+  return { declared, met, worksWithoutReport }
+}
+
+/** One entry for each label: the replays are in none of the other figures of the report. */
+function replaysOf(replays: WorkView[]): Report['replays'] {
+  const labels = [...new Set(replays.map((view) => view.replay!))].sort()
+  return labels.map((label) => {
+    const works = replays.filter((view) => view.replay === label)
+    const byStatus = { succeeded: 0, failed: 0, running: 0 }
+    const cost = { count: works.length, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }
+    for (const view of works) {
+      byStatus[view.status]++
+      for (const attempt of workerAttempts(view)) {
+        cost.attempts++
+        if (!attempt.usage) { cost.attemptsWithoutUsage++; continue }
+        cost.inputTokens += attempt.usage.inputTokens ?? 0
+        cost.outputTokens += attempt.usage.outputTokens ?? 0
+        if (attempt.usage.costUsd === undefined) cost.attemptsWithoutCost++
+        cost.costUsd += attempt.usage.costUsd ?? 0
+        cost.durationMs += attempt.usage.durationMs ?? 0
+      }
+    }
+    return {
+      label,
+      works: works.length,
+      byStatus,
+      failed: works.filter((view) => view.status === 'failed').map((view) => view.id),
+      criteria: criteriaOf(works),
+      checksPassed: works.filter((view) => view.check?.verdict === 'pass').length,
+      cost,
+    }
+  })
+}
+
+export function report(input: ReportInput): Report {
+  const replays = replaysOf(input.views.filter((view) => view.replay !== undefined))
+  const { pullRequests } = input
+  const views = input.views.filter((view) => view.replay === undefined)
   const byWorkflow: Record<string, number> = {}
   const byStatus = { succeeded: 0, failed: 0, running: 0 }
   for (const view of views) {
@@ -48,11 +96,11 @@ export function report({ views, all, pullRequests }: ReportInput): Report {
 
   // A group is the Work that opened a pull request and the repairs that name it; a review Work and a Work without a pull request are in none.
   const openers = views.filter(opensPullRequest)
-  const groups = openers.map((first) => ({ first, repairs: all.filter((view) => view.repairs === first.id), state: pullRequests.get(first.id) }))
+  const groups = openers.map((first) => ({ first, repairs: input.all.filter((view) => view.repairs === first.id), state: pullRequests.get(first.id) }))
 
   const count = { open: 0, closed: 0, merged: 0, mergedWithoutRepair: 0 }
   const unknown: Report['pullRequests']['unknown'] = []
-  const cost = { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0 }
+  const cost = { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }
   const times: number[] = []
   for (const { first, repairs, state } of groups) {
     if (!state || state.state === 'unknown') {
@@ -68,6 +116,7 @@ export function report({ views, all, pullRequests }: ReportInput): Report {
       if (!attempt.usage) { cost.attemptsWithoutUsage++; continue }
       cost.inputTokens += attempt.usage.inputTokens ?? 0
       cost.outputTokens += attempt.usage.outputTokens ?? 0
+      if (attempt.usage.costUsd === undefined) cost.attemptsWithoutCost++
       cost.costUsd += attempt.usage.costUsd ?? 0
       cost.durationMs += attempt.usage.durationMs ?? 0
     }
@@ -75,16 +124,7 @@ export function report({ views, all, pullRequests }: ReportInput): Report {
   }
   times.sort((a, b) => a - b)
 
-  // The criteria of the first Works: the Workers' own statement in the last report each gave.
-  let declared = 0
-  let met = 0
-  let worksWithoutReport = 0
-  for (const first of views.filter((view) => view.base !== undefined && view.repairs === undefined)) {
-    const reported = workerAttempts(first).findLast((attempt) => attempt.report !== undefined)?.report
-    if (!reported) { worksWithoutReport++; continue }
-    declared += reported.criteria.length
-    met += reported.criteria.filter((criterion) => criterion.status === 'met').length
-  }
+  const criteria = criteriaOf(views)
 
   const failures: Report['failures'] = []
   for (const view of views.filter((one) => one.status === 'failed')) {
@@ -101,8 +141,9 @@ export function report({ views, all, pullRequests }: ReportInput): Report {
     works: { total: views.length, byWorkflow, byStatus },
     pullRequests: { recorded, open: count.open, merged: count.merged, closed: count.closed, mergedWithoutRepair: count.mergedWithoutRepair, repairWorks, repairsPerPullRequest: recorded === 0 ? 0 : repairWorks / recorded, unknown },
     acceptedOutcomes: cost,
-    criteria: { declared, met, worksWithoutReport },
+    criteria,
     timeToMerge: { count: times.length, ...(times.length === 0 ? {} : { medianMs: median(times), longestMs: times.at(-1)! }) },
     failures,
+    replays,
   }
 }

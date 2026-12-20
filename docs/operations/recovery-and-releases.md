@@ -92,6 +92,8 @@ Steps, with `<...>` for what differs between machines:
      that offers it;
    - one Task that does not fit its Workflow: it is refused, each path named.
 
+   A [replay](../../.agents/replay/README.md) of an entry of the set is one way to supply a Task for this step: it is never published, so it opens no pull request on the repository of the rehearsal.
+
    Such a rehearsal, four Works whose Tasks take a Worker seconds, takes about
    three minutes.
 5. **Afterwards.** Stop the rehearsal's Host by its own process ID, remove the

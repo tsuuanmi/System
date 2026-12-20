@@ -4,18 +4,20 @@
  * test tells it to.
  */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { after, before, beforeEach, test, type TestContext } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
-import { ApiError, workView, type Input, type WorkView } from '@system/api'
+import { ApiError, operations, workView, type Input, type WorkView } from '@system/api'
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
 import { inertMentions, publicationBody, rendersMention, repositoryPaths } from '../src/publish.ts'
 import { fold } from '../src/record.ts'
 import { workflows } from '../src/workflows.ts'
+import { readState, updateState, writeState } from './fixtures/ghstate.ts'
 import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService } from '../src/index.ts'
 
 const profile = resolvePath(import.meta.dirname, 'cordis.yml')
@@ -285,6 +287,17 @@ test('the same request finds its Work instead of admitting another, and one key 
   await finished(one.work)
   await finished(rerun.work)
   assert.equal(seen.worker.length, 3)
+
+  // A label makes a Work of its own on the same Task and commit; the same label finds it again; a label is a slug.
+  const replay = await submit({ task: taskObject('Sent twice.'), replay: 'a' })
+  assert.deepEqual([replay.duplicate, replay.work === first.work, replay.base!.commit === first.base!.commit], [false, false, true])
+  const sameReplay = await submit({ task: taskObject('Sent twice.'), replay: 'a' })
+  assert.deepEqual([sameReplay.work, sameReplay.duplicate], [replay.work, true])
+  const other = await submit({ task: taskObject('Sent twice.'), replay: 'b' })
+  assert.notEqual(other.work, replay.work)
+  assert.deepEqual([work.show(replay.work)!.replay, work.show(other.work)!.replay, work.show(first.work)!.replay], ['a', 'b', undefined])
+  await finished(replay.work)
+  await finished(other.work)
 })
 
 test('admission refuses what the Host could not carry out, and records nothing for it', async () => {
@@ -884,12 +897,8 @@ test('Task refusal lists all wrong paths and declared fields without admitting a
 })
 
 
-const github = (): any => JSON.parse(readFileSync(join(home, 'github.json'), 'utf8'))
-const setGithub = (update: (state: any) => void) => {
-  const state = github()
-  update(state)
-  writeFileSync(join(home, 'github.json'), JSON.stringify(state))
-}
+const github = (): any => readState(join(home, 'github.json'))
+const setGithub = (update: (state: any) => void) => updateState(join(home, 'github.json'), update)
 async function publication(id: string): Promise<WorkView> {
   for (let count = 0; count < 1000; count++) {
     const view = work.show(id)!
@@ -914,7 +923,7 @@ async function gitHost(t: TestContext): Promise<string> {
     await git(repo, ['push', 'origin', 'main:dev'])
     mkdirSync(join(home, 'bin'))
     symlinkSync(resolvePath(import.meta.dirname, 'fixtures/gh.mjs'), join(home, 'bin/gh'))
-    writeFileSync(join(home, 'github.json'), JSON.stringify({ remote, prs: [], calls: [] }))
+    writeState(join(home, 'github.json'), { remote, prs: [], calls: [] })
     return remote
   })()
   const remote = await hosted
@@ -927,6 +936,36 @@ async function gitHost(t: TestContext): Promise<string> {
   await start(undefined, [], true)
   return remote
 }
+
+test('the stand-in gh keeps every update of calls that run at once, reads whole, and is not stopped by a dead lock', { timeout: 90_000 }, async t => {
+  await gitHost(t)
+  const state = join(home, 'github.json')
+  const gh = fileURLToPath(new URL('./fixtures/gh.mjs', import.meta.url))
+  const run = (...args: string[]) => new Promise<number | null>(done => { const child = spawn(process.execPath, [gh, ...args], { env: process.env, stdio: 'ignore' }); child.on('close', done) })
+  const kept = github()
+  t.after(() => setGithub(s => { s.prs = kept.prs; s.calls = kept.calls }))
+  setGithub(s => { s.prs = [{ number: 1, url: 'https://github.com/test/project/pull/1', title: 't', body: '', state: 'OPEN', isDraft: false, baseRefName: 'dev', headRefName: 'x', headRefOid: '', comments: [] }]; s.calls = [] })
+  const bodies = Array.from({ length: 24 }, (_, i) => { const file = join(home, `comment-${i}.txt`); writeFileSync(file, `comment ${i}`); return file })
+  let running = true
+  let reads = 0
+  const reader = (async () => { while (running) { github(); reads++; await new Promise(done => setTimeout(done, 1)) } })()
+  const codes = await Promise.all(bodies.map(file => run('pr', 'comment', '1', '--repo', 'test/project', '--body-file', file)))
+  running = false
+  await reader
+  assert.deepEqual(codes, bodies.map(() => 0))
+  assert.ok(reads > 0)
+  const after = github()
+  assert.deepEqual(after.prs[0].comments.map((c: any) => c.body).sort(), bodies.map((_, i) => `comment ${i}`).sort())
+  assert.equal(after.calls.length, bodies.length)
+
+  // A lock whose holder is gone does not stop the next call.
+  const dead = spawnSync(process.execPath, ['-e', ''])
+  writeFileSync(`${state}.lock`, String(dead.pid))
+  const started = Date.now()
+  assert.equal(await run('pr', 'view', '1', '--repo', 'test/project', '--json', 'number'), 0)
+  assert.ok(Date.now() - started < 5000)
+  assert.equal(github().calls.length, bodies.length + 1)
+})
 
 // Uses the same controller, storage, Worker and Check ports as the other Work tests.
 test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 90_000 }, async t => {
@@ -1381,6 +1420,30 @@ test('destination reasons describe only a publishable candidate and name an unpu
   await assert.rejects(work.submit({ workflow: 'development', repository: repo, task: { ...taskObject('Repair unpublished.'), repairs: failed.id } }), /repairs:.*Host never published/)
 })
 
+test('a replay is never published, whatever the workspace names, and a review or a repair cannot be one', { timeout: 90_000 }, async t => {
+  const remote = await gitHost(t)
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria: [{ id: 'add-file', status: 'met', evidence: 'x.txt:1' }] } })
+  const calls = github().calls.length
+  const opened = github().prs.length
+  const replay = await submit({ replay: 'rehearsal' })
+  // The control is published, and was admitted after the replay: by then the replay would have been.
+  const control = await publication((await submit()).work)
+  const done = await finished(replay.work)
+  assert.equal(done.status, 'succeeded')
+  assert.equal(done.replay, 'rehearsal')
+  assert.equal(done.integration.state, 'done', 'the branch in the repository is made as for any Work')
+  assert.ok(await branch(done.id))
+  assert.equal((await git(repo, ['ls-remote', remote, `refs/heads/system/${done.id}`])).trim(), '', 'no branch is pushed')
+  assert.deepEqual(github().calls.slice(calls).filter((call: any) => JSON.stringify(call.args).includes(done.id)), [], 'the git host is not asked about it')
+  assert.equal(github().prs.length, opened + 1, `only the control ${control.id} has a pull request`)
+  assert.equal(done.publication?.attempts.length, 0)
+  assert.equal(done.publication?.reason, 'no pull request is opened because the Work is a replay')
+  await assert.rejects(work.publish(done.id), refused(/replay is never published/))
+  assert.equal(github().prs.length, opened + 1)
+
+  await assert.rejects(work.submit({ workflow: 'development', repository: repo, task: { ...taskObject('Repair.'), repairs: control.id }, replay: 'x' }), refused(/replay:.*repair/))
+  await assert.rejects(work.submit({ workflow: 'review', task: { title: 'Review.', reviews: control.id }, replay: 'x' }), refused(/replay:.*review/))
+})
 
 test('publication renders a summary without criteria as inert text', () => {
   const at = '2026-12-20T00:00:00.000Z'
@@ -1434,13 +1497,35 @@ test('the report reads each recorded pull request from the git host once, stores
   assert.deepEqual(cut.pullRequests, { recorded: 2, open: 0, merged: 2, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([cut.acceptedOutcomes.count, cut.acceptedOutcomes.inputTokens], [2, 21], 'the repair costs into the accepted outcome of the first Work')
   // A repair in the period whose first Work is before it is in the Works and in no group.
+  const viewedBefore = calls()
   const late = await work.report({ since: second.admittedAt, until: period.until })
+  assert.equal(calls() - viewedBefore, 1, 'the git host is read only for the pull requests of the period')
   assert.equal(late.works.total, 2)
   assert.deepEqual([late.pullRequests.recorded, late.pullRequests.repairWorks, late.pullRequests.unknown], [1, 0, []])
   // A pull request the git host gives as closed is closed, and no accepted outcome.
   setGithub(s => { s.prs.find((p: any) => p.number === second.publication!.number).state = 'CLOSED' })
   const closed = await work.report(period)
   assert.deepEqual([closed.pullRequests.open, closed.pullRequests.closed, closed.pullRequests.merged, closed.acceptedOutcomes.count], [0, 1, 1, 1])
+
+  // A date alone is the start of that day in UTC, whatever the zone of the machine.
+  const zone = process.env.TZ
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone })
+  const day = first.admittedAt.slice(0, 10)
+  const nextDay = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  for (const tz of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+    process.env.TZ = tz
+    const inDay = await work.report({ since: day, until: nextDay })
+    assert.deepEqual(inDay.works, (await work.report({ since: `${day}T00:00:00Z`, until: `${nextDay}T00:00:00Z` })).works, `a date alone is read in UTC in ${tz}`)
+  }
+  if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone
+  // A merge time that is no time leaves the pull request unknown, and the rest of the report is given.
+  setGithub(s => { const pr = s.prs.find((p: any) => p.number === first.publication!.number); pr.state = 'MERGED'; pr.mergedAt = 'not a time' })
+  const odd = await work.report(period)
+  operations['work.report'].result.parse(odd)
+  assert.deepEqual([odd.pullRequests.merged, odd.pullRequests.closed, odd.pullRequests.unknown.map(one => one.work)], [0, 1, [first.id]])
+  assert.match(odd.pullRequests.unknown[0]!.reason, /no time/)
+  assert.equal(odd.acceptedOutcomes.count, 0)
+  assert.equal(odd.timeToMerge.count, 0)
 
   setGithub(s => { s.mode = 'signed-out' })
   const unread = await work.report(period)

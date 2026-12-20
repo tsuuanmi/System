@@ -12,6 +12,7 @@ Its tables describe a session. What a Worker started by the Host is offered is i
 
 - [`project.md`](project.md) is the profile the `test` and `verify` skills read first: this repository's commands, where its tests live and its evidence map.
 - `skills/` holds the skills of this repository, which a Worker of either adapter is offered: [`test`](skills/test/SKILL.md) (test first, each test seen red), [`verify`](skills/verify/SKILL.md) (a claim needs fresh evidence), [`lean`](skills/lean/SKILL.md) and [`dsh-doc`](skills/dsh-doc/SKILL.md) (where a fact about DSH or Cordis is found in the installed packages). A skill written here is a directory `skills/<name>` plus a link of the same name in `.claude/skills/`. No package is installed for a skill.
+- [`replay/`](replay/README.md) holds the replay set: recorded Tasks with their base commits, run again as replays.
 - A rule stays in its own home (`AGENTS.md`, a README, an ADR). Where a skill or `project.md` disagrees with `AGENTS.md`, `AGENTS.md` wins and the other is fixed.
 
 ## Skills from plugins
