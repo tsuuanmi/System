@@ -63,9 +63,39 @@ export interface ChatAnswer {
   errors: string[]
   /** The author of the message the stream is extending; only an assistant's text is the answer. */
   role: string
+  /** The address of each citation reference the stream named, by its `ref_id`. */
+  sources: Record<string, string>
 }
 export function emptyChatAnswer(): ChatAnswer {
-  return { text: '', model: '', conversationId: '', completed: false, errors: [], role: '' }
+  return { text: '', model: '', conversationId: '', completed: false, errors: [], role: '', sources: {} }
+}
+
+/** Collect every `{ ref_id, url }` pair a frame holds, wherever the website nests it. */
+function collectSources(value: unknown, sources: Record<string, string>, depth = 0): void {
+  if (depth > 32 || typeof value !== 'object' || value === null) return
+  if (Array.isArray(value)) { for (const entry of value) collectSources(entry, sources, depth + 1); return }
+  const object = value as Record<string, unknown>
+  // A malformed address drops that one source; it never fails the turn.
+  if (typeof object.ref_id === 'string' && typeof object.url === 'string' && /^https?:\/\//.test(object.url) && URL.canParse(object.url)) {
+    const url = new URL(object.url)
+    url.searchParams.delete('utm_source')
+    sources[object.ref_id] ||= url.toString()
+  }
+  for (const entry of Object.values(object)) collectSources(entry, sources, depth + 1)
+}
+
+/**
+ * The website marks a citation as `<Cite ref="…"/>` or `\ue200cite\ue202…\ue201`. Each becomes the address it
+ * names, in parentheses, or nothing when the stream gave no address for it.
+ */
+export function renderCitations(text: string, sources: Record<string, string>): string {
+  const render = (refs: string) => {
+    const urls = [...new Set(refs.split(/[\s,\ue202]+/).map(ref => sources[ref]).filter((url): url is string => !!url))]
+    return urls.length ? ` (${urls.join(', ')})` : ''
+  }
+  return text
+    .replace(/\s*<Cite ref="([^"]*)"\s*\/>/g, (_, refs: string) => render(refs))
+    .replace(/\s*\ue200cite\ue202([^\ue201]*)\ue201/g, (_, refs: string) => render(refs))
 }
 
 /**
@@ -96,6 +126,7 @@ function fold(frame: unknown, answer: ChatAnswer): void {
   const path = f.p
   const op = f.o
   const value = f.v
+  collectSources(f, answer.sources)
   if (f.error) answer.errors.push(String(f.error))
   if (f.type === 'moderation' && f.blocked === true) answer.errors.push('moderation blocked the turn')
   if (answer.role !== 'assistant') return
