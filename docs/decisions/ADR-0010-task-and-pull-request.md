@@ -98,7 +98,7 @@ approved workspace. The Host records the version of the schema itself.
   is submitted as a Work that adds it to the repository. One exception, a research
   round, is next.
 - **A research round is one pull request, opened by a Coordinator, that many
-  research Works report to.** A `research` Task may name its `round`, the number
+  research Works on one topic report to.** A `research` Task may name its `round`, the number
   of that pull request, and is then submitted with a `project` whose workspace
   names a pull request destination. When such a Work succeeds, the Host posts its
   stored result as one comment on the round's pull request, with the Work and

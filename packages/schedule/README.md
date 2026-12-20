@@ -26,7 +26,8 @@ its last Task. `round` is optional: the number of a pull request, a positive who
 number, which the client writes into the Task of each firing as a line of digits (a
 `research` Task that holds `round` has its result posted on that pull request; the client
 knows nothing of pull requests). It needs `project`, and no Task file of the list may hold
-`round` itself; each of these, and a `round` that is not a positive whole number, is usage
+`round` itself (a declaration that names no round passes a Task file's own `round` unchanged, which is how one
+list serves several rounds); each of these, and a `round` that is not a positive whole number, is usage
 for `check` and `fire`. The request is kept whole, so a `pending` request keeps the round it
 was made with and a change of `round` reaches the next new firing. Any other field, or a Task file that is not a YAML map, is refused as
 usage, with the path of what is wrong.
