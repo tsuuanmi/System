@@ -1,7 +1,7 @@
 ---
 id: ADR-0006
 type: decision
-status: accepted
+status: proposed
 date: 2026-12-20
 summary: "Keep replaceable CLI and subscription website Workers behind one registry."
 related: [architecture/component-boundaries, operations/execution-and-portability, RES-0007, RES-0013]
@@ -15,13 +15,13 @@ Runtimes differ in capabilities, availability and capacity. A single registry ca
 
 ## Decision
 
-Register eligibility, readiness and capacity through one Worker contract. Runtimes use scoped credential handles and report health and concurrency; the credential service holds secrets and policy grants scope. Sign-in and recheck are explicit optional operations. A Coordinator reports unsupported or unavailable rather than reaching into a runtime's private state.
+Register eligibility, readiness and capacity through one Worker contract. Runtimes use scoped credential handles and report health and concurrency; the credential service holds secrets and policy grants scope. Sign-in and recheck are explicit optional operations. A caller reports unsupported or unavailable rather than reaching into a runtime's private state.
 
-Coding Workers use supported CLIs. Do not expose full operator or agent homes to an Attempt; record Runtime and Account references without storing secrets in results. Keep Runtime configuration versioned.
+Use only authorized Accounts. Coding Workers use supported CLIs. Do not expose full operator or agent homes to an Attempt; record Runtime and Account references without storing secrets in results. Keep Runtime configuration versioned.
 
 ### Website Workers
 
-The operator's decision of 2026-12-20 is to spend the subscription quota of the ChatGPT and Gemini websites through the operator's own Accounts, without paid APIs. Gemini comes first through its own direct web protocol; ChatGPT follows qualification. A browser transport and Dots come later. This is the exception to the restriction on private provider protocols below. The operator accepts that it may be outside provider terms and that an Account may be restricted; the evidence and qualification plan are in [RES-0013](../research/RES-0013-website-workers.md).
+The operator accepted this section on 2026-12-20: spend the subscription quota of the ChatGPT and Gemini websites through the operator's own Accounts, without paid APIs. Gemini comes first through its own direct web protocol; ChatGPT follows qualification. A browser transport and Dots come later. This is the exception to the restriction on private provider protocols below. The operator accepts that it may be outside provider terms and that an Account may be restricted; the evidence and qualification plan are in [RES-0013](../research/RES-0013-website-workers.md).
 
 - Off by default: no Account listed, no Worker. Accounts are named by number, like every other Account.
 - One request at a time per Account. Send a prompt once; never repeat a send whose outcome is unknown.

@@ -117,7 +117,7 @@ Domain contracts do not import client SDKs, providers, storage implementations
 or process layout. Adapters depend on contracts, not on each other's private
 implementation. The composition root is the place that knows which concrete
 implementations to use. An MCP task projection is a view of Work, not another
-ledger. A scheduler acts as a Coordinator.
+ledger. A scheduler remains a caller.
 
 Split a package only for a distinct dependency, lifecycle, distribution or trust
 boundary. Compare reuse and small adapters on pinned end-to-end tasks. Document
