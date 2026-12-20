@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { call, socketPath } from '@system/api/socket'
-import { inRelease, unitLauncher } from '../src/release.ts'
+import { inRelease, launcherText, unitLauncher } from '../src/release.ts'
 import { unitText } from '../src/unit.ts'
 
 const fixtures = resolve(import.meta.dirname, 'fixtures')
@@ -30,6 +30,11 @@ function commit(origin: string, ...markers: string[]): string {
   cpSync(join(fixtures, 'release'), origin, { recursive: true })
   writeFileSync(join(origin, 'version'), String(++counter))
   for (const marker of markers) writeFileSync(join(origin, marker), '')
+  const releaseModule = join(origin, 'packages', 'host', 'src', 'release.ts')
+  if (markers.includes('missing-launcher-module')) rmSync(releaseModule)
+  if (markers.includes('missing-launcher-export')) writeFileSync(releaseModule, 'export {}\n')
+  if (markers.includes('throwing-launcher')) writeFileSync(releaseModule, 'export function launcherText() { throw new Error("no launcher") }\n')
+  if (markers.includes('empty-launcher')) writeFileSync(releaseModule, 'export function launcherText() { return "" }\n')
   git(origin, 'add', '--all')
   git(origin, 'commit', '--quiet', '-m', `release ${counter}`)
   return git(origin, 'rev-parse', 'HEAD')
@@ -93,13 +98,33 @@ test('a first update installs a release and writes a launcher that runs it', asy
   const installs = readFileSync(join(s.home, 'corepack.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
   assert.deepEqual(installs, [{ cwd: release, args: ['pnpm', 'install', '--frozen-lockfile', '--prod'] }])
   assert.ok(statSync(join(s.home, 'bin', 'system')).mode & 0o100, 'the launcher is executable')
+  assert.match(readFileSync(join(s.home, 'bin', 'system'), 'utf8'), new RegExp(`# Fixture release ${readFileSync(join(release, 'version'), 'utf8')}\n`), 'the launcher text comes from the installed release')
 
-  const system = (...args: string[]) => JSON.parse(spawnSync(join(s.home, 'bin', 'system'), args, { env: { PATH: process.env.PATH }, encoding: 'utf8' }).stdout)
-  const expected = (bin: string, args: string[]) => ({ bin, args, root: `${release}/packages/${bin}/bin/../../..`, home: s.home })
+  const system = (...args: string[]) => {
+    const command = spawnSync(join(s.home, 'bin', 'system'), args, { env: { PATH: process.env.PATH }, encoding: 'utf8', timeout: 5000 })
+    assert.equal(command.status, 0, command.stderr)
+    return JSON.parse(command.stdout)
+  }
+  assert.deepEqual(system('release-schedule', 'check'), { bin: 'schedule', args: ['check'], root: `${release}/packages/schedule/bin/../../..`, home: s.home })
+
+  const fallbacks: { target: string; run: Run; named: string; text: string }[] = []
+  for (const marker of ['missing-launcher-module', 'missing-launcher-export', 'throwing-launcher', 'empty-launcher']) {
+    const target = commit(s.origin, marker)
+    fallbacks.push({ target, run: await update(s).done, named: current(s.home), text: readFileSync(join(s.home, 'bin', 'system'), 'utf8') })
+  }
+  assert.deepEqual(fallbacks.map(({ run }) => run.status), [0, 0, 0, 0], fallbacks.map(({ run }) => run.stderr).join('\n'))
+  for (const { target, run: fallback, named, text } of fallbacks) {
+    assert.equal(JSON.parse(fallback.stdout).release, target)
+    assert.equal(named, `releases/${target}`)
+    assert.equal(text, launcherText(s.home, process.execPath))
+    assert.match(fallback.stderr, /host update: .*launcher.*using the updater's own text/)
+  }
+  const fallbackRelease = realpathSync(join(s.home, 'current'))
+  const expected = (bin: string, args: string[]) => ({ bin, args, root: `${fallbackRelease}/packages/${bin}/bin/../../..`, home: s.home })
   assert.deepEqual(system('host', 'status'), expected('cli', ['host', 'status']))
   assert.deepEqual(system('mcp', 'x'), expected('mcp', ['x']))
   assert.deepEqual(system('schedule', 'fire', '--file', 'f.yml'), expected('schedule', ['fire', '--file', 'f.yml']))
-  assert.deepEqual(system('unit'), { bin: 'host', args: ['unit'], root: release, home: s.home })
+  assert.deepEqual(system('unit'), { bin: 'host', args: ['unit'], root: fallbackRelease, home: s.home })
 })
 
 test('an update waits for the running Works, then restarts the Host on the new release; older releases are pruned and --to goes back', { timeout: 60_000 }, async (t) => {
@@ -130,6 +155,7 @@ test('an update waits for the running Works, then restarts the Host on the new r
   assert.deepEqual(JSON.parse(done.stdout), { release: second, previous: s.first, restarted: true })
   assert.equal((await ask(s.home)).root, root(second), 'the Host answers from the new release')
   assert.notEqual(pid(s.home), firstPid)
+  const secondLauncher = readFileSync(join(s.home, 'bin', 'system'), 'utf8')
 
   const third = commit(s.origin)
   assert.equal((await update(s).done).status, 0)
@@ -137,6 +163,9 @@ test('an update waits for the running Works, then restarts the Host on the new r
   const back = await update(s, '--to', second).done
   assert.deepEqual(JSON.parse(back.stdout), { release: second, previous: third, restarted: true }, back.stderr)
   assert.equal((await ask(s.home)).root, root(second))
+  const backLauncher = readFileSync(join(s.home, 'bin', 'system'), 'utf8')
+  assert.match(backLauncher, new RegExp(`# Fixture release ${readFileSync(join(root(second), 'version'), 'utf8')}\n`), 'going back writes that release\'s launcher')
+  assert.equal(backLauncher, secondLauncher)
 
   // `previous` is never the target: current is pointed at the other release, and the Host runs the target.
   rmSync(join(s.home, 'current'))

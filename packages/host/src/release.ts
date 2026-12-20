@@ -8,6 +8,7 @@ import { spawn } from 'node:child_process'
 import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, isAbsolute, join, relative } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { ApiError } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
 import { addWorktree, git, removeWorktree, resolve } from '@system/git'
@@ -36,7 +37,9 @@ export function unitLauncher(home: string, root: string, own: string): string {
 
 const quote = (text: string) => `'${text.replaceAll("'", `'\\''`)}'`
 
-/** The text of `bin/system`: it runs the bin of the release `current` names. */
+/** The text of `bin/system`: it runs the bin of the release `current` names.
+ * Contract between releases: updaters of earlier and later releases call this export with (home, node).
+ */
 export function launcherText(home: string, node: string): string {
   return `#!/bin/sh
 # Written by \`system update\`. Runs the release that \`current\` names in this Host home.
@@ -121,10 +124,19 @@ function point(home: string, commit: string): void {
   renameSync(temporary, join(home, 'current'))
 }
 
-function writeLauncher(home: string, node: string): void {
+async function writeLauncher(home: string, node: string, release: string): Promise<void> {
+  let text: string
+  try {
+    const installed = await import(pathToFileURL(join(release, 'packages', 'host', 'src', 'release.ts')).href)
+    text = installed.launcherText(home, node)
+    if (typeof text !== 'string' || !text.startsWith('#!')) throw new Error('invalid launcher text')
+  } catch {
+    say(`could not read the launcher's text from ${release}; using the updater's own text`)
+    text = launcherText(home, node)
+  }
   mkdirSync(join(home, 'bin'), { recursive: true })
   const temporary = join(home, 'bin', `.system-${process.pid}`)
-  writeFileSync(temporary, launcherText(home, node), { mode: 0o755 })
+  writeFileSync(temporary, text, { mode: 0o755 })
   chmodSync(temporary, 0o755)
   renameSync(temporary, join(home, 'bin', 'system'))
 }
@@ -314,7 +326,7 @@ async function run(home: string, root: string, to: string | undefined): Promise<
     }
   }
   if (!restarted) point(home, commit)
-  writeLauncher(home, process.execPath)
+  await writeLauncher(home, process.execPath, release)
 
   const keep = new Set([commit, previous])
   for (const name of readdirSync(join(home, 'releases'))) if (!keep.has(name)) await removeWorktree(source, join(home, 'releases', name))
