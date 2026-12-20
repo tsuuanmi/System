@@ -134,7 +134,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
     if (req.url === '/prepared') { res.setHeader('content-type', 'text/html'); res.end('<p>Prepared “page”.</p>'); return }
     if (req.url === '/long' || req.url === '/over-limit') {
       res.setHeader('content-type', 'text/html')
-      res.end('<body>' + 'x'.repeat(req.url === '/long' ? 6_000_000 : 8 * 1024 * 1024) + '<p>Words near the end.</p></body>')
+      res.end('<body>' + 'x'.repeat(req.url === '/long' ? 6_000_000 : 8 * 1024 * 1024) + '<p>Words <b>near</b> the end.</p></body>')
       return
     }
     if (req.url === '/pending') { serving?.(); return }
@@ -181,7 +181,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.equal((await gate.run(workerRequest(quote('## v4.6.7')))).status, 'succeeded')
   const twoItems = await gate.run(workerRequest(quote('1. Case matters.\n> 2. “Curly”—dash.')))
   assert.match(twoItems.text!, /1 quotations: 1 found, 0 not found/)
-  for (const words of ['Case 5. matters.', 'Case # matters.', '####### Case matters.', '-Case matters.', '5. Absent words.']) {
+  for (const words of ['5 Case matters.', 'Case 5. matters.', 'Case # matters.', '####### Case matters.', '-Case matters.', '5. Absent words.']) {
     const result = await gate.run(workerRequest(quote(words)))
     assert.equal(result.status, 'failed', words)
     assert.ok(result.text!.includes(`- not found: "${words}" at ${address}`))
