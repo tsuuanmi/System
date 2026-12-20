@@ -9,7 +9,7 @@
 import { Agent } from 'undici'
 import { WebsiteError } from './http.ts'
 import {
-  ChatGPTStream, type ChatAnswer, proofConfig, requirementsToken, answerToken, ProofError,
+  ChatGPTStream, type ChatAnswer, proofConfig, requirementsToken, answerToken, ProofError, renderCitations,
   unavailableForChatStatus, unavailableForChatError,
 } from './chatgpt-protocol.ts'
 
@@ -135,6 +135,7 @@ export async function chatgptTurn(
   if (kept.answer.errors.length) throw new WebsiteError('the website reported an error on the turn')
   if (!kept.answer.completed && !parser.done) throw new WebsiteError('the answer stream ended before the turn completed; the request was not repeated')
   if (!kept.answer.text.trim()) throw new WebsiteError('the website completed the turn without text')
+  kept.answer.text = renderCitations(kept.answer.text, kept.answer.sources)
 }
 
 export { ProofError }

@@ -40,8 +40,11 @@ const assistant = (parts: string[], extra: Record<string, unknown> = {}) =>
 const add = (role: string) => ({ p: '', o: 'add', v: { message: { author: { role }, content: { content_type: 'text', parts: [''] }, metadata: { model_slug: 'gpt-6' } }, conversation_id: 'c_test' } })
 const defaultStream = (res: ServerResponse) => {
   res.setHeader('Content-Type', 'text/event-stream')
+  // The website cites with a marker whose address sits deep in the message metadata; one marker has no address.
+  const sources = { p: '/message/metadata', o: 'patch', v: { genui: { results: { x: { items: [{ ref_id: 'turn1view0', url: 'https://example.org/page?utm_source=chatgpt.com', title: 'Page' }] } } } } }
   for (const frame of [add('assistant'), { p: '/message/content/parts/0', o: 'append', v: 'The ' }, { v: 'answer: 1 is true' },
-    { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: '.' }] }, add('tool'), { v: 'hidden tool text' }]) res.write('data: ' + JSON.stringify(frame) + '\n\n')
+    { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: '. <Cite ref="turn1view0"/> \ue200cite\ue202turn9view9\ue201' }] }, sources,
+    add('tool'), { v: 'hidden tool text' }]) res.write('data: ' + JSON.stringify(frame) + '\n\n')
   res.end('data: [DONE]\n\n')
 }
 
@@ -149,7 +152,7 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   const step = request()
   const result = await worker.run(step)
   assert.equal(result.status, 'succeeded', result.reason)
-  assert.equal(result.text, 'The answer: 1 is true.', 'a short cookie value does not redact the answer')
+  assert.equal(result.text, 'The answer: 1 is true. (https://example.org/page)', 'a short cookie value does not redact the answer; a citation marker becomes its address or nothing')
   assert.equal(result.model, 'gpt-6')
   assert.match(result.summary!, /c_test/)
   assert.match(result.log!, /c_test/)

@@ -167,7 +167,11 @@ The `chatgpt-website` row replays the ChatGPT web client's own request flow on
 4. The streamed answer, its `conversation_id` and its `model_slug` (`auto`
    resolves to the website's default, `gpt-6` on 2026-12-20) are read from the
    event stream. The stream sends whole messages or deltas against the message
-   it last added; only an assistant message's text is the answer.
+   it last added; only an assistant message's text is the answer. When the
+   website searched the web, the text marks each citation (`<Cite ref="…"/>`)
+   and the message metadata holds the reference's address. The Worker writes
+   each marker as its address in parentheses, without `utm_source`, and drops
+   a marker whose address the stream did not give.
 
 The turn is complete when the stream ends with `[DONE]` or a finished assistant
 message. A stream that ends otherwise fails, even with partial text, and is not
