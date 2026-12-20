@@ -89,7 +89,8 @@ Both reports open with what the sources support for `decides`, then an `Evidence
 line (`found`, `partly found` or `not found`), and close with `Findings`: proposals
 resting on supporting passages, or that no change is suggested. No program reads these lines.
 For research, the synthesis reads both lanes' reports with their citation blocks and
-preserves found quotations for claims it keeps. The deterministic
+keeps the found passages of the claims it keeps by label; a deterministic `quotations` step writes each
+passage and its address in its place. The deterministic
 [citation Workers](../../packages/verification/README.md#citation-workers) fetch public
 pages separately and append a Verdict block bound to the report text. Absent words
 on an opened page fail `research`; unopened pages leave quotations unchecked.

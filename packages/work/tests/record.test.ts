@@ -100,7 +100,7 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(text + '  - id: a\n    kind: check\n', '/w/one.yml'), /one\.yml[^]*distinct/)
   assert.throws(() => parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }), '/w/one.yml'), /one\.yml[^]*kind/)
   assert.deepEqual(Object.keys(workflows), ['brainstorm', 'development', 'investigate', 'research', 'review'], 'the Workflows distributed with the Host are the files of the package')
-  assert.deepEqual([workflows.investigate!.version, workflows.research!.version], [3, 5])
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version], [3, 6])
 })
 
 test('a prose record carries outputs and ordered reads, then finishes without integration', () => {

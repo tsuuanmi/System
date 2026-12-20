@@ -178,11 +178,11 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
   const percent = (worker: Result<'worker.list'>['workers'][number]) => worker.quota?.windows.five_hour?.percentUsed
   const workers = () => (JSON.parse(system(home, 'worker', 'list').stdout) as Result<'worker.list'>).workers.sort((a, b) => a.ref.localeCompare(b.ref))
   const before = workers()
-  assert.deepEqual(before.map((worker: Result<'worker.list'>['workers'][number]) => worker.state), ['blind', 'blind', 'blind', 'blind'], 'nothing has been asked yet')
+  assert.deepEqual(before.map((worker: Result<'worker.list'>['workers'][number]) => worker.state), ['blind', 'blind', 'blind', 'blind', 'blind'], 'nothing has been asked yet')
   const roomy = await run('Add sum first.')
   assert.deepEqual(attempts(roomy), [['claude-code/1', 'succeeded', undefined]], 'the Account with more headroom takes the step')
   const readings = workers()
-  assert.deepEqual(readings.map((worker: Result<'worker.list'>['workers'][number]) => [worker.state, percent(worker)]), [['blind', undefined], ['blind', undefined], ['headroom', 20], ['headroom', 60]], 'both Accounts were asked; programs report no quota')
+  assert.deepEqual(readings.map((worker: Result<'worker.list'>['workers'][number]) => [worker.state, percent(worker)]), [['blind', undefined], ['blind', undefined], ['blind', undefined], ['headroom', 20], ['headroom', 60]], 'both Accounts were asked; programs report no quota')
 
   const first = await run('Add sum with a test.', ['token-one'])
   assert.equal(first.status, 'succeeded', first.reason)
@@ -201,6 +201,7 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
     [
       ['citations/gate', ['citations.gate', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
       ['citations/note', ['citations.note', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
+      ['citations/quote', ['citations.quote', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
       ['claude-code/1', ['develop.implement'], 'over'],
       ['claude-code/2', ['develop.implement', 'tier.economy'], 'headroom'],
     ],
@@ -328,7 +329,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   const asked = { ...question, decides: 'Whether to adopt the first course.', evidence: 'A quoted page that states the cost.' }
   const research = await client.call('work_submit', { workflow: 'research', task: asked })
   assert.equal(research.isError, undefined, JSON.stringify(research.content))
-  const steps = ['lane-a.report', 'lane-a.citations', 'lane-b.report', 'lane-b.citations', 'synthesis', 'citations']
+  const steps = ['lane-a.report', 'lane-a.citations', 'lane-b.report', 'lane-b.citations', 'synthesis', 'quotations', 'citations']
   {
     const done = await finished(home, research.structuredContent.work)
     assert.equal(done.status, 'succeeded', done.reason)
@@ -336,15 +337,15 @@ test('brainstorm and research Works store their final texts and supply the earli
     assert.deepEqual(done.steps.map(step => step.attempts.map(attempt => attempt.status)), steps.map(() => ['succeeded']))
     assert.deepEqual([done.repository, done.project, done.memory, done.candidate, done.check, done.integration], [undefined, undefined, undefined, undefined, undefined, { state: 'none' }])
     const finalText = (await client.call('artifact_read', { artifact: done.result! })).structuredContent.text
-    assert.ok(finalText.startsWith(reports.synthesis))
-    assert.match(finalText, /Citation check \(citations, version 4\).*: no verdict\n1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source\./)
+    assert.ok(finalText.startsWith(`Combined report.\n${quotation}`), finalText)
+    assert.match(finalText, /Citation check \(citations, version 5\).*: no verdict\n1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source\./)
     assert.ok(finalText.includes(`- not opened: ${address} (not public)`))
     assert.match(finalText, /words are on the page, not that the report's claim follows from them\.$/)
     assert.equal(done.steps.at(-1)!.attempts[0]!.worker, 'citations/gate')
     const prompt = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'synthesis')!.attempts[0]!.prompt! })).text
     assert.match(prompt, /Text of step lane-a\.citations:\nFirst report with sources\./)
     assert.match(prompt, /Text of step lane-b\.citations:\nSecond report with sources\./)
-    assert.equal(prompt.match(/Citation check \(citations, version 4\)/g)?.length, 2)
+    assert.equal(prompt.match(/Citation check \(citations, version 5\)/g)?.length, 2)
     const lane = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'lane-a.report')!.attempts[0]!.prompt! })).text
     for (const text of [prompt, lane]) {
       assert.ok(text.includes('decides:\nWhether to adopt the first course.') && text.includes('evidence:\nA quoted page that states the cost.'))

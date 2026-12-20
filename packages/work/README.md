@@ -405,8 +405,8 @@ and closes with `Findings`: proposals tied to passages, or that no change is sug
 It says what it did not find, answers nothing from memory and changes nothing that lasts.
 No citation Verifier checks its file quotations.
 
-[`research.yml`](workflows/research.yml), version 5, declares the same Task and an
-optional `round`. It holds six steps itself:
+[`research.yml`](workflows/research.yml), version 6, declares the same Task and an
+optional `round`. It holds seven steps itself:
 
 | Step | Capability | Reads |
 | --- | --- | --- |
@@ -415,16 +415,18 @@ optional `round`. It holds six steps itself:
 | `lane-b.report` | `research.investigate` | — |
 | `lane-b.citations` | `citations.note` | `lane-b.report` |
 | `synthesis` | `research.synthesis` | `lane-a.citations`, `lane-b.citations` |
-| `citations` | `citations.gate` | `synthesis` |
+| `quotations` | `citations.quote` | `synthesis`, `lane-a.citations`, `lane-b.citations` |
+| `citations` | `citations.gate` | `quotations` |
 
 Each report asks for opened web pages, with verbatim quotations and `Source:` addresses
 of the pages holding the words themselves. Passages apart on a page are separated by
 an empty quotation line, never joined into one passage. When two providers offer
 `research.investigate`, the two reports come from different providers ([Routing](#routing)).
-Synthesis reads the reports with citation result blocks, keeps only found quotations,
-marks unopened sources unchecked and adds no claim neither report sources. It copies each kept
-quotation whole, with the lane's empty quotation lines between passages apart on a page. It opens
-with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
+Synthesis reads the reports with citation result blocks, keeps a passage by writing its label
+(`[lane-a.report:3]`) alone on a quotation line, only for labels a block lists as found, marks unopened
+sources unchecked and adds no claim neither report sources. It never writes the words of a quotation
+or a `Source:` line: `quotations` replaces each label by the passage as its lane wrote it and its
+address. Synthesis opens with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
 Words absent from an opened page fail the final gate. The result is its text with
 its citation block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
 for Account capabilities and submission of either kind.

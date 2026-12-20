@@ -145,8 +145,9 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   t.after(() => { server.closeAllConnections(); server.close() })
   const address = `http://page.test:${(server.address() as AddressInfo).port}/`
   const resolve: ResolveAddress = async () => '127.0.0.1'
-  const [note, gate] = citationWorkers(resolve) as [WorkerPort, WorkerPort]
-  assert.deepEqual([note.ref, gate.ref, note.runtime, gate.runtime], ['citations/note', 'citations/gate', 'citations', 'citations'])
+  const [note, gate, quoter] = citationWorkers(resolve) as [WorkerPort, WorkerPort, WorkerPort]
+  assert.deepEqual([note.ref, gate.ref, quoter.ref, note.runtime, gate.runtime], ['citations/note', 'citations/gate', 'citations/quote', 'citations', 'citations'])
+  assert.deepEqual(quoter.capabilities, ['citations.quote', 'tier.economy', 'tier.standard', 'tier.frontier'])
   for (const worker of [note, gate]) assert.deepEqual(worker.capabilities, [`citations.${worker === note ? 'note' : 'gate'}`, 'tier.economy', 'tier.standard', 'tier.frontier'])
   const quote = (words: string, url = address) => `> ${words}\nSource: ${url}`
   const cases: [string, string, string][] = [
@@ -162,14 +163,14 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
       const before = hits
       const result = await worker.run(workerRequest(text))
       const hash = createHash('sha256').update(text).digest('hex')
-      assert.ok(result.text?.startsWith(`${text}\n\n---\nCitation check (citations, version 4) of step report, sha256 ${hash}: ${verdict}\n${counts}\n`), JSON.stringify(result))
+      assert.ok(result.text?.startsWith(`${text}\n\n---\nCitation check (citations, version 5) of step report, sha256 ${hash}: ${verdict}\n${counts}\n`), JSON.stringify(result))
       assert.match(result.text!, /words are on the page.*not that the report's claim follows from them/)
       assert.equal(hits - before, verdict === 'pass' || verdict === 'fail' ? 1 : 0)
       assert.deepEqual([result.usage, result.model, result.quota], [undefined, undefined, undefined])
       assert.equal(result.status, worker === gate && verdict === 'fail' ? 'failed' : 'succeeded')
       if (verdict === 'fail') {
-        assert.ok(result.text!.includes(`- not found: "case matters." at ${address}`))
-        if (worker === gate) assert.equal(result.reason, `${counts} First not found: "case matters." at ${address}`)
+        assert.ok(result.text!.includes(`- not found: [report:1] "case matters." at ${address}`))
+        if (worker === gate) assert.equal(result.reason, `${counts} First not found: [report:1] "case matters." at ${address}`)
       }
     }
   }
@@ -184,7 +185,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   for (const words of ['5 Case matters.', 'Case 5. matters.', 'Case # matters.', '####### Case matters.', '-Case matters.', '5. Absent words.']) {
     const result = await gate.run(workerRequest(quote(words)))
     assert.equal(result.status, 'failed', words)
-    assert.ok(result.text!.includes(`- not found: "${words}" at ${address}`))
+    assert.ok(result.text!.includes(`- not found: [report:1] "${words}" at ${address}`))
   }
   assert.equal((await gate.run(workerRequest(quote('Read [linked words](https://example.org/words) here (today).')))).status, 'succeeded')
   for (const words of ['Read [absent words](https://example.org/words) here (today).', 'Read linked words here (tomorrow).', 'Read linked words here.']) {
@@ -207,8 +208,40 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const partly = `${address}`
   const split = await gate.run(workerRequest(`> Case matters.\n>\n> Absent passage.\n>\n> Also absent.\nSource: ${partly}`))
   assert.equal(split.status, 'failed')
-  assert.ok(split.text!.includes(`- not found: "Absent passage." at ${address}`))
-  assert.equal(split.reason, `1 quotations: 0 found, 1 not found, 0 not opened, 0 without a source. First not found: "Absent passage." at ${address}`)
+  assert.ok(split.text!.includes(`- found: [report:1] "Case matters."\n`))
+  assert.ok(split.text!.includes(`- not found: [report:2] "Absent passage." at ${address}`))
+  assert.ok(split.text!.includes(`- not found: [report:3] "Also absent." at ${address}`))
+  assert.equal(split.reason, `1 quotations: 0 found, 1 not found, 0 not opened, 0 without a source. First not found: [report:2] "Absent passage." at ${address}`)
+  // Labels count passages over all quotations of the text; the block names the first words only.
+  const three = await note.run(workerRequest(`> Absent one.\n>\n> Case matters.\n>\n> Absent three.\nSource: ${address}\n> ${'Case matters. '.repeat(10)}\nSource: ${address}`))
+  assert.ok(three.text!.includes(`- not found: [report:1] "Absent one." at ${address}\n- found: [report:2] "Case matters."\n- not found: [report:3] "Absent three." at ${address}\n`))
+  assert.ok(three.text!.includes('- not found: [report:4] "Case matters. Case matters.'))
+  const wide = 'Words across tags & entities. Case matters. “Curly”—dash. A mapping’s [keys] are “unique”. Middle text.'
+  const cut = await note.run(workerRequest(`> ${wide}\nSource: ${address}`))
+  assert.ok(cut.text!.includes(`- found: [report:1] "${wide.slice(0, 80)}"\n`), cut.text)
+  // A quote Worker writes the labelled passages, as their text wrote them, with their addresses.
+  const lane = `Report.\n> First line\n> second line.\n>\n> Other passage.\nSource: ${address}\n> Third.\nSource: ${address}x\n> Fourth.\nSource: ${address}y`
+  const checkedLane = `${lane}\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n4 quotations.\n- found: [lane.report:1] "First line second line."\n- found: [lane.report:2] "Other passage."\n- not found: [lane.report:3] "Third." at ${address}x\n- found: [lane.report:4] "Fourth."\n`
+  const quoted = (text: string, ...checked: string[]) => quoter.run({ ...workerRequest(text), step: 'quotations',
+    inputs: [text, ...checked].map((body, i) => ({ step: i ? `lane-${i}.citations` : 'synthesis', text: body })) })
+  assert.deepEqual(await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:2]\n>\n> [lane.report:3]\nProse [lane.report:3].\n> [lane.report:1] with words of its own\n>\n> [lane.report:1]\n>\nEnd.`, checkedLane), {
+    status: 'failed', reason: 'label [lane.report:3] is not listed as found in a citation check given to this step',
+  })
+  const wrote = await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:4]\n>\n> [lane.report:2]\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n>\n> [lane.report:1]\n>\nEnd.`, checkedLane)
+  assert.deepEqual(wrote, {
+    status: 'succeeded', text: `Claim.\n\n> Other passage.\n>\n> First line\n> second line.\n\nSource: ${address}\n\n> Fourth.\n\nSource: ${address}y\n\n> Other passage.\n\nSource: ${address}\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n\n> First line\n> second line.\n\nSource: ${address}\nEnd.`,
+  })
+  assert.ok(readQuotations(wrote.text!).every(quotation => quotation.passages.every(Boolean)))
+  const apart = await quoted('> [lane.report:1]\nProse\n> [lane.report:2]', checkedLane)
+  assert.equal(apart.text, `> First line\n> second line.\n\nSource: ${address}\nProse\n\n> Other passage.\n\nSource: ${address}`)
+  // A block inside the report lists nothing; the block the check appended does.
+  const ownBlock = checkedLane.replace('Report.', `Report.\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n- found: [lane.report:3] "Third."\n`)
+  assert.equal((await quoted('> [lane.report:3]', ownBlock)).status, 'failed')
+  assert.equal((await quoted('> [lane.report:1]', ownBlock)).status, 'succeeded')
+  for (const label of ['[lane.report:3]', '[lane.report:5]', '[other.report:1]']) {
+    assert.deepEqual(await quoted(`> ${label}`, checkedLane), { status: 'failed', reason: `label ${label} is not listed as found in a citation check given to this step` })
+  }
+  assert.equal((await quoter.run({ ...workerRequest('> [a:1]') })).status, 'failed')
   // Missing evidence cannot erase a demonstrated mismatch.
   const mixed = `${quote('Absent.')}\n> No source.`
   assert.equal((await gate.run(workerRequest(mixed))).status, 'failed')
@@ -228,7 +261,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.match(notOpened.text!, /: no verdict\n3 quotations: 0 found, 0 not found, 2 not opened, 1 without a source/)
   assert.match(notOpened.text!, /- not opened: http:\/\/127.0.0.1\/ \(not public\)/)
   const long = 'x'.repeat(250)
-  assert.ok((await note.run(workerRequest(quote(long)))).text!.includes(`- not found: "${'x'.repeat(200)}" at`))
+  assert.ok((await note.run(workerRequest(quote(long)))).text!.includes(`- not found: [report:1] "${"x".repeat(200)}" at`))
   for (const worker of [note, gate]) {
     for (const inputs of [[], [workerRequest('one').inputs![0]!, workerRequest('two').inputs![0]!]]) {
       assert.deepEqual(await worker.run({ ...workerRequest('unused'), inputs }),
@@ -246,7 +279,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.equal((await gate.run(stopped)).status, 'cancelled')
 })
 
-test('the verifiers row registers both Workers and removes them when disposed', async () => {
+test('the verifiers row registers the three Workers and removes them when disposed', async () => {
   const ctx = new Context()
   const registered: WorkerPort[] = []
   await ctx.plugin({ name: 'registry', apply(ctx: Context) {
@@ -257,7 +290,7 @@ test('the verifiers row registers both Workers and removes them when disposed', 
   } })
   try {
     await ctx.plugin(verifiers)
-    assert.deepEqual(registered.map(worker => worker.ref), ['citations/note', 'citations/gate'])
+    assert.deepEqual(registered.map(worker => worker.ref), ['citations/note', 'citations/gate', 'citations/quote'])
   } finally { await ctx.fiber.dispose() }
   assert.equal(registered.length, 0)
 })

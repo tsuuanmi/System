@@ -1802,7 +1802,7 @@ test('a research round is asked for with a Project that names a destination, and
   await assert.rejects(ask('No destination.'), refused(/round.*destination/))
   await ctx.fiber.dispose()
   await start(undefined, [], true)
-  const again = registerWorker('research/1', ['research.investigate', 'citations.note', 'research.synthesis', 'citations.gate'])
+  const again = registerWorker('research/1', ['research.investigate', 'citations.note', 'research.synthesis', 'citations.quote', 'citations.gate'])
   t.after(again)
 
   const text = `Result: GET /v1/messages works.\nRead ${homedir()}/notes/x.txt and /v1/models.\nNever quote the private line of the Memory.\n`
@@ -2047,8 +2047,8 @@ test('the report reads each recorded pull request from the git host once, stores
 })
 
 
-test('research owns six steps and sends its reports to two providers before synthesizing checked texts', async t => {
-  const capabilities = ['research.investigate', 'research.synthesis', 'citations.note', 'citations.gate']
+test('research owns seven steps and sends its reports to two providers before synthesizing checked texts', async t => {
+  const capabilities = ['research.investigate', 'research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']
   const dispatched: [string, string[]][] = []
   const removers = capabilities.flatMap(capability => (capability === 'research.investigate' ? ['pages-a/1', 'pages-b/1'] : [`${capability}/1`]).map(ref => work.registerWorker({
     ref, runtime: 'fake', capabilities: [capability], run: request => {
@@ -2062,17 +2062,19 @@ test('research owns six steps and sends its reports to two providers before synt
   const receipt = await work.submit({ workflow: 'research', task: { title: 'Question', goal: 'Outside sources', decides: 'Choose a course', evidence: 'Opened pages' } })
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
-  assert.equal(done.workflow.version, 5)
+  assert.equal(done.workflow.version, 6)
   assert.deepEqual(dispatched, [
     ['lane-a.report', ['research.investigate']], ['lane-a.citations', ['citations.note']],
     ['lane-b.report', ['research.investigate']], ['lane-b.citations', ['citations.note']],
-    ['synthesis', ['research.synthesis']], ['citations', ['citations.gate']],
+    ['synthesis', ['research.synthesis']], ['quotations', ['citations.quote']], ['citations', ['citations.gate']],
   ])
   assert.notEqual(done.steps[0]!.attempts[0]!.worker!.split('/')[0], done.steps[2]!.attempts[0]!.worker!.split('/')[0])
   assert.deepEqual(seen.worker.find(request => request.step === 'synthesis')!.inputs?.map(({ step, text }) => ({ step, text })), [
     { step: 'lane-a.citations', text: 'Text of lane-a.citations' },
     { step: 'lane-b.citations', text: 'Text of lane-b.citations' },
   ])
+  assert.deepEqual(seen.worker.find(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', 'lane-a.citations', 'lane-b.citations'])
+  assert.deepEqual(seen.worker.find(request => request.step === 'citations')!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'quotations', text: 'Text of quotations' }])
 })
 
 
