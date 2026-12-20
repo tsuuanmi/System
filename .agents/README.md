@@ -8,6 +8,8 @@ tool finds the same files:
 | Claude Code | `CLAUDE.md`, which imports `AGENTS.md` | `.claude/skills/<name>` |
 | Codex, Antigravity | `AGENTS.md` | `.agents/skills/<name>` |
 
+Its tables describe a session. What a Worker started by the Host is offered is in the [runtime README](../packages/runtime/README.md#confinement).
+
 - [`project.md`](project.md) is the profile the `craft` skills read first: this repository's commands, where its tests live and its evidence map.
 - `skills/` holds only what this repository needs and no plugin supplies: [`dsh-doc`](skills/dsh-doc/SKILL.md) (where a fact about DSH or Cordis is found in the installed packages) and [`lean`](skills/lean/SKILL.md). A skill written here is a directory `skills/<name>` plus a link of the same name in `.claude/skills/`. No package is installed for a skill.
 - A rule stays in its own home (`AGENTS.md`, a README, an ADR). Where a skill or `project.md` disagrees with `AGENTS.md`, `AGENTS.md` wins and the other is fixed.
