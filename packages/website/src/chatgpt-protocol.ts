@@ -1,0 +1,156 @@
+/**
+ * The ChatGPT website protocol: the proof-of-work token the web client computes,
+ * and the event-stream parser for a conversation turn.
+ *
+ * The proof-of-work is ported from chat2api (MIT), commit
+ * a63a90cec90dea3fea3e272d22f8c5799de14e30, file chatgpt/proofofWork.py lines
+ * 460-491 (generate_answer, get_answer_token, get_requirements_token). License:
+ * ../LICENSE.chat2api. This is the same token the official web client sends on
+ * every turn; it is not a Turnstile or an `so` token, neither of which this
+ * package computes. The preimage config here is a small, honest array, not
+ * chat2api's browser-fingerprint tables: the server checks only the hash of the
+ * base64 config, never its contents.
+ */
+import { createHash, randomUUID } from 'node:crypto'
+
+/** The opaque preimage for the proof-of-work. The two mutated slots are index 3 and 9. */
+export function proofConfig(userAgent: string): (string | number)[] {
+  const now = performance.now()
+  return [
+    2560 + 1440, new Date().toString(), 4294705152, 0, userAgent, '', '', 'en-US', 'en-US,en', 0,
+    'webdriver−false', 'location', 'ontransitionend', now, randomUUID(), '', 8, performance.timeOrigin,
+  ]
+}
+
+/**
+ * Search for a base64(JSON config) whose SHA3-512, prefixed by the seed, has a hex
+ * prefix at most `difficulty`. Returns the base64 string, or undefined if the bound
+ * is reached. The hex-prefix comparison is the form a live turn accepted on
+ * 2026-12-20 (see the package README). `maxTries` bounds the work.
+ */
+export function solveProof(seed: string, difficulty: string, config: (string | number)[], maxTries = 500_000): string | undefined {
+  for (let i = 0; i < maxTries; i++) {
+    config[3] = i
+    config[9] = i >> 1
+    const encoded = Buffer.from(JSON.stringify(config)).toString('base64')
+    const hash = createHash('sha3-512').update(seed + encoded).digest('hex')
+    if (hash.slice(0, difficulty.length) <= difficulty) return encoded
+  }
+  return undefined
+}
+
+export class ProofError extends Error {}
+
+/** The token sent with the chat-requirements request, as the web client sends it. */
+export function requirementsToken(config: (string | number)[]): string {
+  const answer = solveProof(String(Math.random()), '0fffff', config)
+  if (answer === undefined) throw new ProofError('could not compute the requirements proof-of-work within the bound')
+  return 'gAAAAAC' + answer
+}
+
+/** The proof-of-work answer token for a turn's seed and difficulty. */
+export function answerToken(seed: string, difficulty: string, config: (string | number)[]): string {
+  const answer = solveProof(seed, difficulty, config)
+  if (answer === undefined) throw new ProofError('could not compute the turn proof-of-work within the bound')
+  return 'gAAAAAB' + answer
+}
+
+export interface ChatAnswer {
+  text: string
+  model: string
+  conversationId: string
+  completed: boolean
+  errors: string[]
+  /** The author of the message the stream is extending; only an assistant's text is the answer. */
+  role: string
+}
+export function emptyChatAnswer(): ChatAnswer {
+  return { text: '', model: '', conversationId: '', completed: false, errors: [], role: '' }
+}
+
+/**
+ * Fold one parsed event frame into the answer. The stream delivers either whole
+ * assistant messages or deltas: a string appended to the first content part, or an
+ * array of JSON-patch operations against it.
+ */
+function fold(frame: unknown, answer: ChatAnswer): void {
+  if (typeof frame !== 'object' || frame === null) return
+  const f = frame as Record<string, unknown>
+  const message = (f.message ?? (f.v as Record<string, unknown> | undefined)?.message) as Record<string, unknown> | undefined
+  const conv = f.conversation_id ?? (f.v as Record<string, unknown> | undefined)?.conversation_id
+  if (typeof conv === 'string' && conv) answer.conversationId ||= conv
+  if (message && typeof message === 'object') {
+    const authorRole = (message.author as Record<string, unknown> | undefined)?.role
+    const content = message.content as Record<string, unknown> | undefined
+    const parts = content?.parts
+    answer.role = typeof authorRole === 'string' ? authorRole : ''
+    if (authorRole === 'assistant' && Array.isArray(parts)) {
+      answer.text = parts.filter(p => typeof p === 'string').join('')
+      const slug = (message.metadata as Record<string, unknown> | undefined)?.model_slug
+      if (typeof slug === 'string' && slug) answer.model = slug
+      const status = message.status
+      const end = (message.metadata as Record<string, unknown> | undefined)?.is_complete
+      if (status === 'finished_successfully' || end === true) answer.completed = true
+    }
+  }
+  const path = f.p
+  const op = f.o
+  const value = f.v
+  if (f.error) answer.errors.push(String(f.error))
+  if (f.type === 'moderation' && f.blocked === true) answer.errors.push('moderation blocked the turn')
+  if (answer.role !== 'assistant') return
+  if ((path === '/message/content/parts/0' || (path === '' && op === 'append') || (path === undefined && typeof value === 'string')) && typeof value === 'string') {
+    answer.text += value
+  }
+  if (Array.isArray(value)) for (const entry of value) {
+    if (typeof entry === 'object' && entry && (entry as Record<string, unknown>).p === '/message/content/parts/0' && typeof (entry as Record<string, unknown>).v === 'string') {
+      answer.text += (entry as Record<string, unknown>).v as string
+    }
+  }
+}
+
+/** A streaming parser for the `text/event-stream` turn response. */
+export class ChatGPTStream {
+  private buffer = ''
+  done = false
+  push(chunk: string): void {
+    this.buffer += chunk
+    let index: number
+    while ((index = this.buffer.indexOf('\n\n')) !== -1) {
+      const block = this.buffer.slice(0, index)
+      this.buffer = this.buffer.slice(index + 2)
+      this.event(block)
+    }
+  }
+  end(answer: ChatAnswer): void {
+    if (this.buffer.trim()) this.event(this.buffer)
+    this.buffer = ''
+    for (const frame of this.frames) fold(frame, answer)
+  }
+  private frames: unknown[] = []
+  private event(block: string): void {
+    const data = block.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('')
+    if (!data) return
+    if (data === '[DONE]') { this.done = true; return }
+    try { this.frames.push(JSON.parse(data)) } catch { /* a keep-alive or comment line */ }
+  }
+  fold(answer: ChatAnswer): void {
+    for (const frame of this.frames) fold(frame, answer)
+    this.frames = []
+  }
+}
+
+/** Which HTTP status means the Account cannot be used, and how. */
+export function unavailableForChatStatus(status: number): 'signed-out' | 'quota' | undefined {
+  if (status === 401 || status === 403) return 'signed-out'
+  if (status === 429) return 'quota'
+  return undefined
+}
+
+/** Whether a stream or body error names a usage limit rather than a sign-in fault. */
+export function unavailableForChatError(message: string): 'signed-out' | 'quota' | undefined {
+  const lower = message.toLowerCase()
+  if (/usage|rate limit|too many|quota|limit reached|exceeded/.test(lower)) return 'quota'
+  if (/token_expired|token_invalidated|unauthorized|not signed|deactivated|forbidden/.test(lower)) return 'signed-out'
+  return undefined
+}

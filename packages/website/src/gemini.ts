@@ -5,6 +5,7 @@ import type { WorkerPort, WorkerResult } from '@system/work'
 import { websitePrompt } from './prompt.ts'
 import { emptyAnswer } from './protocol.ts'
 import { chatHttp, WebsiteError } from './http.ts'
+import { accountSecrets, cookieSecrets } from './secrets.ts'
 import { z } from 'zod'
 
 export const name = 'gemini-website'
@@ -38,12 +39,14 @@ export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] 
   if (twice !== undefined) throw new Error(`the config of the gemini-website row lists the Account ${twice} twice`)
   return config.accounts.map(account => {
     let running = false
+    const cookieOf = async () => (await deps.credentials.resolve(credentialRef(account.cookiesRef)))?.value?.trim()
     return {
       ref: account.ref,
       runtime: name,
       login: account.cookiesRef,
       capabilities: [...account.capabilities, ...Object.keys(account.models).map(tier => `tier.${tier}`)],
       settle: async () => true,
+      secrets: () => accountSecrets(cookieOf),
       async run(request): Promise<WorkerResult> {
         if (request.produces !== 'text' || request.base !== undefined)
           return { status: 'failed', reason: 'a website Worker writes text only, without a repository base' }
@@ -59,9 +62,9 @@ export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] 
         const http = deps.fetch ?? fetch
         const kept = { answer: emptyAnswer(), raw: '' }
         try {
-          const cookie = (await deps.credentials.resolve(credentialRef(account.cookiesRef)))?.value?.trim()
+          const cookie = await cookieOf()
           if (!cookie) return { status: 'failed', reason: 'the Account has no website Cookie credential; a person must sign in again', unavailable: 'signed-out' }
-          secrets = [cookie, ...cookie.split(';').map(pair => pair.slice(pair.indexOf('=') + 1).trim()).filter(Boolean)].sort((a, b) => b.length - a.length)
+          secrets = cookieSecrets(cookie)
           text = redact(text)
           await chatHttp({ http, cookie, text, mode, signal }, kept)
           return { ...record(), status: 'succeeded', text: redact(kept.answer.text) }

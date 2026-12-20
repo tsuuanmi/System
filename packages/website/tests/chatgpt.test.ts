@@ -1,0 +1,271 @@
+/**
+ * ChatGPT website Worker, against a localhost stand-in. No upstream program is
+ * installed or executed; the proof-of-work is validated against the seed and
+ * difficulty the stand-in issues. Turnstile and `so` are never computed or sent.
+ */
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
+import { test, type TestContext } from 'node:test'
+import { Context } from '@deepseek-ai/cordis'
+import type { WorkerPort, WorkerRequest } from '@system/work'
+import { apply, chatgptWorkers, type ChatgptConfig } from '../src/chatgpt.ts'
+
+const COOKIE = 'oai-did=device-123; __Secure-next-auth.session-token=sess-secret-value-abcdefghij; cf_clearance=cf-secret-clearance-value; _puid=puid-value'
+const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/155.0.0.0'
+const TOKEN = 'access-secret-token-0123456789'
+const SEED = 'seed-xyz'
+const DIFFICULTY = '0f'
+const accounts = [{ ref: 'chatgpt-website/1', cookiesRef: 'CHATGPT_WEBSITE_COOKIES_1', userAgent: UA }]
+const credentials = { async resolve() { return undefined } }
+
+const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
+  work: 'w-1', attempt: 'w-1/idea/1', step: 'idea', produces: 'text',
+  instructions: 'Suggest a small improvement.', stepInstructions: 'Give one idea.',
+  memory: 'Keep the scope small.', inputs: [{ step: 'earlier', text: 'An earlier idea.' }],
+  evidence: 'Pinned evidence.', signal: new AbortController().signal, ...over,
+})
+
+function validProof(header: string | undefined, prefix: string, seed: string, difficulty: string): boolean {
+  if (!header?.startsWith(prefix)) return false
+  const b64 = header.slice(prefix.length)
+  const hash = createHash('sha3-512').update(seed + b64).digest('hex')
+  return hash.slice(0, difficulty.length) <= difficulty
+}
+
+const assistant = (parts: string[], extra: Record<string, unknown> = {}) =>
+  ({ message: { author: { role: 'assistant' }, content: { content_type: 'text', parts }, metadata: { model_slug: 'gpt-6' }, ...extra }, conversation_id: 'c_test' })
+// The delta encoding: a message is added, then strings and patches extend it; [DONE] ends the turn.
+const add = (role: string) => ({ p: '', o: 'add', v: { message: { author: { role }, content: { content_type: 'text', parts: [''] }, metadata: { model_slug: 'gpt-6' } }, conversation_id: 'c_test' } })
+const defaultStream = (res: ServerResponse) => {
+  res.setHeader('Content-Type', 'text/event-stream')
+  for (const frame of [add('assistant'), { p: '/message/content/parts/0', o: 'append', v: 'The ' }, { v: 'answer' },
+    { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: '.' }] }, add('tool'), { v: 'hidden tool text' }]) res.write('data: ' + JSON.stringify(frame) + '\n\n')
+  res.end('data: [DONE]\n\n')
+}
+
+interface Seen { headers: IncomingMessage['headers']; body: any }
+interface Options {
+  cookie?: string | null
+  config?: ChatgptConfig
+  session?: (res: ServerResponse) => void
+  requirements?: (res: ServerResponse) => void
+  turn?: (res: ServerResponse, seen: Seen) => void
+  failTurn?: Error
+  unreadable?: boolean
+}
+async function setup(t: TestContext, options: Options = {}) {
+  const turns: Seen[] = []
+  const visits: string[] = []
+  let posts = 0
+  const server = createServer(async (req, res) => {
+    visits.push(`${req.method} ${req.url}`)
+    res.setHeader('X-Large-Website-Header', 'h'.repeat(20 * 1024))
+    const body = await new Promise<string>(resolve => { let b = ''; req.on('data', c => (b += c)); req.on('end', () => resolve(b)) })
+    if (req.method === 'GET' && req.url === '/api/auth/session') {
+      if (options.session) return options.session(res)
+      res.setHeader('Content-Type', 'application/json')
+      return res.end(JSON.stringify({ accessToken: TOKEN }))
+    }
+    if (req.method === 'POST' && req.url === '/backend-api/sentinel/chat-requirements') {
+      if (options.requirements) return options.requirements(res)
+      const parsed = JSON.parse(body)
+      // The requirements proof carries a client-chosen seed, so the stand-in checks its shape, not its hash.
+      if (req.headers.authorization !== `Bearer ${TOKEN}` || typeof parsed.p !== 'string' || !parsed.p.startsWith('gAAAAAC')) {
+        return res.writeHead(400).end('bad requirements request')
+      }
+      res.setHeader('Content-Type', 'application/json')
+      return res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true, seed: SEED, difficulty: DIFFICULTY } }))
+    }
+    if (req.method === 'POST' && req.url === '/backend-api/f/conversation') {
+      const seen = { headers: req.headers, body: JSON.parse(body) }
+      turns.push(seen)
+      // Refuse a request the website would not accept.
+      if (req.headers.authorization !== `Bearer ${TOKEN}` ||
+          req.headers['openai-sentinel-chat-requirements-token'] !== 'requirements-token' ||
+          !validProof(req.headers['openai-sentinel-proof-token'] as string, 'gAAAAAB', SEED, DIFFICULTY) ||
+          req.headers['oai-device-id'] !== 'device-123') {
+        return res.writeHead(403).end('sentinel rejected')
+      }
+      if (options.turn) return options.turn(res, seen)
+      return defaultStream(res)
+    }
+    res.writeHead(404).end()
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise<void>((resolve, reject) => { server.closeAllConnections(); server.close(e => e ? reject(e) : resolve()) }))
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const localFetch: typeof fetch = async (input, init) => {
+    const url = new URL(String(input))
+    assert.equal(url.origin, 'https://chatgpt.com', 'no request can reach an external network')
+    if (url.pathname === '/backend-api/f/conversation') posts++
+    if (options.failTurn && url.pathname === '/backend-api/f/conversation') throw options.failTurn
+    return fetch(`http://127.0.0.1:${address.port}${url.pathname}${url.search}`, init)
+  }
+  const cookie = options.cookie === undefined ? COOKIE : options.cookie
+  const [worker] = chatgptWorkers({ accounts, ...options.config }, { fetch: localFetch, credentials: {
+    async resolve(ref) {
+      assert.equal(ref, 'CHATGPT_WEBSITE_COOKIES_1')
+      if (options.unreadable) throw new Error('the credentials file cannot be read')
+      return cookie === null ? undefined : { value: cookie }
+    },
+  } })
+  return { worker: worker!, turns, visits, posts: () => posts }
+}
+
+test('the row is off without Accounts, registers each Account, and refuses invalid config by field name', async () => {
+  assert.deepEqual(chatgptWorkers({}, { credentials }), [])
+  assert.deepEqual(chatgptWorkers(undefined, { credentials }), [])
+  const workers = chatgptWorkers({ accounts }, { credentials })
+  assert.deepEqual(workers.map(w => [w.ref, w.runtime, w.capabilities]), [
+    ['chatgpt-website/1', 'chatgpt-website', ['brainstorm.idea', 'tier.standard']],
+  ])
+  for (const [config, field] of [
+    [{ typo: 1 }, 'typo'],
+    [{ accounts: [{ ...accounts[0], typo: 1 }] }, 'typo'],
+    [{ accounts: [{ ...accounts[0], ref: 'chatgpt/1' }] }, 'ref'],
+    [{ accounts: [{ ...accounts[0], userAgent: '' }] }, 'User-Agent'],
+    [{ accounts: [{ ref: 'chatgpt-website/2', cookiesRef: 'X' }] }, 'userAgent'],
+    [{ accounts: [{ ...accounts[0], models: { standard: 'thinking' } }] }, 'standard'],
+    [{ accounts: [...accounts, ...accounts] }, 'twice'],
+  ] as const) assert.throws(() => chatgptWorkers(config, { credentials }), new RegExp(field))
+  const ctx = new Context()
+  const registered: WorkerPort[] = []
+  try {
+    ctx.provide('credentials', credentials)
+    ctx.provide('work', { registerWorker(w: WorkerPort) { registered.push(w); return () => { registered.splice(registered.indexOf(w), 1) } } })
+    apply(ctx, {})
+    assert.equal(registered.length, 0)
+    apply(ctx, { accounts })
+    assert.deepEqual(registered.map(w => w.ref), ['chatgpt-website/1'])
+  } finally { await ctx.fiber.dispose() }
+  assert.deepEqual(registered, [], 'unmounting the row removes its Workers')
+})
+
+test('a text step answers the website prompt, returns the streamed answer, reported model and conversation ID', { timeout: 10_000 }, async t => {
+  const { worker, turns } = await setup(t)
+  const step = request()
+  const result = await worker.run(step)
+  assert.equal(result.status, 'succeeded', result.reason)
+  assert.equal(result.text, 'The answer.')
+  assert.equal(result.model, 'gpt-6')
+  assert.match(result.summary!, /c_test/)
+  assert.match(result.log!, /c_test/)
+  assert.equal(turns.length, 1)
+  assert.equal(turns[0]!.body.model, 'auto')
+  assert.equal(turns[0]!.body.messages[0].content.parts[0], result.prompt)
+  // The prompt is the website prompt, not a coding CLI's.
+  assert.ok(result.prompt!.endsWith('Answer with the text itself, in Markdown. Do not wrap it in JSON or in a code block.'))
+  assert.doesNotMatch(result.prompt!, /working directory|structured result/)
+  let previous = -1
+  for (const part of ['Step: idea', step.stepInstructions!, step.memory!, 'An earlier idea.', step.evidence!]) {
+    const at = result.prompt!.indexOf(part)
+    assert.ok(at > previous, `prompt order: ${part}`)
+    previous = at
+  }
+})
+
+test('only text steps without a base are accepted', async t => {
+  const { worker, turns } = await setup(t)
+  for (const over of [{ produces: 'commit' as const }, { base: { repository: '/r', commit: 'c', tree: 't' } }]) {
+    const result = await worker.run(request(over as Partial<WorkerRequest>))
+    assert.equal(result.status, 'failed')
+    assert.match(result.reason!, /text only/)
+  }
+  assert.equal(turns.length, 0)
+})
+
+test('cancellation and an abort before sending both report cancelled and never send twice', { timeout: 10_000 }, async t => {
+  const already = (await setup(t)).worker
+  const first = await already.run(request({ signal: AbortSignal.abort() }))
+  assert.equal(first.status, 'cancelled')
+
+  const controller = new AbortController()
+  const { worker, turns } = await setup(t, { turn: res => { res.setHeader('Content-Type', 'text/event-stream'); res.write('data: ' + JSON.stringify(assistant(['partial'])) + '\n\n'); controller.abort() } })
+  const result = await worker.run(request({ signal: controller.signal }))
+  assert.equal(result.status, 'cancelled')
+  assert.match(result.reason!, /cancelled/)
+  assert.equal(turns.length, 1)
+})
+
+test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed is never sent', { timeout: 10_000 }, async t => {
+  const half = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.write('data: ' + JSON.stringify(assistant(['half'])) + '\n\n') }
+  for (const options of [
+    { failTurn: new Error('socket hang up') },
+    { turn: (res: ServerResponse) => { half(res); res.destroy() } },
+    { turn: (res: ServerResponse) => { half(res); res.end() } },
+  ]) {
+    const { worker, posts } = await setup(t, options)
+    const result = await worker.run(request())
+    assert.equal(result.status, 'failed', JSON.stringify(options))
+    assert.equal(posts(), 1, 'the turn reached the transport once')
+  }
+  const unseeded = await setup(t, { requirements: res => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true } })) } })
+  const result = await unseeded.worker.run(request())
+  assert.equal(result.status, 'failed')
+  assert.match(result.reason!, /proof-of-work/)
+  assert.equal(unseeded.posts(), 0)
+})
+
+test('one Account runs one Attempt at a time', { timeout: 10_000 }, async t => {
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  const { worker } = await setup(t, { turn: async res => { await held; defaultStream(res) } })
+  const running = worker.run(request())
+  await new Promise(r => setTimeout(r, 50))
+  const second = await worker.run(request({ attempt: 'w-2/idea/1' }))
+  assert.equal(second.status, 'failed')
+  assert.match(second.reason!, /already running/)
+  release()
+  assert.equal((await running).status, 'succeeded')
+})
+
+test('the unavailable classes are read from the website', { timeout: 10_000 }, async t => {
+  const html = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/html'); res.end('<html>sign in</html>') }
+  for (const [options, unavailable] of [
+    [{ cookie: null }, 'signed-out'],
+    [{ session: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.end('{}') } }, 'signed-out'],
+    [{ session: (res: ServerResponse) => res.writeHead(403).end() }, 'signed-out'],
+    [{ turn: (res: ServerResponse) => res.writeHead(403, { 'cf-mitigated': 'challenge' }).end() }, 'signed-out'],
+    [{ turn: html }, 'signed-out'],
+    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ detail: 'sentinel refused the turn' })) } }, 'signed-out'],
+    [{ turn: (res: ServerResponse) => res.writeHead(429).end('too many requests') }, 'quota'],
+    [{ requirements: (res: ServerResponse) => res.writeHead(429).end() }, 'quota'],
+    [{ turn: (res: ServerResponse) => res.writeHead(500).end('{"detail":"account service error, too many retries"}') }, undefined],
+    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error: 'usage limit reached' }) + '\n\ndata: [DONE]\n\n') } }, 'quota'],
+  ] as const) {
+    const { worker } = await setup(t, options)
+    const result = await worker.run(request())
+    assert.equal(result.status, 'failed', JSON.stringify(options))
+    assert.equal(result.unavailable, unavailable, JSON.stringify(options))
+  }
+})
+
+test('no cookie value or access token appears in any recorded field', { timeout: 10_000 }, async t => {
+  // The log keeps the raw stream; make it echo the cookie to prove the recorded fields are redacted.
+  const { worker } = await setup(t, { turn: res => {
+    res.setHeader('Content-Type', 'text/event-stream')
+    res.write('data: ' + JSON.stringify(assistant(['The answer.'], { status: 'finished_successfully' })) + '\n\n')
+    res.write('data: ' + JSON.stringify({ echo: COOKIE, token: TOKEN }) + '\n\n')
+    res.end('data: [DONE]\n\n')
+  } })
+  const result = await worker.run(request())
+  assert.equal(result.status, 'succeeded', result.reason)
+  const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-123', TOKEN]
+  const fields = JSON.stringify(result)
+  for (const secret of secrets) assert.ok(!fields.includes(secret), `leaked: ${secret}`)
+})
+
+test('secrets are the Cookie header and each cookie value, longest first', async t => {
+  const { worker } = await setup(t)
+  const secrets = await worker.secrets!()
+  assert.ok(secrets.includes(COOKIE))
+  assert.ok(secrets.includes('sess-secret-value-abcdefghij'))
+  assert.ok(secrets.includes('device-123'))
+  assert.deepEqual([...secrets].sort((a, b) => b.length - a.length), secrets)
+  const { worker: signedOut } = await setup(t, { cookie: null })
+  assert.deepEqual(await signedOut.secrets!(), [])
+  const { worker: unreadable } = await setup(t, { unreadable: true })
+  assert.deepEqual(await unreadable.secrets!(), [], 'secrets() never throws')
+})

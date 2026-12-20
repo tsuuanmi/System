@@ -280,6 +280,7 @@ test('cookies never enter returned text, reason, summary, log or prompt even whe
     for (const secret of [COOKIE, ...COOKIE.split('; ').map(pair => pair.slice(pair.indexOf('=') + 1))]) {
       for (const field of ['text', 'reason', 'summary', 'log', 'prompt', 'model'] as const) assert.ok(!result[field]?.includes(secret), `${field} contains a cookie value`)
       assert.ok(!sent[0]!.body.variables.input.request.query.text.includes(secret), 'a credential must not enter the model prompt')
+      assert.ok((await worker.secrets!()).includes(secret), 'secrets() names every cookie value')
     }
   })
 })
