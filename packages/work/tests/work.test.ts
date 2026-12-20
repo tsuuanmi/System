@@ -1844,6 +1844,16 @@ test('a research round is asked for with a Project that names a destination, and
 
   // A round written as a number is admitted. A comment refers to no issue: an address is written in code, a short form is shown as written.
   const address = 'https://github.com/other/project/issues/66'
+  const mixedText = `See ${address} and other/project#12 for it.`
+  behave.worker = async () => ({ status: 'succeeded', text: mixedText })
+  const mixed = await finished((await ask('Address and short reference.')).work)
+  await posted(mixed.id)
+  assert.equal(mine(mixed.id).length, 1)
+  const mixedBody: string = mine(mixed.id)[0].body
+  assert.ok(mixedBody.includes('This text is shown as written, because rendered it would notify someone or refer to an issue or a pull request.\n\n```\n'), 'a short reference surviving the address code span makes the result shown as written')
+  assert.ok(mixedBody.includes(`\n${mixedText}\n`), 'the mixed references stay as written inside the fence')
+  assert.ok(!mixedBody.includes(`\`${address}\``), 'the as-written result has no address code span made by the Host')
+
   behave.worker = async () => ({ status: 'succeeded', text: `See ${address} for it.` })
   const numeric = await finished((await ask('Numeric round.', { round })).work)
   await posted(numeric.id)
@@ -1857,6 +1867,17 @@ test('a research round is asked for with a Project that names a destination, and
   await posted(short.id)
   assert.equal(mine(short.id).length, 1)
   assert.ok(mine(short.id)[0].body.includes('This text is shown as written, because rendered it would notify someone or refer to an issue or a pull request.\n\n```\n'))
+
+  setGithub(s => { s.users = ['someone'] })
+  const mentionText = 'Ask &#64;someone for it.'
+  behave.worker = async () => ({ status: 'succeeded', text: mentionText })
+  const mention = await finished((await ask('Surviving mention.')).work)
+  await posted(mention.id)
+  assert.equal(mine(mention.id).length, 1)
+  const mentionBody: string = mine(mention.id)[0].body
+  assert.ok(mentionBody.includes('This text is shown as written, because rendered it would notify someone or refer to an issue or a pull request.\n\n```\n'), 'a mention surviving the usual form makes the result shown as written')
+  assert.ok(mentionBody.includes(`\n${mentionText}\n`), 'the surviving mention stays as written inside the fence')
+  setGithub(s => { delete s.users })
 
   // A result too long for a comment is cut at a line end, with its note before it.
   const lines = Array.from({ length: 7000 }, (_, i) => `line ${i} of the result`).join('\n')
