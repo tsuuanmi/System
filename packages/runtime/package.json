@@ -6,7 +6,8 @@
   "exports": {
     ".": "./src/index.ts",
     "./claude-code": "./src/claude-code.ts",
-    "./codex": "./src/codex.ts"
+    "./codex": "./src/codex.ts",
+    "./prompt": "./src/prompt.ts"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
