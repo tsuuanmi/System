@@ -132,11 +132,12 @@ test('replays are counted apart by label and are in none of the other figures', 
   const states = new Map<string, PullRequestState>([['A', { state: 'merged', mergedAt: '2026-12-01T10:00:00.000Z' }]])
   const replays = [
     first('R1', { replay: 'a', check: verdict('pass'), steps: [worker({ usage: usage(2), report: met('met', 'met', 'met') }), check('succeeded')] }),
-    first('R2', { replay: 'a', status: 'failed', reason: 'y', steps: [{ ...worker({ usage: { inputTokens: 4, outputTokens: 8, durationMs: 1000 }, report: met('met', 'unmet') }, 'failed'), attempts: [{ id: 'a', status: 'failed', usage: { inputTokens: 4, outputTokens: 8, durationMs: 1000 }, report: met('met', 'unmet') }, { id: 'b', status: 'failed' }] }] }),
+    first('R2', { replay: 'a', status: 'failed', reason: 'y', steps: [{ ...worker({ usage: { inputTokens: 4, outputTokens: 8, durationMs: 1000 }, report: met('met', 'unmet') }, 'failed'), attempts: [{ id: 'a', status: 'failed' }, { id: 'b', status: 'failed', usage: { inputTokens: 4, outputTokens: 8, durationMs: 1000 }, report: met('met', 'unmet') }] }] }),
     first('R3', { replay: 'b', status: 'running', steps: [worker()], integration: { state: 'pending' } }),
   ]
   const plain = report({ views: base, pullRequests: states })
   const result = report({ views: [...base, ...replays], all: [...base, ...replays], pullRequests: states })
+  operations['work.report'].result.parse(result)
   assert.deepEqual({ ...result, replays: [] }, plain)
   assert.deepEqual(plain.replays, [])
   assert.deepEqual(result.replays, [

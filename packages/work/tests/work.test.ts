@@ -12,7 +12,7 @@ import { join, resolve as resolvePath } from 'node:path'
 import { after, before, beforeEach, test, type TestContext } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
-import { ApiError, workView, type Input, type WorkView } from '@system/api'
+import { ApiError, operations, workView, type Input, type WorkView } from '@system/api'
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
 import { inertMentions, publicationBody, rendersMention, repositoryPaths } from '../src/publish.ts'
 import { fold } from '../src/record.ts'
@@ -1521,6 +1521,7 @@ test('the report reads each recorded pull request from the git host once, stores
   // A merge time that is no time leaves the pull request unknown, and the rest of the report is given.
   setGithub(s => { const pr = s.prs.find((p: any) => p.number === first.publication!.number); pr.state = 'MERGED'; pr.mergedAt = 'not a time' })
   const odd = await work.report(period)
+  operations['work.report'].result.parse(odd)
   assert.deepEqual([odd.pullRequests.merged, odd.pullRequests.closed, odd.pullRequests.unknown.map(one => one.work)], [0, 1, [first.id]])
   assert.match(odd.pullRequests.unknown[0]!.reason, /no time/)
   assert.equal(odd.acceptedOutcomes.count, 0)
