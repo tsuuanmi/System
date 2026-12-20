@@ -11,7 +11,8 @@ import { Context } from '@deepseek-ai/cordis'
 import type { WorkerPort, WorkerRequest } from '@system/work'
 import { apply, chatgptWorkers, type ChatgptConfig } from '../src/chatgpt.ts'
 
-const COOKIE = 'oai-did=device-123; __Secure-next-auth.session-token=sess-secret-value-abcdefghij; cf_clearance=cf-secret-clearance-value; _puid=puid-value'
+// Short values are settings, not secrets: like the Host, the Worker redacts only values of 20 characters or more.
+const COOKIE = 'oai-did=device-0123456789abcdef; __Secure-next-auth.session-token=sess-secret-value-abcdefghij; cf_clearance=cf-secret-clearance-value; oai-nav-state=1; oai-hlib=true'
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/155.0.0.0'
 const TOKEN = 'access-secret-token-0123456789'
 const SEED = 'seed-xyz'
@@ -39,7 +40,7 @@ const assistant = (parts: string[], extra: Record<string, unknown> = {}) =>
 const add = (role: string) => ({ p: '', o: 'add', v: { message: { author: { role }, content: { content_type: 'text', parts: [''] }, metadata: { model_slug: 'gpt-6' } }, conversation_id: 'c_test' } })
 const defaultStream = (res: ServerResponse) => {
   res.setHeader('Content-Type', 'text/event-stream')
-  for (const frame of [add('assistant'), { p: '/message/content/parts/0', o: 'append', v: 'The ' }, { v: 'answer' },
+  for (const frame of [add('assistant'), { p: '/message/content/parts/0', o: 'append', v: 'The ' }, { v: 'answer: 1 is true' },
     { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: '.' }] }, add('tool'), { v: 'hidden tool text' }]) res.write('data: ' + JSON.stringify(frame) + '\n\n')
   res.end('data: [DONE]\n\n')
 }
@@ -84,7 +85,7 @@ async function setup(t: TestContext, options: Options = {}) {
       if (req.headers.authorization !== `Bearer ${TOKEN}` ||
           req.headers['openai-sentinel-chat-requirements-token'] !== 'requirements-token' ||
           !validProof(req.headers['openai-sentinel-proof-token'] as string, 'gAAAAAB', SEED, DIFFICULTY) ||
-          req.headers['oai-device-id'] !== 'device-123') {
+          req.headers['oai-device-id'] !== 'device-0123456789abcdef') {
         return res.writeHead(403).end('sentinel rejected')
       }
       if (options.turn) return options.turn(res, seen)
@@ -148,7 +149,7 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   const step = request()
   const result = await worker.run(step)
   assert.equal(result.status, 'succeeded', result.reason)
-  assert.equal(result.text, 'The answer.')
+  assert.equal(result.text, 'The answer: 1 is true.', 'a short cookie value does not redact the answer')
   assert.equal(result.model, 'gpt-6')
   assert.match(result.summary!, /c_test/)
   assert.match(result.log!, /c_test/)
@@ -252,7 +253,7 @@ test('no cookie value or access token appears in any recorded field', { timeout:
   } })
   const result = await worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)
-  const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-123', TOKEN]
+  const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-0123456789abcdef', TOKEN]
   const fields = JSON.stringify(result)
   for (const secret of secrets) assert.ok(!fields.includes(secret), `leaked: ${secret}`)
 })
@@ -262,7 +263,7 @@ test('secrets are the Cookie header and each cookie value, longest first', async
   const secrets = await worker.secrets!()
   assert.ok(secrets.includes(COOKIE))
   assert.ok(secrets.includes('sess-secret-value-abcdefghij'))
-  assert.ok(secrets.includes('device-123'))
+  assert.ok(secrets.includes('device-0123456789abcdef'))
   assert.deepEqual([...secrets].sort((a, b) => b.length - a.length), secrets)
   const { worker: signedOut } = await setup(t, { cookie: null })
   assert.deepEqual(await signedOut.secrets!(), [])
