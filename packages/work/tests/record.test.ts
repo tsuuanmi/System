@@ -73,6 +73,7 @@ const workflowFiles = {
   nested: fileText('nested', [{ id: 'inside', kind: 'workflow', uses: 'part' }]),
   change: fileText('change', [{ id: 'edit', kind: 'worker', capability: 'edit' }]),
   required: fileText('required', [textStep], { ...titleTask, goal: { kind: 'text', required: true } }),
+  untitled: fileText('untitled', [textStep], {}),
 }
 
 test('a Workflow file is refused for a field the schema lacks, a key written twice, or a name that is not its id', () => {
@@ -90,7 +91,9 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
     [[{ ...use, uses: 'one' }], titleTask, /one.*workflow step/],
     [[{ ...textStep, id: 'has.dot' }], titleTask, /dot/],
     [[use, use], titleTask, /distinct/],
+    [[use, { ...textStep, id: 'lane' }], titleTask, /distinct/],
     [[{ ...use, instructions: 'extra' }], titleTask, /instructions/],
+    [[{ ...use, uses: 'untitled' }], titleTask, /used Workflow untitled[^]*title must be required and of kind line/],
     ...[titleTask, { ...titleTask, goal: { kind: 'text' } }, { ...titleTask, goal: { kind: 'line', required: true } }].map(task => [[{ ...use, uses: 'required' }], task, /goal.*required.*text/] as [unknown[], unknown, RegExp]),
   ]
   const failures = cases.map(([steps, task, reason]) => {

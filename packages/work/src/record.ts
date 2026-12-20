@@ -49,7 +49,7 @@ export const workflowSchema = z.object({ id, version: z.number().int().positive(
   for (const [index, step] of workflow.steps.entries()) {
     if (step.kind !== 'worker') continue
     const reads = step.reads ?? []
-    if (new Set(reads).size !== reads.length || reads.some((read) => read === step.id || !earlier.has(read))) {
+    if (new Set(reads).size !== reads.length || reads.some((read) => !earlier.has(read))) {
       ctx.addIssue({ code: 'custom', path: ['steps', index, 'reads'], message: 'reads must name unique earlier steps that produce a text' })
     }
     if (step.produces === 'text') earlier.add(step.id)

@@ -57,8 +57,9 @@ rules make one that can be met.
 
 A Coordinator submits `workflow: research` with a Task: required `title` (one
 line) and `goal` (the question as text), optional `context` (text) and
-`constraints` (a list). Submit without `repository`, `ref` or `project`: this Work
-has no repository or Project Memory. Use `investigate` with the same Task for one
+`constraints` (a list). The Host refuses `repository` and `ref` for this Work.
+Optionally give `project`, the name of an approved workspace, to give every step
+that Project's Memory. Use `investigate` with the same Task for one
 report instead of two investigations and a synthesis.
 
 The Host needs Accounts offering `research.investigate` and `research.synthesis`.
