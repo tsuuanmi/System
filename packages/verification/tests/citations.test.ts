@@ -49,6 +49,13 @@ Source: https://source.test/end!`), [
     { passages: ['No source.'] }, { passages: ['Also none.'] },
     { passages: ['Last.'], address: 'https://source.test/end' },
   ])
+  assert.deepEqual(readQuotations('> 1. First.\n> 2. Second.\n>\n> ## [Release](https://example.org/v(4))\nSource: https://source.test/page'), [{
+    passages: ['1. First. 2. Second.', '## [Release](https://example.org/v(4))'],
+    plainPassages: ['First. Second.', 'Release'], address: 'https://source.test/page',
+  }])
+  assert.deepEqual(readQuotations('> A 5. or # inside.\nSource: https://source.test/page'), [{
+    passages: ['A 5. or # inside.'], address: 'https://source.test/page',
+  }])
   assert.deepEqual(readQuotations('> One.\n>\n> Two.\nSource: https://s.test/a').map(q => q.passages), [['One.', 'Two.']])
   assert.deepEqual(readQuotations('> One.\n> \n> Two.\n>\n> Three.\n> more').map(q => q.passages), [['One.', 'Two.', 'Three. more']])
 })
@@ -84,7 +91,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     }
     if (req.url === '/private') { res.writeHead(302, { location: `http://127.0.0.1:${port}/page` }); res.end(); return }
     res.setHeader('content-type', req.url === '/json' ? 'application/json' : 'text/html; charset=utf-8')
-    res.end(req.url === '/large' ? 'x'.repeat(3 * 1024 * 1024 + 1) : req.url === '/json' ? '{"words":"Raw JSON"}' : '<html><head><title>Outside body</title></head><body><h1>Case matters</h1>Words <b>across</b> tags &amp;\nentities. <script>hidden script</script><style>hidden style</style><p>Unchanged “quotes”—dashes.</p><p title="a > b">A &copy; &#x2014; &#169;</p></body></html>')
+    res.end(req.url === '/large' ? 'x'.repeat(8 * 1024 * 1024 + 1) : req.url === '/json' ? '{"words":"Raw JSON"}' : '<html><head><title>Outside body</title></head><body><h1>Case matters</h1>Words <b>across</b> tags &amp;\nentities. <script>hidden script</script><style>hidden style</style><p>Unchanged “quotes”—dashes.</p><p title="a > b">A &copy; &#x2014; &#169;</p></body></html>')
   })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
   const port = (server.address() as AddressInfo).port
@@ -124,9 +131,15 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   let serving: (() => void) | undefined
   const server = createServer((req, res) => {
     hits++
+    if (req.url === '/prepared') { res.setHeader('content-type', 'text/html'); res.end('<p>Prepared “page”.</p>'); return }
+    if (req.url === '/long' || req.url === '/over-limit') {
+      res.setHeader('content-type', 'text/html')
+      res.end('<body>' + 'x'.repeat(req.url === '/long' ? 6_000_000 : 8 * 1024 * 1024) + '<p>Words <b>near</b> the end.</p></body>')
+      return
+    }
     if (req.url === '/pending') { serving?.(); return }
     res.setHeader('content-type', 'text/html')
-    res.end('<body>Words <b>across</b> tags &amp;\nentities. <p>Case matters.</p><p>“Curly”—dash.</p><p>A mapping’s [keys] are “unique”.</p>Middle text.<p>The [aliases] end.</p><script>raw `**evidence**`|</script></body>')
+    res.end('<body>Words <b>across</b> tags &amp;\nentities. <p>Case matters.</p><p>“Curly”—dash.</p><p>A mapping’s [keys] are “unique”.</p>Middle text.<p>The [aliases] end.</p><p>Retrieve <math><semantics><mrow><mi>K</mi><mo>=</mo><mn>5</mn></mrow><annotation encoding="application/x-tex">K=5</annotation><annotation-xml encoding="application/xml"><mi>K=5</mi></annotation-xml></semantics></math> web pages.</p><h2>v4.6.7</h2><p>5. Literal marker.</p><p>6. More literal.</p><p>Read <a href="https://example.org/words">linked words</a> here (today).</p><script>raw `**evidence**`|</script></body>')
   })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
   t.after(() => { server.closeAllConnections(); server.close() })
@@ -149,7 +162,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
       const before = hits
       const result = await worker.run(workerRequest(text))
       const hash = createHash('sha256').update(text).digest('hex')
-      assert.ok(result.text?.startsWith(`${text}\n\n---\nCitation check (citations, version 3) of step report, sha256 ${hash}: ${verdict}\n${counts}\n`), JSON.stringify(result))
+      assert.ok(result.text?.startsWith(`${text}\n\n---\nCitation check (citations, version 4) of step report, sha256 ${hash}: ${verdict}\n${counts}\n`), JSON.stringify(result))
       assert.match(result.text!, /words are on the page.*not that the report's claim follows from them/)
       assert.equal(hits - before, verdict === 'pass' || verdict === 'fail' ? 1 : 0)
       assert.deepEqual([result.usage, result.model, result.quota], [undefined, undefined, undefined])
@@ -160,6 +173,37 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
       }
     }
   }
+  for (const marker of ['5.', '3)', '-', '*', '+', '#', '######']) {
+    const result = await gate.run(workerRequest(quote(`${marker} Case matters.`)))
+    assert.match(result.text!, /1 quotations: 1 found, 0 not found/, marker)
+  }
+  assert.equal((await gate.run(workerRequest(quote('5. Literal marker.\n> 6. More literal.')))).status, 'succeeded')
+  assert.equal((await gate.run(workerRequest(quote('## v4.6.7')))).status, 'succeeded')
+  const twoItems = await gate.run(workerRequest(quote('1. Case matters.\n> 2. “Curly”—dash.')))
+  assert.match(twoItems.text!, /1 quotations: 1 found, 0 not found/)
+  for (const words of ['5 Case matters.', 'Case 5. matters.', 'Case # matters.', '####### Case matters.', '-Case matters.', '5. Absent words.']) {
+    const result = await gate.run(workerRequest(quote(words)))
+    assert.equal(result.status, 'failed', words)
+    assert.ok(result.text!.includes(`- not found: "${words}" at ${address}`))
+  }
+  assert.equal((await gate.run(workerRequest(quote('Read [linked words](https://example.org/words) here (today).')))).status, 'succeeded')
+  for (const words of ['Read [absent words](https://example.org/words) here (today).', 'Read linked words here (tomorrow).', 'Read linked words here.']) {
+    assert.equal((await gate.run(workerRequest(quote(words)))).status, 'failed', words)
+  }
+  assert.equal((await gate.run(workerRequest(quote('Retrieve K = 5 web pages.')))).status, 'succeeded')
+  const longPage = await gate.run(workerRequest(quote('Words near the end.', `${address}long`)))
+  assert.match(longPage.text!, /1 quotations: 1 found, 0 not found, 0 not opened/)
+  const overLimit = await gate.run(workerRequest(quote('Words near the end.', `${address}over-limit`)))
+  assert.match(overLimit.text!, /1 quotations: 0 found, 0 not found, 1 not opened/)
+  assert.ok(overLimit.text!.includes(`- not opened: ${address}over-limit (page too large)`))
+  const replacements = t.mock.method(String.prototype, 'replace')
+  const prepared = await gate.run(workerRequest([quote('Prepared', `${address}prepared`), quote('“page”.', `${address}prepared`)].join('\n')))
+  const normalizations = replacements.mock.calls.filter(call =>
+    call.arguments[0] instanceof RegExp && call.arguments[0].source === '[‘’]' &&
+    (call.this === '<p>Prepared “page”.</p>' || call.this === 'Prepared “page”.'))
+  replacements.mock.restore()
+  assert.match(prepared.text!, /2 quotations: 2 found, 0 not found/)
+  assert.equal(normalizations.length, 2, 'page text and raw body are each normalized once, across both quotations')
   const partly = `${address}`
   const split = await gate.run(workerRequest(`> Case matters.\n>\n> Absent passage.\n>\n> Also absent.\nSource: ${partly}`))
   assert.equal(split.status, 'failed')
