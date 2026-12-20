@@ -12,10 +12,40 @@ Claude Projects or another MCP client may organize conversations and handoffs.
 System owns the durable Work. A new thread should need the repository and Work
 ID, not a transcript or the previous operator's credentials.
 
+## Write a Task
+
+A Task is met when its Worker reports every acceptance criterion `met` with
+evidence. The fields of a Task are in
+[ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#the-task); these
+rules make one that can be met.
+
+- **Every criterion is one the Worker can show by itself, with what it is
+  given.** Its evidence is something a reader can open: a test, a file and line,
+  a command and what it printed. What only the Host or the Coordinator can
+  establish is not a criterion: the Check Verdict (the Host runs the Check on the
+  exact candidate, and only that run is a Verdict), how long the whole Check
+  takes, a run against the real git host or a real agent CLI. A review checks
+  those. A Worker that cannot show a criterion reports it `blocked`, and the Work
+  fails although the work may be done.
+- **A Task does not contradict what the Host tells every Worker.** The prompt
+  says where the Worker works and what it runs before it reports
+  ([runtime](../../packages/runtime/README.md)). Where a Task says otherwise, the
+  Worker follows one of the two and reports the other.
+- **A criterion asks for one thing.** A criterion that holds two requirements is
+  reported `met` or not as a whole, and the report does not say which half
+  failed.
+- **A Task holds nothing that may not be published.** The Task is published with
+  the pull request; what that rules out is in
+  [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#the-pull-request).
+- **A repair Task says what the review found and how it was seen:** the command,
+  the input, what came back. The Worker can then see it again before changing
+  anything.
+
 ## Submit once
 
-1. Identify the repository, intent, scope and observable success criteria. Name
-   what may be changed or published before execution. Use read-only verification
+1. Identify the repository, intent, scope and observable success criteria,
+   written as [a Task](#write-a-task) a Worker can meet. Name what may be
+   changed or published before execution. Use read-only verification
    when checking an existing candidate; it is separate from approval and merge.
 2. Review the approved repository policy and supported Workflow, then submit.
    The Work pins the subject, effective policy and criteria. A local preflight
