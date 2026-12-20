@@ -178,9 +178,10 @@ message. A stream that ends otherwise fails, even with partial text, and is not
 sent again. A proof-of-work challenge without a seed or a hex difficulty fails
 before the turn is sent. An HTTP 5xx is a server fault: its body is not read for
 a sign-in or usage-limit state. The access token is redacted from every recorded
-field, like the cookie values. Each turn opens a conversation in the Account's
-ChatGPT history, as the web client does, so the Account's own data settings apply
-to the prompt.
+field, like the cookie values. Each turn is a temporary chat
+(`history_and_training_disabled`): on 2026-12-20 such a turn answered normally,
+stayed out of the Account's conversation list, and could not be read again by its
+ID (404).
 
 The proof-of-work computation is ported from
 [chat2api](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30),
@@ -220,7 +221,9 @@ modes pass qualification. Nothing beyond these observations was measured.
 ## Known limits
 
 There is no reattach: a Host restart mid-answer sends the step again in a new
-conversation. Reattach by conversation ID is the next Work. There is no Deep
+conversation. The operator chose temporary chats over reattach (2026-12-20): a
+temporary ChatGPT turn cannot be read again by its ID. Gemini turns are still kept
+in the Account's history until the temporary flag of its HTTP route is known. There is no Deep
 Research, attachment, browser, WebChannel, quota reading or `research` Workflow
 support. On Gemini, the build label and query signature are refreshed from the
 signed-in page with AGX's pinned fallbacks; these age with website changes. On

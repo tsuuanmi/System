@@ -158,6 +158,7 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   assert.match(result.log!, /c_test/)
   assert.equal(turns.length, 1)
   assert.equal(turns[0]!.body.model, 'auto')
+  assert.equal(turns[0]!.body.history_and_training_disabled, true, 'a turn is a temporary chat, kept out of the Account history')
   assert.equal(turns[0]!.body.messages[0].content.parts[0], result.prompt)
   // The prompt is the website prompt, not a coding CLI's.
   assert.ok(result.prompt!.endsWith('Answer with the text itself, in Markdown. Do not wrap it in JSON or in a code block.'))
