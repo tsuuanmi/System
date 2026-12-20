@@ -40,10 +40,10 @@ const assistant = (parts: string[], extra: Record<string, unknown> = {}) =>
 const add = (role: string) => ({ p: '', o: 'add', v: { message: { author: { role }, content: { content_type: 'text', parts: [''] }, metadata: { model_slug: 'gpt-6' } }, conversation_id: 'c_test' } })
 const defaultStream = (res: ServerResponse) => {
   res.setHeader('Content-Type', 'text/event-stream')
-  // The website cites with a marker whose address sits deep in the message metadata; one marker has no address.
-  const sources = { p: '/message/metadata', o: 'patch', v: { genui: { results: { x: { items: [{ ref_id: 'turn1view0', url: 'https://example.org/page?utm_source=chatgpt.com', title: 'Page' }] } } } } }
+  // The website cites with a marker whose address sits deep in the message metadata; one marker has no address, one a malformed one.
+  const sources = { p: '/message/metadata', o: 'patch', v: { genui: { results: { x: { items: [{ ref_id: 'turn1view0', url: 'https://example.org/page?utm_source=chatgpt.com', title: 'Page' }, { ref_id: 'turn2view0', url: 'http://' }] } } } } }
   for (const frame of [add('assistant'), { p: '/message/content/parts/0', o: 'append', v: 'The ' }, { v: 'answer: 1 is true' },
-    { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: '. <Cite ref="turn1view0"/> \ue200cite\ue202turn9view9\ue201' }] }, sources,
+    { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: '. <Cite ref="turn1view0"/> \ue200cite\ue202turn9view9\ue201<Cite ref="turn2view0"/>' }] }, sources,
     add('tool'), { v: 'hidden tool text' }]) res.write('data: ' + JSON.stringify(frame) + '\n\n')
   res.end('data: [DONE]\n\n')
 }

@@ -75,7 +75,8 @@ function collectSources(value: unknown, sources: Record<string, string>, depth =
   if (depth > 32 || typeof value !== 'object' || value === null) return
   if (Array.isArray(value)) { for (const entry of value) collectSources(entry, sources, depth + 1); return }
   const object = value as Record<string, unknown>
-  if (typeof object.ref_id === 'string' && typeof object.url === 'string' && /^https?:\/\//.test(object.url)) {
+  // A malformed address drops that one source; it never fails the turn.
+  if (typeof object.ref_id === 'string' && typeof object.url === 'string' && /^https?:\/\//.test(object.url) && URL.canParse(object.url)) {
     const url = new URL(object.url)
     url.searchParams.delete('utm_source')
     sources[object.ref_id] ||= url.toString()
