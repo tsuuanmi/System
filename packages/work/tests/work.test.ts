@@ -918,6 +918,22 @@ test('steps of one Work that ask for the same capability are answered by Workers
   assert.equal(provider(mixed, 2), 'p')
   partial.forEach((remove) => remove())
 
+  // A step's capability, not another's, passes a provider over: the provider with the most headroom answers an idea and then the synthesis.
+  const three = [registerWorker('x/1', both), registerWorker('y/1', ['brainstorm.idea']), registerWorker('z/1', ['brainstorm.synthesis'])]
+  used = { 'x/1': 0, 'y/1': 10, 'z/1': 50 }
+  asked.length = 0
+  const other = await brainstorm('Another capability.')
+  assert.equal(other.status, 'succeeded', other.reason)
+  assert.deepEqual(asked.map(([step, ref]) => [step, ref]).filter(([step]) => step !== 'idea-b'), [['idea-a', 'x/1'], ['synthesis', 'x/1']])
+  three.forEach((remove) => remove())
+
+  // A provider whose Workers lack the Work's tier is not another provider: both ideas are answered by the one that has it.
+  const tiers = [registerWorker('k/1', [...both, 'tier.economy']), registerWorker('k/2', [...both, 'tier.economy']), registerWorker('l/1', both)]
+  const tiered = await work.submit({ task: { title: 'Idea', goal: 'Tier.' }, workflow: 'brainstorm', tier: 'economy' }).then((receipt) => finished(receipt.work))
+  assert.equal(tiered.status, 'succeeded', tiered.reason)
+  assert.deepEqual([provider(tiered, 0), provider(tiered, 1)], ['k', 'k'])
+  tiers.forEach((remove) => remove())
+
   // One provider alone offers the capability: both ideas are answered by it.
   const alone = fleet(['r/1', 'r/2'])
   const single = await brainstorm('One provider only.')

@@ -504,8 +504,9 @@ A `review` step passes over any Worker whose login wrote the change under review
 Steps of one Work that ask for the same capability are answered by Workers of
 different providers. A Worker's **provider** is the part of its ref before the slash:
 `gemini-website/2` is of `gemini-website`. When a Worker step is routed, the providers
-of the Workers that answered, or are answering, another Worker step of the Work with
-the same capability (its latest Attempt is running or succeeded) are taken, read from
+of the Workers that answered another Worker step of the Work with
+the same capability (its latest Attempt succeeded; no other state is met, because the
+steps of a Work run one at a time) are taken, read from
 the Work's own Attempts each time, so a restart or a step routed again after
 `unavailable` follows the same rule. A Worker of a taken provider is passed over as
 long as a Worker of a provider that is not taken is registered with everything the

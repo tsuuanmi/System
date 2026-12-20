@@ -175,8 +175,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const capable = (required: readonly string[], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): WorkerPort[] =>
     workers.filter((worker) => required.every((capability) => worker.capabilities.includes(capability)) && !barred.includes(worker.login ?? worker.ref) && !passed.has(providerOf(worker.ref)))
   /**
-   * The providers that answered, or are answering, another Worker step of the Work that asks for the same capability, each with that step:
-   * read from the Work's own Attempts. Empty when every provider that offers all the step asks for is taken.
+   * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
+   * read from the Work's own Attempts. Only a succeeded Attempt takes its provider: the steps of a Work run one at a time,
+   * so when a step is routed every other step has succeeded or not started. Empty when every provider that offers all the step asks for is taken.
    */
   const passedOver = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): ReadonlyMap<string, string> => {
     const taken = new Map<string, string>()
@@ -184,7 +185,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     work.admitted.workflow.steps.forEach((definition, index) => {
       if (definition.kind !== 'worker' || definition.id === move.step || own?.kind !== 'worker' || definition.capability !== own.capability) return
       const last = work.view.steps[index]?.attempts.at(-1)
-      if (last?.worker !== undefined && (last.status === 'running' || last.status === 'succeeded') && !taken.has(providerOf(last.worker))) taken.set(providerOf(last.worker), definition.id)
+      if (last?.worker !== undefined && last.status === 'succeeded' && !taken.has(providerOf(last.worker))) taken.set(providerOf(last.worker), definition.id)
     })
     const free = workers.some((worker) => move.capabilities.every((capability) => worker.capabilities.includes(capability)) && !taken.has(providerOf(worker.ref)))
     return free ? taken : new Map()
