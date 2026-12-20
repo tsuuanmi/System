@@ -229,7 +229,12 @@ In the same T4 fixture, move `dev` without moving the head: the deleted line
 still resolves at the proven merge base, not the new tip or the Work's
 admission base. An old Check remains evidence only for its original subject,
 not for a new integration. If the merge base or hunk is unknown, show a
-file-level finding rather than guessing a line. Keep review on GitHub.
+file-level finding rather than guessing a line. T3's [activity fixture
+distinguishes moves from removals](https://github.com/pingdotgg/t3code/blob/42ad6a3c7f8a3c633ff82880d57d2243f19649c5/packages/shared/src/toolActivity.test.ts#L94-L118),
+but provider labels are not Git evidence. In T4, if the pinned diff shows a test
+moved unchanged and the candidate runner's complete test list omits its new
+path, report “moved, not run,” not “deleted” or “still covered.” If the run
+list is incomplete, say execution is unknown. Keep review on GitHub.
 
 **Measure status reads, not just response size.** T3
 [counts database work with 14,000 extra historical runs](https://github.com/pingdotgg/t3code/blob/b213ec524afa394a5c95325ecd3e3eb07e6e53f4/apps/server/src/orchestration-v2/ProjectionStore.test.ts#L1873-L1926),
