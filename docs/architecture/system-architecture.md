@@ -36,7 +36,7 @@ flowchart TB
       subgraph Assisted["Agent and research tools"]
         direction LR
         Coding["Claude / Codex<br/>Coding and reasoning"]
-        Web["Website Workers<br/>Permitted lookup and synthesis"]
+        Web["Website Workers<br/>Subscription lookup and synthesis"]
       end
       subgraph Local["Local and deterministic tools"]
         direction LR
@@ -203,7 +203,7 @@ qualification.
 | Attachments, atomic writes, output retention, command line | DSH helper packages | Only the wiring. |
 | Config schema | schemastery, zod | The schemas of Tasks, Workflows and client operations. |
 | Client boundary | Official MCP SDK | The client operations, their receipts and the Approval path. |
-| Workers | Claude Code, and Codex since its adapter carried one Work end to end. Antigravity and permitted browser runtimes are candidates that require separate qualification. | Runtime adapters and the choice of Worker for each step. |
+| Workers | Claude Code, and Codex since its adapter carried one Work end to end. Antigravity and website Workers require separate qualification: Gemini through its web protocol first, then ChatGPT; a browser transport comes later ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md)). | Runtime adapters and the choice of Worker for each step. |
 | Clients | Claude Code for the first slice; Claude Projects as a target client | Nothing: a Coordinator uses a client to coordinate, the Host owns Work. |
 | Repository work | git worktrees, GitHub pull requests | Exact capture of a change and its merge after the Check. |
 | Timers | systemd | Nothing: a timer starts a client. |
