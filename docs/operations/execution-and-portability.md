@@ -60,7 +60,9 @@ before is running. A timer firing is not evidence that Work finished.
 Task files it lists. It is read at every firing, so a correction takes effect at
 the next one. To make the Tasks report to a research round, add
 `round: <pull request number>` (a positive whole number) and `project`: the client writes
-the round into each Task, so a new round is one changed line. It is usage, for `check` and
+the round into each Task, so a new round is one changed line. When the questions of one list belong to
+several rounds, one a topic, leave `round` out of the declaration and write it in each Task file: the client
+passes a Task file's own fields unchanged. It is usage, for `check` and
 `fire`, when `round` has no `project`, when a Task file of the list holds `round`, or when
 `round` is not a positive whole number. A request in flight keeps its round; the change
 reaches the next new firing, and `check` prints the round of the next firing. To start a schedule over, give it a new name: the keys of an old

@@ -99,9 +99,11 @@ name the steps of both kinds.
 
 ### Follow research on a round
 
-Research asked on a schedule, one question a Work, is followed on one pull request: a research round. A
-Coordinator opens it as any pull request to the workspace's base (for example one that holds the round's
-questions) and gives its number as `round` in each Task, with `project` naming a workspace that has a
+Research on one topic, asked on a schedule one question a Work, is followed on one pull request: a research
+round. A topic holds several questions; a topic that serves a decision is closed when the decision is taken,
+and one that watches something System depends on stays open. A
+Coordinator opens the round as any pull request to the workspace's base (for example one that holds the topic and its
+questions) and gives its number as `round` in each Task of the topic, with `project` naming a workspace that has a
 `pullRequest` destination. The Host refuses a round without either, and a `round` that is not the number of a pull request, written as digits or as a number. When a Work succeeds, the Host posts its stored result as one comment on that pull request: the first
 line names the Work and the research version, the list gives the Artifact IDs of the Task, each step's output and the
 result, which `system artifact read --artifact <id>` opens on the Host that ran the Work. The comment refers to no issue, pull request or discussion of any project, so it adds nothing to their pages: an address is shown as code, and a short form such as `owner/name#12` makes the Host post the result as written in a fence. A result too long for a comment is cut at a line end after a note that names its Artifact. `work show` gives the

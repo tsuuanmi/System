@@ -18,7 +18,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Work | One durable run of a Task. A retry can create another Attempt without replacing the Work. |
 | Pull request | The record of a Work that changed a repository: where its Task and its evidence are read, where it is reviewed, and what a Coordinator merges. A Work that changes no repository has none. |
 | Research | Asking sources for a decision. `research` asks outside sources opened on the web; `investigate` asks the project's own repository at a pinned commit. Both return a text with evidence and Findings. |
-| Research round | One pull request, opened by a Coordinator, that the research Works of a period report to: the Host posts the stored result of each as a comment, and it is read for findings, not merged for them. A `research` Task names it by `round`. |
+| Research round | One pull request, opened by a Coordinator, that the research Works on one topic report to. A topic holds several questions, each asked again when its turn comes: the Host posts the stored result of each Work as a comment, and the pull request is read for findings, not merged for them. A `research` Task names it by `round`. A round is closed when its topic is decided. |
 | Attempt | One execution of a step by a Worker or Verifier. |
 | Artifact | A stored, immutable input, output or evidence record, with provenance. It is not a permission or a verdict. |
 | Check | A command a repository defines that a change must pass before it is merged, such as a build or a test run. |
