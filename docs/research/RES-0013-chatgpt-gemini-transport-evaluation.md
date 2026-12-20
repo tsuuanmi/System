@@ -3,110 +3,157 @@ id: RES-0013
 type: research
 status: active
 date: 2026-12-20
-summary: Evaluate ChatGPT and Gemini transport-backed Workers against System V1 browser execution and the current WorkerPort.
+summary: Qualify an agnostic Research Worker across ChatGPT, Gemini, Dots, and browser automation.
 related: [RES-0004, RES-0007, ADR-0004, ADR-0006, ADR-0008, ADR-0009]
 ---
 
-# ChatGPT and Gemini Worker Transport Evaluation
+# Agnostic Research Worker: ChatGPT, Gemini, Dots and Browser Automation
 
-**Recommendation:** Run a research-first, opt-in qualification of transport-backed ChatGPT and Gemini Workers. Reuse supported provider APIs and SDKs first; assess [xsser/agx](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0) only as an experimental *Gemini Web* bridge. Compare both against a reproducible System V1 browser-worker baseline and today's Claude Code/Codex Workers. Do not add a new gateway, ledger, scheduler, orchestration engine, or general plugin framework. No production provider transport changes are made by this research record.
+**Recommendation.** Qualify one **provider- and execution-mode-agnostic Research Worker capability** for System, reusing the existing `WorkerPort`, Work/Attempt ledger, Artifact provenance, permissions, and future Verifiers. Let the best currently authorized and proven external research agent perform the **entire multi-step job** where it can, rather than inventing a second research orchestrator or requiring System to divide every task. Prefer reuse over construction, evaluate alternatives on the same outcome, and keep every transport replaceable.
 
-**Question.** Can System use an external MCP/API-compatible transport for *both* ChatGPT and Gemini capabilities, preserve the useful subscription-backed website experiences of System V1 where permitted, and get better verified outcomes at a fixed budget than V1 browser automation or the current supported Workers?
+**Question.** For public and authorized private research, which combination of externally hosted agents, APIs, MCP bridges, assisted product workflows or browser automation produces the **most independently verified, actionable research per operator-minute and total cost**, with safe recovery and enough provenance? Can ChatGPT, Gemini and ChatGPT Dots be selected behind one research *capability* without falsely treating their interfaces, account quotas, permissions or modes of work as interchangeable?
 
-**Important protocol distinction.** AGX's **upstream** is Gemini-specific BG3 GraphQL/WebChannel. It is **not** a common upstream protocol for chatgpt.com, and AGX does not establish ChatGPT Web support. AGX exposes **downstream** MCP plus OpenAI-, Anthropic-, and Gemini-compatible HTTP façades that *clients* can consume. A ChatGPT Worker therefore needs a different supported upstream (normally OpenAI Responses API), even when its downstream adapter looks similar. Compatible JSON does not establish equivalent tools, context, quotas, agent features, model identity, or permissions.
+**Decision status:** Research/proposal only. Nothing in this document proves production support for any new backend; no new package, controller, workflow engine, scheduler or gateway is authorized. The `research` Workflow is planned in System, not asserted as shipped. A reusable *capability* need not become a package or new TypeScript interface before tests establish a gap.
 
-## Evidence and baseline
+## 1. What is agnostic here?
 
-All claims below are scoped to the checked sources, not a measured Host run:
+System is **agnostic about the worker and its transport**, *not* about the evidentiary quality, authority, data handling, recovery semantics or authorization each backend can actually provide.
 
-| Evidence | Baseline | What it establishes | What it does not |
+`User research goal + scope + acceptance criteria
+    → System Work/Attempt (existing authority and provenance)
+    → Capability-matched Research WorkerPort
+    → [OpenAI API | Gemini API / managed Deep Research | Gemini Web via AGX (gated) | Dots (gated) | permitted browser automation]
+    → Report + cited sources + provider receipts / uncertainties
+    → System Artifacts + independent verification / operator decision`
+
+A candidate **must declare its *observed* capabilities**, not a marketing-equivalent model name or generic "supports research" flag. Example dimensions: `research.web`, `research.deep`, `research.multisource`, `research.private_sources`, `research.follow_up`, `research.files`, `research.citations`, `research.background`, `research.structured_result`. These are proposed capability descriptions for evaluation, not new enums currently wired in code.
+
+The requested **outcome** is independent of the provider: a report that answers the question, distinguishes findings from speculation, includes accessible primary-source citations with claim-to-evidence mapping, records unresolved questions and recommended next actions, and reports what was actually verified. Not every research task needs every field. Do not impose one universal output format until a real test requires it.
+
+**Whole-agent first.** If the selected provider can conduct multi-step search, inspect sources, synthesize and produce a complete research answer, delegate the whole job. Decompose into smaller steps **only** for a measured capability gap, a permission boundary, separable independent questions, budget or context constraints, or verification. System coordinates Work and evaluates outcomes; it does not need to reproduce the chosen agent's internal planning, search, subagents, progress UX or schedule.
+
+## 2. Source evidence and scope
+
+| Source | Revision / status | Established | Still unknown |
 | --- | --- | --- | --- |
-| [System dev ` WorkerPort](https://github.com/tsuuanmi/System/blob/f972061e3e43f13ec54ede263590043788f751b2/packages/work/src/ports.ts) | Current `f972061` | `WorkerPort.run`, `WorkerRequest`, `WorkerResult`, `settle`, `quota`, capabilities, Account identity. | A website/HTTP Worker is installed or has passed a real test. |
-| [System runtime](https://github.com/tsuuanmi/System/tree/f972061e3e43f13ec54ede263590043788f751b2/packages/runtime/src) and [README](../../packages/runtime/README.md) | Current | Claude Code and Codex CLIs; `runAttempt`, pinned worktrees, text/change distinction, cleanup and report parsing. | API-backed website-style transport exists today. |
-| [Architecture](../architecture/component-boundaries.md) and [ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md) | Current contract | Reuse selected Worker implementations; Work owns Attempts and authority. Browser execution is not currently wired. | New provider-specific code should be added before qualification. |
-| System V1 historical design | **Unpinned** | Prior V1 design discussions described `WebsiteCoreService → BrowserWebsiteProviderRuntime → ManagedBrowserWebsiteRuntime → State/AuthStore → ChatGPT/Gemini drivers`, browser-backed saved sessions, receipts and reconciliation. | **Not reverified on a reachable V1 SHA here**. Before treating performance, security or feature parity as evidence, obtain an immutable V1 commit/tag or archived source and verify exact `path:line` anchors and its working setup. |
-| [AGX README](https://github.com/xsser/agx/blob/51f8b9a823f64e67af7345398c587b745d1f6dc0/README.md), [WebChannel client](https://github.com/xsser/agx/blob/51f8b9a823f64e67af7345398c587b745d1f6dc0/src/agx_cli.py#L5701-L5766) | AGX `51f8b9a`, 2026-12-17 | Gemini Web transport, session-bound conversations and claimed separate website quota pool. | ChatGPT support, authorized automation, quota doubling, or better outcomes than a browser. |
-| [AGX MCP task lifecycle](https://github.com/xsser/agx/blob/51f8b9a823f64e67af7345398c587b745d1f6dc0/src/mcp_server.py#L1019-L1180), [model bridge](https://github.com/xsser/agx/blob/51f8b9a823f64e67af7345398c587b745d1f6dc0/src/model_bridge.py#L632-L665), [account pool](https://github.com/xsser/agx/blob/51f8b9a823f64e67af7345398c587b745d1f6dc0/src/account_pool.py#L1200-L1338) | AGX source | Async task/status/reply, prompt-tag/parser synthesized client-side tool calls, quota error classification and account cooldown. | Native tool-call equivalence, permission to extract browser credentials, or production robustness. |
-| [AGX PR #21](https://github.com/xsser/agx/pull/21) and [issue #20](https://github.com/xsser/agx/issues/20) | Open as checked 2026-12-20 | Reported relay subagents self-answering instead of forwarding, and a Windows browser sign-in rejection. | That proposed receipt checks are merged, unforgeable or fixed on every Host. |
+| [System WorkerPort](https://github.com/tsuuanmi/System/blob/f972061e3e43f13ec54ede263590043788f751b2/packages/work/src/ports.ts), [runtime](../../packages/runtime/README.md), [architecture](../architecture/component-boundaries.md) | System `dev` `f972061` (2026-12-20 baseline) | `WorkerPort.run`, `WorkerRequest`, `WorkerResult`, `settle`, `quota`; Claude Code/Codex adapters; Work owns Attempt. | A research-capable API, web or Dots adapter does *not* exist on this baseline. |
+| [RES-0007](RES-0007-official-research-runtime-benchmark.md), [RES-0004](RES-0004-protocols-and-package-boundaries.md), [ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md) | Current design | Paired, independently graded tasks, supported interfaces first and replaceable Workers. | Any particular worker wins before measurement. |
+| System V1 website worker approach | **Historical, V1 SHA not pinned** | Prior discussions describe browser-backed ChatGPT/Gemini sessions, provider drivers and recovery. | Exact source/behavior/test accounts; do **not** state any V1 `path:line` or V1 success rate before obtaining the source. |
+| [AGX](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0): [WebChannel](https://github.com/xsser/agx/blob/51f8b9a823f64e67af7345398c587b745d1f6dc0/src/agx_cli.py#L5701-L5766), [MCP tasks](https://github.com/xsser/agx/blob/51f8b9a823f64e67af7345398c587b745d1f6dc0/src/mcp_server.py#L1019-L1180), [bridge](https://github.com/xsser/agx/blob/51f8b9a823f64e67af7345398c587b745d1f6dc0/src/model_bridge.py#L632-L665) | `51f8b9a`, 2026-12-17 | Gemini Web via private BG3 GraphQL/WebChannel; downstream MCP/OpenAI-compatible interfaces; async task IDs and conversation binding; prompt-tag-synthesized client tools. | ChatGPT Web support, terms permission, "2× quota", latency, correctness, durable tool provenance. |
+| [OpenAI Responses API](https://developers.openai.com/api/docs/guides/migrate-to-responses), [web search](https://developers.openai.com/api/docs/guides/tools-web-search), [background mode](https://developers.openai.com/api/docs/guides/background) | Official docs consulted 2026-12-20 | Documented web search with sources, hosted tool capabilities, async request/retrieve/webhook flows. | Parity with paid ChatGPT website features or ChatGPT subscription quota. |
+| [Google Gemini Interactions API](https://ai.google.dev/gemini-api/docs/get-started), [Deep Research Max](https://ai.google.dev/gemini-api/docs/models/deep-research-max-preview-04-2026), [agent streaming](https://ai.google.dev/gemini-api/docs/streaming) | Official docs consulted 2026-12-20 | Managed multi-step Deep Research and background interactions with progress events / cited reports for eligible agents. | Particular account access, version stability, equivalence to Gemini Web Agent. |
+| [ChatGPT Dots guide](https://help.openai.com/en/articles/20001530-getting-started-with-your-dot), [Dots controls](https://help.openai.com/en/articles/20001529-dots-privacy-security-and-safety-faqs), [Dots task handoff](https://developers.openai.com/training/walkthroughs/dots/work-and-codex) | Official docs consulted 2026-12-20 | A persistent agent with cloud computer, connected apps, research, follow-up and ability to delegate to ChatGPT Work/Codex. | **No confirmed public programmatic third-party Dots task API** for System to submit, poll, resume, cancel and fetch receipts. Do not infer one. |
+| [AGX relay bypass PR #21](https://github.com/xsser/agx/pull/21), [Windows issue #20](https://github.com/xsser/agx/issues/20) | Open when investigated | Reported relay subagent locally self-answered without remote task; reported Windows Google sign-in rejection. | Fix merged, accurate result origin or universal portability. |
 
-The earlier System V1 repository state is not in the current `dev` tree; do not pass a recollection off as source-reviewed V1 code. Reconstruct its baseline in M0 or mark the V1 arm unavailable and report that limitation.
+A claim about Dots *having* a cloud browser does not mean System *has a supported remote control channel* to drive that browser. A ChatGPT Responses API integration is **not** a Dots integration. AGX's downstream OpenAI-compatible endpoint still executes **Gemini** upstream; it does not turn AGX into a ChatGPT Web adapter.
 
-## Paths to compare
+## 3. Candidate backend and execution modes
 
-| Path | Provider and upstream | Auth / cost boundary | Capabilities and limits | Status |
+| Candidate | Transport / how to delegate | Distinctive research strengths | Constraints / qualification | Status |
 | --- | --- | --- | --- | --- |
-| A: Current System | Claude Code/Codex supported CLIs through `WorkerPort` | CLI Account and provider-reported usage | Structured change/text results; exact candidate Check for changes | **Implemented on dev**; benchmark reference |
-| B: System V1 browser | ChatGPT and Gemini websites through browser/DOM (historical claim) | Saved website session / subscription, with browser-profile isolation | Potential access to website-only features and persistent conversations; DOM timing/recovery risks | **Historical, unverified at current SHA** |
-| C: ChatGPT supported API | OpenAI Responses API / official SDK | API key and API billing, **not ChatGPT subscription quota** | Structured events, function calling, streaming, model-specific tools, continued response context as documented | **Candidate**; qualify separately |
-| D: Gemini supported API | Google Gemini SDK / supported API, including Interactions where qualified | API key / API billing, **not Gemini website subscription quota** | Documented multimodal, tool and background features per chosen API/model | **Candidate**; qualify separately |
-| E: Gemini Web via AGX | AGX MCP or gateway → Gemini's private WebChannel/GraphQL | Google web session; provider terms and instability gate | Web Agent-specific experience claimed; AGX parser-mediated tool calls and remote conversation IDs | **Experimental only**, disabled by default |
-| F: ChatGPT Web protocol bridge | No AGX equivalent or supported direct web protocol established | Would involve ChatGPT website authentication/access restrictions | Unknown; must not infer from Gemini internals | **Not approved for implementation**. Only reassess if a provider-authorized integration and repeatable evidence exist. |
+| **ChatGPT API research** | Official Responses API + `web_search`, supported background requests | Structured results, sources, lifecycle IDs, webhooks/polling; portable SDK implementation | API billing, model/tool capabilities differ from ChatGPT consumer Web, user-specific ChatGPT memory/connected apps not inherited | Supported upstream; **System adapter candidate** |
+| **Gemini API Deep Research** | Official Gemini Interactions API / managed Deep Research agent | Native whole-task research, planning, long asynchronous jobs, progress and cited synthesis | Provider-agent features, model eligibility, retrieval and data controls require account-specific tests; API charges separate from web plan | Supported upstream; **System adapter candidate** |
+| **Gemini Web via AGX** | AGX MCP or HTTP → Gemini Web BG3 WebChannel | May reuse website agent/session features; direct event stream and task polling may avoid UI/DOM overhead | Unofficial upstream protocol, browser-session credential risk, AGX synthesized tool calls, model/effort drift, maintenance and provider permission | **Experimental, disabled and isolated** |
+| **ChatGPT Dots** | First-party Dots UI and documented user/messaging channels; an external task bridge **only if discovered and authorized** | Agent with memory, cloud browser, connected apps, ongoing research and follow-up; can delegate additional work | No verified third-party programmable submit/status/cancel API; long-running autonomous behavior, approval and receipt visibility differ; cannot assume deterministic Work reattachment | **Capability candidate, integration path unverified** |
+| **Permitted ChatGPT/Gemini browser** | V1-style browser or approved computer-use on the real consumer application | Subscription-backed website-only features, UI research modes, account-connected context, interactions not exposed in API | UI drift, login/security prompts, fragility, machine resources, reconciliation ambiguity, platform restrictions | **Retain as a comparative option**, qualify separately |
+| **Current CLI Workers** | Claude Code/Codex through existing `WorkerPort` | Already implemented; local repo access, structured text/change, testable development work | Not a claim of native website research equivalence; account/tool boundaries differ | Implemented comparison reference |
 
-For supported interfaces see [OpenAI Responses](https://developers.openai.com/api/docs/guides/migrate-to-responses), [OpenAI function calling](https://developers.openai.com/api/docs/guides/function-calling), and [Gemini API](https://ai.google.dev/gemini-api/docs/get-started). For the permission gate see [OpenAI Terms](https://openai.com/policies/terms-of-use/) and [Google Terms](https://policies.google.com/terms). An API compatibility layer does not transfer a website subscription allowance or authorize a private endpoint. The AGX "2x quota" claim is an upstream author's positioning, **not a measured or guaranteed increase**.
+Provider-specific quotas are **not interchangeable**. ChatGPT subscription access does not fund API requests; Gemini website allowances do not equal Gemini API allowances; Dots tasks delegated to ChatGPT Work/Codex can consume those products' limits. Do not assert subscription savings without measured, permitted workloads.
 
-## V1 vs current System vs transport-based candidates
+### ChatGPT Dots: explicit integration boundary
 
-| Concern | V1 browser approach (historical, verify M0) | Current dev (`f972061`) | Transport-backed candidate / what to prove |
+Dots is **a whole autonomous agent**, not simply a model name, protocol, or background mode. Evaluate **three** separate prospects, in order:
+
+1. **First-party user-directed Dots research:** The operator asks Dots for an authorized research report and supplies/returns result artifacts through a documented channel. This is useful as a benchmark and **assisted** backend, not proof of unattended System dispatch or deterministic recovery.
+2. **Sanctioned Dots interoperability:** Investigate whether the user's authorized configuration supports a documented task submission + status + output/receipt path through approved app/messaging channels, connectors or hosted interfaces. Record exact service documentation and tests; never equate a Slack/email message with reliable task acceptance until reconciled and permissioned. If no such integration exists, **mark `integration_unavailable`**, do not build around imagined endpoints.
+3. **API-equivalent substitute:** Compare Responses API with web search/background mode as a separate research backend; label it **OpenAI API**, never "Dots via API". It will not automatically inherit Dots memory, proactive scheduling or account-connected context.
+
+Dots may be **initiator** too: a user can ask their dot to coordinate an authorized System Work via an exposed approved System MCP/plugin **only if the integration and permissions are actually available**. In that direction, Dots is a **Caller**, not a System-controlled Worker. Do not create a second ledger or let the caller mark its own results verified.
+
+## 4. Browser automation vs direct transports: advantages and disadvantages
+
+This is a **hypothesis matrix** to test, not a measured ranking:
+
+| Dimension | Official API / managed-agent transport | AGX-style direct website transport | Authorized browser automation |
 | --- | --- | --- | --- |
-| Session identity | Browser profile + provider-native conversation | Claude/Codex Account and Attempt in Work ledger | Record remote conversation/response ID and *actual* provider/model as verified metadata. No silent model/tier downgrade. |
-| Execution | DOM automation plus receipts/recovery | `WorkerPort.run` delegates Claude/Codex CLI | Try a thin `WorkerPort` adapter; reuse `runAttempt` for text where its lifecycle fits. No second Work store. |
-| Long-running request | Page transitions and persisted receipt | One Attempt with cancellation and settle | Map gateway task ID and status onto the existing Attempt. Reattach before retry; never duplicate ambiguous submissions. |
-| Context continuity | Persistent provider conversation and browser state | Pinned Task, Memory and input Artifacts | Explicit `conversation_id` / `response_id` binding with account and Work; no cross-account continuation without supported semantics. |
-| Structured/tool action | UI behavior from provider site | CLI-native structured report and candidate Check | Compare native API tool calls to AGX prompt-tag parser; invalid/unattached calls fail closed. No unapproved client-side execution. |
-| Evidence | V1 receipt model requires source inspection | Work/Attempt record and Artifact provenance; Check only on exact candidate | Preserve authoritative Host record. Treat model output and AGX receipt text as *claims*, not trusted execution proof. |
-| Multi-account | Stored website logins | Explicit CLI Accounts and quota-aware selection | Reuse Work account policy. AGX cooldown is reference logic, not permission to rotate around provider limits. |
-| Failure | DOM drift, expired login, unknown completion | CLI quota/signout/cancel and settle | Test 401/403/429, 5xx, dropped stream, partial, bad tool arguments, changed model, orphaned AGX job, interrupted Host. |
-| Output | Website answer, potentially website-only agent features | Text Artifact or pinned change, independently checked as applicable | API output is not presumed equivalent to ChatGPT/Gemini web research or web sandbox capabilities. |
-| Isolation | Browser profiles and account state | CLI settings, DSH services; sandbox disabled in Development phase | No secret leakage to worker worktrees/logs. Sensitive data and remote egress remain disallowed in the phase. |
+| **Strengths** | Documented interfaces, typed events/IDs, easier observability, usually simpler reproducibility, SDK/webhook/poll options | Access to Gemini Web-native session/agent where available; event transport without DOM polling, reduced UI coupling | Uses actual product UX, subscription/website-only tools, sign-in/connected data in permitted sessions, supports workflows unavailable via APIs |
+| **Weaknesses** | API billing separate; feature, connected-app, memory and quota mismatch with consumer applications | Private endpoint and auth-cookie fragility, risk of policy conflict, difficult parity, synthesized tool-call drift, breaking backend changes | DOM/layout changes, pop-ups, MFA/manual handoff, heavier browser/CPU and frequent waiting, ambiguous success/partial state |
+| **Deep whole-task research** | Managed agents can execute multi-step tasks; prove supported limits and source quality | Claimed Gemini Web agent; prove actual model, tool and citation behavior | Product may have better native deep-research modes; manual UI might be required |
+| **Task ID / resume / cancel** | Often documented; check each API and retention window | AGX local task + remote conversation IDs; may be insufficient after lost remote state | Requires observed browser state/receipts; tabs or URLs alone do not establish completion |
+| **Security** | API credentials; manageable service identity and scopes | Website cookies/private protocol; requires high trust in dependency and explicit authorization | Persistent logged-in profile, device/session exposure and risky browser privileges; approvals remain needed |
+| **Maintenance** | SDK/API version changes, rate limits and hosted tool behavior | Reverse-engineered protocol shifts; higher vendor dependency risk | Selectors, interaction steps, site layout and anti-automation protections |
+| **Result evidence** | Structured sources or events when offered; still verify citations independently | Remote data + adapter parser; receipt text can be fabricated by model | Can capture UI evidence, but screenshots alone do not prove accurate research or completed effect |
+| **Best fit** | Programmatic, repeatable, measured research under supported terms | **Only** proven and permitted Gemini-Web-only capability | Authorized consumer-app capability unavailable from another interface |
 
-## Minimal integration seam (proposal, not implementation)
+**Dots is a separate fourth mode**, with strong autonomous continuity, memory and connected apps but currently unverified programmatic control. Its *first-party cloud browser* is owned by Dots; do not treat Dots itself as equivalent to a local System browser driver. Evaluate Dots both as a **research outcome producer** and, where supported, as a user-approved **Caller**.
 
-`Caller (MCP/CLI) → System Work/Attempt → selected WorkerPort → provider adapter → authorized upstream`.
+A direct transport may reduce UI control latency; it can also be **less capable** than the website's own Deep Research and plugins. A browser may be more resource-heavy but the *overall task* can still finish sooner if it uses a superior hosted agent. Judge verified end-to-end outcomes, not transport microbenchmarks alone.
 
-1. **Discovery and consent.** For each account/transport capture supported operation, model capability, data region, credentials handling, terms/permissions, quota visibility, real feature availability and whether a remote persistent conversation is permitted. Distinguish `installed`, `ready`, `qualified` and `authorized`. Default absent/disabled, fail closed on unknown permissions.
-2. **One thin transport adapter at a time.** Candidate A is an official SDK Worker for `produces: text` tasks; candidate B is an opt-in AGX process/MCP client for Gemini *only*. Reuse existing `WorkerPort` and DSH composition. Do not add a generic protocol adapter hierarchy, new package, MCP server, task ledger, scheduler or gateway unless measured requirements cannot be met by a single adapter.
-3. **Execution contract.** Translate Task, Memory and input texts, cancellation and optional model tier into a provider request. Return a valid text/report or `failed` with meaningful `unavailable` reason. Account selection remains with System; adapter cannot authorize an effect, declare a Verdict, or synthesize completed work.
-4. **Provenance and continuation.** Bind `Work ID / Attempt ID / account alias / upstream provider / requested model / actual reported model / transport / remote task ID / conversation ID / protocol revision / receipt or event ID / timestamps`. Redact secrets. Do not pretend `WorkerResult.model` (requested CLI model) is an actual-model attestation; decide if typed result metadata is needed **after** a fixture proves the gap. Recover from the stored remote coordinates before a retry, and hold `unknown` when the provider cannot establish outcome.
-5. **Output policy.** Prefer native structured function calls from supported APIs. Treat AGX's synthesized tool calls, tag parser and self-reported relay receipts as untrusted. Host verifies tool origin, allowed name, arguments, scope and requested user confirmation. Remote "succeeded" does not make a Work accepted.
-6. **Development scope.** Start with read-only/synthetic `brainstorm` or similar text steps and approved nonsensitive fixtures. `development` requires an actual controlled change and the repository Check; do **not** treat an AGX/ChatGPT text response as a captured change or a passing Check. `research` and `engineering` remain future workflows where not enabled.
-7. **Lifecycle.** Explicit startup/readiness/health, cancellation, settle, cleanup and restart test; no always-on public Tailscale Funnel, browser cookie export, automatic approval, raw provider token logging, or stealth routing. For AGX pin upstream SHA and monitor breaking updates. Reuse provider SDKs where possible.
+## 5. Integrate with today's System, not a new architecture
 
-## Reproducible benchmark and decision gates
+The existing `packages/work/src/ports.ts` contracts are the admission point. System owns Work/Attempt and accepted evidence; a research backend just executes a step and returns observations. DSH composes selected adapters. **No new runtime package or generic adapter interface is justified by this document alone.**
 
-**M0 — Reconstruct baselines and permission (required before any new Worker):**
-- Pin a reachable V1 tag/commit or archived snapshot; inspect actual ChatGPT/Gemini browser drivers, auth, receipt persistence, conversation affinity, ambiguity handling and rollback at `path:line`. If unavailable, record "**V1 baseline unavailable**", do not substitute memories or claim improvement over V1.
-- Pin System dev, AGX `51f8b9a`, SDK/CLI and test account versions. Establish permitted accesses and data boundaries independently for ChatGPT and Gemini; written decision for each path. Separate subscription and API budgets. Disallow unapproved website private-protocol experiments.
-- Record capability availability and expected features *as observed*; do not infer an account's model access from a static model alias.
+**Minimal research request (conceptual, not proposed as another ledger):** Task goal/question, allowed public/private sources, language and time scope, citation criteria, allowed connected apps, input/Memory Artifact references, deadline/budget, data-egress/authorization policy. Use current Work Task + Workflow fields where possible. Require the **selected capability**, not a preferred provider, except when an explicit provider is part of user intent.
 
-**M1 — Fixture adapters (separate follow-up PRs):**
-- First prove the lowest-integration-cost official ChatGPT API **or** Gemini API adapter with one `WorkerPort` text Work. Select which by measured need and existing SDK support. No generalized bridge required.
-- If authorization and value justify it, separately run AGX as an untrusted, pinned Gemini Web dependency through existing MCP/HTTP, not forked wholesale. No default install; credential access and remote gateway off unless explicitly enabled.
-- Synthetic tests: input mapping, streaming termination, cancellation, retry/reattach, real/claimed model mismatch, malformed tool call, quota cooldown and cross-account context. A fake is a contract test, not provider verification.
+**Adapter capability/receipt (conceptual fields; map to existing records first):** `provider`, `execution_mode` (api / managed_agent / browser / assisted), `account_alias`, `requested_model`, `actual_reported_model`, `capabilities_observed`, `remote_task_id`, `conversation_or_interaction_id`, `last_remote_status`, `origin_receipt`, `permission_scope`, `usage/cost when reported`, `timestamps`, `recovery_support`. Never add all these to `WorkerResult` by assumption; identify which current Artifacts and Attempt records already preserve them and prove a typed gap before a schema change.
 
-**M2 — Paired real-Host qualification (when authorized):**
-- Predeclare at least **24 paired, non-sensitive text/research-style questions per provider** across at least two categories: straightforward synthesis and multi-turn research with verifiable citations. Use the **same prompts, allowed tools, acceptance checks and time/budget** for feasible paths. Additional `development` tasks require an independently runnable implementation mechanism and exact Check.
-- For each provider compare official API vs its V1 browser arm **only if the V1 arm is available and permitted**; add AGX as a third *Gemini* arm only when gated. Also run current Claude/Codex Worker for an end-to-end System baseline, while **not claiming same-model parity across providers**.
-- Include at least one each of: cancel, restart while running, remote unknown outcome, expired authentication, exhausted quota, tool-call drift, resume conversation, wrong model, and attempted duplicate dispatch. Stop a path on first authorization breach, secret disclosure, fabricated provenance, unauthorized effect or confirmed duplicate non-idempotent execution.
-- Record per attempt: requested vs actual model, provider/version, transport, execution status, remote IDs, account alias, timestamps, task acceptance, independent citation/answer verification, p50/p95 latency, setup/worker wait, verified outcomes/hour, operator interventions, failures and **provider-reported** usage/cost. Unknown cost and token counts stay unknown.
-- Grade research answers blind to transport; treat partial outputs, refusals and failures in denominator. Report what each path cannot do (website-only deep research, long context, citation retrieval, file attachments, native tools). No winner without real Host evidence.
+**Research output:** response/report text; sources with URLs or exact document identifiers, access dates and what each supports; unknowns/limitations; citation integrity; failures/partial output; externally attestable IDs. System must verify citations independently where acceptance requires it. A model's "I visited" or AGX relay receipt string is not proof that a source was visited or a remote model was used.
 
-**M3 — Adopt, adapt or defer:**
-- **Adopt** a provider path only with documented permissions, successful real-Host lifecycle, reproducible verified-output gain at the chosen cost, and no regression in authorization/recovery/provenance. Select the smallest adapter with acceptable maintenance risk.
-- **Retain the browser** where supported and website-only outcomes are materially better; **retain current CLI** for code-changing Workers; **defer** ChatGPT website private-protocol bridging absent provider authorization. A gateway's familiar response shape never overrides those gates.
-- Roll back by disabling the single Worker/Profile row, settling its in-flight Attempts, preserving completed Work/Artifacts and allowing a new authorized Worker only after recovery. Do not rewrite existing Work to a new transport.
+**Lifecycle/authority:** discover → authorize → submit **once** → persist receipt → observe/reattach → obtain full/partial report → verify independently → deliver. Cancellation may be best-effort or unsupported per backend; disclose it and avoid claiming a stopped task. For an ambiguous dispatched task, hold/reconcile before retry. Consent for Dots/app actions or provider-authenticated browser access remains under provider and System authorization gates; no silent approval. A long-running Dots-originated follow-up never rewrites existing Work or starts an additional Work unless separately submitted/authorized.
 
-## Explicit exclusions
+**Do not force fake equivalence:** A Dots task may produce a document without exposing a machine-readable model or remote ID; an AGX tool call may be simulated via prompt tags; Gemini Interactions may stream source events; browser worker may have only UI artifacts. Represent unsupported fields as unknown and compare at the *verified outcome* layer, not invented provider telemetry.
 
-No promise of "2x quota"; no use of ChatGPT browser cookies, reverse-engineered private ChatGPT endpoints, quota circumvention, auto-login bypass, generalized cross-provider WebChannel, replacement of Work/Artifact/Verification ownership, secondary Work ledger, custom client-facing gateway, another scheduler, unconditional multi-account rotation, or unapproved browser/remote MCP deployment.
+## 6. Routing policy: capability first, implementation second
 
-## Research TODO / handoff
+Before selecting a worker, ask:
 
-- [ ] M0: Pin and review actual V1 source (or declare unavailable) with a V1 `path:line` comparison.
-- [ ] M0: Record provider-specific policy/permission decisions and official SDK/CLI capabilities.
-- [ ] M0: Inventory whether System's existing `WorkerPort` and host Profile already cover every proposed seam.
-- [ ] M1: Select **one** official API path for a minimal, opt-in `produces:text` Worker fixture.
-- [ ] M1: If justified, qualify AGX Gemini MCP vs AGX OpenAI-compatible gateway on the **same** Gemini account without trusting synthesized tool calls.
-- [ ] M2: Run paired tasks and failures on real Host; capture verified results and operator cost.
-- [ ] M3: Decide adopt/defer per provider and per feature; update owning package README and ADR only if evidence changes behavior.
+1. **Can a currently available, permitted research agent solve the whole task?** Prefer that direct delegation; avoid a bespoke coordinator or subagent tree.
+2. **What capability is actually required?** Public web search, multi-source deep research, accessible connected/private documents, source citations, multi-turn continuation, long-running follow-up, or real website-only interactions.
+3. **Which authorized interfaces provide it?** Choose from working SDK/API, Dots assisted/approved channels, approved browser, or gated AGX. Never select by provider label alone; account and actual model/tool availability are separate facts.
+4. **What are data access, cost, provenance and recovery trade-offs?** A path lacking a required guarantee is ineligible. Missing authorization is not a prompt to try a stealthier protocol.
+5. **Do actual paired results justify switching?** Prefer the simplest already-proven whole-task method. Do not degrade a successful worker simply to unify transports.
 
-**Relationship to existing work.** This narrows [RES-0007](RES-0007-official-research-runtime-benchmark.md) to explicit ChatGPT/Gemini transport candidates; it follows [RES-0004](RES-0004-protocols-and-package-boundaries.md) and [ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md). It does not supersede either, or amend System's current product requirements.
+The selection logic belongs with existing System capability matching and caller-owned Task intent. Provider adapters report *capabilities*, not acceptance decisions. Browser automation stays an eligible execution mode if it passes the same policy and evidence gates.
+
+## 7. M0–M3 implementation and evaluation plan
+
+### M0 — Baselines, capability inventory and permission (required)
+
+- [ ] Pin and inspect a reachable **System V1** commit/tag/archive for ChatGPT and Gemini browser drivers, session persistence, result receipts, authentication and recovery, with real `path:line`. If unavailable, say **"V1 baseline unavailable"**; do not claim a browser-vs-API win from recollection.
+- [ ] Pin System `dev`, provider API/SDK versions, AGX `51f8b9a` and live account features; check availability, API usage vs subscription quota, provider terms, data permissions and network boundaries. Stop any unauthorized private-protocol experiment.
+- [ ] **Dots discovery gate:** enumerate documented user interaction channels and look for *actually documented* third-party programmatic submit/status/result/cancel operations. Test any claimed integration only with explicit authorization; if absent, mark Dots an **assisted research producer**, not a working unattended adapter.
+- [ ] Define the first research task/answer-quality rubric and record target **capabilities** rather than forcing every provider to emulate one feature set.
+- [ ] Confirm whether `WorkerPort`, current record Artifacts and existing DSH Profile already cover proposed semantics before proposing a new type, plugin or package.
+
+### M1 — Smallest real Worker fixture(s), no generalized engine
+
+- [ ] Reuse one supported OpenAI Responses API **or** Gemini Interactions Deep Research backend (choose by proven capabilities and operator-approved cost) for **one complete `produces:text` Work** through the existing WorkerPort. Preserve source citations; validate report origin and cancellation/reattach limits.
+- [ ] Add the other official provider backend *only* when the first fixture demonstrates what can be shared versus what must remain provider-specific; use tiny adapters, not a new cross-provider gateway.
+- [ ] Evaluate Dots first as a **human-authorized whole-agent report producer** with export and source verification. Gate automated integration on a documented, working third-party channel; separately evaluate **Dots-as-Caller** only if System can expose an approved operation safely.
+- [ ] Only with explicit provider permission and a measurable unique capability, try pinned AGX as an **isolated Gemini-only** adapter (MCP vs its gateway). Do not copy cookies to worktrees, turn on public Funnel, fork AGX, or accept model-origin claims unverified.
+- [ ] Unit/fixture cases: invalid citation, omitted/forged remote ID, malformed tool-call envelope, fabricated model/usage, partial response, lost connection, resume with wrong account, hidden pending Dots approval. A fixture does not qualify a live integration.
+
+### M2 — Paired research benchmark, separate agent affordances
+
+- [ ] **Predeclare ≥24 eligible research tasks per provider** for available transport pairs: (a) short fact-finding with authoritative sources, (b) multi-hop comparative synthesis, (c) long-running Deep Research with citations, (d) authorized private/synthetic-document research where both paths have permission. Do **not** send private data to a backend lacking approved access.
+- [ ] Within each provider compare supported API/managed agent vs permitted V1 browser on the **same task and acceptance rubric**; Gemini may include AGX as a separately gated arm. Dots first-party results can enter an **assisted outcomes** arm; no unattended-speed/recovery parity claim unless a real programmatic integration exists. Current Claude/Codex Work remains a reference, not same-model equivalence.
+- [ ] Measure **end-to-end** verified answers/citations/claims, report completeness and factuality, accepted Works per hour and operator-minute, p50/p95 duration, account setup/intervention, timeout/failure/refusal, recovery and cancellation, actual accessible sources, total measured cost and quotas. Distinguish setup, transport, provider reasoning, browsing and verification durations.
+- [ ] Evaluate native agent abilities separately: follow-up research, user-controlled approval, persistent context, connected apps, provenance, multi-turn resume and website-only features. Benchmark browser CPU/memory/DOM stability vs direct transport overhead, but do not use raw latency alone to pick a winner.
+- [ ] Fault cases: 401/403/429, wrong capability/model, prompt-tag hallucinated tools, Dots approval hold, dropped stream, remote still running after Host restart, ambiguous acceptance, duplicate submission, expired session, incorrect or fabricated citations. Stop an arm on unauthorized effects, secret leakage or duplicate non-idempotent actions. Unknown cost is **unknown**, never zero.
+
+### M3 — Adopt / retain / defer per capability
+
+- [ ] Adopt a backend only when policy/permission, observed capability, real Host lifecycle, source verification, provenance/recovery and outcome-per-cost evidence justify it. Allow different best workers for web lookup, deep research, connected private research and ongoing follow-up.
+- [ ] Retain browser automation where it accesses **permitted, better** website features; retain full-agent Dots even if only user-directed/assisted; retain APIs where structured control wins. AGX can remain a replaceable experimental dependency or be rejected.
+- [ ] Disable/rollback by withdrawing the selected Worker/Profile capability, settling in-flight Attempts where possible and preserving the existing Work/Artifact ledger. Never rewrite pinned Work after a provider changes.
+- [ ] Change governing architecture/README/ADRs and production runtime in **separate implementation PR(s)** only for qualified gaps. Document explicit non-goals and remaining uncertain results.
+
+## 8. Decision criteria and hard exclusions
+
+**Favorable evidence:** One Work delegates a complete research question to a suitable existing agent, captures a credible report, verifies claim-to-source support, survives interruption without duplicate execution, and is demonstrably better or materially more capable for that workload than authorized baseline paths. A more sophisticated adapter is *not* automatically the better choice.
+
+**Disqualifying conditions:** Missing permission; inability to protect auth/connected-app data; no verifiable research source for tasks that require sources; fabricated provenance; unauthorized effects; provider mode or model silently switched; unreconciled repeated long-running task; no supported recovery where required.
+
+**Not in scope:** a custom universal WebChannel, ChatGPT private-endpoint reverse engineering, automated ChatGPT browser-cookie collection, quota circumvention, Dots impersonation or undocumented task API, another Web/MCP gateway, a new Work ledger, scheduler, subagent runtime, automatic decomposition, unconditional account failover, claim of "2× quota", or an unapproved public MCP/browser endpoint.
+
+**Relation to other work:** This is a focused evaluation under [RES-0007](RES-0007-official-research-runtime-benchmark.md) and [RES-0004](RES-0004-protocols-and-package-boundaries.md), governed by [ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md). It does not revise current production contracts or assert `research` is already implemented. 
