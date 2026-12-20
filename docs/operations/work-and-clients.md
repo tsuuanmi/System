@@ -98,7 +98,10 @@ criterion IDs follow the Workflow's declared order, unchanged; its title is
 already the pull request title and is the first field in a repair comment.
 Worker statements are inert fenced text: mentions, issue references and markup
 cannot act on GitHub. Only Worker statements have paths mapped to repository
-paths or redacted for other absolute paths. Memory is excluded. The Check gives
+paths or redacted for other absolute paths; a path under the home or the temporary
+directory is redacted wherever it stands, and so is one in the title. Memory is excluded:
+a line of it that a Worker's statement quotes verbatim (at least 20 characters) is posted
+as `[line of the Memory]`; a paraphrase is not caught. The Check gives
 its name, Verdict, commit, command and seconds; Work gives the ID, Workflow and
 version, tier, base commit, and each Attempt's Worker and usage in tokens,
 minutes and cost when supplied.
@@ -128,6 +131,32 @@ A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft
 by hand, with the same body described above. Failed Works, failed Checks and
 Workflows that change no repository publish nothing.
+
+## Ask for a review
+
+`review` is a Workflow that changes no repository. A Worker whose login wrote no
+Attempt of the change reads a pull request the Host recorded, at its head, against
+the Task, and the Host posts its text as one comment. A Coordinator submits it after
+a pull request is opened, and again after a repair or a human commit; the Host
+starts none.
+
+1. **Let an Account take it.** Give the capability `review.finding` to an Account
+   other than the one that writes ([setup](setup.md#carry-a-work)).
+2. **Submit.** Write `review.yml` with `title`, `reviews: <work id>` and optionally
+   `context` (what to look at), then
+   `system work submit --workflow review --task review.yml`. Give no repository or
+   ref. The Host refuses a Work that is unknown, has no recorded pull request or
+   whose pull request is not open, and pins the head it reads.
+3. **Read it.** `system work show --work <id>` gives the pull request, the comment's
+   URL and the model that wrote the review. The comment's first line names the role,
+   the Worker, its model, the review Work and the head. If posting failed, fix the
+   cause and run `system work publish --work <id>`; it posts one comment only.
+
+A review informs whoever merges: it says whether each criterion's evidence holds,
+what was run for real, which tests were deleted, skipped, loosened or isolated, and
+ranked findings. It is no Verdict, merges nothing and blocks nothing; the Coordinator
+still decides. It is about the head it read: a later push needs a new review. With
+only the writer's Account offering the capability, the Work fails and says so.
 
 ## Client compatibility
 

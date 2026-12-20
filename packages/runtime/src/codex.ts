@@ -249,7 +249,7 @@ async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, 
   }
   const log = handle.stdout()
   const parsed = parse(log)
-  const kept = { log, prompt: text, usage: { ...parsed.usage, durationMs: Date.now() - started } as WorkerResult['usage'] }
+  const kept = { log, prompt: text, usage: { ...parsed.usage, durationMs: Date.now() - started } as WorkerResult['usage'], ...(model === undefined ? {} : { model }) }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`

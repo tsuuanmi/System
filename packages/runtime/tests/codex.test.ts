@@ -34,6 +34,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   const result = await run({ mode: 'edit', criteria }, { tier: 'economy' })
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.summary, 'edited README')
+  assert.equal(result.model, 'small', 'the model passed to the CLI is reported')
   assert.equal(Object.hasOwn(seen().schema, '$schema'), false)
   assert.deepEqual(seen().schema.required, ['status', 'reason', 'criteria'])
   assert.deepEqual(result.report?.criteria, criteria)

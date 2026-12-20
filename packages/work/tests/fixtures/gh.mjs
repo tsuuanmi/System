@@ -7,6 +7,24 @@ const state = JSON.parse(readFileSync(file, 'utf8'))
 const args = process.argv.slice(2)
 const flag = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined
 const fail = (reason, code = 1) => { process.stderr.write(`${reason}\n`); process.exit(code) }
+if (args[0] === 'api' && args[1] === 'markdown') {
+  if (state.mode === 'exit-before-read') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
+  const input = JSON.parse(readFileSync(0, 'utf8'))
+  state.calls.push({ args, input })
+  writeFileSync(file, JSON.stringify(state))
+  if (state.mode === 'fail-render') fail('rendering failed')
+  const users = state.users ?? []
+  const lines = String(input.text).split('\n')
+  let open
+  const html = lines.map(line => {
+    const fence = /^\s*(`{3,}|~{3,})/.exec(line)
+    if (open) { if (fence && fence[1][0] === open[0] && fence[1].length >= open.length && /^\s*(`+|~+)\s*$/.test(line)) open = undefined; return '' }
+    if (fence) { open = fence[1]; return '' }
+    return line.split(/(`+)([^`]|[^`].*?[^`])\1(?!`)/).map((part, i) => i % 3 === 0 ? part.replace(/(?<![\w@/])@([A-Za-z0-9][\w-]*)/g, (found, name) => users.includes(name) ? `<a class="user-mention notranslate" href="https://github.com/${name}">@${name}</a>` : found) : '').join('')
+  }).join('\n')
+  process.stdout.write(`<p>${html}</p>\n`)
+  process.exit(0)
+}
 if (flag('--repo') !== 'test/project') fail('an explicit --repo test/project is required')
 const head = branch => spawnSync('git', ['--git-dir', state.remote, 'rev-parse', '--verify', `refs/heads/${branch}`], { encoding: 'utf8' })
 const select = value => Object.fromEntries(flag('--json').split(',').map(key => [key, value[key]]))

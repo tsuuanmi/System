@@ -387,7 +387,7 @@ async function turnOf(
     writeFileSync(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', { mode: 0o600 })
     Object.assign(login, { CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token!, CLAUDE_ENV_FILE: envFile })
   }
-  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, config.sandbox && request.produces !== 'text' ? await gitGuards(request.base!.repository) : []), null, 2)}\n`, { mode: 0o600 })
+  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, config.sandbox && request.base !== undefined ? await gitGuards(request.base!.repository) : []), null, 2)}\n`, { mode: 0o600 })
   const started = Date.now()
   let outcome: { exitCode: number | null; signal: string | null }
   const handle = (() => {
@@ -412,7 +412,7 @@ async function turnOf(
   const durationMs = Date.now() - started
   const parsed = parse(log, request.produces)
   const usage: WorkerResult['usage'] = { ...parsed.usage, durationMs }
-  const kept = { log, prompt: text, usage, ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
+  const kept = { log, prompt: text, usage, ...(model === undefined ? {} : { model }), ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`

@@ -67,6 +67,8 @@ export const attemptView = z
     output: id.optional(),
     /** What the Attempt cost, as the Runtime reported it. Absent when it reported nothing. */
     usage: usage.optional(),
+    /** The model the Runtime passed to its CLI for this Attempt; absent when it passed none. */
+    model: z.string().optional(),
   })
   .strict()
 
@@ -103,11 +105,15 @@ export const pullRequestDestination = z.object({ remote: z.string().min(1).regex
 export const publicationAttempt = z.object({
   at: z.string(), outcome: z.enum(['opened', 'found', 'failed']), reason: z.string().optional(),
   commit: sha.optional(), number: count.optional(), url: z.string().optional(),
+  /** The URL of the comment a review Work posted. */
+  comment: z.string().optional(),
 }).strict()
 export const publicationView = z.object({
   destination: pullRequestDestination.optional(), owner: id.optional(),
   attempts: z.array(publicationAttempt), number: count.optional(), url: z.string().optional(),
   repository: z.string().optional(),
+  /** The URL of the one comment a review Work posted on the pull request. */
+  comment: z.string().optional(),
   /** Observed only for this response, never stored. */
   state: z.enum(['open', 'draft', 'closed', 'merged', 'unknown']).optional(), reason: z.string().optional(),
 }).strict()
@@ -137,6 +143,8 @@ export const workView = z
     result: id.optional(),
     check: checkVerdict.optional(),
     repairs: id.optional(),
+    /** A review Work: the Work whose pull request it reads, the pull request, and the head it was pinned to. */
+    reviews: z.object({ work: id, number: count, url: z.string(), head: sha, mergeBase: sha }).strict().optional(),
     publication: publicationView.optional(),
     /** `none` for prose; `blocked` when the Check failed; `done` when the candidate is on `branch`. */
     integration: z.object({ state: z.enum(['none', 'pending', 'blocked', 'done']), branch: z.string().optional() }).strict(),
@@ -192,7 +200,7 @@ export const operations = {
       .object({
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
         task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
-        workflow: z.enum(['development', 'brainstorm']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis.'),
+        workflow: z.enum(['development', 'brainstorm', 'review']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work.'),
         project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. Omit with repository.'),
         ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development. It is pinned to a commit at admission.'),
         tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),

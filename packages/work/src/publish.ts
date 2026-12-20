@@ -1,11 +1,11 @@
 /** The first external Effect: git pushes and GitHub CLI calls, outside the record-writing lane. */
 import { execFile } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
 import { promisify } from 'node:util'
 import { z } from 'zod'
-import { git, GitError, snapshot } from '@system/git'
+import { git, GitError, resolve, snapshot, type GitTree } from '@system/git'
 import type { WorkView } from '@system/api'
 import type { WorkState } from './record.ts'
 import type { Criterion, Task } from './task.ts'
@@ -17,9 +17,15 @@ type PullRequest = z.infer<typeof prSchema>
 type Outcome = NonNullable<WorkView['publication']>['attempts'][number]
 const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
-async function gh(args: string[]): Promise<string> {
+const gh = (args: string[]): Promise<string> => ghRun(['pr', ...args])
+
+async function ghRun(args: string[], input?: string): Promise<string> {
   try {
-    return (await run('gh', ['pr', ...args], { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: 20_000, maxBuffer: 4 * 1024 * 1024 })).stdout.trim()
+    const call = run('gh', args, { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: 20_000, maxBuffer: 4 * 1024 * 1024 })
+    // A `gh` that exits before it reads closes the pipe: the write then fails with EPIPE, and the exit status is the answer.
+    call.child.stdin?.on('error', () => {})
+    if (input !== undefined) call.child.stdin?.end(input)
+    return (await call).stdout.trim()
   } catch (error) {
     const failure = error as Error & { code?: string | number; stderr?: string }
     throw new Error(failure.code === 'ENOENT' ? 'gh is not installed' : (failure.stderr || failure.message).trim())
@@ -35,6 +41,115 @@ function remoteGit(repository: string, args: string[]): Promise<string> {
 export async function repairHead(repository: string, remote: string, branch: string) {
   await remoteGit(repository, ['fetch', '--no-tags', '--', remote, `refs/heads/${branch}`])
   return snapshot(repository, 'FETCH_HEAD')
+}
+
+/** The head of a pull request's branch and its merge base with the base branch, both as the remote has them now. Nothing is branched or pinned. */
+export async function reviewHead(repository: string, remote: string, branch: string, base: string): Promise<{ head: GitTree; mergeBase: string }> {
+  const head = await repairHead(repository, remote, branch)
+  await remoteGit(repository, ['fetch', '--no-tags', '--', remote, `refs/heads/${base}`])
+  const tip = await resolve(repository, 'FETCH_HEAD')
+  if (!tip) throw new Error(`the base branch ${base} has no commit on ${remote}`)
+  let mergeBase: string
+  try {
+    mergeBase = (await git(repository, ['merge-base', head.commit, tip])).trim()
+  } catch {
+    throw new Error(`the head ${head.commit} and the base branch ${base} have no merge base`)
+  }
+  return { head, mergeBase }
+}
+
+/** A mention of a user or team notifies them: put each one outside a code block and a code span in a code span, where it is shown and notifies nobody. A fenced block ends at a fence of its own character at least as long as the one that opened it; a code span ends at the next run of backticks of exactly its length. */
+export function inertMentions(text: string): string {
+  const mention = /(?<![\w@/])@[A-Za-z0-9][\w-]*(?:\/[\w.-]+)?/g
+  const inline = (chunk: string): string => {
+    const parts: { text: string; code: boolean }[] = []
+    const loose: number[] = []
+    let plain = ''
+    for (let at = 0; at < chunk.length;) {
+      if (chunk[at] !== '`') { plain += chunk[at++]; continue }
+      const run = /^`+/.exec(chunk.slice(at))![0].length
+      let close = -1
+      for (let from = at + run, next; (next = chunk.indexOf('`', from)) !== -1; from = next + (/^`+/.exec(chunk.slice(next))![0].length)) {
+        if (/^`+/.exec(chunk.slice(next))![0].length === run) { close = next; break }
+      }
+      if (close === -1) { plain += '`'.repeat(run); loose.push(run); at += run; continue }
+      if (plain) parts.push({ text: plain, code: false })
+      plain = ''
+      parts.push({ text: chunk.slice(at, close + run), code: true })
+      at = close + run
+    }
+    if (plain) parts.push({ text: plain, code: false })
+    let width = 1
+    while (loose.includes(width)) width++
+    const tick = '`'.repeat(width)
+    return parts.map((part, index) => part.code ? part.text : part.text.replace(mention, (found, offset: number) => {
+      const before = offset > 0 ? part.text[offset - 1] === '`' : index > 0
+      const after = offset + found.length < part.text.length ? part.text[offset + found.length] === '`' : index < parts.length - 1
+      return `${before ? ' ' : ''}${tick}${found}${tick}${after ? ' ' : ''}`
+    })).join('')
+  }
+  const out: string[] = []
+  let pending: string[] = []
+  let fence: { char: string; length: number } | undefined
+  const flush = () => { if (pending.length) out.push(inline(pending.join('\n'))); pending = [] }
+  for (const line of text.split('\n')) {
+    if (fence) {
+      out.push(line)
+      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
+      if (close && close[1]![0] === fence.char && close[1]!.length >= fence.length) fence = undefined
+      continue
+    }
+    const open = /^\s*(`{3,}(?=[^`]*$)|~{3,})/.exec(line)
+    if (open) { flush(); out.push(line); fence = { char: open[1]![0]!, length: open[1]!.length }; continue }
+    pending.push(line)
+  }
+  flush()
+  return out.join('\n')
+}
+
+/** Ask the git host to render a Markdown body, as it would a comment on the repository, and answer whether the rendering holds a link that notifies a user or a team. Nothing is posted. The text goes in a JSON body on standard input, never as an argument. */
+export async function rendersMention(repository: string, body: string): Promise<boolean> {
+  const html = await ghRun(['api', 'markdown', '--input', '-'], JSON.stringify({ mode: 'gfm', context: repository, text: body }))
+  return /<[^>]*\bclass="[^"]*\b(?:user|team)-mention\b/.test(html)
+}
+
+/** A text fenced with a fence longer than any run of backticks in it, so nothing inside is rendered. */
+const fenced = (text: string): string => {
+  const fence = '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map(match => match[0].length + 1)))
+  return `${fence}\n${text}\n${fence}`
+}
+
+const shownAsWritten = 'This text is shown as written, because rendered it would notify a user or a team.'
+const fieldsShownAsWritten = 'The fields are shown as written, because rendered they would notify a user or a team.'
+
+/** The one rule for what the Host posts: ask the git host how the usual text renders, and post the usual text unless it would notify, then the form that cannot. */
+async function chosen(repository: string, usual: string, safe: () => string): Promise<string> {
+  return await rendersMention(repository, usual) ? safe() : usual
+}
+
+/** The first line of a review's comment: the role, the Worker and its model, the review Work and the head it read. */
+export const reviewLine = (worker: string, model: string | undefined, work: string, head: string): string =>
+  `Reviewer: ${worker}, model ${model ?? 'not reported'}; review Work ${work}; head ${head}`
+
+/** Post a review as one comment, unless the pull request already holds it: the answer of an earlier post may have been lost. */
+export async function postReview(repository: string, number: number, line: string, text: string): Promise<Omit<Outcome, 'at'>> {
+  let pr: PullRequest | undefined
+  try {
+    const found = (current: PullRequest) => current.comments?.find(comment => comment.body.split('\n')[0] === line)
+    pr = await readPullRequest(repository, number, true)
+    const earlier = found(pr)
+    if (earlier) return { outcome: 'found', number, url: pr.url, comment: earlier.url }
+    const body = text.trim()
+    const usual = `${line}\n\n${inertMentions(body)}\n`
+    const posting = await chosen(repository, usual, () => `${line}\n\n${shownAsWritten}\n\n${fenced(body)}\n`)
+    await withBody(posting, file => gh(['comment', String(number), '--repo', repository, '--body-file', file]))
+    pr = await readPullRequest(repository, number, true)
+    const posted = found(pr)
+    if (!posted) throw new Error('the git host did not return the posted comment')
+    return { outcome: 'opened', number, url: pr.url, comment: posted.url }
+  } catch (error) {
+    return { outcome: 'failed', reason: message(error), number, ...(pr ? { url: pr.url } : {}) }
+  }
 }
 
 /** Read the named remote, never infer a GitHub repository from the working directory. */
@@ -68,21 +183,35 @@ async function withBody<T>(body: string, use: (file: string) => Promise<T>): Pro
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
-/** Task and evidence only. Prompts supply the working-directory mapping, never their Memory. */
-export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[]): string {
-  const roots = [admitted.repository, ...prompts.map(prompt => /^Your working directory is (.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
-  const statement = (text: string): string => {
-    for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
-    text = text.replace(/(^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/gm, '$1[path outside repository]')
-    const fence = '`'.repeat(Math.max(3, ...[...text.matchAll(/`+/g)].map(match => match[0].length + 1)))
-    return `${fence}\n${text}\n${fence}`
+/** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path becomes `[path outside repository]`. */
+export function repositoryPaths(text: string, prompts: string[], repository?: string): string {
+  const roots = [repository, ...prompts.map(prompt => /^Your working directory is (\/.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
+  for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
+  for (const machine of [homedir(), tmpdir()]) {
+    if (machine.length <= 1) continue
+    const escaped = machine.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    text = text.replace(new RegExp(`(?<![\\w.~-])${escaped}(?![\\w.-])[^\\s"'\`<>)\\]},;|*]*`, 'g'), '[path outside repository]')
   }
+  return text.replace(/(^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/gm, '$1[path outside repository]')
+}
+
+/** Each line of the Memory a Work was given, as it stands verbatim in a Worker's text, becomes `[line of the Memory]`. A line counts when, trimmed and without a leading list marker, it has at least 20 characters. A paraphrase is not caught. */
+export function withoutMemory(text: string, memory?: string): string {
+  if (!memory) return text
+  const lines = [...new Set(memory.split('\n').map(line => line.trim().replace(/^(?:[-*+]|\d+[.)])\s+/, '').trim()).filter(line => line.length >= 20))].sort((a, b) => b.length - a.length)
+  for (const line of lines) text = text.replaceAll(line, '[line of the Memory]')
+  return text
+}
+
+/** Task and evidence only. Prompts supply the working-directory mapping, never their Memory. */
+export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[], fieldsFenced = false, memory?: string): string {
+  const statement = (text: string): string => fenced(repositoryPaths(withoutMemory(text, memory), prompts, admitted.repository))
   const fields = Object.entries(admitted.workflow.task ?? {}).flatMap(([name, field]) => {
     if (!Object.hasOwn(task, name) || (name === 'title' && !admitted.repair)) return []
     const value = task[name]!
     const text = field.kind === 'criteria' ? (value as Criterion[]).map(c => `- \`${c.id}\`: ${c.requirement}`).join('\n')
       : field.kind === 'list' ? (value as string[]).map(entry => `- ${entry}`).join('\n') : value
-    return [`**${name}**\n\n${text}`]
+    return [`**${name}**\n\n${fieldsFenced ? fenced(String(text)) : text}`]
   })
   const reports = view.steps.filter(step => step.kind === 'worker').flatMap(step => step.attempts.map(attempt => {
     const report = attempt.report
@@ -110,7 +239,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   }))
   return [
     `System Host: Work ${view.id}`,
-    '## Task', ...fields,
+    '## Task', ...(fieldsFenced ? [fieldsShownAsWritten] : []), ...fields,
     "## Worker's report", "The Worker's own statement, not a Verdict.", ...reports,
     '## Check', checkText,
     '## Work', `Work: \`${view.id}\``, `Workflow: ${view.workflow.id}, version ${view.workflow.version}`,
@@ -118,7 +247,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   ].join('\n\n') + '\n'
 }
 
-export async function publishCandidate(work: WorkState, repository: string, body: string, title: string): Promise<Omit<Outcome, 'at'>> {
+export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string): Promise<Omit<Outcome, 'at'>> {
   const { view, admitted } = work
   const destination = admitted.destination!
   const branch = admitted.repair?.branch ?? `system/${view.id}`
@@ -142,11 +271,12 @@ export async function publishCandidate(work: WorkState, repository: string, body
       throw error
     }
     pushed = view.candidate!.commit
+    const posting = await chosen(repository, body(false), () => body(true))
     if (admitted.repair) {
-      await withBody(body, file => gh(['comment', String(pr!.number), '--repo', repository, '--body-file', file]))
+      await withBody(posting, file => gh(['comment', String(pr!.number), '--repo', repository, '--body-file', file]))
       return { outcome: 'found', commit: pushed, number: pr!.number, url: pr!.url }
     }
-    await withBody(body, file => gh(['create', '--repo', repository, '--head', branch, '--base', destination.base, '--draft', '--title', title, '--body-file', file]))
+    await withBody(posting, file => gh(['create', '--repo', repository, '--head', branch, '--base', destination.base, '--draft', '--title', title, '--body-file', file]))
     // Read back the identity. If this answer is lost, the next try finds the same PR before creating anything.
     pr = await findPullRequest(repository, branch, destination.base)
     if (!pr) throw new Error('the git host did not return the created pull request')

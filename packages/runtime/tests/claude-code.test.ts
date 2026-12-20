@@ -157,7 +157,8 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   const seen = (): Seen => JSON.parse(readFileSync(out, 'utf8'))
   const model = () => seen().argv[seen().argv.indexOf('--model') + 1]
 
-  assert.equal((await run(one!, {}, 'economy')).status, 'succeeded')
+  const economy = await run(one!, {}, 'economy')
+  assert.deepEqual([economy.status, economy.model], ['succeeded', 'haiku'], 'the model passed to the CLI is reported')
   const { env, envFile, settings } = seen()
   const dir = join(home, 'accounts', 'claude-code', '1')
   assert.deepEqual([env.CLAUDE_CONFIG_DIR, env.CLAUDE_CODE_OAUTH_TOKEN, env.HOME, model()], [dir, 'token-one', process.env.HOME, 'haiku'])
@@ -372,4 +373,22 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' })
   assert.deepEqual([blocked.status, blocked.reason], ['failed', 'the Worker is blocked: needs a decision'])
   assert.deepEqual(readdirSync(root), [])
+})
+
+test('a text step that names a repository runs in a checkout of its commit, is given the evidence, and throws away what it writes', BOUND, async (t) => {
+  const { repo, root, worker, instructions, seen } = await setup(t, { sandbox: true })
+  const branches = git(repo, 'branch', '--list')
+  const request = await makeRequest(repo, { step: 'review', attempt: 'w-2.review.1', produces: 'text', evidence: 'Head you read: the-head\nPull request: #7', instructions: instructions({ mode: 'text', text: 'A review.' }, 'Review it.') })
+  delete (request as { check?: unknown }).check
+  const result = await worker.run(request)
+  assert.deepEqual([result.status, result.text, result.change], ['succeeded', 'A review.', undefined], result.reason)
+  const observed = seen()
+  assert.ok(observed.entries.includes('README.md'), 'a file of the head is there to read')
+  assert.equal(observed.git, true)
+  assert.equal(observed.cwd, join(root, 'w-2.review.1', 'work'))
+  assert.match(observed.prompt, new RegExp(`git checkout of commit ${request.base.commit}; what you change there is thrown away`))
+  assert.match(observed.prompt, /Evidence:\nHead you read: the-head\nPull request: #7/)
+  assert.ok(observed.settings.sandbox.filesystem.denyWrite.length > 0, "the repository's git directory is guarded as for a change")
+  assert.deepEqual([worktrees(repo), git(repo, 'status', '--short', '--untracked-files=all'), git(repo, 'branch', '--list'), existsSync(join(repo, 'discard.txt')), readdirSync(root)], [1, '', branches, false, []])
+  assert.equal(git(repo, 'rev-parse', 'HEAD').trim(), request.base.commit)
 })
