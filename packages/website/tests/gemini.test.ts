@@ -13,7 +13,7 @@ import { apply, geminiWorkers, type GeminiConfig } from '../src/gemini.ts'
 
 const accounts = [{ ref: 'gemini-website/1', cookiesRef: 'GEMINI_WEBSITE_COOKIES_1' }]
 const credentials = { async resolve() { return undefined } }
-const COOKIE = '__Secure-1PSID=test-login; __Secure-3PSID=test-3p; __Secure-1PSIDTS=test-ts; __Secure-1PSIDCC=test-cc; SAPISID=test-signing; __Secure-1PAPISID=test-1pa; __Secure-3PAPISID=test-3pa'
+const COOKIE = '__Secure-1PSID=test-login-value-0123456789; __Secure-3PSID=test-3p-value-0123456789; __Secure-1PSIDTS=test-ts-value-0123456789; __Secure-1PSIDCC=test-cc-value-0123456789; SAPISID=test-signing-value-0123456789; __Secure-1PAPISID=test-1pa-value-0123456789; __Secure-3PAPISID=test-3pa-value-0123456789'
 const SIGNATURE = '2//testWebsiteSignature01234567890+M='
 const PREFIX = '/_/BardChatUi'
 const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
@@ -267,7 +267,7 @@ test('cookies never enter returned text, reason, summary, log or prompt even whe
     const { worker, sent } = await setup(t, res => {
       if (kind === 'failure') res.writeHead(500).end(`server echoed ${COOKIE}`)
       else {
-        const event = frame(kind === 'cut' ? 'RUNNING' : 'COMPLETED', `Echo: ${COOKIE}; test-signing`)
+        const event = frame(kind === 'cut' ? 'RUNNING' : 'COMPLETED', `Echo: ${COOKIE}; test-signing-value-0123456789`)
         event.data.generate.turn.currentTurnIdentifiers.conversationId = `c_echo_${COOKIE}`
         if (kind === 'cut') res.end('[' + JSON.stringify(event) + ',{"data":')
         else res.end(JSON.stringify([event]))

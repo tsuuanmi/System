@@ -14,7 +14,7 @@ creates no worktree. Work owns routing and Attempt records.
 `GeminiConfig`; [`@system/website/chatgpt`](src/chatgpt.ts) exports the
 `chatgpt-website` row and its `ChatgptConfig`. Each exports the config parser used
 when the row mounts, and each Account implements [`WorkerPort`](../work/src/ports.ts),
-including its `secrets()` (the Cookie header and each cookie value, so the Host can
+including its `secrets()` (the Cookie header and each cookie value of 20 characters or more, so the Host can
 withhold them from anything it publishes; an unreadable credential gives none,
 and the call never throws).
 This is layer 2: it imports `work` for that port and the pure shared
@@ -96,9 +96,12 @@ that Account’s credential with the fresh complete Cookie header. Keep the same
 Account reference; the credentials service reloads the file for later Attempts.
 AGX names `__Secure-1PSID`, `__Secure-3PSID`, `__Secure-1PSIDTS` and
 `__Secure-1PSIDCC` as core login cookies. Copy the complete header, since the
-website may require more. Cookie values are redacted from the model prompt and
-all recorded strings, including echoed website responses. Treat the credential
-file and browser's login files as secrets.
+website may require more. The Cookie header and every cookie value of 20
+characters or more are redacted from the model prompt and all recorded strings,
+including echoed website responses. A shorter value is a setting such as `1` or
+`true`, not a credential: redacting it would corrupt the answer, and the Host
+ignores values that short too. Treat the credential file and browser's login
+files as secrets.
 
 ## One Attempt
 
