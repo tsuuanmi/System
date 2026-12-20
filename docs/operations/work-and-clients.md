@@ -53,6 +53,27 @@ rules make one that can be met.
 3. Keep the Work ID and admission receipt. If the call drops before the response,
    resolve the original request or look up the existing Work before resubmitting.
 
+## Ask for research
+
+A Coordinator submits `workflow: research` with a Task: required `title` (one
+line) and `goal` (the question as text), optional `context` (text) and
+`constraints` (a list). Submit without `repository`, `ref` or `project`: this Work
+has no repository or Project Memory. Use `investigate` with the same Task for one
+report instead of two investigations and a synthesis.
+
+The Host needs Accounts offering `research.investigate` and `research.synthesis`.
+Give `research.investigate` only to Accounts whose Worker can open sources:
+today a Codex Worker has a web tool and a Claude Code Worker has none
+([Runtime tools](../../packages/runtime/README.md)). System grants no extra tools
+and fetches no pages. The investigation instructions require opened sources,
+addresses and verbatim quotations; a Worker with no source access says so first.
+The synthesis reads both reports and preserves the evidence for claims it keeps.
+
+Read the last text Artifact through `work.show`'s `result` and `artifact.read`.
+The Host does not check citations; success records that the text steps finished,
+and acceptance remains unverified. The [Workflow definitions](../../packages/work/README.md#investigate-and-research)
+name the steps and the rules for composition.
+
 ## Reopen and decide
 
 | What the record says | What to do |

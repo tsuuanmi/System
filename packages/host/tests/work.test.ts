@@ -263,8 +263,8 @@ test('a home has one Host: a second one does not start, and SIGTERM stops the fi
   assert.equal(host(home, 'check').status, 0)
 })
 
-test('a brainstorm Work without a repository stores its synthesis and gives it both idea texts', { timeout: 240_000 }, async (t) => {
-  const { home } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }])
+test('brainstorm, research and investigate Works store their final texts and supply the earlier texts', { timeout: 240_000 }, async (t) => {
+  const { home } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis'] }])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   await serve(t, home)
   const client = await connect(t, home)
@@ -285,6 +285,25 @@ test('a brainstorm Work without a repository stores its synthesis and gives it b
   const told = (await call(socketPath(home), 'artifact.read', { artifact: synthesis.attempts[0]!.prompt! })).text
   assert.match(told, /Text of step idea-a:\nFirst proposal\./)
   assert.match(told, /Text of step idea-b:\nSecond proposal\./)
+  const reports = { 'lane-a.report': 'First report with sources.', 'lane-b.report': 'Second report with sources.', synthesis: 'Combined report.', report: 'One report with sources.' }
+  const submissions = []
+  for (const workflow of ['research', 'investigate']) {
+    submissions.push(await client.call('work_submit', { workflow, task: { title: 'Answer a question.', goal: `What is known?\nFAKE ${JSON.stringify({ mode: 'text', texts: reports })}` } }))
+  }
+  assert.deepEqual(submissions.map(result => result.isError), [undefined, undefined], JSON.stringify(submissions))
+  for (const [index, steps] of [['lane-a.report', 'lane-b.report', 'synthesis'], ['report']].entries()) {
+    const done = await finished(home, submissions[index]!.structuredContent.work)
+    assert.equal(done.status, 'succeeded', done.reason)
+    assert.deepEqual(done.steps.map(step => step.id), steps)
+    assert.deepEqual(done.steps.map(step => step.attempts.map(attempt => attempt.status)), steps.map(() => ['succeeded']))
+    assert.deepEqual([done.repository, done.project, done.memory, done.candidate, done.check, done.integration], [undefined, undefined, undefined, undefined, undefined, { state: 'none' }])
+    assert.equal((await client.call('artifact_read', { artifact: done.result! })).structuredContent.text, index === 0 ? reports.synthesis : reports.report)
+    if (index === 0) {
+      const prompt = (await call(socketPath(home), 'artifact.read', { artifact: done.steps[2]!.attempts[0]!.prompt! })).text
+      assert.match(prompt, /Text of step lane-a\.report:\nFirst report with sources\./)
+      assert.match(prompt, /Text of step lane-b\.report:\nSecond report with sources\./)
+    }
+  }
 })
 
 test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 120_000 }, async (t) => {

@@ -201,14 +201,14 @@ export const operations = {
   }),
   'work.submit': operation({
     summary:
-      'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm. ' +
+      'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers a question from sources; research combines two investigations into one report. ' +
       'The same request, or the same key, returns the Work already admitted instead of a second one.',
     read: false,
     params: z
       .object({
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
         task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
-        workflow: z.enum(['development', 'brainstorm', 'review']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work.'),
+        workflow: z.enum(['development', 'brainstorm', 'review', 'investigate', 'research']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; investigate answers a question from sources; research combines two investigations into one report.'),
         project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. Omit with repository.'),
         ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development. It is pinned to a commit at admission.'),
         tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),

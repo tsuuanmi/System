@@ -19,7 +19,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from sources; `research`: two investigations and a synthesis. |
 | `src/processes.ts` | Process settlement shared by Worker adapters and the Check runner through `@system/work/processes`. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
 
@@ -78,7 +78,7 @@ a record admitted without a Project name shows none.
 
 `work.submit` takes a Task object matching the pinned Workflow's `task` declaration.
 Development requires `title`, `goal` and `acceptance`; `context` and `constraints`
-are optional. Brainstorm declares the same fields except `acceptance`. No Workflow
+are optional. Brainstorm, investigate and research declare the same fields except `acceptance`. No Workflow
 declares `repairs`. The tier, Workflow, repository, ref and Project remain submission
 parameters, and Memory stays separate.
 
@@ -286,25 +286,60 @@ steps:
 | `produces` on a Worker step | `change` by default, or `text`. |
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
+| A step of `kind: workflow` | Only `id`, `kind` and `uses`: the ID of another distributed Workflow. Its steps replace this step when the files load. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there. JSON is a part of YAML, so the same reader
-takes JSON. One schema, `workflowSchema` in `src/record.ts`, checks a file and the
-definition a Work pins, which the Work's first event stores as JSON. A field the
-schema lacks, a key written twice or a file not named for its `id` refuses the
-file. A changed file reaches only the Works admitted afterwards.
+takes JSON. `workflowFileSchema` in `src/workflows.ts` checks the file;
+`workflowSchema` in `src/record.ts` checks the expanded definition. The first event
+of a Work pins that expanded definition as JSON: only worker and check steps,
+with no extra fields, events or Works. A changed file reaches only later admissions.
+
+A file step `{ id: lane, kind: workflow, uses: investigate }` expands in place,
+in order. Each inner ID and each inner `reads` reference gets the prefix `lane.`.
+A later step reading `lane` reads the last expanded step, which must produce text.
+Only one level is allowed: the used Workflow holds no workflow step, including a
+reference to itself. Every step gets the using Workflow's one Task. Its declaration
+must include every required field of the used Workflow as required and of the same kind.
+
+Refusals name the file and reason: an unknown field, duplicate YAML key, wrong
+filename, unknown `uses`, a used Workflow holding a workflow step, a file step ID
+with a dot, duplicate step IDs, an incompatible required Task field, or reading a
+used Workflow whose last step produces no text. Step IDs must also be distinct in
+the pinned definition. Prose and `reads` rules apply to the expanded list.
 
 A Workflow has one of two kinds: every step is a Worker that produces a text
 (a **prose** Workflow), or no step produces a text or has `reads`. A mix is
 refused. A prose Workflow has no Check step.
 
-`work.submit` takes `workflow: development` (the default) or `brainstorm`.
+`work.submit` takes `workflow: development` (the default), `brainstorm`, `review`,
+`investigate` or `research`.
 [`brainstorm.yml`](workflows/brainstorm.yml), version 2, runs `idea-a` and `idea-b`
 with capability `brainstorm.idea`, each committing to one proposal, then
 `synthesis` with capability `brainstorm.synthesis`, reading both proposals and
 recommending one course. The idea steps receive no inputs from each other.
 Steps run one after the other.
+
+### `investigate` and `research`
+
+[`investigate.yml`](workflows/investigate.yml), version 1, runs one text step,
+`report`, with capability `research.investigate`. Its Task declares required
+`title` (line) and `goal` (text holding the question), optional `context` (text)
+and `constraints` (list). The Worker answers from sources it opens during the run,
+placing an address and verbatim quotation after each sourced claim. It lists its
+sources and, separately, what it could not open or find. With no way to open
+sources it says so in the first line rather than answering from memory.
+
+[`research.yml`](workflows/research.yml), version 1, declares the same Task and
+uses `investigate` as `lane-a` and `lane-b`, then runs `synthesis` with capability
+`research.synthesis`, reading both reports. The expanded steps are
+`lane-a.report`, `lane-b.report`, `synthesis`. Synthesis keeps the addresses and
+quotations of retained claims, says where the reports differ and what only one
+found, and adds no claim neither sources. The result is its last step's text,
+as for any prose Work. The Host does not check report citations or fetch sources.
+See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
+for Account capabilities and submission without a Project.
 
 ### `review`
 
@@ -401,7 +436,7 @@ learned is kept in memory: a Host that restarts asks idle Workers afresh.
 ## Not here yet
 
 Approvals and holds (off in the Development phase), a second try of a failed Task,
-Verifier steps and Effects beyond draft pull request publishing and one review comment. `research`, and a Workflow used as a step of another are not here yet.
+Verifier steps and Effects beyond draft pull request publishing and one review comment, and checks of report citations.
 Resuming a Work interrupted under an Attempt is checkpoint 2 of the
 [Plan](../../PLAN.md); [settlement](#slots-ownership-and-restart) ends it failed.
 

@@ -31,6 +31,7 @@ const stepSchema = z.discriminatedUnion('kind', [
 ])
 /** A Workflow as a Work pins it. Task is optional only so records admitted without it remain readable. */
 export const workflowSchema = z.object({ id, version: z.number().int().positive(), task: taskDeclaration.optional(), steps: z.array(stepSchema).min(1) }).strict().superRefine((workflow, ctx) => {
+  if (new Set(workflow.steps.map(step => step.id)).size !== workflow.steps.length) ctx.addIssue({ code: 'custom', path: ['steps'], message: 'step IDs must be distinct' })
   const prose = workflow.steps.some((step) => step.kind === 'worker' && (step.produces === 'text' || step.reads !== undefined))
   if (prose && !workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')) {
     ctx.addIssue({ code: 'custom', message: 'a Workflow cannot mix prose steps with change or check steps' })
