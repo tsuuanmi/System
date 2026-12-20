@@ -62,7 +62,8 @@ the next one. To start a schedule over, give it a new name: the keys of an old
 name still find its old Works.
 
 **Check, then fire.** `system schedule check --file <declaration>` changes nothing
-and says which firing comes next, its Task file, whether a submission is pending,
+and reads every Task file of the list, so a file that is not a Task is found before the
+timer runs. It says which firing comes next, its Task file, whether a submission is pending,
 the previous Work with its status, and what a firing would do. `system schedule
 fire --file <declaration>` makes one firing.
 
@@ -96,11 +97,11 @@ WantedBy=timers.target
 3 not connected):
 
 - Status 1 with `refused` or `invalid_params`: the Host did not admit the request.
-  The position stays and the next firing reads the Task file again: correct the
-  file or the declaration.
+  The position stays and the next firing reads the declaration and the Task file
+  again: correct the file or the declaration.
 - Status 3, no answer or an internal error: the request may or may not have
-  reached the Host. The position stays and the request is kept; the next firing
-  sends it again under the same key, even if its Task file has changed since, so
+  reached the Host. The position stays and the whole request is kept; the next firing
+  sends it again under the same key, even if its Task file or the declaration has changed since, so
   it is never a second Work. Start the Host if it is down.
 - Status 2: the declaration or a Task file is wrong; `check` names the path.
 

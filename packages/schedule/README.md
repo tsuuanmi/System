@@ -29,25 +29,28 @@ usage, with the path of what is wrong.
 
 `<Host home>/schedules/<name>.json`, written whole and renamed into place: `next` (the
 number of the next firing, from 0), `previous` (the Work ID of the last receipt) and,
-while a submission has no answer yet, `pending` (`firing`, the Task file's path and the
-Task as it was read).
+while a submission has no answer yet, `pending` (`firing`, the Task file's path and
+`request`: the parameters of `work.submit` without the key, as they were when the firing
+was first made).
 
 ## A firing
 
 1. With no `pending`: when `previous` is `running` on the Host, the outcome is `waiting`
    and nothing else happens. Otherwise the Task at `next` modulo the length of the list
-   is read and `pending` is written before the request is sent.
-2. `work.submit` goes with the declaration's fields, the pending Task and the key
-   `schedule/<name>/<firing>`. The key comes from the position, not the clock, so two
+   is read and `pending` is written, with the whole request, before it is sent.
+2. `work.submit` goes with the pending request and the key `schedule/<name>/<firing>`;
+   a firing that finds `pending` reads neither the declaration's fields nor the Task
+   file for it (the declaration is still read for its `name`). The key comes from the position, not the clock, so two
    firings that overlap send the same request and get the same Work; no lock is needed.
 3. A receipt for that key moves `next` to `firing + 1`, sets `previous`, clears
    `pending` and prints `submitted`, or `found` when the receipt says `duplicate`.
 4. `refused` or `invalid_params` clears `pending` and leaves `next`; the next firing
-   reads the Task file again. Anything else (not connected, no answer, an internal
+   reads the declaration and the Task file again. Anything else (not connected, no answer, an internal
    error, a receipt for another key) leaves the state, `pending` included; the next
    firing sends the same request under the same key.
 
-`check --file <declaration>` reads the same things and changes nothing: it prints the
+`check --file <declaration>` reads the same things, every Task file of the list
+included (the first that is missing or not a YAML map is usage), and changes nothing: it prints the
 next firing, its Task file, whether a submission is pending, the previous Work with its
 status, and the action a firing would take (`submit`, `resume` or `wait`).
 

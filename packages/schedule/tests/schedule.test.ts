@@ -82,12 +82,21 @@ test('the position moves only with a receipt: a refusal drops pending and reads 
   const gone = await go(home, ['fire', '--file', file], (name) => { if (name === 'work.submit') throw new ApiError('not_connected', 'no Host'); return { status: 'succeeded' } })
   assert.equal(gone.status, 3)
   const pending = JSON.parse(readFileSync(state, 'utf8'))
-  assert.deepEqual([pending.next, pending.pending.firing, pending.pending.task.title], [1, 1, 'first read'])
+  assert.deepEqual([pending.next, pending.pending.firing, pending.pending.request.task.title], [1, 1, 'first read'])
   const check = await go(home, ['check', '--file', file], host())
   assert.equal(check.stdout.action, 'resume')
   writeFileSync(join(dir, 'two.yml'), 'title: changed\ngoal: g\n')
+  writeFileSync(file, 'name: nightly\nworkflow: development\nrepository: /repo\ntier: standard\ntasks: [one.yml, two.yml]\n')
   const again = await go(home, ['fire', '--file', file], host())
-  assert.deepEqual([again.seen[0]!.params.task.title, again.seen[0]!.params.key, JSON.parse(readFileSync(state, 'utf8')).next], ['first read', 'schedule/nightly/1', 2])
+  assert.deepEqual(again.seen[0]!.params, gone.seen.find((seen) => seen.name === 'work.submit')!.params)
+  assert.deepEqual([again.seen[0]!.params.tier, again.seen[0]!.params.key, JSON.parse(readFileSync(state, 'utf8')).next], ['economy', 'schedule/nightly/1', 2])
+
+  const other = await go(home, ['fire', '--file', file], (name, params) => name === 'work.submit' ? { work: 'w-x', key: 'schedule/nightly/other', duplicate: false } : { status: 'succeeded' })
+  const kept = JSON.parse(readFileSync(state, 'utf8'))
+  assert.deepEqual([other.status, kept.next, kept.pending.firing], [1, 2, 2], 'a receipt for another key moves nothing')
+  const invalid = await go(home, ['fire', '--file', file], (name) => { if (name === 'work.submit') throw new ApiError('invalid_params', 'bad'); return { status: 'succeeded' } })
+  const dropped = JSON.parse(readFileSync(state, 'utf8'))
+  assert.deepEqual([invalid.status, dropped.next, dropped.pending], [1, 2, undefined], 'invalid_params is a refusal')
 })
 
 test('check says what a firing would do and changes nothing; a bad declaration or Task file is usage, with its path', async (t) => {
@@ -102,7 +111,7 @@ test('check says what a firing would do and changes nothing; a bad declaration o
   assert.deepEqual(readFileSync(state), before)
   assert.deepEqual(readdirSync(join(home, 'schedules')), ['nightly.json'])
 
-  const bad = ['name: nightly\nworkflow: development\ntasks: [one.yml]\nbudget: 1\n', 'name: Night\nworkflow: development\ntasks: [one.yml]\n', 'name: nightly\nworkflow: development\ntasks: []\n', 'name: nightly\nworkflow: development\ntasks: [list.yml]\n']
+  const bad = [`name: ${'a'.repeat(41)}\nworkflow: development\ntasks: [one.yml]\n`, 'name: nightly\nworkflow: development\ntasks: [one.yml]\nbudget: 1\n', 'name: Night\nworkflow: development\ntasks: [one.yml]\n', 'name: nightly\nworkflow: development\ntasks: []\n', 'name: nightly\nworkflow: development\ntasks: [list.yml]\n']
   writeFileSync(join(dir, 'list.yml'), '- a\n')
   for (const text of bad) {
     writeFileSync(file, text)
@@ -113,6 +122,12 @@ test('check says what a firing would do and changes nothing; a bad declaration o
       assert.deepEqual(refused.seen.filter((seen) => seen.name === 'work.submit'), [])
     }
   }
+  writeFileSync(file, 'name: nightly\nworkflow: development\ntasks: [one.yml, list.yml]\n')
+  const listed = await go(join(dir, 'fresh'), ['check', '--file', file], host())
+  assert.equal(listed.status, 2)
+  assert.match(listed.stderr, /list\.yml/)
+  const fired = await go(join(dir, 'other'), ['fire', '--file', file], host())
+  assert.deepEqual([fired.status, fired.seen[0]!.params.task.title], [0, 'one'])
   assert.equal(existsSync(join(dir, 'fresh')), false, 'a refused declaration writes no state')
 })
 

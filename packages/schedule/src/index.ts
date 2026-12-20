@@ -30,7 +30,7 @@ interface Declaration {
 interface State {
   next: number
   previous?: string
-  pending?: { firing: number; file: string; task: Record<string, unknown> }
+  pending?: { firing: number; file: string; request: Record<string, unknown> }
 }
 
 const FIELDS = ['name', 'workflow', 'project', 'repository', 'ref', 'tier', 'tasks']
@@ -111,14 +111,14 @@ async function fire(file: string, io: Io): Promise<number> {
     }
     const index = state.next % plan.tasks.length
     const taskFile = plan.tasks[index]!
-    state.pending = { firing: state.next, file: taskFile, task: taskAt(taskFile) }
+    state.pending = { firing: state.next, file: taskFile, request: { workflow: plan.workflow, ...plan.fields, task: taskAt(taskFile) } }
     writeState(path, state)
   }
-  const { firing, file: taskFile, task } = state.pending
+  const { firing, file: taskFile, request } = state.pending
   const key = `schedule/${plan.name}/${firing}`
   let receipt: { work: string; key: string; duplicate: boolean }
   try {
-    receipt = (await io.call('work.submit', { workflow: plan.workflow, ...plan.fields, task, key })) as typeof receipt
+    receipt = (await io.call('work.submit', { ...request, key })) as typeof receipt
   } catch (error) {
     if (error instanceof ApiError && (error.code === 'refused' || error.code === 'invalid_params')) {
       const { pending: _gone, ...rest } = state
@@ -137,7 +137,7 @@ async function check(file: string, io: Io): Promise<number> {
   const state = readState(statePath(io, plan.name))
   const previous = state.previous === undefined ? undefined : { work: state.previous, status: await statusOf(io, state) }
   const taskFile = state.pending?.file ?? plan.tasks[state.next % plan.tasks.length]!
-  if (!state.pending) taskAt(taskFile)
+  for (const task of plan.tasks) taskAt(task)
   const action = state.pending ? 'resume' : previous?.status === 'running' ? 'wait' : 'submit'
   out(io, { schedule: plan.name, firing: state.pending?.firing ?? state.next, task: taskFile, pending: state.pending !== undefined, previous, action })
   return 0
