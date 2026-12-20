@@ -80,7 +80,7 @@ a record admitted without a Project name shows none.
 `work.submit` takes a Task object matching the pinned Workflow's `task` declaration.
 Development requires `title`, `goal` and `acceptance`; `context`, `constraints`,
 `repairs` and `branch` are optional. Brainstorm, investigate and research declare
-`title`, `goal`, `context` and `constraints`; research also requires `decides` and `evidence`. Only development declares `repairs`
+`title`, `goal`, `context` and `constraints`; research also requires `decides` and `evidence` and may declare `round`. Only development declares `repairs`
 and `branch`. The tier, Workflow, repository, ref and Project remain submission
 parameters, and Memory stays separate.
 
@@ -402,7 +402,7 @@ required `title` (line) and `goal` (text holding the question), optional `contex
 written form of the [citation Verifier](../verification/README.md#citation-workers). It lists
 sources and what it could not open or find; without source access it says so first.
 
-[`research.yml`](workflows/research.yml), version 3, declares the same Task with required `decides` and `evidence` (text: what the answer would change, and what counts as an answer) and uses
+[`research.yml`](workflows/research.yml), version 4, declares the same Task with required `decides` and `evidence` (text: what the answer would change, and what counts as an answer), an optional `round` and uses
 `investigate` as `lane-a` and `lane-b`, then `synthesis` with capability `research.synthesis`,
 reading both lanes' last texts: reports with citation result blocks. When two providers offer `research.investigate`, the two reports come from different providers ([Routing](#routing)). Synthesis keeps only found
 quotations, marks unopened sources unchecked and adds no claim neither report sources. It opens with
@@ -412,6 +412,22 @@ The expanded steps are `lane-a.report`, `lane-a.citations`, `lane-b.report`, `la
 from an opened page fail the Work. The result is the final text with its citation block.
 See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
 for Account capabilities and submission without a Project.
+
+**A research round.** `round` is the number of the round's pull request, written as digits with no leading zero or as a
+whole number from 1 up that is exact; anything else is refused with "expected the number of the round's pull request,
+such as 61". A Task with `round` is refused without `project`, and for a
+workspace that names no pull request destination; `repository` and `ref` stay refused, and the git host is not asked
+at admission. Its record holds `project` and `destination` and none of `repository`, `base` and `check`; a replay with
+a round is admitted and never published. When the Work succeeded, the Host posts one comment on that pull request in
+the destination's repository (the workspace is looked up by the Project's name then; a Project that is no longer a
+workspace fails the publication). The first line is `System Host: research Work <id> (research version <n>)`, which
+finds the comment again so that none is posted twice. Then the Task's title, the Artifact IDs of the Task, of each
+step's output and of the result, how to open them (`system work show`, `system artifact read`), and the result as stored.
+A path under the home or the temporary directory becomes `[path outside repository]`, and a verbatim line of the
+Memory `[line of the Memory]`; other words that begin with a slash stay. The comment refers to no issue, pull request or discussion: each address the git host's rendering links as one is written in a code span, and a text that still links one (a short form such as `owner/name#12`) is posted as written in a fence. Mentions are made inert, the credential guard
+runs first, and a result too long for a comment follows a note placed before it that names the result Artifact, and is cut at a line end. A pull request that is not open gives `failed` ("the round's pull request is not open"); `work.show` shows the
+outcome and `work.publish` tries a failed one again. A failed Work posts nothing, and the Work is in none of the
+pull-request figures of `work.report`.
 
 ### `review`
 

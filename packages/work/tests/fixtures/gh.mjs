@@ -28,7 +28,7 @@ if (args[0] === 'api' && args[1] === 'markdown') {
     const fence = /^\s*(`{3,}|~{3,})/.exec(line)
     if (open) { if (fence && fence[1][0] === open[0] && fence[1].length >= open.length && /^\s*(`+|~+)\s*$/.test(line)) open = undefined; return '' }
     if (fence) { open = fence[1]; return '' }
-    return line.split(/(`+)([^`]|[^`].*?[^`])\1(?!`)/).map((part, i) => i % 3 === 0 ? part.replace(/(?<![\w@/])@([A-Za-z0-9][\w-]*)/g, (found, name) => users.includes(name) ? `<a class="user-mention notranslate" href="https://github.com/${name}">@${name}</a>` : found) : '').join('')
+    return line.split(/(`+)([^`]|[^`].*?[^`])\1(?!`)/).map((part, i) => i % 3 === 0 ? part.replace(/https:\/\/github\.com\/[\w.-]+\/[\w.-]+\/(?:issues|pull|discussions)\/\d+\S*|(?<![\w@/])[\w.-]+\/[\w.-]+#\d+/g, found => `<a class="issue-link js-issue-link" href="${(found.startsWith('https:') ? found : found.replace('#', '/issues/').replace(/^/, 'https://github.com/')).replaceAll('&', '&amp;')}">${found}</a>`).replace(/(?<![\w@/])@([A-Za-z0-9][\w-]*)/g, (found, name) => users.includes(name) ? `<a class="user-mention notranslate" href="https://github.com/${name}">@${name}</a>` : found) : '').join('')
   }).join('\n')
   process.stdout.write(`<p>${html}</p>\n`)
   process.exit(0)

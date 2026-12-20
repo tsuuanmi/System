@@ -3,7 +3,7 @@ id: ADR-0010
 type: decision
 status: accepted
 date: 2026-12-20
-summary: "The Task is the unit of work: a structured request the Host checks when it is submitted. A Work that changed a repository has one pull request, which is its record, the place it is reviewed and what a Coordinator merges."
+summary: "The Task is the unit of work: a structured request the Host checks when it is submitted. A Work that changed a repository has one pull request, which is its record, the place it is reviewed and what a Coordinator merges. A research round is one pull request that the Host posts each research result on."
 supersedes: [ADR-0007]
 related: [requirements/philosophy, operations/work-and-clients, ADR-0002, ADR-0003, ADR-0005, ADR-0009]
 ---
@@ -95,7 +95,16 @@ approved workspace. The Host records the version of the schema itself.
 - **A Work without such a candidate has none**: a Work that failed, and a Work
   whose Workflow changes no repository, such as a `brainstorm`, a quick `research`
   or the text of a web Worker. Its record is in the Host. A report worth keeping
-  is submitted as a Work that adds it to the repository.
+  is submitted as a Work that adds it to the repository. One exception, a research
+  round, is next.
+- **A research round is one pull request, opened by a Coordinator, that many
+  research Works report to.** A `research` Task may name its `round`, the number
+  of that pull request, and is then submitted with a `project` whose workspace
+  names a pull request destination. When such a Work succeeds, the Host posts its
+  stored result as one comment on the round's pull request, with the Work and
+  Artifact IDs that lead back to the Host's store. No Worker changes a worktree,
+  no Check gates a candidate, the Host opens nothing, and the pull request is read
+  for its findings and is not merged for them.
 - **A Task holds nothing that may not be published.** The pull request shows the
   whole Task, and the repository may be public. The Memory of a Project is never
   put in a pull request.
@@ -214,6 +223,9 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 - 2026-12-20: Publish readable Markdown with the Task unchanged and Worker
   statements inert, so model text cannot notify people or close issues.
 - 2026-12-20: development Tasks may name their branch; integration records it for publication and repairs.
+- 2026-12-20: one Work, one pull request holds for a Work whose Worker changes the repository; a
+  research round is one pull request, opened by a Coordinator, on which the Host posts the
+  result of each of the round's research Works, so scheduled research is followed in one place and read for findings.
 - 2026-12-19: first version, from the operator's decisions.
 - 2026-12-20: a `review` Workflow reads the pull request of a recorded Work at the
   head the Host pinned, on a login that wrote none of it, and the Host posts its

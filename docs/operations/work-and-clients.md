@@ -64,7 +64,7 @@ line), `goal` (the question as text), `decides` (text: what the answer would
 change) and `evidence` (text: what counts as an answer, and what does not),
 optional `context` (text) and `constraints` (a list). The Host refuses `repository` and `ref` for this Work.
 Optionally give `project`, the name of an approved workspace, to give every step
-that Project's Memory. Use `investigate`, which needs only `title` and `goal`, for one
+that Project's Memory ([a round](#follow-research-on-a-round) needs it). Use `investigate`, which needs only `title` and `goal`, for one
 report instead of two investigations and a synthesis.
 
 The Host needs Accounts offering `research.investigate` and `research.synthesis`.
@@ -83,6 +83,18 @@ Verdict block bound to the report text. Absent words on an opened page fail `res
 unopened pages leave the quotations unchecked. `investigate` notes mismatches and continues.
 Citation matching does not judge entailment or establish acceptance. The [Workflow definitions](../../packages/work/README.md#investigate-and-research)
 name the steps and the rules for composition.
+
+### Follow research on a round
+
+Research asked on a schedule, one question a Work, is followed on one pull request: a research round. A
+Coordinator opens it as any pull request to the workspace's base (for example one that holds the round's
+questions) and gives its number as `round` in each Task, with `project` naming a workspace that has a
+`pullRequest` destination. The Host refuses a round without either, and a `round` that is not the number of a pull request, written as digits or as a number. The comment refers to no issue, pull request or discussion of any project, so it adds nothing to their pages: an address is shown as code, and a short form such as `owner/name#12` makes the Host post the result as written in a fence. A result too long for a comment is cut at a line end after a note that names its Artifact. When a Work succeeds, the Host posts its stored result as one comment on that pull request: the first
+line names the Work and the research version, the list gives the Artifact IDs of the Task, each step's output and the
+result, which `system artifact read --artifact <id>` opens on the Host that ran the Work. `work show` gives the
+comment's address; if the pull request was closed, reopen it and run `system work publish --work <id>`. The Host
+opens no pull request, commits nothing and never merges it: read it for its findings. Its Works are counted under
+`research` in the report and in no pull-request figure.
 
 ## Reopen and decide
 
@@ -232,7 +244,7 @@ not its own commit reached the pull request: a repair that failed is still a rep
 
 - `replays`: one entry for each label of the period, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works` and `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and `cost` as `acceptedOutcomes` gives it over every Worker Attempt of those Works. A replay is never published and is in none of the other figures; two labels side by side are the comparison.
 
-A `review` Work is counted in `works` and in no group, and its cost is not a group's. What the report cannot know:
+A `review` Work and a research Work that posted to a round are counted in `works` and in no group, and their cost is not a group's. What the report cannot know:
 a Work without a pull request (a prose Work, or a workspace without a destination) is counted as a Work and
 nowhere else, because the Host does not know whether its result was used; and Operator acts are not in it,
 because no record holds them yet: a Coordinator counts them at each release. A group is in the period by the Work that opened its pull

@@ -18,7 +18,7 @@ import { rankByHeadroom } from './headroom.ts'
 import type { CheckPort, Registry, WorkerPort, WorkerResult } from './ports.ts'
 import { checkSchema, fold, nextMove, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { workflows } from './workflows.ts'
-import { destinationRepository, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
+import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
 import { report as buildReport, opensPullRequest, type PullRequestState } from './report.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
@@ -682,6 +682,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         approved = config.workspaces.find((one) => projectName(one) === project)
         if (!approved) throw new ApiError('refused', `the Project ${project} is not a workspace of this Host`)
       }
+      if (params.task.round !== undefined && params.replay === undefined) {
+        if (params.project === undefined) throw new ApiError('refused', `round: a round is asked for with a project, a workspace of this Host whose pull request destination names the round's repository`)
+        if (!approved?.pullRequest) throw new ApiError('refused', `round: the Project ${params.project} names no pull request destination`)
+        destination = approved.pullRequest
+      }
     } else {
       if (params.project !== undefined && params.repository !== undefined) throw new ApiError('refused', 'project cannot be given together with repository')
       if (params.repository === undefined) throw new ApiError('refused', `repository is required for the Workflow ${workflow.id}`)
@@ -811,6 +816,33 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       publishing.set(id, posting)
       return posting
     }
+    if (admitted.destination && admitted.repository === undefined) {
+      if (view.status !== 'succeeded' || view.result === undefined) return Promise.reject(new ApiError('refused', 'only a research Work that succeeded is posted'))
+      const posting = Promise.resolve().then(async () => {
+        let outcome: Extract<WorkEvent, { type: 'published' }>
+        try {
+          const task = await artifacts.readText(view.task)
+          const text = await artifacts.readText(view.result!)
+          if (!task || !text) throw new Error('the Task or the result is missing from the Artifact store')
+          const structured = JSON.parse(task.text) as Task
+          const number = Number(structured.round)
+          const workspace = config.workspaces.find(one => projectName(one) === admitted.project)
+          if (!workspace) throw new Error(`the Project ${admitted.project} is no longer a workspace of this Host`)
+          const target = view.publication?.repository ?? await destinationRepository(workspace.path, admitted.destination!)
+          const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
+          const comment = roundComment(work, String(structured.title), { id: view.result!, text: text.text }, memory)
+          const result = await postReview(target, number, comment.line, comment.text, await publicationGuard(workers), true)
+          outcome = { type: 'published', at: now(), ...result, repository: target }
+        } catch (error) {
+          outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
+        }
+        await inLane(() => append(id, outcome))
+        return (await inspect(id))!
+      }).finally(() => publishing.delete(id))
+      publishing.set(id, posting)
+      return posting
+    }
+    if (admitted.repository === undefined && admitted.replay !== undefined) return Promise.reject(new ApiError('refused', 'a replay is never published'))
     if (view.status !== 'succeeded' || !view.candidate || view.check?.verdict !== 'pass' || view.check.subject !== view.candidate.commit || view.integration.state !== 'done') {
       return Promise.reject(new ApiError('refused', 'no finished candidate that passed its Check is available to publish'))
     }

@@ -1,5 +1,5 @@
 id: research
-version: 3
+version: 4
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -7,6 +7,7 @@ task:
   evidence: { kind: text, required: true }
   context: { kind: text }
   constraints: { kind: list }
+  round: { kind: line }
 steps:
   - id: lane-a
     kind: workflow
