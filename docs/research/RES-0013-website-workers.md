@@ -126,7 +126,10 @@ there is no Python at run time. Website drift and credential lifetime remain ris
   does not exist yet. Change nothing in `packages/work`. A Host restart mid-answer
   sends the step again in a new conversation. Exercise ADR-0006's send, session
   and unavailability rules.
-- **M1b — the next Work:** keep the conversation ID in the Attempt record so a Host
+- **M1b — set aside (operator, 2026-12-20):** website questions go as temporary
+  chats, which a Host restart cannot reattach: a temporary ChatGPT turn returned 404
+  when read by its ID. The design below holds for a stored turn only. It was to
+  keep the conversation ID in the Attempt record so a Host
   restart reattaches instead of sending again. This is the typed gap: `settle`
   ends local processes only, and `WorkerResult` holds no remote ID. This needs a
   durable recovery contract, not an assumption that stopping a process stops the

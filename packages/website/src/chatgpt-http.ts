@@ -89,7 +89,9 @@ export async function chatgptTurn(
     }),
     body: JSON.stringify({
       action: 'next', model: 'auto', parent_message_id: 'client-created-root',
-      conversation_mode: { kind: 'primary_assistant' }, history_and_training_disabled: false,
+      conversation_mode: { kind: 'primary_assistant' },
+      // A temporary chat: kept out of the Account history and, as seen on 2026-12-20, not readable by its ID afterwards.
+      history_and_training_disabled: true,
       websocket_request_id: crypto.randomUUID(),
       messages: [{ id: crypto.randomUUID(), author: { role: 'user' }, create_time: Date.now() / 1000, content: { content_type: 'text', parts: [o.text] }, metadata: {} }],
     }), signal: o.signal, redirect: 'manual',
