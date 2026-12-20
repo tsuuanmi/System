@@ -141,7 +141,7 @@ test('cancellation stops the request, the timeout bounds it, and an Account neve
       res.write('[' + JSON.stringify(frame('RUNNING', 'Still answering')) + ',')
       began()
       if (kind === 'cancel') controller.abort()
-    }, COOKIE, { timeoutMinutes: 0.01 })
+    }, COOKIE, kind === 'timeout' ? { timeoutMinutes: 0.01 } : {})
     if (kind === 'cancel') {
       const already = await worker.run(request({ signal: AbortSignal.abort() }))
       assert.equal(already.status, 'cancelled')
