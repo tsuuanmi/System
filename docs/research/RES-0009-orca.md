@@ -11,6 +11,16 @@ related: [governance/documentation]
 
 ## Coverage Map
 
+<a id="priority-2-check-the-current-execution-target"></a>
+
+> **Priority 2: Revalidate the current execution target before unattended submission (RES-0009/F5).**
+>
+> **Benefit.** When multiple Hosts, Workspaces and Accounts are available, an old readiness result cannot send a scheduled Task to a machine or repository the operator has since disabled or replaced.
+>
+> **Task.** Add a read-only fixture at the Coordinator timer boundary in [Step 17](https://github.com/tsuuanmi/System/blob/0cf787d85bcf78c1a6e75e9726fb5a59ae979743/PLAN.md#L32-L32). After asynchronous preflight, recheck the current authorized Host and Workspace binding immediately before submission; use existing Host routing for Account eligibility and existing worktree and Attempt ownership. Start with synthetic targets. No new Host scheduler, automatic fallback to another Host or live schedule.
+>
+> **Done when.** A delayed success for a disabled, remapped or unreachable target creates no Work and reports the precise reason; a current eligible target yields one submission in the fixture. An unconfirmed prior Attempt still retains its claim under existing recovery rules. No live unattended effects are enabled by this Task.
+
 | Feature area | Status | Read commit | Source |
 | --- | --- | --- | --- |
 | Execution placement and CLI/server modes | Read | `f8b70d12ba95a79daa6389f0e48c92f6b493cb06` | [Source](https://github.com/stablyai/orca/blob/f8b70d12ba95a79daa6389f0e48c92f6b493cb06/docs/site/content/docs/ways-to-run.mdx#L12-L21) |
@@ -114,8 +124,8 @@ test('a launcher write failure never hides the selected release', async (t) => {
 
 | Priority | Finding | Smallest change | Completion evidence |
 | --- | --- | --- | --- |
-| 1 | RES-0009/F12 | Evaluate one read-only follow-up on a synthetic report from the shipped research shape. | An irrelevant excerpt yields stop or reread; no Work or Memory write. Do not duplicate the citation Verifier. |
-| 2 | RES-0009/F5 | Extend one read-only timer preflight with a delayed positive result after the target changes. | No Work is created for stale bindings or reassigned labels; a timely current target remains eligible. |
+| 1 | RES-0009/F5 | Revalidate current authorized Host and Workspace after asynchronous preflight in a read-only Coordinator fixture. | Zero submissions for stale or unavailable targets, one for a current target, and no release of an unconfirmed Attempt claim. |
+| 2 | RES-0009/F12 | Evaluate one read-only follow-up on a synthetic report from the shipped research shape. | An irrelevant excerpt yields stop or reread; no Work or Memory write. Do not duplicate the citation Verifier. |
 | 3 | RES-0009/F14 | Reuse RES-0008/F10 evidence; record exact build, operation and mode in the same rehearsal. | One evidence record states tested operations and gaps; discovery alone stays unqualified. |
 | 4 | RES-0009/F13 | Extend the updater fixture to fail only after release selection but before launcher creation. | Keep the old release selected or report the exact new selection and pending launcher repair. |
 | 5 | RES-0009/F8 | Tighten the existing startup helper to await its complete scratch startup record. | An unrelated or partial line is ignored; the expected record and existing MCP assertions pass. |

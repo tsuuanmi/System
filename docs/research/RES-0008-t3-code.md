@@ -11,6 +11,16 @@ related: [governance/documentation]
 
 ## Coverage Map
 
+<a id="priority-1-reopen-work-over-mcp"></a>
+
+> **Priority 1: Reopen a Work and its exact evidence over MCP (RES-0008/F15).**
+>
+> **Benefit.** A Coordinator returning in a fresh Claude Project session can see what needs attention and read evidence for the right Work without reconstructing chat history, guessing from stale state or submitting again.
+>
+> **Task.** Start with the existing [`work_show` and `artifact_read` contract](https://github.com/tsuuanmi/System/blob/0cf787d85bcf78c1a6e75e9726fb5a59ae979743/packages/mcp/src/index.ts#L15-L23) and [reopen guide](https://github.com/tsuuanmi/System/blob/0cf787d85bcf78c1a6e75e9726fb5a59ae979743/docs/operations/work-and-clients.md#L78-L90). Run a focused MCP acceptance fixture from a fresh client using the original Work ID. Only change the existing response or client guidance if that fixture demonstrates a gap. No new Tool, thread store or UI.
+>
+> **Done when.** A fresh client distinguishes an active Attempt from waiting or held and shows the recorded reason and responsible role or resource when known. It reads the exact Artifact and any applicable Verdict; a Check is tied to its candidate, and absence of a Verifier is not a pass. An unreachable Host is not cached state. Reopening does not submit a Work.
+
 | Feature area | Status | Read commit | Source |
 | --- | --- | --- | --- |
 | Threads and provider settlement | Read | `21a0147ce4aa41282465e72eeb19ddc3812d3237` | [Source](https://github.com/pingdotgg/t3code/blob/21a0147ce4aa41282465e72eeb19ddc3812d3237/docs/internals/01_architecture.md#L30-L66) |
@@ -85,16 +95,19 @@ related: [governance/documentation]
 | RES-0008/F13 | Pattern | The release rehearsal requires coherent Work and Artifact state; successful code fallback alone is not state readback. | [dev](https://github.com/tsuuanmi/System/blob/0cf787d85bcf78c1a6e75e9726fb5a59ae979743/docs/operations/recovery-and-releases.md#L24-L48) | Source review | [Step 6](https://github.com/tsuuanmi/System/blob/0cf787d85bcf78c1a6e75e9726fb5a59ae979743/PLAN.md#L21-L21) | Open |
 | RES-0008/F14 | Boundary | Host status is an observation of a running Host; Host check boots a Profile and is not an inspection dry-run. | [dev](https://github.com/tsuuanmi/System/blob/0cf787d85bcf78c1a6e75e9726fb5a59ae979743/packages/host/bin/host.ts#L67-L88); [dev](https://github.com/tsuuanmi/System/blob/0cf787d85bcf78c1a6e75e9726fb5a59ae979743/packages/host/src/handlers.ts#L8-L12) | Source review | [Step 6](https://github.com/tsuuanmi/System/blob/0cf787d85bcf78c1a6e75e9726fb5a59ae979743/PLAN.md#L21-L21) | Already in System |
 
+| RES-0008/F15 | Pattern | System exposes Work and Artifact readback over MCP; a focused fresh-client replay should prove that the Coordinator can recover the exact wait state and evidence without resubmission. | [MCP contract](https://github.com/tsuuanmi/System/blob/0cf787d85bcf78c1a6e75e9726fb5a59ae979743/packages/mcp/src/index.ts#L15-L23); [Checkpoint 1](https://github.com/tsuuanmi/System/blob/0cf787d85bcf78c1a6e75e9726fb5a59ae979743/PLAN.md#L42-L42) | Source review | [Step 3](https://github.com/tsuuanmi/System/blob/0cf787d85bcf78c1a6e75e9726fb5a59ae979743/PLAN.md#L18-L18) | Open |
+
 ## Plan
 
 | Priority | Finding | Smallest change | Completion evidence |
 | --- | --- | --- | --- |
-| 1 | RES-0008/F7 | Start from a report produced by the shipped Workflow and add the planned exact-quote Verifier fixture. | Readable present and absent quotes differ; an unavailable source yields no Verdict. A verbatim refuting quote can pass presence, not claim support. |
-| 2 | RES-0008/F6 | Extend the external timer fixture with one accepted old slot and a later edited cadence. | Only the old receipt reconciles; the revised next slot is unchanged. |
-| 3 | RES-0008/F10 | Rehearse the next approved adapter and mode on a frozen fixture, reusing existing readback. | Record exact Work and Artifact or Check; do not generalize to modes, Accounts or recovery that were not exercised. |
-| 4 | RES-0008/F9 | Use the existing pinned replay set and report against the best whole-task baseline. | Pair the same Task, base and Check; capture Review and operator effort, failures, latency and total cost, with unknown costs explicit. |
-| 5 | RES-0008/F3 | Extend the existing ref-move fixture to check the admitted base through queueing and restart. | Use the exact retained object or report it unavailable; never follow the branch tip. |
-| 6 | RES-0008/F11 | Add one moved-test arm to the exact review fixture. | Use the pinned old/new paths and actual runner output; missing output remains unknown. |
-| 7 | RES-0008/F2 | Instrument the existing ranged read fixture with one full read and multiple pages. | Report physical bytes and preserve whole-object verification. |
-| 8 | RES-0008/F8 | Measure occurrence work with 8 and 1,024 synthetic producers and a duplicate. | Count entries scanned and rewritten; preserve one occurrence for the duplicate and exact subjects. |
-| 9 | RES-0008/F13 | Extend the existing two-build disposable rehearsal with a missing referenced Artifact. | Metadata may load; coverage must still be incomplete, not a successful restore. |
+| 1 | RES-0008/F15 | Reuse the existing MCP read tools in a fresh-client fixture and fill only the gap it exposes. | Same Work ID, truthful waiting or held reason, exact Artifact and Check subject, and no duplicate submission. |
+| 2 | RES-0008/F7 | Start from a report produced by the shipped Workflow and add the planned exact-quote Verifier fixture. | Readable present and absent quotes differ; an unavailable source yields no Verdict. A verbatim refuting quote can pass presence, not claim support. |
+| 3 | RES-0008/F6 | Extend the external timer fixture with one accepted old slot and a later edited cadence. | Only the old receipt reconciles; the revised next slot is unchanged. |
+| 4 | RES-0008/F10 | Rehearse the next approved adapter and mode on a frozen fixture, reusing existing readback. | Record exact Work and Artifact or Check; do not generalize to modes, Accounts or recovery that were not exercised. |
+| 5 | RES-0008/F9 | Use the existing pinned replay set and report against the best whole-task baseline. | Pair the same Task, base and Check; capture Review and operator effort, failures, latency and total cost, with unknown costs explicit. |
+| 6 | RES-0008/F3 | Extend the existing ref-move fixture to check the admitted base through queueing and restart. | Use the exact retained object or report it unavailable; never follow the branch tip. |
+| 7 | RES-0008/F11 | Add one moved-test arm to the exact review fixture. | Use the pinned old/new paths and actual runner output; missing output remains unknown. |
+| 8 | RES-0008/F2 | Instrument the existing ranged read fixture with one full read and multiple pages. | Report physical bytes and preserve whole-object verification. |
+| 9 | RES-0008/F8 | Measure occurrence work with 8 and 1,024 synthetic producers and a duplicate. | Count entries scanned and rewritten; preserve one occurrence for the duplicate and exact subjects. |
+| 10 | RES-0008/F13 | Extend the existing two-build disposable rehearsal with a missing referenced Artifact. | Metadata may load; coverage must still be incomplete, not a successful restore. |
