@@ -19,6 +19,7 @@ import type { CheckPort, Registry, WorkerPort, WorkerResult } from './ports.ts'
 import { checkSchema, fold, nextMove, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { workflows } from './workflows.ts'
 import { destinationRepository, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
+import { report as buildReport, opensPullRequest, type PullRequestState } from './report.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
 export type { Check, CheckPort, CheckRequest, CheckResult, Registry, WorkerPort, WorkerRequest, WorkerResult } from './ports.ts'
@@ -59,6 +60,8 @@ export interface WorkService extends Registry {
   inspect(id: string): Promise<WorkView | undefined>
   publish(id: string): Promise<WorkView>
   list(): Result<'work.list'>['works']
+  /** The report over the Works of a period; the git host is read once for each recorded pull request. */
+  report(params: Params<'work.report'>): Promise<Result<'work.report'>>
   /** The registered Workers, in the order they registered, with what routing knows about each. */
   workers(): Result<'worker.list'>['workers']
   counts(): { total: number; running: number }
@@ -856,6 +859,23 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         .map(([, record]) => fold(record).view)
         .sort((a, b) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : 1))
         .map((view) => ({ id: view.id, status: view.status, ...(view.repository === undefined ? {} : { repository: view.repository }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }))
+    },
+    async report({ since, until }) {
+      const from = since === undefined ? -Infinity : Date.parse(since)
+      const to = until === undefined ? Infinity : Date.parse(until)
+      const all = [...table.entries()].map(([, record]) => fold(record).view)
+      const views = all.filter((view) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
+      const pullRequests = new Map<string, PullRequestState>()
+      for (const view of views.filter(opensPullRequest)) {
+        const { repository, number } = view.publication!
+        try {
+          const pr = await readPullRequest(repository!, number!)
+          pullRequests.set(view.id, pr.state === 'MERGED' ? (pr.mergedAt ? { state: 'merged', mergedAt: pr.mergedAt } : { state: 'unknown', reason: 'the git host gave no time for the merge' }) : { state: pr.state === 'CLOSED' ? 'closed' : 'open' })
+        } catch (error) {
+          pullRequests.set(view.id, { state: 'unknown', reason: message(error) })
+        }
+      }
+      return buildReport({ views, all, pullRequests })
     },
     workers() {
       const { states } = rank(workers)

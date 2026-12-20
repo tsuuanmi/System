@@ -18,6 +18,7 @@ export function handlers(ctx: Context, root: string): Handlers {
       return view
     },
     'work.list': () => ({ works: work.list() }),
+    'work.report': (params) => work.report(params),
     'worker.list': () => ({ workers: work.workers() }),
     'artifact.read': async ({ artifact, offset, maxBytes }) => {
       const part = await artifacts.readText(artifact, { offset, maxBytes })

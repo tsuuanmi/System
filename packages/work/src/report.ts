@@ -1,0 +1,108 @@
+/**
+ * The report over the Works of a period: a pure function of their views and the state of each recorded pull request.
+ * Nothing it computes is stored.
+ */
+import type { Result, WorkView } from '@system/api'
+
+export type Report = Result<'work.report'>
+
+/** What the git host said of one pull request; `merged` carries the time of the merge. */
+export type PullRequestState = { state: 'open' | 'closed' } | { state: 'merged'; mergedAt: string } | { state: 'unknown'; reason: string }
+
+export interface ReportInput {
+  /** The Works of the period. */
+  views: WorkView[]
+  /** Every Work the Host holds: a group keeps its repairs whenever they were admitted. */
+  all: WorkView[]
+  /** The state of the pull request each opening Work recorded, by the ID of that Work. */
+  pullRequests: Map<string, PullRequestState>
+}
+
+/** A Work that opened a pull request: it recorded a number and is neither a repair nor a review. */
+export const opensPullRequest = (view: WorkView) => view.publication?.number !== undefined && view.repairs === undefined && view.reviews === undefined
+
+const workerAttempts = (view: WorkView) => view.steps.filter((step) => step.kind === 'worker').flatMap((step) => step.attempts)
+
+/** Why a failed Work failed, taken from the structure of its record and not from the words of its reason. */
+export function failureClass(view: WorkView): Exclude<Report['failures'][number]['class'], never> {
+  const failed = view.steps.find((step) => step.state === 'failed')
+  const last = failed?.attempts.at(-1)
+  if (last?.status === 'lost') return 'attempt-lost'
+  if (failed?.kind === 'check') return view.check?.verdict === 'fail' ? 'check-failed' : 'check-no-verdict'
+  if (failed && last?.report?.criteria.some((criterion) => criterion.status !== 'met')) return 'criterion-not-met'
+  if (failed) return 'other'
+  if (view.steps.some((step) => step.state === 'pending' && step.kind === 'worker')) return 'no-worker'
+  if (view.steps.every((step) => step.state === 'succeeded') && view.integration.state === 'pending') return 'branch-not-made'
+  return 'other'
+}
+
+const median = (sorted: number[]) => (sorted.length % 2 ? sorted[(sorted.length - 1) / 2]! : (sorted[sorted.length / 2 - 1]! + sorted[sorted.length / 2]!) / 2)
+
+export function report({ views, all, pullRequests }: ReportInput): Report {
+  const byWorkflow: Record<string, number> = {}
+  const byStatus = { succeeded: 0, failed: 0, running: 0 }
+  for (const view of views) {
+    byWorkflow[view.workflow.id] = (byWorkflow[view.workflow.id] ?? 0) + 1
+    byStatus[view.status]++
+  }
+
+  // A group is the Work that opened a pull request and the repairs that name it; a review Work and a Work without a pull request are in none.
+  const openers = views.filter(opensPullRequest)
+  const groups = openers.map((first) => ({ first, repairs: all.filter((view) => view.repairs === first.id), state: pullRequests.get(first.id) }))
+
+  const count = { open: 0, closed: 0, merged: 0, mergedWithoutRepair: 0 }
+  const unknown: Report['pullRequests']['unknown'] = []
+  const cost = { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0 }
+  const times: number[] = []
+  for (const { first, repairs, state } of groups) {
+    if (!state || state.state === 'unknown') {
+      unknown.push({ work: first.id, ...(first.publication?.url === undefined ? {} : { url: first.publication.url }), reason: state?.state === 'unknown' ? state.reason : 'the pull request was not read' })
+      continue
+    }
+    count[state.state]++
+    if (state.state !== 'merged') continue
+    if (repairs.length === 0) count.mergedWithoutRepair++
+    cost.count++
+    for (const attempt of [first, ...repairs].flatMap(workerAttempts)) {
+      cost.attempts++
+      if (!attempt.usage) { cost.attemptsWithoutUsage++; continue }
+      cost.inputTokens += attempt.usage.inputTokens ?? 0
+      cost.outputTokens += attempt.usage.outputTokens ?? 0
+      cost.costUsd += attempt.usage.costUsd ?? 0
+      cost.durationMs += attempt.usage.durationMs ?? 0
+    }
+    times.push(Date.parse(state.mergedAt) - Date.parse(first.admittedAt))
+  }
+  times.sort((a, b) => a - b)
+
+  // The criteria of the first Works: the Workers' own statement in the last report each gave.
+  let declared = 0
+  let met = 0
+  let worksWithoutReport = 0
+  for (const first of views.filter((view) => view.base !== undefined && view.repairs === undefined)) {
+    const reported = workerAttempts(first).findLast((attempt) => attempt.report !== undefined)?.report
+    if (!reported) { worksWithoutReport++; continue }
+    declared += reported.criteria.length
+    met += reported.criteria.filter((criterion) => criterion.status === 'met').length
+  }
+
+  const failures: Report['failures'] = []
+  for (const view of views.filter((one) => one.status === 'failed')) {
+    const kind = failureClass(view)
+    const reason = kind === 'other' ? view.reason ?? 'no reason was recorded' : undefined
+    const group = failures.find((one) => one.class === kind && one.reason === reason)
+    if (group) group.works.push(view.id)
+    else failures.push({ class: kind, works: [view.id], ...(reason === undefined ? {} : { reason }) })
+  }
+
+  const recorded = groups.length
+  const repairWorks = groups.reduce((sum, group) => sum + group.repairs.length, 0)
+  return {
+    works: { total: views.length, byWorkflow, byStatus },
+    pullRequests: { recorded, open: count.open, merged: count.merged, closed: count.closed, mergedWithoutRepair: count.mergedWithoutRepair, repairWorks, repairsPerPullRequest: recorded === 0 ? 0 : repairWorks / recorded, unknown },
+    acceptedOutcomes: cost,
+    criteria: { declared, met, worksWithoutReport },
+    timeToMerge: { count: times.length, ...(times.length === 0 ? {} : { medianMs: median(times), longestMs: times.at(-1)! }) },
+    failures,
+  }
+}

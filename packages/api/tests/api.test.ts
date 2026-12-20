@@ -40,6 +40,10 @@ function handlers(seen: unknown[] = []): Handlers {
     },
     'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
     'work.list': () => ({ works: [] }),
+    'work.report': (params) => {
+      seen.push(params)
+      return { works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [] }
+    },
     'worker.list': () => ({ workers: [] }),
     'artifact.read': () => {
       throw new Error('the store is on fire')
@@ -103,6 +107,11 @@ test('parameters that do not fit the contract never reach the handler', async (t
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'x', surprise: true }), code('invalid_params'))
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'x', workflow: 'research' }), code('invalid_params'))
   assert.deepEqual(seen, [])
+  await assert.rejects(request(path, 'work.report', { since: 'yesterday' }), code('invalid_params'))
+  await assert.rejects(request(path, 'work.report', { until: '' }), code('invalid_params'))
+  assert.deepEqual(seen, [])
+  await call(path, 'work.report', { since: '2026-12-01T00:00:00Z' })
+  assert.deepEqual(seen, [{ since: '2026-12-01T00:00:00Z' }])
 })
 
 test('an error keeps its code across the socket: unknown operation, not found, and a handler that throws', async (t) => {
@@ -175,7 +184,7 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
-  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.publish', 'work.list', 'worker.list', 'artifact.read'])
+  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.publish', 'work.list', 'work.report', 'worker.list', 'artifact.read'])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)

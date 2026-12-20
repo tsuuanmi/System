@@ -20,6 +20,7 @@ system work submit --repository /path/to/repo --task task.yml
 cat task.yml | system work submit --repository /path/to/repo --task -
 system work show --work w-0123456789abcdef
 system work list
+system work report --since 2026-12-01T00:00:00Z
 system artifact read --artifact <id> --offset 0 --maxBytes 4096
 ```
 

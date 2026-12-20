@@ -60,7 +60,7 @@ if (command === 'list') {
   const pr = state.prs.find(pr => pr.number === Number(args[2]))
   if (!pr) fail('no pull request found')
   const current = head(pr.headRefName)
-  process.stdout.write(JSON.stringify(select({ ...pr, headRefOid: current.status === 0 ? current.stdout.trim() : pr.headRefOid, closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? '2026-12-20T00:00:00Z' : null })))
+  process.stdout.write(JSON.stringify(select({ ...pr, headRefOid: current.status === 0 ? current.stdout.trim() : pr.headRefOid, closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })))
 } else if (command === 'comment') {
   const pr = state.prs.find(pr => pr.number === Number(args[2]))
   if (!pr) fail('no pull request found')
