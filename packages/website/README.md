@@ -188,7 +188,9 @@ message. A stream that ends otherwise fails, even with partial text, and is not
 sent again. A proof-of-work challenge without a seed or a hex difficulty fails
 before the turn is sent. An HTTP 5xx is a server fault: its body is not read for
 a sign-in or usage-limit state. The access token is redacted from every recorded
-field, like the cookie values. Each turn is a temporary chat
+field, like the cookie values, and so is each value of 20 characters or more of a
+`token` or `…_token` field in the stream, such as the token of its
+`resume_conversation_token` event, which the log would otherwise keep. Each turn is a temporary chat
 (`history_and_training_disabled`): on 2026-12-20 such a turn answered normally,
 stayed out of the Account's conversation list, and could not be read again by its
 ID (404).

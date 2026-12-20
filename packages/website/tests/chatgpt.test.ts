@@ -15,6 +15,7 @@ import { apply, chatgptWorkers, type ChatgptConfig } from '../src/chatgpt.ts'
 const COOKIE = 'oai-did=device-0123456789abcdef; __Secure-next-auth.session-token=sess-secret-value-abcdefghij; cf_clearance=cf-secret-clearance-value; oai-nav-state=1; oai-hlib=true'
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/155.0.0.0'
 const TOKEN = 'access-secret-token-0123456789'
+const RESUME = 'resume-secret-token-abcdef0123456789'
 const SEED = 'seed-xyz'
 const DIFFICULTY = '0f'
 const accounts = [{ ref: 'chatgpt-website/1', cookiesRef: 'CHATGPT_WEBSITE_COOKIES_1', userAgent: UA }]
@@ -275,11 +276,14 @@ test('no cookie value or access token appears in any recorded field', { timeout:
     res.setHeader('Content-Type', 'text/event-stream')
     res.write('data: ' + JSON.stringify(assistant(['The answer.'], { status: 'finished_successfully' })) + '\n\n')
     res.write('data: ' + JSON.stringify({ echo: COOKIE, token: TOKEN }) + '\n\n')
+    // The website's first event carries a token that resumes the conversation; it is credential-like.
+    res.write('data: ' + JSON.stringify({ type: 'resume_conversation_token', kind: 'topic', token: RESUME, conversation_id: 'c_test' }) + '\n\n')
     res.end('data: [DONE]\n\n')
   } })
   const result = await worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)
-  const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-0123456789abcdef', TOKEN]
+  assert.match(result.log!, /\[redacted\]/)
+  const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-0123456789abcdef', TOKEN, RESUME]
   const fields = JSON.stringify(result)
   for (const secret of secrets) assert.ok(!fields.includes(secret), `leaked: ${secret}`)
 })

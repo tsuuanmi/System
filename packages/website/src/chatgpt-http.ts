@@ -122,6 +122,7 @@ export async function chatgptTurn(
   for await (const chunk of turnRes.body) {
     const text = decoder.decode(chunk, { stream: true })
     kept.raw += text
+    learnStreamTokens(kept)
     if (!started && text.trim()) {
       started = true
       if (text.trimStart().startsWith('<')) throw challenge()
@@ -139,6 +140,13 @@ export async function chatgptTurn(
   if (!kept.answer.completed && !parser.done) throw new WebsiteError('the answer stream ended before the turn completed; the request was not repeated')
   if (!kept.answer.text.trim()) throw new WebsiteError('the website completed the turn without text')
   kept.answer.text = renderCitations(kept.answer.text, kept.answer.sources)
+}
+
+// The stream carries credential-like values, such as the `token` of its `resume_conversation_token` event.
+// Each value of a `token` or `…_token` field, 20 characters or more, is redacted from every recorded field.
+const STREAM_TOKEN = /"(?:[a-z_]*_)?token"\s*:\s*"([^"\\]{20,})"/g
+function learnStreamTokens(kept: Transcript): void {
+  for (const [, value] of kept.raw.matchAll(STREAM_TOKEN)) if (!kept.secrets.includes(value!)) kept.secrets.push(value!)
 }
 
 export { ProofError }
