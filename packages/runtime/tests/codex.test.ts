@@ -1,6 +1,6 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
@@ -56,6 +56,37 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.deepEqual(argv.flatMap((arg: string, at: number) => (arg === '--disable' ? [argv[at + 1]] : [])), ['apps', 'plugins'])
   for (const file of [flag('--output-schema'), flag('-o')]) assert.ok(!file.startsWith(`${cwd}/`), `${file} is outside the worktree`)
   assert.deepEqual([env.CODEX_HOME, auth, env.SYSTEM_TEST_CANARY], [home, true, undefined])
+  assert.equal(typeof worker.secrets, 'function', 'the Account supplies its current login values')
+  const authFile = join(home, 'auth.json')
+  const tokens = {
+    id_token: `made-up-header.${'i'.repeat(1050)}.made-up-signature`,
+    access_token: `made-up-header.${'a'.repeat(1050)}.made-up-signature`,
+    refresh_token: 'made-up-refresh-'.padEnd(200, 'r'),
+    login_owner_id: 'made-up-owner-'.padEnd(43, 'o'),
+    account_id: 'made-up-account-'.padEnd(36, 'a'),
+  }
+  const login = {
+    auth_mode: 'fake',
+    OPENAI_API_KEY: null as string | null,
+    tokens: { ...tokens, oauth_provenance: { issuer: 'https://id.example.test', client_id: 'made-up-public-client-id-1234' } },
+    last_refresh: '2040-01-02T03:04:05.123456789Z',
+  }
+  writeFileSync(authFile, JSON.stringify(login))
+  assert.deepEqual((await worker.secrets!()).toSorted(), Object.values(tokens).sort(), 'tokens and login identifiers are credentials; public provenance and refresh time are not')
+  login.OPENAI_API_KEY = 'made-up-api-key-1234567890'
+  writeFileSync(authFile, JSON.stringify(login))
+  assert.deepEqual((await worker.secrets!()).toSorted(), [...Object.values(tokens), login.OPENAI_API_KEY].sort(), 'an API key is counted too')
+  const strings = ['made-up-codex-login-value-1234567890', 's'.repeat(20), 'made-up-refreshed-login-value-1234567890']
+  writeFileSync(authFile, JSON.stringify({ unknown: strings[0], changingLayout: [{ other: strings[1], short: 's'.repeat(19), n: 42, nothing: null, oauth_provenance: { nested: 'made-up-public-provenance-1234567890' }, last_refresh: login.last_refresh }] }))
+  assert.ok(JSON.stringify(await worker.secrets!()) === JSON.stringify(strings.slice(0, 2)), 'all long string values at every depth, including the length boundary')
+  writeFileSync(authFile, JSON.stringify(strings[2]))
+  assert.ok(JSON.stringify(await worker.secrets!()) === JSON.stringify(strings.slice(2)), 'a refreshed file is read at the next call')
+  writeFileSync(authFile, '{bad json')
+  assert.deepEqual(await worker.secrets!(), [], 'an unreadable document never throws')
+  rmSync(authFile)
+  assert.deepEqual(await worker.secrets!(), [], 'a missing file gives none')
+  mkdirSync(authFile)
+  assert.deepEqual(await worker.secrets!(), [], 'a file that cannot be read gives none')
   assert.equal(worker.login, home)
   assert.equal(env.SYSTEM_ATTEMPT, 'w-1/a-1')
   assert.equal(env.GIT_AUTHOR_NAME, 'System')

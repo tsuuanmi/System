@@ -57,6 +57,10 @@ Rules, checks and parts are added for what happened, not for what might:
 - An instruction that was written and broken again becomes a deterministic check.
 - A new part (a package, a Workflow, a Gate) is added when a named Work failed for want of it, or when it removes an [Operator act](../../GLOSSARY.md). The [conditions for a deferred part](../../packages/README.md#before-a-deferred-part-is-added) still apply.
 
+Harm that cannot be undone once it happens is prevented before it happens: the
+Host refuses to publish a credential its Workers sign in with. A further exception
+to adding on evidence is a decision of the operator, written here.
+
 Each release reports its size beside its changes: source lines, test lines, packages and documents, plus counts of the operations of the client contract, the kinds of event of a Work's record and the Workflows distributed with the Host. There is no ceiling; a Task that raises one of these three counts says so in its goal. Growth that nobody decided is then seen.
 
 ## Get simpler as AI gets better

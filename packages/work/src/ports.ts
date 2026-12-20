@@ -79,6 +79,8 @@ export interface WorkerPort {
   concurrency?: number
   /** End processes left by an earlier Host; true only when none remain. */
   settle?(attempt: string): Promise<boolean>
+  /** Current login values, read when asked. Never throws; unreadable values are omitted. */
+  secrets?(): Promise<readonly string[]>
   capabilities: readonly string[]
   run(request: WorkerRequest): Promise<WorkerResult>
   /**
