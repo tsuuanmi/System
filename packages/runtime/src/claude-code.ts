@@ -38,6 +38,8 @@ const accountSchema = z
     configDir: z.string().min(1).optional(),
     /** The model of each tier this Account offers. A step that asks for a tier goes only to an Account that maps it. */
     models: z.object({ economy: z.string().min(1).optional(), standard: z.string().min(1).optional(), frontier: z.string().min(1).optional() }).strict().default({}),
+    /** Concurrent Attempts for this Account; absent, the row's default. */
+    maxConcurrentAttempts: z.number().int().min(1).optional(),
     /** The steps this Account may take. */
     capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
   })
@@ -61,6 +63,8 @@ const configSchema = z
     allowWrite: z.array(absolute).default([]),
     /** Domains the Worker's commands may reach. None: no network. */
     allowedDomains: z.array(z.string().min(1)).default([]),
+    /** Default concurrent Attempts for each configured Account. */
+    maxConcurrentAttempts: z.number().int().min(1).default(1),
     /** The logins to run on, one Worker each. None: one Worker, `claude-code/1`, on the operator's own login. */
     accounts: z.array(accountSchema).default([]),
   })
@@ -305,6 +309,7 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
   const worker = (ref: string, capabilities: string[], account?: Signed): WorkerPort => ({
     ref,
     runtime: 'claude-code',
+    concurrency: account ? account.maxConcurrentAttempts ?? config.maxConcurrentAttempts : 1,
     login: account ? `claude-code/credential/${account.tokenRef}` : 'claude-code/operator',
     settle: settleAttempt,
     capabilities,

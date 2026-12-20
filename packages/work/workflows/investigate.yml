@@ -1,0 +1,18 @@
+id: investigate
+version: 1
+task:
+  title: { kind: line, required: true }
+  goal: { kind: text, required: true }
+  context: { kind: text }
+  constraints: { kind: list }
+steps:
+  - id: report
+    kind: worker
+    capability: research.investigate
+    produces: text
+    instructions: |
+      Answer the question in goal from sources you opened yourself during this run.
+      After each claim that rests on a source, give its address and quote the supporting passage word for word.
+      End with a list of sources and, separately, what you looked for but could not open or find.
+      Never present a source you did not open as read.
+      If you have no way to open sources, say so in the first line instead of answering from memory.

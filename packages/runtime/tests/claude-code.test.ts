@@ -120,6 +120,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.equal(Object.hasOwn(JSON.parse(flag('--json-schema')!), '$schema'), false)
   assert.ok(!prompt.includes('Leave the full Check to System'))
   assert.match(prompt, /Run this Check in your working directory before you report/)
+  assert.match(prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(prompt, /unmet.*blocked/)
   assert.match(prompt, /Name a file by its path in the repository\./)
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
@@ -330,6 +331,16 @@ test('a mistake in the config of the row is refused with the name of the field',
   assert.throws(make({ colour: 'red' }), /colour/)
   assert.throws(make('text'), /config/)
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
+  const deps = { subprocess, credentials: { resolve: async () => undefined } }
+  const configDir = scratch(t)
+  assert.equal(claudeCodeWorkers({ maxConcurrentAttempts: 3 }, deps)[0]!.concurrency, 1, 'the operator login stays at one')
+  assert.equal(claudeCodeWorkers({ accounts: [{ ...account, configDir }] }, deps)[0]!.concurrency, 1)
+  const configured = claudeCodeWorkers({ maxConcurrentAttempts: 3, accounts: [{ ...account, configDir, maxConcurrentAttempts: 2 }, { ...account, ref: 'claude-code/2', configDir }] }, deps)
+  assert.deepEqual(configured.map(worker => worker.concurrency), [2, 3])
+  for (const maxConcurrentAttempts of [0, 1.5]) {
+    assert.throws(make({ maxConcurrentAttempts }), /maxConcurrentAttempts/)
+    assert.throws(make({ accounts: [{ ...account, configDir, maxConcurrentAttempts }] }), /maxConcurrentAttempts/)
+  }
   assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
 })
@@ -387,6 +398,7 @@ test('a text step that names a repository runs in a checkout of its commit, is g
   assert.equal(observed.git, true)
   assert.equal(observed.cwd, join(root, 'w-2.review.1', 'work'))
   assert.match(observed.prompt, new RegExp(`git checkout of commit ${request.base.commit}; what you change there is thrown away`))
+  assert.match(observed.prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(observed.prompt, /Evidence:\nHead you read: the-head\nPull request: #7/)
   assert.ok(observed.settings.sandbox.filesystem.denyWrite.length > 0, "the repository's git directory is guarded as for a change")
   assert.deepEqual([worktrees(repo), git(repo, 'status', '--short', '--untracked-files=all'), git(repo, 'branch', '--list'), existsSync(join(repo, 'discard.txt')), readdirSync(root)], [1, '', branches, false, []])

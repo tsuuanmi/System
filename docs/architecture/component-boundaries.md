@@ -44,7 +44,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | Attempt isolation | DSH's own Sandbox plugin, the `sandbox` row; not a System package | Reused, not built. A worktree is not a Sandbox. |
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
-| Workflow definitions | Versioned YAML files, validated against one schema and pinned by `work`; three bundled: `engineering`, `development`, `research` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
+| Workflow definitions | Versioned YAML files, expanded and validated before `work` pins them; five bundled: `development`, `brainstorm`, `review`, `investigate`, `research` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
 | Scheduled submission and test fixtures | Deferred `schedule`; test-only area | A timer calls `api`; fixtures must not enter the production composition. |
 
 ## Composition and lifecycle
