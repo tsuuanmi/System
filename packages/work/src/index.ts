@@ -29,7 +29,8 @@ export const inject = ['storageDomain', 'artifacts']
 
 const configSchema = z
   .object({
-    slots: z.union([z.literal(1), z.literal(2)]).default(1),
+    slots: z.number().int().min(1).default(1),
+    checks: z.number().int().min(1).default(1),
     /** The repositories this Host may work in, each with its one Check. The operator approves a repository by listing it. */
     workspaces: z
       .array(
@@ -65,7 +66,7 @@ export interface WorkService extends Registry {
   /** The registered Workers, in the order they registered, with what routing knows about each. */
   workers(): Result<'worker.list'>['workers']
   counts(): { total: number; running: number }
-  capacity(): { slots: 1 | 2; unconfirmed: string[] }
+  capacity(): { slots: number; unconfirmed: string[] }
   /** Stop starting moves, cancel every active Attempt, and wait until all their outcomes are recorded. */
   stop(): Promise<void>
 }
@@ -138,11 +139,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       repositories.set(path, key)
     }
     return key
-  }
-  for (const [, record] of table.entries()) {
-    const work = fold(record)
-    const path = work.view.status === 'running' ? work.admitted.repository : undefined
-    if (path) await repositoryKey(path)
   }
 
   const workers: WorkerPort[] = []
@@ -393,25 +389,19 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return [{ work, step, attempt, login: dispatch?.type === 'dispatched' ? dispatch.login ?? (worker ? login(worker) : attempt.worker) : attempt.worker }]
   }))
   const unconfirmed = () => attempts().filter(one => !executing.has(one.attempt.id))
-  const busy = (worker: WorkerPort) => attempts().some(one => one.step.kind === 'worker' && one.login === login(worker))
-  const heldRepository = (work: WorkState) => {
-    const path = work.admitted.repository
-    if (!path) return undefined
-    return running().find(other => other.view.id !== work.view.id && other.admitted.repository !== undefined &&
-      repositories.get(other.admitted.repository) === repositories.get(path) && other.view.steps.some(step => step.attempts.length > 0))
-  }
+  const concurrency = (worker: WorkerPort) => Math.min(...workers.filter(other => login(other) === login(worker)).map(other => other.concurrency ?? 1))
+  const loginAttempts = (worker: WorkerPort) => attempts().filter(one => one.step.kind === 'worker' && one.login === login(worker))
+  const busy = (worker: WorkerPort) => loginAttempts(worker).length >= concurrency(worker)
   const earlier = (work: WorkState) => {
     const old = unconfirmed().find(one => one.work.view.id === work.view.id)
     return old ? `; Attempt ${old.attempt.id} of an earlier Host is not confirmed stopped` : ''
   }
   const blocked = (work: WorkState, move: Move): string | undefined => {
     if (move.kind !== 'worker' && move.kind !== 'check') return undefined
-    const holder = heldRepository(work)
-    if (holder) return `the repository ${work.admitted.repository}: Work ${holder.view.id} holds it${earlier(holder)}`
     const active = attempts()
     if (move.kind === 'check') {
-      const first = active.find(one => one.step.kind === 'check')
-      if (first) return `the Check of Work ${first.work.view.id} runs first${earlier(first.work)}`
+      const checks = active.filter(one => one.step.kind === 'check')
+      if (checks.length >= config.checks) return `a Check: ${checks.length} of ${config.checks} running${checks.filter(one => !executing.has(one.attempt.id)).map(one => earlier(one.work)).join('')}`
       if (!checkRunner) return 'the Check runner: none is ready'
       return undefined
     }
@@ -420,10 +410,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const barred = work.admitted.review?.writers ?? []
     const eligible = capable(move.capabilities, barred).filter(worker => !move.tried.includes(worker.ref))
     if (capable(move.capabilities).length === 0) return `a Worker with ${move.capabilities.join(', ')}: none is registered`
-    if (eligible.some(busy) && candidates(move.capabilities, move.tried, barred).every(busy)) return `an Account: ${eligible.filter(busy).map(worker => {
-      const holder = active.find(one => one.step.kind === 'worker' && one.login === login(worker))!
-      return `${login(worker)} runs Attempt ${holder.attempt.id}${earlier(holder.work)}`
-    }).join(', ')}`
+    if (eligible.some(busy) && candidates(move.capabilities, move.tried, barred).every(busy)) {
+      const full = new Map(eligible.filter(busy).map(worker => [login(worker), worker]))
+      return `an Account: ${[...full.values()].map(worker => {
+        const held = loginAttempts(worker)
+        return `${login(worker)} runs ${held.length} of ${concurrency(worker)} Attempts${held.filter(one => !executing.has(one.attempt.id)).map(one => earlier(one.work)).join('')}`
+      }).join(', ')}`
+    }
     return undefined
   }
 
@@ -675,7 +668,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       } catch (error) {
         throw new ApiError('refused', `${params.repository} is not a git repository: ${message(error)}`)
       }
-      await repositoryKey(repository)
       approved = workspace(repository)
       if (!approved) {
         throw new ApiError('refused', `the repository ${repository} is not a workspace of this Host; the operator approves one by listing it, with its Check, under workspaces in the work row of the Profile`)

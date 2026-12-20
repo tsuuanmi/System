@@ -77,7 +77,8 @@ Steps, with `<...>` for what differs between machines:
    home, and remove the link afterwards. Never copy a token file or a login
    directory. A Codex login renews its refresh token inside its directory
    ([Runtime](../../packages/runtime/README.md)), so a copy goes stale and can
-   sign the original out. A login carries one Attempt at a time within a Host;
+   sign the original out. A login carries at most its Account's
+   `maxConcurrentAttempts` (default 1) within a Host;
    Hosts do not know of each other. Rehearse either while the installed Host has
    no Work running, or give the rehearsal only Accounts the installed Host is not
    running a Work on at that moment (`system work show` names the Workers of its

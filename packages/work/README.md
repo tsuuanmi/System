@@ -31,7 +31,8 @@ The operator sets them in `cordis.patch.yml` in the Host home:
 ```yaml
 - id: work
   config:
-    slots: 1                # 1 or 2; default 1
+    slots: 1                # positive whole number; default 1
+    checks: 1               # concurrent Checks; positive whole number; default 1
     workspaces:
       - path: /home/me/workspaces/System
         pullRequest: { remote: origin, base: dev }
@@ -207,40 +208,46 @@ Verdict. A failed step ends the Work with its reason.
 
 ### Slots, ownership and restart
 
-The `work` row accepts `slots: 1` or `slots: 2`, default `1`; any other value
-refuses the Profile with a message naming `slots`. A Slot is room for one Worker's
-Attempt, taken at dispatch and held until its outcome is recorded. `host.status`
-reports `slots` and the IDs of `unconfirmed` Attempts from an earlier Host.
+The `work` row accepts `slots` and `checks`, each a whole number of at least 1,
+with a default of 1. Invalid values refuse the Profile naming the field. A Slot is
+room for one Worker's Attempt, taken at dispatch and held until its outcome is
+recorded. `host.status` reports `slots` and the IDs of `unconfirmed` Attempts from
+an earlier Host.
 
 The controller's lane visits unfinished Works oldest first and starts every move
 that can start now. It leaves blocked Works waiting and goes on, even with one
 Slot. When two Works wait for the same resource, the older gets it. Steps of one
-Work remain in sequence. Among idle capable Workers it chooses the most Headroom;
-it does not wait for a better busy Worker. A login runs only one Attempt at a
-time. `WorkerPort.login` names it, defaulting to the Worker's `ref`. A running
-login is never asked for quota.
+Work remain in sequence. Among available capable Workers it chooses the most
+Headroom; it does not wait for a better busy Worker. `WorkerPort.login` names the
+login, defaulting to the Worker's `ref`. `WorkerPort.concurrency` limits its running
+Attempts, defaulting to 1. Workers sharing a login share the smallest of their
+limits. A full login is not asked for quota. The Runtime rows expose this as
+[`maxConcurrentAttempts`](../runtime/README.md#accounts).
+The controller takes `WorkerPort.concurrency` as given; the row validates it
+(the Runtime rows refuse values below 1 or not whole).
 
-A repository Work holds its repository from its first dispatch until it ends,
-including its Check and branch creation. A path is approved only when it is listed. Repository identity,
-used only here, is the resolved git common directory, so a listed linked
-worktree holds the same repository as the one it was added to. An unstarted
-Work holds nothing, and a newer Work may start ahead of it on the same repository;
-each base remains pinned at admission. A prose Work holds no repository.
+Works of one repository run side by side, each on its own pinned base and in its
+own worktree, with its own result branch. A path is approved only when listed.
+Repository identity for repairs is the resolved git common directory, so a listed
+linked worktree names the same repository as the one it was added to.
 
-A Check uses no Slot. At most one Check runs at a time, so two Workers and one
-Check can overlap. Branch creation stays inside the controller's lane. Only that
-lane appends events: it reads the record, chooses, records dispatch, and awaits
-Worker, Check and publishing execution outside the lane. Their outcomes return to the lane.
+A Check uses no Slot. Up to `checks` Checks run at once across the Host, including
+Checks of Works on the same repository. Branch creation stays inside the
+controller's lane, serializing writes to shared refs. Only that lane appends
+events: it reads the record, chooses, records dispatch, and awaits Worker, Check
+and publishing execution outside the lane. Their outcomes return to the lane.
 Ownership comes from records and active execution in this process, with no second
-ledger. `waiting` names the Slot and count taken, repository and holding Work,
-Account, Check, or earlier Host's unconfirmed Attempt that prevents progress.
+ledger. `waiting` names what is full: `a slot: n of m taken`,
+`an Account: <login> runs k of k Attempts`, or `a Check: k of k running`.
+An earlier Host's unconfirmed Attempt is named when it prevents progress.
 
-No free Slot, a held repository, busy untried capable Workers, a missing capable
-Worker, or an occupied Check lane means waiting. Exhausted Workers (all over the
-quota ceiling, signed out or already tried) still fail the step.
+No free Slot, full untried capable Accounts, a missing capable Worker, or the full
+Check count means waiting. Exhausted Workers (all over the quota ceiling, signed
+out or already tried) still fail the step.
 
-After a restart, a recorded running Attempt remains running and holds its Slot
-and login (or Check lane), plus its Work's repository. The controller asks the
+After a restart, a recorded running Worker Attempt remains running and counts
+against the Slots and its login's limit; a Check Attempt counts against `checks`.
+The controller asks the
 Worker with the recorded `ref`, or the Check runner, to `settle(attempt)`. A missing
 port or method, `false`, or an exception leaves it unconfirmed. It asks at startup,
 port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed

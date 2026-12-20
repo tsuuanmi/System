@@ -330,6 +330,16 @@ test('a mistake in the config of the row is refused with the name of the field',
   assert.throws(make({ colour: 'red' }), /colour/)
   assert.throws(make('text'), /config/)
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
+  const deps = { subprocess, credentials: { resolve: async () => undefined } }
+  const configDir = scratch(t)
+  assert.equal(claudeCodeWorkers({ maxConcurrentAttempts: 3 }, deps)[0]!.concurrency, 1, 'the operator login stays at one')
+  assert.equal(claudeCodeWorkers({ accounts: [{ ...account, configDir }] }, deps)[0]!.concurrency, 1)
+  const configured = claudeCodeWorkers({ maxConcurrentAttempts: 3, accounts: [{ ...account, configDir, maxConcurrentAttempts: 2 }, { ...account, ref: 'claude-code/2', configDir }] }, deps)
+  assert.deepEqual(configured.map(worker => worker.concurrency), [2, 3])
+  for (const maxConcurrentAttempts of [0, 1.5]) {
+    assert.throws(make({ maxConcurrentAttempts }), /maxConcurrentAttempts/)
+    assert.throws(make({ accounts: [{ ...account, configDir, maxConcurrentAttempts }] }), /maxConcurrentAttempts/)
+  }
   assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
 })

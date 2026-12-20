@@ -123,6 +123,13 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   symlinkSync(home, alias)
   const logins = codexWorkers({ accounts: [{ ref: 'codex/1', home }, { ref: 'codex/2', home: alias }] }, { subprocess })
   assert.deepEqual(logins.map(worker => worker.login), [realpathSync(home), realpathSync(home)])
+  assert.deepEqual(logins.map(worker => worker.concurrency), [1, 1])
+  const configured = codexWorkers({ maxConcurrentAttempts: 3, accounts: [{ ref: 'codex/1', home, maxConcurrentAttempts: 2 }, { ref: 'codex/2', home }] }, { subprocess })
+  assert.deepEqual(configured.map(worker => worker.concurrency), [2, 3])
+  for (const maxConcurrentAttempts of [0, 1.5]) {
+    assert.throws(() => codexWorkers({ maxConcurrentAttempts }, { subprocess }), /maxConcurrentAttempts/)
+    assert.throws(() => codexWorkers({ accounts: [{ ref: 'codex/1', home, maxConcurrentAttempts }] }, { subprocess }), /maxConcurrentAttempts/)
+  }
   const account = { ref: 'codex/1', home }
   assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
   const { run, seen } = await setup(t, { sandbox: true })
