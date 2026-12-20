@@ -291,7 +291,13 @@ separate from token and duration coverage. For [cost per accepted outcome](../re
 compare the same Task and pinned base in fresh scratch repositories per path.
 Count every Attempt, including independent review and unaccepted runs; track
 acceptance, operator actions and unknown costs separately. Keep this comparison
-outside the merged-PR report.
+outside the merged-PR report. [Draft #29's replay set](https://github.com/tsuuanmi/System/blob/ea030ab16334df2a814f15ca6a38478ea982ab7f/.agents/replay/README.md#L3-L31)
+supplies recorded inputs and a non-publishing runner for the System arm.
+Matching labels do not prove the Tasks, bases or Check policies match, and
+review and repair are outside replay mode. Pair the exact inputs, record
+review and operator effort separately, and do not equate a passing replay
+Check with acceptance. T3's [adapter replay fixture](https://github.com/pingdotgg/t3code/blob/34ab662ce5b146d6fec01651eaf438e37f423f21/apps/server/replays/Codex.replay.test.ts#L38-L51)
+tests recorded provider transcripts, not matched whole-task outcomes.
 
 **Measure verification cost separately from page size.** T3's
 [preview renewal fixture](https://github.com/pingdotgg/t3code/blob/3334902019239a5b98e87d7b7879de8e6ea2d690/apps/web/src/components/files/AudioPreview.browser.test.tsx#L38-L52)
