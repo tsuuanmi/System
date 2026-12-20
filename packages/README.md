@@ -18,7 +18,7 @@ that enable them; this page does not repeat them.
 | [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a client. |
 | [`runtime`](runtime/README.md) | Attempt execution, cancellation and bounded output, and the CLI Worker adapters, Claude Code and Codex. Work owns Attempt records. | One row per CLI adapter, today `claude-code` and `codex`. It registers a Worker through the port of `work`, not a second registry. |
 | [`schedule`](schedule/README.md) | The client a timer runs: it submits the next Task of a declared list, one Work per firing, and remembers its position. | None; a client. |
-| [`verification`](verification/README.md) | The Check runner and the Verifier implementations. They bind results to the exact subject and criteria; they grant no Approval. | `checks` and `verifiers`, two separate rows. |
+| [`verification`](verification/README.md) | The Check runner and deterministic citation Verifier Workers. They bind results to the exact subject and criteria; they grant no Approval. | `checks` and `verifiers`, two separate rows. |
 | [`website`](website/README.md) | Text Attempts through a website session and its own web protocol, with no CLI or worktree. | `gemini-website` and `chatgpt-website`, one Worker per listed Account; none without. |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger, with explicit internal boundaries. | `work`, which provides the controller. An authority: the row is how Cordis wires a service, and no other implementation can be selected. |
 
@@ -41,7 +41,7 @@ someone else. The last column is the part System writes itself.
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk), for the protocol and the stdio transport; the operation table of `api` | A loop that registers one tool per operation |
 | `runtime` | The Claude Code CLI: the agent, its own sandbox and permission rules, its structured result; the DSH subprocess service for process groups, signals and bounded output; the DSH credentials service for the token of each Account; `git` | The lifecycle of one Attempt and the settings of one run |
 | `schedule` | The operation table of `api`; the `yaml` parser; a systemd timer for the cadence | The declaration, the state file and the rules of a firing. No scheduler, lock or unit generator |
-| `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git` | The containment policy and the record of a run |
+| `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git`; `undici`, Node `net.BlockList` and `html-to-text` for citations | The containment policy, the record of a run and quotation Verdicts |
 | `website` | [AGX's MIT HTTP protocol](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0) for Gemini and [chat2api's MIT proof-of-work](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30) for ChatGPT, ported to TypeScript; Node's `fetch`; the DSH credentials service; zod | Text-only website Workers and their Account configuration; [source, revision, license and limits](website/README.md#protocol-and-qualification) |
 | `work` | The DSH storage domain for durable records; zod for the record's schema; the `yaml` parser, which DSH's boot library also reads the Profile with, for Workflow files; `artifacts` and `git` | Admission, the event record with its fold, and the controller |
 
@@ -79,7 +79,7 @@ stored, as a schema that is checked at run time.
 | `artifacts` | `ctx.artifacts` (`Artifacts`): `putText`, `get`, `readText` | `artifacts/src/index.ts`; the stored record is a zod schema |
 | `work` | `ctx.work` (`WorkService`) for the Host; `WorkerPort` and `CheckPort` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema |
 | `runtime` | The `claude-code` and `codex` rows and their config; it implements `WorkerPort` | `ClaudeCodeConfig`, `CodexConfig` and the [README](runtime/README.md#the-row) |
-| `verification` | The `checks` row and its config; it implements `CheckPort` | `ChecksConfig` and the [README](verification/README.md#checks-config) |
+| `verification` | The `checks` row and its config implement `CheckPort`; `verifiers` has no config and registers two citation `WorkerPort`s | `ChecksConfig` and the [README](verification/README.md#checks-config) |
 | `website` | The `gemini-website` and `chatgpt-website` rows and their config; it implements `WorkerPort` | `GeminiConfig`, `ChatgptConfig` and the [README](website/README.md#the-rows) |
 | `host` | The Profile, the launcher's commands and exit statuses, the readiness report, the install in the Host home | `host/cordis.yml` and the [README](host/README.md#use) |
 | `git` | Its functions | `git/src/index.ts` |

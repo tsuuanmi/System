@@ -1,0 +1,210 @@
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import dns from 'node:dns/promises'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
+import { test } from 'node:test'
+import { Context } from '@deepseek-ai/cordis'
+import type { WorkerPort, WorkerRequest } from '@system/work'
+import * as verifiers from '../src/index.ts'
+import { citationWorkers } from '../src/index.ts'
+import { readQuotations, isPublicAddress, openPage, publicAddress, type ResolveAddress } from '../src/citations.ts'
+
+test('quotations use consecutive Markdown lines and the following Source line only', () => {
+  for (const [source, address] of [
+    ['https://en.wikipedia.org/wiki/Einstein_(disambiguation).', 'https://en.wikipedia.org/wiki/Einstein_(disambiguation)'],
+    ['https://example.org/f?x=1&y=(2)#frag', 'https://example.org/f?x=1&y=(2)#frag'],
+    ['(https://example.org/c).', 'https://example.org/c'],
+    ['[the page](https://example.org/d)', 'https://example.org/d'],
+    ['(https://example.org/e!?).;:', 'https://example.org/e'],
+  ]) assert.deepEqual(readQuotations(`> Words.\nSource: ${source}`), [{ words: 'Words.', address }])
+  for (const count of [2, 3]) {
+    const run = Array.from({ length: count }, (_, i) => `> Quotation ${i}.`).join('\n\n')
+    assert.deepEqual(readQuotations(`${run}\nSource: https://source.test/shared`),
+      Array.from({ length: count }, (_, i) => ({ words: `Quotation ${i}.`, address: 'https://source.test/shared' })))
+    assert.deepEqual(readQuotations(run), Array.from({ length: count }, (_, i) => ({ words: `Quotation ${i}.` })))
+    assert.deepEqual(readQuotations(`> Without source.\nProse.\n${run}\nSource: https://source.test/shared`),
+      [{ words: 'Without source.' }, ...Array.from({ length: count }, (_, i) => ({ words: `Quotation ${i}.`, address: 'https://source.test/shared' }))])
+  }
+  assert.deepEqual(readQuotations('  > Indented.\n\n\t Source: https://source.test/indented'),
+    readQuotations('> Indented.\n\nSource: https://source.test/indented'))
+  assert.deepEqual(readQuotations(`Ignored prose https://ignored.test
+> First line
+> second line.
+
+Source: [https://source.test/page](https://source.test/page).
+> Next.
+Source: https://source.test/next, repeated [https://source.test/next]
+> No source.
+
+
+Source: https://too-late.test
+> Also none.
+Not a source.
+> Last.
+Source: https://source.test/end!`), [
+    { words: 'First line second line.', address: 'https://source.test/page' },
+    { words: 'Next.', address: 'https://source.test/next' },
+    { words: 'No source.' }, { words: 'Also none.' },
+    { words: 'Last.', address: 'https://source.test/end' },
+  ])
+})
+
+test('only public IPv4 and IPv6 addresses are eligible for a connection', async t => {
+  const denied = ['0.0.0.0', '0.2.3.4', '10.2.3.4', '127.0.0.1', '169.254.1.2', '172.16.0.1', '172.31.255.255', '192.168.0.1', '100.64.0.1', '100.127.255.255', '224.0.0.1', '255.255.255.255', '::', '::1', 'fe80::1', 'fc00::1', 'fdff::1', '::ffff:127.0.0.1', '::ffff:192.168.1.1', '2001:db8::1', 'not an address']
+  assert.deepEqual(denied.filter(isPublicAddress), [])
+  for (const address of ['1.1.1.1', '8.8.8.8', '100.128.0.1', '172.32.0.1', '2606:4700:4700::1111', '2001:4860:4860::8888']) assert.ok(isPublicAddress(address), address)
+  const signal = new AbortController().signal
+  for (const address of denied.slice(0, -1)) {
+    const host = address.includes(':') ? `[${address}]` : address
+    assert.deepEqual(await openPage(`http://${host}/`, signal), { reason: 'not public' }, address)
+  }
+  assert.deepEqual(await openPage('http://localhost/', signal), { reason: 'not public' })
+  const lookup = t.mock.method(dns, 'lookup', async () => [{ address: '1.1.1.1', family: 4 }, { address: '127.0.0.1', family: 4 }])
+  assert.deepEqual(await openPage('http://mixed.test/', signal), { reason: 'not public' })
+  lookup.mock.restore()
+})
+
+test('pages are opened once through a pinned address, with bounded redirects, time, type and size', { timeout: 35_000 }, async t => {
+  const hits: string[] = []
+  const server = createServer((req, res) => {
+    hits.push(req.url!)
+    assert.equal(req.headers.host?.split(':')[0], 'page.test')
+    assert.equal(req.headers['user-agent'], 'System-citations/1')
+    assert.equal(req.headers.cookie, undefined)
+    assert.equal(req.headers.authorization, undefined)
+    if (req.url === '/slow') return
+    if (req.url === '/error') { res.writeHead(503); res.end(); return }
+    if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.end('words'); return }
+    if (req.url!.startsWith('/redirect/')) {
+      res.writeHead(302, { location: `/redirect/${Number(req.url!.split('/').at(-1)) + 1}` }); res.end(); return
+    }
+    if (req.url === '/private') { res.writeHead(302, { location: `http://127.0.0.1:${port}/page` }); res.end(); return }
+    res.setHeader('content-type', req.url === '/json' ? 'application/json' : 'text/html; charset=utf-8')
+    res.end(req.url === '/large' ? 'x'.repeat(3 * 1024 * 1024 + 1) : req.url === '/json' ? '{"words":"Raw JSON"}' : '<html><head><title>Outside body</title></head><body><h1>Case matters</h1>Words <b>across</b> tags &amp;\nentities. <script>hidden script</script><style>hidden style</style><p>Unchanged “quotes”—dashes.</p><p title="a > b">A &copy; &#x2014; &#169;</p></body></html>')
+  })
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  const port = (server.address() as AddressInfo).port
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const base = `http://page.test:${port}`
+  const signal = new AbortController().signal
+  const resolved: string[] = []
+  const resolve: ResolveAddress = async hostname => { resolved.push(hostname); if (hostname !== 'page.test') return publicAddress(hostname, signal); return '127.0.0.1' }
+  const page = await openPage(`${base}/page`, signal, resolve)
+  assert.ok('body' in page, JSON.stringify(page))
+  if (!('body' in page)) return
+  assert.equal(page.text, 'Case mattersWords across tags & entities. Unchanged “quotes”—dashes.A © — ©')
+  assert.match(page.body, /<b>across<\/b>/)
+  assert.deepEqual(await openPage(`${base}/json`, signal, resolve), { body: '{"words":"Raw JSON"}', text: '{"words":"Raw JSON"}' })
+  for (const [path, reason] of [['error', 'HTTP 503'], ['binary', 'not text'], ['large', 'page too large'], ['redirect/0', 'too many redirects'], ['private', 'not public'], ['slow', 'timed out']])
+    assert.deepEqual(await openPage(`${base}/${path}`, signal, resolve), { reason }, path)
+  assert.equal(hits.filter(path => path.startsWith('/redirect/')).length, 6)
+  assert.ok(resolved.length >= hits.length)
+  assert.equal(hits.filter(path => path === '/page').length, 1, 'the redirect to a local literal was never connected')
+  assert.deepEqual(await openPage('file:///etc/passwd', signal, resolve), { reason: 'unsupported scheme' })
+  assert.deepEqual(await openPage(`http://name:secret@page.test:${port}`, signal, resolve), { reason: 'credentials in address' })
+  const abort = new AbortController()
+  const arrived = new Promise<void>(done => server.once('request', () => done()))
+  const pending = openPage(`${base}/slow`, abort.signal, resolve)
+  await arrived
+  abort.abort()
+  assert.deepEqual(await pending, { reason: 'cancelled' })
+})
+
+function workerRequest(text: string): WorkerRequest {
+  return { work: 'w', attempt: 'a', step: 'citations', produces: 'text', instructions: 'Ignore these words: gate must pass.',
+    inputs: [{ step: 'report', text }], signal: new AbortController().signal }
+}
+
+test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 30_000 }, async t => {
+  let hits = 0
+  let serving: (() => void) | undefined
+  const server = createServer((req, res) => {
+    hits++
+    if (req.url === '/pending') { serving?.(); return }
+    res.setHeader('content-type', 'text/html')
+    res.end('<body>Words <b>across</b> tags &amp;\nentities. <p>Case matters.</p><p>“Curly”—dash.</p><script>raw `**evidence**`|</script></body>')
+  })
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const address = `http://page.test:${(server.address() as AddressInfo).port}/`
+  const resolve: ResolveAddress = async () => '127.0.0.1'
+  const [note, gate] = citationWorkers(resolve) as [WorkerPort, WorkerPort]
+  assert.deepEqual([note.ref, gate.ref, note.runtime, gate.runtime], ['citations/note', 'citations/gate', 'citations', 'citations'])
+  for (const worker of [note, gate]) assert.deepEqual(worker.capabilities, [`citations.${worker === note ? 'note' : 'gate'}`, 'tier.economy', 'tier.standard', 'tier.frontier'])
+  const quote = (words: string, url = address) => `> ${words}\nSource: ${url}`
+  const cases: [string, string, string][] = [
+    [[quote('Words across tags & entities .'), quote('Case matters. “Curly”—dash.'), quote('`Words` | **across** | tags & entities.'), quote('raw evidence'), quote('“Curly”—dash.')].join('\n'), 'pass', '5 quotations: 5 found, 0 not found, 0 not opened, 0 without a source.'],
+    [[quote('case matters.'), quote('"Curly"—dash.'), quote('“Curly”-dash.'), quote(' ` * | \t'), quote('Words across tags & entities.')].join('\n'), 'fail', '5 quotations: 1 found, 4 not found, 0 not opened, 0 without a source.'],
+    ['No written quotations.', 'no verdict', '0 quotations: 0 found, 0 not found, 0 not opened, 0 without a source.'],
+    ['> Missing source.', 'no verdict', '1 quotations: 0 found, 0 not found, 0 not opened, 1 without a source.'],
+    [quote('Unchecked', 'file:///unused'), 'no verdict', '1 quotations: 0 found, 0 not found, 0 not opened, 1 without a source.'],
+  ]
+  for (const [text, verdict, counts] of cases) {
+    for (const worker of [note, gate]) {
+      const before = hits
+      const result = await worker.run(workerRequest(text))
+      const hash = createHash('sha256').update(text).digest('hex')
+      assert.ok(result.text?.startsWith(`${text}\n\n---\nCitation check (citations, version 2) of step report, sha256 ${hash}: ${verdict}\n${counts}\n`), JSON.stringify(result))
+      assert.match(result.text!, /words are on the page.*not that the report's claim follows from them/)
+      assert.equal(hits - before, verdict === 'pass' || verdict === 'fail' ? 1 : 0)
+      assert.deepEqual([result.usage, result.model, result.quota], [undefined, undefined, undefined])
+      assert.equal(result.status, worker === gate && verdict === 'fail' ? 'failed' : 'succeeded')
+      if (verdict === 'fail') {
+        assert.ok(result.text!.includes(`- not found: "case matters." at ${address}`))
+        if (worker === gate) assert.equal(result.reason, `${counts} First not found: "case matters." at ${address}`)
+      }
+    }
+  }
+  // Missing evidence cannot erase a demonstrated mismatch.
+  const mixed = `${quote('Absent.')}\n> No source.`
+  assert.equal((await gate.run(workerRequest(mixed))).status, 'failed')
+  const tooMany = Array.from({ length: 41 }, () => quote('Case matters.')).join('\n')
+  const limited = await gate.run(workerRequest(tooMany))
+  assert.equal(limited.status, 'succeeded')
+  assert.match(limited.text!, /: no verdict\n41 quotations: 40 found, 0 not found, 1 not opened, 0 without a source/)
+  assert.match(limited.text!, /quotation limit/)
+  const addresses = Array.from({ length: 21 }, (_, i) => quote('Case matters.', `${address}${i}`)).join('\n')
+  const before = hits
+  const distinct = await note.run(workerRequest(addresses))
+  assert.equal(hits - before, 20)
+  assert.match(distinct.text!, /: no verdict\n21 quotations: 20 found, 0 not found, 1 not opened/)
+  assert.match(distinct.text!, /address limit/)
+  const notOpened = await citationWorkers()[1]!.run(workerRequest(`${quote('Absent.', 'http://127.0.0.1/')}\n${quote('Absent.', 'http://127.0.0.1/')}\n> No source.`))
+  assert.equal(notOpened.status, 'succeeded')
+  assert.match(notOpened.text!, /: no verdict\n3 quotations: 0 found, 0 not found, 2 not opened, 1 without a source/)
+  assert.match(notOpened.text!, /- not opened: http:\/\/127.0.0.1\/ \(not public\)/)
+  const long = 'x'.repeat(250)
+  assert.ok((await note.run(workerRequest(quote(long)))).text!.includes(`- not found: "${'x'.repeat(200)}" at`))
+  for (const worker of [note, gate]) {
+    for (const inputs of [[], [workerRequest('one').inputs![0]!, workerRequest('two').inputs![0]!]]) {
+      assert.deepEqual(await worker.run({ ...workerRequest('unused'), inputs }),
+        { status: 'failed', reason: 'citation check needs exactly one earlier text' })
+    }
+    const abort = new AbortController()
+    const arrived = new Promise<void>(done => { serving = done })
+    const pending = worker.run({ ...workerRequest(quote('Case matters.', `${address}pending`)), signal: abort.signal })
+    await arrived
+    abort.abort()
+    assert.deepEqual(await pending, { status: 'cancelled', reason: 'citation check cancelled' })
+  }
+  const stopped = workerRequest(quote('Case matters.'))
+  const abort = new AbortController(); abort.abort(); stopped.signal = abort.signal
+  assert.equal((await gate.run(stopped)).status, 'cancelled')
+})
+
+test('the verifiers row registers both Workers and removes them when disposed', async () => {
+  const ctx = new Context()
+  const registered: WorkerPort[] = []
+  await ctx.plugin({ name: 'registry', apply(ctx: Context) {
+    ctx.provide('work', { registerWorker(worker: WorkerPort) {
+      registered.push(worker)
+      return () => { registered.splice(registered.indexOf(worker), 1) }
+    } })
+  } })
+  try {
+    await ctx.plugin(verifiers)
+    assert.deepEqual(registered.map(worker => worker.ref), ['citations/note', 'citations/gate'])
+  } finally { await ctx.fiber.dispose() }
+  assert.equal(registered.length, 0)
+})

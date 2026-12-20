@@ -1,0 +1,179 @@
+import { createHash } from 'node:crypto'
+import dns from 'node:dns/promises'
+import { Agent, request } from 'undici'
+import { BlockList, isIP } from 'node:net'
+import { convert } from 'html-to-text'
+
+interface Quotation { words: string; address?: string }
+
+export function readQuotations(text: string): Quotation[] {
+  const lines = text.split(/\r?\n/).map(line => line.trimStart())
+  const quotations: Quotation[] = []
+  let runStart = 0
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i]!.startsWith('>')) continue
+    const words: string[] = []
+    while (i < lines.length && lines[i]!.startsWith('>')) words.push(lines[i++]!.slice(1).trim())
+    let source = i
+    if (lines[source]?.trim() === '') source++
+    const line = lines[source]
+    let address = line?.startsWith('Source:') ? line.match(/https?:\/\/[^\s<>\[\]"]+/)?.[0] : undefined
+    while (address) {
+      const trimmed = address.replace(/[.,;:!?]+$/, '')
+      if (trimmed !== address) { address = trimmed; continue }
+      if (address.endsWith(')') && (address.match(/\)/g)?.length ?? 0) > (address.match(/\(/g)?.length ?? 0)) {
+        address = address.slice(0, -1)
+        continue
+      }
+      break
+    }
+    quotations.push({ words: words.join(' '), ...(address ? { address } : {}) })
+    if (address) for (const quotation of quotations.slice(runStart)) quotation.address = address
+    if (!lines[source]?.startsWith('>')) runStart = quotations.length
+    i--
+  }
+  return quotations
+}
+
+const blocked = new BlockList()
+for (const [address, prefix] of [
+  ['0.0.0.0', 8], ['10.0.0.0', 8], ['100.64.0.0', 10], ['127.0.0.0', 8],
+  ['169.254.0.0', 16], ['172.16.0.0', 12], ['192.0.0.0', 24], ['192.0.2.0', 24],
+  ['192.168.0.0', 16], ['198.18.0.0', 15], ['198.51.100.0', 24], ['203.0.113.0', 24],
+  ['224.0.0.0', 4], ['240.0.0.0', 4],
+] as const) blocked.addSubnet(address, prefix, 'ipv4')
+const globalV6 = new BlockList()
+globalV6.addSubnet('2000::', 3, 'ipv6')
+// Documentation, transition and special-purpose ranges are not public destinations.
+for (const [address, prefix] of [['2001::', 23], ['2001:db8::', 32], ['2002::', 16], ['3fff::', 20]] as const)
+  blocked.addSubnet(address, prefix, 'ipv6')
+
+export function isPublicAddress(address: string): boolean {
+  const family = isIP(address)
+  if (family === 4) return !blocked.check(address, 'ipv4')
+  return family === 6 && globalV6.check(address, 'ipv6') && !blocked.check(address, 'ipv6')
+}
+
+export type Page = { body: string; text: string } | { reason: string }
+export type ResolveAddress = (hostname: string, signal: AbortSignal) => Promise<string>
+export async function publicAddress(hostname: string, signal: AbortSignal): Promise<string> {
+  const host = hostname.replace(/^\[|\]$/g, '')
+  const addresses = isIP(host) ? [{ address: host }] : await abortable(dns.lookup(host, { all: true }), signal)
+  if (!addresses.length || addresses.some(({ address }) => !isPublicAddress(address))) throw new Error('not public')
+  return addresses[0]!.address
+}
+
+async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
+  signal.throwIfAborted()
+  let stop: () => void = () => {}
+  try {
+    return await Promise.race([promise, new Promise<never>((_, reject) => {
+      stop = () => reject(signal.reason)
+      signal.addEventListener('abort', stop, { once: true })
+    })])
+  } finally { signal.removeEventListener('abort', stop) }
+}
+
+const inlineTags = 'a article aside blockquote div footer form h1 h2 h3 h4 h5 h6 header hr img main nav ol p pre section table ul wbr'.split(' ')
+function pageText(body: string): string {
+  return convert(body, {
+    wordwrap: false,
+    selectors: inlineTags.map(selector => ({ selector, format: 'inline' })),
+    limits: { maxInputLength: 3 * 1024 * 1024 },
+  }).replace(/\s+/g, ' ').trim()
+}
+function normalize(text: string): string { return text.replace(/[\s`*|]/g, '') }
+
+export async function openPage(address: string, attempt: AbortSignal, resolve: ResolveAddress = publicAddress): Promise<Page> {
+  const timeout = AbortSignal.timeout(20_000)
+  const signal = AbortSignal.any([attempt, timeout])
+  try {
+    let url = new URL(address)
+    for (let redirects = 0; ; redirects++) {
+      signal.throwIfAborted()
+      if (url.protocol !== 'http:' && url.protocol !== 'https:') return { reason: 'unsupported scheme' }
+      if (url.username || url.password) return { reason: 'credentials in address' }
+      const pinned = await abortable(resolve(url.hostname, signal), signal)
+      const family = isIP(pinned)
+      if (!family) return { reason: 'invalid address' }
+      // The URL (including TLS server name and Host) stays intact; DNS cannot change the destination.
+      const agent = new Agent({ connect: { lookup: (_host, options, callback) => {
+        if (options.all) callback(null, [{ address: pinned, family }])
+        else callback(null, pinned, family)
+      } } })
+      try {
+        const response = await request(url, { dispatcher: agent, method: 'GET', signal,
+          headers: { 'user-agent': 'System-citations/1', 'accept-encoding': 'identity' } })
+        response.body.on('error', () => {})
+        if ([301, 302, 303, 307, 308].includes(response.statusCode)) {
+          response.body.destroy()
+          if (redirects >= 5) return { reason: 'too many redirects' }
+          const location = response.headers.location
+          if (typeof location !== 'string') return { reason: 'redirect without address' }
+          url = new URL(location, url)
+          continue
+        }
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          response.body.destroy()
+          return { reason: `HTTP ${response.statusCode}` }
+        }
+        const type = String(response.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
+        if (!(type.startsWith('text/') || type === 'application/json' || /^application\/[\w.+-]+\+json$/.test(type))) {
+          response.body.destroy()
+          return { reason: 'not text' }
+        }
+        const encoding = response.headers['content-encoding']
+        if (encoding && encoding !== 'identity') { response.body.destroy(); return { reason: 'encoded body' } }
+        const chunks: Buffer[] = []
+        let size = 0
+        for await (const chunk of response.body) {
+          size += chunk.length
+          if (size > 3 * 1024 * 1024) { response.body.destroy(); return { reason: 'page too large' } }
+          chunks.push(Buffer.from(chunk))
+        }
+        const body = Buffer.concat(chunks).toString('utf8')
+        return { body, text: type === 'text/html' ? pageText(body) : body.replace(/\s+/g, ' ').trim() }
+      } finally { await agent.destroy() }
+    }
+  } catch (error) {
+    return { reason: attempt.aborted ? 'cancelled' : timeout.aborted ? 'timed out'
+      : error instanceof Error && error.message === 'not public' ? 'not public' : 'request failed' }
+  }
+}
+
+/** One run has one page map; no page or failure survives into the next Attempt. */
+export async function checkCitations(input: { step: string; text: string }, signal: AbortSignal, resolve?: ResolveAddress) {
+  const quotations = readQuotations(input.text)
+  const pages = new Map<string, Page>()
+  const counts = { found: 0, notFound: 0, notOpened: 0, withoutSource: 0 }
+  const details: string[] = []
+  let first: string | undefined
+  const excerpt = (words: string) => words.replace(/\s+/g, ' ').trim().slice(0, 200)
+  for (const [index, quotation] of quotations.entries()) {
+    signal.throwIfAborted()
+    const { words, address } = quotation
+    if (!address) { counts.withoutSource++; continue }
+    let page: Page
+    if (index >= 40) page = { reason: 'quotation limit' }
+    else if (pages.has(address)) page = pages.get(address)!
+    else if (pages.size >= 20) page = { reason: 'address limit' }
+    else { page = await openPage(address, signal, resolve); pages.set(address, page) }
+    signal.throwIfAborted()
+    if ('reason' in page) {
+      counts.notOpened++
+      details.push(`- not opened: ${address} (${page.reason})`)
+    } else if (normalize(words) && (normalize(page.text).includes(normalize(words)) || normalize(page.body).includes(normalize(words)))) counts.found++
+    else {
+      counts.notFound++
+      const missing = `"${excerpt(words)}" at ${address}`
+      first ??= missing
+      details.push(`- not found: ${missing}`)
+    }
+  }
+  const verdict = counts.notFound ? 'fail' : quotations.length && counts.found === quotations.length ? 'pass' : 'no verdict'
+  const summary = `${quotations.length} quotations: ${counts.found} found, ${counts.notFound} not found, ${counts.notOpened} not opened, ${counts.withoutSource} without a source.`
+  const hash = createHash('sha256').update(input.text).digest('hex')
+  const block = [`Citation check (citations, version 2) of step ${input.step}, sha256 ${hash}: ${verdict}`, summary, ...details,
+    "This check shows the words are on the page, not that the report's claim follows from them."].join('\n')
+  return { verdict, text: `${input.text}\n\n---\n${block}`, reason: first ? `${summary} First not found: ${first}` : undefined }
+}

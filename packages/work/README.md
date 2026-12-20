@@ -395,21 +395,20 @@ Steps run one after the other.
 
 ### `investigate` and `research`
 
-[`investigate.yml`](workflows/investigate.yml), version 1, runs one text step,
-`report`, with capability `research.investigate`. Its Task declares required
-`title` (line) and `goal` (text holding the question), optional `context` (text)
-and `constraints` (list). The Worker answers from sources it opens during the run,
-placing an address and verbatim quotation after each sourced claim. It lists its
-sources and, separately, what it could not open or find. With no way to open
-sources it says so in the first line rather than answering from memory.
+[`investigate.yml`](workflows/investigate.yml), version 2, runs `report` with capability
+`research.investigate`, then `citations` with `citations.note`, reading `report`. Its Task declares
+required `title` (line) and `goal` (text holding the question), optional `context` (text) and
+`constraints` (list). The report uses sources opened during the run and the quotation/`Source:`
+written form of the [citation Verifier](../verification/README.md#citation-workers). It lists
+sources and what it could not open or find; without source access it says so first.
 
-[`research.yml`](workflows/research.yml), version 1, declares the same Task and
-uses `investigate` as `lane-a` and `lane-b`, then runs `synthesis` with capability
-`research.synthesis`, reading both reports. The expanded steps are
-`lane-a.report`, `lane-b.report`, `synthesis`. Synthesis keeps the addresses and
-quotations of retained claims, says where the reports differ and what only one
-found, and adds no claim neither sources. The result is its last step's text,
-as for any prose Work. The Host does not check report citations or fetch sources.
+[`research.yml`](workflows/research.yml), version 2, declares the same Task and uses
+`investigate` as `lane-a` and `lane-b`, then `synthesis` with capability `research.synthesis`,
+reading both lanes' last texts: reports with citation result blocks. Synthesis keeps only found
+quotations, marks unopened sources unchecked and adds no claim neither report sources.
+The expanded steps are `lane-a.report`, `lane-a.citations`, `lane-b.report`, `lane-b.citations`,
+`synthesis`, `citations`. The last step uses `citations.gate`, reading `synthesis`; words absent
+from an opened page fail the Work. The result is the final text with its citation block.
 See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
 for Account capabilities and submission without a Project.
 
@@ -508,7 +507,7 @@ learned is kept in memory: a Host that restarts asks idle Workers afresh.
 ## Not here yet
 
 Approvals and holds (off in the Development phase), a second try of a failed Task,
-Verifier steps and Effects beyond draft pull request publishing and one review comment, and checks of report citations.
+Entailment Verifiers and Effects beyond draft pull request publishing and one review comment.
 
 ## Tests
 

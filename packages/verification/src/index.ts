@@ -1,9 +1,31 @@
-/**
- * The `verifiers` row. No Verifier exists yet, and the Development phase keeps the row disabled in the Profile. Enabling it
- * must not look like success, so it fails when it is applied.
- */
-export const name = 'verifiers'
+/** The verifiers row contributes deterministic citation Workers through the Work registry. */
+import type { Context } from '@deepseek-ai/cordis'
+import type { WorkerPort } from '@system/work'
+import { checkCitations, type ResolveAddress } from './citations.ts'
 
-export function apply(): never {
-  throw new Error('verifiers: no Verifier is implemented, so the row must stay disabled in the Profile (only `checks` runs a Check)')
+/** The resolver seam is for tests; the Profile always uses the public-address resolver. */
+export function citationWorkers(resolve?: ResolveAddress): WorkerPort[] {
+  return ['note', 'gate'].map(mode => ({
+    ref: `citations/${mode}`, runtime: 'citations', capabilities: [`citations.${mode}`, 'tier.economy', 'tier.standard', 'tier.frontier'],
+    async run(request) {
+      if (request.signal.aborted) return { status: 'cancelled', reason: 'citation check cancelled' }
+      if (request.produces !== 'text' || request.inputs?.length !== 1)
+        return { status: 'failed', reason: 'citation check needs exactly one earlier text' }
+      try {
+        const result = await checkCitations(request.inputs[0]!, request.signal, resolve)
+        return { status: mode === 'gate' && result.verdict === 'fail' ? 'failed' : 'succeeded', text: result.text,
+          ...(mode === 'gate' && result.verdict === 'fail' ? { reason: result.reason } : {}) }
+      } catch (error) {
+        return request.signal.aborted ? { status: 'cancelled', reason: 'citation check cancelled' }
+          : { status: 'failed', reason: `citation check failed: ${error instanceof Error ? error.message : String(error)}` }
+      }
+    },
+  }))
+}
+
+export const name = 'verifiers'
+export const inject = ['work']
+
+export function apply(ctx: Context): void {
+  for (const worker of citationWorkers()) ctx.effect(() => ctx.work.registerWorker(worker))
 }

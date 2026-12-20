@@ -23,7 +23,7 @@ System is stable when all of them are on.
 
 The [Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase)
 uses one build-and-test Check on the exact candidate. It blocks integration on
-failure. The general `verifiers` row and the dedicated DSH `sandbox` row are
+failure. Start with the general `verifiers` row and the dedicated DSH `sandbox` row
 disabled, not removed. Expand the Profile in order: `verifiers` before comparing
 Verifier-qualified outcomes, full Checks before concurrent Workers target the
 same integration branch, then the DSH Sandbox. Keep integration writes serialized.
@@ -88,3 +88,4 @@ for qualification order.
   result, without Approval for this scoped Effect; private Task data is forbidden,
   Memory stays local, and the Coordinator keeps review and merge.
 - 2026-12-20: aligned role and client wording with the glossary; no decision changed.
+- 2026-12-20: enabled the `verifiers` row for the citation check, the first Verifier, because a real research report quoted words that were not on the page it cited.

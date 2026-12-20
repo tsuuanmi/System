@@ -22,7 +22,9 @@ catalog:
   '@deepseek-ai/dsh-subprocess': 0.3.0-rc.4
   '@deepseek-ai/dsh-subprocess-local': 0.3.0-rc.4
   '@modelcontextprotocol/server': 2.6.0
+  '@types/html-to-text': 9.0.4
   '@types/node': 24.19.5
+  html-to-text: 10.0.1
   undici: 7.30.5
   typescript: 7.1.2
   # The parser of Workflow files; DSH's boot library reads the Profile with it.
