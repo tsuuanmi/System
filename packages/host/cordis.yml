@@ -43,6 +43,8 @@
 # No Account listed, no Worker: website sessions are explicit credentials.
 - id: gemini-website
   name: '@system/website/gemini'
+- id: chatgpt-website
+  name: '@system/website/chatgpt'
 - id: checks
   name: '@system/verification/checks'
 # Disabled, not removed (ADR-0009).

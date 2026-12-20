@@ -3,7 +3,10 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": { "./gemini": "./src/gemini.ts" },
+  "exports": {
+    "./gemini": "./src/gemini.ts",
+    "./chatgpt": "./src/chatgpt.ts"
+  },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/dsh-credentials": "catalog:",

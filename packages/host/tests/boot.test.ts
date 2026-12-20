@@ -42,6 +42,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox and Verifiers 
       { id: 'claude-code', name: '@system/runtime/claude-code', state: 'mounted' },
       { id: 'codex', name: '@system/runtime/codex', state: 'mounted' },
       { id: 'gemini-website', name: '@system/website/gemini', state: 'mounted' },
+      { id: 'chatgpt-website', name: '@system/website/chatgpt', state: 'mounted' },
       { id: 'checks', name: '@system/verification/checks', state: 'mounted' },
       { id: 'verifiers', name: '@system/verification', state: 'disabled' },
     ],
