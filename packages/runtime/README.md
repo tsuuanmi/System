@@ -284,8 +284,11 @@ schemas and their reading are shared, a change is captured as one commit or a te
 is returned, and usage is recorded.
 
 Its `secrets()` reads the Account's current `auth.json` for the publication check,
-returning every string value of at least 20 characters at any depth, without relying
-on a key name. A missing, unreadable or invalid file gives no values; it never throws.
+returning every string value of at least 20 characters at any depth except values
+under `oauth_provenance` (public constants shared by logins) and `last_refresh`
+(a time), wherever those keys occur. All other keys, including unknown fields and
+login and account identifiers, are counted without inspecting what their values
+look like. A missing, unreadable or invalid file gives no values; it never throws.
 
 A Codex Worker says how much of its Account's quota is used. `quota` starts
 `codex app-server` with the Account's `CODEX_HOME` and the environment of an Attempt,

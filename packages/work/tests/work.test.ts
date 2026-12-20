@@ -1010,13 +1010,13 @@ test('the stand-in gh keeps every update of calls that run at once, reads whole,
 test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 90_000 }, async t => {
   const remote = await gitHost(t)
   const credential = 'made-up-worker-login-value-1234567890'
-  let loginValues = [credential, 'done']
+  let loginValues = [credential, 'Task']
   const removeEmpty = work.registerWorker({ ref: 'empty/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [], run: async () => ({ status: 'failed' }) })
   const removeLogin = work.registerWorker({ ref: 'other/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => loginValues, run: async () => ({ status: 'failed' }) })
   for (const location of ['changes', 'commit message']) await t.test(`refuses a credential in candidate ${location}`, async () => {
     const prs = github().prs.length
     const calls = github().calls.length
-    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`, location === 'changes' ? 'x'.repeat(5 * 1024 * 1024) + '\0' + credential : 'safe', location === 'commit message' ? credential : 'safe') })
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`, location === 'changes' ? '\0' + 'x'.repeat(5 * 1024 * 1024) + credential : 'safe', location === 'commit message' ? credential : 'safe') })
     const refused = await publication((await submit()).work)
     for (const view of [refused, await work.publish(refused.id)]) {
       assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
@@ -1069,7 +1069,7 @@ process.exit(result.status ?? 1)
     assert.equal(github().prs.length, before.prs.length)
     assert.equal(github().calls.slice(before.calls.length).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false, 'no value reaches even the Markdown API')
   })
-  loginValues = ['done']
+  loginValues = ['Task']
   t.after(() => { removeLogin(); removeEmpty() })
   const oldPath = process.env.PATH!.slice(join(home, 'bin').length + 1)
   const attemptRoot = '/tmp/publication-attempt'
@@ -1077,6 +1077,7 @@ process.exit(result.status ?? 1)
   behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: statement, criteria: [{ ...report.criteria[0]!, evidence: statement }] }, prompt: `PRIVATE MEMORY NEVER PUBLISHED\nYour working directory is ${attemptRoot}.\n`, usage: { inputTokens: 10, outputTokens: 20, durationMs: 120000, costUsd: 0.25 } })
   const instructions = { ...taskObject('Publish paragraphs.'), context: `First paragraph.\n\nSecond paragraph: /proc/<pid>/environ ${attemptRoot}/file @someone #12`, constraints: ['First constraint.', 'Second constraint.'] }
   const view = await publication((await submit({ task: instructions })).work)
+  assert.equal(view.publication!.attempts[0]!.outcome, 'opened', view.publication!.attempts[0]!.reason)
   const body: string = github().prs[0].body
   const taskPart = body.split("## Worker's report")[0]!
   assert.ok(body.startsWith(`System Host: Work ${view.id}\n\n## Task\n`))
@@ -1290,6 +1291,17 @@ process.exit(result.status ?? 1)
     assert.equal(await resolve(remote, `refs/heads/system/${v.id}`), undefined)
   }
   assert.equal(github().calls.length, calls)
+
+  await t.test('publishes a candidate that only removes a login value', async () => {
+    loginValues = [credential, 'Task']
+    const base = await change(view.base!, 'login.txt', `${credential}\n`)
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'login.txt', '') })
+    behave.check = async request => passing(request)
+    const published = await publication((await submit({ ref: base.commit })).work)
+    assert.equal(published.publication!.attempts[0]!.outcome, 'opened', published.publication!.attempts[0]!.reason)
+    assert.equal(await resolve(remote, `refs/heads/system/${published.id}`), published.candidate!.commit)
+    assert.ok(github().prs.some((pr: any) => pr.headRefName === `system/${published.id}`), 'a pull request was opened')
+  })
 
   // A `gh` that exits before it reads its input fails that one call and does not stop the process.
   setGithub(s => { s.mode = 'exit-before-read' })

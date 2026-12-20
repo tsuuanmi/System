@@ -149,7 +149,12 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
           while (pending.length) {
             const value = pending.shift()
             if (typeof value === 'string' && value.length >= 20) values.push(value)
-            else if (value && typeof value === 'object') pending.push(...Object.values(value))
+            else if (value && typeof value === 'object') {
+              // oauth_provenance is public and the same for every login; last_refresh is a time.
+              for (const [key, child] of Object.entries(value)) {
+                if (key !== 'oauth_provenance' && key !== 'last_refresh') pending.push(child)
+              }
+            }
           }
           return values
         } catch { return [] }

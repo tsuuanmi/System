@@ -169,9 +169,13 @@ identified by the first line `System Host: Work <id>`; retry looks for it first.
 Before a push, render request, pull request or comment, the Host asks every registered
 Worker's optional `secrets()` port member for its current login values. The member
 never throws; values it cannot read are omitted. Values shorter than 20 characters
-are ignored. The Host looks for exact values in the candidate's added lines against
-the pinned base (the pinned pull request head for a repair), reading every file as
-text and the whole diff regardless of size, and in its commit messages. It also checks
+are ignored. The Codex adapter omits values under `oauth_provenance` (public
+constants shared by logins) and `last_refresh` (a time), at any depth; it returns
+every other string of at least 20 characters, including identifiers and unknown
+fields ([runtime](../runtime/README.md#the-codex-row)). The Host looks for exact
+values in the candidate's added lines against the pinned base (the pinned pull request head for a repair), reading every file as
+text and the whole diff regardless of size, and in its commit messages. Removed
+lines alone do not refuse publication. It also checks
 the title and both forms of the body or repair comment before rendering, and the
 forms of a review comment before rendering or posting. It guesses at no other secret.
 An unreadable diff or commit message refuses publication. A matching value refuses
