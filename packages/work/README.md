@@ -422,7 +422,8 @@ of the pages holding the words themselves. Passages apart on a page are separate
 an empty quotation line, never joined into one passage. When two providers offer
 `research.investigate`, the two reports come from different providers ([Routing](#routing)).
 Synthesis reads the reports with citation result blocks, keeps only found quotations,
-marks unopened sources unchecked and adds no claim neither report sources. It opens
+marks unopened sources unchecked and adds no claim neither report sources. It copies each kept
+quotation whole, with the lane's empty quotation lines between passages apart on a page. It opens
 with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
 Words absent from an opened page fail the final gate. The result is its text with
 its citation block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)

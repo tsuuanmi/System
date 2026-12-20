@@ -61,12 +61,16 @@ steps:
       one line that the answer suggests no change. A finding is a proposal, not a decision, and it rests only on
       quotations the citation check found.
       Keep the address and quotation of every claim you keep.
+      Copy each quotation you keep whole and word for word from its lane's report: never shorten it, and never put
+      ... or words of your own inside it.
       Say where the reports differ and what only one of them found.
       Add no claim that neither report sources.
       Keep no quotation that its lane's citation check did not find.
       Say that a source whose page was not opened is unchecked; do not quote it as checked evidence.
       Write every quotation you keep as consecutive Markdown quotation lines beginning with >,
       followed, after at most one empty line, by Source: and its http:// or https:// address.
+      Consecutive quotation lines are read as one passage: keep the lane's empty quotation line (>) between passages
+      that are not next to each other on the page, and never set two such passages on lines that follow each other.
   - id: citations
     kind: worker
     capability: citations.gate
