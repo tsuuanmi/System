@@ -309,6 +309,12 @@ four 64 KiB pages, count underlying bytes read, and check identical assembled
 bytes and Artifact ID. An altered byte at the tail must still fail
 verification when requesting the first page. Measure before optimizing;
 small output is not proof of cheap reads, and integrity must not be relaxed.
+Measure metadata separately: T3's [terminal link optimization](https://github.com/pingdotgg/t3code/blob/fa4db47cf0a6f21a69fd3d13a08a6ad7efef9d4d/packages/terminal-ghostty/src/links.ts#L479-L513)
+does not change Artifact reads, but motivates distinguishing item count from
+byte count. For the shared empty Artifact, compare 8 and 1,024 synthetic producers
+and count [occurrence entries scanned and rewritten](https://github.com/tsuuanmi/System/blob/d76a13da4806ffc8f6e93db39afe7338ba29dcf6/packages/artifacts/src/index.ts#L105-L119).
+Repeat one producer without adding a duplicate; retain the same Artifact ID
+and Work-local Check subjects. Change storage only if measured cost warrants it.
 
 **Keep read-only inspection separate from boot rehearsal.** T3
 [returns from doctor dry-run before repair or restart](https://github.com/pingdotgg/t3code/blob/3334902019239a5b98e87d7b7879de8e6ea2d690/apps/server/src/cli/doctor.ts#L129-L165).

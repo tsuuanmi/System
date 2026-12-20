@@ -208,6 +208,12 @@ confirm its revision and tracked contents match the requested commit. In the
 existing updater fixture, an unverifiable checkout must leave the current
 release and running Host unchanged; an exact checkout is the reuse control.
 
+Orca's [launcher fixture waits for the actual composer](https://github.com/stablyai/orca/blob/99f6ab3903f56d77e539903c88e07dc39c64c51e/src/renderer/src/components/agent/AgentLaunchPicker.fixture.tsx#L149-L161).
+Apply the same principle to System's [Host test helper](https://github.com/tsuuanmi/System/blob/d76a13da4806ffc8f6e93db39afe7338ba29dcf6/packages/host/tests/work.test.ts#L56-L67):
+wait for the complete startup record with the expected scratch socket and child
+PID, not the first output chunk. Keep the existing timeout and MCP assertions;
+an unrelated or partial line must not advance the fixture. No new suite.
+
 **Reject a stale workspace choice.** Orca
 [applies an async repo switch only if its original prompt is still current](https://github.com/stablyai/orca/blob/7bdb4c9cd6a7d04bd64c5d421a24a43a3079dbc2/mobile/src/new-workspace/source-selection/presentation/SmartWorkspaceSourceDrawer.tsx#L171-L199).
 In a caller-only test two approved repos both have issue #7. Hold the lookup
