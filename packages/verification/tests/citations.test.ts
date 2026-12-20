@@ -220,16 +220,16 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const cut = await note.run(workerRequest(`> ${wide}\nSource: ${address}`))
   assert.ok(cut.text!.includes(`- found: [report:1] "${wide.slice(0, 80)}"\n`), cut.text)
   // A quote Worker writes the labelled passages, as their text wrote them, with their addresses.
-  const lane = `Report.\n> First line\n> second line.\n>\n> Other passage.\nSource: ${address}\n> Third.\nSource: ${address}x`
-  const checkedLane = `${lane}\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n3 quotations.\n- found: [lane.report:1] "First line second line."\n- found: [lane.report:2] "Other passage."\n- not found: [lane.report:3] "Third." at ${address}x\n`
+  const lane = `Report.\n> First line\n> second line.\n>\n> Other passage.\nSource: ${address}\n> Third.\nSource: ${address}x\n> Fourth.\nSource: ${address}y`
+  const checkedLane = `${lane}\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n4 quotations.\n- found: [lane.report:1] "First line second line."\n- found: [lane.report:2] "Other passage."\n- not found: [lane.report:3] "Third." at ${address}x\n- found: [lane.report:4] "Fourth."\n`
   const quoted = (text: string, ...checked: string[]) => quoter.run({ ...workerRequest(text), step: 'quotations',
     inputs: [text, ...checked].map((body, i) => ({ step: i ? `lane-${i}.citations` : 'synthesis', text: body })) })
   assert.deepEqual(await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:2]\n>\n> [lane.report:3]\nProse [lane.report:3].\n> [lane.report:1] with words of its own\n>\n> [lane.report:1]\n>\nEnd.`, checkedLane), {
     status: 'failed', reason: 'label [lane.report:3] is not listed as found in a citation check given to this step',
   })
-  const wrote = await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:2]\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> [lane.report:1]\n>\nEnd.`, checkedLane)
+  const wrote = await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:4]\n>\n> [lane.report:2]\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n>\n> [lane.report:1]\n>\nEnd.`, checkedLane)
   assert.deepEqual(wrote, {
-    status: 'succeeded', text: `Claim.\n\n> Other passage.\n>\n> First line\n> second line.\n>\n> Other passage.\n\nSource: ${address}\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n\n> First line\n> second line.\n\nSource: ${address}\nEnd.`,
+    status: 'succeeded', text: `Claim.\n\n> Other passage.\n>\n> First line\n> second line.\n\nSource: ${address}\n\n> Fourth.\n\nSource: ${address}y\n\n> Other passage.\n\nSource: ${address}\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n\n> First line\n> second line.\n\nSource: ${address}\nEnd.`,
   })
   assert.ok(readQuotations(wrote.text!).every(quotation => quotation.passages.every(Boolean)))
   const apart = await quoted('> [lane.report:1]\nProse\n> [lane.report:2]', checkedLane)
@@ -238,7 +238,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const ownBlock = checkedLane.replace('Report.', `Report.\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n- found: [lane.report:3] "Third."\n`)
   assert.equal((await quoted('> [lane.report:3]', ownBlock)).status, 'failed')
   assert.equal((await quoted('> [lane.report:1]', ownBlock)).status, 'succeeded')
-  for (const label of ['[lane.report:3]', '[lane.report:4]', '[other.report:1]']) {
+  for (const label of ['[lane.report:3]', '[lane.report:5]', '[other.report:1]']) {
     assert.deepEqual(await quoted(`> ${label}`, checkedLane), { status: 'failed', reason: `label ${label} is not listed as found in a citation check given to this step` })
   }
   assert.equal((await quoter.run({ ...workerRequest('> [a:1]') })).status, 'failed')
