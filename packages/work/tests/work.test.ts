@@ -1582,21 +1582,25 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   assert.equal(pr().comments.length, count)
 
   await t.test('refuses a credential in a review before rendering or posting', async () => {
-    const credential = 'made-up-review-login-value-1234567890'
-    const removeLogin = work.registerWorker({ ref: 'review/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [credential], run: async () => ({ status: 'failed' }) })
+    // The second value holds a mention that the usual form of the review splits with a code span: only the as-written form shows it whole.
+    const credentials = ['made-up-review-login-value-1234567890', 'made-up-cookie-@alice-value-1234567890']
+    const removeLogin = work.registerWorker({ ref: 'review/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => credentials, run: async () => ({ status: 'failed' }) })
     const saved = behave.worker
+    setGithub(s => { s.users = ['alice'] })
     try {
-      behave.worker = async () => ({ status: 'succeeded', text: credential })
-      const calls = github().calls.length
-      const refused = await publication((await review({ context: 'Refuse a credential.' })).work)
-      for (const view of [refused, await work.publish(refused.id)]) {
-        assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
-        assert.match(view.publication!.attempts.at(-1)!.reason!, /review.*review\/login.*replace/)
-        assert.equal(JSON.stringify(work.show(view.id)).includes(credential), false)
+      for (const [index, credential] of credentials.entries()) {
+        behave.worker = async () => ({ status: 'succeeded', text: credential })
+        const calls = github().calls.length
+        const refused = await publication((await review({ context: `Refuse a credential ${index}.` })).work)
+        for (const view of [refused, await work.publish(refused.id)]) {
+          assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
+          assert.match(view.publication!.attempts.at(-1)!.reason!, /review.*review\/login.*replace/)
+          assert.equal(JSON.stringify(work.show(view.id)).includes(credential), false)
+        }
+        assert.equal(mine(refused.id).length, 0)
+        assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || c.args[1] === 'comment'), false)
       }
-      assert.equal(mine(refused.id).length, 0)
-      assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || c.args[1] === 'comment'), false)
-    } finally { removeLogin(); behave.worker = saved }
+    } finally { removeLogin(); behave.worker = saved; setGithub(s => { delete s.users }) }
   })
 
   // A pull request with a repair by another Worker: both writers are barred, a review may name the repair, and the reviewer reads both Tasks and reports in the order they ran.
