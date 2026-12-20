@@ -11,6 +11,23 @@ import { citationWorkers } from '../src/index.ts'
 import { readQuotations, isPublicAddress, openPage, publicAddress, type ResolveAddress } from '../src/citations.ts'
 
 test('quotations use consecutive Markdown lines and the following Source line only', () => {
+  for (const [source, address] of [
+    ['https://en.wikipedia.org/wiki/Einstein_(disambiguation).', 'https://en.wikipedia.org/wiki/Einstein_(disambiguation)'],
+    ['https://example.org/f?x=1&y=(2)#frag', 'https://example.org/f?x=1&y=(2)#frag'],
+    ['(https://example.org/c).', 'https://example.org/c'],
+    ['[the page](https://example.org/d)', 'https://example.org/d'],
+    ['(https://example.org/e!?).;:', 'https://example.org/e'],
+  ]) assert.deepEqual(readQuotations(`> Words.\nSource: ${source}`), [{ words: 'Words.', address }])
+  for (const count of [2, 3]) {
+    const run = Array.from({ length: count }, (_, i) => `> Quotation ${i}.`).join('\n\n')
+    assert.deepEqual(readQuotations(`${run}\nSource: https://source.test/shared`),
+      Array.from({ length: count }, (_, i) => ({ words: `Quotation ${i}.`, address: 'https://source.test/shared' })))
+    assert.deepEqual(readQuotations(run), Array.from({ length: count }, (_, i) => ({ words: `Quotation ${i}.` })))
+    assert.deepEqual(readQuotations(`> Without source.\nProse.\n${run}\nSource: https://source.test/shared`),
+      [{ words: 'Without source.' }, ...Array.from({ length: count }, (_, i) => ({ words: `Quotation ${i}.`, address: 'https://source.test/shared' }))])
+  }
+  assert.deepEqual(readQuotations('  > Indented.\n\n\t Source: https://source.test/indented'),
+    readQuotations('> Indented.\n\nSource: https://source.test/indented'))
   assert.deepEqual(readQuotations(`Ignored prose https://ignored.test
 > First line
 > second line.
@@ -101,10 +118,12 @@ function workerRequest(text: string): WorkerRequest {
 
 test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 30_000 }, async t => {
   let hits = 0
-  const server = createServer((_req, res) => {
+  let serving: (() => void) | undefined
+  const server = createServer((req, res) => {
     hits++
+    if (req.url === '/pending') { serving?.(); return }
     res.setHeader('content-type', 'text/html')
-    res.end('<body>Words <b>across</b> tags &amp;\nentities. Case matters. “Curly”—dash.<script>raw evidence</script></body>')
+    res.end('<body>Words <b>across</b> tags &amp;\nentities. <p>Case matters.</p><p>“Curly”—dash.</p><script>raw `**evidence**`|</script></body>')
   })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
   t.after(() => { server.closeAllConnections(); server.close() })
@@ -115,8 +134,8 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   for (const worker of [note, gate]) assert.deepEqual(worker.capabilities, [`citations.${worker === note ? 'note' : 'gate'}`, 'tier.economy', 'tier.standard', 'tier.frontier'])
   const quote = (words: string, url = address) => `> ${words}\nSource: ${url}`
   const cases: [string, string, string][] = [
-    [[quote('Words across tags & entities.'), quote('raw evidence'), quote('“Curly”—dash.')].join('\n'), 'pass', '3 quotations: 3 found, 0 not found, 0 not opened, 0 without a source.'],
-    [[quote('case matters.'), quote('"Curly"-dash.'), quote('Words across tags & entities.')].join('\n'), 'fail', '3 quotations: 1 found, 2 not found, 0 not opened, 0 without a source.'],
+    [[quote('Words across tags & entities .'), quote('Case matters. “Curly”—dash.'), quote('`Words` | **across** | tags & entities.'), quote('raw evidence'), quote('“Curly”—dash.')].join('\n'), 'pass', '5 quotations: 5 found, 0 not found, 0 not opened, 0 without a source.'],
+    [[quote('case matters.'), quote('"Curly"—dash.'), quote('“Curly”-dash.'), quote(' ` * | \t'), quote('Words across tags & entities.')].join('\n'), 'fail', '5 quotations: 1 found, 4 not found, 0 not opened, 0 without a source.'],
     ['No written quotations.', 'no verdict', '0 quotations: 0 found, 0 not found, 0 not opened, 0 without a source.'],
     ['> Missing source.', 'no verdict', '1 quotations: 0 found, 0 not found, 0 not opened, 1 without a source.'],
     [quote('Unchecked', 'file:///unused'), 'no verdict', '1 quotations: 0 found, 0 not found, 0 not opened, 1 without a source.'],
@@ -126,7 +145,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
       const before = hits
       const result = await worker.run(workerRequest(text))
       const hash = createHash('sha256').update(text).digest('hex')
-      assert.ok(result.text?.startsWith(`${text}\n\n---\nCitation check (citations, version 1) of step report, sha256 ${hash}: ${verdict}\n${counts}\n`), JSON.stringify(result))
+      assert.ok(result.text?.startsWith(`${text}\n\n---\nCitation check (citations, version 2) of step report, sha256 ${hash}: ${verdict}\n${counts}\n`), JSON.stringify(result))
       assert.match(result.text!, /words are on the page.*not that the report's claim follows from them/)
       assert.equal(hits - before, verdict === 'pass' || verdict === 'fail' ? 1 : 0)
       assert.deepEqual([result.usage, result.model, result.quota], [undefined, undefined, undefined])
@@ -157,6 +176,18 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.match(notOpened.text!, /- not opened: http:\/\/127.0.0.1\/ \(not public\)/)
   const long = 'x'.repeat(250)
   assert.ok((await note.run(workerRequest(quote(long)))).text!.includes(`- not found: "${'x'.repeat(200)}" at`))
+  for (const worker of [note, gate]) {
+    for (const inputs of [[], [workerRequest('one').inputs![0]!, workerRequest('two').inputs![0]!]]) {
+      assert.deepEqual(await worker.run({ ...workerRequest('unused'), inputs }),
+        { status: 'failed', reason: 'citation check needs exactly one earlier text' })
+    }
+    const abort = new AbortController()
+    const arrived = new Promise<void>(done => { serving = done })
+    const pending = worker.run({ ...workerRequest(quote('Case matters.', `${address}pending`)), signal: abort.signal })
+    await arrived
+    abort.abort()
+    assert.deepEqual(await pending, { status: 'cancelled', reason: 'citation check cancelled' })
+  }
   const stopped = workerRequest(quote('Case matters.'))
   const abort = new AbortController(); abort.abort(); stopped.signal = abort.signal
   assert.equal((await gate.run(stopped)).status, 'cancelled')

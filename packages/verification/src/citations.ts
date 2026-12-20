@@ -7,8 +7,9 @@ import { convert } from 'html-to-text'
 interface Quotation { words: string; address?: string }
 
 export function readQuotations(text: string): Quotation[] {
-  const lines = text.split(/\r?\n/)
+  const lines = text.split(/\r?\n/).map(line => line.trimStart())
   const quotations: Quotation[] = []
+  let runStart = 0
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i]!.startsWith('>')) continue
     const words: string[] = []
@@ -16,8 +17,19 @@ export function readQuotations(text: string): Quotation[] {
     let source = i
     if (lines[source]?.trim() === '') source++
     const line = lines[source]
-    const address = line?.startsWith('Source:') ? line.match(/https?:\/\/[^\s<>\[\]"()]+/)?.[0].replace(/[.,;:!?]+$/, '') : undefined
+    let address = line?.startsWith('Source:') ? line.match(/https?:\/\/[^\s<>\[\]"]+/)?.[0] : undefined
+    while (address) {
+      const trimmed = address.replace(/[.,;:!?]+$/, '')
+      if (trimmed !== address) { address = trimmed; continue }
+      if (address.endsWith(')') && (address.match(/\)/g)?.length ?? 0) > (address.match(/\(/g)?.length ?? 0)) {
+        address = address.slice(0, -1)
+        continue
+      }
+      break
+    }
     quotations.push({ words: words.join(' '), ...(address ? { address } : {}) })
+    if (address) for (const quotation of quotations.slice(runStart)) quotation.address = address
+    if (!lines[source]?.startsWith('>')) runStart = quotations.length
     i--
   }
   return quotations
@@ -64,14 +76,13 @@ async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T
 
 const inlineTags = 'a article aside blockquote div footer form h1 h2 h3 h4 h5 h6 header hr img main nav ol p pre section table ul wbr'.split(' ')
 function pageText(body: string): string {
-  return normalize(convert(body, {
+  return convert(body, {
     wordwrap: false,
-    selectors: [...inlineTags.map(selector => ({ selector, format: 'inline' })),
-      { selector: 'script', format: 'skip' }, { selector: 'style', format: 'skip' }],
+    selectors: inlineTags.map(selector => ({ selector, format: 'inline' })),
     limits: { maxInputLength: 3 * 1024 * 1024 },
-  }))
+  }).replace(/\s+/g, ' ').trim()
 }
-function normalize(text: string): string { return text.replace(/\s+/g, ' ').trim() }
+function normalize(text: string): string { return text.replace(/[\s`*|]/g, '') }
 
 export async function openPage(address: string, attempt: AbortSignal, resolve: ResolveAddress = publicAddress): Promise<Page> {
   const timeout = AbortSignal.timeout(20_000)
@@ -121,7 +132,7 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           chunks.push(Buffer.from(chunk))
         }
         const body = Buffer.concat(chunks).toString('utf8')
-        return { body, text: type === 'text/html' ? pageText(body) : normalize(body) }
+        return { body, text: type === 'text/html' ? pageText(body) : body.replace(/\s+/g, ' ').trim() }
       } finally { await agent.destroy() }
     }
   } catch (error) {
@@ -137,7 +148,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
   const counts = { found: 0, notFound: 0, notOpened: 0, withoutSource: 0 }
   const details: string[] = []
   let first: string | undefined
-  const excerpt = (words: string) => normalize(words).slice(0, 200)
+  const excerpt = (words: string) => words.replace(/\s+/g, ' ').trim().slice(0, 200)
   for (const [index, quotation] of quotations.entries()) {
     signal.throwIfAborted()
     const { words, address } = quotation
@@ -151,7 +162,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
     if ('reason' in page) {
       counts.notOpened++
       details.push(`- not opened: ${address} (${page.reason})`)
-    } else if (page.text.includes(normalize(words)) || normalize(page.body).includes(normalize(words))) counts.found++
+    } else if (normalize(words) && (normalize(page.text).includes(normalize(words)) || normalize(page.body).includes(normalize(words)))) counts.found++
     else {
       counts.notFound++
       const missing = `"${excerpt(words)}" at ${address}`
@@ -162,7 +173,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
   const verdict = counts.notFound ? 'fail' : quotations.length && counts.found === quotations.length ? 'pass' : 'no verdict'
   const summary = `${quotations.length} quotations: ${counts.found} found, ${counts.notFound} not found, ${counts.notOpened} not opened, ${counts.withoutSource} without a source.`
   const hash = createHash('sha256').update(input.text).digest('hex')
-  const block = [`Citation check (citations, version 1) of step ${input.step}, sha256 ${hash}: ${verdict}`, summary, ...details,
+  const block = [`Citation check (citations, version 2) of step ${input.step}, sha256 ${hash}: ${verdict}`, summary, ...details,
     "This check shows the words are on the page, not that the report's claim follows from them."].join('\n')
   return { verdict, text: `${input.text}\n\n---\n${block}`, reason: first ? `${summary} First not found: ${first}` : undefined }
 }

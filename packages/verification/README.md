@@ -14,8 +14,8 @@ Page text uses MIT [html-to-text](https://github.com/html-to-text/node-html-to-t
 with inline formatting so headings, links and lists do not change the words or punctuation.
 Against a few lines stripping script/style and tags with regular expressions, the library decoded
 `&amp;`, `&copy;`, `&#x2014;` and `&#169;`, and handled `>` inside an attribute; the small prototype
-left entities and part of the attribute in the text. Both removed script/style contents. The maintained
-parser is worth its dependencies for these cases. `tests/citations.test.ts` serves those HTML cases;
+left entities and part of the attribute in the text. The maintained parser is worth its
+dependencies for these cases. `tests/citations.test.ts` serves those HTML cases;
 no implementation was copied. The package has no install script.
 
 ## What is here
@@ -47,10 +47,15 @@ not select their behaviour. They report no usage, model or quota.
   its address in one line. `research` version 2 runs it after `synthesis`; a failure ends the Work.
   Aborting either Worker cancels its Attempt and stops fetches.
 
-The written form is consecutive lines beginning with `>`, joined by one space, followed after
-at most one empty line by a line beginning with `Source:`. Only the first HTTP(S) address on
-that line is read; closing brackets and trailing punctuation are excluded. Other prose is ignored.
-A Markdown quotation without that line and address is counted as without a source. For example:
+The written form is consecutive lines beginning with `>`, joined by one space; leading white
+space before `>` and `Source:` is ignored. A `Source:` line follows after at most one empty
+line. Quotations separated by at most one empty line share the `Source:` line after the last;
+prose or a second empty line breaks the run. A quotation or run without a source stays without one.
+Only the first HTTP(S) address on the `Source:` line is read, ending before white space,
+`<`, `>`, `[`, `]` or `"`. Balanced round brackets belong to the address. Trailing `.,;:!?`
+and a trailing `)` when there are more closing than opening round brackets are removed,
+repeatedly until neither applies, as in GitHub Flavored Markdown autolinks. Other prose is ignored.
+For example:
 
 ```markdown
 > Supporting words from
@@ -70,10 +75,11 @@ unspecified and special-purpose ranges are refused in IPv4 and IPv6. The checked
 in the connection while the URL's Host and TLS name are preserved. The resolver replacement used
 by package tests is a function argument, never Profile configuration.
 
-HTML tags, script/style contents and entities are handled by the page-text parser. Whitespace runs
-in both quotation and page become one space. A match in the page text or raw served body counts as
-found; case, quotation marks, dashes and all other punctuation count exactly. An absent quotation
-on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
+HTML tags and entities are handled by the page-text parser. Before matching, every white space
+character, backtick, asterisk and pipe is removed from the quotation, page text and body as served.
+A match in either the page text or the body as served counts as found. A quotation empty after
+this removal is not found on an opened page. Case, quotation marks, dashes and all other punctuation
+count exactly. An absent quotation on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
 or any without a source, not opened or beyond limits and none absent, there is `no verdict`.
 HTTP errors, timeout, size, content-type, address or redirect refusals are not opened, with a short
 reason; they do not fail the Attempt. Entailment is not judged.
@@ -82,7 +88,7 @@ The output Artifact appends this block, using the earlier step's ID and SHA-256 
 
 ```text
 ---
-Citation check (citations, version 1) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
+Citation check (citations, version 2) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
 <n> quotations: <a> found, <b> not found, <c> not opened, <d> without a source.
 - not found: "<words, at most 200 characters>" at <address>
 - not opened: <address> (<reason>)

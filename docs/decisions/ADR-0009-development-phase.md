@@ -88,5 +88,4 @@ for qualification order.
   result, without Approval for this scoped Effect; private Task data is forbidden,
   Memory stays local, and the Coordinator keeps review and merge.
 - 2026-12-20: aligned role and client wording with the glossary; no decision changed.
-
-- 2026-12-20: clarified the initial disabled state as a starting rule; the current Profile enables citation Verifiers first, as planned.
+- 2026-12-20: enabled the `verifiers` row for the citation check, the first Verifier, because a real research report quoted words that were not on the page it cited.
