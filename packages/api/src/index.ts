@@ -209,7 +209,7 @@ export const operations = {
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
         task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
         workflow: z.enum(['development', 'brainstorm', 'review', 'investigate', 'research']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; investigate answers a question from sources; research combines two investigations into one report.'),
-        project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. Omit with repository.'),
+        project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. A research Task with `round` needs it, and its workspace must name a pull request destination: the Host posts the result there. Omit with repository.'),
         ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development. It is pinned to a commit at admission.'),
         tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),
         replay: slug.optional().describe('Run the Task again as a replay with this label: a Work of its own that is never published and is counted apart by label in the report. The same Task on the same commit with the same label is that Work again.'),
@@ -225,7 +225,7 @@ export const operations = {
     result: workView,
   }),
   'work.publish': operation({
-    summary: 'Try publishing a finished Work’s passed candidate to its recorded pull request destination, safely finding an existing pull request first.',
+    summary: 'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review or the result of a research round as a comment on its pull request, each safely finding what is already there first.',
     read: false,
     params: z.object({ work: id.describe('The Work ID to publish.') }).strict(),
     result: workView,

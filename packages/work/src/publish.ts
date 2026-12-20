@@ -133,18 +133,19 @@ export const reviewLine = (worker: string, model: string | undefined, work: stri
   `Reviewer: ${worker}, model ${model ?? 'not reported'}; review Work ${work}; head ${head}`
 
 /** Post a review as one comment, unless the pull request already holds it: the answer of an earlier post may have been lost. */
-export async function postReview(repository: string, number: number, line: string, text: string, guard: (text: string, location: string) => void): Promise<Omit<Outcome, 'at'>> {
+export async function postReview(repository: string, number: number, line: string, text: string, guard: (text: string, location: string) => void, round = false): Promise<Omit<Outcome, 'at'>> {
   let pr: PullRequest | undefined
   try {
     const found = (current: PullRequest) => current.comments?.find(comment => comment.body.split('\n')[0] === line)
     pr = await readPullRequest(repository, number, true)
     const earlier = found(pr)
     if (earlier) return { outcome: 'found', number, url: pr.url, comment: earlier.url }
+    if (round && pr.state !== 'OPEN') throw new Error(`the round's pull request is not open: it is ${pr.state.toLowerCase()}`)
     const body = text.trim()
     const usual = `${line}\n\n${inertMentions(body)}\n`
     const safe = `${line}\n\n${shownAsWritten}\n\n${fenced(body)}\n`
-    guard(usual, 'the review')
-    guard(safe, 'the review')
+    guard(usual, round ? 'the research result' : 'the review')
+    guard(safe, round ? 'the research result' : 'the review')
     const posting = await chosen(repository, usual, () => safe)
     await withBody(posting, file => gh(['comment', String(number), '--repo', repository, '--body-file', file]))
     pr = await readPullRequest(repository, number, true)
@@ -187,16 +188,21 @@ async function withBody<T>(body: string, use: (file: string) => Promise<T>): Pro
   } finally { rmSync(dir, { recursive: true, force: true }) }
 }
 
-/** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path becomes `[path outside repository]`. */
-export function repositoryPaths(text: string, prompts: string[], repository?: string): string {
-  const roots = [repository, ...prompts.map(prompt => /^Your working directory is (\/.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
-  for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
+/** A path under the machine's home or temporary directory becomes `[path outside repository]`; every other path is left as written. */
+export function machinePaths(text: string): string {
   for (const machine of [homedir(), tmpdir()]) {
     if (machine.length <= 1) continue
     const escaped = machine.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     text = text.replace(new RegExp(`(?<![\\w.~-])${escaped}(?![\\w.-])[^\\s"'\`<>)\\]},;|*]*`, 'g'), '[path outside repository]')
   }
-  return text.replace(/(^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/gm, '$1[path outside repository]')
+  return text
+}
+
+/** The one rule for paths in published text: a path under the repository or under a working directory named by an Attempt's prompt becomes the path in the repository; any other absolute path becomes `[path outside repository]`. */
+export function repositoryPaths(text: string, prompts: string[], repository?: string): string {
+  const roots = [repository, ...prompts.map(prompt => /^Your working directory is (\/.+)\.$/m.exec(prompt)?.[1])].filter((root): root is string => Boolean(root)).sort((a, b) => b.length - a.length)
+  for (const root of roots) text = text.replaceAll(`${root}${sep}`, '').replaceAll(root, '.')
+  return machinePaths(text).replace(/(^|[\s"'`(=:\[])\/(?!\/)[^\s"'`<>\)\],}]+/gm, '$1[path outside repository]')
 }
 
 /** Each line of the Memory a Work was given, as it stands verbatim in a Worker's text, becomes `[line of the Memory]`. A line counts when, trimmed and without a leading list marker, it has at least 20 characters. A paraphrase is not caught. */
@@ -319,4 +325,29 @@ export async function publishCandidate(work: WorkState, repository: string, body
   } catch (error) {
     return { outcome: 'failed', reason: message(error), ...(pushed ? { commit: pushed } : {}), ...(pr ? { number: pr.number, url: pr.url } : {}) }
   }
+}
+
+/** The longest comment the Host posts, in characters: the git host takes 65536, and the fenced form and the inert mentions add a little. */
+const commentLimit = 60_000
+
+/** The comment of a research Work on its round's pull request: the first line that finds it again, then the Artifact IDs that lead back to the store, then the result as stored, with the machine's paths and the lines of the Memory replaced. */
+export function roundComment({ view }: WorkState, title: string, result: { id: string; text: string }, memory?: string): { line: string; text: string } {
+  const clean = (text: string) => withoutMemory(machinePaths(text), memory)
+  const line = `System Host: research Work ${view.id} (research version ${view.workflow.version})`
+  const outputs = view.steps.flatMap(step => {
+    const attempt = step.attempts.findLast(one => one.status === 'succeeded' && one.output !== undefined)
+    return attempt ? [`- ${step.id} (${[attempt.worker ?? 'unknown Worker', attempt.model].filter(Boolean).join(', ')}): \`${attempt.output}\``] : []
+  })
+  const head = [
+    `**${clean(title)}**`,
+    ['', `- Task: \`${view.task}\``, ...outputs, `- Result: \`${result.id}\``].join('\n').trimStart(),
+    `Open them on the Host that ran the Work: \`system work show --work ${view.id}\` and \`system artifact read --artifact <Artifact ID>\`.`,
+  ].join('\n\n')
+  const text = clean(result.text).trim()
+  const whole = `${head}\n\n${text}`
+  if (line.length + 2 + whole.length <= commentLimit) return { line, text: whole }
+  const note = `The rest of the result is in the result Artifact ${result.id}.`
+  const room = commentLimit - line.length - head.length - note.length - 8
+  const kept = text.slice(0, Math.max(room, 0))
+  return { line, text: `${head}\n\n${kept.slice(0, Math.max(kept.lastIndexOf('\n'), 0))}\n\n${note}` }
 }
