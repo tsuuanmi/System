@@ -321,8 +321,14 @@ test('brainstorm, research and investigate Works store their final texts and sup
   const quotation = `> Local supporting words.\nSource: ${address}`
   const reports = { 'lane-a.report': `First report with sources.\n${quotation}`, 'lane-b.report': `Second report with sources.\n${quotation}`, synthesis: `Combined report.\n${quotation}`, report: `One report with sources.\n${quotation}` }
   const submissions = []
+  const question = { title: 'Answer a question.', goal: `What is known?\nFAKE ${JSON.stringify({ mode: 'text', texts: reports })}` }
+  const refused = await client.call('work_submit', { workflow: 'research', task: question })
+  assert.equal(refused.isError, true)
+  assert.match(JSON.stringify(refused.content), /decides: missing; evidence: missing/)
+  assert.match(JSON.stringify(refused.content), /decides: missing; evidence: missing\. Declared fields:[^]*decides \(text, required\), evidence \(text, required\)/)
+  const asked = { ...question, decides: 'Whether to adopt the first course.', evidence: 'A quoted page that states the cost.' }
   for (const workflow of ['research', 'investigate']) {
-    submissions.push(await client.call('work_submit', { workflow, task: { title: 'Answer a question.', goal: `What is known?\nFAKE ${JSON.stringify({ mode: 'text', texts: reports })}` } }))
+    submissions.push(await client.call('work_submit', { workflow, task: workflow === 'research' ? asked : question }))
   }
   assert.deepEqual(submissions.map(result => result.isError), [undefined, undefined], JSON.stringify(submissions))
   for (const [index, steps] of [['lane-a.report', 'lane-a.citations', 'lane-b.report', 'lane-b.citations', 'synthesis', 'citations'], ['report', 'citations']].entries()) {
@@ -342,6 +348,11 @@ test('brainstorm, research and investigate Works store their final texts and sup
       assert.match(prompt, /Text of step lane-a\.citations:\nFirst report with sources\./)
       assert.match(prompt, /Text of step lane-b\.citations:\nSecond report with sources\./)
       assert.equal(prompt.match(/Citation check \(citations, version 2\)/g)?.length, 2)
+      const lane = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'lane-a.report')!.attempts[0]!.prompt! })).text
+      for (const text of [prompt, lane]) {
+        assert.ok(text.includes('decides:\nWhether to adopt the first course.') && text.includes('evidence:\nA quoted page that states the cost.'))
+      }
+      assert.match(prompt, /Open it with[^]*`decides`[^]*Evidence:[^]*found[^]*partly found[^]*not found[^]*Findings/)
     }
   }
   assert.equal(fetched, 0, 'a real Host never connects to the local page')

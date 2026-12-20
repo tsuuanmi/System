@@ -63,7 +63,7 @@ A Coordinator submits `workflow: research` with a Task: required `title` (one
 line) and `goal` (the question as text), optional `context` (text) and
 `constraints` (a list). The Host refuses `repository` and `ref` for this Work.
 Optionally give `project`, the name of an approved workspace, to give every step
-that Project's Memory. Use `investigate` with the same Task for one
+that Project's Memory. Use `investigate`, which needs only `title` and `goal`, for one
 report instead of two investigations and a synthesis.
 
 The Host needs Accounts offering `research.investigate` and `research.synthesis`.
@@ -72,6 +72,9 @@ today a Codex Worker has a web tool and a Claude Code Worker has none
 ([Runtime tools](../../packages/runtime/README.md)). System grants no extra tools to those Accounts. The deterministic citation Workers fetch public pages separately. The investigation instructions require opened sources,
 addresses and verbatim quotations; a Worker with no source access says so first.
 The synthesis reads both reports with their citation blocks and preserves found quotations for claims it keeps.
+It opens with what the reports support for `decides`, then an `Evidence:` line (`found`, `partly found` or
+`not found`), and closes with a `Findings` section: proposals of what to change, each resting on a found quotation.
+No program reads these lines.
 
 Read the last text Artifact through `work.show`'s `result` and `artifact.read`.
 The enabled [citation Workers](../../packages/verification/README.md#citation-workers) append a
