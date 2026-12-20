@@ -60,3 +60,7 @@ with the table.
 on a real socket in a temporary `SYSTEM_HOME`. Against a real Host it runs in
 [`packages/host/tests/work.test.ts`](../host/tests/work.test.ts). Run both routes'
 tests with `node --test packages/mcp/tests/*.test.ts packages/cli/tests/*.test.ts`.
+
+`system work publish --work <id>` retries publishing a passed Work. The JSON
+result keeps the Work's status and shows publishing outcomes separately, including
+the existing pull request when found. See [review and repairs](../../docs/operations/work-and-clients.md#from-a-work-to-dev).

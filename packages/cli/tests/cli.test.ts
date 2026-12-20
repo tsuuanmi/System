@@ -23,6 +23,7 @@ function handlers(seen: unknown[]): Handlers {
     'work.show': ({ work }) => {
       throw new ApiError('not_found', `no Work ${work}`)
     },
+    'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
     'work.list': () => ({ works: [] }),
     'worker.list': () => ({ workers: [] }),
     'artifact.read': (params) => {

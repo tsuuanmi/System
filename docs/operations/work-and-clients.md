@@ -88,24 +88,46 @@ that changed nothing has no commit.
 
 ## From a Work to `dev`
 
-A Work that changed a repository has one pull request, which is its record
-([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). The Host does not open
-it yet, so the Coordinator does, in the shape the Host will use:
+For a workspace with a [pull request destination](setup.md#carry-a-work), the
+Host records the finished Work and its branch, then pushes the candidate that
+passed its Check and opens a draft pull request to the configured base
+([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). It uses the Task's
+title. The Markdown body starts with `System Host: Work <id>` and has Task,
+Worker's report, Check and Work sections. The Task's paragraphs, lists and
+criterion IDs follow the Workflow's declared order, unchanged; its title is
+already the pull request title and is the first field in a repair comment.
+Worker statements are inert fenced text: mentions, issue references and markup
+cannot act on GitHub. Only Worker statements have paths mapped to repository
+paths or redacted for other absolute paths. Memory is excluded. The Check gives
+its name, Verdict, commit, command and seconds; Work gives the ID, Workflow and
+version, tier, base commit, and each Attempt's Worker and usage in tokens,
+minutes and cost when supplied.
 
-1. The Work ended `succeeded` and its Check Verdict is a pass. Its candidate is the
-   local branch `system/<work id>`. A Work that failed, or one that changes no
-   repository, gets no pull request.
-2. Push that branch and open a draft pull request to `dev`. The title is the Task's.
-   The body holds the Task, what the Worker reported, the Check Verdict, the Work ID
-   and the cost. Leave out the Memory and anything that may not be published.
-3. Review on the pull request with a comment review. The first line of a comment an
-   agent writes names its role and its model, such as `**Coordinator (model name)**`.
-   Post your own proof of the tests there too: what you ran for real, and every
-   test the change deleted, skipped, loosened or isolated.
-4. To fix what a review found, submit a repair: a Task that names the Work, with
-   the pull request's branch as its ref. Push its candidate to the same branch.
-5. When the check named `check` has passed and no conversation is open, mark the
-   pull request ready, merge it by squash and delete the branch.
+1. Reopen with `system work show --work <id>`. Read the Work's result and the
+   `publication` attempts separately. Its number and URL are recorded; its
+   open, draft, closed or merged state is read from GitHub for this response.
+   An unreachable GitHub gives unknown with the reason, leaving the Work readable.
+2. If publishing failed, fix the reported cause and run
+   `system work publish --work <id>` (MCP: `work_publish`). No timer retries it.
+   The Host finds an existing pull request before creating anything and never
+   replaces a closed or merged one. Multiple matches or another base stop the try.
+3. Review on the pull request with a comment review. The first line of a comment
+   an agent writes names its role and model, such as `**Coordinator (model name)**`.
+   Post proof of the tests: what ran for real, and each test deleted, skipped,
+   loosened or isolated.
+4. To fix what review found, submit a new development Task with `repairs: <work id>`
+   naming the Work that owns the pull request. Omit `ref`: the Host fetches and pins
+   its remote head, including human commits. A passed repair pushes to that branch
+   and posts one comment with its own Task and evidence. If the branch moved after
+   admission, a plain push is refused; submit a new repair. Nothing is forced.
+5. When the check named `check` has passed and no conversation is open, the
+   Coordinator marks the pull request ready and squash-merges it. The Host never
+   merges, deletes a remote branch, or edits or closes a pull request.
+
+A workspace without a destination keeps a local branch and says why no pull
+request was opened. There the Coordinator may push the branch and open the draft
+by hand, with the same body described above. Failed Works, failed Checks and
+Workflows that change no repository publish nothing.
 
 ## Client compatibility
 

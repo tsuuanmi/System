@@ -72,3 +72,7 @@ with the command line is `packages/cli/tests/sync.test.ts`.
 
 Only the 2025 `initialize` handshake is driven by the tests, not the newer
 stateless form.
+
+`work_publish` takes `{ work: "<id>" }` and retries the Host's pull request Effect;
+`work_show` reads the current pull request state from GitHub, reporting unknown
+with the reason when GitHub cannot answer. Both preserve the Work's final status.

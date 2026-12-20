@@ -3,7 +3,7 @@
  * stored; its status, its steps and what it waits for are read off the events each time: a pure fold, and a pure
  * decision of the next move.
  */
-import { gitTree, tier, unavailable, usage, workerReport, type CheckVerdict, type GitTree, type Tier, type WorkView } from '@system/api'
+import { publicationAttempt, pullRequestDestination, gitTree, tier, unavailable, usage, workerReport, type CheckVerdict, type GitTree, type Tier, type WorkView } from '@system/api'
 import { z } from 'zod'
 import { taskDeclaration } from './task.ts'
 
@@ -70,6 +70,8 @@ const admitted = z
     tier: tier.optional(),
     /** The Check as the operator approved it when the Work was admitted. A later change of the Profile does not reach this Work. */
     check: checkSchema.optional(),
+    destination: pullRequestDestination.optional(),
+    repair: z.object({ work: id, branch: z.string(), number: z.number().int().positive(), url: z.string(), repository: z.string() }).strict().optional(),
   })
   .strict()
   .refine((event) => {
@@ -78,6 +80,7 @@ const admitted = z
   }, 'repository, base and check must be present together or absent together')
 
 const laterEvent = z.discriminatedUnion('type', [
+  publicationAttempt.extend({ type: z.literal('published'), repository: z.string().optional() }).strict(),
   z.object({ type: z.literal('dispatched'), at, step: id, attempt: id, worker: z.string().optional(), login: z.string().optional() }).strict(),
   z
     .object({
@@ -149,6 +152,8 @@ export function fold(record: WorkRecord): WorkState {
     ...(first.repository === undefined ? {} : { repository: first.repository, base: first.base }),
     ...(first.project === undefined ? {} : { project: first.project }),
     task: first.task,
+    ...(first.repair ? { repairs: first.repair.work } : {}),
+    ...(first.destination ? { publication: { destination: first.destination, owner: first.repair?.work ?? record.id, attempts: [] } } : {}),
     ...(first.memory === undefined ? {} : { memory: first.memory }),
     steps,
     integration: { state: first.repository === undefined ? 'none' : 'pending' },
@@ -231,8 +236,20 @@ export function fold(record: WorkRecord): WorkState {
         step.state = 'failed'
         break
       }
+      case 'published': {
+        const { type: _, repository, ...attempt } = event
+        view.publication ??= { attempts: [] }
+        view.publication.attempts.push(attempt)
+        if (event.number !== undefined) view.publication.number = event.number
+        if (event.url !== undefined) view.publication.url = event.url
+        if (repository !== undefined) view.publication.repository = repository
+        if (event.reason !== undefined) view.publication.reason = event.reason
+        else delete view.publication.reason
+        break
+      }
       case 'terminal':
         view.status = event.status
+        if (event.status === 'succeeded' && first.repository && !first.destination) view.publication = { attempts: [], reason: 'no pull request is opened because the workspace names no destination' }
         if (event.reason !== undefined) view.reason = event.reason
         break
     }

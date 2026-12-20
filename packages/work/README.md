@@ -14,6 +14,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
+| `src/publish.ts` | GitHub CLI lookup, draft publishing and repair comments, and the body made from Task and evidence. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a caller sees) and `nextMove` (events to what happens next). Both are pure. |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
@@ -32,6 +33,7 @@ The operator sets them in `cordis.patch.yml` in the Host home:
     slots: 1                # 1 or 2; default 1
     workspaces:
       - path: /home/me/workspaces/System
+        pullRequest: { remote: origin, base: dev }
         check:
           name: check
           run: corepack pnpm install --frozen-lockfile && node --run check
@@ -116,13 +118,61 @@ report no criteria. Records pinned before Task declarations remain readable by
    commit), so the same request finds its Work. One key for two different requests
    is refused.
 2. **Worker step.** A Worker is chosen ([Routing](#routing)). It gets the pinned
-   base and the Check it will have to pass. Its change is accepted only as exactly one commit on the base, present in
+   base and the Check command to run before reporting, fixing it until it passes or
+   reporting affected criteria as unmet or blocked with the failure. This Preflight
+   is not the Host's Verdict. Its change is accepted only as exactly one commit on the base, present in
    the repository. An unchanged worktree is a failed step.
 3. **Check step.** The Check runs on that exact commit and the result must name it.
    A failure or a time-out is a `fail` Verdict.
 4. **Integration.** Only after a `pass` on that exact commit: the branch
    `system/<work-id>` is created at the candidate. A branch is never moved, and
-   nothing is pushed. A failed Check leaves `integration: blocked` and no branch.
+   branch creation is local. A failed Check leaves `integration: blocked` and no branch.
+
+5. **Publishing.** When the Work has ended succeeded, with its branch recorded,
+   a workspace's optional `pullRequest: { remote, base }` authorizes pushing the
+   candidate and opening a draft with the Task's title. Both fields are required
+   together and pinned at admission. With no setting, `work show` says no destination
+   is named, and the branch stays local. Publishing uses no Slot, holds no repository,
+   and runs outside the lane; only the lane stores its outcome. Failed publishing
+   never changes how the Work ended.
+
+`work.publish` (`system work publish --work <id>`) uses the same code as the one
+Host try. No timed retry runs. An interrupted try without an outcome is recovered
+on startup; a recorded failure needs the command. One Work's concurrent calls
+share one try. Before pushing or creating, the Host lists all states of the head
+`system/<owning Work id>`. It reuses one open pull request to the recorded base,
+reports closed or merged ones without replacing them, and stops on multiple matches
+or another base. This cannot prevent another actor opening a pull request for the
+same branch concurrently. It never forces, merges, deletes a remote branch, or
+edits or closes a pull request.
+
+Each try records opened, found or its failure reason, any commit pushed, and the
+pull request number and URL. `work show` reads current state from GitHub; on failure
+it says unknown and why. No live state is stored. `git` and `gh` use the Host's
+environment and operator login, with an explicit GitHub repository derived from
+the named remote's URL. Missing or signed-out `gh` fails a try, not Host startup.
+
+A development Task may name `repairs`: an original Work of the same repository
+with an open pull request. Admission refuses `ref` with it, unknown Works, another
+repository, another repair (naming its original Work instead), or no open pull
+request. It fetches and pins the remote head, including commits made by others.
+The passed repair is pushed plainly to the original branch. A moved branch is
+refused and asks for a new repair. Its Task and evidence are posted as one comment,
+identified by the first line `System Host: Work <id>`; retry looks for it first.
+
+Bodies and repair comments begin with `System Host: Work <id>`, then the Markdown
+sections Task, Worker's report, Check and Work. Task fields follow the Workflow's
+declared order, with paragraphs and list bullets preserved and criterion IDs
+shown beside requirements. The pull request title supplies the Task title; a
+repair comment includes it first. The Task stays exactly as submitted and must
+be fit to publish. Worker statements are fenced as inert text, with a fence
+longer than any backtick run in the statement: markup, mentions and issue
+references cannot act on GitHub. Only their paths are mapped from Attempt and
+repository directories to repository paths; other absolute paths are redacted.
+Memory is excluded. Check name, Verdict, commit, command and seconds, Work ID,
+Workflow/version, tier, base commit, and each Attempt's Worker and usage (tokens,
+minutes and cost when supplied) complete the record. Statistics use Work records,
+not the published prose.
 
 For a prose Workflow, admission needs a Worker for each capability, but no
 repository, ref, base, Check or Check runner. Giving `repository` or `ref` is
@@ -164,7 +214,7 @@ each base remains pinned at admission. A prose Work holds no repository.
 A Check uses no Slot. At most one Check runs at a time, so two Workers and one
 Check can overlap. Branch creation stays inside the controller's lane. Only that
 lane appends events: it reads the record, chooses, records dispatch, and awaits
-Worker and Check execution outside the lane. Their outcomes return to the lane.
+Worker, Check and publishing execution outside the lane. Their outcomes return to the lane.
 Ownership comes from records and active execution in this process, with no second
 ledger. `waiting` names the Slot and count taken, repository and holding Work,
 Account, Check, or earlier Host's unconfirmed Attempt that prevents progress.
@@ -193,12 +243,13 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 3
+version: 4
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
   context: { kind: text }
   constraints: { kind: list }
+  repairs: { kind: line }
   acceptance: { kind: criteria, required: true }
 steps:
   - id: implement
@@ -281,7 +332,7 @@ learned is kept in memory: a Host that restarts asks idle Workers afresh.
 ## Not here yet
 
 Approvals and holds (off in the Development phase), a second try of a failed Task,
-Verifier steps and Effects. A text step reading a
+Verifier steps and Effects beyond draft pull request publishing. A text step reading a
 repository, `research`, and a Workflow used as a step of another are not here yet.
 Resuming a Work interrupted under an Attempt is checkpoint 2 of the
 [Plan](../../PLAN.md); [settlement](#slots-ownership-and-restart) ends it failed.
@@ -292,3 +343,8 @@ Resuming a Work interrupted under an Attempt is checkpoint 2 of the
 on real storage and real git, and the record's moves alone. The whole path with the
 real Worker adapter and the real Check runner is
 [`packages/host/tests/work.test.ts`](../host/tests/work.test.ts).
+
+The one GitHub CLI stand-in is `tests/fixtures/gh.mjs`, used by in-process Work
+and real Host publishing tests with a temporary bare remote. It checks explicit repository
+selection and refuses duplicate open pull requests, missing branches and signed-out
+logins as the supplied GitHub CLI contract does. Tests never reach GitHub.
