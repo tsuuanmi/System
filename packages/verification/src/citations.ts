@@ -4,7 +4,7 @@ import { Agent, request } from 'undici'
 import { BlockList, isIP } from 'node:net'
 import { convert } from 'html-to-text'
 
-interface Quotation { passages: string[]; address?: string }
+interface Quotation { passages: string[]; plainPassages?: string[]; address?: string }
 
 export function readQuotations(text: string): Quotation[] {
   const lines = text.split(/\r?\n/).map(line => line.trimStart())
@@ -13,12 +13,18 @@ export function readQuotations(text: string): Quotation[] {
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i]!.startsWith('>')) continue
     const passages: string[] = ['']
+    const plainPassages: string[] = ['']
     while (i < lines.length && lines[i]!.startsWith('>')) {
       const line = lines[i++]!.slice(1).trim()
-      if (line) passages[passages.length - 1] = passages.at(-1) ? `${passages.at(-1)} ${line}` : line
-      else if (passages.at(-1)) passages.push('')
+      if (line) {
+        passages[passages.length - 1] = passages.at(-1) ? `${passages.at(-1)} ${line}` : line
+        const plain = line.replace(/^(?:[0-9]+[.)]|[-*+]|#{1,6})\s+/, '')
+        plainPassages[plainPassages.length - 1] += `${plainPassages.at(-1) ? ' ' : ''}${plain}`
+      } else if (passages.at(-1)) { passages.push(''); plainPassages.push('') }
     }
-    if (passages.length > 1 && !passages.at(-1)) passages.pop()
+    if (passages.length > 1 && !passages.at(-1)) { passages.pop(); plainPassages.pop() }
+    for (let p = 0; p < plainPassages.length; p++)
+      plainPassages[p] = plainPassages[p]!.replace(/\[([^\]]*)\]\((?:[^()]|\([^()]*\))*\)/g, '$1')
     let source = i
     if (lines[source]?.trim() === '') source++
     const line = lines[source]
@@ -32,7 +38,7 @@ export function readQuotations(text: string): Quotation[] {
       }
       break
     }
-    quotations.push({ passages, ...(address ? { address } : {}) })
+    quotations.push({ passages, ...(plainPassages.some((plain, i) => plain !== passages[i]) ? { plainPassages } : {}), ...(address ? { address } : {}) })
     if (address) for (const quotation of quotations.slice(runStart)) quotation.address = address
     if (!lines[source]?.startsWith('>')) runStart = quotations.length
     i--
@@ -79,12 +85,14 @@ async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T
   } finally { signal.removeEventListener('abort', stop) }
 }
 
+const pageSizeLimit = 8 * 1024 * 1024
 const inlineTags = 'a article aside blockquote div footer form h1 h2 h3 h4 h5 h6 header hr img main nav ol p pre section table ul wbr'.split(' ')
 function pageText(body: string): string {
   return convert(body, {
     wordwrap: false,
-    selectors: inlineTags.map(selector => ({ selector, format: 'inline' })),
-    limits: { maxInputLength: 3 * 1024 * 1024 },
+    selectors: [...inlineTags.map(selector => ({ selector, format: 'inline' })),
+      { selector: 'annotation', format: 'skip' }, { selector: 'annotation-xml', format: 'skip' }],
+    limits: { maxInputLength: pageSizeLimit },
   }).replace(/\s+/g, ' ').trim()
 }
 function normalize(text: string): string {
@@ -135,7 +143,7 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
         let size = 0
         for await (const chunk of response.body) {
           size += chunk.length
-          if (size > 3 * 1024 * 1024) { response.body.destroy(); return { reason: 'page too large' } }
+          if (size > pageSizeLimit) { response.body.destroy(); return { reason: 'page too large' } }
           chunks.push(Buffer.from(chunk))
         }
         const body = Buffer.concat(chunks).toString('utf8')
@@ -164,14 +172,24 @@ export async function checkCitations(input: { step: string; text: string }, sign
     if (index >= 40) page = { reason: 'quotation limit' }
     else if (pages.has(address)) page = pages.get(address)!
     else if (pages.size >= 20) page = { reason: 'address limit' }
-    else { page = await openPage(address, signal, resolve); pages.set(address, page) }
+    else {
+      const opened = await openPage(address, signal, resolve)
+      page = 'reason' in opened ? opened : { text: normalize(opened.text), body: normalize(opened.body) }
+      pages.set(address, page)
+    }
     signal.throwIfAborted()
     if ('reason' in page) {
       counts.notOpened++
       details.push(`- not opened: ${address} (${page.reason})`)
     } else {
-      const text = normalize(page.text), body = normalize(page.body)
-      const absent = passages.find(passage => { const want = normalize(passage); return !want || !(text.includes(want) || body.includes(want)) })
+      const { text, body } = page
+      const absent = passages.find((passage, i) => {
+        const candidates = [passage, quotation.plainPassages?.[i]].filter(p => p !== undefined)
+        return !candidates.some(candidate => {
+          const want = normalize(candidate)
+          return want && (text.includes(want) || body.includes(want))
+        })
+      })
       if (absent === undefined) counts.found++
       else {
         counts.notFound++
@@ -184,7 +202,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
   const verdict = counts.notFound ? 'fail' : quotations.length && counts.found === quotations.length ? 'pass' : 'no verdict'
   const summary = `${quotations.length} quotations: ${counts.found} found, ${counts.notFound} not found, ${counts.notOpened} not opened, ${counts.withoutSource} without a source.`
   const hash = createHash('sha256').update(input.text).digest('hex')
-  const block = [`Citation check (citations, version 3) of step ${input.step}, sha256 ${hash}: ${verdict}`, summary, ...details,
+  const block = [`Citation check (citations, version 4) of step ${input.step}, sha256 ${hash}: ${verdict}`, summary, ...details,
     "This check shows the words are on the page, not that the report's claim follows from them."].join('\n')
   return { verdict, text: `${input.text}\n\n---\n${block}`, reason: first ? `${summary} First not found: ${first}` : undefined }
 }

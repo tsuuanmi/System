@@ -66,7 +66,11 @@ Source: https://example.org/page
 
 Each run makes one GET per distinct address, including failed opens, with no retry or cache between
 runs. It reads at most 40 quotations and 20 addresses; further sourced quotations are not opened.
-Each page, including its redirects, has 20 seconds and a 3 MiB body limit. Only HTTP(S), text and
+Each page, including its redirects, has 20 seconds and an 8 MiB body limit. The page-text
+parser uses the same 8 MiB input limit. This admits the 6.0 MB changelog pages cited by research
+reports with room for growth, while bounding fetch and parsing cost; larger pages are refused
+rather than increasing that cost further. Each opened page's text and body are normalised once
+per run; only those matching forms are retained in the run's page map. Only HTTP(S), text and
 JSON content types are accepted. Encoded bodies are not opened; the request asks for identity
 encoding. The request uses `System-citations/1`, with no cookie or credentials; addresses containing
 credentials are refused. Before each connection, including up to five redirects, all resolved
@@ -81,6 +85,13 @@ and square bracket is removed, in the quotation, page text and body as served.
 An empty quotation line separates passages of one quotation; an empty last line adds none. A quotation
 is found when every passage is found, in any order on the page, and the first passage not found is the
 one reported.
+A passage matches either as written or with each quoted line's initial Markdown marker
+removed and Markdown links `[words](address)` read as `words`. A marker is a number followed
+by `.` or `)`, a single `-`, `*` or `+`, or one to six `#`, followed by white space.
+Numbers and `#` inside a line and parentheses outside links remain text. Every passage must
+match in full in one of these forms; words between its parts cannot be dropped. An absent
+passage is reported as written. The HTML page text omits MathML `annotation` and
+`annotation-xml` elements so machine-readable formula sources do not repeat the drawn formula.
 A match in either the page text or the body as served counts as found. A quotation empty after
 this removal is not found on an opened page. Case, dashes and all other characters
 count exactly. An absent quotation on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
@@ -92,12 +103,16 @@ The output Artifact appends this block, using the earlier step's ID and SHA-256 
 
 ```text
 ---
-Citation check (citations, version 3) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
+Citation check (citations, version 4) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
 <n> quotations: <a> found, <b> not found, <c> not opened, <d> without a source.
 - not found: "<words, at most 200 characters>" at <address>
 - not opened: <address> (<reason>)
 This check shows the words are on the page, not that the report's claim follows from them.
 ```
+
+Version 4 adds quoted-line markers and Markdown links as matching alternatives, omits
+MathML annotations from page text, raises the shared fetch/parser limit to 8 MiB, and
+prepares each page once per run.
 
 Only applicable detail lines appear. This block is the Verdict record; `work.show` has no new field.
 
