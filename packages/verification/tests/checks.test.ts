@@ -11,7 +11,6 @@ import { after, before, test, type TestContext } from 'node:test'
 import { git } from '@system/git'
 import type { Check, CheckRequest } from '@system/work'
 import { checkRunner } from '../src/checks.ts'
-import { apply as enableVerifiers } from '../src/index.ts'
 import { toolchainRoots } from '../src/contain.ts'
 import { bootTree, makeRepo, makeRepoIn, type Tree } from './support/index.ts'
 
@@ -186,7 +185,7 @@ test('when the containment cannot be established the runner rejects, and the com
   assert.deepEqual([open.exitCode, open.stdout], [0, homedir()], "the operator's home, and still none of the Host environment")
 })
 
-test('a mistake in the config of the checks row is refused with the name of the field, and the verifiers row cannot be enabled', () => {
+test('a mistake in the config of the checks row is refused with the name of the field', () => {
   const bad: [unknown, RegExp][] = [
     ['x', /config must be an object/],
     [{ network: 'no' }, /network must be a boolean/],
@@ -197,5 +196,4 @@ test('a mistake in the config of the checks row is refused with the name of the 
     [{ nonsense: 1 }, /unknown field nonsense/],
   ]
   for (const [config, message] of bad) assert.throws(() => checkRunner(config, { subprocess: tree.subprocess }), message)
-  assert.throws(() => enableVerifiers(), /no Verifier is implemented, so the row must stay disabled/)
 })

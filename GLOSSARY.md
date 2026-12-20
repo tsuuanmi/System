@@ -46,7 +46,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Package | A unit of build, dependencies or distribution; it can contain multiple components, contracts or plugin entries. |
 | Plugin | A selectable implementation at a supported extension port with a declared lifecycle; loading it does not grant authority. |
 | Profile | The configuration that lists a Host's Plugins and says which are enabled. |
-| Development phase | The bootstrap period when one scoped Check gates integration and the general Verifiers and dedicated Sandbox plugin are inactive. Execution still requires qualified containment for the proposed Work. See the Profile milestones in Component Boundaries. |
+| Development phase | The bootstrap period when one scoped Check gates integration and the dedicated Sandbox plugin is inactive; the first Verifier checks research quotations. Execution still requires qualified containment for the proposed Work. See the Profile milestones in Component Boundaries. |
 | Capability | What an executor can do. Distinct from permission to do it and evidence that it can meet this task's acceptance criteria. |
 
 See [Component Boundaries](docs/architecture/component-boundaries.md) for placement, activation rules and the Development phase.

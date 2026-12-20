@@ -55,8 +55,7 @@ real Host in a temporary home. `pnpm host check` exits 0 and prints:
 ```
 
 with one entry for each row the
-[host package](../../packages/host/README.md#rows) lists. The `sandbox` and
-`verifiers` rows are disabled by the
+[host package](../../packages/host/README.md#rows) lists. The `verifiers` row is enabled for citation checks; the `sandbox` row is disabled by the
 [Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase).
 
 ## Run a Work

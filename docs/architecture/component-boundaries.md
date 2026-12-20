@@ -3,6 +3,7 @@ type: architecture
 status: draft
 summary: Distinguish logical components, runtime composition, packages and plugins, map responsibilities to candidate owners, and define the Profile and the Development phase.
 related: [architecture/system-architecture, ADR-0001, ADR-0004, ADR-0006, ADR-0008]
+covers: [packages/verification/src/index.ts, packages/verification/src/citations.ts]
 decided-by: [ADR-0001, ADR-0009]
 ---
 
@@ -40,7 +41,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
 | Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus the CLI Worker adapters; `website`: website session and private protocol | Runtime manages execution and cancellation; Work owns Attempt records and retries. The `gemini-website` row carries text through the website protocol, with no Worker without an Account. The live `auto` observations are in the package README; broader qualification, ChatGPT and a browser transport remain separate ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md), [package](../../packages/website/README.md)). |
-| Check runner and Verifier implementations | `verification`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration. The `verifiers` row enables separate implementations behind the Verifier port. Both can return evidence; the controller binds any recorded Verdict. Neither grants Approval or publishes. |
+| Check runner and Verifier implementations | `verification`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration. The enabled `verifiers` row registers deterministic citation Workers through `WorkerPort`; their output Artifacts contain the text-bound Verdict. The controller binds the Check Verdict. Neither grants Approval or publishes. |
 | Attempt isolation | DSH's own Sandbox plugin, the `sandbox` row; not a System package | Reused, not built. A worktree is not a Sandbox. |
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
@@ -81,7 +82,7 @@ gives the rationale. Three separate rows decide how much is checked and isolated
 | Row | Development phase | Enabled when |
 | --- | --- | --- |
 | `checks` | Enabled with one Check: build and tests of the changed part, a few minutes long, blocking the merge | The full set of Checks: before concurrent Workers can submit candidates for the same integration branch; branch updates remain serialized |
-| `verifiers` | Disabled | Before the benefit is measured ([Plan](../../PLAN.md), checkpoint 3) |
+| `verifiers` | Enabled for citation checks through `citations.note` and `citations.gate`; no configuration | The first Verifier is built in [Plan step 15](../../PLAN.md); entailment is not judged |
 | `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | Last in this sequence; qualify isolation in the target environment before admitting sensitive Work |
 
 "Disabled" is a Profile setting, as in DSH config: the row stays and its plugin is

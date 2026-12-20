@@ -1,12 +1,22 @@
 # verification
 
 Runs a repository's one Check on one exact commit and reports what happened. It decides nothing: the Work Controller
-turns the result into a Verdict. No Verifier exists yet. Containment under bubblewrap is there and **off** in the
+turns the result into a Verdict. The enabled `verifiers` row also checks quotations in research reports through two deterministic Workers. Containment under bubblewrap is there and **off** in the
 Development phase ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)): the Check runs as the operator would
 run it, and `sandbox: true` on the row turns the containment on.
 
+## Built on
+
 Built on [bubblewrap](https://github.com/containers/bubblewrap) for the containment, `timeout` of coreutils for the limit,
 the DSH subprocess service for the process and [`git`](../git/README.md) for the checkout.
+Citation fetching reuses `undici` with a pinned lookup, and Node's `net.BlockList` for address ranges.
+Page text uses MIT [html-to-text](https://github.com/html-to-text/node-html-to-text), version 10.0.1,
+with inline formatting so headings, links and lists do not change the words or punctuation.
+Against a few lines stripping script/style and tags with regular expressions, the library decoded
+`&amp;`, `&copy;`, `&#x2014;` and `&#169;`, and handled `>` inside an attribute; the small prototype
+left entities and part of the attribute in the text. Both removed script/style contents. The maintained
+parser is worth its dependencies for these cases. `tests/citations.test.ts` serves those HTML cases;
+no implementation was copied. The package has no install script.
 
 ## What is here
 
@@ -14,7 +24,8 @@ the DSH subprocess service for the process and [`git`](../git/README.md) for the
 | --- | --- |
 | `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). Pure apart from reading the file system for PATH entries. |
 | `src/checks.ts` | The `checks` row and `checkRunner(config, { subprocess })`, which returns the `CheckPort` of `@system/work`. |
-| `src/index.ts` | The `verifiers` row. It throws when applied: no Verifier is implemented, so the row stays disabled. |
+| `src/index.ts` | The `verifiers` row, registering the citation Workers through `WorkerPort`. |
+| `src/citations.ts` | Quotation parsing, public-address policy, bounded page fetching and the result block. |
 | `tests/` | Real git repositories in temporary directories, a real `ctx.subprocess` from a small Cordis tree (`tests/support/`) and the real `bwrap`. |
 
 ## Rows
@@ -22,7 +33,63 @@ the DSH subprocess service for the process and [`git`](../git/README.md) for the
 | Row | Module | State |
 | --- | --- | --- |
 | `checks` | `src/checks.ts`, injects `work` and `subprocess` | Registers the runner with `ctx.work.registerCheck` and takes it out when the tree is disposed. |
-| `verifiers` | `src/index.ts` | Disabled in the Development phase. Enabling it fails with "no Verifier is implemented". |
+| `verifiers` | `src/index.ts`, injects `work` | Enabled, with no configuration; registers `citations/note` and `citations/gate` until disposal. |
+
+### Citation Workers
+
+Both Workers use runtime `citations`, offer all three `tier.*` capabilities, read exactly one
+text from `inputs`, and return it unchanged followed by their result block. Instructions do
+not select their behaviour. They report no usage, model or quota.
+
+- `citations.note` always succeeds after a completed check, even with a `fail` Verdict. `investigate`
+  version 2 runs it after `report`, so a research synthesis reads each lane's report and check together.
+- `citations.gate` fails its Attempt on `fail`, naming the counts and first absent quotation with
+  its address in one line. `research` version 2 runs it after `synthesis`; a failure ends the Work.
+  Aborting either Worker cancels its Attempt and stops fetches.
+
+The written form is consecutive lines beginning with `>`, joined by one space, followed after
+at most one empty line by a line beginning with `Source:`. Only the first HTTP(S) address on
+that line is read; closing brackets and trailing punctuation are excluded. Other prose is ignored.
+A Markdown quotation without that line and address is counted as without a source. For example:
+
+```markdown
+> Supporting words from
+> the opened page.
+
+Source: https://example.org/page
+```
+
+Each run makes one GET per distinct address, including failed opens, with no retry or cache between
+runs. It reads at most 40 quotations and 20 addresses; further sourced quotations are not opened.
+Each page, including its redirects, has 20 seconds and a 3 MiB body limit. Only HTTP(S), text and
+JSON content types are accepted. Encoded bodies are not opened; the request asks for identity
+encoding. The request uses `System-citations/1`, with no cookie or credentials; addresses containing
+credentials are refused. Before each connection, including up to five redirects, all resolved
+addresses must be public. Loopback, private, link-local, unique-local, carrier-grade NAT,
+unspecified and special-purpose ranges are refused in IPv4 and IPv6. The checked address is pinned
+in the connection while the URL's Host and TLS name are preserved. The resolver replacement used
+by package tests is a function argument, never Profile configuration.
+
+HTML tags, script/style contents and entities are handled by the page-text parser. Whitespace runs
+in both quotation and page become one space. A match in the page text or raw served body counts as
+found; case, quotation marks, dashes and all other punctuation count exactly. An absent quotation
+on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
+or any without a source, not opened or beyond limits and none absent, there is `no verdict`.
+HTTP errors, timeout, size, content-type, address or redirect refusals are not opened, with a short
+reason; they do not fail the Attempt. Entailment is not judged.
+
+The output Artifact appends this block, using the earlier step's ID and SHA-256 of its exact text:
+
+```text
+---
+Citation check (citations, version 1) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
+<n> quotations: <a> found, <b> not found, <c> not opened, <d> without a source.
+- not found: "<words, at most 200 characters>" at <address>
+- not opened: <address> (<reason>)
+This check shows the words are on the page, not that the report's claim follows from them.
+```
+
+Only applicable detail lines appear. This block is the Verdict record; `work.show` has no new field.
 
 ### `checks` config
 
@@ -109,7 +176,7 @@ When the suite runs inside a Check, give that Check `writable: [/var/tmp]`.
 On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4, git 2.55, Node 24.22.3:
 
 - The suite: pass, hidden roots, write and read policy, `git status` in the linked checkout, environment, time-out, output
-  tail, abort and cleanup, the row registration, and the disabled row.
+  tail, abort and cleanup, the Check row registration. Citation tests cover parsing, public addresses, fetching, Verdicts and Worker registration.
 - This repository's own Check on commit `9bcacaa`, `corepack pnpm install --frozen-lockfile && node --run check`, with the
   default config (`{}`): exit 0 in 14.5 s with an empty home (everything downloaded). With the cache config above, 12.7 s
   the first time and 10.6 s the second; the tests are 6 s of that.

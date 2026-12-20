@@ -4,6 +4,8 @@
  * real git repository.
  */
 import assert from 'node:assert/strict'
+import { createServer } from 'node:http'
+import type { AddressInfo } from 'node:net'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -174,12 +176,13 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
   const attempts = (view: Result<'work.show'>) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.status, attempt.unavailable])
 
   const percent = (worker: Result<'worker.list'>['workers'][number]) => worker.quota?.windows.five_hour?.percentUsed
-  const before = JSON.parse(system(home, 'worker', 'list').stdout).workers
-  assert.deepEqual(before.map((worker: Result<'worker.list'>['workers'][number]) => worker.state), ['blind', 'blind'], 'nothing has been asked yet')
+  const workers = () => (JSON.parse(system(home, 'worker', 'list').stdout) as Result<'worker.list'>).workers.sort((a, b) => a.ref.localeCompare(b.ref))
+  const before = workers()
+  assert.deepEqual(before.map((worker: Result<'worker.list'>['workers'][number]) => worker.state), ['blind', 'blind', 'blind', 'blind'], 'nothing has been asked yet')
   const roomy = await run('Add sum first.')
   assert.deepEqual(attempts(roomy), [['claude-code/1', 'succeeded', undefined]], 'the Account with more headroom takes the step')
-  const readings = JSON.parse(system(home, 'worker', 'list').stdout).workers
-  assert.deepEqual(readings.map((worker: Result<'worker.list'>['workers'][number]) => [worker.state, percent(worker)]), [['headroom', 20], ['headroom', 60]], 'both were asked, and the list shows both readings')
+  const readings = workers()
+  assert.deepEqual(readings.map((worker: Result<'worker.list'>['workers'][number]) => [worker.state, percent(worker)]), [['blind', undefined], ['blind', undefined], ['headroom', 20], ['headroom', 60]], 'both Accounts were asked; programs report no quota')
 
   const first = await run('Add sum with a test.', ['token-one'])
   assert.equal(first.status, 'succeeded', first.reason)
@@ -192,10 +195,12 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
   const { env } = JSON.parse(readFileSync(out, 'utf8'))
   assert.deepEqual([env.CLAUDE_CODE_OAUTH_TOKEN, env.CLAUDE_CONFIG_DIR], ['token-two', join(home, 'accounts', 'claude-code', '2')])
 
-  const listed = JSON.parse(system(home, 'worker', 'list').stdout).workers
+  const listed = workers()
   assert.deepEqual(
     listed.map((worker: Result<'worker.list'>['workers'][number]) => [worker.ref, worker.capabilities, worker.state]),
     [
+      ['citations/gate', ['citations.gate', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
+      ['citations/note', ['citations.note', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
       ['claude-code/1', ['develop.implement'], 'over'],
       ['claude-code/2', ['develop.implement', 'tier.economy'], 'headroom'],
     ],
@@ -308,25 +313,38 @@ test('brainstorm, research and investigate Works store their final texts and sup
   const told = (await call(socketPath(home), 'artifact.read', { artifact: synthesis.attempts[0]!.prompt! })).text
   assert.match(told, /Text of step idea-a:\nFirst proposal\./)
   assert.match(told, /Text of step idea-b:\nSecond proposal\./)
-  const reports = { 'lane-a.report': 'First report with sources.', 'lane-b.report': 'Second report with sources.', synthesis: 'Combined report.', report: 'One report with sources.' }
+  let fetched = 0
+  const page = createServer((_req, res) => { fetched++; res.setHeader('content-type', 'text/plain'); res.end('Local supporting words.') })
+  await new Promise<void>(done => page.listen(0, '127.0.0.1', done))
+  t.after(() => { page.closeAllConnections(); page.close() })
+  const address = `http://127.0.0.1:${(page.address() as AddressInfo).port}/page`
+  const quotation = `> Local supporting words.\nSource: ${address}`
+  const reports = { 'lane-a.report': `First report with sources.\n${quotation}`, 'lane-b.report': `Second report with sources.\n${quotation}`, synthesis: `Combined report.\n${quotation}`, report: `One report with sources.\n${quotation}` }
   const submissions = []
   for (const workflow of ['research', 'investigate']) {
     submissions.push(await client.call('work_submit', { workflow, task: { title: 'Answer a question.', goal: `What is known?\nFAKE ${JSON.stringify({ mode: 'text', texts: reports })}` } }))
   }
   assert.deepEqual(submissions.map(result => result.isError), [undefined, undefined], JSON.stringify(submissions))
-  for (const [index, steps] of [['lane-a.report', 'lane-b.report', 'synthesis'], ['report']].entries()) {
+  for (const [index, steps] of [['lane-a.report', 'lane-a.citations', 'lane-b.report', 'lane-b.citations', 'synthesis', 'citations'], ['report', 'citations']].entries()) {
     const done = await finished(home, submissions[index]!.structuredContent.work)
     assert.equal(done.status, 'succeeded', done.reason)
     assert.deepEqual(done.steps.map(step => step.id), steps)
     assert.deepEqual(done.steps.map(step => step.attempts.map(attempt => attempt.status)), steps.map(() => ['succeeded']))
     assert.deepEqual([done.repository, done.project, done.memory, done.candidate, done.check, done.integration], [undefined, undefined, undefined, undefined, undefined, { state: 'none' }])
-    assert.equal((await client.call('artifact_read', { artifact: done.result! })).structuredContent.text, index === 0 ? reports.synthesis : reports.report)
+    const finalText = (await client.call('artifact_read', { artifact: done.result! })).structuredContent.text
+    assert.ok(finalText.startsWith(index === 0 ? reports.synthesis : reports.report))
+    assert.match(finalText, /Citation check \(citations, version 1\).*: no verdict\n1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source\./)
+    assert.ok(finalText.includes(`- not opened: ${address} (not public)`))
+    assert.match(finalText, /words are on the page, not that the report's claim follows from them\.$/)
+    assert.equal(done.steps.at(-1)!.attempts[0]!.worker, index === 0 ? 'citations/gate' : 'citations/note')
     if (index === 0) {
-      const prompt = (await call(socketPath(home), 'artifact.read', { artifact: done.steps[2]!.attempts[0]!.prompt! })).text
-      assert.match(prompt, /Text of step lane-a\.report:\nFirst report with sources\./)
-      assert.match(prompt, /Text of step lane-b\.report:\nSecond report with sources\./)
+      const prompt = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'synthesis')!.attempts[0]!.prompt! })).text
+      assert.match(prompt, /Text of step lane-a\.citations:\nFirst report with sources\./)
+      assert.match(prompt, /Text of step lane-b\.citations:\nSecond report with sources\./)
+      assert.equal(prompt.match(/Citation check \(citations, version 1\)/g)?.length, 2)
     }
   }
+  assert.equal(fetched, 0, 'a real Host never connects to the local page')
 })
 
 test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 120_000 }, async (t) => {

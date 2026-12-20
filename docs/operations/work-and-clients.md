@@ -69,14 +69,15 @@ report instead of two investigations and a synthesis.
 The Host needs Accounts offering `research.investigate` and `research.synthesis`.
 Give `research.investigate` only to Accounts whose Worker can open sources:
 today a Codex Worker has a web tool and a Claude Code Worker has none
-([Runtime tools](../../packages/runtime/README.md)). System grants no extra tools
-and fetches no pages. The investigation instructions require opened sources,
+([Runtime tools](../../packages/runtime/README.md)). System grants no extra tools to those Accounts. The deterministic citation Workers fetch public pages separately. The investigation instructions require opened sources,
 addresses and verbatim quotations; a Worker with no source access says so first.
-The synthesis reads both reports and preserves the evidence for claims it keeps.
+The synthesis reads both reports with their citation blocks and preserves found quotations for claims it keeps.
 
 Read the last text Artifact through `work.show`'s `result` and `artifact.read`.
-The Host does not check citations; success records that the text steps finished,
-and acceptance remains unverified. The [Workflow definitions](../../packages/work/README.md#investigate-and-research)
+The enabled [citation Workers](../../packages/verification/README.md#citation-workers) append a
+Verdict block bound to the report text. Absent words on an opened page fail `research`;
+unopened pages leave the quotations unchecked. `investigate` notes mismatches and continues.
+Citation matching does not judge entailment or establish acceptance. The [Workflow definitions](../../packages/work/README.md#investigate-and-research)
 name the steps and the rules for composition.
 
 ## Reopen and decide

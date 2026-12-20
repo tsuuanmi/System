@@ -25,7 +25,7 @@ function host(args: string[], homes: Record<string, string>) {
   return { status: result.status, stdout: result.stdout, stderr: result.stderr }
 }
 
-test('a Host boots the Profile: its rows are mounted, the Sandbox and Verifiers rows are disabled, and a second boot does the same', (t) => {
+test('a Host boots the Profile: its rows are mounted, the Sandbox row is disabled, and a second boot does the same', (t) => {
   const home = scratch(t)
   const expected = {
     ready: true,
@@ -44,7 +44,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox and Verifiers 
       { id: 'gemini-website', name: '@system/website/gemini', state: 'mounted' },
       { id: 'chatgpt-website', name: '@system/website/chatgpt', state: 'mounted' },
       { id: 'checks', name: '@system/verification/checks', state: 'mounted' },
-      { id: 'verifiers', name: '@system/verification', state: 'disabled' },
+      { id: 'verifiers', name: '@system/verification', state: 'mounted' },
     ],
   }
   for (const boot of ['first', 'second']) {

@@ -1,5 +1,5 @@
 id: research
-version: 1
+version: 2
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -21,3 +21,12 @@ steps:
       Write one report from the two investigations. Keep the address and quotation of every claim you keep.
       Say where the reports differ and what only one of them found.
       Add no claim that neither report sources.
+      Keep no quotation that its lane's citation check did not find.
+      Say that a source whose page was not opened is unchecked; do not quote it as checked evidence.
+      Write every quotation you keep as consecutive Markdown quotation lines beginning with >,
+      followed, after at most one empty line, by Source: and its http:// or https:// address.
+  - id: citations
+    kind: worker
+    capability: citations.gate
+    produces: text
+    reads: [synthesis]

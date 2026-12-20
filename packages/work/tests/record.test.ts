@@ -125,6 +125,7 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   })
   assert.deepEqual(failures, cases.map(() => 'refused'))
   assert.deepEqual(Object.keys(workflows), ['brainstorm', 'development', 'investigate', 'research', 'review'], 'the Workflows distributed with the Host are the files of the package')
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version], [2, 2])
 })
 
 test('a Workflow file expands one level in order, prefixes reads and pins only worker and check steps', () => {

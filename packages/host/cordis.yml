@@ -47,7 +47,5 @@
   name: '@system/website/chatgpt'
 - id: checks
   name: '@system/verification/checks'
-# Disabled, not removed (ADR-0009).
 - id: verifiers
   name: '@system/verification'
-  disabled: true
