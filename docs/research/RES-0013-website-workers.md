@@ -14,7 +14,10 @@ related: [ADR-0001, ADR-0006, RES-0007, architecture/component-boundaries]
 Can a Worker spend the operator's ChatGPT and Gemini website subscription quota
 with dependable readback and recovery? [ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md)
 records the operator's decision: Gemini's direct web protocol first, then ChatGPT;
-a browser and Dots later. Paid APIs are outside this investigation.
+Dots later. A browser transport is optional, not planned work: add it later only
+if a provider needs a token, a challenge or a feature with no known protocol. Its
+[strengths and costs](../../packages/website/README.md#direct-protocol-and-browser-automation)
+live in the package README. Paid APIs are outside this investigation.
 
 ## Sources and findings
 
@@ -50,9 +53,8 @@ in its [Seen on the live website](../../packages/website/README.md#seen-on-the-l
   direct client route. `POST /backend-api/conversation` needs a sentinel token,
   proof of work and a Turnstile token. Known clients are archived or stale:
   [revChatGPT](https://github.com/acheong08/ChatGPT) (2023), chat2api (2025-05).
-  A likely transport is hybrid: a kept, signed-in browser mints tokens and the
-  answer is read from the stream. This is an inference to check live before
-  planning ChatGPT, not a qualified route.
+  These client references do not qualify a route; the Coordinator's C0 check
+  below supplies the live observation.
 - **Account risk:** [OpenAI consumer terms](https://openai.com/policies/terms-of-use/)
   forbid programmatic output extraction and bypassing protective measures.
   Google forum reports describe [403 suspensions after third-party client use](https://discuss.ai.google.dev/t/i-am-writing-to-appeal-a-recent-403-permission-denied-error/128200)
@@ -60,6 +62,31 @@ in its [Seen on the live website](../../packages/website/README.md#seen-on-the-l
   Those concern Antigravity/Gemini CLI, not a measured Gemini website suspension
   rate. The operator accepts possible terms violations and Account restrictions;
   this is not evidence of provider permission.
+
+## ChatGPT C0 — 2026-12-20
+
+Source: the Coordinator's check on two operator Accounts, `chatgpt-website/1`
+and `chatgpt-website/2`, using sessions from an earlier website runtime. Node
+`fetch` used a Chrome User-Agent. The initial requests sent no question. Both
+Accounts returned the same results:
+
+- `GET https://chatgpt.com/api/auth/session`: 200 JSON with an access token.
+- `GET /backend-api/models`: 200; the default model was `gpt-6`, and `research`
+  was listed.
+- `POST /backend-api/sentinel/chat-requirements` with `{}`: 200 with a
+  requirements token. It marked `proofofwork` (seed and difficulty), `turnstile`
+  (`dx` program) and `so` (`collector_dx` and `snapshot_dx` programs) as required.
+- Cloudflare challenged none of these requests.
+
+With the operator's agreement, the Coordinator then sent one question on Account
+1, carrying the requirements token and a proof-of-work answer, without Turnstile
+or an `so` token. `POST /backend-api/f/conversation` returned 200
+`text/event-stream`: 17 events, a conversation ID, model `gpt-6` and the requested
+answer. The proof took 4 tries at difficulty `06b51f` (SHA3-512).
+
+Turnstile and `so` were requested but not enforced on that turn. One turn is one
+observation, not qualification of a ChatGPT Worker: the site can start enforcing
+them at any time. No ChatGPT Worker is implemented in this package.
 
 ## Observations of an earlier website runtime
 
@@ -81,7 +108,9 @@ These observations describe that runtime, not AGX or the proposed direct route.
 The live `auto` run is recorded in the package README’s
 [Seen on the live website](../../packages/website/README.md#seen-on-the-live-website)
 section. Cookie refresh and recovery remain unqualified. These observations do
-not qualify other requested modes. Unknown website usage stays unknown.
+not qualify other requested modes. ChatGPT's [C0 check](#chatgpt-c0--2026-12-20)
+observed one answer outside a System Worker; it does not establish dependable
+execution, recovery or stable token requirements. Unknown website usage stays unknown.
 The TypeScript package ports AGX's MIT protocol code with its source, revision
 and license retained under [ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md);
 there is no Python at run time. Website drift and credential lifetime remain risks.
@@ -90,7 +119,7 @@ there is no Python at run time. Website drift and credential lifetime remain ris
 
 - **M0 — Coordinator, live website:** make one request through the ported route on
   the operator's Account; establish how cookies are obtained and refreshed on
-  the Host machine; check ChatGPT feasibility live.
+  the Host machine.
 - **M1a — one Work:** add the package and one Gemini website row behind the existing
   [`WorkerPort`](../../packages/work/src/ports.ts), off by default, tested against
   a stand-in of the website. Carry it first through `brainstorm`, since `research`
@@ -105,4 +134,22 @@ there is no Python at run time. Website drift and credential lifetime remain ris
 - **M2 — paired trial:** about ten paired questions against a Claude Code Worker
   with web search. Measure accepted answers per Attempt, failures by class and
   operator minutes, including unsuccessful Attempts in the denominator.
-- **Later:** ChatGPT, Deep Research, a browser transport and Dots.
+- **Later:** Deep Research and Dots.
+
+### ChatGPT
+
+- **C0 — done:** the [2026-12-20 check](#chatgpt-c0--2026-12-20) and one question
+  above. This is a feasibility observation, not a qualified Worker.
+- **C1 — one Work:** add a `chatgpt-website` row in `packages/website`, accepting
+  only `auto` (the website's default model). Keep the same rules as Gemini:
+  send once, report unavailable classes, redact credentials and allow one active
+  Attempt per Account. Test against a stand-in. Choose code to port by its
+  license, as with AGX. Start only after Gemini `auto` has run stably in real Works.
+- **C2 — live qualification:** run on both Accounts, then brainstorm ideas beside
+  Gemini and Codex.
+
+If Turnstile or `so` become enforced, the proposed route is a hybrid: a browser
+holds the session and supplies tokens while HTTP carries the turn. That requires
+an [ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
+amendment first; it is not authorized by the current challenge rule. This is a
+condition for considering the optional browser transport, not planned browser work.
