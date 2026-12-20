@@ -60,8 +60,9 @@ which inherits the original Work's branch.
 ## Ask for research
 
 A Coordinator submits `workflow: research` with a Task: required `title` (one
-line) and `goal` (the question as text), optional `context` (text) and
-`constraints` (a list). The Host refuses `repository` and `ref` for this Work.
+line), `goal` (the question as text), `decides` (text: what the answer would
+change) and `evidence` (text: what counts as an answer, and what does not),
+optional `context` (text) and `constraints` (a list). The Host refuses `repository` and `ref` for this Work.
 Optionally give `project`, the name of an approved workspace, to give every step
 that Project's Memory. Use `investigate`, which needs only `title` and `goal`, for one
 report instead of two investigations and a synthesis.
