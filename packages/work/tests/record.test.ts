@@ -12,7 +12,7 @@ const change = { repository: '/repo', commit: CANDIDATE, tree: 'd'.repeat(40), p
 const check = { name: 'check', run: 'node --test', timeoutSeconds: 60 }
 
 const admitted: Admitted = { type: 'admitted', at, key: 'k', request: 'r', workflow: workflows.development!, repository: '/repo', base, task: 'sha256:task', check }
-const dispatched = (step: string): Later => ({ type: 'dispatched', at, step, attempt: `w.${step}.1`, ...(step === 'implement' ? { worker: 'claude-code/1' } : {}) })
+const dispatched = (step: string): Extract<Later, { type: 'dispatched' }> => ({ type: 'dispatched', at, step, attempt: `w.${step}.1`, ...(step === 'implement' ? { worker: 'claude-code/1' } : {}) })
 const observed: Later = { type: 'observed', at, step: 'implement', attempt: 'w.implement.1', status: 'succeeded', change }
 const verified = (verdict: 'pass' | 'fail'): Later => ({
   type: 'verified',
@@ -53,16 +53,38 @@ test('each point of a development Work has exactly one next move', () => {
   assert.deepEqual(move(...checked, integrated, { type: 'terminal', at, status: 'succeeded' }), { kind: 'none' })
 })
 
-test('an Attempt the Host stopped under ends the Work, whichever step it was in, and a lost Check leaves no Verdict', () => {
-  assert.deepEqual(move(dispatched('implement'), { type: 'attempt-lost', at, step: 'implement', attempt: 'w.implement.1' }), {
-    kind: 'finish',
-    status: 'failed',
-    reason: 'the Host stopped while the Attempt was running',
-  })
-  const lost = work(dispatched('implement'), observed, dispatched('check'), { type: 'attempt-lost', at, step: 'check', attempt: 'w.check.1' })
-  assert.deepEqual(nextMove(fold(lost)), { kind: 'finish', status: 'failed', reason: 'the Check gave no Verdict: the Host stopped while the Attempt was running' })
-  assert.equal(fold(lost).view.check, undefined)
-  assert.equal(fold(lost).view.steps[1]!.attempts[0]!.status, 'lost')
+test('a stop of the Host opens each step once, keeps the Check subject, and leaves no Verdict', async (t) => {
+  for (const step of ['implement', 'check']) {
+    const prefix = step === 'check' ? [dispatched('implement'), observed] : []
+    const instructions = workflows.development!.steps[0]!.kind === 'worker' ? workflows.development!.steps[0]!.instructions : undefined
+    const expected = step === 'check'
+      ? { kind: 'check', step, attempt: 'w.check.2', subject: change }
+      : { kind: 'worker', step, capabilities: ['develop.implement'], instructions, attempt: 'w.implement.2', tried: ['claude-code/1'] }
+    const ended = (status: 'lost' | 'cancelled', number: number): Later => status === 'lost'
+      ? { type: 'attempt-lost', at, step, attempt: `w.${step}.${number}` }
+      : { type: 'observed', at, step, attempt: `w.${step}.${number}`, status, reason: 'the Worker was stopped' }
+    for (const first of ['lost', 'cancelled'] as const) await t.test(`${step}: ${first}`, () => {
+      const events = [...prefix, dispatched(step), ended(first, 1)]
+      const state = fold(work(...events))
+      assert.equal(state.view.status, 'running')
+      assert.equal(state.view.steps.find(one => one.id === step)!.state, 'pending')
+      assert.equal(state.view.steps.find(one => one.id === step)!.attempts[0]!.status, first)
+      assert.equal(state.view.check, undefined)
+      assert.deepEqual(nextMove(state), expected)
+      // A terminal event on a stored Work still decides, even if its step could reopen.
+      assert.deepEqual(move(...events, { type: 'terminal', at, status: 'failed', reason: 'recorded failure' }), { kind: 'none' })
+      const second: Later = { ...dispatched(step), attempt: `w.${step}.2`, ...(step === 'implement' ? { worker: 'claude-code/2' } : {}) }
+      for (const status of ['lost', 'cancelled'] as const) {
+        const why = status === 'lost' ? 'the Host stopped while the Attempt was running' : 'the Worker was stopped'
+        const reason = step === 'check' ? `the Check gave no Verdict: ${why}` : status === 'lost' ? why : `step implement failed: ${why}`
+        assert.deepEqual(move(...events, second, ended(status, 2)), { kind: 'finish', status: 'failed', reason })
+      }
+      const failed: Later = { type: 'observed', at, step, attempt: `w.${step}.2`, status: 'failed', reason: 'ordinary failure' }
+      const reason = step === 'check' ? 'the Check gave no Verdict: ordinary failure' : 'step implement failed: ordinary failure'
+      assert.deepEqual(move(...events, second, failed), { kind: 'finish', status: 'failed', reason })
+      assert.deepEqual(move(...prefix, dispatched(step), { ...failed, attempt: `w.${step}.1` }), { kind: 'finish', status: 'failed', reason })
+    })
+  }
 })
 
 const titleTask = { title: { kind: 'line', required: true } }

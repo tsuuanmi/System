@@ -78,7 +78,10 @@ the [MCP server](../mcp/README.md) or the [command line](../cli/README.md). On a
 signal it stops listening, cancels every running Attempt, waits for its outcome,
 disposes the rows and exits 0. After a killed Host, the controller
 [settles running Attempts](../work/README.md#slots-ownership-and-restart) before
-recording them lost. `host.status` reports `slots` and names `unconfirmed` Attempts.
+recording them lost. A lost or cancelled Attempt reopens its step once: after restart
+the same Work goes on with another Worker, or repeats its Check on the same candidate.
+A second such interruption of that step fails the Work. A stopping Host records
+outcomes and starts nothing. `host.status` reports `slots` and names `unconfirmed` Attempts.
 
 ## The Host home
 

@@ -217,15 +217,21 @@ test('a candidate that fails the Check is not integrated: the Work fails and no 
   assert.match((await call(socketPath(home), 'artifact.read', { artifact: view.check!.stdout! })).text, /fail 1/)
 })
 
-test('a Host killed under a running Attempt comes back with the same Work, its Attempt marked lost, and carries on with the next Work', { timeout: 240_000 }, async (t) => {
-  const { dir, home, repo } = site(t, [], 3)
+test('a Host killed under a running Attempt settles it, replaces its Account in the same Work and publishes once', { timeout: 240_000 }, async (t) => {
+  const { dir, home, repo } = site(t, [
+    { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE' },
+    { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO' },
+  ], 3, true)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_ONE: token-one\n  TOKEN_TWO: token-two\n', { mode: 0o600 })
+  const out = join(dir, 'seen.json')
   const pids = join(dir, 'pids')
   const first = await serve(t, home)
   assert.equal((await call(socketPath(home), 'host.status', {})).slots, 3)
-  const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Never finishes.', { mode: 'hang', pids }) })
+  const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Replace the interrupted Worker.', { ...adds, hangTokens: ['token-one'], pids, out }) })
   for (let waited = 0; !existsSync(pids) && waited < 60_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
   assert.equal((await call(socketPath(home), 'work.show', { work: receipt.work })).waiting, 'the Worker claude-code/1 on step implement')
 
+  const interruptedDirectory = JSON.parse(readFileSync(out, 'utf8')).cwd
   first.kill('SIGKILL')
   await exited(first)
   await assert.rejects(call(socketPath(home), 'work.show', { work: receipt.work }), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
@@ -235,11 +241,28 @@ test('a Host killed under a running Attempt comes back with the same Work, its A
     assert.ok(!readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.startsWith('Z'), 'the Attempt outlived the killed Host')
   }
   await serve(t, home)
-  const view = await finished(home, receipt.work)
+  const ended = await finished(home, receipt.work)
+  assert.equal(ended.status, 'succeeded', ended.reason)
+  const view = await publication(home, receipt.work)
   assert.equal(view.id, receipt.work)
-  assert.equal(view.status, 'failed')
-  assert.equal(view.steps[0]!.attempts[0]!.status, 'lost')
-  assert.equal(view.reason, 'the Host stopped while the Attempt was running')
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.deepEqual(view.steps[0]!.attempts.map(attempt => [attempt.id, attempt.worker, attempt.status]), [
+    [`${receipt.work}.implement.1`, 'claude-code/1', 'lost'],
+    [`${receipt.work}.implement.2`, 'claude-code/2', 'succeeded'],
+  ])
+  assert.equal(view.steps[0]!.attempts[0]!.reason, 'the Host stopped while the Attempt was running')
+  assert.notEqual(JSON.parse(readFileSync(out, 'utf8')).cwd, interruptedDirectory)
+  assert.equal(view.candidate!.parent, receipt.base!.commit)
+  assert.ok(!git(repo, 'ls-tree', '--name-only', view.candidate!.commit).split('\n').includes('half.txt'), 'the replacement starts from the base, without the interrupted edit')
+  assert.equal(view.check!.subject, view.candidate!.commit)
+  assert.equal(view.publication!.attempts.length, 1)
+  assert.equal(view.publication!.attempts[0]!.outcome, 'opened')
+  assert.equal(view.publication!.attempts[0]!.commit, view.candidate!.commit)
+  assert.equal(github(home).prs.length, 1)
+  assert.equal(github(home).prs[0].headRefName, `system/${view.id}`)
+  assert.equal(branchOf(repo, view.id), view.candidate!.commit)
+  assert.equal(git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads/system/'), `refs/heads/system/${view.id}`)
+  assert.equal(git(repo, 'ls-remote', 'origin', 'refs/heads/system/*'), `${view.candidate!.commit}\trefs/heads/system/${view.id}`)
   for (const pid of JSON.parse(readFileSync(pids, 'utf8')) as number[]) {
     let running = false
     try { running = !readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.startsWith('Z') } catch {}

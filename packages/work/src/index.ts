@@ -459,13 +459,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const { id } = work.view
       const move = nextMove(work)
       try {
-        if (move.kind === 'none' || move.kind === 'wait') continue
+        if (stopping.signal.aborted || move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
           await append(id, { type: 'terminal', at: now(), status: move.status, ...(move.reason === undefined ? {} : { reason: move.reason }) })
           if (move.status === 'succeeded' && (work.admitted.destination || work.admitted.review)) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
           return true
         }
-        if (stopping.signal.aborted) continue
         if (blocked(work, move)) continue
         if (move.kind === 'worker') {
           const barred = work.admitted.review?.writers ?? []
