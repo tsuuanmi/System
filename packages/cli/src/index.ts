@@ -1,5 +1,5 @@
 /**
- * The command-line route of the caller contract: `system <operation> [--<parameter> <value>]...`.
+ * The command-line route of the client contract: `system <operation> [--<parameter> <value>]...`.
  *
  * No command is named here. The operations come from the table in `@system/api`, the flags of a command from the
  * schema of its parameters, and the help from the same schema, so this route cannot offer an operation the MCP server

@@ -10,12 +10,12 @@ that enable them; this page does not repeat them.
 
 | Package | Owns | Rows it gives the Profile |
 | --- | --- | --- |
-| [`api`](api/README.md) | The caller contract: one table of typed operations, their errors and receipts, with no fixed transport. A caller's identity claim is not proof of authority. | None; a contract library. |
+| [`api`](api/README.md) | The client contract: one table of typed operations, their errors and receipts, with no fixed transport. A client's identity claim is not proof of authority. | None; a contract library. |
 | [`artifacts`](artifacts/README.md) | Immutable Artifact identity, content and provenance. An ID grants no read or export permission. | `artifacts`, which provides the store. Fixed wiring, not a choice. |
-| [`cli`](cli/README.md) | The command-line route to a Host, generated from the table of `api`. | None; a caller. |
+| [`cli`](cli/README.md) | The command-line route to a Host, generated from the table of `api`. | None; a client. |
 | [`git`](git/README.md) | Exact Git identity, snapshots and isolated worktrees. A worktree is not a Sandbox and grants no merge or publication authority. | None; a library. |
 | [`host`](host/README.md) | Host lifecycle (readiness, serving, shutdown), the composition root, the readiness report, and the install and its update. It keeps no second Work ledger. | None; it loads the Profile. |
-| [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a caller. |
+| [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a client. |
 | [`runtime`](runtime/README.md) | Attempt execution, cancellation and bounded output, and the CLI Worker adapters, Claude Code and Codex. Work owns Attempt records. | One row per CLI adapter, today `claude-code` and `codex`. It registers a Worker through the port of `work`, not a second registry. |
 | [`verification`](verification/README.md) | The Check runner and the Verifier implementations. They bind results to the exact subject and criteria; they grant no Approval. | `checks` and `verifiers`, two separate rows. |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger, with explicit internal boundaries. | `work`, which provides the controller. An authority: the row is how Cordis wires a service, and no other implementation can be selected. |
@@ -58,9 +58,9 @@ import each other. The general rule of dependency direction is in
 | 1. The authority | `work` | Layer 0 |
 | 2. Implementations of its ports | `runtime`, `verification` | `work` for the port they implement, and layer 0 |
 | 3. The composition root | `host` | Any layer below; it names the rows of layer 2 in the Profile and imports none of their code |
-| Callers, outside the Host | `mcp`, `cli` | `api` only; they reach a Host through its socket |
+| Clients, outside the Host | `mcp`, `cli` | `api` only; they reach a Host through its socket |
 
-So a new Worker adapter or Check runner changes layer 2 alone, and a new caller
+So a new Worker adapter or Check runner changes layer 2 alone, and a new client
 route needs nothing but `api`. No test enforces the layers yet: package-layer tests
 are off as a merge gate in the Development phase.
 
@@ -71,7 +71,7 @@ stored, as a schema that is checked at run time.
 
 | Package | Contract | Stated in |
 | --- | --- | --- |
-| `api` | The operations a caller may ask, their parameters, results and error codes | `operations` in `api/src/index.ts`: a zod schema per operation, checked on the way in and on the way out |
+| `api` | The operations a client may ask, their parameters, results and error codes | `operations` in `api/src/index.ts`: a zod schema per operation, checked on the way in and on the way out |
 | `artifacts` | `ctx.artifacts` (`Artifacts`): `putText`, `get`, `readText` | `artifacts/src/index.ts`; the stored record is a zod schema |
 | `work` | `ctx.work` (`WorkService`) for the Host; `WorkerPort` and `CheckPort` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema |
 | `runtime` | The `claude-code` and `codex` rows and their config; it implements `WorkerPort` | `ClaudeCodeConfig`, `CodexConfig` and the [README](runtime/README.md#the-row) |
@@ -84,11 +84,11 @@ stored, as a schema that is checked at run time.
 
 [`host/tests/work.test.ts`](host/tests/work.test.ts) carries a Work through
 everything that is real: a `host serve` process in a temporary home, the MCP
-server and the command line as callers, the Work Controller on DSH storage, the
+server and the command line as clients, the Work Controller on DSH storage, the
 Worker adapter, the Check runner, and git. Only the `claude`
 executable is replaced, by a stand-in that the row's `command` setting selects and
 that does what a line in the Task tells it. It needs no account and no network, so
-it runs in CI on every pull request: when it passes, the path from a caller to a
+it runs in CI on every pull request: when it passes, the path from a client to a
 checked candidate works, across two Accounts when the first is out of quota. The same adapter code runs the real CLI; that run is
 [`runtime/tests/real-cli.test.ts`](runtime/tests/real-cli.test.ts), on request.
 
@@ -119,7 +119,7 @@ the table above.
   the exact release and a compatible rollback tested first. Rollback switches
   code, never restores or rewrites records.
 - **Schedules:** duplicate-safe admission shown for a lost reply; the schedule
-  position advances only after a matching Work receipt. A timer is a caller of
+  position advances only after a matching Work receipt. A timer is a client of
   `api`, not a second scheduler or Work store. It comes after the independent
   review and the statistics of the [Plan](../PLAN.md), so that an unattended run
   is judged from the record.

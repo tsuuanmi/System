@@ -1,9 +1,9 @@
 /**
- * The MCP route of the caller contract: one tool per operation of the table in `@system/api`, and nothing else.
+ * The MCP route of the client contract: one tool per operation of the table in `@system/api`, and nothing else.
  *
  * No tool is named here. The table gives each tool its name (the operation's, with `.` shown as `_`), its description,
  * its input and output schema and its read-only hint, so this route cannot offer an operation the command line lacks.
- * No tool asks for a confirmation: the Development phase lets a caller run each operation directly.
+ * No tool asks for a confirmation: the Development phase lets a client run each operation directly.
  */
 import { McpServer } from '@modelcontextprotocol/server'
 import { ApiError, operationNames, operations, type Operation, type OperationName } from '@system/api'

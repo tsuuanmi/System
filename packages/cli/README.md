@@ -1,7 +1,7 @@
 # cli
 
 The command-line route to a Host: `system <operation>` asks the running Host for one
-operation of the caller contract in `packages/api` and prints the result as JSON.
+operation of the client contract in `packages/api` and prints the result as JSON.
 
 ## What is here
 

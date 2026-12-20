@@ -1,5 +1,5 @@
 /**
- * The slice through the real Host: `host serve` in a temporary home, callers through the real MCP server, the command
+ * The slice through the real Host: `host serve` in a temporary home, clients through the real MCP server, the command
  * line and the socket, the real Worker adapter with a stand-in for the `claude` CLI, and the real Check runner, on a
  * real git repository.
  */
@@ -99,7 +99,7 @@ const TEST = "import assert from 'node:assert/strict'\nimport { test } from 'nod
 const adds = { mode: 'write', files: { 'sum.mjs': 'export const sum = (a, b) => a + b\n', 'sum.test.mjs': TEST } }
 const subtracts = { mode: 'write', files: { 'sum.mjs': 'export const sum = (a, b) => a - b\n', 'sum.test.mjs': TEST } }
 
-test('a caller submits a Task through MCP: a Worker changes a worktree, the Check passes on the exact candidate, and a new caller reopens the Work by its ID', { timeout: 240_000 }, async (t) => {
+test('a client submits a Task through MCP: a Worker changes a worktree, the Check passes on the exact candidate, and a new client reopens the Work by its ID', { timeout: 240_000 }, async (t) => {
   const { home, repo } = site(t)
   mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
   writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'The Check needs Node 24.\n')
@@ -107,13 +107,13 @@ test('a caller submits a Task through MCP: a Worker changes a worktree, the Chec
   const base = git(repo, 'rev-parse', 'HEAD')
   const instructions = task('Add sum with a test.', adds)
 
-  const caller = await connect(t, home)
-  const submitted = await caller.call('work_submit', { repository: repo, task: instructions })
+  const client = await connect(t, home)
+  const submitted = await client.call('work_submit', { repository: repo, task: instructions })
   assert.equal(submitted.isError, undefined, JSON.stringify(submitted.content))
   const receipt = submitted.structuredContent
   assert.deepEqual({ status: receipt.status, base: receipt.base.commit, duplicate: receipt.duplicate }, { status: 'running', base, duplicate: false })
-  // The caller goes away; the Work does not.
-  caller.close()
+  // The client goes away; the Work does not.
+  client.close()
 
   const view = await finished(home, receipt.work)
   assert.equal(view.status, 'succeeded', view.reason)
@@ -134,7 +134,7 @@ test('a caller submits a Task through MCP: a Worker changes a worktree, the Chec
     ['check', 'succeeded', [['succeeded', undefined]]],
   ])
 
-  // A new caller that knows only the Work ID.
+  // A new client that knows only the Work ID.
   const later = await connect(t, home)
   assert.deepEqual((await later.call('work_show', { work: receipt.work })).structuredContent, view)
   assert.deepEqual((await later.call('work_submit', { repository: repo, task: instructions })).structuredContent, { ...receipt, status: 'succeeded', duplicate: true }, 'the same request finds its Work')
@@ -267,16 +267,16 @@ test('a brainstorm Work without a repository stores its synthesis and gives it b
   const { home } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   await serve(t, home)
-  const caller = await connect(t, home)
+  const client = await connect(t, home)
   const texts = { 'idea-a': 'First proposal.', 'idea-b': 'Second proposal.', synthesis: '# Choose the first\nStart small.' }
-  const submitted = await caller.call('work_submit', { workflow: 'brainstorm', task: { title: 'Choose a course.', goal: `Choose a course.\nFAKE ${JSON.stringify({ mode: 'text', texts })}`, context: 'Evaluate costs.', constraints: ['Choose one.'] } })
+  const submitted = await client.call('work_submit', { workflow: 'brainstorm', task: { title: 'Choose a course.', goal: `Choose a course.\nFAKE ${JSON.stringify({ mode: 'text', texts })}`, context: 'Evaluate costs.', constraints: ['Choose one.'] } })
   assert.equal(submitted.isError, undefined, JSON.stringify(submitted.content))
   const view = await finished(home, submitted.structuredContent.work)
   assert.equal(view.status, 'succeeded', view.reason)
   await assert.rejects(call(socketPath(home), 'work.publish', { work: view.id }), /candidate.*passed/)
   assert.deepEqual([view.candidate, view.check, view.integration], [undefined, undefined, { state: 'none' }])
   assert.ok(view.result)
-  assert.equal((await caller.call('artifact_read', { artifact: view.result })).structuredContent.text, texts.synthesis)
+  assert.equal((await client.call('artifact_read', { artifact: view.result })).structuredContent.text, texts.synthesis)
   const prompt = (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text
   assert.ok(prompt.includes('title:\nChoose a course.') && prompt.includes('goal:\nChoose a course.'))
   assert.ok(prompt.includes('context:\nEvaluate costs.') && prompt.includes('constraints:\n- Choose one.'))

@@ -34,8 +34,8 @@ holds the target package layout; rows marked deferred are not part of it.
 
 | Component or role | Candidate package or placement | Extension and authority |
 | --- | --- | --- |
-| Caller operation contracts | `api` | Typed requests, results, errors and receipts. Contract library, not a plugin, Host or transport requirement. |
-| MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Caller adapters that offer the same operations; clients cannot grant Approval. The command line still works when MCP is unavailable. |
+| Client operation contracts | `api` | Typed requests, results, errors and receipts. Contract library, not a plugin, Host or transport requirement. |
+| MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Client adapters that offer the same operations; clients cannot grant Approval. The command line still works when MCP is unavailable. |
 | Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown, and the install in the Host home with its update. Composition root initially lives here; no second Work controller. |
 | Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
@@ -97,7 +97,7 @@ not loaded. Nothing is deleted.
   and `checks` rows turns each on. With them off both run with the operator's own
   access, so nothing sensitive may be within reach of a workspace's Work. An
   enabled Sandbox row is not evidence that sensitive-data isolation works.
-- **No operator Approval yet.** Every operation of the caller contract runs when
+- **No operator Approval yet.** Every operation of the client contract runs when
   it is called, through MCP or the command line, without a confirmation, a hold
   or an Approval record. After recording the final result, the Host may publish
   the passed candidate as a draft pull request to the workspace's explicit
@@ -117,7 +117,7 @@ Domain contracts do not import client SDKs, providers, storage implementations
 or process layout. Adapters depend on contracts, not on each other's private
 implementation. The composition root is the place that knows which concrete
 implementations to use. An MCP task projection is a view of Work, not another
-ledger. A scheduler remains a caller.
+ledger. A scheduler remains a Coordinator.
 
 Split a package only for a distinct dependency, lifecycle, distribution or trust
 boundary. Compare reuse and small adapters on pinned end-to-end tasks. Document

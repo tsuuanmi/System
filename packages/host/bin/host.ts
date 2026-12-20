@@ -2,7 +2,7 @@
 /**
  * The Host launcher. It boots the Profile, the Cordis configuration file beside this package, in this process: DSH's boot
  * library starts Cordis, mounts the Loader on the file and waits for the rows. `check` reports the rows and exits;
- * `serve` keeps the Host running and answers callers on a socket in the Host home. `unit` and `update` boot nothing in
+ * `serve` keeps the Host running and answers clients on a socket in the Host home. `unit` and `update` boot nothing in
  * this process: `unit` prints the systemd unit that runs `serve`, and `update` installs a release into the Host home and
  * switches the Host to it.
  */
@@ -19,7 +19,7 @@ import { unitText } from '../src/unit.ts'
 
 const NAME = 'host'
 const USAGE = `usage: host check    boot the Profile, print the state of every row as JSON, and exit
-       host serve    boot the Profile and answer callers until stopped (SIGTERM or SIGINT)
+       host serve    boot the Profile and answer clients until stopped (SIGTERM or SIGINT)
        host unit     print the systemd user unit that runs serve from this checkout or install, and exit
        host update [--to <rev>]
                      install a release (origin/main, or <rev>) in the Host home and switch the Host to it
