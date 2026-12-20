@@ -22,7 +22,13 @@ A YAML file the operator keeps, read at every firing: `name` (1 to 40 lowercase 
 or digits, single hyphens between them), `workflow`, optionally `project`, `repository`,
 `ref` and `tier` (each passed to `work.submit` unchanged), and `tasks`, a list of at
 least one path to a Task file, relative to the declaration. The list starts again after
-its last Task. Any other field, or a Task file that is not a YAML map, is refused as
+its last Task. `round` is optional: the number of a pull request, a positive whole
+number, which the client writes into the Task of each firing as a line of digits (a
+`research` Task that holds `round` has its result posted on that pull request; the client
+knows nothing of pull requests). It needs `project`, and no Task file of the list may hold
+`round` itself; each of these, and a `round` that is not a positive whole number, is usage
+for `check` and `fire`. The request is kept whole, so a `pending` request keeps the round it
+was made with and a change of `round` reaches the next new firing. Any other field, or a Task file that is not a YAML map, is refused as
 usage, with the path of what is wrong.
 
 ## The state
@@ -51,7 +57,7 @@ was first made).
 
 `check --file <declaration>` reads the same things, every Task file of the list
 included (the first that is missing or not a YAML map is usage), and changes nothing: it prints the
-next firing, its Task file, whether a submission is pending, the previous Work with its
+next firing, its Task file, its round when the declaration has one, whether a submission is pending, the previous Work with its
 status, and the action a firing would take (`submit`, `resume` or `wait`).
 
 Output is one JSON object on standard output; failures are on standard error in the form

@@ -58,7 +58,12 @@ before is running. A timer firing is not evidence that Work finished.
 
 **Declare.** Write a declaration (its fields are in the package README) and the
 Task files it lists. It is read at every firing, so a correction takes effect at
-the next one. To start a schedule over, give it a new name: the keys of an old
+the next one. To make the Tasks report to a research round, add
+`round: <pull request number>` (a positive whole number) and `project`: the client writes
+the round into each Task, so a new round is one changed line. It is usage, for `check` and
+`fire`, when `round` has no `project`, when a Task file of the list holds `round`, or when
+`round` is not a positive whole number. A request in flight keeps its round; the change
+reaches the next new firing, and `check` prints the round of the next firing. To start a schedule over, give it a new name: the keys of an old
 name still find its old Works.
 
 **Check, then fire.** `system schedule check --file <declaration>` changes nothing

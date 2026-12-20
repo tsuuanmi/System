@@ -24,6 +24,8 @@ interface Declaration {
   name: string
   workflow: string
   fields: Record<string, string>
+  /** The research round the declaration names, written into each Task. */
+  round?: string
   tasks: string[]
 }
 
@@ -33,7 +35,7 @@ interface State {
   pending?: { firing: number; file: string; request: Record<string, unknown> }
 }
 
-const FIELDS = ['name', 'workflow', 'project', 'repository', 'ref', 'tier', 'tasks']
+const FIELDS = ['name', 'workflow', 'project', 'repository', 'ref', 'tier', 'round', 'tasks']
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
 function readYaml(path: string): unknown {
@@ -59,7 +61,13 @@ function declaration(file: string): Declaration {
     if (typeof read[key] !== 'string' || read[key] === '') throw new Usage(`${path}: ${key} must be a non-empty string`)
     fields[key] = read[key]
   }
-  return { name, workflow, fields, tasks: (tasks as string[]).map((task) => resolve(dirname(path), task)) }
+  let round: string | undefined
+  if (read.round !== undefined) {
+    if (typeof read.round !== 'number' || !Number.isSafeInteger(read.round) || read.round < 1) throw new Usage(`${path}: round must be a positive whole number`)
+    if (fields.project === undefined) throw new Usage(`${path}: round needs project`)
+    round = String(read.round)
+  }
+  return { name, workflow, fields, round, tasks: (tasks as string[]).map((task) => resolve(dirname(path), task)) }
 }
 
 const statePath = (io: Io, name: string) => join(io.home, 'schedules', `${name}.json`)
@@ -86,9 +94,11 @@ function writeState(path: string, state: State): void {
   renameSync(temporary, path)
 }
 
-function taskAt(path: string): Record<string, unknown> {
+/** A Task file as a map; when the declaration names a round, the file must not hold one. */
+function taskAt(path: string, round?: string): Record<string, unknown> {
   const task = readYaml(path)
   if (!isMap(task)) throw new Usage(`${path}: the Task file must be a YAML map`)
+  if (round !== undefined && 'round' in task) throw new Usage(`${path}: the Task file holds round, and the declaration names the round`)
   return task
 }
 
@@ -109,9 +119,10 @@ async function fire(file: string, io: Io): Promise<number> {
       out(io, { outcome: 'waiting', work: state.previous })
       return 0
     }
+    if (plan.round !== undefined) for (const task of plan.tasks) taskAt(task, plan.round)
     const index = state.next % plan.tasks.length
     const taskFile = plan.tasks[index]!
-    state.pending = { firing: state.next, file: taskFile, request: { workflow: plan.workflow, ...plan.fields, task: taskAt(taskFile) } }
+    state.pending = { firing: state.next, file: taskFile, request: { workflow: plan.workflow, ...plan.fields, task: { ...taskAt(taskFile, plan.round), ...(plan.round === undefined ? {} : { round: plan.round }) } } }
     writeState(path, state)
   }
   const { firing, file: taskFile, request } = state.pending
@@ -137,9 +148,10 @@ async function check(file: string, io: Io): Promise<number> {
   const state = readState(statePath(io, plan.name))
   const previous = state.previous === undefined ? undefined : { work: state.previous, status: await statusOf(io, state) }
   const taskFile = state.pending?.file ?? plan.tasks[state.next % plan.tasks.length]!
-  for (const task of plan.tasks) taskAt(task)
+  for (const task of plan.tasks) taskAt(task, plan.round)
+  const round = plan.round === undefined ? undefined : state.pending ? (state.pending.request.task as { round?: string }).round : plan.round
   const action = state.pending ? 'resume' : previous?.status === 'running' ? 'wait' : 'submit'
-  out(io, { schedule: plan.name, firing: state.pending?.firing ?? state.next, task: taskFile, pending: state.pending !== undefined, previous, action })
+  out(io, { schedule: plan.name, firing: state.pending?.firing ?? state.next, task: taskFile, pending: state.pending !== undefined, round, previous, action })
   return 0
 }
 

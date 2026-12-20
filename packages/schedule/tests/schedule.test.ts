@@ -131,6 +131,43 @@ test('check says what a firing would do and changes nothing; a bad declaration o
   assert.equal(existsSync(join(dir, 'fresh')), false, 'a refused declaration writes no state')
 })
 
+test('round is written into each Task as a line of digits, kept in a pending request, named by check, and its misuse is usage', async (t) => {
+  const withRound = (round: string) => `name: nightly\nworkflow: development\nproject: P\nround: ${round}\ntasks: [one.yml, two.yml]\n`
+  const { dir, home, file } = site(t, withRound('7'))
+  const submitted = (fired: Awaited<ReturnType<typeof go>>) => fired.seen.find((seen) => seen.name === 'work.submit')!.params
+  assert.equal((await go(home, ['check', '--file', file], host())).stdout.round, '7')
+  const gone = await go(home, ['fire', '--file', file], (name) => { if (name === 'work.submit') throw new ApiError('not_connected', 'no Host'); return {} })
+  assert.deepEqual([gone.status, submitted(gone).task.round, submitted(gone).project], [3, '7', 'P'])
+  writeFileSync(file, withRound('9'))
+  assert.equal((await go(home, ['check', '--file', file], host())).stdout.round, '7', 'check names the round of the pending request')
+  const again = await go(home, ['fire', '--file', file], host())
+  assert.deepEqual(submitted(again), submitted(gone))
+  const next = await go(home, ['fire', '--file', file], host())
+  assert.equal(submitted(next).task.round, '9')
+  assert.equal((await go(home, ['check', '--file', file], host())).stdout.round, '9')
+  writeFileSync(file, 'name: nightly\nworkflow: development\ntasks: [one.yml, two.yml]\n')
+  const plain = await go(home, ['fire', '--file', file], host())
+  assert.deepEqual([submitted(plain).task, (await go(home, ['check', '--file', file], host())).stdout.round], [{ title: 'one', goal: 'do one' }, undefined])
+
+  writeFileSync(join(dir, 'held.yml'), 'title: t\nround: 3\n')
+  const bad = [
+    ['round without project', 'name: nightly\nworkflow: development\nround: 7\ntasks: [one.yml]\n', /project/],
+    ['a Task file that holds round', withRound('7').replace('two.yml', 'held.yml'), /held\.yml.*round/],
+    ...['0', '-1', '1.5', '"7"', 'x'].map((round) => [`round ${round}`, withRound(round), /round/] as const),
+  ] as const
+  for (const [label, text, pattern] of bad) {
+    writeFileSync(file, text)
+    for (const command of ['check', 'fire']) {
+      const fresh = join(dir, 'fresh')
+      const refused = await go(fresh, [command, '--file', file], host())
+      assert.equal(refused.status, 2, `${label} ${command}`)
+      assert.match(refused.stderr, pattern)
+      assert.deepEqual(refused.seen.filter((seen) => seen.name === 'work.submit'), [])
+      assert.equal(existsSync(fresh), false)
+    }
+  }
+})
+
 // The one test with a real Host: a request that arrives and whose answer is lost is not a second Work.
 const launcher = resolve(import.meta.dirname, '..', '..', 'host', 'bin', 'host.ts')
 
