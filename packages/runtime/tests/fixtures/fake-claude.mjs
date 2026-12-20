@@ -2,7 +2,7 @@
 /**
  * Stands in for the `claude` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
  * `mode` is what to do (edit, write, text, noop, blocked, exit3, hang, quota, signedout, nostructured), `quotaTokens` the logins that are out
- * of quota whatever the mode, `out` a file to write what the CLI saw
+ * of quota whatever the mode, `hangTokens` the logins that hang, `out` a file to write what the CLI saw
  * (argv, environment, prompt, working directory, the settings file it was given). It prints stream-json events like the
  * real CLI, ending with a `result` event.
  */
@@ -62,7 +62,8 @@ const result = (extra) => {
   })
 }
 
-const mode = (plan.quotaTokens ?? []).includes(process.env.CLAUDE_CODE_OAUTH_TOKEN) ? 'quota' : plan.mode
+const mode = (plan.quotaTokens ?? []).includes(process.env.CLAUDE_CODE_OAUTH_TOKEN) ? 'quota'
+  : (plan.hangTokens ?? []).includes(process.env.CLAUDE_CODE_OAUTH_TOKEN) ? 'hang' : plan.mode
 switch (mode) {
   case 'text': {
     const step = prompt.match(/^Step: (.+)$/m)?.[1]

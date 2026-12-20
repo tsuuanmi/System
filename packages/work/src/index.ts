@@ -459,13 +459,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const { id } = work.view
       const move = nextMove(work)
       try {
-        if (move.kind === 'none' || move.kind === 'wait') continue
+        if (stopping.signal.aborted || move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
           await append(id, { type: 'terminal', at: now(), status: move.status, ...(move.reason === undefined ? {} : { reason: move.reason }) })
           if (move.status === 'succeeded' && (work.admitted.destination || work.admitted.review)) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
           return true
         }
-        if (stopping.signal.aborted) continue
         if (blocked(work, move)) continue
         if (move.kind === 'worker') {
           const barred = work.admitted.review?.writers ?? []
@@ -489,7 +488,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             const { state, until } = states[member.ref]!
             if (state === 'over') return `${member.ref} (over the ${ceiling}% ceiling${until === undefined ? '' : ` until ${until}`})`
             if (state === 'signed-out') return `${member.ref} (signed out)`
-            return `${member.ref} (${said ? 'failed' : state})`
+            return `${member.ref} (${said?.status === 'lost' || said?.status === 'cancelled' ? 'stopped with the Host' : said ? 'failed' : state})`
           })
           await append(id, { type: 'terminal', at: now(), status: 'failed', reason: `step ${move.step} failed: no Worker is left for ${move.capabilities.join(', ')}: ${each.join(', ')}` })
           return true

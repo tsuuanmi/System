@@ -69,13 +69,13 @@ const passing = (request: CheckRequest, over: Partial<CheckResult> = {}): CheckR
   ...over,
 })
 
-async function start(slots?: number, listed: string[] = [], publishing = false, checks?: number): Promise<void> {
+async function start(slots?: number, listed: string[] = [], publishing = false, checks?: number, workerRef = 'fake/1'): Promise<void> {
   process.env.DSH_HOME = home
   ctx = await boot('work-test', profile, [{ id: 'work', config: { ...(slots === undefined ? {} : { slots }), ...(checks === undefined ? {} : { checks }), workspaces: [{ path: repo, name: 'named', check: CHECK, ...(publishing ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}) }, { path: stranger, check: CHECK }, { path: thirdRepo, check: CHECK }, ...listed.map(path => ({ path, check: CHECK }))] } }])
   const mounted = ctx.get('work')
   assert.ok(mounted, 'the work row provides ctx.work')
   work = mounted
-  unregister = { worker: registerWorker(), check: registerCheck() }
+  unregister = { worker: registerWorker(workerRef), check: registerCheck() }
 }
 
 const registerWorker = (ref = 'fake/1', capabilities = ['develop.implement']) =>
@@ -554,10 +554,9 @@ test('a login shares its smallest concurrency across Workers and defaults to one
   }
 })
 
-test('stopping the Host cancels the running Attempt, and a restart finds every Work as it was left', { timeout: 60_000 }, async () => {
+test('stopping the Host records cancellation without finishing, and the same Work goes on with another Worker', { timeout: 60_000 }, async () => {
   await ctx.fiber.dispose()
   await start(2)
-  const secondWorker = registerWorker('fake/2')
   const done = await finished((await submit({ task: taskObject('Finished before the restart.') })).work)
   seen = { worker: [], check: [] }
   const at = '2026-12-18T00:00:00.000Z'
@@ -567,35 +566,73 @@ test('stopping the Host cancels the running Attempt, and a restart finds every W
     { type: 'terminal', at, status: 'failed', reason: 'Stopped.' },
   ] }
   await ctx.storageDomain.get('system_work')!.table('work').put(earlier.id, earlier)
-  behave.worker = (request) =>
+  const cancelOnStop = (request: WorkerRequest): Promise<WorkerResult> =>
     new Promise((settle) => request.signal.addEventListener('abort', () => settle({ status: 'cancelled', reason: 'the Host is stopping' }), { once: true }))
+  behave.worker = cancelOnStop
   const interrupted = await submit({ task: taskObject('Running at the restart.') })
+  await until(() => seen.worker.length === 1)
+  const secondWorker = registerWorker('fake/2')
   const interruptedOther = await submit({ repository: stranger, task: taskObject('Another running at the restart.') })
   const queued = await submit({ task: taskObject('Queued at the restart.') })
   for (let waited = 0; seen.worker.length < 2 && waited < 5000; waited += 5) await new Promise((wake) => setTimeout(wake, 5))
 
   assert.equal(seen.worker.length, 2)
+  assert.deepEqual(seen.worker.map(request => request.work), [interrupted.work, interruptedOther.work])
+  const ledger = ctx.storageDomain.get('system_work')!.table('work')
   secondWorker()
+  await work.stop()
+  for (const id of [interrupted.work, interruptedOther.work]) {
+    const record = ledger.get(id)! as import('../src/record.ts').WorkRecord
+    assert.equal(fold(record).view.status, 'running', 'a stopping Host records no terminal event')
+    assert.equal(record.events.filter(event => event.type === 'dispatched').length, 1, 'a stopping Host starts nothing')
+    assert.equal(fold(record).view.steps[0]!.attempts[0]!.status, 'cancelled')
+  }
   await ctx.fiber.dispose()
   seen = { worker: [], check: [] }
   behave.worker = async (request) => ({ status: 'succeeded', change: await change(request.base!, 'after-restart.txt') })
-  await start()
+  await start(1, [], false, undefined, 'fake/2')
 
   assert.ok(work.list().some(w => w.id === earlier.id))
   assert.equal(work.show(earlier.id)?.task, artifact.id)
   assert.equal(await read(work.show(earlier.id)?.task), 'A pinned text Task.')
   assert.deepEqual(work.show(done.id), done, 'a finished Work reads the same after a restart')
   const stopped = await finished(interrupted.work)
-  assert.equal(stopped.status, 'failed')
-  assert.equal(stopped.steps[0]!.attempts[0]!.status, 'cancelled')
-  assert.equal(stopped.reason, 'step implement failed: the Host is stopping')
+  assert.equal(stopped.status, 'succeeded', stopped.reason)
+  assert.deepEqual(stopped.steps[0]!.attempts.map(attempt => [attempt.id, attempt.worker, attempt.status]), [
+    [`${interrupted.work}.implement.1`, 'fake/1', 'cancelled'],
+    [`${interrupted.work}.implement.2`, 'fake/2', 'succeeded'],
+  ])
+  assert.equal(seen.worker.find(request => request.work === interrupted.work)!.base!.commit, stopped.base!.commit)
   const stoppedOther = await finished(interruptedOther.work)
   assert.equal(stoppedOther.steps[0]?.attempts[0]?.status, 'cancelled', 'stop waits for every running outcome')
+  assert.equal(stoppedOther.status, 'failed')
+  assert.equal(stoppedOther.reason, 'step implement failed: no Worker is left for develop.implement: fake/2 (stopped with the Host)')
+  assert.equal(stoppedOther.steps[0]!.attempts.length, 1)
   const resumed = await finished(queued.work)
   assert.equal(resumed.status, 'succeeded', 'a Work that had not started runs after the restart')
-  assert.deepEqual(seen.worker.map((request) => request.work), [queued.work])
+  assert.deepEqual(seen.worker.map((request) => request.work), [interrupted.work, queued.work])
+  unregister.worker()
+  unregister.worker = registerWorker()
   const again = await submit({ task: taskObject('Finished before the restart.') })
   assert.deepEqual({ work: again.work, status: again.status, duplicate: again.duplicate }, { work: done.id, status: 'succeeded', duplicate: true }, 'the request still finds its Work')
+
+  // The retry bound is decided by the next Host, even when this stop ends Attempt 2.
+  behave.worker = cancelOnStop
+  const twice = await submit()
+  await until(() => seen.worker.some(request => request.work === twice.work))
+  await ctx.fiber.dispose()
+  await start(1, [], false, undefined, 'fake/2')
+  await until(() => seen.worker.some(request => request.attempt === `${twice.work}.implement.2`))
+  await work.stop()
+  const stoppedTwice = ctx.storageDomain.get('system_work')!.table('work').get(twice.work)! as import('../src/record.ts').WorkRecord
+  assert.equal(fold(stoppedTwice).view.status, 'running', 'a stopping Host must not finish even after the second cancellation')
+  assert.equal(stoppedTwice.events.some(event => event.type === 'terminal'), false)
+  await ctx.fiber.dispose()
+  await start()
+  const exhausted = await finished(twice.work)
+  assert.equal(exhausted.status, 'failed')
+  assert.equal(exhausted.reason, 'step implement failed: the Host is stopping')
+  assert.equal(exhausted.steps[0]!.attempts.length, 2)
 })
 
 test('the controller refuses wrong criterion IDs and keeps failed changes with unmet criteria before the Check', async () => {
@@ -689,7 +726,7 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
     assert.equal(work.show(orphan)?.steps[0]?.attempts[0]?.status, 'running')
     assert.deepEqual(work.capacity().unconfirmed.sort(), held.slice().sort())
     if (slots === 1) assert.match(work.show(sameRepo.work)?.waiting ?? '', /a slot: 1 of 1 taken/)
-    assert.ok(!seen.worker.some(request => held.includes(request.attempt)), 'the orphan is never dispatched twice')
+    assert.ok(!seen.worker.some(request => request.work === orphan || request.work === extra), 'no replacement starts before settlement')
     if (slots === 1) assert.match(work.show(other.work)?.waiting ?? '', /slot.*earlier Host/)
     if (slots === 3) {
       await until(() => seen.worker.some(request => request.work === other.work))
@@ -710,13 +747,17 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
     mode = 'throw'
     await until(() => asked >= 2)
     assert.equal(work.show(orphan)?.steps[0]?.attempts[0]?.status, 'running', 'throw keeps the Attempt')
+    assert.equal(work.show(orphan)?.steps[0]?.attempts.length, 1)
     mode = 'true'
     const lost = await finished(orphan)
-    assert.equal(lost.reason, 'the Host stopped while the Attempt was running')
-    assert.equal(lost.steps[0]?.attempts[0]?.status, 'lost')
+    assert.equal(lost.status, 'succeeded', lost.reason)
+    assert.deepEqual(lost.steps[0]!.attempts.map(one => [one.id, one.worker, one.status]), [
+      [attempt, 'missing', 'lost'], [`${orphan}.implement.2`, 'fake/1', 'succeeded'],
+    ])
     if (slots === 3) {
       const lostExtra = await finished(extra)
       assert.equal(lostExtra.steps[0]?.attempts[0]?.status, 'lost')
+      assert.equal(lostExtra.status, 'succeeded', lostExtra.reason)
     }
     await finished(loginWork.work)
     assert.ok(aliasRuns > 0)
@@ -745,11 +786,23 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   await until(() => work.show(sameRepository.work)?.steps[0]?.state === 'succeeded')
   assert.match(work.show(sameRepository.work)?.waiting ?? '', /a Check: 1 of 1 running/)
   assert.deepEqual(work.capacity().unconfirmed, [checkAttempt])
+  assert.equal(work.show(checkOrphan)?.steps[1]?.attempts.length, 1)
+  assert.equal(work.show(checkOrphan)?.check, undefined)
   unregister.check()
-  unregister.check = work.registerCheck({ run: request => behave.check(request), settle: async attempt => attempt === checkAttempt })
+  unregister.check = work.registerCheck({ run: request => {
+    seen.check.push(request)
+    if (request.work === checkOrphan) {
+      assert.equal(request.attempt, `${checkOrphan}.check.2`)
+      assert.deepEqual(request.subject, baseline.candidate)
+      assert.equal(work.show(checkOrphan)?.check, undefined, 'the lost Check produced no Verdict')
+    }
+    return behave.check(request)
+  }, settle: async attempt => attempt === checkAttempt })
   const lostCheck = await finished(checkOrphan)
   assert.equal(lostCheck.steps[1]?.attempts[0]?.status, 'lost')
-  assert.equal(lostCheck.check, undefined)
+  assert.equal(lostCheck.status, 'succeeded', lostCheck.reason)
+  assert.equal(lostCheck.check?.subject, baseline.candidate!.commit)
+  assert.deepEqual(lostCheck.steps[1]!.attempts.map(one => [one.id, one.status]), [[checkAttempt, 'lost'], [`${checkOrphan}.check.2`, 'succeeded']])
   await Promise.all([finished(besideCheck.work), finished(sameRepository.work)])
   await ctx.fiber.dispose()
   await start()

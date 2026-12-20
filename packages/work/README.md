@@ -251,13 +251,29 @@ The controller asks the
 Worker with the recorded `ref`, or the Check runner, to `settle(attempt)`. A missing
 port or method, `false`, or an exception leaves it unconfirmed. It asks at startup,
 port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
-Attempt remains. There is no manual release. Only `true` records it lost; its Work
-then fails with its lost-Attempt reason (`the Host stopped while the Attempt was
-running` for a Worker; no Verdict for a Check) and never repeats the step. A Host with one Slot therefore waits until an orphaned Worker Attempt
+Attempt remains. There is no manual release. Only `true` records it lost and releases
+its resources. A Host with one Slot therefore waits until an orphaned Worker Attempt
 is confirmed stopped. The confirmation looks at the processes whose environment
 it can read; a process that hides its environment from its own user is not seen
-and never keeps an Attempt unconfirmed. Stopping the Host cancels every active Attempt and waits
-for all their outcomes to be recorded.
+and never keeps an Attempt unconfirmed. Stopping the Host cancels every active Attempt,
+waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
+
+A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
+with the same ID; after restart, `work.show` names the ended Attempt, its reason
+and what the Work waits for. A Worker step goes to another capable Worker: every
+Worker already tried for that step remains excluded. Its new Attempt starts from
+the Work's base in its own worktree, using nothing from the ended Attempt. If all
+capable Workers have been tried or are unavailable, the Work fails with
+`no Worker is left for ...`; the reason calls a Worker whose last Attempt of the
+step was `lost` or `cancelled` `stopped with the Host`. While a capable Worker
+that has not been tried for the step is busy, the Work waits for it. A Check runs
+again on the same candidate; the ended Attempt has no Verdict.
+
+The bound is one reopening per step, read from its recorded Attempts. A second
+`lost` or `cancelled` Attempt of that step fails the Work with the ended Attempt's
+reason (no Verdict for a Check). Other failures still end the Work. A stored
+terminal event stays terminal. Publishing follows only a successful Work's final
+candidate, once, as described above.
 
 ## Workflows
 
@@ -444,8 +460,6 @@ learned is kept in memory: a Host that restarts asks idle Workers afresh.
 
 Approvals and holds (off in the Development phase), a second try of a failed Task,
 Verifier steps and Effects beyond draft pull request publishing and one review comment, and checks of report citations.
-Resuming a Work interrupted under an Attempt is checkpoint 2 of the
-[Plan](../../PLAN.md); [settlement](#slots-ownership-and-restart) ends it failed.
 
 ## Tests
 

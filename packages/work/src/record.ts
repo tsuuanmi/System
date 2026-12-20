@@ -153,6 +153,9 @@ export interface WorkState {
   view: WorkView
 }
 
+const stoppedByHost = (attempt: AttemptView) => attempt.status === 'lost' || attempt.status === 'cancelled'
+const opensAfterStop = (step: StepView) => step.attempts.filter(stoppedByHost).length === 1
+
 const short = (commit: string) => commit.slice(0, 12)
 
 /** Read the state of a Work off its events. */
@@ -213,7 +216,7 @@ export function fold(record: WorkRecord): WorkState {
         if (event.output !== undefined) attempt.output = event.output
         if (event.usage !== undefined) attempt.usage = event.usage
         if (event.model !== undefined) attempt.model = event.model
-        step.state = attempt.status === 'succeeded' ? 'succeeded' : open ? 'pending' : 'failed'
+        step.state = attempt.status === 'succeeded' ? 'succeeded' : open || (attempt.status === 'cancelled' && opensAfterStop(step)) ? 'pending' : 'failed'
         if (step.kind === 'worker' && attempt.status === 'succeeded' && event.change) view.candidate = event.change
         if (step === steps.at(-1) && attempt.status === 'succeeded' && event.output !== undefined) view.result = event.output
         break
@@ -250,7 +253,7 @@ export function fold(record: WorkRecord): WorkState {
         const { step, attempt } = find(event.step, event.attempt)
         attempt.status = 'lost'
         attempt.reason = 'the Host stopped while the Attempt was running'
-        step.state = 'failed'
+        step.state = opensAfterStop(step) ? 'pending' : 'failed'
         break
       }
       case 'published': {
@@ -300,6 +303,7 @@ export function nextMove({ admitted, view }: WorkState): Move {
       if (step.kind === 'check') return { kind: 'finish', status: 'failed', reason: `the Check gave no Verdict: ${why}` }
       return { kind: 'finish', status: 'failed', reason: last?.status === 'lost' ? why : `step ${step.id} failed: ${why}` }
     }
+    // A reopened step retains every Attempt, including the stopped Worker in `tried`.
     const attempt = `${view.id}.${step.id}.${step.attempts.length + 1}`
     const definition = admitted.workflow.steps[index]!
     if (definition.kind === 'worker') {
