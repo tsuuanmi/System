@@ -19,7 +19,8 @@ a browser and Dots later. Paid APIs are outside this investigation.
 ## Sources and findings
 
 The following protocol evidence was read on 2026-12-20, not measured through a
-live System Worker. No website Worker package is implemented here.
+live System Worker. The [`web` package](../../packages/web/README.md) implements
+the HTTP text route against a localhost stand-in; live behavior remains unqualified.
 
 - **[AGX](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0)**,
   revision `51f8b9a823f64e67af7345398c587b745d1f6dc0`, Python,

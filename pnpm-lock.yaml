@@ -338,6 +338,9 @@ importers:
       '@system/verification':
         specifier: workspace:*
         version: link:../verification
+      '@system/web':
+        specifier: workspace:*
+        version: link:../web
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -406,6 +409,24 @@ importers:
       '@deepseek-ai/dsh-subprocess-local':
         specifier: 'catalog:'
         version: 0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-subprocess@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-http-proxy@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)))(@deepseek-ai/dsh-timeout@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))
+
+  packages/web:
+    dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.1)(@deepseek-ai/cordis-plugin-loader@1.2.1)
+      '@deepseek-ai/dsh-credentials':
+        specifier: 'catalog:'
+        version: 0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-launch-environment@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))
+      '@system/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.6
 
   packages/work:
     dependencies:

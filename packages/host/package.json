@@ -21,6 +21,7 @@
     "@system/git": "workspace:*",
     "@system/runtime": "workspace:*",
     "@system/verification": "workspace:*",
+    "@system/web": "workspace:*",
     "@system/work": "workspace:*"
   }
 }
