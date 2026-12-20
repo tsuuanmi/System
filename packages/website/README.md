@@ -106,7 +106,11 @@ website may require more. The Cookie header and every cookie value of 20
 characters or more are redacted from the model prompt and all recorded strings,
 including echoed website responses. A shorter value is a setting such as `1` or
 `true`, not a credential: redacting it would corrupt the answer, and the Host
-ignores values that short too. Treat the credential file and browser's login
+ignores values that short too. The streams carry credential-like values that the log would
+otherwise keep: ChatGPT's `resume_conversation_token` event has a `token`, Gemini's
+frames a `resumeToken`. Each value of 20 characters or more of a `token`,
+`…_token` or `…Token` field is found in every recorded string and redacted there,
+however the turn ended; an answer that writes such a JSON field is redacted too. Treat the credential file and browser's login
 files as secrets.
 
 ## One Attempt
