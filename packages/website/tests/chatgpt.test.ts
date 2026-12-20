@@ -42,7 +42,8 @@ const defaultStream = (res: ServerResponse) => {
   res.setHeader('Content-Type', 'text/event-stream')
   // The website cites with a marker whose address sits deep in the message metadata; one marker has no address, one a malformed one.
   const sources = { p: '/message/metadata', o: 'patch', v: { genui: { results: { x: { items: [{ ref_id: 'turn1view0', url: 'https://example.org/page?utm_source=chatgpt.com', title: 'Page' }, { ref_id: 'turn2view0', url: 'http://' }] } } } } }
-  for (const frame of [add('assistant'), { p: '/message/content/parts/0', o: 'append', v: 'The ' }, { v: 'answer: 1 is true' },
+  const recap = { p: '', o: 'add', v: { message: { author: { role: 'assistant' }, content: { content_type: 'reasoning_recap', content: 'Worked for a second' }, metadata: { model_slug: 'gpt-6' } }, conversation_id: 'c_test' } }
+  for (const frame of [recap, add('assistant'), { p: '/message/content/parts/0', o: 'append', v: 'The ' }, { v: 'answer: 1 is true' },
     { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: '. <Cite ref="turn1view0"/> \ue200cite\ue202turn9view9\ue201<Cite ref="turn2view0"/>' }] }, sources,
     add('tool'), { v: 'hidden tool text' }]) res.write('data: ' + JSON.stringify(frame) + '\n\n')
   res.end('data: [DONE]\n\n')
@@ -131,7 +132,11 @@ test('the row is off without Accounts, registers each Account, and refuses inval
     [{ accounts: [{ ...accounts[0], ref: 'chatgpt/1' }] }, 'ref'],
     [{ accounts: [{ ...accounts[0], userAgent: '' }] }, 'User-Agent'],
     [{ accounts: [{ ref: 'chatgpt-website/2', cookiesRef: 'X' }] }, 'userAgent'],
-    [{ accounts: [{ ...accounts[0], models: { standard: 'thinking' } }] }, 'standard'],
+    [{ accounts: [{ ...accounts[0], models: { standard: 'gpt-6-thinking:hard' } }] }, 'standard'],
+    // The website's picker never pairs an effort with `auto`.
+    [{ accounts: [{ ...accounts[0], models: { standard: 'auto:extended' } }] }, 'standard'],
+    // A Work-mode model (`-wm`) spends the Account's Codex quota: a website Worker uses Chat only.
+    [{ accounts: [{ ...accounts[0], models: { standard: 'gpt-6-sol-wm' } }] }, 'standard'],
     [{ accounts: [...accounts, ...accounts] }, 'twice'],
   ] as const) assert.throws(() => chatgptWorkers(config, { credentials }), new RegExp(field))
   const ctx = new Context()
@@ -162,6 +167,9 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   assert.match(result.log!, /c_test/)
   assert.equal(turns.length, 1)
   assert.equal(turns[0]!.body.model, 'auto')
+  assert.equal('thinking_effort' in turns[0]!.body, false, '`auto` names no effort')
+  assert.equal(turns[0]!.body.conversation_mode.kind, 'primary_assistant', 'a turn is a Chat turn')
+  assert.equal('conversation_execution_target' in turns[0]!.body, false, 'never a Work turn, which spends Codex quota')
   assert.equal(turns[0]!.body.history_and_training_disabled, true, 'a turn is a temporary chat, kept out of the Account history')
   assert.equal(turns[0]!.body.messages[0].content.parts[0], result.prompt)
   // The prompt is the website prompt, not a coding CLI's.
@@ -173,6 +181,13 @@ test('a text step answers the website prompt, returns the streamed answer, repor
     assert.ok(at > previous, `prompt order: ${part}`)
     previous = at
   }
+  // A mode names a model and, after a colon, the website's thinking effort: High is `gpt-6-thinking:extended`.
+  const thinking = await setup(t, { config: { accounts: [{ ...accounts[0]!, models: { standard: 'gpt-6-thinking:extended' } }] } })
+  const high = await thinking.worker.run(request())
+  assert.equal(high.status, 'succeeded', high.reason)
+  assert.equal(thinking.turns[0]!.body.model, 'gpt-6-thinking')
+  assert.equal(thinking.turns[0]!.body.thinking_effort, 'extended')
+  assert.match(high.log!, /requested mode: gpt-6-thinking:extended/)
 })
 
 test('only text steps without a base are accepted', async t => {

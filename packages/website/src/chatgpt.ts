@@ -12,7 +12,12 @@ import { z } from 'zod'
 export const name = 'chatgpt-website'
 export const inject = ['work', 'credentials']
 
-const mode = z.literal('auto')
+// `auto`, or a Chat model's slug with the website's thinking effort after a colon (High is `gpt-6-thinking:extended`).
+// A Work-mode model (`-wm`) spends the Account's Codex quota, so it is refused.
+const EFFORTS = ['min', 'standard', 'extended', 'xhigh', 'max', 'ultra']
+// The website's picker never pairs an effort with `auto`, so `auto:<effort>` is refused too.
+const mode = z.string().regex(new RegExp(`^(auto|(?!auto(:|$))[a-z0-9][a-z0-9.-]*(?<!-wm)(:(${EFFORTS.join('|')}))?)$`),
+  `a mode is auto, or a Chat model slug, not a Work one (-wm), with an optional :effort (${EFFORTS.join(', ')})`)
 const accountSchema = z.object({
   ref: z.string().regex(/^chatgpt-website\/[1-9][0-9]*$/, 'an Account is named chatgpt-website/<number>'),
   cookiesRef: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a credential name is a shell identifier'),
@@ -71,7 +76,8 @@ export function chatgptWorkers(input: unknown, deps: Dependencies): WorkerPort[]
           if (!value) return { status: 'failed', reason: 'the Account has no website Cookie credential; a person must sign in again', unavailable: 'signed-out' }
           cookieValue = value
           text = redact(text)
-          await chatgptTurn({ http, cookie: value, userAgent: account.userAgent, text, signal }, kept)
+          const [model, effort] = requested.split(':')
+          await chatgptTurn({ http, cookie: value, userAgent: account.userAgent, text, model: model!, ...(effort ? { effort } : {}), signal }, kept)
           return { ...record(), status: 'succeeded', text: redact(kept.answer.text) }
         } catch (error) {
           if (request.signal.aborted) return { ...record(), status: 'cancelled', reason: 'cancelled; the website request was stopped' }

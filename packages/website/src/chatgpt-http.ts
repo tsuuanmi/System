@@ -37,7 +37,7 @@ function statusError(status: number): WebsiteError {
 export interface Transcript { answer: ChatAnswer; raw: string; secrets: string[] }
 
 export async function chatgptTurn(
-  o: { http: typeof fetch; cookie: string; userAgent: string; text: string; signal: AbortSignal },
+  o: { http: typeof fetch; cookie: string; userAgent: string; text: string; model: string; effort?: string; signal: AbortSignal },
   kept: Transcript,
 ): Promise<void> {
   const headers = (extra: Record<string, string>) => ({ Cookie: o.cookie, 'User-Agent': o.userAgent, ...extra })
@@ -88,7 +88,8 @@ export async function chatgptTurn(
       'openai-sentinel-chat-requirements-token': requirements.token, 'openai-sentinel-proof-token': proof,
     }),
     body: JSON.stringify({
-      action: 'next', model: 'auto', parent_message_id: 'client-created-root',
+      action: 'next', model: o.model, ...(o.effort ? { thinking_effort: o.effort } : {}), parent_message_id: 'client-created-root',
+      // A Chat turn. A Work turn (a `-wm` model, an execution target) would spend the Account's Codex quota.
       conversation_mode: { kind: 'primary_assistant' },
       // A temporary chat: kept out of the Account history and, as seen on 2026-12-20, not readable by its ID afterwards.
       history_and_training_disabled: true,
