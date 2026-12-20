@@ -155,7 +155,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 4 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 5 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -972,12 +972,12 @@ test('a prose step fails on missing, blank or oversized text, and an unavailable
 })
 
 
-test('Task refusal lists all wrong paths and declared fields without admitting a Work', async () => {
+test('Task refusal lists all wrong paths and declared fields without admitting a Work', async t => {
   const count = work.counts().total
   await assert.rejects(work.submit({ repository: repo, workflow: 'development', task: { title: ' ', repairs: 'x', acceptance: [{ id: 'repeat', requirement: 'one' }, { id: 'repeat', requirement: 'two' }, { id: 'Not slug', requirement: 'three' }] } }), (error: unknown) => {
     assert.ok(error instanceof Error)
     for (const [path, why] of [['goal', 'missing'], ['title', 'empty'], ['acceptance[1].id', 'repeated'], ['acceptance[2].id', 'not a slug']]) assert.ok(error.message.includes(`${path}: ${why}`), error.message)
-    assert.match(error.message, /Declared fields: title \(line, required\), goal \(text, required\), context \(text\), constraints \(list\), repairs \(line\), acceptance \(criteria, required\)/)
+    assert.match(error.message, /Declared fields: title \(line, required\), goal \(text, required\), context \(text\), constraints \(list\), repairs \(line\), branch \(line\), acceptance \(criteria, required\)/)
     return true
   })
   for (const [fields, reason] of [
@@ -985,7 +985,35 @@ test('Task refusal lists all wrong paths and declared fields without admitting a
     [{ constraints: [] }, /constraints: empty/],
     [{ acceptance: [{ id: 'add-file', requirement: 'Add the file.', extra: true }] }, /acceptance\[0\].extra: not a field/],
   ] as const) await assert.rejects(work.submit({ repository: repo, workflow: 'development', task: { ...taskObject('Refuse invalid fields.'), ...fields } }), refused(reason))
+  for (const branch of ['unknown/name', 'feat-name', 'feat/Upper', 'feat/-start', 'feat/.start', 'feat/end-', 'feat/end.', 'feat/two--parts', 'feat/two..parts', 'feat/two-.parts', 'feat/two.-parts', `feat/${'a'.repeat(51)}`]) {
+    await assert.rejects(work.submit({ repository: repo, workflow: 'development', task: { ...taskObject('Refuse a misfit branch.'), branch } }), (error: unknown) => {
+      assert.ok(error instanceof ApiError && error.code === 'refused')
+      for (const part of ['branch:', '<type>/<description>', 'feat', 'fix', 'docs', 'research', 'chore', 'release']) assert.ok(error.message.includes(part), error.message)
+      return true
+    })
+  }
+  await assert.rejects(work.submit({ repository: repo, workflow: 'development', task: { ...taskObject('A repair inherits its branch.'), repairs: 'w-unknown', branch: 'fix/repair' } }), refused(/branch:.*repairs/))
+  for (const workflow of ['brainstorm', 'investigate', 'research', 'review'] as const) {
+    await assert.rejects(work.submit({ workflow, task: { title: 'No branch', goal: 'Read only.', branch: 'docs/prose' } }), refused(/branch: not a field/))
+  }
   assert.equal(work.counts().total, count)
+  const remove = registerWorker('branch-admission/1')
+  t.after(remove)
+  await git(repo, ['branch', 'chore'])
+  try {
+    await assert.rejects(work.submit({ repository: repo, workflow: 'development', task: { ...taskObject('A type that is a branch.'), branch: 'chore/some-words' } }), refused(/branch:.*`?chore`?.*cannot hold chore\/\.\.\./))
+    assert.equal(work.counts().total, count)
+    const plain = await finished((await submit({ task: taskObject('No branch field, not looked at.') })).work)
+    assert.equal(plain.status, 'succeeded', plain.reason)
+  } finally {
+    await git(repo, ['branch', '-D', 'chore'])
+  }
+  for (const type of ['feat', 'fix', 'docs', 'research', 'chore', 'release']) {
+    const accepted = await finished((await submit({ task: { ...taskObject(`Accept ${type}.`), branch: `${type}/v2.words-3` } })).work)
+    assert.equal(accepted.status, 'succeeded', accepted.reason)
+  }
+  const longest = await finished((await submit({ task: { ...taskObject('Accept 50 characters.'), branch: `feat/${'a'.repeat(50)}` } })).work)
+  assert.equal(longest.status, 'succeeded', longest.reason)
 })
 
 
@@ -1611,6 +1639,43 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   await start(undefined, [], true)
   assert.equal((await posted(unposted)).publication!.attempts[0]!.outcome, 'opened')
   assert.equal(mine(unposted).length, 1)
+
+  await t.test('a named branch holds the candidate, is published, repaired and read by a review', async namedTest => {
+    const originalWorker = behave.worker
+    namedTest.after(() => { behave.worker = originalWorker })
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    const task = { ...taskObject('Make a change on a named branch.'), branch: 'feat/some-words' }
+    const named = await publication((await submit({ task })).work)
+    const name = `feat/some-words-w${named.id.slice(2, 10)}`
+    assert.deepEqual(named.integration, { state: 'done', branch: name })
+    assert.equal(await resolve(repo, `refs/heads/${name}`), named.candidate!.commit)
+    assert.equal(await resolve(github().remote, `refs/heads/${name}`), named.candidate!.commit)
+    const pr = github().prs.find((p: any) => p.number === named.publication!.number)
+    assert.equal(pr.headRefName, name)
+    const other = await publication((await submit({ key: `another-${named.id}`, task })).work)
+    assert.notEqual(other.integration.branch, name, 'two Works with the same requested branch stay apart')
+
+    // Reopen the records before admitting the repair: its branch comes from integration.
+    await ctx.fiber.dispose()
+    await start(undefined, [], true)
+    const repaired = await publication((await work.submit({ repository: repo, workflow: 'development', task: { ...taskObject('Repair the named Work.'), repairs: named.id } })).work)
+    assert.equal(repaired.status, 'succeeded', repaired.reason)
+    assert.equal(repaired.base!.commit, named.candidate!.commit)
+    assert.equal(repaired.candidate!.parent, named.candidate!.commit)
+    assert.equal(await resolve(github().remote, `refs/heads/${name}`), repaired.candidate!.commit)
+    assert.equal(repaired.publication!.number, pr.number)
+    assert.equal(github().prs.find((p: any) => p.number === pr.number).comments.length, 1)
+
+    const restore = behave.worker
+    const remove = registerWorker('named-reviewer/1', ['review.finding'])
+    try {
+      behave.worker = async () => ({ status: 'succeeded', text: 'Read the repaired head.' })
+      const reviewed = await finished((await work.submit({ workflow: 'review', task: { title: 'Review named branch', reviews: repaired.id } })).work)
+      assert.equal(reviewed.status, 'succeeded', reviewed.reason)
+      assert.equal(reviewed.reviews!.head, repaired.candidate!.commit)
+      assert.equal(seen.worker.findLast(r => r.step === 'review')!.base!.commit, repaired.candidate!.commit)
+    } finally { remove(); behave.worker = restore }
+  })
 })
 
 test('destination reasons describe only a publishable candidate and name an unpublished repair target', async () => {

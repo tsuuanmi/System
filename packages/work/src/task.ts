@@ -42,6 +42,13 @@ export function taskErrors(value: unknown, declaration: TaskDeclaration): string
       }
     })
   }
+  if (Object.hasOwn(declaration, 'branch') && Object.hasOwn(value, 'branch')) {
+    const branch = value.branch
+    if (typeof branch !== 'string' || !/^(feat|fix|docs|research|chore|release)\/[a-z0-9]+(?:[-.][a-z0-9]+)*$/.test(branch) || branch.slice(branch.indexOf('/') + 1).length > 50) {
+      wrong('branch', 'expected <type>/<description>: type is feat, fix, docs, research, chore or release; description is 1–50 lowercase letters or digits with single hyphens or dots between them')
+    }
+    if (Object.hasOwn(value, 'repairs')) wrong('branch', 'cannot be given with repairs; the branch belongs to the original Work')
+  }
   return errors
 }
 

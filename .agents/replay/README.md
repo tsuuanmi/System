@@ -28,7 +28,7 @@ Read the report, and compare labels in its `replays`:
 system work report [--since <time>] [--until <time>]
 ```
 
-The same entry with the same label is the same Work; a new label runs it again. A replay is a Work like any other, with the branch `system/<work id>` in the repository, but no branch is pushed and no pull request is opened.
+The same entry with the same label is the same Work; a new label runs it again. A replay is a Work like any other, with its [recorded branch](../../packages/work/README.md#branch-names) in the repository (the Task's `branch` with its Work suffix, or `system/<work id>` without it), but no branch is pushed and no pull request is opened.
 
 ## Add an entry
 

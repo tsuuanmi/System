@@ -17,7 +17,11 @@ ID, not a transcript or the previous operator's credentials.
 A Task is met when its Worker reports every acceptance criterion `met` with
 evidence. The fields of a Task are in
 [ADR-0010](../decisions/ADR-0010-task-and-pull-request.md#the-task); these
-rules make one that can be met.
+rules make one that can be met. A development Task may also give `branch`, for
+example `branch: feat/workflow-uses-workflow`, to name its purpose in branch and
+pull request lists; the Host adds a Work suffix according to its
+[branch rule](../../packages/work/README.md#branch-names). Omit it on a repair,
+which inherits the original Work's branch.
 
 - **Every criterion is one the Worker can show by itself, with what it is
   given.** Its evidence is something a reader can open: a test, a file and line,
@@ -182,7 +186,7 @@ only the writer's Account offering the capability, the Work fails and says so.
 
 ## Run a recorded Task again
 
-`system work submit --replay <label> ...` runs a Task again as a replay: the same Task on the same commit is a Work of its own under each label, and the same label finds that Work again. The Host carries it like any Work (the Worker, the Check, the branch `system/<work id>` in the repository) and publishes nothing, whatever the workspace names; `work show` gives `replay` with the label. A `review` and a repair cannot be replays. The [replay set](../../.agents/replay/README.md) holds recorded Tasks with their base commits.
+`system work submit --replay <label> ...` runs a Task again as a replay: the same Task on the same commit is a Work of its own under each label, and the same label finds that Work again. The Host carries it like any Work (the Worker, the Check, the [recorded branch](../../packages/work/README.md#branch-names) in the repository, using the Task's `branch` with its Work suffix or `system/<work id>` without it) and publishes nothing, whatever the workspace names; `work show` gives `replay` with the label. A `review` and a repair cannot be replays. The [replay set](../../.agents/replay/README.md) holds recorded Tasks with their base commits.
 
 ## Read the report
 

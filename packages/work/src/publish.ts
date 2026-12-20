@@ -281,7 +281,7 @@ async function inspectCandidate(work: WorkState, guard: (text: string, location:
 export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void): Promise<Omit<Outcome, 'at'>> {
   const { view, admitted } = work
   const destination = admitted.destination!
-  const branch = admitted.repair?.branch ?? `system/${view.id}`
+  const branch = admitted.repair?.branch ?? view.integration.branch!
   let pushed: string | undefined
   let pr: PullRequest | undefined
   try {

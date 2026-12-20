@@ -127,8 +127,9 @@ with one entry for each row the
 
    Both routes offer the same operations and neither asks for a confirmation.
    Submit once and keep the Work ID; `work show` reopens the Work from any
-   session. A Work that passes its Check leaves the branch `system/<work id>` in
-   the repository at the candidate. With a destination the Host then pushes it and
+   session. A Work that passes its Check leaves its [recorded branch](../../packages/work/README.md#branch-names)
+   in the repository at the candidate: the Task's `branch` with its Work suffix,
+   or `system/<work id>` without that field. With a destination the Host then pushes it and
    opens a draft pull request. `work show` reports publishing attempts and live
    state; `system work publish --work <id>` retries a failed try. The Host never
    merges, and `acceptance` stays `unverified`. See [review and repairs](work-and-clients.md#from-a-work-to-dev).
