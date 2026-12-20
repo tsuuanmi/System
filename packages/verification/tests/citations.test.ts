@@ -17,14 +17,14 @@ test('quotations use consecutive Markdown lines and the following Source line on
     ['(https://example.org/c).', 'https://example.org/c'],
     ['[the page](https://example.org/d)', 'https://example.org/d'],
     ['(https://example.org/e!?).;:', 'https://example.org/e'],
-  ]) assert.deepEqual(readQuotations(`> Words.\nSource: ${source}`), [{ words: 'Words.', address }])
+  ]) assert.deepEqual(readQuotations(`> Words.\nSource: ${source}`), [{ passages: ['Words.'], address }])
   for (const count of [2, 3]) {
     const run = Array.from({ length: count }, (_, i) => `> Quotation ${i}.`).join('\n\n')
     assert.deepEqual(readQuotations(`${run}\nSource: https://source.test/shared`),
-      Array.from({ length: count }, (_, i) => ({ words: `Quotation ${i}.`, address: 'https://source.test/shared' })))
-    assert.deepEqual(readQuotations(run), Array.from({ length: count }, (_, i) => ({ words: `Quotation ${i}.` })))
+      Array.from({ length: count }, (_, i) => ({ passages: [`Quotation ${i}.`], address: 'https://source.test/shared' })))
+    assert.deepEqual(readQuotations(run), Array.from({ length: count }, (_, i) => ({ passages: [`Quotation ${i}.`] })))
     assert.deepEqual(readQuotations(`> Without source.\nProse.\n${run}\nSource: https://source.test/shared`),
-      [{ words: 'Without source.' }, ...Array.from({ length: count }, (_, i) => ({ words: `Quotation ${i}.`, address: 'https://source.test/shared' }))])
+      [{ passages: ['Without source.'] }, ...Array.from({ length: count }, (_, i) => ({ passages: [`Quotation ${i}.`], address: 'https://source.test/shared' }))])
   }
   assert.deepEqual(readQuotations('  > Indented.\n\n\t Source: https://source.test/indented'),
     readQuotations('> Indented.\n\nSource: https://source.test/indented'))
@@ -43,11 +43,13 @@ Source: https://too-late.test
 Not a source.
 > Last.
 Source: https://source.test/end!`), [
-    { words: 'First line second line.', address: 'https://source.test/page' },
-    { words: 'Next.', address: 'https://source.test/next' },
-    { words: 'No source.' }, { words: 'Also none.' },
-    { words: 'Last.', address: 'https://source.test/end' },
+    { passages: ['First line second line.'], address: 'https://source.test/page' },
+    { passages: ['Next.'], address: 'https://source.test/next' },
+    { passages: ['No source.'] }, { passages: ['Also none.'] },
+    { passages: ['Last.'], address: 'https://source.test/end' },
   ])
+  assert.deepEqual(readQuotations('> One.\n>\n> Two.\nSource: https://s.test/a').map(q => q.passages), [['One.', 'Two.']])
+  assert.deepEqual(readQuotations('> One.\n> \n> Two.\n>\n> Three.\n> more').map(q => q.passages), [['One.', 'Two.', 'Three. more']])
 })
 
 test('only public IPv4 and IPv6 addresses are eligible for a connection', async t => {
@@ -123,7 +125,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
     hits++
     if (req.url === '/pending') { serving?.(); return }
     res.setHeader('content-type', 'text/html')
-    res.end('<body>Words <b>across</b> tags &amp;\nentities. <p>Case matters.</p><p>“Curly”—dash.</p><script>raw `**evidence**`|</script></body>')
+    res.end('<body>Words <b>across</b> tags &amp;\nentities. <p>Case matters.</p><p>“Curly”—dash.</p><p>A mapping’s [keys] are “unique”.</p>Middle text.<p>The [aliases] end.</p><script>raw `**evidence**`|</script></body>')
   })
   await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
   t.after(() => { server.closeAllConnections(); server.close() })
@@ -135,7 +137,8 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const quote = (words: string, url = address) => `> ${words}\nSource: ${url}`
   const cases: [string, string, string][] = [
     [[quote('Words across tags & entities .'), quote('Case matters. “Curly”—dash.'), quote('`Words` | **across** | tags & entities.'), quote('raw evidence'), quote('“Curly”—dash.')].join('\n'), 'pass', '5 quotations: 5 found, 0 not found, 0 not opened, 0 without a source.'],
-    [[quote('case matters.'), quote('"Curly"—dash.'), quote('“Curly”-dash.'), quote(' ` * | \t'), quote('Words across tags & entities.')].join('\n'), 'fail', '5 quotations: 1 found, 4 not found, 0 not opened, 0 without a source.'],
+    [[quote('case matters.'), quote('"Curly"-dash.'), quote('“Curly”–dash.'), quote(' ` * | \t'), quote('Words-across tags & entities.')].join('\n'), 'fail', '5 quotations: 0 found, 5 not found, 0 not opened, 0 without a source.'],
+    [[quote('A mapping\'s keys are "unique".'), quote('A mapping’s [keys] are “unique”.'), quote('Words across [tags] & entities.'), quote('The aliases end.'), quote('Case matters.\n>\n> Middle text.\n>\n> The [aliases] end.')].join('\n'), 'pass', '5 quotations: 5 found, 0 not found, 0 not opened, 0 without a source.'],
     ['No written quotations.', 'no verdict', '0 quotations: 0 found, 0 not found, 0 not opened, 0 without a source.'],
     ['> Missing source.', 'no verdict', '1 quotations: 0 found, 0 not found, 0 not opened, 1 without a source.'],
     [quote('Unchecked', 'file:///unused'), 'no verdict', '1 quotations: 0 found, 0 not found, 0 not opened, 1 without a source.'],
@@ -145,7 +148,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
       const before = hits
       const result = await worker.run(workerRequest(text))
       const hash = createHash('sha256').update(text).digest('hex')
-      assert.ok(result.text?.startsWith(`${text}\n\n---\nCitation check (citations, version 2) of step report, sha256 ${hash}: ${verdict}\n${counts}\n`), JSON.stringify(result))
+      assert.ok(result.text?.startsWith(`${text}\n\n---\nCitation check (citations, version 3) of step report, sha256 ${hash}: ${verdict}\n${counts}\n`), JSON.stringify(result))
       assert.match(result.text!, /words are on the page.*not that the report's claim follows from them/)
       assert.equal(hits - before, verdict === 'pass' || verdict === 'fail' ? 1 : 0)
       assert.deepEqual([result.usage, result.model, result.quota], [undefined, undefined, undefined])
@@ -156,6 +159,11 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
       }
     }
   }
+  const partly = `${address}`
+  const split = await gate.run(workerRequest(`> Case matters.\n>\n> Absent passage.\n>\n> Also absent.\nSource: ${partly}`))
+  assert.equal(split.status, 'failed')
+  assert.ok(split.text!.includes(`- not found: "Absent passage." at ${address}`))
+  assert.equal(split.reason, `1 quotations: 0 found, 1 not found, 0 not opened, 0 without a source. First not found: "Absent passage." at ${address}`)
   // Missing evidence cannot erase a demonstrated mismatch.
   const mixed = `${quote('Absent.')}\n> No source.`
   assert.equal((await gate.run(workerRequest(mixed))).status, 'failed')

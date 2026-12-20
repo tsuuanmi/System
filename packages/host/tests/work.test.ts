@@ -333,7 +333,7 @@ test('brainstorm, research and investigate Works store their final texts and sup
     assert.deepEqual([done.repository, done.project, done.memory, done.candidate, done.check, done.integration], [undefined, undefined, undefined, undefined, undefined, { state: 'none' }])
     const finalText = (await client.call('artifact_read', { artifact: done.result! })).structuredContent.text
     assert.ok(finalText.startsWith(index === 0 ? reports.synthesis : reports.report))
-    assert.match(finalText, /Citation check \(citations, version 2\).*: no verdict\n1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source\./)
+    assert.match(finalText, /Citation check \(citations, version 3\).*: no verdict\n1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source\./)
     assert.ok(finalText.includes(`- not opened: ${address} (not public)`))
     assert.match(finalText, /words are on the page, not that the report's claim follows from them\.$/)
     assert.equal(done.steps.at(-1)!.attempts[0]!.worker, index === 0 ? 'citations/gate' : 'citations/note')
@@ -341,7 +341,7 @@ test('brainstorm, research and investigate Works store their final texts and sup
       const prompt = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'synthesis')!.attempts[0]!.prompt! })).text
       assert.match(prompt, /Text of step lane-a\.citations:\nFirst report with sources\./)
       assert.match(prompt, /Text of step lane-b\.citations:\nSecond report with sources\./)
-      assert.equal(prompt.match(/Citation check \(citations, version 2\)/g)?.length, 2)
+      assert.equal(prompt.match(/Citation check \(citations, version 3\)/g)?.length, 2)
     }
   }
   assert.equal(fetched, 0, 'a real Host never connects to the local page')
