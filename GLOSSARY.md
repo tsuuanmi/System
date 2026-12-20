@@ -10,6 +10,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Task | The unit of work: the request a Work carries, pinned when it is submitted. It states a goal and its Acceptance criteria, in the form its Workflow asks for. A plan that was not submitted is not a Task. |
 | Acceptance criterion | One requirement of a Task, under an ID that stays the same. A Worker reports each as met, unmet or blocked, with its evidence. That report is the Worker's statement, not a Verdict. |
 | Repair | A Task that names an earlier Work and continues from its result, to fix what a review or a run found. |
+| Finding | One thing a review, a run or research saw that would change something: what was seen, where, and what it would change. It is a statement, not a Verdict. A Finding on a pull request is answered by a Repair or set aside by the Coordinator; a Finding about System waits for the evidence that [admits a change](docs/requirements/philosophy.md#add-on-evidence). |
 | Replay | A recorded Task run again on its base commit, as a Work that is never published. It carries a label, and the report counts it apart by that label. |
 | Workflow | A versioned configuration of steps, dependencies and checks. It says what a Task for it must hold. A Task need not be split into multiple steps. |
 | Project | An approved workspace under a name, with its Check and its Memory. |
