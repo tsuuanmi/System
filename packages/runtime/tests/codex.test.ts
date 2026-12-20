@@ -51,6 +51,8 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.ok(prompt.includes('Change the README.') && prompt.includes(cwd))
   assert.deepEqual([flag('-m'), flag('-s'), flag('-C'), argv.at(-1)], ['small', 'danger-full-access', cwd, '-'])
   for (const name of ['--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config']) assert.ok(argv.includes(name), name)
+  // No app connector and no plugin of the login.
+  assert.deepEqual(argv.flatMap((arg: string, at: number) => (arg === '--disable' ? [argv[at + 1]] : [])), ['apps', 'plugins'])
   for (const file of [flag('--output-schema'), flag('-o')]) assert.ok(!file.startsWith(`${cwd}/`), `${file} is outside the worktree`)
   assert.deepEqual([env.CODEX_HOME, auth, env.SYSTEM_TEST_CANARY], [home, true, undefined])
   assert.equal(worker.login, home)
