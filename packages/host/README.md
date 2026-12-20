@@ -130,7 +130,7 @@ repository the running code is in, and only `host update` changes them.
 | `source/` | A clone of that repository, cloned at the first update and fetched at every one. |
 | `releases/<commit>/` | One release: a detached worktree of `source/` at that commit (the full 40-character id), with its production dependencies installed. |
 | `current` | A relative symlink to `releases/<commit>`: the release a Host start runs. `host unit` run from a release names `current`, so a restart runs whatever `current` names. |
-| `bin/system` | The launcher, a small `sh` script: `system mcp` runs the MCP server, `system update` and `system unit` run `host`, and any other command runs the command line, each from the release `current` names, with `SYSTEM_HOME` set to this home. |
+| `bin/system` | The launcher, a small `sh` script that an update takes from the release `current` names: `system mcp` runs the MCP server, `system update` and `system unit` run `host`, and any other command runs the command line, each from that release, with `SYSTEM_HOME` set to this home. |
 
 `host update [--to <rev>]` does these in order, and writes to the Host home nothing
 else (the store, the attachments and `accounts/` are never read or changed):

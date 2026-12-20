@@ -339,6 +339,8 @@ What to know about the unit:
 
 ## Update and go back
 
+An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
+
 ```sh
 system update                  # to the head of origin/main
 system update --to <commit>    # to that commit: an earlier release, or one that is not on main yet
