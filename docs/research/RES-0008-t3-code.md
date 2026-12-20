@@ -361,6 +361,14 @@ required forge check, unresolved conversations, and Coordinator acceptance
 remain distinct. This study does not authorize posting, merging, or adopting
 T3's terminal navigation or review UI.
 
+**Keep an admitted base available.** [System records the resolved base](https://github.com/tsuuanmi/System/blob/8704b2f21ba2174fdb68b0166a5a0f97da23fcf0/packages/work/src/index.ts#L481-L522),
+but a recorded SHA is not a Git retention ref. T3's [checkpoint refs](https://github.com/pingdotgg/t3code/blob/48de72d4eafdd1119e81b55b75e485fc7db96d3f/apps/server/src/vcs/GitVcsDriver.ts#L2489-L2525)
+illustrate retention, not admission. Extend the T1 ref-move fixture to check
+the original base before the first Attempt and after restart. Reuse System's
+[local pin mechanism](https://github.com/tsuuanmi/System/blob/8704b2f21ba2174fdb68b0166a5a0f97da23fcf0/packages/git/src/index.ts#L124-L145)
+if base retention is required. If the exact object is unavailable, report that
+base as unavailable; never substitute the branch's new tip. No backup service.
+
 ## Action plan for System
 
 The [existing Host fixtures](https://github.com/tsuuanmi/System/blob/6a9a34830ea477285d01f0703c8d96d0ee9368e2/packages/host/tests/work.test.ts#L85-L124)
