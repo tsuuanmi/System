@@ -147,6 +147,9 @@ probe or automatic session renewal is provided by this package.
 
 ## Direct protocol and browser automation
 
+A browser transport is optional, not planned work. Add it later only if a
+provider's route needs a token, a challenge or a feature with no known protocol.
+
 The protocol comes first because it avoids a browser process per Account and its
 memory, startup and profile-lock costs. Structured frames carry the conversation
 ID, reported mode and failure codes; these are read directly rather than scraped.
@@ -155,9 +158,9 @@ stand-in server tests those rules in CI without the site. Cancellation does not
 prove that the remote website stopped generating.
 
 The cost is a private protocol that can change without notice. Anti-abuse tokens
-must be ported: ChatGPT's sentinel, proof-of-work and Turnstile remain untried, as
-[RES-0013](../../docs/research/RES-0013-website-workers.md#sources-and-findings)
-records. Cookies come from a browser and can expire or rotate outside this Worker;
+may need provider-specific handling; the ChatGPT findings and conditional plan
+are in [RES-0013](../../docs/research/RES-0013-website-workers.md#chatgpt-c0--2026-12-20).
+Cookies come from a browser and can expire or rotate outside this Worker;
 a challenge cannot be solved in place. Node's HTTP and TLS fingerprint is not a
 browser's; its effect on this route is unverified.
 
@@ -171,8 +174,8 @@ read from the screen. It is slower and harder to test without the site. The
 are the browser evidence; no paired speed or memory comparison with this package
 has been measured.
 
-A hybrid, with a browser holding the session and supplying tokens while HTTP
-carries the turn, is the likely shape for ChatGPT. It is a plan, not a result.
+The [ChatGPT plan](../../docs/research/RES-0013-website-workers.md#chatgpt)
+records when a hybrid would be considered and the required ADR-0006 amendment.
 
 ## Tests
 
