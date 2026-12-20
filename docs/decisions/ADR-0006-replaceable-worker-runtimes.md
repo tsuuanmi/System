@@ -1,8 +1,8 @@
 ---
 id: ADR-0006
 type: decision
-date: 2026-12-20
 status: proposed
+date: 2026-12-20
 summary: "Keep provider-specific execution and Account state behind capability contracts."
 related: [architecture/component-boundaries, operations/execution-and-portability, RES-0007]
 ---

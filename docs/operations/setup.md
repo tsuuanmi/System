@@ -367,11 +367,17 @@ It prints `{ "release", "previous", "restarted" }` and keeps two releases: the
 one `current` names and the one before it, which is what `--to` goes back to
 without a new install. An update switches code only. It never reads or rewrites
 the store, so going back to a release that cannot read what a newer one wrote is
-not made safe by it ([Recovery and releases](recovery-and-releases.md)).
+not made safe by it ([Recovery and releases](recovery-and-releases.md)). Add a
+setting that only the newer release understands after the update, and remove it
+before going back to the older release. System's rows (`work`, `claude-code`,
+`codex`) reject unknown config keys: a row that rejects its config does not mount,
+nor does a row that needs it. With such a key left in place, the older release
+fails the boot trial and the update exits before switching; if the key were added
+before an update that failed after switching, the automatic rollback would put
+`current` back on a release that cannot mount those rows.
 
 | Case | What the update does |
 | --- | --- |
-| A setting only the newer release understands | Add it after the update and remove it before going back to the older release, because an unknown row config key prevents that row from mounting, failing the boot trial of the way back or leaving an automatic rollback unable to read the settings. |
 | No Host serves the home | Switches `current` and restarts nothing. |
 | The Host of the home is not the unit `system-host` (started by hand, or from a checkout) | Switches `current`, restarts nothing and says so: whoever started that Host restarts it. |
 | A Work is unfinished | Waits, without a limit; there is no force. Interrupting the update is safe, and running it again finishes it. |
