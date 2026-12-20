@@ -61,6 +61,7 @@ The Task of the `development` Workflow:
 | `constraints` | no | A list: what must stay as it is, and what is out of scope. |
 | `acceptance` | yes | A list of acceptance criteria. Each has an `id`, a short slug that is unique in the Task, and a `requirement`. |
 | `repairs` | no | The ID of the Work this Task repairs. |
+| `branch` | no | A purpose for the branch, following the [Host's branch rule](../../packages/work/README.md#branch-names); omitted on a repair. |
 
 The tier, the Workflow, the repository with its ref and the Project are parameters
 of the submission, not fields. No Task names a Check: the Check belongs to the
@@ -212,6 +213,7 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 - 2026-12-20: Publish readable Markdown with the Task unchanged and Worker
   statements inert, so model text cannot notify people or close issues.
+- 2026-12-20: development Tasks may name their branch; integration records it for publication and repairs.
 - 2026-12-19: first version, from the operator's decisions.
 - 2026-12-20: a `review` Workflow reads the pull request of a recorded Work at the
   head the Host pinned, on a login that wrote none of it, and the Host posts its

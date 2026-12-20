@@ -375,7 +375,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (check?.verdict !== 'pass' || check.subject !== candidate.commit) {
       throw new Error(`refusing to integrate ${candidate.commit}: the Check has not passed on it`)
     }
-    const branch = `system/${id}`
+    const task = await artifacts.readText(work.admitted.task)
+    if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
+    const requested = (JSON.parse(task.text) as Task).branch
+    const branch = typeof requested === 'string' ? `${requested}-w${id.slice(2, 10)}` : `system/${id}`
     await createBranch(candidate.repository, branch, candidate.commit)
     await append(id, { type: 'integrated', at: now(), branch, commit: candidate.commit })
   }
@@ -684,9 +687,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         destination = original.admitted.destination!
         try {
           const target = original.view.publication!.repository ?? await destinationRepository(repository, destination)
-          const pr = await findPullRequest(target, `system/${original.view.id}`, destination.base)
+          const branch = original.view.integration.branch
+          if (original.view.integration.state !== 'done' || !branch) return refuse(`Work ${original.view.id} has no integrated branch`)
+          const pr = await findPullRequest(target, branch, destination.base)
           if (!pr || pr.state !== 'OPEN') refuse(`Work ${original.view.id} has no open pull request`)
-          const branch = `system/${original.view.id}`
           base = await repairHead(repository, destination.remote, branch)
           repair = { work: original.view.id, branch, number: pr!.number, url: pr!.url, repository: target }
         } catch (error) {

@@ -78,9 +78,10 @@ a record admitted without a Project name shows none.
 ## The Task and criterion report
 
 `work.submit` takes a Task object matching the pinned Workflow's `task` declaration.
-Development requires `title`, `goal` and `acceptance`; `context` and `constraints`
-are optional. Brainstorm, investigate and research declare the same fields except `acceptance`. No Workflow
-declares `repairs`. The tier, Workflow, repository, ref and Project remain submission
+Development requires `title`, `goal` and `acceptance`; `context`, `constraints`,
+`repairs` and `branch` are optional. Brainstorm, investigate and research declare
+`title`, `goal`, `context` and `constraints`. Only development declares `repairs`
+and `branch`. The tier, Workflow, repository, ref and Project remain submission
 parameters, and Memory stays separate.
 
 Admission names every wrong path and its reason in one refusal, followed by the
@@ -131,7 +132,7 @@ report no criteria. Records pinned before Task declarations remain readable by
 3. **Check step.** The Check runs on that exact commit and the result must name it.
    A failure or a time-out is a `fail` Verdict.
 4. **Integration.** Only after a `pass` on that exact commit: the branch
-   `system/<work-id>` is created at the candidate. A branch is never moved, and
+   is created at the candidate using the [branch rule](#branch-names). A branch is never moved, and
    branch creation is local. A failed Check leaves `integration: blocked` and no branch.
 
 5. **Publishing.** When the Work has ended succeeded, with its branch recorded,
@@ -146,7 +147,8 @@ report no criteria. Records pinned before Task declarations remain readable by
 Host try. No timed retry runs. An interrupted try without an outcome is recovered
 on startup; a recorded failure needs the command. One Work's concurrent calls
 share one try. Before pushing or creating, the Host lists all states of the head
-`system/<owning Work id>`. It reuses one open pull request to the recorded base,
+recorded at integration (the original Work's branch for a repair). It reuses one
+open pull request to the recorded base,
 reports closed or merged ones without replacing them, and stops on multiple matches
 or another base. This cannot prevent another actor opening a pull request for the
 same branch concurrently. It never forces, merges, deletes a remote branch, or
@@ -157,6 +159,26 @@ pull request number and URL. `work show` reads current state from GitHub; on fai
 it says unknown and why. No live state is stored. `git` and `gh` use the Host's
 environment and operator login, with an explicit GitHub repository derived from
 the named remote's URL. Missing or signed-out `gh` fails a try, not Host startup.
+
+### Branch names
+
+A development Task may give the optional line `branch: <type>/<description>`.
+The type is `feat`, `fix`, `docs`, `research`, `chore` or `release`; the description
+is 1–50 lowercase letters, digits, hyphens and dots, starts and ends with a letter
+or digit, and has no two separators in a row ([Conventional Branch 1.1.0](https://conventionalbranch.org/)).
+Admission refuses a value that does not fit, or `branch` together with `repairs`:
+a repair uses the original Work's branch.
+
+At integration the Host makes `<branch>-w<first eight hexadecimal digits of the Work ID>`:
+`branch: feat/workflow-uses-workflow` on Work `w-169eb43982a4ca6e` gives
+`feat/workflow-uses-workflow-w169eb439`. Without the field it makes `system/<work id>`.
+The `integrated` event records the name; publication and repair admission read
+that name, so the local branch, pushed branch and pull request head agree.
+Stored Works keep their recorded names; no branch is renamed. Prose and review
+Workflows declare no `branch`. Names made by people and sessions follow
+[AGENTS.md](../../AGENTS.md#boundaries).
+
+### Repairs and publication safety
 
 A development Task may name `repairs`: an original Work of the same repository
 with an open pull request. Admission refuses `ref` with it, unknown Works, another
@@ -302,13 +324,14 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 4
+version: 5
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
   context: { kind: text }
   constraints: { kind: list }
   repairs: { kind: line }
+  branch: { kind: line }
   acceptance: { kind: criteria, required: true }
 steps:
   - id: implement

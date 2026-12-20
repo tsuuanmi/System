@@ -1,12 +1,13 @@
 # A change to a repository: one Worker makes it, test first, and the repository's Check runs on the exact result.
 id: development
-version: 4
+version: 5
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
   context: { kind: text }
   constraints: { kind: list }
   repairs: { kind: line }
+  branch: { kind: line }
   acceptance: { kind: criteria, required: true }
 steps:
   - id: implement
