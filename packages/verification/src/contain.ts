@@ -100,10 +100,10 @@ export function resolveBwrap(bwrap: string): string {
  * Run `/bin/true` under the policy. The Check runs only when this succeeds: the same arguments prove that every path
  * can be bound and that unprivileged user namespaces work. A failure never falls back to running unconfined.
  */
-export async function probe(bwrap: string, args: readonly string[]): Promise<void> {
+export async function probe(bwrap: string, args: readonly string[], env: Record<string, string> = {}): Promise<void> {
   const executable = resolveBwrap(bwrap)
   await new Promise<void>((resolve, reject) => {
-    execFile(executable, [...args, '/bin/true'], { env: {}, timeout: 30_000, killSignal: 'SIGKILL' }, (error, _stdout, stderr) => {
+    execFile(executable, [...args, '/bin/true'], { env, timeout: 30_000, killSignal: 'SIGKILL' }, (error, _stdout, stderr) => {
       if (!error) return resolve()
       reject(new ContainmentError(`containment is not available: a trial run of ${bwrap} failed (${stderr.trim() || error.message}); the Check was not run`))
     })

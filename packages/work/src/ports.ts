@@ -69,6 +69,10 @@ export interface WorkerPort {
   /** Names the Worker in records, for example `claude-code/1`. */
   ref: string
   runtime: string
+  /** Identity of the login; defaults to ref. */
+  login?: string
+  /** End processes left by an earlier Host; true only when none remain. */
+  settle?(attempt: string): Promise<boolean>
   capabilities: readonly string[]
   run(request: WorkerRequest): Promise<WorkerResult>
   /**
@@ -107,6 +111,7 @@ export interface CheckResult {
  * for example when the containment is not available: that is no Verdict, and the controller fails the Attempt.
  */
 export interface CheckPort {
+  settle?(attempt: string): Promise<boolean>
   run(request: CheckRequest): Promise<CheckResult>
 }
 

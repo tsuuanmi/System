@@ -29,7 +29,7 @@ const view: Result<'work.show'> = {
 /** Handlers that record what they were given. */
 function handlers(seen: unknown[] = []): Handlers {
   return {
-    'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], works: { total: 0, running: 0 } }),
+    'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], works: { total: 0, running: 0 } }),
     'work.submit': (params) => {
       seen.push(params)
       return { work: 'work:1', status: 'running', base, key: params.key ?? 'derived', duplicate: false }
@@ -155,7 +155,7 @@ test('serve replaces the socket file of a dead Host, answers several requests on
     socket.write('{"jsonrpc":"2.0","id":"a","method":"host.status"}\nnot json\n{"jsonrpc":"2.0","id":7,"method":"work.list","params":{}}\n')
   })
   const byId = new Map(replies.map((line) => [(JSON.parse(line) as { id: unknown }).id, JSON.parse(line) as { result?: unknown; error?: { code: number } }]))
-  assert.deepEqual(byId.get('a')?.result, { ready: true, root: '/r', pid: 1, rows: [], works: { total: 0, running: 0 } })
+  assert.deepEqual(byId.get('a')?.result, { ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], works: { total: 0, running: 0 } })
   assert.deepEqual(byId.get(7)?.result, { works: [] })
   assert.equal(byId.get(null)?.error?.code, -32700)
 

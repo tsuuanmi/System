@@ -1,6 +1,6 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
@@ -55,6 +55,8 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.deepEqual(argv.flatMap((arg: string, at: number) => (arg === '--disable' ? [argv[at + 1]] : [])), ['apps', 'plugins'])
   for (const file of [flag('--output-schema'), flag('-o')]) assert.ok(!file.startsWith(`${cwd}/`), `${file} is outside the worktree`)
   assert.deepEqual([env.CODEX_HOME, auth, env.SYSTEM_TEST_CANARY], [home, true, undefined])
+  assert.equal(worker.login, home)
+  assert.equal(env.SYSTEM_ATTEMPT, 'w-1/a-1')
   assert.equal(env.GIT_AUTHOR_NAME, 'System')
 })
 
@@ -116,6 +118,10 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.throws(() => codexWorkers({ timeoutMinutes: 'soon' }, { subprocess }), /timeoutMinutes/)
   assert.throws(() => codexWorkers({ bogus: 1 }, { subprocess }), /bogus/)
   const home = scratch(t)
+  const alias = join(scratch(t), 'alias')
+  symlinkSync(home, alias)
+  const logins = codexWorkers({ accounts: [{ ref: 'codex/1', home }, { ref: 'codex/2', home: alias }] }, { subprocess })
+  assert.deepEqual(logins.map(worker => worker.login), [realpathSync(home), realpathSync(home)])
   const account = { ref: 'codex/1', home }
   assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
   const { run, seen } = await setup(t, { sandbox: true })
@@ -150,6 +156,7 @@ test('quota reads the two windows of the Account, named by their length, and end
   assert.ok(!Number.isNaN(Date.parse(reading.quota!.observedAt)))
   assert.ok(!JSON.stringify(reading).includes('acct-secret'))
   const seen = quotaSeen()
+  assert.equal(seen.attempt, undefined)
   assert.deepEqual([seen.argv, seen.codexHome, seen.canary], [['app-server'], home, undefined])
   assert.equal(alive(seen.pid), false, 'the process is gone')
 

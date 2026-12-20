@@ -1,3 +1,4 @@
+import { ATTEMPT_ENV } from '@system/work/processes'
 /**
  * One Attempt of a Worker, whatever the Runtime: one turn in a worktree or an empty directory,
  * the change captured as one exact commit or the text returned, and the cleanup. Also the process helper, over DSH's
@@ -142,6 +143,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const { request, root } = o
+  const attemptEnv = { [ATTEMPT_ENV]: request.attempt }
   const text = request.produces === 'text'
   const stopper = new AbortController()
   const forward = () => stopper.abort()
@@ -158,7 +160,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
       if (text) mkdirSync(worktree)
-      else await addWorktree(request.base!.repository, worktree, request.base!.commit)
+      else await addWorktree(request.base!.repository, worktree, request.base!.commit, attemptEnv)
     } catch (error) {
       return { status: 'failed', reason: `could not prepare the ${text ? 'working directory' : 'worktree'}: ${message(error)}` }
     }
@@ -186,8 +188,8 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     try {
       const { repository, commit } = request.base!
       const subject = request.step
-      const change = await captureTree(repository, worktree, commit, `system: ${subject} of ${request.work}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`)
-      await pin(repository, change.commit)
+      const change = await captureTree(repository, worktree, commit, `system: ${subject} of ${request.work}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`, attemptEnv)
+      await pin(repository, change.commit, attemptEnv)
       if (failure !== undefined) return { ...carry(outcome), status: 'failed', reason: failure, ...(change.commit === commit ? {} : { change }) }
       return { ...carry(outcome), status: 'succeeded', change }
     } catch (error) {
@@ -196,7 +198,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   } finally {
     clearTimeout(timer)
     request.signal.removeEventListener('abort', forward)
-    if (!text && request.base) await removeWorktree(request.base.repository, worktree)
+    if (!text && request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
     rmSync(dir, { recursive: true, force: true })
   }
 }

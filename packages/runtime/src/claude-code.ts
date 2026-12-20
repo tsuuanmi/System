@@ -1,3 +1,4 @@
+import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
 /**
  * The Profile row `claude-code`: a Worker that runs the Claude Code CLI in the Attempt's worktree, confined by the CLI's own
  * sandbox, and returns what it changed as one commit.
@@ -304,6 +305,8 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
   const worker = (ref: string, capabilities: string[], account?: Signed): WorkerPort => ({
     ref,
     runtime: 'claude-code',
+    login: account ? `claude-code/credential/${account.tokenRef}` : 'claude-code/operator',
+    settle: settleAttempt,
     capabilities,
     run(request) {
       mkdirSync(config.root, { recursive: true, mode: 0o700 })
@@ -392,7 +395,7 @@ async function turnOf(
       return spawn(deps.subprocess, {
         argv: argvFor(config.command, model, settingsFile, request.produces),
         cwd: worktree,
-        env: { ...workerEnv(), ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
+        env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
         stdin: text,
         signal,
       })

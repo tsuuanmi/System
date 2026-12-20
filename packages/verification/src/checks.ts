@@ -1,3 +1,4 @@
+import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
 /**
  * The `checks` row: the Check runner. It checks one exact commit out into a scratch directory and runs the repository's
  * Check on it under bubblewrap, then removes the checkout and the scratch directory, whatever happened. The process is
@@ -35,7 +36,7 @@ export interface ChecksConfig {
 }
 
 const FIELDS = ['sandbox', 'env', 'readable', 'writable', 'network', 'hide', 'bwrap']
-const RESERVED = ['HOME', 'PATH', 'CI']
+const RESERVED = ['HOME', 'PATH', 'CI', ATTEMPT_ENV]
 
 function paths(value: unknown, field: string): string[] {
   if (!Array.isArray(value) || !value.every((p) => typeof p === 'string' && isAbsolute(p))) throw new Error(`checks: ${field} must be a list of absolute paths`)
@@ -144,9 +145,9 @@ function hiddenRoots(config: ChecksConfig): string[] {
 }
 
 /** Make everything under `path` writable by its owner so it can be removed (a package store is read-only). Best effort. */
-function unlock(path: string): void {
+function unlock(path: string, env: Record<string, string>): void {
   try {
-    execFileSync('chmod', ['-R', 'u+rwX', path], { stdio: 'ignore' })
+    execFileSync('chmod', ['-R', 'u+rwX', path], { stdio: 'ignore', env })
   } catch {
     // Nothing to do; the removal reports what is left.
   }
@@ -160,6 +161,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): CheckPor
 
   async function run(request: CheckRequest): Promise<CheckResult> {
     const { subject, check, signal } = request
+    const attemptEnv = { [ATTEMPT_ENV]: request.attempt }
     signal.throwIfAborted()
     const scratch = mkdtempSync(join(tmpdir(), 'system-check-'))
     chmodSync(scratch, 0o700)
@@ -167,10 +169,10 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): CheckPor
     const home = join(scratch, 'home')
     try {
       mkdirSync(home)
-      await addWorktree(subject.repository, worktree, subject.commit)
-      const commit = (await git(worktree, ['rev-parse', 'HEAD'])).trim()
+      await addWorktree(subject.repository, worktree, subject.commit, attemptEnv)
+      const commit = (await git(worktree, ['rev-parse', 'HEAD'], attemptEnv)).trim()
       if (commit !== subject.commit) throw new Error(`checked out ${commit}, not ${subject.commit}`)
-      const common = resolve(worktree, (await git(worktree, ['rev-parse', '--git-common-dir'])).trim())
+      const common = resolve(worktree, (await git(worktree, ['rev-parse', '--git-common-dir'], attemptEnv)).trim())
 
       const path = process.env.PATH
       // With the sandbox off the Check runs as the operator would run it: the same disk, home and network.
@@ -185,7 +187,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): CheckPor
           cwd: worktree,
         })
         // Nothing runs unless the same arguments have just worked on /bin/true.
-        await probe(bwrap, args)
+        await probe(bwrap, args, attemptEnv)
         signal.throwIfAborted()
         contained = [resolveBwrap(bwrap), ...args]
       }
@@ -199,6 +201,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): CheckPor
         CI: '1',
         SYSTEM_CHECK_NAME: check.name,
         ...config.env,
+        [ATTEMPT_ENV]: request.attempt,
       }
       const started = performance.now()
       const handle = deps.subprocess.spawn({
@@ -225,13 +228,13 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): CheckPor
         stderr: handle.collected.stderr?.readFrom(0).text ?? '',
       }
     } finally {
-      unlock(scratch)
-      await removeWorktree(subject.repository, worktree)
+      unlock(scratch, attemptEnv)
+      await removeWorktree(subject.repository, worktree, attemptEnv)
       rmSync(scratch, { recursive: true, force: true })
     }
   }
 
-  return { run }
+  return { run, settle: settleAttempt }
 }
 
 export function apply(ctx: Context, config: unknown): void {

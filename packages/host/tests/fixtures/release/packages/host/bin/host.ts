@@ -16,7 +16,7 @@ if (command === 'check') {
   if (existsSync(join(root, 'fail-serve'))) process.exit(1)
   const { serve, socketPath } = await import(process.env.FAKE_SOCKET_MODULE!)
   const running = () => (existsSync(join(home, 'running')) ? Number(readFileSync(join(home, 'running'), 'utf8')) : 0)
-  const served = await serve(socketPath(home), async () => ({ ready: true, ...(existsSync(join(home, 'legacy')) ? {} : { root, pid: process.pid }), rows: [], works: { total: running(), running: running() } }))
+  const served = await serve(socketPath(home), async () => ({ ready: true, ...(existsSync(join(home, 'legacy')) ? {} : { root, pid: process.pid }), rows: [], slots: 1, unconfirmed: [], works: { total: running(), running: running() } }))
   process.on('SIGTERM', () => void served.close().then(() => process.exit(0)))
   setInterval(() => {}, 1000)
 } else {

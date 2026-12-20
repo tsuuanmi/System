@@ -1,3 +1,4 @@
+import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
 /**
  * The Profile row `codex`: one Worker for each Codex Account it lists, each running the Codex CLI (`codex exec`) in the
  * Attempt's worktree and returning what it changed as one commit.
@@ -134,6 +135,8 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
     return {
       ref: account.ref,
       runtime: 'codex',
+      login: signed.home,
+      settle: settleAttempt,
       capabilities: [...account.capabilities, ...tiers],
       run(request) {
         mkdirSync(config.root, { recursive: true, mode: 0o700 })
@@ -230,7 +233,7 @@ async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, 
       return spawn(deps.subprocess, {
         argv: argvFor(config, model, worktree, schemaFile, resultFile),
         cwd: worktree,
-        env: { ...workerEnv(), CODEX_HOME: account.home },
+        env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, CODEX_HOME: account.home },
         stdin: text,
         signal,
       })

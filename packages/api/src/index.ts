@@ -165,7 +165,7 @@ export const operations = {
     summary: 'Report whether the Host is ready, the directory its code runs from, the rows its Profile mounted, and how many Works it holds.',
     read: true,
     params: z.object({}).strict(),
-    result: z.object({ ready: z.boolean(), root: z.string(), pid: z.number().int().positive(), rows: z.array(rowView), works: z.object({ total: count, running: count }).strict() }).strict(),
+    result: z.object({ ready: z.boolean(), root: z.string(), pid: z.number().int().positive(), rows: z.array(rowView), slots: z.union([z.literal(1), z.literal(2)]), unconfirmed: z.array(z.string()), works: z.object({ total: count, running: count }).strict() }).strict(),
   }),
   'work.submit': operation({
     summary:
