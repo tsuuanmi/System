@@ -10,7 +10,7 @@ that enable them; this page does not repeat them.
 
 | Package | Owns | Rows it gives the Profile |
 | --- | --- | --- |
-| [`api`](api/README.md) | The caller contract: one table of typed operations, their errors and receipts, with no fixed transport. A caller's identity claim is not proof of authority. | None; a contract library. |
+| [`api`](api/README.md) | The caller contract: one table of typed operations, their errors and receipts, with no fixed transport. A client's identity claim is not proof of authority. | None; a contract library. |
 | [`artifacts`](artifacts/README.md) | Immutable Artifact identity, content and provenance. An ID grants no read or export permission. | `artifacts`, which provides the store. Fixed wiring, not a choice. |
 | [`cli`](cli/README.md) | The command-line route to a Host, generated from the table of `api`. | None; a caller. |
 | [`git`](git/README.md) | Exact Git identity, snapshots and isolated worktrees. A worktree is not a Sandbox and grants no merge or publication authority. | None; a library. |
@@ -104,13 +104,15 @@ the table above.
 
 ## Before a deferred part is added
 
-- **Browser Workers:** a permitted, measured capability gap; provider support,
-  session isolation and authorized readback tested; selectable and off by default.
-  The gap is measured in the record: Works that waited because every capable
-  Account was busy or over its ceiling. A probe of the real site runs on a
-  schedule, so a change of the site is met by the probe before a Work meets it.
-  Add a standalone `browser` package only if its dependencies, distribution or
-  trust boundary require it.
+- **Website Workers:** selectable and off by default, with session isolation and
+  readback tested under [ADR-0006](../docs/decisions/ADR-0006-replaceable-worker-runtimes.md).
+  Qualify Gemini first through its direct web protocol, then ChatGPT; a browser
+  transport comes later. [RES-0013](../docs/research/RES-0013-website-workers.md)
+  gives the first package's qualification: a TypeScript port of AGX's MIT protocol
+  code, no Python at run time, retaining source, revision and license. A probe of
+  the real site runs on a schedule, so a change of the site is met by the probe
+  before a Work meets it. A separate package needs a dependency, distribution or
+  trust boundary.
 - **A distributable release:** today an install is a worktree of the repository in
   the Host home, which [`host update`](host/README.md#the-install) installs,
   switches to and switches back from. A release distributed any other way needs

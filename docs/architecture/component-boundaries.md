@@ -39,7 +39,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown, and the install in the Host home with its update. Composition root initially lives here; no second Work controller. |
 | Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
-| Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus the CLI Worker adapters, Claude Code first | Runtime manages execution and cancellation; Work owns Attempt records and retries. Browser execution is absent initially and may become an explicitly selected `browser` plugin if qualified. |
+| Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus the CLI Worker adapters, Claude Code first | Runtime manages execution and cancellation; Work owns Attempt records and retries. Website execution is absent initially; qualify Gemini through its web protocol, then ChatGPT, with a browser transport later ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md)). |
 | Check runner and Verifier implementations | `verification`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration. The `verifiers` row enables separate implementations behind the Verifier port. Both can return evidence; the controller binds any recorded Verdict. Neither grants Approval or publishes. |
 | Attempt isolation | DSH's own Sandbox plugin, the `sandbox` row; not a System package | Reused, not built. A worktree is not a Sandbox. |
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
@@ -117,7 +117,7 @@ Domain contracts do not import client SDKs, providers, storage implementations
 or process layout. Adapters depend on contracts, not on each other's private
 implementation. The composition root is the place that knows which concrete
 implementations to use. An MCP task projection is a view of Work, not another
-ledger. A scheduler remains a caller.
+ledger. A scheduler acts as a Coordinator.
 
 Split a package only for a distinct dependency, lifecycle, distribution or trust
 boundary. Compare reuse and small adapters on pinned end-to-end tasks. Document
