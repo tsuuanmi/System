@@ -75,6 +75,8 @@ export interface WorkerPort {
   runtime: string
   /** Identity of the login; defaults to ref. */
   login?: string
+  /** Maximum simultaneous Attempts for this login; absent means one. Shared logins use the smallest limit. */
+  concurrency?: number
   /** End processes left by an earlier Host; true only when none remain. */
   settle?(attempt: string): Promise<boolean>
   capabilities: readonly string[]

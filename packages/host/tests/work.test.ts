@@ -218,10 +218,10 @@ test('a candidate that fails the Check is not integrated: the Work fails and no 
 })
 
 test('a Host killed under a running Attempt comes back with the same Work, its Attempt marked lost, and carries on with the next Work', { timeout: 240_000 }, async (t) => {
-  const { dir, home, repo } = site(t, [], 2)
+  const { dir, home, repo } = site(t, [], 3)
   const pids = join(dir, 'pids')
   const first = await serve(t, home)
-  assert.equal((await call(socketPath(home), 'host.status', {})).slots, 2)
+  assert.equal((await call(socketPath(home), 'host.status', {})).slots, 3)
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Never finishes.', { mode: 'hang', pids }) })
   for (let waited = 0; !existsSync(pids) && waited < 60_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
   assert.equal((await call(socketPath(home), 'work.show', { work: receipt.work })).waiting, 'the Worker claude-code/1 on step implement')

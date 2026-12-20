@@ -107,11 +107,17 @@ row should have.
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home. |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
 | `allowedDomains` | `[]` | With the sandbox on: domains its commands may reach. None: no network. |
+| `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins to run on, one Worker each: [Accounts](#accounts). |
 
 ### Accounts
 
-An Account is one login of the CLI other than the operator's own.
+An Account is one login of the CLI other than the operator's own. Both Runtime
+rows pass its `maxConcurrentAttempts` as `WorkerPort.concurrency`. Workers sharing
+one login share the smallest limit: Claude Code identifies it by `tokenRef`, Codex
+by the resolved `home`. The operator's own Claude Code login stays at one Attempt,
+regardless of the row's default. Host Slots also bound Worker Attempts; Checks use
+the separate `work.checks` limit ([controller](../work/README.md#slots-ownership-and-restart)).
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -119,6 +125,7 @@ An Account is one login of the CLI other than the operator's own.
 | `tokenRef` | required | The name under which the credentials service holds the login's token. |
 | `models` | `{}` | The model of each tier: `economy`, `standard`, `frontier`. The Worker offers `tier.<name>` for each tier mapped, and a Work submitted with a tier goes only to a Worker that offers it. Without a tier the Worker runs `standard`, else the row's `model`. |
 | `capabilities` | `[develop.implement]` | The steps the Account may take. |
+| `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. |
 | `configDir` | `accounts/<ref>` in the Host home | The CLI's own directory for this login (`CLAUDE_CONFIG_DIR`): its sessions and settings. |
 
 The token is the one `claude setup-token` prints for that login. It goes in
@@ -299,6 +306,7 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | `timeoutMinutes` | `60` | The backstop for one Attempt. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. |
 | `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write`. |
+| `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins, one Worker each. |
 
 An unknown or wrong field is refused with its name. An Account:
@@ -309,6 +317,7 @@ An unknown or wrong field is refused with its name. An Account:
 | `home` | `accounts/<ref>` in the Host home | The login's `CODEX_HOME`; a relative path is taken from `accounts` there. Created with mode 0700 when missing. It must be writable and stay the same directory: the CLI refreshes `auth.json` and keeps other state beside it. |
 | `models` | `{}` | `economy`, `standard`, `frontier`; a tier mapped is a `tier.<name>` capability. Without a tier the Worker runs `standard`, else no `-m`. |
 | `capabilities` | `[develop.implement]` | The steps the Account may take. |
+| `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. |
 
 Sign in once, per Account: `CODEX_HOME=<home> codex login --device-auth`. A home with
 no `auth.json` fails the Attempt as `signed-out` before the CLI is started. Nothing of

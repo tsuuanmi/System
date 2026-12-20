@@ -69,9 +69,9 @@ const passing = (request: CheckRequest, over: Partial<CheckResult> = {}): CheckR
   ...over,
 })
 
-async function start(slots?: number, listed: string[] = [], publishing = false): Promise<void> {
+async function start(slots?: number, listed: string[] = [], publishing = false, checks?: number): Promise<void> {
   process.env.DSH_HOME = home
-  ctx = await boot('work-test', profile, [{ id: 'work', config: { ...(slots === undefined ? {} : { slots }), workspaces: [{ path: repo, name: 'named', check: CHECK, ...(publishing ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}) }, { path: stranger, check: CHECK }, { path: thirdRepo, check: CHECK }, ...listed.map(path => ({ path, check: CHECK }))] } }])
+  ctx = await boot('work-test', profile, [{ id: 'work', config: { ...(slots === undefined ? {} : { slots }), ...(checks === undefined ? {} : { checks }), workspaces: [{ path: repo, name: 'named', check: CHECK, ...(publishing ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}) }, { path: stranger, check: CHECK }, { path: thirdRepo, check: CHECK }, ...listed.map(path => ({ path, check: CHECK }))] } }])
   const mounted = ctx.get('work')
   assert.ok(mounted, 'the work row provides ctx.work')
   work = mounted
@@ -420,104 +420,135 @@ test('Works take their turn one at a time, and each says what it is waiting for'
   registered()
 })
 
-test('two slots run independent Works, hold repositories through Checks, serialize Checks, and skip blocked Works', { timeout: 30_000 }, async () => {
+/** Wait for observable controller progress; the stand-ins stay open until explicitly released. */
+async function until(predicate: () => boolean): Promise<void> {
+  const deadline = Date.now() + 5_000
+  while (!predicate() && Date.now() < deadline) await new Promise<void>(done => setImmediate(done))
+  assert.ok(predicate(), JSON.stringify(work.list()))
+}
+
+test('three slots run same-repository worktrees on pinned bases and Checks obey their configured count', { timeout: 30_000 }, async () => {
   await ctx.fiber.dispose()
   const linked = join(scratch, 'linked')
-  await addWorktree(repo, linked, (await head())!)
   const unlisted = join(scratch, 'unlisted')
+  await addWorktree(repo, linked, (await head())!)
   await addWorktree(repo, unlisted, (await head())!)
-  await start(2, [linked])
-  await assert.rejects(submit({ repository: unlisted }), refused(/is not a workspace of this Host/))
-  const workerReleases = new Map<string, () => void>()
-  const checkReleases = new Map<string, () => void>()
-  const original = behave.worker
-  behave.worker = async (request, ref) => {
-    await new Promise<void>(done => workerReleases.set(request.work, done))
-    return request.produces === 'text' ? { status: 'succeeded', text: 'proposal' } : original(request, ref)
+  for (const checks of [undefined, 2]) {
+    await start(3, [linked], false, checks)
+    await assert.rejects(submit({ repository: unlisted }), refused(/is not a workspace of this Host/))
+    const limit = checks ?? 1
+    assert.equal(work.capacity().slots, 3)
+    const workerReleases = new Map<string, () => void>()
+    const checkReleases = new Map<string, () => void>()
+    const trees = new Map<string, string>()
+    const others = [registerWorker('fake/2'), registerWorker('fake/3'), registerWorker('fake/4')]
+    behave.worker = async request => {
+      const tree = join(scratch, request.attempt)
+      await addWorktree(request.base!.repository, tree, request.base!.commit)
+      trees.set(request.work, tree)
+      try {
+        await new Promise<void>(done => { workerReleases.set(request.work, done); request.signal.addEventListener('abort', () => done(), { once: true }); if (request.signal.aborted) done() })
+        writeFileSync(join(tree, 'added.txt'), request.work)
+        return { status: 'succeeded', change: await captureTree(request.base!.repository, tree, request.base!.commit, 'a change') }
+      } finally {
+        await removeWorktree(request.base!.repository, tree)
+      }
+    }
+    behave.check = async request => {
+      await new Promise<void>(done => { checkReleases.set(request.work, done); request.signal.addEventListener('abort', () => done(), { once: true }); if (request.signal.aborted) done() })
+      return passing(request)
+    }
+    try {
+      const first = await submit()
+      await until(() => workerReleases.has(first.work))
+      // A different exact base is also pinned while the first Work is running.
+      const otherBase = await change(first.base!, 'base.txt')
+      const second = await submit({ repository: linked, ref: otherBase.commit })
+      const third = await submit()
+      await until(() => workerReleases.size === 3)
+      const fourth = await submit()
+      assert.match(work.show(fourth.work)?.waiting ?? '', /a slot: 3 of 3 taken/)
+      assert.equal(new Set(trees.values()).size, 3)
+      for (const receipt of [first, second, third]) {
+        assert.equal(await resolve(trees.get(receipt.work)!, 'HEAD'), receipt.base!.commit)
+      }
+      workerReleases.get(first.work)!()
+      await until(() => checkReleases.has(first.work))
+      workerReleases.get(second.work)!()
+      await until(() => work.show(second.work)?.steps[0]?.state === 'succeeded' && checkReleases.size === limit)
+      workerReleases.get(third.work)!()
+      await until(() => checkReleases.size === limit && work.show(third.work)?.steps[0]?.state === 'succeeded' && workerReleases.has(fourth.work))
+      assert.match(work.show(third.work)?.waiting ?? '', new RegExp(`a Check: ${limit} of ${limit} running`))
+      behave.check = async request => passing(request)
+      for (const release of checkReleases.values()) release()
+      workerReleases.get(fourth.work)!()
+      for (const receipt of [first, second, third, fourth]) {
+        const done = await finished(receipt.work)
+        assert.equal(done.status, 'succeeded')
+        assert.equal(done.candidate!.parent, receipt.base!.commit)
+        assert.equal(await branch(receipt.work), done.candidate!.commit)
+      }
+    } finally {
+      for (const release of workerReleases.values()) release()
+      for (const release of checkReleases.values()) release()
+      others.forEach(remove => remove())
+      await ctx.fiber.dispose()
+    }
   }
-  behave.check = async request => {
-    await new Promise<void>(done => checkReleases.set(request.work, done))
-    return passing(request)
-  }
-  const other = registerWorker('fake/2')
-  const thirdWorker = registerWorker('fake/3')
-  const proseWorker = registerWorker('fake/4', ['brainstorm.idea', 'brainstorm.synthesis'])
-  const until = async (predicate: () => boolean) => {
-    for (let n = 0; n < 500 && !predicate(); n++) await new Promise(done => setTimeout(done, 10))
-    assert.ok(predicate(), JSON.stringify(work.list()))
-  }
+  await start()
+})
+
+test('a login shares its smallest concurrency across Workers and defaults to one Attempt', { timeout: 30_000 }, async () => {
+  await ctx.fiber.dispose()
+  await start(4)
+  unregister.worker()
+  const releases = new Map<string, () => void>()
+  let quotaAsked = 0
+  const port = (ref: string, concurrency?: number) => work.registerWorker({
+    ref, login: 'one-login', concurrency, runtime: 'fake', capabilities: ['develop.implement'],
+    quota: async () => { quotaAsked++; return {} },
+    run: async request => {
+      await new Promise<void>(done => { releases.set(request.work, done); request.signal.addEventListener('abort', () => done(), { once: true }); if (request.signal.aborted) done() })
+      return { status: 'succeeded', report, change: await change(request.base!, `${request.work}.txt`) }
+    },
+  })
+  let removeA = port('alias-a', 3)
+  let removeB = port('alias-b', 2)
   try {
     const first = await submit()
-    await until(() => workerReleases.has(first.work))
     const second = await submit({ repository: stranger })
-    await until(() => workerReleases.has(second.work))
+    await until(() => releases.size === 2)
+    const record = ctx.storageDomain.get('system_work')!.table('work').get(first.work) as import('../src/record.ts').WorkRecord
+    const dispatched = record.events.find(event => event.type === 'dispatched')
+    assert.equal(dispatched?.type === 'dispatched' ? dispatched.login : undefined, 'one-login')
+    const before = quotaAsked
     const third = await submit({ repository: thirdRepo })
-    const same = await submit({ repository: linked })
-    const prose = await work.submit({ workflow: 'brainstorm', task: { title: 'Third', goal: 'Third independent Work' } })
-    assert.equal(seen.worker.length, 2, 'both entered before either was released; the third has not')
-    assert.match(work.show(third.work)?.waiting ?? '', /slot.*2/)
-    assert.match(work.show(prose.work)?.waiting ?? '', /slot.*2/)
-    assert.match(work.show(same.work)?.waiting ?? '', new RegExp(`repository.*${first.work}`))
-    workerReleases.get(first.work)!()
-    await until(() => checkReleases.has(first.work) && workerReleases.has(third.work))
-    assert.equal(seen.worker.length, 3, 'a Check uses no slot, so the third repository starts')
-    workerReleases.get(second.work)!()
-    await until(() => work.show(second.work)?.steps[0]?.state === 'succeeded' && workerReleases.has(prose.work))
-    assert.equal(checkReleases.size, 1)
-    assert.match(work.show(second.work)?.waiting ?? '', /Check.*first|Check.*w-/)
-    assert.match(work.show(same.work)?.waiting ?? '', new RegExp(`repository.*${first.work}`))
-    // Finish the Checks and release the repository before its next Work enters.
-    behave.check = async request => passing(request)
-    workerReleases.get(third.work)!()
-    checkReleases.get(first.work)!()
-    await until(() => workerReleases.has(same.work))
-    assert.equal(work.show(first.work)?.status, 'succeeded')
-    assert.ok(await branch(first.work), 'repository is held through branch creation')
-    behave.worker = async request => request.produces === 'text' ? { status: 'succeeded', text: 'proposal' } : original(request, 'fake')
-    workerReleases.get(same.work)!()
-    workerReleases.get(prose.work)!()
-    await Promise.all([finished(first.work), finished(second.work), finished(third.work), finished(same.work), finished(prose.work)])
-    other(); thirdWorker(); proseWorker(); unregister.worker()
-    let releaseShared!: () => void
-    let sharedEntered = 0
-    let quotaAsked = 0
-    const port = (ref: string) => work.registerWorker({
-      ref, login: 'one-login', runtime: 'fake', capabilities: ['develop.implement'],
-      quota: async () => { quotaAsked++; return {} },
-      run: async request => {
-        sharedEntered++
-        if (sharedEntered === 1) await new Promise<void>(done => { releaseShared = done; workerReleases.set('shared', done) })
-        return { ...(await original(request, ref)), report }
-      },
-    })
-    const aliasA = port('alias-a')
-    const loginFirst = await submit()
-    await until(() => !!releaseShared)
-    const dispatched = (ctx.storageDomain.get('system_work')!.table('work').get(loginFirst.work) as import('../src/record.ts').WorkRecord).events.find(event => event.type === 'dispatched')
-    assert.equal(dispatched?.type === 'dispatched' ? dispatched.login : undefined, 'one-login', 'the record carries the login the Attempt holds')
-    const aliasB = port('alias-b')
-    const askedBefore = quotaAsked
-    const loginSecond = await submit({ repository: stranger })
-    await new Promise(done => setTimeout(done, 30))
-    assert.equal(sharedEntered, 1)
-    assert.match(work.show(loginSecond.work)?.waiting ?? '', /Account.*one-login/)
-    assert.equal(quotaAsked, askedBefore, 'a running login is never asked for quota, even through another Worker')
-    // The busy login would rank above this one, but an idle capable Worker takes the move now.
+    assert.equal(work.show(third.work)?.waiting, 'an Account: one-login runs 2 of 2 Attempts')
+    assert.equal(releases.size, 2)
+    assert.equal(quotaAsked, before, 'a full login is not asked for quota')
     const idle = registerWorker('idle')
-    behave.worker = original
-    await finished(loginSecond.work)
-    assert.equal(seen.worker.at(-1)?.work, loginSecond.work)
-    assert.equal(quotaAsked, askedBefore, 'choosing an idle Worker still does not ask the busy login')
-    releaseShared()
-    await finished(loginFirst.work)
-    aliasA(); aliasB(); idle()
-    unregister.worker = registerWorker()
+    try {
+      await finished(third.work)
+      assert.equal(seen.worker.at(-1)?.work, third.work, 'an idle login starts ahead of a full one')
+      assert.equal(quotaAsked, before, 'the full login is still not asked for quota')
+    } finally { idle() }
+    for (const receipt of [first, second]) releases.get(receipt.work)!()
+    await Promise.all([first, second, third].map(receipt => finished(receipt.work)))
+    removeA(); removeB()
+    releases.clear()
+    removeA = port('default-a')
+    removeB = port('default-b', 3)
+    const one = await submit()
+    await until(() => releases.has(one.work))
+    const two = await submit({ repository: stranger })
+    assert.match(work.show(two.work)?.waiting ?? '', /an Account: one-login runs 1 of 1 Attempts/)
+    releases.get(one.work)!()
+    await until(() => releases.has(two.work))
+    releases.get(two.work)!()
+    await Promise.all([finished(one.work), finished(two.work)])
   } finally {
-    behave.worker = original
-    behave.check = async request => passing(request)
-    for (const release of workerReleases.values()) release()
-    for (const release of checkReleases.values()) release()
-    other(); thirdWorker(); proseWorker()
+    for (const release of releases.values()) release()
+    removeA(); removeB()
     await ctx.fiber.dispose()
     await start()
   }
@@ -630,7 +661,7 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   const stored = ctx.storageDomain.get('system_work')!.table('work')
   const admission = (stored.get(baseline.id)! as import('../src/record.ts').WorkRecord).events[0]
   await ctx.fiber.dispose()
-  for (const slots of [1, 2]) {
+  for (const slots of [1, 3]) {
     await start(slots)
     // Seed a dispatch left by a killed Host, then reopen the same ledger.
     const orphan = `orphan-${slots}`
@@ -639,6 +670,13 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
       { ...admission, at: '2020-01-01T00:00:00.000Z', key: orphan, request: orphan },
       { type: 'dispatched', at: '2020-01-01T00:00:01.000Z', step: 'implement', attempt, worker: 'missing', login: 'shared' },
     ] })
+    const extra = `extra-${orphan}`
+    const extraAttempt = `${extra}.implement.1`
+    if (slots === 3) await ctx.storageDomain.get('system_work')!.table('work').put(extra, { id: extra, events: [
+      { ...admission, at: '2020-01-01T00:00:00.000Z', key: extra, request: extra },
+      { type: 'dispatched', at: '2020-01-01T00:00:01.000Z', step: 'implement', attempt: extraAttempt, worker: 'missing', login: 'shared' },
+    ] })
+    const held = slots === 3 ? [attempt, extraAttempt] : [attempt]
     await ctx.fiber.dispose()
     await start(slots)
     const independent = registerWorker('independent', ['brainstorm.idea', 'brainstorm.synthesis'])
@@ -646,40 +684,40 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
     const sameRepo = await submit()
     let aliasRuns = 0
     let aliasQuotas = 0
-    const sameLogin = work.registerWorker({ ref: 'shared-worker', login: 'shared', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'tier.economy'], run: async () => { aliasRuns++; return { status: 'succeeded', text: 'proposal' } }, quota: async () => { aliasQuotas++; return {} } })
+    const sameLogin = work.registerWorker({ ref: 'shared-worker', login: 'shared', concurrency: slots === 3 ? 2 : 1, runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'tier.economy'], run: async () => { aliasRuns++; return { status: 'succeeded', text: 'proposal' } }, quota: async () => { aliasQuotas++; return {} } })
     const loginWork = await work.submit({ workflow: 'brainstorm', tier: 'economy', task: { title: orphan, goal: 'Same login' } })
     assert.equal(work.show(orphan)?.steps[0]?.attempts[0]?.status, 'running')
-    assert.deepEqual(work.capacity().unconfirmed, [attempt])
-    assert.match(work.show(sameRepo.work)?.waiting ?? '', new RegExp(`repository.*${orphan}.*${attempt}`))
-    assert.ok(!seen.worker.some(request => request.attempt === attempt), 'the orphan is never dispatched twice')
+    assert.deepEqual(work.capacity().unconfirmed.sort(), held.slice().sort())
+    if (slots === 1) assert.match(work.show(sameRepo.work)?.waiting ?? '', /a slot: 1 of 1 taken/)
+    assert.ok(!seen.worker.some(request => held.includes(request.attempt)), 'the orphan is never dispatched twice')
     if (slots === 1) assert.match(work.show(other.work)?.waiting ?? '', /slot.*earlier Host/)
-    if (slots === 2) {
-      for (let n = 0; n < 500 && !seen.worker.some(request => request.work === other.work); n++) await new Promise(done => setTimeout(done, 10))
+    if (slots === 3) {
+      await until(() => seen.worker.some(request => request.work === other.work))
       assert.ok(seen.worker.some(request => request.work === other.work), 'an independent Work starts beside the orphan')
     }
-    if (slots === 2) assert.match(work.show(loginWork.work)?.waiting ?? '', new RegExp(`Account.*${attempt}.*earlier Host`))
+    if (slots === 3) await Promise.all([finished(other.work), finished(sameRepo.work)])
+    if (slots === 3) assert.match(work.show(loginWork.work)?.waiting ?? '', new RegExp(`Account: shared runs 2 of 2 Attempts.*${attempt}.*earlier Host`))
     assert.equal(aliasRuns, 0)
     assert.equal(aliasQuotas, 0)
     let mode: 'false' | 'throw' | 'true' = 'false'
     let asked = 0
-    const noSettle = work.registerWorker({ ref: 'missing', login: 'shared', runtime: 'fake', capabilities: [], run: async () => { throw new Error('never') } })
-    await new Promise(done => setTimeout(done, 20))
-    assert.deepEqual(work.capacity().unconfirmed, [attempt], 'a port without settle holds its Attempt')
+    const noSettle = work.registerWorker({ ref: 'missing', login: 'shared', concurrency: slots === 3 ? 2 : 1, runtime: 'fake', capabilities: [], run: async () => { throw new Error('never') } })
+    assert.deepEqual(work.capacity().unconfirmed.sort(), held.slice().sort(), 'a port without settle holds its Attempt')
     noSettle()
-    const port = work.registerWorker({ ref: 'missing', login: 'shared', runtime: 'fake', capabilities: [], run: async () => { throw new Error('never redispatch') }, settle: async () => { asked++; if (mode === 'throw') throw new Error('unconfirmed'); return mode === 'true' } })
-    const wait = async (predicate: () => boolean) => {
-      for (let n = 0; n < 600 && !predicate(); n++) await new Promise(done => setTimeout(done, 10))
-      assert.ok(predicate())
-    }
-    await wait(() => asked >= 1)
+    const port = work.registerWorker({ ref: 'missing', login: 'shared', concurrency: slots === 3 ? 2 : 1, runtime: 'fake', capabilities: [], run: async () => { throw new Error('never redispatch') }, settle: async () => { asked++; if (mode === 'throw') throw new Error('unconfirmed'); return mode === 'true' } })
+    await until(() => asked >= 1)
     assert.equal(work.show(orphan)?.steps[0]?.attempts[0]?.status, 'running', 'false keeps the Attempt')
     mode = 'throw'
-    await wait(() => asked >= 2)
+    await until(() => asked >= 2)
     assert.equal(work.show(orphan)?.steps[0]?.attempts[0]?.status, 'running', 'throw keeps the Attempt')
     mode = 'true'
     const lost = await finished(orphan)
     assert.equal(lost.reason, 'the Host stopped while the Attempt was running')
     assert.equal(lost.steps[0]?.attempts[0]?.status, 'lost')
+    if (slots === 3) {
+      const lostExtra = await finished(extra)
+      assert.equal(lostExtra.steps[0]?.attempts[0]?.status, 'lost')
+    }
     await finished(loginWork.work)
     assert.ok(aliasRuns > 0)
     port(); sameLogin(); independent()
@@ -700,18 +738,19 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   await ctx.fiber.dispose()
   await start(2)
   const besideCheck = await submit({ repository: stranger })
-  const repositoryWait = await submit()
-  for (let n = 0; n < 500 && work.show(besideCheck.work)?.steps[0]?.state !== 'succeeded'; n++) await new Promise(done => setTimeout(done, 10))
+  const sameRepository = await submit()
+  await until(() => work.show(besideCheck.work)?.steps[0]?.state === 'succeeded')
   assert.equal(work.show(besideCheck.work)?.steps[0]?.state, 'succeeded', 'an orphan Check holds no Slot')
-  assert.match(work.show(besideCheck.work)?.waiting ?? '', new RegExp(`Check.*${checkAttempt}`))
-  assert.match(work.show(repositoryWait.work)?.waiting ?? '', new RegExp(`repository.*${checkAttempt}`))
+  assert.match(work.show(besideCheck.work)?.waiting ?? '', new RegExp(`a Check: 1 of 1 running.*${checkAttempt}.*earlier Host`))
+  await until(() => work.show(sameRepository.work)?.steps[0]?.state === 'succeeded')
+  assert.match(work.show(sameRepository.work)?.waiting ?? '', /a Check: 1 of 1 running/)
   assert.deepEqual(work.capacity().unconfirmed, [checkAttempt])
   unregister.check()
   unregister.check = work.registerCheck({ run: request => behave.check(request), settle: async attempt => attempt === checkAttempt })
   const lostCheck = await finished(checkOrphan)
   assert.equal(lostCheck.steps[1]?.attempts[0]?.status, 'lost')
   assert.equal(lostCheck.check, undefined)
-  await Promise.all([finished(besideCheck.work), finished(repositoryWait.work)])
+  await Promise.all([finished(besideCheck.work), finished(sameRepository.work)])
   await ctx.fiber.dispose()
   await start()
 })

@@ -157,6 +157,14 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Consequences
 
+- The `work` row sets the Host's Slots and concurrent Checks with `slots` and
+  `checks`, positive whole numbers defaulting to 1. An Account inherits its row's
+  `maxConcurrentAttempts` (default 1), and may override it; Workers sharing a login
+  share the smallest limit. Works on one repository run side by side in separate
+  worktrees on pinned bases and get separate branches. Shared ref writes stay in
+  the controller's lane. An unconfirmed Attempt from an earlier Host counts
+  against its login and Slots, or against Checks, until confirmed stopped.
+
 - Structured Tasks, criterion reports, publishing and repairs are implemented.
   Publishing runs after the terminal result is stored, outside the record lane,
   taking no Slot and holding no repository. Its outcomes, destination, pushed
@@ -197,6 +205,10 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
   from the report, is a reason to change it here.
 
 ## Changes
+
+- 2026-12-20: Configure Account concurrency, Host Slots and concurrent Checks;
+  allow Works of one repository side by side while serializing shared ref writes,
+  so many Tasks can progress together without releasing unconfirmed Attempts.
 
 - 2026-12-20: Publish readable Markdown with the Task unchanged and Worker
   statements inert, so model text cannot notify people or close issues.
