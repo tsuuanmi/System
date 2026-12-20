@@ -226,9 +226,9 @@ const blockHeader = /^Citation check \(citations, version \d+\) of step (\S+), s
 const marker = '\n\n---\nCitation check ('
 const labelPattern = /\[([^\s\[\]:]+):([0-9]+)\]/g
 
-/** The text a citation result block was appended to, and the labels its blocks list as found. */
+/** The text the check appended its block to, and the labels that block lists as found: the last block counts. */
 function checkedText(text: string): { checked: string; found: Map<string, Set<number>> } {
-  const at = text.indexOf(marker)
+  const at = text.lastIndexOf(marker)
   const found = new Map<string, Set<number>>()
   let step: string | undefined
   for (const line of text.slice(at < 0 ? text.length : at).split(/\r?\n/)) {
@@ -251,17 +251,46 @@ export function writeQuotations(input: { text: string }, checkedTexts: { text: s
       sources.set(step, { passages, found: numbers })
     }
   }
-  const out: string[] = []
-  for (const line of input.text.split(/\r?\n/)) {
+  const lines = input.text.split(/\r?\n/)
+  const labelsOf = (line: string) => {
     const trimmed = line.trimStart()
     const labels = trimmed.startsWith('>') ? [...trimmed.slice(1).matchAll(labelPattern)] : []
-    if (!labels.length || trimmed.slice(1).replace(labelPattern, '').trim()) { out.push(line); continue }
-    for (const [label, step, n] of labels as unknown as [string, string, string][]) {
+    return labels.length && !trimmed.slice(1).replace(labelPattern, '').trim() ? labels as unknown as [string, string, string][] : undefined
+  }
+  const empty = (line: string) => line.trimStart().startsWith('>') && !line.trimStart().slice(1).trim()
+  const out: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    if (empty(lines[i]!)) {
+      let end = i
+      while (end < lines.length && empty(lines[end]!)) end++
+      const edge = (i > 0 && labelsOf(lines[i - 1]!)) || (end < lines.length && labelsOf(lines[end]!))
+      if (!edge) out.push(...lines.slice(i, end))
+      i = end - 1
+      continue
+    }
+    const first = labelsOf(lines[i]!)
+    if (!first) { out.push(lines[i]!); continue }
+    const group = [...first]
+    for (let j = i + 1; j < lines.length; j++) {
+      let k = j
+      while (k < lines.length && empty(lines[k]!)) k++
+      const next = k < lines.length ? labelsOf(lines[k]!) : undefined
+      if (!next) break
+      group.push(...next)
+      i = j = k
+    }
+    const quotations: { lines: string[]; address: string }[] = []
+    for (const [label, step, n] of group) {
       const source = sources.get(step)
       const passage = source?.found.has(Number(n)) ? source.passages[Number(n) - 1] : undefined
       if (!passage?.address) return { reason: `label ${label} is not listed as found in a citation check given to this step` }
+      const last = quotations.at(-1)
+      if (last?.address === passage.address) last.lines.push('>', ...passage.lines)
+      else quotations.push({ lines: [...passage.lines], address: passage.address })
+    }
+    for (const { lines: words, address } of quotations) {
       if (out.length && out.at(-1) !== '') out.push('')
-      out.push(...passage.lines, '', `Source: ${passage.address}`)
+      out.push(...words, '', `Source: ${address}`)
     }
   }
   return { text: out.join('\n') }

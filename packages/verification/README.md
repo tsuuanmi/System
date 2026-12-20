@@ -48,12 +48,19 @@ text from `inputs`, and return it unchanged followed by their result block.
   Aborting either Worker cancels its Attempt and stops fetches.
 - `citations.quote` fetches nothing and uses no model. It reads two or more texts: the first is the
   text to complete, the others carry a citation result block. In the first, a quotation line that
-  holds nothing but labels is replaced, label by label, by the passage as its checked text wrote it
-  (its quotation lines), an empty line and `Source:` with the passage's address; every other line is
-  returned as written. The passage and address are read from the checked text by the label's number,
-  not from the block. A label that no given block lists as found fails the step and the reason names
-  it. `research` runs it after `synthesis`, reading `synthesis`, `lane-a.citations` and
-  `lane-b.citations`, so the synthesis never writes a quotation, and the gate checks the result.
+  holds nothing but labels (a label line) is replaced by quotations of the labelled passages; every
+  other line is returned as written. An empty quotation line (`>` and nothing else) directly before
+  or after a label line, or between two, is dropped, and label lines with nothing between them but
+  such lines form one group. A group's labels are taken in order: passages next to each other with
+  the same address form one quotation (each passage as its checked text wrote it, one empty
+  quotation line between passages, an empty line and one `Source:` line with the address), and a
+  passage with another address starts a new quotation. Label lines with other text between them are
+  separate groups. Only the block the check appended, the last one in a checked text, lists labels;
+  a block inside the report gives none, and the checked text is what stands before that block. The
+  passage and address are read from the checked text by the label's number, not from the block. A
+  label that no given block lists as found fails the step and the reason names it. `research` runs
+  it after `synthesis`, reading `synthesis`, `lane-a.citations` and `lane-b.citations`, so the
+  synthesis never writes a quotation, and the gate checks the result.
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white
 space before `>` and `Source:` is ignored. A `Source:` line follows after at most one empty
