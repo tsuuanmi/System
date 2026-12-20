@@ -9,7 +9,7 @@ decided-by: [ADR-0001, ADR-0009]
 # System Architecture
 
 Proposed architecture. System owns Work, evidence, authorization and recovery.
-Coordinators act for the operator; execution tools do not own Work or
+Callers coordinate with the operator; execution tools do not own Work or
 decide whether it is accepted. System builds on DSH and Cordis for composition
 and on the MCP SDK at the caller boundary ([Stack and reuse](#stack-and-reuse));
 Work, evidence, authority and recovery remain System's own and independent of
@@ -23,13 +23,13 @@ caller, the Work control plane and its replaceable execution capabilities.
 
 ```mermaid
 flowchart TB
-    Coordinator["Claude Projects / Coordinator<br/>Example Coordinator for intent and coordination"]
+    Caller["Claude Projects / Coordinator<br/>Example caller for intent and coordination"]
     Plan["Research planning (optional)<br/>Proposes a strategy and an experiment plan"]
     Core["System<br/>Work · Artifact · Verifier<br/>Admission, capability matching, provenance, recovery and verification"]
 
-    Coordinator -.->|"Requests advice"| Plan
-    Plan -.->|"Returns a proposal"| Coordinator
-    Coordinator -->|"Submits authorized Work through MCP"| Core
+    Caller -.->|"Requests advice"| Plan
+    Plan -.->|"Returns a proposal"| Caller
+    Caller -->|"Submits authorized Work through MCP"| Core
 
     subgraph Execution["Execution capabilities"]
       direction TB
@@ -50,7 +50,7 @@ flowchart TB
     classDef optional fill:#fff3db,stroke:#9b6b28,color:#3f2704,stroke-dasharray:5 4
     classDef core fill:#dce8ff,stroke:#365d9e,color:#14284a,stroke-width:2px
     classDef execution fill:#eaf5ef,stroke:#4e7864,color:#183c2a
-    class Coordinator caller
+    class Caller caller
     class Plan optional
     class Core core
     class Coding,Web,Models,Tools execution
@@ -61,7 +61,7 @@ the coordinator, "Professor" and Workers arrangement Anthropic has described
 for multi-agent research; here the Workers may differ in provider, model,
 Runtime and Machine. Claude Projects is an example, not a required provider.
 The planner offers advice; it does not admit Work,
-approve results or dispatch Workers. The Coordinator can submit directly without it.
+approve results or dispatch Workers. The caller can submit directly without it.
 System dispatches only when capability, data access, environment and authority
 match. Each execution path in the diagram is a candidate, not proof of support.
 
@@ -72,7 +72,7 @@ the boxes are responsibilities, not separate processes. The [placement map](comp
 
 ```mermaid
 flowchart TB
-    Coordinator["Coordinator"] -->|"Submit and observe"| API
+    Caller["Caller"] -->|"Submit and observe"| API
     Operator["Operator channel"] -->|"Confirm exact request"| API
     subgraph Host["System Host"]
         API["Versioned caller operations"] -->|"Authenticated request"| Work["Work controller"]
@@ -102,8 +102,8 @@ Changing a definition does not rewrite admitted Work.
 
 Workflows may compose Workers, verifiers and effects; they cannot acquire
 credentials, install a dependency, grant egress or authorize an effect.
-A schedule acts as a Coordinator under preauthorized rules, not a second planner or
-Work ledger. The Host resumes admitted Work; only the Coordinator selects Items.
+A schedule is a caller under preauthorized rules, not a second planner or
+Work ledger. The Host resumes admitted Work; only the caller selects Items.
 
 ## From submission to evidence
 
@@ -112,7 +112,7 @@ external effect. Some Work only delivers an Artifact.
 
 ```mermaid
 sequenceDiagram
-    participant C as Coordinator
+    participant C as Caller
     participant H as Work controller
     participant W as Worker
     participant V as Verifier
@@ -204,7 +204,7 @@ qualification.
 | Config schema | schemastery, zod | The schemas of Tasks, Workflows and caller operations. |
 | Caller boundary | Official MCP SDK | The caller operations, their receipts and the Approval path. |
 | Workers | Claude Code, and Codex since its adapter carried one Work end to end. Antigravity and website Workers require separate qualification: Gemini through its web protocol first, then ChatGPT; a browser transport comes later ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md)). | Runtime adapters and the choice of Worker for each step. |
-| Callers | Claude Code for the first slice; Claude Projects as a target client | Nothing: a Coordinator coordinates, the Host owns Work. |
+| Callers | Claude Code for the first slice; Claude Projects as a target caller | Nothing: a caller coordinates, the Host owns Work. |
 | Repository work | git worktrees, GitHub pull requests | Exact capture of a change and its merge after the Check. |
 | Timers | systemd | Nothing: a timer starts a caller. |
 | Toolchain | Node.js, pnpm, TypeScript | Nothing. |

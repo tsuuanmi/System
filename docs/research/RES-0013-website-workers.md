@@ -59,10 +59,11 @@ live System Worker. No website Worker package is implemented here.
   rate. The operator accepts possible terms violations and Account restrictions;
   this is not evidence of provider permission.
 
-## Measured observations supplied by the operator
+## Observations of an earlier website runtime
 
-Source: the operator's 2026-12-20 account of a website runtime's Attempt records,
-covering 2026-11-08 to 2026-12-08; the raw records were not remeasured here.
+Source: counts from the Attempt records of an earlier website runtime of this
+operator, covering 2026-11-08 to 2026-12-08, as summarised on 2026-12-08; the raw
+records were not remeasured here.
 That runtime used one headed Chrome per Account and read rendered pages on both
 websites. Of 500 website Attempts, 474 succeeded, 2 were cancelled and 24 failed:
 17 wrote no output block, 2 drifted at model selection, 2 hit the answer clock,
@@ -76,7 +77,7 @@ These observations describe that runtime, not AGX or the proposed direct route.
 ## Limits
 
 No live request, cookie refresh or recovery has been qualified on this Host.
-Repository features and the operator's measurements do not prove the port works
+Repository features and these observations do not prove the port works
 or that model and mode requests are honoured. Unknown website usage stays unknown.
 The TypeScript package will port AGX's MIT protocol code with its source, revision
 and license retained under [ADR-0001](../decisions/ADR-0001-control-plane-boundaries.md);
@@ -87,14 +88,17 @@ there is no Python at run time. Website drift and credential lifetime remain ris
 - **M0 — Coordinator, live website:** make one request through the ported route on
   the operator's Account; establish how cookies are obtained and refreshed on
   the Host machine; check ChatGPT feasibility live.
-- **M1 — one Work:** add the package and one Gemini website row behind the existing
+- **M1a — one Work:** add the package and one Gemini website row behind the existing
   [`WorkerPort`](../../packages/work/src/ports.ts), off by default, tested against
   a stand-in of the website. Carry it first through `brainstorm`, since `research`
-  does not exist yet. Prove the typed gap: keep the conversation ID in the Attempt
-  record so a Host restart reattaches instead of sending again. Today `settle`
+  does not exist yet. Change nothing in `packages/work`. A Host restart mid-answer
+  sends the step again in a new conversation. Exercise ADR-0006's send, session
+  and unavailability rules.
+- **M1b — the next Work:** keep the conversation ID in the Attempt record so a Host
+  restart reattaches instead of sending again. This is the typed gap: `settle`
   ends local processes only, and `WorkerResult` holds no remote ID. This needs a
   durable recovery contract, not an assumption that stopping a process stops the
-  website request. Exercise ADR-0006's send, session and unavailability rules.
+  website request.
 - **M2 — paired trial:** about ten paired questions against a Claude Code Worker
   with web search. Measure accepted answers per Attempt, failures by class and
   operator minutes, including unsuccessful Attempts in the denominator.

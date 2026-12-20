@@ -10,7 +10,7 @@ that enable them; this page does not repeat them.
 
 | Package | Owns | Rows it gives the Profile |
 | --- | --- | --- |
-| [`api`](api/README.md) | The caller contract: one table of typed operations, their errors and receipts, with no fixed transport. A client's identity claim is not proof of authority. | None; a contract library. |
+| [`api`](api/README.md) | The caller contract: one table of typed operations, their errors and receipts, with no fixed transport. A caller's identity claim is not proof of authority. | None; a contract library. |
 | [`artifacts`](artifacts/README.md) | Immutable Artifact identity, content and provenance. An ID grants no read or export permission. | `artifacts`, which provides the store. Fixed wiring, not a choice. |
 | [`cli`](cli/README.md) | The command-line route to a Host, generated from the table of `api`. | None; a caller. |
 | [`git`](git/README.md) | Exact Git identity, snapshots and isolated worktrees. A worktree is not a Sandbox and grants no merge or publication authority. | None; a library. |
