@@ -351,6 +351,13 @@ the same Task on a scratch Host, 2026-12-20:
 - Its tools reach outside the machine: eight app connectors of the login and a web
   tool. Whether a call to a connector succeeds was not tried.
 - Its instruction file is `AGENTS.md`.
+- With `--disable apps --disable plugins` added to the arguments of `codex exec` (a
+  local edit on the scratch Host, not in the repository; `codex features list` names
+  both) the same Worker is no longer offered the eight app connectors, the twelve
+  skills of plugins or the tools that install plugins.
+- Still offered with those two features disabled: the repository's `lean` and
+  `dsh-doc`, the personal skill from `.agents/skills` of the home directory, the four
+  skills built into the command line, the web tool and image generation.
 - Not tried: the same with the sandbox on, or a Worker of another model.
 
 Neither adapter's Worker is offered a skill of a plugin that
