@@ -7,14 +7,7 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     'You change no repository, and nothing you write to disk is kept.',
     ...(request.base ? [`Your working directory is a git checkout of commit ${request.base.commit}; what you change there is thrown away.`] : []),
     '',
-    `Step: ${request.step}`,
-    ...(request.stepInstructions ? ['', request.stepInstructions.trimEnd()] : []),
-    ...(request.memory ? ['', 'Memory of this Project: facts about it that stay true, written by the operator and by coordinators.', '', request.memory.trimEnd()] : []),
-    '',
-    'Instructions:',
-    request.instructions,
-    ...(request.inputs ?? []).flatMap((input) => ['', `Text of step ${input.step}:`, input.text]),
-    ...(request.evidence ? ['', 'Evidence:', request.evidence.trimEnd()] : []),
+    ...textStepContent(request),
     '',
     `Your working directory is ${worktree}.`,
     'Do not read or change anything outside the working directory.',
@@ -44,4 +37,18 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     'End with the structured result: status "done" when the change is complete, or "blocked" with the reason when you cannot complete it.',
     'Include criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository.',
   ].join('\n')
+}
+
+/** The ordered step, Memory, Task, earlier texts and evidence for a text Worker. */
+export function textStepContent(request: WorkerRequest): string[] {
+  return [
+    `Step: ${request.step}`,
+    ...(request.stepInstructions ? ['', request.stepInstructions.trimEnd()] : []),
+    ...(request.memory ? ['', 'Memory of this Project: facts about it that stay true, written by the operator and by coordinators.', '', request.memory.trimEnd()] : []),
+    '',
+    'Instructions:',
+    request.instructions,
+    ...(request.inputs ?? []).flatMap((input) => ['', `Text of step ${input.step}:`, input.text]),
+    ...(request.evidence ? ['', 'Evidence:', request.evidence.trimEnd()] : []),
+  ]
 }

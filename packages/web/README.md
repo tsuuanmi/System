@@ -34,8 +34,11 @@ An operator's `cordis.patch.yml` replaces the row's whole config:
 
 Modes are `auto`, `fast`, `fast-dynamic`, `thinking`, `pro`, `flash-lite`,
 `flash-plus` and `ultra`. These request website categories, not guaranteed model
-identities. Unknown fields, unsupported modes and duplicate Account references
-stop the row with a named error. There is no endpoint override in the Profile.
+identities. Mode numbers come from AGX at the pinned commit below; the Worker
+does not fetch the live mode list. A reported category that differs from the
+requested category fails the Attempt without returning text, except for `auto`,
+which accepts any reported category. Unknown fields, unsupported modes and
+duplicate Account references stop the row with a named error. There is no endpoint override in the Profile.
 
 ## Cookie credential
 
@@ -62,9 +65,12 @@ file and browser's login files as secrets.
 ## One Attempt
 
 Only `produces: text` without a `base` is accepted. Other requests fail before
-any website access. The Worker imports the shared text-step
-[`prompt`](../runtime/src/prompt.ts), sends it as one BG3 GraphQL HTTP subscription
-in a new conversation, reads the streamed snapshots, and returns the website's
+any website access. The Worker builds a [website prompt](src/prompt.ts) from the
+shared [text-step content](../runtime/src/prompt.ts): the step and its instructions,
+Memory, Task, earlier texts and evidence, followed by a request for Markdown text.
+It includes no working directory, command rules or structured-result instructions.
+The Worker sends it as one BG3 GraphQL HTTP subscription in a new conversation,
+reads the streamed snapshots, and returns the website's
 answer verbatim as `text` (apart from credential redaction). It does not parse
 the answer as a CLI's structured final result.
 
@@ -78,7 +84,10 @@ true because no local process outlives an Attempt.
 It keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
 Accounts are explicit, each has at most one active request, and an uncertain
 send is never repeated. A 5xx, broken stream, timeout or network failure fails
-the Attempt. The sole retry is one explicit HTTP 400 XSRF rejection, after
+the Attempt. Non-website errors include the error class, message and cause code
+when present, with credential redaction. Requests use a package-local Undici
+dispatcher accepting up to 128 KiB of response headers, without a Node flag.
+The sole retry is one explicit HTTP 400 XSRF rejection, after
 refreshing the XSRF token, using the same rejected request body. Missing cookies,
 401/403, UNAUTHENTICATED and an HTML challenge report `signed-out`; a person must
 sign in again. HTTP 429, RESOURCE_EXHAUSTED and AGX's usage-limit codes report
@@ -95,9 +104,20 @@ on `gemini.google.com`; AGX's `DEFAULT_PA_HOST` and SAPISIDHASH authorization
 belong to its other transport and are not sent by `chat_http_mode`.
 
 [`gemini.test.ts`](tests/gemini.test.ts) uses a localhost website stand-in and
-fixed protocol inputs. It does not contact Google. A live run on the operator's
-Account is still unqualified and belongs to the Coordinator, as described by
+fixed protocol inputs. It does not contact Google. Live qualification belongs to
+the Coordinator, as described by
 [RES-0013](../../docs/research/RES-0013-website-workers.md).
+
+## Seen on the live website
+
+On 2026-12-20 the Coordinator ran the Worker on three operator Accounts. All
+three answered and returned a conversation ID. Node's default response-header
+limit rejected the first request with `UND_ERR_HEADERS_OVERFLOW`; allowing
+128 KiB passed. The coding CLI prompt produced an answer wrapped in a JSON
+block with `status`, `text` and `reason`, prompting the website-specific prompt.
+Requested `thinking` was reported as `MODE_CATEGORY_FLASH_LITE`, and `auto` as
+`MODE_CATEGORY_FAST`. Requested `pro` did not complete within 3 minutes.
+Nothing beyond these observations was measured.
 
 ## Known limits
 

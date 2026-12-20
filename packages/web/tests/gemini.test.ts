@@ -8,7 +8,6 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { test, type TestContext } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import type { WorkerPort, WorkerRequest } from '@system/work'
-import { prompt } from '@system/runtime/prompt'
 import { GraphQLStream, sessionFromPage, payload, extension, errorCode, unavailableForCode, isXsrf400, emptyAnswer, summarize } from '../src/protocol.ts'
 import { apply, geminiWorkers, type GeminiConfig } from '../src/gemini.ts'
 
@@ -23,22 +22,23 @@ const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
   memory: 'Keep the scope small.', inputs: [{ step: 'earlier', text: 'An earlier idea.' }],
   evidence: 'Pinned evidence.', signal: new AbortController().signal, ...over,
 })
-const frame = (phase: string, text: string, reported = true) => ({ data: { generate: {
+const frame = (phase: string, text: string, reported: string | false = 'MODE_CATEGORY_THINKING') => ({ data: { generate: {
   phase, turn: { currentTurnIdentifiers: { conversationId: 'c_standin' }, response: {
     selectedResponseId: 'chosen', modelResponses: [
       { responseId: 'other', markdownResponse: 'Do not select this answer.' },
-      { responseId: 'chosen', markdownResponse: text, ...(reported ? { resolvedModeCategory: 'MODE_CATEGORY_THINKING' } : {}) },
+      { responseId: 'chosen', markdownResponse: text, ...(reported ? { resolvedModeCategory: reported } : {}) },
     ],
   } },
 } } })
 
 interface Seen { headers: IncomingMessage['headers']; body: any }
-async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, n: number) => void, cookie: string | null = COOKIE, config: GeminiConfig = {}) {
+async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, n: number) => void, cookie: string | null = COOKIE, config: GeminiConfig = {}, fetchError?: Error) {
   const sent: Seen[] = []
   const visits: string[] = []
   let tokens = 0
   const server = createServer(async (req, res) => {
     visits.push(`${req.method} ${req.url}`)
+    res.setHeader('X-Large-Website-Header', 'h'.repeat(20 * 1024))
     if (req.method === 'GET' && req.url === '/agent') {
       res.setHeader('Content-Type', 'text/html')
       res.end(`<html><script>window.WIZ_global_data = ${JSON.stringify({ cfb2h: 'website-build', eptZe: PREFIX, TuX5cc: 'en-US' })}; var q={"graphqlSubscriptionChatTransportSubscription":"${SIGNATURE}"};</script></html>`)
@@ -74,10 +74,15 @@ async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, 
   }))
   const address = server.address()
   assert.ok(address && typeof address !== 'string')
-  const localFetch: typeof fetch = (input, init) => {
+  const localFetch: typeof fetch = async (input, init) => {
     const url = new URL(String(input))
     assert.equal(url.origin, 'https://gemini.google.com', 'no request can reach an external network')
-    return fetch(`http://127.0.0.1:${address.port}${url.pathname}${url.search}`, init)
+    const response = await fetch(`http://127.0.0.1:${address.port}${url.pathname}${url.search}`, init)
+    if (fetchError && init?.method === 'POST') {
+      await response.body?.cancel()
+      throw fetchError
+    }
+    return response
   }
   const [worker] = geminiWorkers({ accounts, ...config }, { fetch: localFetch, credentials: {
     async resolve(ref) {
@@ -157,7 +162,7 @@ test('cancellation stops the request, the timeout bounds it, and an Account neve
   })
 })
 
-test('a text step returns the streamed answer, reported mode and conversation ID with the shared prompt', { timeout: 10_000 }, async t => {
+test('a text step reads headers over 16 KiB and returns the streamed answer, reported mode and conversation ID', { timeout: 10_000 }, async t => {
   const { worker, sent } = await setup(t)
   const step = request()
   const result = await worker.run(step)
@@ -169,12 +174,40 @@ test('a text step returns the streamed answer, reported mode and conversation ID
   assert.match(result.log!, /requested.*auto/)
   assert.equal(result.usage, undefined)
   assert.equal(sent.length, 1)
-  assert.equal(result.prompt, prompt(step, '(website text step; no working directory)'))
+  let previous = -1
+  for (const part of ['Step: idea', step.stepInstructions!, step.memory!, 'Instructions:', step.instructions, 'Text of step earlier:', 'An earlier idea.', 'Evidence:', step.evidence!]) {
+    const at = result.prompt!.indexOf(part)
+    assert.ok(at > previous, `prompt order: ${part}`)
+    previous = at
+  }
+  assert.ok(result.prompt!.endsWith('Answer with the text itself, in Markdown. Do not wrap it in JSON or in a code block.'))
+  assert.doesNotMatch(result.prompt!, /working directory|structured result|Run each command/)
   assert.equal(sent[0]!.body.variables.input.request.query.text, result.prompt)
   assert.deepEqual(sent[0]!.body.variables.input.request.identifiers, {})
   assert.equal(await worker.settle!('previous-attempt'), true)
 })
 
+test('a requested mode must match the reported category, while auto accepts any category', { timeout: 10_000 }, async t => {
+  for (const [mode, reported, succeeds] of [
+    ['thinking', 'MODE_CATEGORY_FLASH_LITE', false],
+    ['thinking', false, false],
+    ['thinking', 'MODE_CATEGORY_THINKING', true],
+    ['auto', 'MODE_CATEGORY_FAST', true],
+  ] as const) await t.test(`${mode}: ${reported}`, async t => {
+    const { worker, sent } = await setup(t, res => res.end(JSON.stringify([frame('COMPLETED', 'The answer.', reported)])), COOKIE,
+      { accounts: [{ ...accounts[0]!, models: { standard: mode } }] })
+    const result = await worker.run(request())
+    assert.equal(result.status, succeeds ? 'succeeded' : 'failed')
+    assert.equal(result.model, reported || mode)
+    assert.equal(result.text, succeeds ? 'The answer.' : undefined)
+    assert.match(result.log!, new RegExp(`requested mode: ${mode}`))
+    if (!succeeds) {
+      assert.match(result.reason!, /thinking/)
+      assert.ok(result.reason!.includes(reported || 'unknown'))
+    }
+    assert.equal(sent.length, 1)
+  })
+})
 
 test('a website Worker refuses change steps and repository bases without sending', { timeout: 10_000 }, async t => {
   const { worker, sent, visits } = await setup(t)
@@ -248,7 +281,7 @@ test('a sent request is never repeated after a cut stream or 5xx; only XSRF 400 
 })
 
 test('cookies never enter returned text, reason, summary, log or prompt even when echoed by the website or Task', { timeout: 10_000 }, async t => {
-  for (const kind of ['success', 'failure', 'cut'] as const) await t.test(kind, async t => {
+  for (const kind of ['success', 'failure', 'cut', 'thrown'] as const) await t.test(kind, async t => {
     const { worker, sent } = await setup(t, res => {
       if (kind === 'failure') res.writeHead(500).end(`server echoed ${COOKIE}`)
       else {
@@ -257,11 +290,13 @@ test('cookies never enter returned text, reason, summary, log or prompt even whe
         if (kind === 'cut') res.end('[' + JSON.stringify(event) + ',{"data":')
         else res.end(JSON.stringify([event]))
       }
-    })
+    }, COOKIE, {}, kind === 'thrown' ? new TypeError(`fetch failed: ${COOKIE}`, { cause: { code: 'UND_ERR_HEADERS_OVERFLOW' } }) : undefined)
     const result = await worker.run(request({ instructions: `Never expose ${COOKIE}` }))
+    if (kind === 'thrown') assert.equal(result.reason, 'the website request failed: TypeError: fetch failed: [redacted] (UND_ERR_HEADERS_OVERFLOW); the request was not repeated')
+    assert.equal(sent.length, 1)
     assert.equal(result.status, kind === 'success' ? 'succeeded' : 'failed')
     for (const secret of [COOKIE, ...COOKIE.split('; ').map(pair => pair.slice(pair.indexOf('=') + 1))]) {
-      for (const field of ['text', 'reason', 'summary', 'log', 'prompt'] as const) assert.ok(!result[field]?.includes(secret), `${field} contains a cookie value`)
+      for (const field of ['text', 'reason', 'summary', 'log', 'prompt', 'model'] as const) assert.ok(!result[field]?.includes(secret), `${field} contains a cookie value`)
       assert.ok(!sent[0]!.body.variables.input.request.query.text.includes(secret), 'a credential must not enter the model prompt')
     }
   })

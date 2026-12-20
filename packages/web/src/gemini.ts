@@ -2,7 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { WorkerPort, WorkerResult } from '@system/work'
-import { prompt } from '@system/runtime/prompt'
+import { websitePrompt } from './prompt.ts'
 import { emptyAnswer, MODES, type Mode } from './protocol.ts'
 import { chatHttp, WebsiteError } from './http.ts'
 import { z } from 'zod'
@@ -52,7 +52,7 @@ export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] 
         running = true
         const timeout = AbortSignal.timeout(Math.ceil(config.timeoutMinutes * 60_000))
         const signal = AbortSignal.any([request.signal, timeout])
-        let text = prompt(request, '(website text step; no working directory)')
+        let text = websitePrompt(request)
         let secrets: string[] = []
         const redact = (value: string) => secrets.reduce((clean, secret) => clean.split(secret).join('[redacted]'), value)
         const mode = account.models[request.tier ?? 'standard'] ?? 'auto'
@@ -64,11 +64,13 @@ export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] 
           secrets = [cookie, ...cookie.split(';').map(pair => pair.slice(pair.indexOf('=') + 1).trim()).filter(Boolean)].sort((a, b) => b.length - a.length)
           text = redact(text)
           await chatHttp({ http, cookie, text, mode, signal }, kept)
+          if (mode !== 'auto' && kept.answer.model !== MODES[mode][0])
+            throw new WebsiteError(`requested mode ${mode} (${MODES[mode][0]}) but the website reported ${kept.answer.model || 'unknown'}; the request was not repeated`)
           return { ...record(), status: 'succeeded', text: redact(kept.answer.text) }
         } catch (error) {
           if (request.signal.aborted) return { ...record(), status: 'cancelled', reason: 'cancelled; the website request was stopped' }
           if (timeout.aborted) return { ...record(), status: 'failed', reason: 'the website request timed out; the request was not repeated' }
-          return { ...record(), status: 'failed', reason: error instanceof WebsiteError ? redact(error.message) : 'the website request failed; the request was not repeated',
+          return { ...record(), status: 'failed', reason: redact(error instanceof WebsiteError ? error.message : requestFailure(error)),
             ...(error instanceof WebsiteError && error.unavailable ? { unavailable: error.unavailable } : {}) }
         } finally {
           running = false
@@ -87,4 +89,11 @@ export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] 
 
 export function apply(ctx: Context, config: unknown): void {
   for (const worker of geminiWorkers(config, { credentials: ctx.credentials })) ctx.effect(() => ctx.work.registerWorker(worker))
+}
+
+function requestFailure(error: unknown): string {
+  const cause = error instanceof Error ? error.cause : undefined
+  const code = cause && typeof cause === 'object' && 'code' in cause ? ` (${String(cause.code)})` : ''
+  const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+  return `the website request failed: ${detail}${code}; the request was not repeated`
 }

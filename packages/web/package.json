@@ -9,6 +9,7 @@
     "@deepseek-ai/dsh-credentials": "catalog:",
     "@system/runtime": "workspace:*",
     "@system/work": "workspace:*",
+    "undici": "catalog:",
     "zod": "catalog:"
   }
 }

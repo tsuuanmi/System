@@ -3,7 +3,11 @@
  * Source: src/agx_cli.py lines 2891–2923, 3325–3446 and 5366–5672.
  * License: ../LICENSE.agx. Node fetch replaces curl; only the HTTP text route is carried.
  */
+import { Agent } from 'undici'
 import { ORIGIN, endpoints, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isXsrf400, type Answer, type Mode } from './protocol.ts'
+
+// Google returns response headers larger than Node fetch's default limit.
+const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
 
 export class WebsiteError extends Error {
   unavailable?: 'signed-out' | 'quota'
@@ -23,7 +27,7 @@ export interface Transcript { answer: Answer; raw: string }
 
 export async function chatHttp(o: { http: typeof fetch; cookie: string; text: string; mode: Mode; signal: AbortSignal }, kept: Transcript): Promise<void> {
   const get = async (url: string, accept: string) => {
-    const response = await o.http(url, { headers: { Cookie: o.cookie, Accept: accept }, signal: o.signal, redirect: 'manual' })
+    const response = await o.http(url, { ...transport, headers: { Cookie: o.cookie, Accept: accept }, signal: o.signal, redirect: 'manual' })
     if (response.status >= 300 && response.status < 400) { await response.body?.cancel(); throw challenge() }
     try { checkStatus(response.status) } catch (error) { await response.body?.cancel(); throw error }
     return response.text()
@@ -42,7 +46,7 @@ export async function chatHttp(o: { http: typeof fetch; cookie: string; text: st
   const body = JSON.stringify(payload(o.text, o.mode, session))
   const ext = extension(session, o.mode)
   for (let attempt = 0; attempt < 2; attempt++) {
-    const response = await o.http(urls.subscription, { method: 'POST', headers: {
+    const response = await o.http(urls.subscription, { ...transport, method: 'POST', headers: {
       Cookie: o.cookie, Origin: ORIGIN, Referer: `${ORIGIN}/`, 'Content-Type': 'application/json', Accept: 'application/json',
       'X-Framework-XSRF-Token': token, 'x-goog-ext-525001261-bin': ext,
     }, body, signal: o.signal, redirect: 'manual' })
