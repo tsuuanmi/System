@@ -4,7 +4,7 @@ import { Agent, request } from 'undici'
 import { BlockList, isIP } from 'node:net'
 import { convert } from 'html-to-text'
 
-interface Quotation { words: string; address?: string }
+interface Quotation { passages: string[]; address?: string }
 
 export function readQuotations(text: string): Quotation[] {
   const lines = text.split(/\r?\n/).map(line => line.trimStart())
@@ -12,8 +12,13 @@ export function readQuotations(text: string): Quotation[] {
   let runStart = 0
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i]!.startsWith('>')) continue
-    const words: string[] = []
-    while (i < lines.length && lines[i]!.startsWith('>')) words.push(lines[i++]!.slice(1).trim())
+    const passages: string[] = ['']
+    while (i < lines.length && lines[i]!.startsWith('>')) {
+      const line = lines[i++]!.slice(1).trim()
+      if (line) passages[passages.length - 1] = passages.at(-1) ? `${passages.at(-1)} ${line}` : line
+      else if (passages.at(-1)) passages.push('')
+    }
+    if (passages.length > 1 && !passages.at(-1)) passages.pop()
     let source = i
     if (lines[source]?.trim() === '') source++
     const line = lines[source]
@@ -27,7 +32,7 @@ export function readQuotations(text: string): Quotation[] {
       }
       break
     }
-    quotations.push({ words: words.join(' '), ...(address ? { address } : {}) })
+    quotations.push({ passages, ...(address ? { address } : {}) })
     if (address) for (const quotation of quotations.slice(runStart)) quotation.address = address
     if (!lines[source]?.startsWith('>')) runStart = quotations.length
     i--
@@ -82,7 +87,9 @@ function pageText(body: string): string {
     limits: { maxInputLength: 3 * 1024 * 1024 },
   }).replace(/\s+/g, ' ').trim()
 }
-function normalize(text: string): string { return text.replace(/[\s`*|]/g, '') }
+function normalize(text: string): string {
+  return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[\s`*|[\]]/g, '')
+}
 
 export async function openPage(address: string, attempt: AbortSignal, resolve: ResolveAddress = publicAddress): Promise<Page> {
   const timeout = AbortSignal.timeout(20_000)
@@ -151,7 +158,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
   const excerpt = (words: string) => words.replace(/\s+/g, ' ').trim().slice(0, 200)
   for (const [index, quotation] of quotations.entries()) {
     signal.throwIfAborted()
-    const { words, address } = quotation
+    const { passages, address } = quotation
     if (!address) { counts.withoutSource++; continue }
     let page: Page
     if (index >= 40) page = { reason: 'quotation limit' }
@@ -162,18 +169,22 @@ export async function checkCitations(input: { step: string; text: string }, sign
     if ('reason' in page) {
       counts.notOpened++
       details.push(`- not opened: ${address} (${page.reason})`)
-    } else if (normalize(words) && (normalize(page.text).includes(normalize(words)) || normalize(page.body).includes(normalize(words)))) counts.found++
-    else {
-      counts.notFound++
-      const missing = `"${excerpt(words)}" at ${address}`
-      first ??= missing
-      details.push(`- not found: ${missing}`)
+    } else {
+      const text = normalize(page.text), body = normalize(page.body)
+      const absent = passages.find(passage => { const want = normalize(passage); return !want || !(text.includes(want) || body.includes(want)) })
+      if (absent === undefined) counts.found++
+      else {
+        counts.notFound++
+        const missing = `"${excerpt(absent)}" at ${address}`
+        first ??= missing
+        details.push(`- not found: ${missing}`)
+      }
     }
   }
   const verdict = counts.notFound ? 'fail' : quotations.length && counts.found === quotations.length ? 'pass' : 'no verdict'
   const summary = `${quotations.length} quotations: ${counts.found} found, ${counts.notFound} not found, ${counts.notOpened} not opened, ${counts.withoutSource} without a source.`
   const hash = createHash('sha256').update(input.text).digest('hex')
-  const block = [`Citation check (citations, version 2) of step ${input.step}, sha256 ${hash}: ${verdict}`, summary, ...details,
+  const block = [`Citation check (citations, version 3) of step ${input.step}, sha256 ${hash}: ${verdict}`, summary, ...details,
     "This check shows the words are on the page, not that the report's claim follows from them."].join('\n')
   return { verdict, text: `${input.text}\n\n---\n${block}`, reason: first ? `${summary} First not found: ${first}` : undefined }
 }

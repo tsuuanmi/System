@@ -1,8 +1,10 @@
 id: research
-version: 2
+version: 3
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
+  decides: { kind: text, required: true }
+  evidence: { kind: text, required: true }
   context: { kind: text }
   constraints: { kind: list }
 steps:
@@ -18,7 +20,14 @@ steps:
     produces: text
     reads: [lane-a, lane-b]
     instructions: |
-      Write one report from the two investigations. Keep the address and quotation of every claim you keep.
+      Write one report from the two investigations. Open it with what the two reports support for the decision
+      named in `decides`, in at most three sentences. Then one line that begins with `Evidence:` and says `found`,
+      `partly found` or `not found` for what `evidence` asks, and what is missing.
+      Close the report with a last section headed `Findings`: what the answer suggests changing for the decision
+      in `decides`, each finding one proposal of a sentence or two that names the quotation it rests on, or the
+      one line that the answer suggests no change. A finding is a proposal, not a decision, and it rests only on
+      quotations the citation check found.
+      Keep the address and quotation of every claim you keep.
       Say where the reports differ and what only one of them found.
       Add no claim that neither report sources.
       Keep no quotation that its lane's citation check did not find.

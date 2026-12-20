@@ -75,10 +75,14 @@ unspecified and special-purpose ranges are refused in IPv4 and IPv6. The checked
 in the connection while the URL's Host and TLS name are preserved. The resolver replacement used
 by package tests is a function argument, never Profile configuration.
 
-HTML tags and entities are handled by the page-text parser. Before matching, every white space
-character, backtick, asterisk and pipe is removed from the quotation, page text and body as served.
+HTML tags and entities are handled by the page-text parser. Before matching, `‘` and `’` are
+read as `'`, and `“` and `”` as `"`, and then every white space character, backtick, asterisk, pipe
+and square bracket is removed, in the quotation, page text and body as served.
+An empty quotation line separates passages of one quotation; an empty last line adds none. A quotation
+is found when every passage is found, in any order on the page, and the first passage not found is the
+one reported.
 A match in either the page text or the body as served counts as found. A quotation empty after
-this removal is not found on an opened page. Case, quotation marks, dashes and all other punctuation
+this removal is not found on an opened page. Case, dashes and all other characters
 count exactly. An absent quotation on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
 or any without a source, not opened or beyond limits and none absent, there is `no verdict`.
 HTTP errors, timeout, size, content-type, address or redirect refusals are not opened, with a short
@@ -88,7 +92,7 @@ The output Artifact appends this block, using the earlier step's ID and SHA-256 
 
 ```text
 ---
-Citation check (citations, version 2) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
+Citation check (citations, version 3) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
 <n> quotations: <a> found, <b> not found, <c> not opened, <d> without a source.
 - not found: "<words, at most 200 characters>" at <address>
 - not opened: <address> (<reason>)

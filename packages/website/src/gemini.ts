@@ -53,6 +53,7 @@ export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] 
         if (request.signal.aborted) return { status: 'cancelled', reason: 'cancelled before sending' }
         if (running) return { status: 'failed', reason: 'this website Account is already running an Attempt' }
         running = true
+        const started = performance.now()
         const timeout = AbortSignal.timeout(Math.ceil(config.timeoutMinutes * 60_000))
         const signal = AbortSignal.any([request.signal, timeout])
         let text = websitePrompt(request)
@@ -79,6 +80,7 @@ export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] 
         function record() {
           const answer = kept.answer
           return { model: redact(answer.model || mode),
+            usage: { durationMs: Math.round(performance.now() - started) },
             ...(answer.conversationId ? { summary: redact(`Gemini conversation ${answer.conversationId}`) } : {}),
             log: redact(`requested mode: ${mode}\nreported mode: ${answer.model || 'unknown'}\nconversation: ${answer.conversationId}\n${kept.raw}`),
             prompt: text }
