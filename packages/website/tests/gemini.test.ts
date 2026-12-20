@@ -56,7 +56,8 @@ async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, 
       const turn = parsed.variables?.input
       if (req.headers.cookie !== COOKIE || parsed.querySignature !== SIGNATURE ||
           turn?.request?.clientTurnId !== turn?.clientTurnId || !turn?.request?.query?.text ||
-          turn?.request?.enableTokenStreaming !== true || req.headers['x-framework-xsrf-token'] !== `token-${tokens}`) {
+          turn?.request?.enableTokenStreaming !== true || turn?.request?.isTemporaryChat !== true ||
+          req.headers['x-framework-xsrf-token'] !== `token-${tokens}`) {
         res.writeHead(400).end('invalid request'); return
       }
       res.setHeader('Content-Type', 'application/json')
@@ -294,7 +295,7 @@ test('fixed AGX inputs preserve the query, extension bytes, synced signature and
       input: { request: {
         query: { text: 'hello', isZeroStatePrompt: false }, enableTokenStreaming: true, disableQuiz: false,
         clientCapabilities: ['AST', 'MULTI_MODE_PICKER'], isAgentChat: true, clientTurnId: 'turn-1', identifiers: {},
-        userSelectedFeatureMode: 'FEATURE_MODE_REMY', requestedModeCategory: 'MODE_CATEGORY_AUTO', requestedThinkingLevel: 'THINKING_LEVEL_EXTENDED',
+        isTemporaryChat: true, userSelectedFeatureMode: 'FEATURE_MODE_REMY', requestedModeCategory: 'MODE_CATEGORY_AUTO', requestedThinkingLevel: 'THINKING_LEVEL_EXTENDED',
       }, clientTurnId: 'turn-1' }, turnConnections: [], sidebarConnections: [], isAgentDirectMessage: false,
     },
   })

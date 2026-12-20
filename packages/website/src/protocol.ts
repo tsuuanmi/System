@@ -111,7 +111,8 @@ export function payload(text: string, mode: 'auto', session: Session, turnId: st
       input: { request: {
         query: { text, isZeroStatePrompt: false }, enableTokenStreaming: true, disableQuiz: false,
         clientCapabilities: ['AST', 'MULTI_MODE_PICKER'], isAgentChat: agent, clientTurnId: turnId,
-        identifiers: {}, ...(agent ? { userSelectedFeatureMode: 'FEATURE_MODE_REMY' } : {}),
+        // A temporary chat, as the website's own client sets it: kept out of the Account's recent chats.
+        identifiers: {}, isTemporaryChat: true, ...(agent ? { userSelectedFeatureMode: 'FEATURE_MODE_REMY' } : {}),
         requestedModeCategory: MODES[mode][0], requestedThinkingLevel: 'THINKING_LEVEL_EXTENDED',
       }, clientTurnId: turnId },
       turnConnections: [], sidebarConnections: [], isAgentDirectMessage: false,

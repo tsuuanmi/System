@@ -110,7 +110,8 @@ any website access. The Worker builds a [website prompt](src/prompt.ts) from the
 shared [text-step content](../runtime/src/prompt.ts): the step and its instructions,
 Memory, Task, earlier texts and evidence, followed by a request for Markdown text.
 It includes no working directory, command rules or structured-result instructions.
-The Worker sends it as one BG3 GraphQL HTTP subscription in a new conversation,
+The Worker sends it as one BG3 GraphQL HTTP subscription in a new temporary
+conversation (`isTemporaryChat`, set where the website's own client sets it),
 reads the streamed snapshots, and returns the website's
 answer verbatim as `text` (apart from credential redaction). It does not parse
 the answer as a CLI's structured final result.
@@ -222,8 +223,8 @@ modes pass qualification. Nothing beyond these observations was measured.
 
 There is no reattach: a Host restart mid-answer sends the step again in a new
 conversation. The operator chose temporary chats over reattach (2026-12-20): a
-temporary ChatGPT turn cannot be read again by its ID. Gemini turns are still kept
-in the Account's history until the temporary flag of its HTTP route is known. There is no Deep
+temporary ChatGPT turn cannot be read again by its ID. Gemini turns are temporary
+too; whether one can be read again was not checked. There is no Deep
 Research, attachment, browser, WebChannel, quota reading or `research` Workflow
 support. On Gemini, the build label and query signature are refreshed from the
 signed-in page with AGX's pinned fallbacks; these age with website changes. On
