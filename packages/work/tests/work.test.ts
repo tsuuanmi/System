@@ -606,7 +606,7 @@ test('stopping the Host records cancellation without finishing, and the same Wor
   const stoppedOther = await finished(interruptedOther.work)
   assert.equal(stoppedOther.steps[0]?.attempts[0]?.status, 'cancelled', 'stop waits for every running outcome')
   assert.equal(stoppedOther.status, 'failed')
-  assert.match(stoppedOther.reason!, /no Worker is left for develop.implement/)
+  assert.equal(stoppedOther.reason, 'step implement failed: no Worker is left for develop.implement: fake/2 (stopped with the Host)')
   assert.equal(stoppedOther.steps[0]!.attempts.length, 1)
   const resumed = await finished(queued.work)
   assert.equal(resumed.status, 'succeeded', 'a Work that had not started runs after the restart')

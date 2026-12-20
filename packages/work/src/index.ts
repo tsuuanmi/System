@@ -488,7 +488,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             const { state, until } = states[member.ref]!
             if (state === 'over') return `${member.ref} (over the ${ceiling}% ceiling${until === undefined ? '' : ` until ${until}`})`
             if (state === 'signed-out') return `${member.ref} (signed out)`
-            return `${member.ref} (${said ? 'failed' : state})`
+            return `${member.ref} (${said?.status === 'lost' || said?.status === 'cancelled' ? 'stopped with the Host' : said ? 'failed' : state})`
           })
           await append(id, { type: 'terminal', at: now(), status: 'failed', reason: `step ${move.step} failed: no Worker is left for ${move.capabilities.join(', ')}: ${each.join(', ')}` })
           return true

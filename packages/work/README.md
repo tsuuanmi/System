@@ -264,8 +264,10 @@ and what the Work waits for. A Worker step goes to another capable Worker: every
 Worker already tried for that step remains excluded. Its new Attempt starts from
 the Work's base in its own worktree, using nothing from the ended Attempt. If all
 capable Workers have been tried or are unavailable, the Work fails with
-`no Worker is left for ...`. A Check runs again on the same candidate; the ended
-Attempt has no Verdict. A missing capable Worker still means waiting.
+`no Worker is left for ...`; the reason calls a Worker whose last Attempt of the
+step was `lost` or `cancelled` `stopped with the Host`. While a capable Worker
+that has not been tried for the step is busy, the Work waits for it. A Check runs
+again on the same candidate; the ended Attempt has no Verdict.
 
 The bound is one reopening per step, read from its recorded Attempts. A second
 `lost` or `cancelled` Attempt of that step fails the Work with the ended Attempt's
