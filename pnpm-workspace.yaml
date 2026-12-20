@@ -4,6 +4,7 @@ packages:
 # postinstall only restores node-pty's helper bit, and System starts no PTY.
 allowBuilds:
   '@deepseek-ai/dsh-subprocess-local': false
+  undici: false
   koffi: false
   node-pty: false
 # The one place a version of the stack is chosen; a package.json says `catalog:`.
@@ -22,10 +23,11 @@ catalog:
   '@deepseek-ai/dsh-subprocess-local': 0.3.0-rc.4
   '@modelcontextprotocol/server': 2.6.0
   '@types/node': 24.19.5
+  undici: 7.30.5
   typescript: 7.1.2
   # The parser of Workflow files; DSH's boot library reads the Profile with it.
   yaml: 2.9.1
-  # The schema library of the caller contract and of stored records; DSH storage and the MCP SDK take it.
+  # The schema library of the client contract and of stored records; DSH storage and the MCP SDK take it.
   zod: ~4.6.6
 # An unsupported Node fails the install instead of warning.
 engineStrict: true

@@ -1,0 +1,57 @@
+title: "The release guide says how a release is rehearsed on a machine"
+goal: |
+  A commit is fit to release when a Host booted from it on its own home carried one Work on each
+  enabled Runtime (`.agents/project.md`, the evidence map). The documents say that this is asked,
+  and not how it is done. After this change `docs/operations/recovery-and-releases.md` holds the
+  steps, so that the next Coordinator rehearses a release from the guide and not from notes.
+context: |
+  Read first: `docs/operations/recovery-and-releases.md` ("Release or rollback": its step 2 names a
+  rehearsal on a disposable Host without saying how), `docs/operations/setup.md` ("Add an Account",
+  "Update and go back", "Where a Host keeps its state"), `.agents/project.md` (the evidence map),
+  `packages/runtime/README.md` (the Claude Code row and the Codex row: where each login lives) and
+  `docs/governance/documentation.md` (one canonical home for each fact).
+
+  What a rehearsal was, the one time it was done (for the release of the structured Task). Write it
+  as steps a reader can follow, with `<...>` for what differs between machines:
+
+  1. A worktree of the repository at the commit to release, with its dependencies installed from the
+     lockfile, and an empty directory as the Host home of the rehearsal (`SYSTEM_HOME`). The Host is
+     started from the worktree with `pnpm host serve` and asked with `pnpm --silent system ...`,
+     both with that `SYSTEM_HOME`. The installed Host is not touched.
+  2. The settings of the rehearsal, `cordis.patch.yml` in that home:
+     - one scratch repository as the only workspace, with a Check that takes seconds (`node --test`);
+     - the `credentials` row with `config.path` set to the `.credentials.yaml` of the installed Host
+       home, so the tokens are read where they are. The credentials plugin writes that file only
+       when a caller sets or removes a credential, which System never does;
+     - the Account rows as the installed Host has them, with one difference that lets `--tier` choose
+       the Runtime: the Accounts of one Runtime map only `economy`, those of the other only
+       `standard`.
+  3. The login directories of the Accounts are used in place: `accounts` in the rehearsal's home is a
+     link to `accounts` of the installed Host home, removed afterwards. Nothing is copied. A Codex
+     login renews its refresh token inside its directory, so a copy goes stale and can sign the
+     original out. The rehearsal runs while the installed Host has no Work running, because the two
+     would use the same logins.
+  4. The Works: on each Runtime one `development` Work whose Task can be met (it must end
+     `succeeded` with a passing Check and a report that says `met` for each criterion); on one of
+     them a Task with a criterion that cannot be met (it must end `failed` naming that criterion);
+     one prose Work if a prose Workflow is enabled (each step on a Worker that offers it); and one
+     Task that does not fit its Workflow (it must be refused, each path named). That time: four
+     Works in three minutes.
+  5. Afterwards: stop the rehearsal's Host by its own process ID, remove the link, and look for
+     process scopes the run left behind (`systemctl --user list-units --all 'dsh-subprocess-*'`).
+  6. When the update path changed, `system update` and the way back are tried as well, on a scratch
+     home (the evidence map says so already; say where the steps are, do not repeat them).
+constraints:
+  - "Documents only: no source, test or configuration file changes."
+  - "One home for the steps: `docs/operations/recovery-and-releases.md`. Other documents link to it and do not repeat it."
+  - "Describe System as it is. No name of a machine, a user, a home directory or an Account of a real installation."
+  - "Do not change what the evidence map asks for, the rules of `AGENTS.md`, or the Plan."
+acceptance:
+  - id: rehearsal-steps-in-the-release-guide
+    requirement: "`docs/operations/recovery-and-releases.md`, under \"Release or rollback\", holds the steps of a rehearsal on a machine: the Host on its own home from the commit, the settings (workspace, credentials read in place by `config.path`, tiers that choose the Runtime), the Works to carry and what each must show, and what to stop and remove afterwards."
+  - id: logins-are-never-copied
+    requirement: "The steps say that a token file and a login directory are used in place and never copied, why (a Codex login renews its token in its directory), and that the rehearsal runs while the installed Host has no Work running."
+  - id: one-home-and-links
+    requirement: "The row \"A commit is fit to release\" of the evidence map in `.agents/project.md` links to the new steps, the setup guide links to them where it speaks of trying a change on a scratch home, and neither repeats them."
+  - id: documentation-checks
+    requirement: "`python3 scripts/docs.py check` and `python3 scripts/docs.py sync --check` pass, and the report names the output of each."

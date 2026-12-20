@@ -15,9 +15,9 @@ safe to repeat just because no response arrived.
 
 | Situation | First action |
 |---|---|
-| Caller disconnected | Reconnect to the same authority and follow the same Work ID from the last observed cursor. |
+| Client disconnected | Reconnect to the same authority and follow the same Work ID from the last observed cursor. |
 | Host unavailable or stalled | Distinguish endpoint failure from slow Work, record the release and environment, and inspect redacted diagnostics before restarting. |
-| Attempt interrupted | Find durable outputs and determine whether the previous attempt has stopped. Resume under the recorded policy, or report lost output explicitly. |
+| Attempt interrupted by a Host stop | Follow the same Work ID. The Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources. A lost or cancelled Attempt reopens its step once, using another Worker from the Work's base or repeating the Check on the same candidate. A second such interruption of that step fails the Work. Inspect its reason rather than submitting the Task again for the first interruption. |
 | External effect outcome unknown | Reconcile with the receiving system and recorded effect identity before retrying. No duplicate publish, merge or notification. |
 | Check inconclusive or Gate held | Compare the exact candidate and base, inspect the recorded reason and evidence, and leave approval to the authorized operator. Do not count a skipped or unavailable check as pass. |
 
@@ -38,7 +38,7 @@ stays unverified.
 1. Pin the candidate, base and test subject; inspect the required checks and
    their exact Verdicts. Keep pull request, integration and post-install
    evidence distinct. An earlier Verdict is only evidence for its own subject.
-2. Rehearse the upgrade and rollback on a disposable Host. Verify both fresh
+2. Rehearse the upgrade and rollback on a disposable Host ([how, on a machine](#rehearse-a-release-on-a-machine)). Verify both fresh
    startup and resumed Work, Artifact and Verdict readback after the change.
    Offline fake Workers can prove the control flow; they do not establish
    real-provider, production transport or production storage readiness.
@@ -47,6 +47,63 @@ stays unverified.
    the handoff, then reconcile pending submissions and effects before resuming.
    If verification or compatibility fails, stop and report the specific blocker.
 
+### Rehearse a release on a machine
+
+A commit is fit to release when a Host booted from it, on its own home, carried
+one Work on each enabled Runtime ([evidence map](../../.agents/project.md#evidence-map)).
+Steps, with `<...>` for what differs between machines:
+
+1. **Host from the commit.** Make a worktree of the repository at `<commit>`,
+   install its dependencies from the lockfile (`pnpm install --frozen-lockfile`)
+   and make an empty directory `<rehearsal-home>`. Start the Host from the
+   worktree with `SYSTEM_HOME=<rehearsal-home> pnpm host serve` and ask it with
+   `SYSTEM_HOME=<rehearsal-home> pnpm --silent system ...`. The installed Host
+   is not touched.
+2. **Settings.** Write `cordis.patch.yml` in `<rehearsal-home>`:
+   - one scratch repository as the only workspace, made for this rehearsal,
+     with a Check that takes seconds (`node --test`). A Work's ID follows from
+     its request, and its branch `system/<work id>` is made once: on a
+     repository where the same Task was carried from the same commit before,
+     by any Host, the Work fails when its branch is made;
+   - the `credentials` row with `config.path` set to the `.credentials.yaml` of
+     the installed Host home, so the tokens are read where they are. The
+     credentials plugin writes that file only when a Coordinator sets or removes a
+     credential, which System never does;
+   - the Account rows as the installed Host has them, with one difference that
+     lets `--tier` choose the Runtime: the Accounts of one Runtime map only
+     `economy`, those of the other only `standard`.
+3. **Logins in place.** Use the login directories where they are: make
+   `accounts` in `<rehearsal-home>` a link to `accounts` of the installed Host
+   home, and remove the link afterwards. Never copy a token file or a login
+   directory. A Codex login renews its refresh token inside its directory
+   ([Runtime](../../packages/runtime/README.md)), so a copy goes stale and can
+   sign the original out. A login carries at most its Account's
+   `maxConcurrentAttempts` (default 1) within a Host;
+   Hosts do not know of each other. Rehearse either while the installed Host has
+   no Work running, or give the rehearsal only Accounts the installed Host is not
+   running a Work on at that moment (`system work show` names the Workers of its
+   running Works).
+4. **Works.** Submit, and check what each must show:
+   - on each Runtime, one `development` Work whose Task can be met: it ends
+     `succeeded` with a passing Check and a report that says `met` for each
+     criterion;
+   - on one Runtime, a Task with a criterion that cannot be met: it ends
+     `failed` naming that criterion;
+   - one prose Work, if a prose Workflow is enabled: each step runs on a Worker
+     that offers it;
+   - one Task that does not fit its Workflow: it is refused, each path named.
+
+   A [replay](../../.agents/replay/README.md) of an entry of the set is one way to supply a Task for this step: it is never published, so it opens no pull request on the repository of the rehearsal.
+
+   Such a rehearsal, four Works whose Tasks take a Worker seconds, takes about
+   three minutes.
+5. **Afterwards.** Stop the rehearsal's Host by its own process ID, remove the
+   `accounts` link, and look for process scopes the run left behind:
+   `systemctl --user list-units --all 'dsh-subprocess-*'`.
+6. **Update path.** When the update path changed, try `system update` and the
+   way back on a scratch home as well: the steps are in
+   [Update and go back](setup.md#update-and-go-back).
+
 On a machine, `system update` carries out the switch of step 3 for the Host's own
 code: it boots the new release on a copy of the operator's settings before the
 switch, verifies the Host on it afterwards and goes back to the previous release
@@ -54,4 +111,4 @@ when that fails ([Update and go back](setup.md#update-and-go-back)). It is not t
 rehearsal of step 2: it switches code and proves nothing about records written by
 a newer release.
 
-For caller handoff, see [Use System through a caller](work-and-clients.md).
+For Coordinator handoff, see [Use System through a client](work-and-clients.md).

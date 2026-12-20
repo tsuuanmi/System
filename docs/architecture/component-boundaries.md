@@ -9,8 +9,8 @@ decided-by: [ADR-0001, ADR-0009]
 # Component Boundaries
 
 The [architecture views](system-architecture.md) show how responsibilities interact.
-This page maps them to code owners and names deferred roles. For the
-implemented slice, see [Architecture](system-architecture.md#current-development-slice).
+This page maps them to candidate code owners. Neither the diagram nor a README
+means that a package, plugin or deployment exists.
 
 ## Four different boundaries
 
@@ -18,7 +18,7 @@ implemented slice, see [Architecture](system-architecture.md#current-development
 | --- | --- | --- |
 | **Component** | Who owns this responsibility and its contract? | The Work Controller admits Work; the Work Ledger keeps durable transitions and receipts. |
 | **Composition** | Which implementations are selected, configured and connected for this running instance? | A Host uses one ledger, an Artifact store, a CLI Worker adapter and a verifier. The **composition root** is the entry point that wires them. |
-| **Package** | Where is code built, imported or distributed? | The `work` package contains both the controller and ledger components. A package can also expose a shared contract or CLI entry without being a plugin. |
+| **Package** | Where is code built, imported or distributed? | Proposed `work` can contain both the controller and ledger components. A package can also expose a shared contract or CLI entry without being a plugin. |
 | **Plugin** | Which implementation connects at a supported extension port and under what lifecycle? | A selected Worker or Verifier implementation may register at its port with declared capabilities, dependencies and lifecycle. It may be built in or packaged separately, and a row in the [Profile](#profile-and-the-development-phase) records its selection and activation. |
 
 There is **no one-to-one mapping**. A component can span packages, and a package can
@@ -29,22 +29,22 @@ being a plugin nor running in a separate process grants authority or proves isol
 
 ## Proposed placement
 
-The [package index](../../packages/README.md) owns the code layout. Deferred
-roles below do not imply a new package.
+Package names below are candidates. The [package index](../../packages/README.md)
+holds the target package layout; rows marked deferred are not part of it.
 
-| Component or role | Package or placement | Extension and authority |
+| Component or role | Candidate package or placement | Extension and authority |
 | --- | --- | --- |
-| Caller operation contracts | `api` | Typed requests, results, errors and receipts. Contract library, not a plugin, Host or transport requirement. |
-| MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Caller adapters that offer the same operations; clients cannot grant Approval. The CLI does not need the MCP client or server; both current routes need the serving Host socket. |
-| Host lifecycle, readiness and diagnostics | `host` | Composition root, startup, shutdown, readiness, install and update. Admission drain is a target; do not add a second Work controller. |
-| Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. In the target, policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
+| Client operation contracts | `api` | Typed requests, results, errors and receipts. Contract library, not a plugin, Host or transport requirement. |
+| MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Client adapters that offer the same operations; clients cannot grant Approval. The command line still works when MCP is unavailable. |
+| Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown, and the install in the Host home with its update. Composition root initially lives here; no second Work controller. |
+| Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
-| Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus Claude Code and opt-in Codex adapters | Runtime manages execution and cancellation; Work owns Attempt records and retries. Browser execution is absent initially and may become an explicitly selected `browser` plugin if qualified. |
+| Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus the CLI Worker adapters; `website`: website session and private protocol | Runtime manages execution and cancellation; Work owns Attempt records and retries. The `gemini-website` row carries text through the website protocol, with no Worker without an Account. The live `auto` observations are in the package README; broader qualification, ChatGPT and a browser transport remain separate ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md), [package](../../packages/website/README.md)). |
 | Check runner and Verifier implementations | `verification`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration. The `verifiers` row enables separate implementations behind the Verifier port. Both can return evidence; the controller binds any recorded Verdict. Neither grants Approval or publishes. |
 | Attempt isolation | DSH's own Sandbox plugin, the `sandbox` row; not a System package | Reused, not built. A worktree is not a Sandbox. |
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
-| Workflow definitions | Versioned YAML files, validated against one schema and pinned by `work`; bundles only `development`; `engineering` and `research` are planned | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
+| Workflow definitions | Versioned YAML files, expanded and validated before `work` pins them; five bundled: `development`, `brainstorm`, `review`, `investigate`, `research` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
 | Scheduled submission and test fixtures | Deferred `schedule`; test-only area | A timer calls `api`; fixtures must not enter the production composition. |
 
 ## Composition and lifecycle
@@ -58,7 +58,8 @@ dependencies block readiness; absent optional capabilities do not stop unrelated
 
 Track separate facts: **installed**, **enabled**, **ready**, **qualified**, and
 **authorized for this Task**.
-Installation makes code available; configuration selects it; a boot report describes mounted rows, not Work eligibility or isolation. Qualification records what has been proven in the
+Installation makes code available; configuration selects it; a health check
+establishes current readiness. Qualification records what has been proven in the
 target environment and use case. Only policy grants the scoped action. Disabled
 implementations neither initialize nor advertise a capability: that is what a
 disabled row in the Profile means. An authorized Account, available quota or successful probe alone is not consent.
@@ -96,11 +97,13 @@ not loaded. Nothing is deleted.
   and `checks` rows turns each on. With them off both run with the operator's own
   access, so nothing sensitive may be within reach of a workspace's Work. An
   enabled Sandbox row is not evidence that sensitive-data isolation works.
-- **No operator Approval yet.** Every operation of the caller contract runs when
+- **No operator Approval yet.** Every operation of the client contract runs when
   it is called, through MCP or the command line, without a confirmation, a hold
-  or an Approval record. Integration is a local branch; the Work pipeline has no supported push,
-  publication or external Effect operation. This is not an OS access boundary. Approval returns before a Work can do any
-  of those, and before sensitive Work is admitted.
+  or an Approval record. After recording the final result, the Host may publish
+  the passed candidate as a draft pull request to the workspace's explicit
+  destination. The Task must be fit to publish, Memory is excluded, and the
+  Coordinator reviews and merges ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)).
+  Approval returns before other external Effects or sensitive Work are admitted.
 - **Also off as merge gates:** the documentation checker, package-layer tests,
   the upgrade rehearsal, the Item anchor rule, gate paths and the citation ratio.
 
@@ -114,7 +117,7 @@ Domain contracts do not import client SDKs, providers, storage implementations
 or process layout. Adapters depend on contracts, not on each other's private
 implementation. The composition root is the place that knows which concrete
 implementations to use. An MCP task projection is a view of Work, not another
-ledger. A scheduler remains a caller.
+ledger. A scheduler remains a Coordinator.
 
 Split a package only for a distinct dependency, lifecycle, distribution or trust
 boundary. Compare reuse and small adapters on pinned end-to-end tasks. Document

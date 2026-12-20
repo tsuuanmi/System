@@ -1,7 +1,7 @@
 # cli
 
 The command-line route to a Host: `system <operation>` asks the running Host for one
-operation of the caller contract in `packages/api` and prints the result as JSON.
+operation of the client contract in `packages/api` and prints the result as JSON.
 
 ## What is here
 
@@ -20,6 +20,7 @@ system work submit --repository /path/to/repo --task task.yml
 cat task.yml | system work submit --repository /path/to/repo --task -
 system work show --work w-0123456789abcdef
 system work list
+system work report --since 2026-12-01T00:00:00Z
 system artifact read --artifact <id> --offset 0 --maxBytes 4096
 ```
 
@@ -60,3 +61,7 @@ with the table.
 on a real socket in a temporary `SYSTEM_HOME`. Against a real Host it runs in
 [`packages/host/tests/work.test.ts`](../host/tests/work.test.ts). Run both routes'
 tests with `node --test packages/mcp/tests/*.test.ts packages/cli/tests/*.test.ts`.
+
+`system work publish --work <id>` retries publishing a passed Work. The JSON
+result keeps the Work's status and shows publishing outcomes separately, including
+the existing pull request when found. See [review and repairs](../../docs/operations/work-and-clients.md#from-a-work-to-dev).

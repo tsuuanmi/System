@@ -6,9 +6,9 @@ related: [requirements/purpose, requirements/philosophy, architecture/system-arc
 
 # Vision
 
-Delegate an outcome, not a session. Agree on the goal, scope and proof from your phone or workstation. Come back on another device to the same Work: the deliverable, what the evidence proves and the decision only you can make.
+Give System a goal on your phone or workstation. Agree on scope, constraints and what would count as done. Leave it overnight. When you return on another device, find the deliverable, the evidence and the one decision that may still need you instead of replaying an agent conversation.
 
-The aim is **reliable delegation over days**. A better tool can take over execution without changing the Work already recorded or requiring a different caller.
+The advantage is **reliable delegation over days**, measured by outcomes someone can actually accept. More agents do not make a result more trustworthy. Better tools should make execution cheaper or better without forcing the operator to leave their preferred client or lose the Work already recorded.
 
 ```mermaid
 flowchart LR
@@ -19,18 +19,22 @@ flowchart LR
     Hold --> Review
 ```
 
-Where useful, System proposes a bounded next question, a check that could disprove it, or no further work. A suggestion never authorizes another run.
+Where useful, System should surface a next step the operator did not think to request: a question supported by the evidence already collected, a check that could disprove it, and a limit on cost or time. Sometimes the useful answer is that there is nothing to pursue. A suggestion is not permission to launch new work.
+
+## Reference point
+
+Anthropic has described a research system in which a coordinator, a planning role it calls the "Professor" and many worker agents share the work ([Inside Anthropic, episode 2](https://www.anthropic.com/podcast/what-could-ai-help-us-discover)). System takes inspiration from the coordination pattern, with a goal of lower measured cost, more diverse Workers and no provider lock-in. Planning is optional: a Coordinator can submit bounded Work without it. That is a design goal, not a claim of implementation, parity or savings.
 
 ## Moat
 
-The advantage to prove has three parts:
+What should make System worth keeping has three parts:
 
 | Part | What it means |
 | --- | --- |
-| Verified continuity | Changing the device, caller or Worker does not change the Work, its evidence or the authority needed to act. |
+| Verified continuity | Work and its evidence outlive the session, model or Worker that produced them. |
 | Capability evolution | A new tool can be evaluated, integrated, replaced or dropped without rebuilding System. |
-| Cost-efficient outcomes | Use the least costly authorized path that meets the acceptance criteria. |
+| Cost-efficient outcomes | Each step uses the right resource for it, not the most expensive one available. |
 
-The [Purpose](purpose.md#success-measures) owns how this is measured. The [Philosophy](philosophy.md) says when to reuse another tool or simplify System.
+If an outside system does all of this better and cheaper, System reuses it or simplifies itself. The [Philosophy](philosophy.md) explains how System decides what to build.
 
 See [Purpose](purpose.md) for the commitments and [Plan](../../PLAN.md) for the first checkpoints.

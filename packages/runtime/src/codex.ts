@@ -1,3 +1,4 @@
+import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
 /**
  * The Profile row `codex`: one Worker for each Codex Account it lists, each running the Codex CLI (`codex exec`) in the
  * Attempt's worktree and returning what it changed as one commit.
@@ -28,6 +29,8 @@ const accountSchema = z
     home: z.string().min(1).optional(),
     /** The model of each tier this Account offers. A step that asks for a tier goes only to an Account that maps it. */
     models: z.object({ economy: z.string().min(1).optional(), standard: z.string().min(1).optional(), frontier: z.string().min(1).optional() }).strict().default({}),
+    /** Concurrent Attempts for this Account; absent, the row's default. */
+    maxConcurrentAttempts: z.number().int().min(1).optional(),
     /** The steps this Account may take. */
     capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
   })
@@ -43,6 +46,8 @@ const configSchema = z
     root: absolute.default(join(tmpdir(), 'system-attempts')),
     /** The CLI's own sandbox. Off in the Development phase (ADR-0009): `danger-full-access`; true: `workspace-write`. */
     sandbox: z.boolean().default(false),
+    /** Default concurrent Attempts for each configured Account. */
+    maxConcurrentAttempts: z.number().int().min(1).default(1),
     /** The logins to run on, one Worker each. None: no Worker; the operator's own login is never used. */
     accounts: z.array(accountSchema).default([]),
   })
@@ -99,6 +104,11 @@ function argvFor(config: Settled, model: string | undefined, worktree: string, s
     '--ephemeral',
     '--skip-git-repo-check',
     '--ignore-user-config',
+    // No app connector and no plugin of the login.
+    '--disable',
+    'apps',
+    '--disable',
+    'plugins',
     ...(model ? ['-m', model] : []),
     '-s',
     config.sandbox ? 'workspace-write' : 'danger-full-access',
@@ -129,6 +139,26 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
     return {
       ref: account.ref,
       runtime: 'codex',
+      concurrency: account.maxConcurrentAttempts ?? config.maxConcurrentAttempts,
+      login: signed.home,
+      settle: settleAttempt,
+      async secrets() {
+        try {
+          const pending: unknown[] = [JSON.parse(readFileSync(join(signed.home, 'auth.json'), 'utf8'))]
+          const values: string[] = []
+          while (pending.length) {
+            const value = pending.shift()
+            if (typeof value === 'string' && value.length >= 20) values.push(value)
+            else if (value && typeof value === 'object') {
+              // oauth_provenance is public and the same for every login; last_refresh is a time.
+              for (const [key, child] of Object.entries(value)) {
+                if (key !== 'oauth_provenance' && key !== 'last_refresh') pending.push(child)
+              }
+            }
+          }
+          return values
+        } catch { return [] }
+      },
       capabilities: [...account.capabilities, ...tiers],
       run(request) {
         mkdirSync(config.root, { recursive: true, mode: 0o700 })
@@ -143,7 +173,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
 type Quota = NonNullable<WorkerResult['quota']>
 const QUOTA_TIMEOUT_MS = 20_000
 
-/** A window's name is its length, so a caller can read it; the two common ones are named as the Claude Code Worker names them. */
+/** A window's name is its length, so a Coordinator can read it; the two common ones are named as the Claude Code Worker names them. */
 const windowName = (minutes: unknown) => (minutes === 300 ? 'five_hour' : minutes === 10080 ? 'seven_day' : `${minutes}_minutes`)
 
 /** The `primary` and `secondary` windows of an `account/rateLimits/read` answer; a window without a share from 0 to 100 is left out. */
@@ -225,7 +255,7 @@ async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, 
       return spawn(deps.subprocess, {
         argv: argvFor(config, model, worktree, schemaFile, resultFile),
         cwd: worktree,
-        env: { ...workerEnv(), CODEX_HOME: account.home },
+        env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, CODEX_HOME: account.home },
         stdin: text,
         signal,
       })
@@ -241,7 +271,7 @@ async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, 
   }
   const log = handle.stdout()
   const parsed = parse(log)
-  const kept = { log, prompt: text, usage: { ...parsed.usage, durationMs: Date.now() - started } as WorkerResult['usage'] }
+  const kept = { log, prompt: text, usage: { ...parsed.usage, durationMs: Date.now() - started } as WorkerResult['usage'], ...(model === undefined ? {} : { model }) }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`
@@ -262,9 +292,9 @@ async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, 
   const final = finalResult(value, request.produces)
   if (typeof final === 'string') return { ...kept, failure: final }
   const report = final.criteria === undefined ? {} : { report: { status: final.status, reason: final.reason, criteria: final.criteria } }
-  if (final.status === 'blocked') return { ...kept, ...report, failure: clip(`the Worker is blocked: ${final.reason || 'no reason given'}`) }
+  if (final.status === 'blocked') return { ...kept, ...report, completed: !exited, failure: clip(`the Worker is blocked: ${final.reason || 'no reason given'}`) }
   if (exited) return { ...kept, ...report, failure: ended }
-  return { ...kept, ...report, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
+  return { ...kept, ...report, completed: true, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
 }
 
 export function apply(ctx: Context, config: unknown): void {

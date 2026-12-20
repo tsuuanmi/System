@@ -1,7 +1,7 @@
 # host
 
 Owns the composition root and the Host's lifecycle: the Profile, the launcher that
-boots it and serves callers, the readiness report and the Host lock. It holds no
+boots it and serves clients, the readiness report and the Host lock. It holds no
 Work ledger; that is the `work` row's.
 
 Built on Cordis and DSH, used as a library of plugins and not as an application:
@@ -17,7 +17,7 @@ only the plugins the Profile names are installed.
 | `cordis.yml` | The Profile: the rows a Host mounts and which are enabled. A plain Cordis configuration file, read as it is. |
 | `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit` and `update`. |
 | `src/index.ts` | The readiness report: the state of every row the Loader mounted. |
-| `src/handlers.ts` | The operations of the [caller contract](../api/README.md), answered from the mounted services. |
+| `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
 | `src/unit.ts` | The systemd user unit that `host unit` prints. |
 | `src/lock.ts` | The locks of a home, `Host` (one Host per home) and `Host update` (one update per home), held by the kernel and released when the process dies. Linux only. |
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
@@ -39,6 +39,7 @@ removed, and a new one arrives with the package that needs it.
 | `work` | [`@system/work`](../work/README.md) | The Work Controller and its ledger. |
 | `claude-code` | [`@system/runtime/claude-code`](../runtime/README.md) | The Claude Code Worker. |
 | `codex` | [`@system/runtime/codex`](../runtime/README.md) | One Codex Worker for each Account the row lists; none without. |
+| `gemini-website` | [`@system/website/gemini`](../website/README.md) | Text steps through the Gemini website, one Worker per listed Account; none without. |
 | `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
 | `verifiers` | `@system/verification` | Present and **disabled**: no Verifier exists yet. |
 
@@ -49,7 +50,7 @@ decided in [Component Boundaries](../../docs/architecture/component-boundaries.m
 
 ```sh
 pnpm host check    # boot, print every row's state as JSON, exit
-pnpm host serve    # boot and serve callers until SIGTERM or SIGINT
+pnpm host serve    # boot and serve clients until SIGTERM or SIGINT
 pnpm host unit    # print the systemd user unit that runs serve from this checkout or install
 pnpm host update [--to <rev>]    # install origin/main (or <rev>) in the Host home and switch to it
 ```
@@ -73,11 +74,15 @@ row is `not mounted`. `check` writes only the report to stdout; pnpm adds its ow
 banner unless called as `pnpm --silent host check`.
 
 `serve` listens on `host.sock` in the Host home and prints one line,
-`{"listening": "<socket>", "pid": <pid>}`, when it does. Callers reach it through
+`{"listening": "<socket>", "pid": <pid>}`, when it does. Clients reach it through
 the [MCP server](../mcp/README.md) or the [command line](../cli/README.md). On a
-signal it stops listening, stops the running Attempt (its Work ends `failed`),
-disposes the rows and exits 0. A Host that is killed instead leaves the running
-Attempt to be marked `lost` at the next start.
+signal it stops listening, cancels every running Attempt, waits for its outcome,
+disposes the rows and exits 0. After a killed Host, the controller
+[settles running Attempts](../work/README.md#slots-ownership-and-restart) before
+recording them lost. A lost or cancelled Attempt reopens its step once: after restart
+the same Work goes on with another Worker, or repeats its Check on the same candidate.
+A second such interruption of that step fails the Work. A stopping Host records
+outcomes and starts nothing. `host.status` reports `slots` and names `unconfirmed` Attempts.
 
 ## The Host home
 
@@ -133,9 +138,9 @@ else (the store, the attachments and `accounts/` are never read or changed):
 1. Takes the update lock; a second update exits 3. It does not take the Host lock: the Host serves during an update.
 2. Clones `source/` from the `origin` of the running code when it is missing, then runs `git fetch --prune origin` in it.
 3. Resolves the target, `--to <rev>` (a commit id or any rev, such as `origin/dev`) or `origin/main`, to a commit. A rev that names no commit fails.
-4. Adds `releases/<commit>` when it is missing, then always runs `corepack pnpm install --frozen-lockfile --prod` in it, so an update that was killed is finished by running it again. A failed install fails the update.
-5. Runs a boot trial: the release's own `host check` on a temporary `SYSTEM_HOME` that holds copies of `cordis.patch.yml` and `.credentials.yaml`, removed afterwards. The trial never opens the real home. Anything but exit 0 fails the update.
-6. Asks the Host of this home for `host.status`. With no Host, it switches. With a Host that runs from a checkout (its `root` is not under `releases/`), it switches and says so: that Host moves to the install when the unit that `system unit` prints is installed and restarted. With a Host that runs from a release, it asks the unit for its main process (`systemctl --user show system-host --property MainPID --value`) and compares it with the `pid` the Host reported. When they are equal, it waits, with no time limit, until no Work is running, and then switches and restarts; a Host that already runs the target is left as it is. When systemd cannot be asked (`systemctl` ran and failed, for instance "Failed to connect to bus" in a shell without `XDG_RUNTIME_DIR`, or printed anything but a number), the update exits 1 before it waits or switches, changes and restarts nothing, quotes what `systemctl` said, and says to run it from a login session of the user or with `XDG_RUNTIME_DIR` set; a machine with no `systemctl`, or a unit that runs nothing (`0`), counts as a unit that does not run the Host. The same check is made again after the wait for the Works. When they differ, or the Host reports no `root` or `pid` (it predates them), the unit is not what runs the Host of this home: the update switches, restarts nothing, says on stderr that the Host is not the unit `system-host` and is restarted by whoever started it, and reports `restarted: false`.
+4. Uses `releases/<commit>` only when it is a worktree of `source/` whose `HEAD` is the commit and whose tracked files are unchanged (installed dependencies are not tracked). Any other directory there is removed, its worktree registration included, and added again; but when `current` names it, the update exits 1 before it installs anything, with a reason that names the release, and touches neither the directory nor `current`, because a Host may run from it. When `releases/<commit>` is missing, it removes a worktree registration left for that path without its directory, then adds the release; it then always runs `corepack pnpm install --frozen-lockfile --prod` in it, so an update that was killed is finished by running it again. A failed install fails the update.
+5. Runs a boot trial: the release's own `host check` on a temporary `SYSTEM_HOME` that holds copies of `cordis.patch.yml` and `.credentials.yaml`, removed afterwards. The trial never opens the real home. Anything but exit 0 fails the update; when `check` printed a readiness report on standard output, the reason names the `id` of each row that is `not mounted` (and nothing else of what it printed, because the trial runs on a copy of the operator's settings).
+6. Asks the Host of this home for `host.status`. A Host that listens and does not answer in time is asked again, here and at every ask of the wait below; after 3 unanswered asks in a row the update exits 1 before it switches, restarts or removes anything, saying that a Host of the home listens and does not answer and that the update can be run again once it answers or is stopped. With no Host listening, it switches. With a Host that runs from a checkout (its `root` is not under `releases/`), it switches and says so: that Host moves to the install when the unit that `system unit` prints is installed and restarted. With a Host that runs from a release, it asks the unit for its main process (`systemctl --user show system-host --property MainPID --value`) and compares it with the `pid` the Host reported. When they are equal, it waits, with no time limit, until no Work is running, and then switches and restarts; a Host that already runs the target is left as it is. When systemd cannot be asked (`systemctl` ran and failed, for instance "Failed to connect to bus" in a shell without `XDG_RUNTIME_DIR`, or printed anything but a number), the update exits 1 before it waits or switches, changes and restarts nothing, quotes what `systemctl` said, and says to run it from a login session of the user or with `XDG_RUNTIME_DIR` set; a machine with no `systemctl`, or a unit that runs nothing (`0`), counts as a unit that does not run the Host. The same check is made again after the wait for the Works. When they differ, or the Host reports no `root` or `pid` (it predates them), the unit is not what runs the Host of this home: the update switches, restarts nothing, says on stderr that the Host is not the unit `system-host` and is restarted by whoever started it, and reports `restarted: false`.
 7. Switches `current` atomically, under a temporary name and a rename.
 8. Runs `systemctl --user restart system-host` and, every 500 ms, asks the unit for its main process and `host.status`. The Host is up when it is ready on the new release and its `pid` is the unit's main process. An answer from systemd that cannot be read is neither: it asks again. It failed to come up as soon as the unit has no main process, or its main process answers ready from another root, or after 60 s.
 9. When the restart fails or the Host does not come up in time, points `current` back at the release the Host ran (the one it named before when no Host answered from a release), restarts again, with the same rule, and exits 1 with a message that names both commits and whether the Host answers on the previous one.
@@ -143,3 +148,9 @@ else (the store, the attachments and `accounts/` are never read or changed):
 
 It prints `{"release": "<commit>", "previous": "<commit>" | null, "restarted": true | false}`
 on success; progress and errors go to stderr. The update never writes a unit file.
+
+For a workspace with an explicit pull request destination, the Host publishes a
+passed candidate after recording the Work's final result. `work.publish` retries
+that Effect and `work.show` reads live GitHub state without changing the result.
+The Host needs git access and a signed-in `gh`; unavailable `gh` fails publishing,
+not startup. See [workspace setup](../../docs/operations/setup.md#carry-a-work).

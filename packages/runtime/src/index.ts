@@ -1,3 +1,4 @@
+import { ATTEMPT_ENV } from '@system/work/processes'
 /**
  * One Attempt of a Worker, whatever the Runtime: one turn in a worktree or an empty directory,
  * the change captured as one exact commit or the text returned, and the cleanup. Also the process helper, over DSH's
@@ -23,49 +24,7 @@ export const FINAL_RESULT_SCHEMA = cliSchema(workerReport)
 const textResultSchema = workerReport.pick({ status: true, reason: true }).extend({ text: z.string() })
 export const TEXT_FINAL_RESULT_SCHEMA = cliSchema(textResultSchema)
 
-/** The shared prompt: the role, step, Memory, Task and the instructions for its kind of result. */
-export function prompt(request: WorkerRequest, worktree: string): string {
-  if (request.produces === 'text') return [
-    'You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.',
-    'You change no repository, and nothing you write to disk is kept.',
-    '',
-    `Step: ${request.step}`,
-    ...(request.stepInstructions ? ['', request.stepInstructions.trimEnd()] : []),
-    ...(request.memory ? ['', 'Memory of this Project: facts about it that stay true, written by the operator and by coordinators.', '', request.memory.trimEnd()] : []),
-    '',
-    'Instructions:',
-    request.instructions,
-    ...(request.inputs ?? []).flatMap((input) => ['', `Text of step ${input.step}:`, input.text]),
-    '',
-    `Your working directory is ${worktree}.`,
-    'Do not read or change anything outside the working directory.',
-    'Run each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.',
-    '',
-    'End with the structured result: status "done" when the text is complete, or "blocked" with the reason when you cannot complete it.',
-    'Put the whole text in text of the final result, in Markdown, and reason is one line saying what it is.',
-  ].join('\n')
-  return [
-    'You are a Worker for System, a work control plane. Complete this one step, then stop.',
-    '',
-    `Step: ${request.step}`,
-    ...(request.stepInstructions ? ['', request.stepInstructions.trimEnd()] : []),
-    ...(request.memory ? ['', 'Memory of this Project: facts about it that stay true, written by the operator and by coordinators.', '', request.memory.trimEnd()] : []),
-    '',
-    'Instructions:',
-    request.instructions,
-    '',
-    `Your working directory is ${worktree}.`,
-    `It is a git checkout of commit ${request.base!.commit}. Make your changes there and leave them in the working tree: System captures the working tree as one commit.`,
-    'Committing is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.',
-    '',
-    'Do not read or change anything outside the working directory.',
-    'Run each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.',
-    `Your change must pass this Check, which System runs after you finish: \`${request.check!.run}\`. Leave the full Check to System. If a check cannot pass for a reason outside your change, say so in your final message.`,
-    '',
-    'End with the structured result: status "done" when the change is complete, or "blocked" with the reason when you cannot complete it.',
-    'Include criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository.',
-  ].join('\n')
-}
+export { prompt } from './prompt.ts'
 
 
 const REASON_CHARS = 500
@@ -88,7 +47,7 @@ export function finalResult(value: unknown, produces?: WorkerRequest['produces']
 
 /** What a turn is given. */
 export interface TurnContext {
-  /** The Worker's working directory: a detached checkout for a change, an empty directory for a text. */
+  /** The Worker's working directory: a detached checkout for a change or for a text step that names a repository (never captured), an empty directory for any other text. */
   worktree: string
   /** The Attempt's own directory, outside the worktree, for files the Runtime needs and the Worker must not capture. */
   dir: string
@@ -99,6 +58,8 @@ export interface TurnContext {
 /** What the adapter found. A `failure` is the one-line reason the turn failed; without one the turn is taken as done. */
 export interface TurnOutcome {
   report?: WorkerReport
+  /** The CLI ended normally with a valid final result, including a blocked result. */
+  completed?: boolean
   failure?: string
   /** With a failure: the Worker itself could not work (out of quota, signed out), so another Worker may take the step. */
   unavailable?: WorkerResult['unavailable']
@@ -107,6 +68,8 @@ export interface TurnOutcome {
   log?: string
   prompt?: string
   usage?: WorkerResult['usage']
+  /** The model passed to the CLI; absent when the CLI chose its own. */
+  model?: string
   /** The Quota reading the CLI printed during the turn. */
   quota?: WorkerResult['quota']
 }
@@ -134,12 +97,13 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
- * failure, then success; only a success is captured, and nothing else carries a `change`. It never throws: whatever goes
+ * failure, then success. A completed final result keeps its change even when blocked. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
  * the Attempt directory are removed whatever happens.
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const { request, root } = o
+  const attemptEnv = { [ATTEMPT_ENV]: request.attempt }
   const text = request.produces === 'text'
   const stopper = new AbortController()
   const forward = () => stopper.abort()
@@ -155,10 +119,10 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     if (request.signal.aborted) return cancelled()
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
-      if (text) mkdirSync(worktree)
-      else await addWorktree(request.base!.repository, worktree, request.base!.commit)
+      if (text && !request.base) mkdirSync(worktree)
+      else await addWorktree(request.base!.repository, worktree, request.base!.commit, attemptEnv)
     } catch (error) {
-      return { status: 'failed', reason: `could not prepare the ${text ? 'working directory' : 'worktree'}: ${message(error)}` }
+      return { status: 'failed', reason: `could not prepare the ${text && !request.base ? 'working directory' : 'worktree'}: ${message(error)}` }
     }
     let failure: string | undefined
     if (!stopper.signal.aborted) {
@@ -178,21 +142,23 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     }
     if (request.signal.aborted) return cancelled()
     if (timedOut) return { ...carry(outcome), status: 'failed', reason: `attempt timed out after ${describe(o.timeoutMs!)}` }
-    if (failure !== undefined) return { ...carry(outcome), status: 'failed', reason: failure, ...(outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }) }
+    if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker is blocked'
+    if (failure !== undefined && (text || !outcome.completed)) return { ...carry(outcome), status: 'failed', reason: failure, ...(outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }) }
     if (text) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
     try {
       const { repository, commit } = request.base!
       const subject = request.step
-      const change = await captureTree(repository, worktree, commit, `system: ${subject} of ${request.work}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`)
-      await pin(repository, change.commit)
+      const change = await captureTree(repository, worktree, commit, `system: ${subject} of ${request.work}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`, attemptEnv)
+      await pin(repository, change.commit, attemptEnv)
+      if (failure !== undefined) return { ...carry(outcome), status: 'failed', reason: failure, ...(change.commit === commit ? {} : { change }) }
       return { ...carry(outcome), status: 'succeeded', change }
     } catch (error) {
-      return { ...carry(outcome), status: 'failed', reason: `could not capture the change: ${message(error)}` }
+      return { ...carry(outcome), status: 'failed', reason: `${failure === undefined ? '' : `${failure}; `}could not capture the change: ${message(error)}` }
     }
   } finally {
     clearTimeout(timer)
     request.signal.removeEventListener('abort', forward)
-    if (!text && request.base) await removeWorktree(request.base.repository, worktree)
+    if (request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
     rmSync(dir, { recursive: true, force: true })
   }
 }
@@ -205,6 +171,7 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
     ...(outcome.log === undefined ? {} : { log: outcome.log }),
     ...(outcome.prompt === undefined ? {} : { prompt: outcome.prompt }),
     ...(outcome.usage === undefined ? {} : { usage: outcome.usage }),
+    ...(outcome.model === undefined ? {} : { model: outcome.model }),
     ...(outcome.quota === undefined ? {} : { quota: outcome.quota }),
   }
 }

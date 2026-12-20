@@ -41,6 +41,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox and Verifiers 
       { id: 'work', name: '@system/work', state: 'mounted' },
       { id: 'claude-code', name: '@system/runtime/claude-code', state: 'mounted' },
       { id: 'codex', name: '@system/runtime/codex', state: 'mounted' },
+      { id: 'gemini-website', name: '@system/website/gemini', state: 'mounted' },
       { id: 'checks', name: '@system/verification/checks', state: 'mounted' },
       { id: 'verifiers', name: '@system/verification', state: 'disabled' },
     ],
@@ -72,6 +73,7 @@ test('without a command the Host prints its usage and exits 2', (t) => {
   const run = host([], { SYSTEM_HOME: scratch(t) })
   assert.equal(run.status, 2, run.stderr)
   assert.equal(run.stdout, '', 'no readiness report is printed')
+  assert.match(run.stderr, /host serve    boot the Profile and answer clients until stopped \(SIGTERM or SIGINT\)/)
 })
 
 /** The operator's own layer over the Profile: `cordis.patch.yml` in the Host home. */
@@ -130,4 +132,16 @@ test('overrides that cannot be read as a list of patches stop the boot', (t) => 
   assert.notEqual(run.status, 0)
   assert.equal(run.stdout, '', 'no readiness report is printed')
   assert.match(run.stderr, /cordis\.patch\.yml/)
+})
+
+test('the work row refuses slots and checks that are not positive whole numbers when the Profile is read', t => {
+  for (const field of ['slots', 'checks']) {
+    for (const value of [0, -1, 1.5, '2', null]) {
+      const home = scratch(t)
+      overrides(home, JSON.stringify([{ id: 'work', config: { [field]: value } }]))
+      const run = host(['check'], { SYSTEM_HOME: home })
+      assert.equal(run.status, 1)
+      assert.match(run.stderr, new RegExp(field))
+    }
+  }
 })

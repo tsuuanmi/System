@@ -37,7 +37,7 @@ export type Cli = 'claude' | 'codex'
 const CLI_NAME: Record<Cli, string> = { claude: 'Claude Code', codex: 'Codex' }
 const SIGN_IN: Record<Cli, string> = { claude: 'run `claude` and log in', codex: 'run `codex login --device-auth` with the Account\'s CODEX_HOME' }
 
-/** What a caller can act on for each kind, put before the CLI's own words in a reason. */
+/** What a Coordinator can act on for each kind, put before the CLI's own words in a reason. */
 export function vendorPhrase(kind: VendorFailure, cli: Cli): string {
   const name = CLI_NAME[cli]
   if (kind === 'quota') return `${name} is out of quota or rate limited`

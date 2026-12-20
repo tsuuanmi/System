@@ -2,7 +2,7 @@
 /**
  * Stands in for the `claude` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
  * `mode` is what to do (edit, write, text, noop, blocked, exit3, hang, quota, signedout, nostructured), `quotaTokens` the logins that are out
- * of quota whatever the mode, `out` a file to write what the CLI saw
+ * of quota whatever the mode, `hangTokens` the logins that hang, `out` a file to write what the CLI saw
  * (argv, environment, prompt, working directory, the settings file it was given). It prints stream-json events like the
  * real CLI, ending with a `result` event.
  */
@@ -48,7 +48,7 @@ const rate = plan.rates?.[process.env.CLAUDE_CODE_OAUTH_TOKEN] ?? plan.rate
 if (rate) say({ type: 'rate_limit_event', rate_limit_info: rate })
 
 const result = (extra) => {
-  if (extra.structured_output && mode !== 'text') extra.structured_output.criteria = plan.criteria ?? []
+  if (extra.structured_output && mode !== 'text') extra.structured_output.criteria = (plan.criteria ?? []).map(criterion => plan.absoluteEvidence ? { ...criterion, evidence: `${process.cwd()}/${criterion.evidence}` } : criterion)
   say({
     type: 'result',
     subtype: 'success',
@@ -62,12 +62,13 @@ const result = (extra) => {
   })
 }
 
-const mode = (plan.quotaTokens ?? []).includes(process.env.CLAUDE_CODE_OAUTH_TOKEN) ? 'quota' : plan.mode
+const mode = (plan.quotaTokens ?? []).includes(process.env.CLAUDE_CODE_OAUTH_TOKEN) ? 'quota'
+  : (plan.hangTokens ?? []).includes(process.env.CLAUDE_CODE_OAUTH_TOKEN) ? 'hang' : plan.mode
 switch (mode) {
   case 'text': {
     const step = prompt.match(/^Step: (.+)$/m)?.[1]
     writeFileSync('discard.txt', 'not kept')
-    result({ structured_output: { status: plan.status ?? 'done', reason: plan.reason ?? 'a proposal', text: plan.text ?? plan.texts?.[step] } })
+    result({ structured_output: { status: plan.status ?? 'done', reason: plan.reason ?? 'a proposal', text: (plan.text ?? plan.texts?.[step])?.replaceAll('$CWD', process.cwd()) } })
     break
   }
   case 'edit':
@@ -77,21 +78,24 @@ switch (mode) {
     result({ structured_output: { status: 'done', reason: 'edited README and added new.txt' } })
     break
   case 'write':
+    if (plan.delayMs) await new Promise(done => setTimeout(done, plan.delayMs))
     // The files a test names, as a Worker carrying out its Task would leave them.
     for (const [path, content] of Object.entries(plan.files)) writeFileSync(path, content)
     result({ structured_output: { status: 'done', reason: `wrote ${Object.keys(plan.files).join(', ')}` } })
     break
   case 'noop':
-    result({ structured_output: { status: 'done', reason: 'nothing to change' } })
+    result({ structured_output: { status: plan.status ?? 'done', reason: 'nothing to change' } })
     break
   case 'blocked':
     writeFileSync('half.txt', 'half done\n')
     result({ structured_output: { status: 'blocked', reason: 'the schema is missing' } })
+    if (plan.exit) process.exit(plan.exit)
     break
   case 'nostructured':
     result({ result: 'I forgot the schema' })
     break
   case 'quota':
+    writeFileSync('half.txt', 'interrupted edit\n')
     say({ type: 'result', subtype: 'success', is_error: true, result: 'You have hit your usage limit', api_error_status: 429, usage: {}, total_cost_usd: 0 })
     process.exit(1)
     break
@@ -105,6 +109,7 @@ switch (mode) {
     process.exit(3)
     break
   case 'hang': {
+    writeFileSync('half.txt', 'interrupted edit\n')
     // A grandchild in the same process group, so the test can see the whole group die.
     const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
     writeFileSync(plan.pids, JSON.stringify([process.pid, child.pid]))

@@ -2,7 +2,7 @@
 id: ADR-0010
 type: decision
 status: accepted
-date: 2026-12-19
+date: 2026-12-20
 summary: "The Task is the unit of work: a structured request the Host checks when it is submitted. A Work that changed a repository has one pull request, which is its record, the place it is reviewed and what a Coordinator merges."
 supersedes: [ADR-0007]
 related: [requirements/philosophy, operations/work-and-clients, ADR-0002, ADR-0003, ADR-0005, ADR-0009]
@@ -83,10 +83,14 @@ approved workspace. The Host records the version of the schema itself.
 
 - **A Work has a pull request exactly when it has a candidate that passed its
   Check.** The Host then pushes the candidate as a branch and opens a draft pull
-  request to the integration branch. The title is the Task's. The body is made
-  from the Task, the Worker's report, the Check Verdict, the Work ID and the cost.
+  request to the integration branch explicitly named by the workspace's
+  `pullRequest: { remote, base }`. Both fields are required together; without
+  that setting the result stays a local branch and the Work says why. The title is the Task's. The body is made
+  from the unchanged Task, the Worker's report as inert fenced text, the Check
+  Verdict, the Work ID and the cost, in readable Markdown sections.
   The Host uses the operator's GitHub identity until System has one of its own.
   A Worker never pushes.
+- **A replay has none.** A Work submitted with a `replay` label runs a recorded Task again on its base commit and is never published, whatever the workspace names, so it has no pull request even when its Check passed. It is counted apart in the report.
 - **A Work without such a candidate has none**: a Work that failed, and a Work
   whose Workflow changes no repository, such as a `brainstorm`, a quick `research`
   or the text of a web Worker. Its record is in the Host. A report worth keeping
@@ -129,7 +133,7 @@ per pull request. A Work without a pull request is counted from its own record.
 ### Who acts
 
 The role that writes Tasks, submits Works, reads their results, reviews and merges
-is the Coordinator; the term replaces Caller ([glossary](../../GLOSSARY.md),
+is the Coordinator ([glossary](../../GLOSSARY.md),
 [ADR-0003](ADR-0003-host-and-caller.md)). A Worker is not one: it has none of
 System's MCP tools yet, and it never gets the operation that submits a Work.
 
@@ -153,16 +157,36 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Consequences
 
-- At the date of this record none of this is built: a Task is a text, and a Work
-  ends in a local branch. Until the Host opens the pull request, a Coordinator
-  does by hand what the Host will do, in the same shape
-  ([how](../operations/work-and-clients.md#from-a-work-to-dev)).
-- Opening the pull request is the first thing a Work does that leaves the machine,
-  and it needs no Approval: it is a draft, a Coordinator merges it, the Task holds
-  nothing private by rule, the Memory is left out, and GitHub refuses a push that
-  contains a secret it recognises. [ADR-0009](ADR-0009-development-phase.md) rests
-  the absence of Approval on nothing leaving the machine; the change that builds
-  the push amends that record.
+- The `work` row sets the Host's Slots and concurrent Checks with `slots` and
+  `checks`, positive whole numbers defaulting to 1. An Account inherits its row's
+  `maxConcurrentAttempts` (default 1), and may override it; Workers sharing a login
+  share the smallest limit. Works on one repository run side by side in separate
+  worktrees on pinned bases and get separate branches. Shared ref writes stay in
+  the controller's lane. An unconfirmed Attempt from an earlier Host counts
+  against its login and Slots, or against Checks, until confirmed stopped.
+
+- Structured Tasks, criterion reports, publishing and repairs are implemented.
+  Publishing runs after the terminal result is stored, outside the record lane,
+  taking no Slot and holding no repository. Its outcomes, destination, pushed
+  commit and pull request identity are durable; `work show` reads current state
+  from GitHub and says unknown with the reason when GitHub does not answer.
+- `work.publish` retries explicitly. It lists all pull requests of the owning
+  Work's branch before pushing or opening. One open pull request to the recorded
+  base is reused; a closed or merged one is reported, and duplicate heads or a
+  different base stop the try. Concurrent tries for one Work share one execution.
+  There is no timed retry. This cannot exclude another actor opening a pull
+  request for the same branch concurrently.
+- A repair refuses `ref`, an unknown Work, another repository, a repair (naming
+  its owning Work instead), or a Work without an open pull request. It fetches
+  and pins the remote head at admission. Its candidate uses a plain push to that
+  branch; rejection after the branch moved asks for a new repair. A comment
+  beginning `System Host: Work <id>` carries its Task and evidence; the Host
+  looks for that marker before posting, including after a lost answer.
+- Publishing the draft is the first external Effect, without Approval for the
+  reasons in [ADR-0009](ADR-0009-development-phase.md). Workers never push.
+- Workers run the workspace Check before reporting and fix failures, or report
+  affected criteria as unmet or blocked with the failure. This Preflight is not
+  the Host's exact-candidate Verdict and causes no automatic second Attempt.
 - This supersedes the Item part of [ADR-0007](ADR-0007-version-items-and-repository-policy.md):
   Item versions, the Item schema, Claims, the derived Item states and unattended
   Item admissions. Its repository policy stands. It also replaces the milestones
@@ -170,7 +194,7 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
   Development phase; how `main` moves by a release is unchanged.
 - `work.submit` takes an object where it took a text, for every Workflow at once.
   There is no path for the earlier form.
-- Tests to write with the code: a refusal for each missing field, named by its
+- Tests cover: a refusal for each missing field, named by its
   path; a report with an unknown, a missing or a repeated ID; `met` without
   evidence; a step that is blocked when one criterion is not met; no pull request
   for a failed Check and for a Workflow that changes no repository; a repair that
@@ -182,4 +206,18 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-20: Configure Account concurrency, Host Slots and concurrent Checks;
+  allow Works of one repository side by side while serializing shared ref writes,
+  so many Tasks can progress together without releasing unconfirmed Attempts.
+
+- 2026-12-20: Publish readable Markdown with the Task unchanged and Worker
+  statements inert, so model text cannot notify people or close issues.
 - 2026-12-19: first version, from the operator's decisions.
+- 2026-12-20: a `review` Workflow reads the pull request of a recorded Work at the
+  head the Host pinned, on a login that wrote none of it, and the Host posts its
+  text as one comment that names role, Worker, model, review Work and head.
+- 2026-12-20: implemented explicit workspace destinations, result-first draft
+  publishing with durable retries and live GitHub state, repairs on the same
+  branch with one evidence comment, and Worker Check Preflight. The Host uses
+  git and gh with the operator's login, and never merges or forces a push.
+- 2026-12-20: aligned role and client wording with the glossary; no decision changed.

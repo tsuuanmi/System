@@ -1,6 +1,7 @@
 ---
 type: requirement
 status: active
+reviewed: 2026-12-20
 related: [requirements/vision, requirements/purpose, architecture/system-architecture, architecture/component-boundaries, ADR-0001, ADR-0009]
 ---
 
@@ -16,7 +17,7 @@ The [Vision](vision.md) says what System aims for and the [Purpose](purpose.md) 
 
 ## Reuse order
 
-Start with the smallest option that can deliver a verified result. Compare keeping, configuring and replacing existing tools, including architecture, license, data and authority boundaries, and the cost of leaving.
+Start with the smallest option that can deliver a verified result:
 
 | Step | What it asks |
 | --- | --- |
@@ -32,7 +33,7 @@ The [architecture](../architecture/system-architecture.md#stack-and-reuse) recor
 
 Do not assume that today's AI cannot do the whole task. One capable Worker may carry a multi-step task from start to end. Split work only for a stated reason:
 
-- a dependency or handoff makes a separate step necessary;
+- the parts are independent and can run in parallel;
 - the parts need different expertise or access;
 - a separate check needs a separate Worker;
 - a measured benefit shows that splitting does better.
@@ -56,14 +57,22 @@ Rules, checks and parts are added for what happened, not for what might:
 - An instruction that was written and broken again becomes a deterministic check.
 - A new part (a package, a Workflow, a Gate) is added when a named Work failed for want of it, or when it removes an [Operator act](../../GLOSSARY.md). The [conditions for a deferred part](../../packages/README.md#before-a-deferred-part-is-added) still apply.
 
-Each release reports its size beside its changes: source lines, test lines, packages and documents. Growth that nobody decided is then seen.
+Harm that cannot be undone once it happens is prevented before it happens: the
+Host refuses to publish a credential its Workers sign in with. A further exception
+to adding on evidence is a decision of the operator, written here.
+
+Each release reports its size beside its changes: source lines, test lines, packages and documents, plus counts of the operations of the client contract, the kinds of event of a Work's record and the Workflows distributed with the Host. There is no ceiling; a Task that raises one of these three counts says so in its goal. Growth that nobody decided is then seen.
 
 ## Get simpler as AI gets better
 
-System should be able to get simpler as AI gets better, instead of accumulating scaffolding. Remove scaffolding when a matched trial shows an existing tool meets the same criteria with less cost or operator effort, without losing continuity or rollback. Preserve recovery, authority, the Work record and its evidence. The executor may change without rewriting the task or grandfathering an earlier result.
+System should be able to get simpler as AI gets better, instead of accumulating scaffolding. Remove scaffolding when a matched trial shows an existing tool meets the same criteria with less cost or operator effort. Preserve recovery, authority, the Work record and its evidence. The executor may change without rewriting the task or grandfathering an earlier result.
 
 ## Development phase
 
-Do not trade scope, isolation or evidence for a quicker loop.
+Start with one exact-candidate build-and-test Check for integration. General
+Verifiers and the dedicated Sandbox plugin are not required to bootstrap the
+first slice, but the actual execution boundary must still meet the Work's
+isolation and data-access requirements. A passing Check is not acceptance of
+the whole Work. Expand the enabled profile at the documented milestones.
 
 The canonical rule, including what is enabled when, is in [Component Boundaries](../architecture/component-boundaries.md#profile-and-the-development-phase); the reasons are in [ADR-0009](../decisions/ADR-0009-development-phase.md).

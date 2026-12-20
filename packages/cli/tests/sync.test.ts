@@ -1,5 +1,5 @@
 /**
- * The two caller routes offer the same operations. Both are driven as the child processes a caller starts: the MCP
+ * The two client routes offer the same operations. Both are driven as the child processes a caller starts: the MCP
  * server's tools/list and the command line's help, and both are compared with the table of `@system/api`.
  */
 import assert from 'node:assert/strict'

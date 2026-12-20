@@ -1,6 +1,6 @@
 # Project profile
 
-Read by the `test` and `verify` skills of the [craft](https://github.com/tsuuanmi/craft) plugin. Rules live in [AGENTS.md](../AGENTS.md); this file holds commands and where things are. Every command below was run on 2026-12-19.
+Read by the [`test`](skills/test/SKILL.md) and [`verify`](skills/verify/SKILL.md) skills. Rules live in [AGENTS.md](../AGENTS.md); this file holds commands and where things are. Every command below was run on 2026-12-19.
 
 ## Commands
 
@@ -13,7 +13,7 @@ From the repository root.
 | Build | None: Node runs the TypeScript sources. `pnpm typecheck` is the compile check |
 | One test | `node --test [--test-name-pattern '<name>'] <file>` |
 | Affected tests | The test files of each package you changed: `node --test "packages/<package>/tests/*.test.ts"` |
-| Full checks | `pnpm check` (typecheck, then every test), under a minute. It needs `bwrap`. CI runs the same command: `.github/workflows/check.yml` |
+| Full checks | `pnpm check` (typecheck, then every test). It needs `bwrap`. CI runs the same command: `.github/workflows/check.yml` |
 | Typecheck, lint | `pnpm typecheck`; no linter yet |
 | Docs checks | `python3 scripts/docs.py check`, `python3 scripts/docs.py sync --check`, `python3 scripts/docs.py impact origin/dev`. CI runs them on a pull request that touches documents: `.github/workflows/docs.yml` |
 | Stack upgrades | By a Task, when there is a reason: `pnpm outdated -r` lists what is behind, the catalog of `pnpm-workspace.yaml` is where a version is raised, and the Check qualifies the raise. A DSH raise goes through the `dsh-doc` skill. `@types/node` follows the Node major the stack runs |
@@ -26,7 +26,7 @@ From the repository root.
 - `packages/<package>/tests/*.test.ts`, beside the package they test, run with `node:test`.
 - A test that needs a Host boots a real one through `packages/host/bin/host.ts` in its own temporary home ([boot.test.ts](../packages/host/tests/boot.test.ts) has the helper). It asserts the exit code and the JSON on stdout.
 - The whole path of a Work is [work.test.ts](../packages/host/tests/work.test.ts): a real `host serve`, the real MCP server and command line, the real Check runner, and a stand-in for the `claude` CLI.
-- Shared stand-ins, each with one home: the `claude` CLI is `packages/runtime/tests/fixtures/fake-claude.mjs` (a line `FAKE {json}` in the structured Task’s `goal` tells it what to do; change plans report criteria with evidence); the MCP test client is `packages/mcp/tests/support/client.ts`.
+- Shared stand-ins, each with one home: the `claude` CLI is `packages/runtime/tests/fixtures/fake-claude.mjs` (a line `FAKE {json}` in the structured Task’s `goal` tells it what to do; change plans report criteria with evidence); the MCP test client is `packages/mcp/tests/support/client.ts`; the GitHub CLI is `packages/work/tests/fixtures/gh.mjs`, with a temporary bare remote and no network.
 
 ## Evidence map
 
@@ -40,7 +40,7 @@ From the repository root.
 | Merged into `dev` | After `git fetch`: `git merge-base --is-ancestor <commit> origin/dev` |
 | A stack version is in use | `pnpm-lock.yaml`, or `pnpm why <package>` |
 | A change at a boundary with the outside works: an agent CLI, the processes of the machine, the git host, the update path | One real run on a Host booted on its own `SYSTEM_HOME`, with its output in the pull request. A test with a stand-in is not this evidence |
-| A commit is fit to release | A Host booted from that commit on its own `SYSTEM_HOME` carried one Work on each enabled Runtime. When the update path changed: `system update` and the way back ran on a scratch home |
+| A commit is fit to release | A Host booted from that commit on its own `SYSTEM_HOME` carried one Work on each enabled Runtime ([steps](../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine)). When the update path changed: `system update` and the way back ran on a scratch home |
 
 ## Rules
 

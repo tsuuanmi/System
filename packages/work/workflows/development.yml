@@ -1,11 +1,12 @@
 # A change to a repository: one Worker makes it, test first, and the repository's Check runs on the exact result.
 id: development
-version: 3
+version: 4
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
   context: { kind: text }
   constraints: { kind: list }
+  repairs: { kind: line }
   acceptance: { kind: criteria, required: true }
 steps:
   - id: implement
@@ -13,6 +14,6 @@ steps:
     capability: develop.implement
     instructions: |
       Write the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.
-      Before you finish, run focused tests (the tests of the files you changed and the tests you wrote) and the typecheck, and fix your change until they pass.
+      Before you report, run focused tests, the typecheck and the Check command in your working directory, and fix your change until they pass. If you cannot make the Check pass, report the affected criteria as unmet or blocked and say what failed.
   - id: check
     kind: check

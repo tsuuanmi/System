@@ -2,7 +2,7 @@
 id: ADR-0007
 type: decision
 status: superseded-in-part
-date: 2026-12-19
+date: 2026-12-20
 summary: "Use pinned, immutable Item and repo-config versions with guarded current pointers."
 related: [architecture/system-architecture, ADR-0009, ADR-0010, RES-0003]
 ---
@@ -54,7 +54,7 @@ to change the Item or verification rules for the Work it is carrying out.
   unregistered repo receives a typed setup error, not implicit policy.
 - Unattended Item admissions require an authorized confirmation bound to
   the **current version**; a new version invalidates it. Record who
-  authorized it and by what channel. A caller's note that a human agreed
+  authorized it and by what channel. A Coordinator's note that a human agreed
   is provenance, not equivalent to a human confirmation when one is
   required.
 
@@ -72,3 +72,4 @@ configuration metadata.
 
 - 2026-12-19: the Item part is superseded by [ADR-0010](ADR-0010-task-and-pull-request.md).
   No Work needed a planning layer, and a pull request already records what a Work did.
+- 2026-12-20: aligned role and client wording with the glossary; no decision changed.

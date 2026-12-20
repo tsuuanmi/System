@@ -1,6 +1,6 @@
 # api
 
-The caller contract: one table of the operations a caller can ask a Host for, with
+The client contract: one table of the operations a client can ask a Host for, with
 the schema of each one's parameters and result, and the errors. The
 [MCP server](../mcp/README.md) and the [command line](../cli/README.md) are both
 generated from this table, so the two always offer the same operations. Built on
@@ -11,14 +11,16 @@ generated from this table, so the two always offer the same operations. Built on
 | Operation | Changes state | What it does |
 | --- | --- | --- |
 | `host.status` | No | Whether the Host is ready, the rows its Profile mounted, how many Works it holds. |
-| `work.submit` | Yes | Admits a Work: `task` (an object matching its Workflow), `workflow` (`development` by default, or `brainstorm`), `tier` (`economy`, `standard` or `frontier`), `key`. Development requires `repository`, with optional `ref` (default `HEAD`); its receipt names the exact base. Brainstorm refuses `repository` and `ref`, accepts an optional approved workspace name as `project` for its Memory, and has no base in its receipt. The same request again returns the same Work with `duplicate: true`. |
+| `work.submit` | Yes | Admits a Work: `task` (an object matching its Workflow), `workflow` (`development` by default, or `brainstorm`, `review`, `investigate`, `research`), `tier` (`economy`, `standard` or `frontier`), `key`. Development requires `repository`, with optional `ref` (default `HEAD`); its receipt names the exact base. Investigate answers a question from sources; research combines two investigations into one report. Brainstorm, investigate and research refuse `repository` and `ref`, accept an optional approved workspace name as `project` for its Memory, and have no base in their receipts. The same request again returns the same Work with `duplicate: true`. |
 | `work.show` | No | One Work by its ID: status, the tier it was submitted with, what it waits for, its steps and Attempts (including each change Attempt’s criterion `report`), its Project name when pinned, the candidate or text `result`, the Check result, the integration and the events. A prose Work has no repository, base, candidate or Check Verdict; each Attempt names its text Artifact as `output`, and the last step's output is the Work's `result`, with `integration.state: none`. |
+| `work.publish` | Yes | Tries the draft pull request Effect for a finished candidate that passed its Check, returning the Work with its publishing outcome. |
 | `work.list` | No | Every Work, newest first. |
+| `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host; `since` and `until` (times) bound the period by admission, and nothing is stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `worker.list` | No | The Workers ready on the Host: what each offers, its `state` (`headroom`, `blind`, `over` the quota ceiling or `signed-out`), the last Quota reading, and `until` when it is over. |
 | `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. |
 
 No operation asks for a confirmation or an Approval: the Development phase lets a
-caller run each one directly
+client run each one directly
 ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)). A Work's
 `acceptance` is always `unverified`: a passing Check is not a verified outcome.
 
@@ -27,7 +29,7 @@ caller run each one directly
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, and `perform(handlers, name, params)`, which validates the parameters before the handler runs and the result after. It names no transport. |
-| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. `serve` is the Host's side; `call` (typed) and `request` are the caller's. |
+| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
 An error is an `ApiError` with one code: `invalid_params`, `unknown_operation`,
 `not_found`, `refused`, `internal`, and from the transport `not_connected` (no
@@ -47,3 +49,7 @@ report rules live in [work](../work/README.md#the-task-and-criterion-report).
 
 `node --test packages/api/tests/api.test.ts` runs the contract over a real socket
 in a temporary directory.
+
+`work.show` returns durable publishing attempts and the recorded destination, pushed commit,
+number and URL, with current pull request state read from GitHub for that response.
+An unreachable GitHub gives unknown with the reason; it does not hide the Work.

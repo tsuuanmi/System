@@ -10,19 +10,19 @@ that enable them; this page does not repeat them.
 
 | Package | Owns | Rows it gives the Profile |
 | --- | --- | --- |
-| [`api`](api/README.md) | The caller contract: one table of typed operations, their errors and receipts, with no fixed transport. A caller's identity claim is not proof of authority. | None; a contract library. |
+| [`api`](api/README.md) | The client contract: one table of typed operations, their errors and receipts, with no fixed transport. A client's identity claim is not proof of authority. | None; a contract library. |
 | [`artifacts`](artifacts/README.md) | Immutable Artifact identity, content and provenance. An ID grants no read or export permission. | `artifacts`, which provides the store. Fixed wiring, not a choice. |
-| [`cli`](cli/README.md) | The command-line route to a Host, generated from the table of `api`. | None; a caller. |
+| [`cli`](cli/README.md) | The command-line route to a Host, generated from the table of `api`. | None; a client. |
 | [`git`](git/README.md) | Exact Git identity, snapshots and isolated worktrees. A worktree is not a Sandbox and grants no merge or publication authority. | None; a library. |
 | [`host`](host/README.md) | Host lifecycle (readiness, serving, shutdown), the composition root, the readiness report, and the install and its update. It keeps no second Work ledger. | None; it loads the Profile. |
-| [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a caller. |
+| [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a client. |
 | [`runtime`](runtime/README.md) | Attempt execution, cancellation and bounded output, and the CLI Worker adapters, Claude Code and Codex. Work owns Attempt records. | One row per CLI adapter, today `claude-code` and `codex`. It registers a Worker through the port of `work`, not a second registry. |
 | [`verification`](verification/README.md) | The Check runner and the Verifier implementations. They bind results to the exact subject and criteria; they grant no Approval. | `checks` and `verifiers`, two separate rows. |
+| [`website`](website/README.md) | Text Attempts through a website session and private protocol, with no CLI or worktree. | `gemini-website`, one Worker per listed Account; none without. |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger, with explicit internal boundaries. | `work`, which provides the controller. An authority: the row is how Cordis wires a service, and no other implementation can be selected. |
 
 The `sandbox` row of the Profile is DSH's own Sandbox plugin, reused; it is not a
-System package. See [the current architecture inventory](../docs/architecture/current-stack.md#dsh-plugins-in-the-default-host-profile)
-for the DSH rows and their consumers.
+System package.
 
 ## Built on
 
@@ -38,8 +38,9 @@ someone else. The last column is the part System writes itself.
 | `git` | The `git` executable | A safe way to call it, and five operations |
 | `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses, credentials and the Sandbox | The Profile, the launcher, the readiness report, the locks and the install with its update |
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk), for the protocol and the stdio transport; the operation table of `api` | A loop that registers one tool per operation |
-| `runtime` | Claude Code and Codex CLI; DSH subprocess for process groups, signals and bounded output; DSH credentials for configured Claude tokens, while Codex uses its own CLI login home; `git` | The lifecycle of one Attempt and the settings of one run |
+| `runtime` | The Claude Code CLI: the agent, its own sandbox and permission rules, its structured result; the DSH subprocess service for process groups, signals and bounded output; the DSH credentials service for the token of each Account; `git` | The lifecycle of one Attempt and the settings of one run |
 | `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git` | The containment policy and the record of a run |
+| `website` | [AGX's MIT HTTP protocol](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0), ported to TypeScript; Node's `fetch`; the DSH credentials service; zod | A text-only website Worker and its Account configuration; [source, revision, license and limits](website/README.md#protocol-and-qualification) |
 | `work` | The DSH storage domain for durable records; zod for the record's schema; the `yaml` parser, which DSH's boot library also reads the Profile with, for Workflow files; `artifacts` and `git` | Admission, the event record with its fold, and the controller |
 
 The toolchain is reused the same way: Node runs the TypeScript sources, so there is
@@ -49,19 +50,19 @@ each stack version once. DSH is a library of plugins here, not an application
 
 ## Layers
 
-A package imports only packages of a lower layer, and packages of one layer do not
-import each other. The general rule of dependency direction is in
+A package follows the imports in the table below; otherwise it imports only
+packages of a lower layer. The general rule of dependency direction is in
 [Component Boundaries](../docs/architecture/component-boundaries.md#dependency-direction).
 
 | Layer | Packages | May import |
 | --- | --- | --- |
 | 0. Contracts and libraries | `api`, `git`, `artifacts` | Nothing of System |
 | 1. The authority | `work` | Layer 0 |
-| 2. Implementations of its ports | `runtime`, `verification` | `work` for the port they implement, and layer 0 |
+| 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement, and layer 0; `website` also imports the pure shared `runtime/prompt` |
 | 3. The composition root | `host` | Any layer below; it names the rows of layer 2 in the Profile and imports none of their code |
-| Callers, outside the Host | `mcp`, `cli` | `api` only; they reach a Host through its socket |
+| Clients, outside the Host | `mcp`, `cli` | `api` only; they reach a Host through its socket |
 
-So a new Worker adapter or Check runner changes layer 2 alone, and a new caller
+So a new Worker adapter or Check runner changes layer 2 alone, and a new client
 route needs nothing but `api`. No test enforces the layers yet: package-layer tests
 are off as a merge gate in the Development phase.
 
@@ -72,11 +73,12 @@ stored, as a schema that is checked at run time.
 
 | Package | Contract | Stated in |
 | --- | --- | --- |
-| `api` | The operations a caller may ask, their parameters, results and error codes | `operations` in `api/src/index.ts`: a zod schema per operation, checked on the way in and on the way out |
+| `api` | The operations a client may ask, their parameters, results and error codes | `operations` in `api/src/index.ts`: a zod schema per operation, checked on the way in and on the way out |
 | `artifacts` | `ctx.artifacts` (`Artifacts`): `putText`, `get`, `readText` | `artifacts/src/index.ts`; the stored record is a zod schema |
 | `work` | `ctx.work` (`WorkService`) for the Host; `WorkerPort` and `CheckPort` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema |
 | `runtime` | The `claude-code` and `codex` rows and their config; it implements `WorkerPort` | `ClaudeCodeConfig`, `CodexConfig` and the [README](runtime/README.md#the-row) |
 | `verification` | The `checks` row and its config; it implements `CheckPort` | `ChecksConfig` and the [README](verification/README.md#checks-config) |
+| `website` | The `gemini-website` row and its config; it implements `WorkerPort` | `GeminiConfig` and the [README](website/README.md#the-row) |
 | `host` | The Profile, the launcher's commands and exit statuses, the readiness report, the install in the Host home | `host/cordis.yml` and the [README](host/README.md#use) |
 | `git` | Its functions | `git/src/index.ts` |
 | `mcp`, `cli` | None of their own: both are generated from the table of `api` | |
@@ -85,11 +87,11 @@ stored, as a schema that is checked at run time.
 
 [`host/tests/work.test.ts`](host/tests/work.test.ts) carries a Work through
 everything that is real: a `host serve` process in a temporary home, the MCP
-server and the command line as callers, the Work Controller on DSH storage, the
+server and the command line as clients, the Work Controller on DSH storage, the
 Worker adapter, the Check runner, and git. Only the `claude`
 executable is replaced, by a stand-in that the row's `command` setting selects and
 that does what a line in the Task tells it. It needs no account and no network, so
-it runs in CI on every pull request: when it passes, the path from a caller to a
+it runs in CI on every pull request: when it passes, the path from a client to a
 checked candidate works, across two Accounts when the first is out of quota. The same adapter code runs the real CLI; that run is
 [`runtime/tests/real-cli.test.ts`](runtime/tests/real-cli.test.ts), on request.
 
@@ -105,20 +107,23 @@ the table above.
 
 ## Before a deferred part is added
 
-- **Browser Workers:** a permitted, measured capability gap; provider support,
-  session isolation and authorized readback tested; selectable and off by default.
-  The gap is measured in the record: Works that waited because every capable
-  Account was busy or over its ceiling. A probe of the real site runs on a
-  schedule, so a change of the site is met by the probe before a Work meets it.
-  Add a standalone `browser` package only if its dependencies, distribution or
-  trust boundary require it.
+- **Website Workers:** selectable and off by default, with session isolation and
+  readback tested under [ADR-0006](../docs/decisions/ADR-0006-replaceable-worker-runtimes.md).
+  Qualify Gemini first through its direct web protocol, then ChatGPT; a browser
+  transport comes later. [RES-0013](../docs/research/RES-0013-website-workers.md)
+  gives the `website` package's qualification: a TypeScript port of AGX's MIT
+  protocol code, no Python at run time, retaining source, revision and license.
+  A scheduled probe of the real site is still required before unattended use.
+  Only `auto` is accepted; other modes wait for stability, a research Workflow
+  and qualification. A separate package needs a dependency, distribution or
+  trust boundary.
 - **A distributable release:** today an install is a worktree of the repository in
   the Host home, which [`host update`](host/README.md#the-install) installs,
   switches to and switches back from. A release distributed any other way needs
   the exact release and a compatible rollback tested first. Rollback switches
   code, never restores or rewrites records.
 - **Schedules:** duplicate-safe admission shown for a lost reply; the schedule
-  position advances only after a matching Work receipt. A timer is a caller of
+  position advances only after a matching Work receipt. A timer is a client of
   `api`, not a second scheduler or Work store. It comes after the independent
   review and the statistics of the [Plan](../PLAN.md), so that an unattended run
   is judged from the record.

@@ -2,7 +2,7 @@
 id: ADR-0009
 type: decision
 status: accepted
-date: 2026-12-19
+date: 2026-12-20
 summary: "Use one exact-candidate integration Check during Development; turn off general Verifiers, operator Approval, the sandbox of the Worker and of the Check, and the dedicated DSH Sandbox row until each is needed."
 related: [architecture/component-boundaries, requirements/philosophy, requirements/stability, ADR-0001, ADR-0004, ADR-0005, ADR-0008]
 ---
@@ -17,8 +17,7 @@ integration gate would let a non-building change become the next Work's base.
 Use a single scoped Check. Turn off every other control
 that building System does not need yet, so development is not slowed by limits
 that protect nothing so far, and document the event that turns each back on.
-Re-enabling them is necessary, not sufficient, for
-[stable release qualification](../requirements/stability.md).
+System is stable when all of them are on.
 
 ## Decision
 
@@ -30,13 +29,17 @@ Verifier-qualified outcomes, full Checks before concurrent Workers target the
 same integration branch, then the DSH Sandbox. Keep integration writes serialized.
 
 No operation asks for operator Approval in this phase. Every operation of the
-caller contract runs when it is called, through MCP or the command line, with no
+client contract runs when it is called, through MCP or the command line, with no
 confirmation, hold or Approval record. The two routes are generated from one
-operation table, so they offer the same operations. Integration creates a local
-branch; there is no supported Work push, publication or external Effect operation.
-That does not mean a Worker or Check cannot access the network. Approval as
+operation table, so they offer the same operations. A Work's first external
+Effect is publishing its passed candidate as a draft pull request to the
+workspace's explicit destination ([ADR-0010](ADR-0010-task-and-pull-request.md)).
+It needs no Approval: the Task holds nothing private by rule, the Memory is
+excluded, GitHub refuses secrets it recognises, and a Coordinator reviews and
+merges. The Host never merges. A publishing failure leaves the Work's terminal
+result unchanged and is retried only by an explicit command. Approval as
 [ADR-0008](ADR-0008-mcp-tasks-events-and-operator-approval.md) describes it returns
-before a Work can do any of those, and before sensitive Work is admitted.
+before other external Effects or sensitive Work are admitted.
 
 A passing Check is evidence for its exact candidate and scope. If it is stored
 as a Check Verdict, it is not a Verifier Verdict and does not establish the
@@ -45,11 +48,13 @@ operator may accept the result manually without recording missing or unverified
 evidence as a pass.
 
 Development Work is limited to an explicitly approved, non-sensitive workspace.
-Worker and Check containment are off by default; see the row settings in the
-Development Profile. With them off, commands have the operating-system user's
-access to disk, home and network. Workspace approval scopes admission, not
-isolation. Do not use this mode where those commands could reach unrelated
-sensitive data or credentials.
+No sandbox is used in this phase. The Claude Code CLI's own sandbox for a Worker's
+commands and the bubblewrap containment of the Check are present and off;
+`sandbox: true` on the `claude-code` and `checks` rows turns each on. With them
+off, a command a Worker runs and the Check have the operator's own access: the
+disk, the home and the network. That is what lets a Worker install and run a
+repository's toolchain. It is acceptable only because the workspaces hold nothing
+sensitive and only the Host publishes to an explicit workspace destination.
 
 What stays is not a boundary: the Host's environment is kept from the Worker and
 the Check, the Read and Edit tools are refused the Host home, an Account's token
@@ -61,7 +66,8 @@ proof.
 ## Consequences
 
 This phase does not qualify a [stable release](../requirements/stability.md) or
-sensitive Work. A single Check does not authorize publication. Continue to run
+sensitive Work. The workspace setting authorizes this draft pull request Effect;
+a single Check alone does not authorize other publication. Continue to run
 documentation validation when changing docs; it need not be a permanent merge gate.
 Collect time, cost and operator actions from the first run, then compare only
 matched Verifier-qualified outcomes once that evidence exists. See the [Plan](../../PLAN.md)
@@ -71,10 +77,14 @@ for qualification order.
 
 - 2026-12-19: operator Approval is off in this phase, and the MCP server and the
   command line are generated from one operation table. The first slice has no
-  Work publication or external Effect operation; confirmations added no
-  publication control and slowed every run.
+  operation whose result leaves the machine, so a confirmation protected nothing
+  and slowed every run.
 - 2026-12-19: no sandbox in this phase, by the operator's decision. The CLI's
   sandbox for a Worker's commands and the containment of the Check are off by
   default, one setting each. With the sandbox on, a Worker had no network and
   could not install a repository's dependencies, so System could not carry its
   own Work.
+- 2026-12-20: the Host publishes draft pull requests after recording the Work's
+  result, without Approval for this scoped Effect; private Task data is forbidden,
+  Memory stays local, and the Coordinator keeps review and merge.
+- 2026-12-20: aligned role and client wording with the glossary; no decision changed.

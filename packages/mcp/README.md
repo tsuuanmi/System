@@ -1,8 +1,8 @@
 # mcp
 
 The MCP route to a Host: a stdio server that offers one tool per operation of the
-caller contract in `packages/api`, and nothing else. Built on the official MCP SDK
-(`@modelcontextprotocol/server`), which owns the protocol and the transport. A caller agent (a Claude Code
+client contract in `packages/api`, and nothing else. Built on the official MCP SDK
+(`@modelcontextprotocol/server`), which owns the protocol and the transport. A Coordinator (a Claude Code
 session, for example) uses it to submit a Work and to reopen it by ID.
 
 ## What is here
@@ -72,3 +72,7 @@ with the command line is `packages/cli/tests/sync.test.ts`.
 
 Only the 2025 `initialize` handshake is driven by the tests, not the newer
 stateless form.
+
+`work_publish` takes `{ work: "<id>" }` and retries the Host's pull request Effect;
+`work_show` reads the current pull request state from GitHub, reporting unknown
+with the reason when GitHub cannot answer. Both preserve the Work's final status.

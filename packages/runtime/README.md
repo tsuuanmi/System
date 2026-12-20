@@ -15,38 +15,53 @@ service, which holds the token of each Account; and on
 
 | Path | What it is |
 | --- | --- |
-| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change, or an empty directory for a text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
+| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change or for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
+| `src/prompt.ts` | The pure shared prompt, exported as `@system/runtime/prompt` and re-exported by `index.ts`; the CLI and website Workers use it without sharing their execution code. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota or a sign-out from any other failure. |
 | `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real CLI, only when asked. |
 
 ## The Attempt
 
 The result is, in this order: **cancelled** (the request's signal), **failed by the
-time limit**, **failed by the turn** (its reason), **succeeded**. Only a
-successful change is captured; any other result carries no change. The commit's author is `System` and
+time limit**, **failed by the turn** (its reason), **succeeded**. A change step
+that ends normally with a valid final result is captured and pinned even when
+the Worker reports `blocked` or a criterion not met. That Attempt stays failed;
+an unchanged failed Attempt carries no change. Cancelled, timed-out, unavailable
+(out of quota or signed out), invalid-result and CLI failures keep nothing.
+If capture fails, the reason includes both the step failure and the capture
+failure. Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
 happens.
 
 For a change step, the Worker reads what its Workflow says of the step (for
-`development`: write the test first), then the Task. It is given the Check it will have to pass, and ends with a
+`development`: write the test first), then the Task. The prompt names the workspace Check command and tells it to run that command
+in its working directory before reporting, fixing the change until it passes.
+When it cannot, it reports the affected criteria as unmet or blocked and says
+what failed. This is a Preflight: the Host still runs the Check on the exact
+candidate, and only that run is a Verdict. Workers never push. It ends with a
 structured result with `status` (`done` or `blocked`), `reason` and `criteria`.
 Each criterion entry holds its `id`, `status` (`met`, `unmet`, `blocked`) and
 nonempty `evidence`. Evidence for `met` names a test, a file and line, or a command
 with its output; files are named by their paths in the repository, so evidence
 still names them after the working directory is removed. Both adapters ask their
 CLI for a schema without `$schema`, for change and text steps. The Runtime checks
-only the final result's shape and returns the report even when the Worker ends
-blocked. The controller matches criterion IDs against the pinned Task and blocks
-a step with any criterion not met; it checks presence and IDs, never the truth of
+the final result's shape, fails a change with any criterion not met, and returns
+the report even when the Worker ends blocked. The controller matches criterion
+IDs against the pinned Task and blocks a step with any criterion not met; it checks presence and IDs, never the truth of
 evidence.
 The Task's fields appear under plain headings in Workflow declaration order,
 with omitted fields absent and criteria listed as `id: requirement`.
+Every Worker is told that a command it runs may write to the system's temporary directory: leave `TMPDIR` as it is.
 
-For a text step, `<root>/<attempt>/work` is empty, with no git worktree. The prompt
+For a text step, `<root>/<attempt>/work` is empty, with no git worktree, unless the
+request has a `base` (a step that reads a repository, such as `review`): then it is a
+detached worktree of that commit, locked and removed like a change's, and what the
+Worker writes there is thrown away, with no capture. The prompt names the commit and,
+after the inputs, carries the `evidence` the Host pinned under `Evidence:`. The prompt
 says the Worker writes a text, changes no repository and keeps nothing written to
 disk. It carries the step, what the Workflow says of it, any Memory, the Task,
 then each input in order under `Text of step <id>:`. It ends by asking for the whole
@@ -56,7 +71,9 @@ where the change schema requires exactly `status`, `reason` and `criteria`. A mi
 invalid; the controller checks whether it is blank or too large. A `blocked`
 result fails with its reason. The Account, environment, sandbox, usage, Quota
 reading, log and stored prompt are carried as for a change step; Claude Code's
-sandbox settings have no git guards for a text step. Cancel, time limit and turn
+sandbox settings have git guards for a text step only when it has a `base`.
+Each result carries `model`, the model passed to the CLI (`--model`, `-m`), and
+absent when the CLI chose its own; the Attempt's record holds it. Cancel, time limit and turn
 failure have the same order, and the whole Attempt directory is always removed.
 
 ## The row
@@ -92,11 +109,17 @@ row should have.
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home. |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
 | `allowedDomains` | `[]` | With the sandbox on: domains its commands may reach. None: no network. |
+| `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins to run on, one Worker each: [Accounts](#accounts). |
 
 ### Accounts
 
-An Account is one login of the CLI other than the operator's own.
+An Account is one login of the CLI other than the operator's own. Both Runtime
+rows pass its `maxConcurrentAttempts` as `WorkerPort.concurrency`. Workers sharing
+one login share the smallest limit: Claude Code identifies it by `tokenRef`, Codex
+by the resolved `home`. The operator's own Claude Code login stays at one Attempt,
+regardless of the row's default. Host Slots also bound Worker Attempts; Checks use
+the separate `work.checks` limit ([controller](../work/README.md#slots-ownership-and-restart)).
 
 | Field | Default | Meaning |
 | --- | --- | --- |
@@ -104,6 +127,7 @@ An Account is one login of the CLI other than the operator's own.
 | `tokenRef` | required | The name under which the credentials service holds the login's token. |
 | `models` | `{}` | The model of each tier: `economy`, `standard`, `frontier`. The Worker offers `tier.<name>` for each tier mapped, and a Work submitted with a tier goes only to a Worker that offers it. Without a tier the Worker runs `standard`, else the row's `model`. |
 | `capabilities` | `[develop.implement]` | The steps the Account may take. |
+| `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. Attempts share its login directory (`CLAUDE_CONFIG_DIR`); a quota read can run beside them when the Account is not full. |
 | `configDir` | `accounts/<ref>` in the Host home | The CLI's own directory for this login (`CLAUDE_CONFIG_DIR`): its sessions and settings. |
 
 The token is the one `claude setup-token` prints for that login. It goes in
@@ -138,6 +162,10 @@ small turn at the economy model, at most every 10 minutes for each Account while
 Works are routed ([routing](../work/README.md#routing)). The Worker on the
 operator's own login is not asked.
 
+The Claude Code Worker's `secrets()` resolves its Account's `tokenRef` at each call
+for the [publication check](../work/README.md#how-a-work-moves). It returns no values
+without Accounts or when the credential cannot be read, and never throws.
+
 ## Confinement
 
 The CLI's own sandbox for the Bash tool is **off** in the Development phase
@@ -154,7 +182,8 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | Reads of the Host home, `~/.dsh`, the CLI's login file and `denyRead` | Denied to the Read and Edit tools; with the sandbox on, to commands too. |
 | Writes, with the sandbox on | Only the worktree and `allowWrite`. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `hooks` and `info` are denied again, because the CLI opens the git directory so that a worktree can commit. |
 | Network, with the sandbox on | None but `allowedDomains`. |
-| The operator's own setup | `--setting-sources project`, an empty MCP configuration and no slash commands: none of the operator's hooks, plugins, skills or MCP servers. The repository's own `AGENTS.md` is read. |
+| The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
+| Tools that act outside the machine or outlive the Attempt | `--disallowedTools` names `CronCreate`, `CronDelete`, `CronList`, `RemoteTrigger`, `PublishPlugin`, `SavePlugin`, `ShareOnboardingGuide` and `PushNotification`, with `AskUserQuestion`, `WebFetch`, `WebSearch` and `Monitor`. |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
 | Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and System's commit identity. Nothing else of the Host's. |
 | An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get neither: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets the token before each command, and the Read and Edit tools are refused the directory. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` stays the operator's, so a command finds the same toolchain on every Account. |
@@ -192,8 +221,36 @@ sandbox on:
 - `CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1`, the CLI's own switch for keeping its login
   from its commands, broke its sandbox here (`bwrap: Can't create file at
   /run/docker.sock`, bubblewrap 0.4.0), so it is not used.
+- An Attempt on an Account, signed in with the token the credentials service
+  holds: a `development` step that returned a report for each criterion (13 s on
+  the standard model), one that ended `blocked` naming the criterion it could not
+  meet, and the `synthesis` of a `brainstorm` as a text step.
+- A login over its weekly limit: the CLI reaches the API, which answers 429,
+  "You've hit your weekly limit · resets 2am (Asia/Ho_Chi_Minh)". The Attempt ended
+  `unavailable: quota`, and the next step passed that Worker over until the reset
+  time its `rate_limit_event` gave.
+
+What a Worker starts with, Claude Code 2.1.353, `--model sonnet`, the sandbox off, a
+`development` Task that asked the Worker to list the skills, instruction files and
+tools it was given at its start, on a scratch Host, 2026-12-20:
+
+- It has the Skill tool and is offered the repository's skills (`test`, `verify`, `lean`,
+  `dsh-doc`, through `.claude/skills/<name>`) and sixteen skills built into the command line,
+  and none of the operator's plugins or personal skills: `--setting-sources project`
+  and the Account's own directory keep those out.
+- None of the eight tools named in the Confinement table is offered. It keeps `Agent`,
+  `Bash`, `Edit`, `ListAgents`, `Read`, `ReportFindings`, `ScheduleWakeup`, `Skill`,
+  `StructuredOutput`, `ToolSearch`, `Workflow` and `Write`, and, loaded on demand,
+  `EnterWorktree`, `ExitWorktree`, `NotebookEdit`, `SendMessage` and `TaskStop`.
+- Its instruction files are `CLAUDE.md` and `AGENTS.md` of its worktree.
+- Not tried: the same with the sandbox on, or a Worker of another model.
 
 ### Known limits
+
+- A process that clears its environment is invisible to the Attempt mark. Settlement
+  requires Linux `/proc`; without it the answer is false. A process that hides its
+  environment from its own user is not seen. The mark is cleanup identity, not
+  containment against a hostile process.
 
 - **With the sandbox off, a command the Worker runs can read and write whatever
   the operator can**, the Host home and the credentials file included. Only
@@ -206,14 +263,18 @@ sandbox on:
 - Sandboxed commands can **read** most of the disk that is not denied: other
   projects, other Attempts' worktrees, `~/.claude`. Put secrets in `denyRead`.
 - The objects of the git directory stay writable.
+- A Codex Worker is still offered a personal skill from `.agents/skills` of the home
+  directory: no switch for it was found, and `HOME` stays the operator's so that a
+  command finds the same toolchain on every Account.
+- A Codex Worker has a web tool and a Claude Code Worker has none; whether a Worker
+  may search the web is decided with the `research` Workflow.
 - With the sandbox on, the network is off unless `allowedDomains` names a domain, so
   a Worker cannot install packages: dependencies come from the checkout or from a
   store in `allowWrite`.
 
-Not verified: an Attempt on a real Account (the token path ran only against the
-stand-in CLI), that the env file removes the token itself and not only a stand-in
-variable, a run that meets the real quota (its wording is tested on a stand-in
-message), `allowedDomains` with a real domain, macOS.
+Not verified: that the env file removes the token itself and not only a stand-in
+variable, the wording of a five-hour limit (the weekly one was seen),
+`allowedDomains` with a real domain, macOS.
 
 ## The Codex row
 
@@ -223,6 +284,13 @@ because a Codex login is the file `auth.json` in a directory the CLI names by
 `CODEX_HOME`. An Attempt is the same as Claude Code's: the prompt, the final-result
 schemas and their reading are shared, a change is captured as one commit or a text
 is returned, and usage is recorded.
+
+Its `secrets()` reads the Account's current `auth.json` for the publication check,
+returning every string value of at least 20 characters at any depth except values
+under `oauth_provenance` (public constants shared by logins) and `last_refresh`
+(a time), wherever those keys occur. All other keys, including unknown fields and
+login and account identifiers, are counted without inspecting what their values
+look like. A missing, unreadable or invalid file gives no values; it never throws.
 
 A Codex Worker says how much of its Account's quota is used. `quota` starts
 `codex app-server` with the Account's `CODEX_HOME` and the environment of an Attempt,
@@ -251,6 +319,7 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | `timeoutMinutes` | `60` | The backstop for one Attempt. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. |
 | `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write`. |
+| `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins, one Worker each. |
 
 An unknown or wrong field is refused with its name. An Account:
@@ -261,6 +330,7 @@ An unknown or wrong field is refused with its name. An Account:
 | `home` | `accounts/<ref>` in the Host home | The login's `CODEX_HOME`; a relative path is taken from `accounts` there. Created with mode 0700 when missing. It must be writable and stay the same directory: the CLI refreshes `auth.json` and keeps other state beside it. |
 | `models` | `{}` | `economy`, `standard`, `frontier`; a tier mapped is a `tier.<name>` capability. Without a tier the Worker runs `standard`, else no `-m`. |
 | `capabilities` | `[develop.implement]` | The steps the Account may take. |
+| `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. Attempts share its login directory (`CODEX_HOME`); a quota read can run beside them when the Account is not full. A value above 1 is not yet tried: the login renews its refresh token there. This is a known limit, not a restriction enforced by the row. |
 
 Sign in once, per Account: `CODEX_HOME=<home> codex login --device-auth`. A home with
 no `auth.json` fails the Attempt as `signed-out` before the CLI is started. Nothing of
@@ -312,6 +382,22 @@ usage limit or a sign-in message is `unavailable` and the step moves to another 
   files, a model cache and a few directories, 3 MB after that one run. Nothing of it
   is read by System, and nothing but `auth.json` is needed to move an Account.
 
+What a Worker starts with, `codex-cli 0.171.0`, `--model gpt-6-luna`, the sandbox off,
+the same Task on a scratch Host, 2026-12-20:
+
+- `codex exec` is passed `--disable apps --disable plugins`. It is offered the
+  repository's skills `test`, `verify`, `lean` and `dsh-doc`, four skills built into the command line,
+  one personal skill from `.agents/skills` of the home directory (`HOME` stays the
+  operator's), the web tool and image generation.
+- It is offered no app connector of the login, no skill of a plugin and no tool that
+  installs plugins.
+- Its instruction file is `AGENTS.md`.
+- Not tried: the same with the sandbox on, or a Worker of another model.
+
+Neither adapter's Worker is offered a skill of a plugin that
+[`.agents/README.md`](../../.agents/README.md) names; those reach a session of the
+operator. This is a known limit of both rows.
+
 Not verified: the wording of a real usage-limit or sign-in message (tested on stand-in
 messages), and whether what the CLI keeps in an Account's directory changes a later
 Attempt on the same Account.
@@ -322,3 +408,20 @@ Attempt on the same Account.
 node --test "packages/runtime/tests/*.test.ts"                           # about 15 s
 SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts # the real CLI: a few cents, needs the login
 ```
+
+## Settlement after a restart
+
+Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by
+its children. Quota reads carry no Attempt mark. The ports implement
+`settle(attempt)` using the shared helper in `work/src/processes.ts`: scan this
+user's `/proc/<pid>/environ`, send TERM to marked processes, then KILL after a
+one-second grace, and confirm only when a fresh scan finds none. Only
+processes whose environment this user can read are looked at: a process that
+hides its environment from its own user is not seen and never keeps an Attempt
+unconfirmed. Where the processes cannot be listed at all, the answer is false and
+the controller retains ownership and retries.
+
+
+The Codex Worker's `login` is the resolved login directory. Claude Code uses the
+credential name for a configured Account and `claude-code/operator` for the
+operator's own login; aliases of one login therefore share its single Attempt.

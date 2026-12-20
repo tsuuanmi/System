@@ -8,7 +8,7 @@ related: [operations/execution-and-portability, architecture/component-boundarie
 # Set up a development workspace
 
 Do this once per machine to build System from a checkout. The result is a Host
-that carries a `development` Work: a caller submits a Task, a Claude Code Worker
+that carries a `development` Work: a Coordinator submits a Task, a Claude Code Worker
 changes a worktree, and the repository's Check runs on the exact result. The
 first sections run the Host from the checkout, which is how a change is tried.
 [Install the Host](#install-the-host) then gives the Host that carries Works its
@@ -69,10 +69,20 @@ with one entry for each row the
      config:
        workspaces:
          - path: /home/me/workspaces/System
+           pullRequest: { remote: origin, base: dev }
            check:
              name: check
              run: corepack pnpm install --frozen-lockfile && node --run check
    ```
+
+   `pullRequest` is optional; when present, both `remote` and `base` are required.
+   Nothing is inferred. The named git remote must have a GitHub URL, and the Host's
+   environment must let `git` fetch and push its branches and a signed-in `gh`
+   list, view, create draft pull requests and post comments in that repository.
+   The Host passes the repository explicitly to `gh`. Install `gh` on the Host's
+   `PATH` and sign in with `gh auth login`; missing or signed-out `gh` fails a
+   publishing try, without preventing the Host from starting. Without a destination,
+   the Work keeps a local branch and says why no pull request was opened.
 
    List only workspaces that hold no sensitive data
    ([ADR-0009](../decisions/ADR-0009-development-phase.md)). The
@@ -118,8 +128,10 @@ with one entry for each row the
    Both routes offer the same operations and neither asks for a confirmation.
    Submit once and keep the Work ID; `work show` reopens the Work from any
    session. A Work that passes its Check leaves the branch `system/<work id>` in
-   the repository, at the candidate; nothing is pushed or merged, and its
-   `acceptance` stays `unverified`.
+   the repository at the candidate. With a destination the Host then pushes it and
+   opens a draft pull request. `work show` reports publishing attempts and live
+   state; `system work publish --work <id>` retries a failed try. The Host never
+   merges, and `acceptance` stays `unverified`. See [review and repairs](work-and-clients.md#from-a-work-to-dev).
 
 ## Add an Account
 
@@ -239,7 +251,10 @@ recommends one course.
    ```
 
    A Codex Account takes the same field. Restart the Host; `worker list` shows
-   what each Worker offers.
+   what each Worker offers. For a [review](work-and-clients.md#ask-for-a-review), give
+   the capability `review.finding` to at least two Accounts, or to one that never
+   writes: every Account of a Host may write, and a review goes only to a login that
+   wrote no Attempt of the change it reads.
 
 2. **Submit**, with no repository. Write `brainstorm.yml`:
 
@@ -332,10 +347,14 @@ An update never changes the release that is serving until the new one has shown
 it boots:
 
 1. It fetches `origin`, adds `releases/<commit>` and installs its dependencies
-   from the lockfile.
+   from the lockfile. A directory already there is used only when it is a
+   worktree at that commit with its tracked files unchanged; otherwise it is
+   replaced, unless `current` names it: then the update exits 1 before it
+   installs anything, and a Host may be running from that directory.
 2. It boots the new release once, on a copy of your `cordis.patch.yml` and
    `.credentials.yaml` in a temporary home. A release that does not boot with
-   your settings stops the update here; `current` is untouched.
+   your settings stops the update here; `current` is untouched, and the reason
+   names the rows that did not mount.
 3. It asks systemd which process the unit `system-host` runs. Only when that is
    the Host of this home does it restart anything: it waits until the Host has
    no unfinished Work, points `current` at the new release and restarts the unit.
@@ -348,7 +367,14 @@ It prints `{ "release", "previous", "restarted" }` and keeps two releases: the
 one `current` names and the one before it, which is what `--to` goes back to
 without a new install. An update switches code only. It never reads or rewrites
 the store, so going back to a release that cannot read what a newer one wrote is
-not made safe by it ([Recovery and releases](recovery-and-releases.md)).
+not made safe by it ([Recovery and releases](recovery-and-releases.md)). Add a
+setting that only the newer release understands after the update, and remove it
+before going back to the older release. System's rows (`work`, `claude-code`,
+`codex`) reject unknown config keys: a row that rejects its config does not mount,
+nor does a row that needs it. With such a key left in place, the older release
+fails the boot trial and the update exits before switching; if the key were added
+before an update that failed after switching, the automatic rollback would put
+`current` back on a release that cannot mount those rows.
 
 | Case | What the update does |
 | --- | --- |
@@ -356,6 +382,7 @@ not made safe by it ([Recovery and releases](recovery-and-releases.md)).
 | The Host of the home is not the unit `system-host` (started by hand, or from a checkout) | Switches `current`, restarts nothing and says so: whoever started that Host restarts it. |
 | A Work is unfinished | Waits, without a limit; there is no force. Interrupting the update is safe, and running it again finishes it. |
 | systemd cannot be asked which process the unit runs (a shell without `XDG_RUNTIME_DIR`, such as one started by `cron` or `sudo -u`) | Exits 1 before it switches, with what `systemctl` said. Run the update from a login session of the user. |
+| A Host listens on the home and does not answer | Asks again; after three unanswered asks in a row it exits 1 before it switches. Run the update again once the Host answers or is stopped. |
 | Another update is running | Exits 3. |
 
 The [host package](../../packages/host/README.md#the-host-home) owns the layout
@@ -367,7 +394,8 @@ In the Host home: `SYSTEM_HOME`, or `~/.system`. A Host creates `state.sqlite`,
 its attachments, `host.sock` and a directory for each Account there, and leaves
 anything else in it alone. Set
 `SYSTEM_HOME` to a scratch directory to try something without touching that home;
-the tests always do. The launcher never uses `~/.dsh` or a `DSH_HOME` from the
+the tests always do; a release is rehearsed that way
+([steps](recovery-and-releases.md#rehearse-a-release-on-a-machine)). The launcher never uses `~/.dsh` or a `DSH_HOME` from the
 environment, so a DSH installation on the same machine is left alone. The
 [host package](../../packages/host/README.md#the-host-home) owns the details.
 

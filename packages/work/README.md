@@ -14,10 +14,13 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
-| `src/record.ts` | The Work record: its events, `fold` (events to the view a caller sees) and `nextMove` (events to what happens next). Both are pure. |
+| `src/publish.ts` | GitHub CLI lookup, draft publishing and repair comments, and the body made from Task and evidence. |
+| `src/record.ts` | The Work record: its events, `fold` (events to the view a client sees) and `nextMove` (events to what happens next). Both are pure. |
+| `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from sources; `research`: two investigations and a synthesis. |
+| `src/processes.ts` | Process settlement shared by Worker adapters and the Check runner through `@system/work/processes`. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
 
 ## Config
@@ -28,8 +31,11 @@ The operator sets them in `cordis.patch.yml` in the Host home:
 ```yaml
 - id: work
   config:
+    slots: 1                # positive whole number; default 1
+    checks: 1               # concurrent Checks; positive whole number; default 1
     workspaces:
       - path: /home/me/workspaces/System
+        pullRequest: { remote: origin, base: dev }
         check:
           name: check
           run: corepack pnpm install --frozen-lockfile && node --run check
@@ -73,7 +79,7 @@ a record admitted without a Project name shows none.
 
 `work.submit` takes a Task object matching the pinned Workflow's `task` declaration.
 Development requires `title`, `goal` and `acceptance`; `context` and `constraints`
-are optional. Brainstorm declares the same fields except `acceptance`. No Workflow
+are optional. Brainstorm, investigate and research declare the same fields except `acceptance`. No Workflow
 declares `repairs`. The tier, Workflow, repository, ref and Project remain submission
 parameters, and Memory stays separate.
 
@@ -92,7 +98,15 @@ matches the report to the pinned Task: unknown, missing or repeated IDs fail as 
 invalid final result. Any criterion not met blocks the step, even with
 `status: done`; no candidate or Check follows. If the Worker itself ends blocked,
 the Attempt keeps its reason followed by the IDs of criteria not met. `work.show` returns the report on the Attempt, including a blocked
-one. System checks presence and IDs, never the truth of evidence. Text steps
+one. A failed Attempt's captured commit is returned as `change` on that Attempt,
+never as the Work's candidate: no Check, branch or pull request follows it.
+The Runtime keeps a change only after a valid final result, including blocked
+or unmet criteria; interrupted, unavailable and invalid-result Attempts keep
+nothing, and a blocked Attempt that changed nothing has no commit. A capture
+failure is kept alongside the step's failure reason.
+A Coordinator can read or reuse the commit through the
+[recovery procedure](../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
+System checks presence and IDs, never the truth of evidence. Text steps
 report no criteria. Records pinned before Task declarations remain readable by
 `work.list` and `work.show`; they need not run.
 
@@ -101,18 +115,101 @@ report no criteria. Records pinned before Task declarations remain readable by
 1. **Admission of a repository change.** The repository must be an approved workspace, and a Worker that
    can take each step and the Check runner must be registered. The ref is resolved to an exact commit,
    and that commit, the Task, the Workflow's steps and the Check are pinned in the
-   first event. The Work ID is derived from the idempotency key (the caller's
+   first event. The Work ID is derived from the idempotency key (the client's
    `key`, or one made of the repository, the Task, the Workflow and the base
    commit), so the same request finds its Work. One key for two different requests
-   is refused.
+   is refused. A `replay` label is part of the request and of the default key, so the same Task on the same
+   commit with a label is a Work of its own, and with the same label it is that Work again. A replay pins no
+   destination, whatever the workspace names: nothing is pushed, no pull request is opened, no comment is
+   posted, and `publish` says the Work is a replay. A `review` and a repair are refused as replays. The label
+   is stored in the first event and shown by `work.show` as `replay`.
 2. **Worker step.** A Worker is chosen ([Routing](#routing)). It gets the pinned
-   base and the Check it will have to pass. Its change is accepted only as exactly one commit on the base, present in
+   base and the Check command to run before reporting, fixing it until it passes or
+   reporting affected criteria as unmet or blocked with the failure. This Preflight
+   is not the Host's Verdict. Its change is accepted only as exactly one commit on the base, present in
    the repository. An unchanged worktree is a failed step.
 3. **Check step.** The Check runs on that exact commit and the result must name it.
    A failure or a time-out is a `fail` Verdict.
 4. **Integration.** Only after a `pass` on that exact commit: the branch
    `system/<work-id>` is created at the candidate. A branch is never moved, and
-   nothing is pushed. A failed Check leaves `integration: blocked` and no branch.
+   branch creation is local. A failed Check leaves `integration: blocked` and no branch.
+
+5. **Publishing.** When the Work has ended succeeded, with its branch recorded,
+   a workspace's optional `pullRequest: { remote, base }` authorizes pushing the
+   candidate and opening a draft with the Task's title. Both fields are required
+   together and pinned at admission. With no setting, `work show` says no destination
+   is named, and the branch stays local. Publishing uses no Slot, holds no repository,
+   and runs outside the lane; only the lane stores its outcome. Failed publishing
+   never changes how the Work ended.
+
+`work.publish` (`system work publish --work <id>`) uses the same code as the one
+Host try. No timed retry runs. An interrupted try without an outcome is recovered
+on startup; a recorded failure needs the command. One Work's concurrent calls
+share one try. Before pushing or creating, the Host lists all states of the head
+`system/<owning Work id>`. It reuses one open pull request to the recorded base,
+reports closed or merged ones without replacing them, and stops on multiple matches
+or another base. This cannot prevent another actor opening a pull request for the
+same branch concurrently. It never forces, merges, deletes a remote branch, or
+edits or closes a pull request.
+
+Each try records opened, found or its failure reason, any commit pushed, and the
+pull request number and URL. `work show` reads current state from GitHub; on failure
+it says unknown and why. No live state is stored. `git` and `gh` use the Host's
+environment and operator login, with an explicit GitHub repository derived from
+the named remote's URL. Missing or signed-out `gh` fails a try, not Host startup.
+
+A development Task may name `repairs`: an original Work of the same repository
+with an open pull request. Admission refuses `ref` with it, unknown Works, another
+repository, another repair (naming its original Work instead), or no open pull
+request. It fetches and pins the remote head, including commits made by others.
+The passed repair is pushed plainly to the original branch. A moved branch is
+refused and asks for a new repair. Its Task and evidence are posted as one comment,
+identified by the first line `System Host: Work <id>`; retry looks for it first.
+
+Before a push, render request, pull request or comment, the Host asks every registered
+Worker's optional `secrets()` port member for its current login values. The member
+never throws; values it cannot read are omitted. Values shorter than 20 characters
+are ignored. The Codex adapter omits values under `oauth_provenance` (public
+constants shared by logins) and `last_refresh` (a time), at any depth; it returns
+every other string of at least 20 characters, including identifiers and unknown
+fields ([runtime](../runtime/README.md#the-codex-row)). The Host looks for exact
+values in the candidate's added lines against the pinned base (the pinned pull request head for a repair), reading every file as
+text and the whole diff regardless of size, and in its commit messages. Removed
+lines alone do not refuse publication. It also checks
+the title and both forms of the body or repair comment before rendering, and the
+forms of a review comment before rendering or posting. It guesses at no other secret.
+An unreadable diff or commit message refuses publication. A matching value refuses
+the whole publication: nothing is pushed, created or posted, and no value is masked.
+The existing `failed` outcome names the location and the Worker's `ref`, asks for the
+credential to be replaced, and includes none of its value. The Work keeps its status
+and candidate; another `work.publish` checks again and refuses while the value remains.
+This check writes no credential to a record, event, Artifact or log; stored Worker
+Artifacts and logs are outside its scope.
+
+Bodies and repair comments begin with `System Host: Work <id>`, then the Markdown
+sections Task, Worker's report, Check and Work. Task fields follow the Workflow's
+declared order, with paragraphs and list bullets preserved and criterion IDs
+shown beside requirements. The pull request title supplies the Task title; a
+repair comment includes it first. The Task stays exactly as submitted and must
+be fit to publish. Worker statements are fenced as inert text, with a fence
+longer than any backtick run in the statement: markup, mentions and issue
+references cannot act on GitHub. Only their paths are mapped from Attempt and
+repository directories to repository paths; other absolute paths are redacted.
+Before the Host opens a pull request or posts a repair comment it asks the git host
+how the text renders (`gh api markdown`, as for a review below), only when it is about to
+post: a pull request or a comment already there asks nothing. If the rendering holds a
+`user-mention` or `team-mention` link, the same text is posted with every field of the
+Task in a fenced block, as submitted, under one sentence saying the fields are shown as
+written because rendered they would notify a user or a team; a Task that notifies nobody
+is posted unchanged. If the render request fails, nothing is posted (the branch may
+already be pushed), the outcome is `failed` with the reason, and `work.publish` tries again.
+Memory is excluded: a line of the Memory the Work was given (at least 20 characters
+trimmed, without a leading list marker) that a Worker's report quotes verbatim is posted
+as `[line of the Memory]`; a paraphrase is not caught. The Task's own fields are posted as
+written, and the title is mapped for paths like the body. Check name, Verdict, commit, command and seconds, Work ID,
+Workflow/version, tier, base commit, and each Attempt's Worker and usage (tokens,
+minutes and cost when supplied) complete the record. Statistics use Work records,
+not the published prose.
 
 For a prose Workflow, admission needs a Worker for each capability, but no
 repository, ref, base, Check or Check runner. Giving `repository` or `ref` is
@@ -129,8 +226,74 @@ with `result` naming that step's output Artifact and `integration: { state: none
 Its view and receipt have no repository or base, and it has no candidate or Check
 Verdict. A failed step ends the Work with its reason.
 
-Works run one at a time, in the order they were admitted. Nothing else about a
-Work is stored than its events; status, steps and `waiting` are read off them.
+### Slots, ownership and restart
+
+The `work` row accepts `slots` and `checks`, each a whole number of at least 1,
+with a default of 1. Invalid values refuse the Profile naming the field. A Slot is
+room for one Worker's Attempt, taken at dispatch and held until its outcome is
+recorded. `host.status` reports `slots` and the IDs of `unconfirmed` Attempts from
+an earlier Host.
+
+The controller's lane visits unfinished Works oldest first and starts every move
+that can start now. It leaves blocked Works waiting and goes on, even with one
+Slot. When two Works wait for the same resource, the older gets it. Steps of one
+Work remain in sequence. Among available capable Workers it chooses the most
+Headroom; it does not wait for a better busy Worker. `WorkerPort.login` names the
+login, defaulting to the Worker's `ref`. `WorkerPort.concurrency` limits its running
+Attempts, defaulting to 1. Workers sharing a login share the smallest of their
+limits. A full login is not asked for quota. The Runtime rows expose this as
+[`maxConcurrentAttempts`](../runtime/README.md#accounts).
+The controller takes `WorkerPort.concurrency` as given; the row validates it
+(the Runtime rows refuse values below 1 or not whole).
+
+Works of one repository run side by side, each on its own pinned base and in its
+own worktree, with its own result branch. A path is approved only when listed.
+Repository identity for repairs is the resolved git common directory, so a listed
+linked worktree names the same repository as the one it was added to.
+
+A Check uses no Slot. Up to `checks` Checks run at once across the Host, including
+Checks of Works on the same repository. Branch creation stays inside the
+controller's lane, serializing writes to shared refs. Only that lane appends
+events: it reads the record, chooses, records dispatch, and awaits Worker, Check
+and publishing execution outside the lane. Their outcomes return to the lane.
+Ownership comes from records and active execution in this process, with no second
+ledger. `waiting` names what is full: `a slot: n of m taken`,
+`an Account: <login> runs k of k Attempts`, or `a Check: k of k running`.
+An earlier Host's unconfirmed Attempt is named when it prevents progress.
+
+No free Slot, full untried capable Accounts, a missing capable Worker, or the full
+Check count means waiting. Exhausted Workers (all over the quota ceiling, signed
+out or already tried) still fail the step.
+
+After a restart, a recorded running Worker Attempt remains running and counts
+against the Slots and its login's limit; a Check Attempt counts against `checks`.
+The controller asks the
+Worker with the recorded `ref`, or the Check runner, to `settle(attempt)`. A missing
+port or method, `false`, or an exception leaves it unconfirmed. It asks at startup,
+port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
+Attempt remains. There is no manual release. Only `true` records it lost and releases
+its resources. A Host with one Slot therefore waits until an orphaned Worker Attempt
+is confirmed stopped. The confirmation looks at the processes whose environment
+it can read; a process that hides its environment from its own user is not seen
+and never keeps an Attempt unconfirmed. Stopping the Host cancels every active Attempt,
+waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
+
+A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
+with the same ID; after restart, `work.show` names the ended Attempt, its reason
+and what the Work waits for. A Worker step goes to another capable Worker: every
+Worker already tried for that step remains excluded. Its new Attempt starts from
+the Work's base in its own worktree, using nothing from the ended Attempt. If all
+capable Workers have been tried or are unavailable, the Work fails with
+`no Worker is left for ...`; the reason calls a Worker whose last Attempt of the
+step was `lost` or `cancelled` `stopped with the Host`. While a capable Worker
+that has not been tried for the step is busy, the Work waits for it. A Check runs
+again on the same candidate; the ended Attempt has no Verdict.
+
+The bound is one reopening per step, read from its recorded Attempts. A second
+`lost` or `cancelled` Attempt of that step fails the Work with the ended Attempt's
+reason (no Verdict for a Check). Other failures still end the Work. A stored
+terminal event stays terminal. Publishing follows only a successful Work's final
+candidate, once, as described above.
 
 ## Workflows
 
@@ -139,12 +302,13 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 3
+version: 4
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
   context: { kind: text }
   constraints: { kind: list }
+  repairs: { kind: line }
   acceptance: { kind: criteria, required: true }
 steps:
   - id: implement
@@ -158,31 +322,118 @@ steps:
 
 | Field | Meaning |
 | --- | --- |
-| `id`, `version` | The name a caller submits, and a number raised with each change of the file. A Work shows both. |
+| `id`, `version` | The name a Coordinator submits, and a number raised with each change of the file. A Work shows both. |
 | `task` | Task fields, in prompt order: each declares `kind` (`line`, `text`, `list`, `criteria`) and optional `required`. A required `title` of kind `line` is mandatory. At most one criteria field, and none for prose. |
 | `steps` | The steps, in the order they run. |
 | A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. |
 | `produces` on a Worker step | `change` by default, or `text`. |
+| `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
+| A step of `kind: workflow` | Only `id`, `kind` and `uses`: the ID of another distributed Workflow. Its steps replace this step when the files load. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there. JSON is a part of YAML, so the same reader
-takes JSON. One schema, `workflowSchema` in `src/record.ts`, checks a file and the
-definition a Work pins, which the Work's first event stores as JSON. A field the
-schema lacks, a key written twice or a file not named for its `id` refuses the
-file. A changed file reaches only the Works admitted afterwards.
+takes JSON. `workflowFileSchema` in `src/workflows.ts` checks the file;
+`workflowSchema` in `src/record.ts` checks the expanded definition. The first event
+of a Work pins that expanded definition as JSON: only worker and check steps,
+with no extra fields, events or Works. A changed file reaches only later admissions.
+
+A file step `{ id: lane, kind: workflow, uses: investigate }` expands in place,
+in order. Each inner ID and each inner `reads` reference gets the prefix `lane.`.
+A later step reading `lane` reads the last expanded step, which must produce text.
+Only one level is allowed: the used Workflow holds no workflow step, including a
+reference to itself. Every step gets the using Workflow's one Task. Its declaration
+must include every required field of the used Workflow as required and of the same kind.
+
+Refusals name the file and reason: an unknown field, duplicate YAML key, wrong
+filename, unknown `uses`, a used Workflow holding a workflow step, a file step ID
+with a dot, duplicate step IDs, an incompatible required Task field, or reading a
+used Workflow whose last step produces no text. Step IDs must also be distinct in
+the pinned definition. Prose and `reads` rules apply to the expanded list.
 
 A Workflow has one of two kinds: every step is a Worker that produces a text
 (a **prose** Workflow), or no step produces a text or has `reads`. A mix is
 refused. A prose Workflow has no Check step.
 
-`work.submit` takes `workflow: development` (the default) or `brainstorm`.
+`work.submit` takes `workflow: development` (the default), `brainstorm`, `review`,
+`investigate` or `research`.
 [`brainstorm.yml`](workflows/brainstorm.yml), version 2, runs `idea-a` and `idea-b`
 with capability `brainstorm.idea`, each committing to one proposal, then
 `synthesis` with capability `brainstorm.synthesis`, reading both proposals and
 recommending one course. The idea steps receive no inputs from each other.
 Steps run one after the other.
+
+### `investigate` and `research`
+
+[`investigate.yml`](workflows/investigate.yml), version 1, runs one text step,
+`report`, with capability `research.investigate`. Its Task declares required
+`title` (line) and `goal` (text holding the question), optional `context` (text)
+and `constraints` (list). The Worker answers from sources it opens during the run,
+placing an address and verbatim quotation after each sourced claim. It lists its
+sources and, separately, what it could not open or find. With no way to open
+sources it says so in the first line rather than answering from memory.
+
+[`research.yml`](workflows/research.yml), version 1, declares the same Task and
+uses `investigate` as `lane-a` and `lane-b`, then runs `synthesis` with capability
+`research.synthesis`, reading both reports. The expanded steps are
+`lane-a.report`, `lane-b.report`, `synthesis`. Synthesis keeps the addresses and
+quotations of retained claims, says where the reports differ and what only one
+found, and adds no claim neither sources. The result is its last step's text,
+as for any prose Work. The Host does not check report citations or fetch sources.
+See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
+for Account capabilities and submission without a Project.
+
+### `review`
+
+[`review.yml`](workflows/review.yml), version 1, has one step, `review`, with
+capability `review.finding`, that produces a text and reads a repository. Its Task
+declares `title`, `reviews` (required: the ID of the Work whose pull request is
+read) and `context`. A Coordinator submits it; the Host starts none by itself.
+
+**Admission.** `reviews` must name a Work of this Host whose pull request the Host
+recorded (for a repair, the pull request of the Work it repairs) and that is open on
+the git host now; otherwise the Task is refused with the path `reviews` and the
+reason. A `repository` or a `ref` is refused. The Host fetches the head of the pull
+request's branch and the base branch from the recorded remote and records the pull
+request, the head and the merge base of head and base in the first event. The review
+is about that head, whatever is pushed later. The Work holds no repository: it takes a
+slot like any Worker step, and it makes no branch, commit or Check. The Project
+defaults to the reviewed Work's, so its Memory is the one the Worker gets.
+
+**What the Worker is given**, besides the Task of the review: for the Work and for each
+repair that landed on the pull request, in order, its Task in full as a Worker is given
+it, its report, its Check Verdict and its Worker; the pull request's number and URL;
+the head, the merge base and the `git diff` command between them; the Check command
+of the workspace. This evidence is an Artifact pinned at admission
+(`WorkerRequest.evidence`), and the worktree is at the head.
+
+**Independence.** The step goes only to a Worker whose login wrote no Attempt of the
+reviewed Work or of its repairs. When none is registered or left, the Work fails and
+its reason names each Worker, a writer as `(wrote the change under review)`.
+
+**The comment.** When the Work ended `succeeded`, the Host posts its text as one
+comment on the pull request, as `publish` does: first
+`Reviewer: <Worker>, model <model>; review Work <id>; head <sha>`, then the text as
+the Worker wrote it, its paths mapped as in a pull request body (a path under the
+Attempt's working directory becomes the path in the repository, any other absolute
+path becomes `[path outside repository]`, and so does a path under the home or the
+temporary directory wherever it stands; a line of the Memory quoted verbatim becomes
+`[line of the Memory]`, a paraphrase is not caught), with each mention of a user outside a code block put in a code
+span, so it notifies nobody. That rewriting is exact only for the usual case, so
+before posting the Host asks the git host to render the comment (`gh api markdown`,
+mode `gfm`, the repository as context, the text as JSON on standard input). If the
+rendering holds a `user-mention` or `team-mention` link, the Host posts instead,
+under the same first line, one sentence saying the text is shown as written because
+rendered it would notify a user or a team, then the text as the Worker wrote it in a
+fenced block, whose fence is longer than any run of backticks in it. If the render
+request fails, nothing is posted and the outcome is `failed`. The pull request's
+comments are read before posting, so a lost answer or a second try posts none. A failed post leaves the Work as it ended
+with `publication.reason`, and `work.publish` tries again. A failed review posts
+nothing. `work show` gives the pull request (`publication.number`, `url`), the comment
+(`publication.comment`) and `reviews` (the reviewed Work, the head, the merge base).
+The Host never merges, approves, requests changes or edits another comment, and a
+review is no Verdict.
 
 ## Routing
 
@@ -216,26 +467,30 @@ result when it has a window at the ceiling, else one full window that resets in
 The Work is not submitted again, and each Attempt stays in the record with its
 Worker. Any other failure of a Worker ends the Work.
 
-When Workers are registered for the step and none can be chosen, the Work fails and
+When registered Workers are exhausted and none is busy, the Work fails and
 its reason names each Worker and why, for example
 `step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`.
 Nothing waits for a reset. With no capable Worker registered the step waits for one.
+A `review` step passes over any Worker whose login wrote the change under review.
 Admission asks only whether a Worker with the capabilities is registered. What is
-learned is kept in memory: a Host that restarts asks every Worker afresh.
+learned is kept in memory: a Host that restarts asks idle Workers afresh.
 `worker.list` shows the state, the last reading and, when `over`, `until`.
 
 ## Not here yet
 
 Approvals and holds (off in the Development phase), a second try of a failed Task,
-several Works at once, Verifier steps and Effects. A text step reading a
-repository, `research`, and a Workflow used as a step of another are not here yet.
-A Host that stops
-under a running Attempt marks it `lost` and the Work `failed` when it starts
-again; resuming such a Work is checkpoint 2 of the [Plan](../../PLAN.md).
+Verifier steps and Effects beyond draft pull request publishing and one review comment, and checks of report citations.
 
 ## Tests
 
 `node --test "packages/work/tests/*.test.ts"`: the controller with stand-in ports
-on real storage and real git, and the record's moves alone. The whole path with the
+on real storage and real git, the record's moves alone, and the report over records written by hand. The whole path with the
 real Worker adapter and the real Check runner is
 [`packages/host/tests/work.test.ts`](../host/tests/work.test.ts).
+
+The one GitHub CLI stand-in (its state may hold `mergedAt` for a merged pull request) is `tests/fixtures/gh.mjs`, used by in-process Work
+and real Host publishing tests with a temporary bare remote. It checks explicit repository
+selection and refuses duplicate open pull requests, missing branches and signed-out
+logins as the supplied GitHub CLI contract does. Its state is locked for each call, from the read to the last write, and
+replaced by a rename (`tests/fixtures/ghstate.ts`, which the tests' own helpers use too); a lock whose holder no longer
+runs is broken at once. Tests never reach GitHub.

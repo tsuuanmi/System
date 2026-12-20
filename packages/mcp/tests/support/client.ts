@@ -1,4 +1,4 @@
-/** A minimal MCP client for tests: it starts the real server on stdio, as a caller does, and speaks JSON-RPC to it. */
+/** A minimal MCP client for tests: it starts the real server on stdio, as a client does, and speaks JSON-RPC to it. */
 import { spawn } from 'node:child_process'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline'
@@ -15,7 +15,7 @@ export interface Client {
   rpc(method: string, params?: unknown): Promise<{ result?: any; error?: any }>
   /** Call a tool and return its result. */
   call(name: string, args: unknown): Promise<any>
-  /** Close the server, as a caller that goes away does. */
+  /** Close the server, as a client that goes away does. */
   close(): void
 }
 

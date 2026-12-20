@@ -1,7 +1,7 @@
 /**
  * The git operations System runs: one safe `git` call (no hooks, no signing, no prompt), an exact commit pinned from a
  * ref, a detached worktree added and removed, a worktree captured as one exact commit, and a branch created once.
- * Nothing here reaches a remote.
+ * Callers also use git() for explicit remote fetches and plain pushes.
  */
 import { execFile } from 'node:child_process'
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
@@ -131,8 +131,8 @@ export async function snapshot(path: string, ref = 'HEAD'): Promise<GitTree> {
 }
 
 /** Keep a commit reachable so garbage collection never drops the subject of a record. */
-export async function pin(repository: string, commit: string): Promise<void> {
-  await git(repository, ['update-ref', `refs/system/artifacts/${commit}`, commit])
+export async function pin(repository: string, commit: string, env: Record<string, string> = {}): Promise<void> {
+  await git(repository, ['update-ref', `refs/system/artifacts/${commit}`, commit], env)
 }
 
 /**
@@ -140,8 +140,8 @@ export async function pin(repository: string, commit: string): Promise<void> {
  * where `path` cannot be seen would otherwise drop its registration, and the capture would fail with "not a git
  * repository". git never prunes a locked worktree.
  */
-export async function addWorktree(repository: string, path: string, commit: string): Promise<void> {
-  await git(repository, ['worktree', 'add', '--detach', '--quiet', '--lock', path, commit])
+export async function addWorktree(repository: string, path: string, commit: string, env: Record<string, string> = {}): Promise<void> {
+  await git(repository, ['worktree', 'add', '--detach', '--quiet', '--lock', path, commit], env)
 }
 
 /**
@@ -149,8 +149,8 @@ export async function addWorktree(repository: string, path: string, commit: stri
  * never runs a repository-wide `git worktree prune`. Cleanup is best-effort. Never unlink the path after git returns: it
  * may no longer be our worktree.
  */
-export async function removeWorktree(repository: string, path: string): Promise<void> {
-  await git(repository, ['worktree', 'remove', '--force', '--force', path]).catch(() => undefined)
+export async function removeWorktree(repository: string, path: string, env: Record<string, string> = {}): Promise<void> {
+  await git(repository, ['worktree', 'remove', '--force', '--force', path], env).catch(() => undefined)
 }
 
 /**
@@ -158,20 +158,20 @@ export async function removeWorktree(repository: string, path: string): Promise<
  * worktree is `base` itself. Commits the Worker made are flattened into it. The commit is made with a private index, so
  * the worktree's own index is neither trusted nor changed.
  */
-export async function captureTree(repository: string, worktree: string, base: string, message: string): Promise<GitTree> {
+export async function captureTree(repository: string, worktree: string, base: string, message: string, env: Record<string, string> = {}): Promise<GitTree> {
   const scratch = mkdtempSync(join(tmpdir(), 'system-index-'))
   try {
-    const index = { GIT_INDEX_FILE: join(scratch, 'index') }
+    const index = { ...env, GIT_INDEX_FILE: join(scratch, 'index') }
     const inside = (args: string[]) => git(worktree, args, index)
     // Seed tracked paths from the attempt's commits: a later ignore rule must not hide a newly committed file.
     await inside(['read-tree', 'HEAD'])
     // Tracked files that an ignore rule now matches stay tracked. Pass git's quoted paths through to the scratch
     // index; add --all then captures the working copies, not the staged bytes.
-    const ignored = await git(worktree, ['-c', 'core.quotePath=true', 'ls-files', '--stage', '--cached', '--ignored', '--exclude-standard'])
+    const ignored = await git(worktree, ['-c', 'core.quotePath=true', 'ls-files', '--stage', '--cached', '--ignored', '--exclude-standard'], env)
     if (ignored) await git(worktree, ['update-index', '--index-info'], index, { input: ignored })
     await inside(['add', '--all', '--', '.'])
     const tree = (await inside(['write-tree'])).trim()
-    const baseTree = (await git(repository, ['rev-parse', `${base}^{tree}`])).trim()
+    const baseTree = (await git(repository, ['rev-parse', `${base}^{tree}`], env)).trim()
     if (tree === baseTree) return { repository, commit: base, tree, parent: base }
     const commit = (await inside(['commit-tree', tree, '-p', base, '-m', message])).trim()
     return { repository, commit, tree, parent: base }

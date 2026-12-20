@@ -1,3 +1,4 @@
+import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
 /**
  * The Profile row `claude-code`: a Worker that runs the Claude Code CLI in the Attempt's worktree, confined by the CLI's own
  * sandbox, and returns what it changed as one commit.
@@ -37,6 +38,8 @@ const accountSchema = z
     configDir: z.string().min(1).optional(),
     /** The model of each tier this Account offers. A step that asks for a tier goes only to an Account that maps it. */
     models: z.object({ economy: z.string().min(1).optional(), standard: z.string().min(1).optional(), frontier: z.string().min(1).optional() }).strict().default({}),
+    /** Concurrent Attempts for this Account; absent, the row's default. */
+    maxConcurrentAttempts: z.number().int().min(1).optional(),
     /** The steps this Account may take. */
     capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
   })
@@ -60,6 +63,8 @@ const configSchema = z
     allowWrite: z.array(absolute).default([]),
     /** Domains the Worker's commands may reach. None: no network. */
     allowedDomains: z.array(z.string().min(1)).default([]),
+    /** Default concurrent Attempts for each configured Account. */
+    maxConcurrentAttempts: z.number().int().min(1).default(1),
     /** The logins to run on, one Worker each. None: one Worker, `claude-code/1`, on the operator's own login. */
     accounts: z.array(accountSchema).default([]),
   })
@@ -272,7 +277,6 @@ function argvFor(command: string, model: string | undefined, settingsFile: strin
     '--strict-mcp-config',
     '--mcp-config',
     '{"mcpServers":{}}',
-    '--disable-slash-commands',
     '--json-schema',
     produces === 'text' ? TEXT_FINAL_RESULT_SCHEMA : FINAL_RESULT_SCHEMA,
     '--allowedTools',
@@ -282,6 +286,15 @@ function argvFor(command: string, model: string | undefined, settingsFile: strin
     'WebFetch',
     'WebSearch',
     'Monitor',
+    // Tools that act outside the machine or outlive the Attempt.
+    'CronCreate',
+    'CronDelete',
+    'CronList',
+    'RemoteTrigger',
+    'PublishPlugin',
+    'SavePlugin',
+    'ShareOnboardingGuide',
+    'PushNotification',
   ]
 }
 
@@ -296,6 +309,15 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
   const worker = (ref: string, capabilities: string[], account?: Signed): WorkerPort => ({
     ref,
     runtime: 'claude-code',
+    concurrency: account ? account.maxConcurrentAttempts ?? config.maxConcurrentAttempts : 1,
+    login: account ? `claude-code/credential/${account.tokenRef}` : 'claude-code/operator',
+    settle: settleAttempt,
+    async secrets() {
+      try {
+        const value = account && (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
+        return value ? [value] : []
+      } catch { return [] }
+    },
     capabilities,
     run(request) {
       mkdirSync(config.root, { recursive: true, mode: 0o700 })
@@ -376,7 +398,7 @@ async function turnOf(
     writeFileSync(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', { mode: 0o600 })
     Object.assign(login, { CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token!, CLAUDE_ENV_FILE: envFile })
   }
-  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, config.sandbox && request.produces !== 'text' ? await gitGuards(request.base!.repository) : []), null, 2)}\n`, { mode: 0o600 })
+  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, config.sandbox && request.base !== undefined ? await gitGuards(request.base!.repository) : []), null, 2)}\n`, { mode: 0o600 })
   const started = Date.now()
   let outcome: { exitCode: number | null; signal: string | null }
   const handle = (() => {
@@ -384,7 +406,7 @@ async function turnOf(
       return spawn(deps.subprocess, {
         argv: argvFor(config.command, model, settingsFile, request.produces),
         cwd: worktree,
-        env: { ...workerEnv(), ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
+        env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
         stdin: text,
         signal,
       })
@@ -401,7 +423,7 @@ async function turnOf(
   const durationMs = Date.now() - started
   const parsed = parse(log, request.produces)
   const usage: WorkerResult['usage'] = { ...parsed.usage, durationMs }
-  const kept = { log, prompt: text, usage, ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
+  const kept = { log, prompt: text, usage, ...(model === undefined ? {} : { model }), ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`
@@ -409,6 +431,7 @@ async function turnOf(
     // The CLI's own account, when it gave one; without a result event its exit status and the end of stderr are all there is.
     if (parsed.noResult) return { ...kept, failure: clip(`${config.command} ${exited ? status : 'printed no result event'}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
     if (parsed.message.startsWith('invalid structured final result:')) return { ...kept, failure: parsed.message }
+    if (parsed.report?.status === 'blocked') return { ...kept, completed: !exited, failure: clip(parsed.message) }
     // The HTTP status the CLI reports says it first; its words are read only where it gives none.
     const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message)
     // Out of quota or signed out is about the login, not the Task: the controller may ask another Worker.
@@ -416,7 +439,7 @@ async function turnOf(
     return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'claude')}: ${parsed.message}` : parsed.message) }
   }
   if (exited) return { ...kept, failure: clip(`${config.command} ${status}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
-  return { ...kept, ...(parsed.text === undefined ? {} : { text: parsed.text }), ...(parsed.summary === undefined ? {} : { summary: parsed.summary }) }
+  return { ...kept, completed: true, ...(parsed.text === undefined ? {} : { text: parsed.text }), ...(parsed.summary === undefined ? {} : { summary: parsed.summary }) }
 }
 
 export function apply(ctx: Context, config: unknown): void {

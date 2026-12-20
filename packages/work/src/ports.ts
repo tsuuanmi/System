@@ -24,8 +24,10 @@ export interface WorkerRequest {
   stepInstructions?: string
   /** The Project's Memory pinned at admission: facts about it that stay true. Absent when it has none. */
   memory?: string
-  /** The pinned commit the change is made on. */
+  /** The pinned commit the change is made on; for a text step, the commit its Worker reads in a worktree that is thrown away. */
   base?: GitTree
+  /** The evidence a text step reads besides the Task: what the Host pinned for it. */
+  evidence?: string
   /** The Check the result will have to pass, so the Worker can be told what to run before it finishes. */
   check?: Check
   /** A prose step returns text and reads the full texts of the named earlier steps, in order. */
@@ -49,7 +51,7 @@ export interface WorkerResult {
   change?: GitTree
   /** The full output of a step that produces a text. */
   text?: string
-  /** Why the Attempt failed or was cancelled, in one line a caller can act on. */
+  /** Why the Attempt failed or was cancelled, in one line a Coordinator can act on. */
   reason?: string
   /** The Worker itself could not work: out of quota, or signed out. The controller then asks another Worker. */
   unavailable?: Unavailable
@@ -62,6 +64,8 @@ export interface WorkerResult {
   /** The Quota reading the Runtime reported during the Attempt, whether it succeeded or failed. */
   quota?: Quota
   usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number; durationMs?: number }
+  /** The model the Runtime passed to its CLI; absent when it passed none. */
+  model?: string
 }
 
 /** A Worker never throws for a failed Attempt: it returns `failed` with a reason. */
@@ -69,6 +73,14 @@ export interface WorkerPort {
   /** Names the Worker in records, for example `claude-code/1`. */
   ref: string
   runtime: string
+  /** Identity of the login; defaults to ref. */
+  login?: string
+  /** Maximum simultaneous Attempts for this login; absent means one. Shared logins use the smallest limit. */
+  concurrency?: number
+  /** End processes left by an earlier Host; true only when none remain. */
+  settle?(attempt: string): Promise<boolean>
+  /** Current login values, read when asked. Never throws; unreadable values are omitted. */
+  secrets?(): Promise<readonly string[]>
   capabilities: readonly string[]
   run(request: WorkerRequest): Promise<WorkerResult>
   /**
@@ -107,6 +119,7 @@ export interface CheckResult {
  * for example when the containment is not available: that is no Verdict, and the controller fails the Attempt.
  */
 export interface CheckPort {
+  settle?(attempt: string): Promise<boolean>
   run(request: CheckRequest): Promise<CheckResult>
 }
 

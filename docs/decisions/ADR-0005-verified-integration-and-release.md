@@ -2,7 +2,7 @@
 id: ADR-0005
 type: decision
 status: proposed
-date: 2026-12-19
+date: 2026-12-20
 summary: "Pin the tested candidate and approval, and separate integration from release."
 related: [requirements/stability, operations/recovery-and-releases, RES-0006]
 ---
@@ -15,8 +15,6 @@ Individually passing changes can fail together, and a branch can move after appr
 
 ## Decision
 
-### Proposed release safeguards
-
 Apply the approved gates to the exact candidate against its integration tip. Serialize updates and advance only if the base still matches; otherwise recompose and recheck. Reconcile an unknown push by readback. Worker preflight gives feedback, not acceptance evidence.
 
 Use pull-request, integration and release tiers with conservative affected selection. Include transitive dependents; when coverage is uncertain, broaden the suite. Reuse a pass only when subject, criteria and environment still match. Measure slow checks and defects first caught late before changing tier membership.
@@ -27,20 +25,16 @@ Treat release as a distinct decision on a fixed commit, including release range,
 
 If a candidate already includes the current tip, verify that exact commit without inventing a new one. Report merge conflicts as failures. A forge record is optional metadata, not an alternate verifier. Reverify a held inconclusive Work at most once per changed check environment when policy permits and record why; retain the original criteria and Verdict. Never retry failures until green.
 
-An otherwise-supported partial source answer stays inconclusive and held; citations do not promote it to a pass. Human disposition is not a Verdict. For a published change, preserve bounded Item/Work/Attempt metadata without leaking private instructions; a Git author is attribution, not proof of caller identity. Verify the final candidate if metadata changes its commit identity.
+An otherwise-supported partial source answer stays inconclusive and held; citations do not promote it to a pass. Human disposition is not a Verdict. For a published change, preserve bounded Item/Work/Attempt metadata without leaking private instructions; a Git author is attribution, not proof of Coordinator identity. Verify the final candidate if metadata changes its commit identity.
 
-### Milestones in the Development phase
+### Tasks in the Development phase
 
-A step of the [Plan](../../PLAN.md) is a milestone. It has one branch, `m/<name>`, cut
-from `dev`, and one draft pull request to `dev` that says what the milestone is for
-and shows its evidence. Every change of the milestone lands on that branch: a direct
-session commits to it, and a Work's candidate is brought in after its Check passed on
-that exact commit. A milestone that needs one not yet merged is cut from that one's
-branch and its pull request targets `dev` once the one under it is merged.
+[ADR-0010](ADR-0010-task-and-pull-request.md) owns the Task and its pull request:
+a Work publishes its passed candidate as one draft, and repairs continue on that
+pull request. The Coordinator reviews and squash-merges to `dev`; the Host never
+merges. There is no milestone branch.
 
-The pull request is squash-merged into `dev` when the exit evidence the Plan names is
-met and the Check passes on its head. `dev` is then what the next milestone starts
-from. `main` moves only by a release: a merge of `dev` into `main` at a fixed commit
+`main` moves only by a release: a merge of `dev` into `main` at a fixed commit
 on which the Check passed. In the Development phase the operator or the coordinating
 session makes that merge, and whoever makes it reports the commit and the release the
 Host ran before, which is the way back.
@@ -49,15 +43,15 @@ Host ran before, which is the way back.
 
 A Host runs one release of `main` from an install in its home and takes the next one
 with `system update` ([setup guide](../operations/setup.md#update-and-go-back)). The
-update gates installation and startup, not stable release qualification:
+update is the gate between a merged commit and a running Host:
 
 - It installs the release from the lockfile and boots it once on a copy of the
   operator's settings. A release that does not boot is never switched to.
-- A managed update waits for observed running Work to finish before switching.
-  There is no admission drain; avoid submitting new Work during an update.
-- Readiness checks the serving process and release root. When the updater detects
-  a failed restart, it attempts to restore the previous code and reports whether
-  that Host answers. This does not prove recovery from every update failure.
+- It waits until the Host has no unfinished Work, without a limit and with no way to
+  force it, and then switches and restarts. There is no drain protocol: a new Work
+  submitted while it waits is waited for as well.
+- The Host must answer ready from the new commit. Otherwise the update puts the
+  release before back and restarts again, so a failed release is not left active.
 - It runs no Check. The Check ran on that commit before the merge into `main`.
 
 The update switches code only; a release that changes what the store holds needs its
@@ -74,3 +68,7 @@ Lighter PR gates may delay discovery but cannot weaken final verification. Appro
   stacked on each other left `dev` behind the work for days; one branch for each
   milestone keeps `dev` whole and lets a Work update a pull request that already
   explains itself.
+- 2026-12-20: the Development phase uses the Task and pull request rules of
+  ADR-0010; publication and repairs are Host Effects, while merge and release
+  remain Coordinator decisions.
+- 2026-12-20: aligned role and client wording with the glossary; no decision changed.

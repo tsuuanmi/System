@@ -1,6 +1,6 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
@@ -34,6 +34,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   const result = await run({ mode: 'edit', criteria }, { tier: 'economy' })
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.summary, 'edited README')
+  assert.equal(result.model, 'small', 'the model passed to the CLI is reported')
   assert.equal(Object.hasOwn(seen().schema, '$schema'), false)
   assert.deepEqual(seen().schema.required, ['status', 'reason', 'criteria'])
   assert.deepEqual(result.report?.criteria, criteria)
@@ -51,21 +52,74 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.ok(prompt.includes('Change the README.') && prompt.includes(cwd))
   assert.deepEqual([flag('-m'), flag('-s'), flag('-C'), argv.at(-1)], ['small', 'danger-full-access', cwd, '-'])
   for (const name of ['--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config']) assert.ok(argv.includes(name), name)
+  // No app connector and no plugin of the login.
+  assert.deepEqual(argv.flatMap((arg: string, at: number) => (arg === '--disable' ? [argv[at + 1]] : [])), ['apps', 'plugins'])
   for (const file of [flag('--output-schema'), flag('-o')]) assert.ok(!file.startsWith(`${cwd}/`), `${file} is outside the worktree`)
   assert.deepEqual([env.CODEX_HOME, auth, env.SYSTEM_TEST_CANARY], [home, true, undefined])
+  assert.equal(typeof worker.secrets, 'function', 'the Account supplies its current login values')
+  const authFile = join(home, 'auth.json')
+  const tokens = {
+    id_token: `made-up-header.${'i'.repeat(1050)}.made-up-signature`,
+    access_token: `made-up-header.${'a'.repeat(1050)}.made-up-signature`,
+    refresh_token: 'made-up-refresh-'.padEnd(200, 'r'),
+    login_owner_id: 'made-up-owner-'.padEnd(43, 'o'),
+    account_id: 'made-up-account-'.padEnd(36, 'a'),
+  }
+  const login = {
+    auth_mode: 'fake',
+    OPENAI_API_KEY: null as string | null,
+    tokens: { ...tokens, oauth_provenance: { issuer: 'https://id.example.test', client_id: 'made-up-public-client-id-1234' } },
+    last_refresh: '2040-01-02T03:04:05.123456789Z',
+  }
+  writeFileSync(authFile, JSON.stringify(login))
+  assert.deepEqual((await worker.secrets!()).toSorted(), Object.values(tokens).sort(), 'tokens and login identifiers are credentials; public provenance and refresh time are not')
+  login.OPENAI_API_KEY = 'made-up-api-key-1234567890'
+  writeFileSync(authFile, JSON.stringify(login))
+  assert.deepEqual((await worker.secrets!()).toSorted(), [...Object.values(tokens), login.OPENAI_API_KEY].sort(), 'an API key is counted too')
+  const strings = ['made-up-codex-login-value-1234567890', 's'.repeat(20), 'made-up-refreshed-login-value-1234567890']
+  writeFileSync(authFile, JSON.stringify({ unknown: strings[0], changingLayout: [{ other: strings[1], short: 's'.repeat(19), n: 42, nothing: null, oauth_provenance: { nested: 'made-up-public-provenance-1234567890' }, last_refresh: login.last_refresh }] }))
+  assert.ok(JSON.stringify(await worker.secrets!()) === JSON.stringify(strings.slice(0, 2)), 'all long string values at every depth, including the length boundary')
+  writeFileSync(authFile, JSON.stringify(strings[2]))
+  assert.ok(JSON.stringify(await worker.secrets!()) === JSON.stringify(strings.slice(2)), 'a refreshed file is read at the next call')
+  writeFileSync(authFile, '{bad json')
+  assert.deepEqual(await worker.secrets!(), [], 'an unreadable document never throws')
+  rmSync(authFile)
+  assert.deepEqual(await worker.secrets!(), [], 'a missing file gives none')
+  mkdirSync(authFile)
+  assert.deepEqual(await worker.secrets!(), [], 'a file that cannot be read gives none')
+  assert.equal(worker.login, home)
+  assert.equal(env.SYSTEM_ATTEMPT, 'w-1/a-1')
   assert.equal(env.GIT_AUTHOR_NAME, 'System')
 })
 
 test('how the CLI ends decides the Attempt', BOUND, async (t) => {
-  const { run } = await setup(t)
+  const { repo, run } = await setup(t)
+  const base = (await makeRequest(repo)).base.commit
   const failed = (message: string) => run({ mode: 'failed', message })
   const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }]
   const blocked = await run({ mode: 'blocked', criteria })
   assert.deepEqual(blocked.report, { status: 'blocked', reason: 'the schema is missing', criteria })
   assert.deepEqual([blocked.status, blocked.reason, blocked.unavailable], ['failed', 'the Worker is blocked: the schema is missing', undefined])
 
+  for (const [result, file, content] of [
+    [blocked, 'half.txt', 'half done\n'],
+    [await run({ mode: 'edit', criteria }), 'README.md', 'edited by the worker\n'],
+  ] as const) {
+    assert.equal(result.status, 'failed')
+    assert.equal(result.reason, result === blocked ? 'the Worker is blocked: the schema is missing' : 'the Worker is blocked')
+    assert.ok(result.change, 'a final result keeps the change')
+    assert.equal(git(repo, 'rev-list', '--parents', '-1', result.change.commit).trim(), `${result.change.commit} ${base}`)
+    assert.equal(git(repo, 'show', `${result.change.commit}:${file}`), content)
+    assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change.commit}`).trim(), result.change.commit)
+  }
+  // A CLI that did not end normally was interrupted, whatever it printed: nothing is kept.
+  const badExit = await run({ mode: 'blocked', criteria, exit: 2 })
+  assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
+  assert.match(badExit.reason!, /the Worker is blocked: the schema is missing/)
+  const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
+  assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
   const quota = await failed("You've hit your usage limit. Try again later.")
-  assert.deepEqual([quota.status, quota.unavailable], ['failed', 'quota'])
+  assert.deepEqual([quota.status, quota.unavailable, quota.change], ['failed', 'quota', undefined])
   assert.match(quota.reason!, /Codex is out of quota.*usage limit/)
 
   const out = await failed('Your refresh token was already used. Please log out and sign in again.')
@@ -96,6 +150,17 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.throws(() => codexWorkers({ timeoutMinutes: 'soon' }, { subprocess }), /timeoutMinutes/)
   assert.throws(() => codexWorkers({ bogus: 1 }, { subprocess }), /bogus/)
   const home = scratch(t)
+  const alias = join(scratch(t), 'alias')
+  symlinkSync(home, alias)
+  const logins = codexWorkers({ accounts: [{ ref: 'codex/1', home }, { ref: 'codex/2', home: alias }] }, { subprocess })
+  assert.deepEqual(logins.map(worker => worker.login), [realpathSync(home), realpathSync(home)])
+  assert.deepEqual(logins.map(worker => worker.concurrency), [1, 1])
+  const configured = codexWorkers({ maxConcurrentAttempts: 3, accounts: [{ ref: 'codex/1', home, maxConcurrentAttempts: 2 }, { ref: 'codex/2', home }] }, { subprocess })
+  assert.deepEqual(configured.map(worker => worker.concurrency), [2, 3])
+  for (const maxConcurrentAttempts of [0, 1.5]) {
+    assert.throws(() => codexWorkers({ maxConcurrentAttempts }, { subprocess }), /maxConcurrentAttempts/)
+    assert.throws(() => codexWorkers({ accounts: [{ ref: 'codex/1', home, maxConcurrentAttempts }] }, { subprocess }), /maxConcurrentAttempts/)
+  }
   const account = { ref: 'codex/1', home }
   assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
   const { run, seen } = await setup(t, { sandbox: true })
@@ -130,6 +195,7 @@ test('quota reads the two windows of the Account, named by their length, and end
   assert.ok(!Number.isNaN(Date.parse(reading.quota!.observedAt)))
   assert.ok(!JSON.stringify(reading).includes('acct-secret'))
   const seen = quotaSeen()
+  assert.equal(seen.attempt, undefined)
   assert.deepEqual([seen.argv, seen.codexHome, seen.canary], [['app-server'], home, undefined])
   assert.equal(alive(seen.pid), false, 'the process is gone')
 
@@ -198,4 +264,7 @@ test('a text step runs in an empty directory and returns the text from the final
   assert.equal(observed.schema.additionalProperties, false)
   assert.equal(Object.hasOwn(observed.schema, '$schema'), false)
   assert.deepEqual(readdirSync(root), [])
+
+  const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' }, { produces: 'text', base: undefined, check: undefined, step: 'synthesis' })
+  assert.deepEqual([blocked.status, blocked.reason, blocked.text], ['failed', 'the Worker is blocked: needs a decision', undefined])
 })
