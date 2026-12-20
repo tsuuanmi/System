@@ -704,6 +704,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         throw new ApiError('refused', `the ref ${params.ref ?? 'HEAD'} names no commit in ${repository}: ${message(error)}`)
       }
     }
+    if (typeof params.task.branch === 'string') {
+      const type = params.task.branch.split('/')[0]!
+      if (await resolve(repository!, `refs/heads/${type}`) !== undefined) throw new ApiError('refused', `branch: the repository has a branch named ${type}, and git cannot hold ${type}/... beside it`)
+    }
     const project = approved === undefined ? undefined : projectName(approved)
     const about = repository === undefined ? (project === undefined ? {} : { project }) : { repository }
     const asked = { ...(params.tier === undefined ? {} : { tier: params.tier }), ...(params.replay === undefined ? {} : { replay: params.replay }) }

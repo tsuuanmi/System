@@ -167,13 +167,19 @@ The type is `feat`, `fix`, `docs`, `research`, `chore` or `release`; the descrip
 is 1–50 lowercase letters, digits, hyphens and dots, starts and ends with a letter
 or digit, and has no two separators in a row ([Conventional Branch 1.1.0](https://conventionalbranch.org/)).
 Admission refuses a value that does not fit, or `branch` together with `repairs`:
-a repair uses the original Work's branch.
+a repair uses the original Work's branch. It also refuses a Task whose
+`<type>` is already a local branch of the repository, naming that branch, because git
+cannot hold `<type>/...` beside it; nothing is recorded for the refused submission.
 
 At integration the Host makes `<branch>-w<first eight hexadecimal digits of the Work ID>`:
 `branch: feat/workflow-uses-workflow` on Work `w-169eb43982a4ca6e` gives
 `feat/workflow-uses-workflow-w169eb439`. Without the field it makes `system/<work id>`.
 The `integrated` event records the name; publication and repair admission read
 that name, so the local branch, pushed branch and pull request head agree.
+A name git still refuses when the Host makes the branch (one that appeared after
+submission, for instance) ends the Work as `failed`, with the reason git gave, after its
+Check and with nothing published. A push the remote refuses is a failed publication,
+and `work publish` tries it again.
 Stored Works keep their recorded names; no branch is renamed. Prose and review
 Workflows declare no `branch`. Names made by people and sessions follow
 [AGENTS.md](../../AGENTS.md#boundaries).

@@ -999,6 +999,15 @@ test('Task refusal lists all wrong paths and declared fields without admitting a
   assert.equal(work.counts().total, count)
   const remove = registerWorker('branch-admission/1')
   t.after(remove)
+  await git(repo, ['branch', 'chore'])
+  try {
+    await assert.rejects(work.submit({ repository: repo, workflow: 'development', task: { ...taskObject('A type that is a branch.'), branch: 'chore/some-words' } }), refused(/branch:.*`?chore`?.*cannot hold chore\/\.\.\./))
+    assert.equal(work.counts().total, count)
+    const plain = await finished((await submit({ task: taskObject('No branch field, not looked at.') })).work)
+    assert.equal(plain.status, 'succeeded', plain.reason)
+  } finally {
+    await git(repo, ['branch', '-D', 'chore'])
+  }
   for (const type of ['feat', 'fix', 'docs', 'research', 'chore', 'release']) {
     const accepted = await finished((await submit({ task: { ...taskObject(`Accept ${type}.`), branch: `${type}/v2.words-3` } })).work)
     assert.equal(accepted.status, 'succeeded', accepted.reason)
@@ -1417,7 +1426,6 @@ test('inertMentions puts a mention in running text in a code span and leaves cod
 
 test('a review pins the head of a recorded open pull request, goes to a Worker that did not write the change, and is posted once as one signed comment', { timeout: 90_000 }, async t => {
   await gitHost(t)
-
 
   const shape = workflows.review!
   assert.deepEqual(shape.steps.map(({ id, kind, capability, produces, repository }: any) => ({ id, kind, capability, produces, repository })), [{ id: 'review', kind: 'worker', capability: 'review.finding', produces: 'text', repository: 'read' }])
