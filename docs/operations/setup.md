@@ -256,6 +256,10 @@ recommends one course.
    writes: every Account of a Host may write, and a review goes only to a login that
    wrote no Attempt of the change it reads.
 
+   The two idea steps go to Accounts of different providers (the part of a `ref` before
+   the slash) when two providers offer `brainstorm.idea`. To put both on one provider,
+   give `brainstorm.idea` to that provider's Accounts only.
+
 2. **Submit**, with no repository. Write `brainstorm.yml`:
 
    ```yaml
@@ -286,7 +290,7 @@ recommends one course.
 | Topic | Behaviour |
 | --- | --- |
 | Where a step runs | In an empty directory of its own, removed afterwards. Nothing a Worker writes there is kept: its text comes back in its final result. |
-| Who writes which step | Each step goes to the Worker with the most headroom among those that offer its capability. Nothing makes the two proposals come from different Accounts. |
+| Who writes which step | Each step goes to the Worker with the most headroom among those that offer its capability. When two providers offer `brainstorm.idea`, the two proposals come from different providers (the part of an Account `ref` before the slash). To put both on one provider, give `brainstorm.idea` to the Account rows of that provider only. |
 | A step that fails | A missing, blank or over-256-KiB text fails the step and the Work. An Account out of quota hands the step to another. |
 | What such a Work lacks | A base, a candidate, a Check Verdict and a branch: its `integration` is `none`, and its `acceptance` stays `unverified`. |
 

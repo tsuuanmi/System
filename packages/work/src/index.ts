@@ -169,9 +169,27 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const used = new Map<string, number>()
   let turn = 0
   const ceiling = config.quotaCeilingPercent
-  /** The Workers with every capability, less those whose login is barred: a review never goes to a login that wrote the change. */
-  const capable = (required: readonly string[], barred: readonly string[] = []): WorkerPort[] =>
-    workers.filter((worker) => required.every((capability) => worker.capabilities.includes(capability)) && !barred.includes(worker.login ?? worker.ref))
+  /** A Worker's provider is the part of its ref before the slash. */
+  const providerOf = (ref: string): string => ref.split('/')[0]!
+  /** The Workers with every capability, less those whose login is barred (a review never goes to a login that wrote the change) and those of a passed-over provider. */
+  const capable = (required: readonly string[], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): WorkerPort[] =>
+    workers.filter((worker) => required.every((capability) => worker.capabilities.includes(capability)) && !barred.includes(worker.login ?? worker.ref) && !passed.has(providerOf(worker.ref)))
+  /**
+   * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
+   * read from the Work's own Attempts. Only a succeeded Attempt takes its provider: the steps of a Work run one at a time,
+   * so when a step is routed every other step has succeeded or not started. Empty when every provider that offers all the step asks for is taken.
+   */
+  const passedOver = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): ReadonlyMap<string, string> => {
+    const taken = new Map<string, string>()
+    const own = work.admitted.workflow.steps.find((step) => step.id === move.step)
+    work.admitted.workflow.steps.forEach((definition, index) => {
+      if (definition.kind !== 'worker' || definition.id === move.step || own?.kind !== 'worker' || definition.capability !== own.capability) return
+      const last = work.view.steps[index]?.attempts.at(-1)
+      if (last?.worker !== undefined && last.status === 'succeeded' && !taken.has(providerOf(last.worker))) taken.set(providerOf(last.worker), definition.id)
+    })
+    const free = workers.some((worker) => move.capabilities.every((capability) => worker.capabilities.includes(capability)) && !taken.has(providerOf(worker.ref)))
+    return free ? taken : new Map()
+  }
   const rank = (list: readonly WorkerPort[]) =>
     rankByHeadroom(
       list.map((worker) => {
@@ -184,8 +202,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       Date.now(),
     )
   /** The Workers that can take a step, best first: the most headroom, then blind ones; never one over, signed out, or that already tried. */
-  const candidates = (required: readonly string[], tried: readonly string[] = [], barred: readonly string[] = []): WorkerPort[] => {
-    const { order } = rank(capable(required, barred))
+  const candidates = (required: readonly string[], tried: readonly string[] = [], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): WorkerPort[] => {
+    const { order } = rank(capable(required, barred, passed))
     return order.filter((ref) => !tried.includes(ref)).map((ref) => workers.find((worker) => worker.ref === ref)!)
   }
 
@@ -411,9 +429,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const taken = active.filter(one => one.step.kind === 'worker').length
     if (taken >= config.slots) return `a slot: ${taken} of ${config.slots} taken${unconfirmed().filter(one => one.step.kind === 'worker').map(one => earlier(one.work)).join('')}`
     const barred = work.admitted.review?.writers ?? []
-    const eligible = capable(move.capabilities, barred).filter(worker => !move.tried.includes(worker.ref))
+    const passed = passedOver(work, move)
+    const eligible = capable(move.capabilities, barred, passed).filter(worker => !move.tried.includes(worker.ref))
     if (capable(move.capabilities).length === 0) return `a Worker with ${move.capabilities.join(', ')}: none is registered`
-    if (eligible.some(busy) && candidates(move.capabilities, move.tried, barred).every(busy)) {
+    if (eligible.some(busy) && candidates(move.capabilities, move.tried, barred, passed).every(busy)) {
       const full = new Map(eligible.filter(busy).map(worker => [login(worker), worker]))
       return `an Account: ${[...full.values()].map(worker => {
         const held = loginAttempts(worker)
@@ -471,21 +490,23 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (blocked(work, move)) continue
         if (move.kind === 'worker') {
           const barred = work.admitted.review?.writers ?? []
-          const idle = capable(move.capabilities, barred).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
+          const passed = passedOver(work, move)
+          const idle = capable(move.capabilities, barred, passed).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
           await refresh(idle)
           if (stopping.signal.aborted) continue
-          const [worker] = candidates(move.capabilities, move.tried, barred).filter(worker => !busy(worker))
+          const [worker] = candidates(move.capabilities, move.tried, barred, passed).filter(worker => !busy(worker))
           if (worker) {
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
             launch(work, move, () => runWorker(work, move, worker))
             return true
           }
           // An untried busy login can become available; exhaustion of idle Workers is not a failure yet.
-          if (capable(move.capabilities, barred).some(worker => !move.tried.includes(worker.ref) && busy(worker))) continue
+          if (capable(move.capabilities, barred, passed).some(worker => !move.tried.includes(worker.ref) && busy(worker))) continue
           const step = work.view.steps.find(candidate => candidate.id === move.step)!
           const { states } = rank(capable(move.capabilities))
           const each = capable(move.capabilities).map(member => {
             if (barred.includes(login(member))) return `${member.ref} (wrote the change under review)`
+            if (passed.has(providerOf(member.ref))) return `${member.ref} (the provider that answered ${passed.get(providerOf(member.ref))})`
             const said = step.attempts.findLast(attempt => attempt.worker === member.ref)
             if (said?.unavailable !== undefined) return `${member.ref} (${said.unavailable === 'signed-out' ? 'signed out' : 'out of quota'})`
             const { state, until } = states[member.ref]!

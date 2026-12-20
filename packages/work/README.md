@@ -390,7 +390,7 @@ refused. A prose Workflow has no Check step.
 [`brainstorm.yml`](workflows/brainstorm.yml), version 2, runs `idea-a` and `idea-b`
 with capability `brainstorm.idea`, each committing to one proposal, then
 `synthesis` with capability `brainstorm.synthesis`, reading both proposals and
-recommending one course. The idea steps receive no inputs from each other.
+recommending one course. The idea steps receive no inputs from each other, and when two providers offer `brainstorm.idea` they come from different providers ([Routing](#routing)).
 Steps run one after the other.
 
 ### `investigate` and `research`
@@ -404,7 +404,7 @@ sources and what it could not open or find; without source access it says so fir
 
 [`research.yml`](workflows/research.yml), version 3, declares the same Task with required `decides` and `evidence` (text: what the answer would change, and what counts as an answer) and uses
 `investigate` as `lane-a` and `lane-b`, then `synthesis` with capability `research.synthesis`,
-reading both lanes' last texts: reports with citation result blocks. Synthesis keeps only found
+reading both lanes' last texts: reports with citation result blocks. When two providers offer `research.investigate`, the two reports come from different providers ([Routing](#routing)). Synthesis keeps only found
 quotations, marks unopened sources unchecked and adds no claim neither report sources. It opens with
 the answer to `decides`, then an `Evidence:` line, and ends with a `Findings` section.
 The expanded steps are `lane-a.report`, `lane-a.citations`, `lane-b.report`, `lane-b.citations`,
@@ -501,6 +501,24 @@ its reason names each Worker and why, for example
 `step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`.
 Nothing waits for a reset. With no capable Worker registered the step waits for one.
 A `review` step passes over any Worker whose login wrote the change under review.
+
+Steps of one Work that ask for the same capability are answered by Workers of
+different providers. A Worker's **provider** is the part of its ref before the slash:
+`gemini-website/2` is of `gemini-website`. When a Worker step is routed, the providers
+of the Workers that answered another Worker step of the Work with
+the same capability (its latest Attempt succeeded; no other state is met, because the
+steps of a Work run one at a time) are taken, read from
+the Work's own Attempts each time, so a restart or a step routed again after
+`unavailable` follows the same rule. A Worker of a taken provider is passed over as
+long as a Worker of a provider that is not taken is registered with everything the
+step asks for; when every such provider is taken, nobody is passed over. There is no
+fallback: whether such a Worker is registered decides, not whether it is free. While
+one is busy the step waits for it and the reason names it; when none is left the Work
+fails and its reason lists the passed-over Workers as the provider of the step that
+took it, for example `step idea-b failed: no Worker is left for brainstorm.idea: gemini-website/1 (the provider that answered idea-a), chatgpt-website/1 (out of quota)`.
+A step whose capability no other step of the Work asks for goes to any provider. The
+operator puts both steps on one provider by offering the capability on that provider's
+Account rows only.
 Admission asks only whether a Worker with the capabilities is registered. What is
 learned is kept in memory: a Host that restarts asks idle Workers afresh.
 `worker.list` shows the state, the last reading and, when `over`, `until`.

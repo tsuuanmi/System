@@ -34,6 +34,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Worker | An eligible executor; it may use an account, model, deterministic tool or runtime. |
 | Runtime | The tool that executes an Attempt, such as a coding-agent CLI or a browser session. |
 | Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It is observed at a time and goes stale. |
+| Provider | Who answers a Worker's steps: the part of a Worker's ref before the slash, as in `gemini-website/2`. Steps of one Work that ask for the same capability are answered by different Providers. |
 | Headroom | How much of an Account's quota is left: what the fullest window of its Quota reading leaves. A step goes to the Account with the most. |
 | Slot | Room on a Host for one Attempt of a Worker to run. The `work` row sets any positive whole number of Slots, default 1; a Check takes none. |
 | Machine | A computer that supplies execution resources to Workers. |
