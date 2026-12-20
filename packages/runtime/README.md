@@ -54,6 +54,7 @@ IDs against the pinned Task and blocks a step with any criterion not met; it che
 evidence.
 The Task's fields appear under plain headings in Workflow declaration order,
 with omitted fields absent and criteria listed as `id: requirement`.
+Every Worker is told that a command it runs may write to the system's temporary directory: leave `TMPDIR` as it is.
 
 For a text step, `<root>/<attempt>/work` is empty, with no git worktree, unless the
 request has a `base` (a step that reads a repository, such as `review`): then it is a
