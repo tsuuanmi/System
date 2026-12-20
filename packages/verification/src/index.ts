@@ -1,14 +1,21 @@
 /** The verifiers row contributes deterministic citation Workers through the Work registry. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { WorkerPort } from '@system/work'
-import { checkCitations, type ResolveAddress } from './citations.ts'
+import { checkCitations, writeQuotations, type ResolveAddress } from './citations.ts'
 
 /** The resolver seam is for tests; the Profile always uses the public-address resolver. */
 export function citationWorkers(resolve?: ResolveAddress): WorkerPort[] {
-  return ['note', 'gate'].map(mode => ({
+  return ['note', 'gate', 'quote'].map(mode => ({
     ref: `citations/${mode}`, runtime: 'citations', capabilities: [`citations.${mode}`, 'tier.economy', 'tier.standard', 'tier.frontier'],
     async run(request) {
       if (request.signal.aborted) return { status: 'cancelled', reason: 'citation check cancelled' }
+      if (mode === 'quote') {
+        if (request.produces !== 'text' || (request.inputs?.length ?? 0) < 2)
+          return { status: 'failed', reason: 'quoting needs the text to complete and at least one checked text' }
+        const [text, ...checked] = request.inputs!
+        const result = writeQuotations(text!, checked)
+        return 'reason' in result ? { status: 'failed', reason: result.reason } : { status: 'succeeded', text: result.text }
+      }
       if (request.produces !== 'text' || request.inputs?.length !== 1)
         return { status: 'failed', reason: 'citation check needs exactly one earlier text' }
       try {

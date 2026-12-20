@@ -33,19 +33,27 @@ no implementation was copied. The package has no install script.
 | Row | Module | State |
 | --- | --- | --- |
 | `checks` | `src/checks.ts`, injects `work` and `subprocess` | Registers the runner with `ctx.work.registerCheck` and takes it out when the tree is disposed. |
-| `verifiers` | `src/index.ts`, injects `work` | Enabled, with no configuration; registers `citations/note` and `citations/gate` until disposal. |
+| `verifiers` | `src/index.ts`, injects `work` | Enabled, with no configuration; registers `citations/note`, `citations/gate` and `citations/quote` until disposal. |
 
 ### Citation Workers
 
-Both Workers use runtime `citations`, offer all three `tier.*` capabilities, read exactly one
-text from `inputs`, and return it unchanged followed by their result block. Instructions do
-not select their behaviour. They report no usage, model or quota.
+The three Workers use runtime `citations`, offer all three `tier.*` capabilities and report no
+usage, model or quota. Instructions do not select their behaviour. `note` and `gate` read exactly one
+text from `inputs`, and return it unchanged followed by their result block.
 
 - `citations.note` always succeeds after a completed check, even with a `fail` Verdict. `research`
   runs it after each lane's `report`, so its synthesis reads each lane's report and check together.
 - `citations.gate` fails its Attempt on `fail`, naming the counts and first absent quotation with
   its address in one line. `research` runs it after `synthesis`; a failure ends the Work.
   Aborting either Worker cancels its Attempt and stops fetches.
+- `citations.quote` fetches nothing and uses no model. It reads two or more texts: the first is the
+  text to complete, the others carry a citation result block. In the first, a quotation line that
+  holds nothing but labels is replaced, label by label, by the passage as its checked text wrote it
+  (its quotation lines), an empty line and `Source:` with the passage's address; every other line is
+  returned as written. The passage and address are read from the checked text by the label's number,
+  not from the block. A label that no given block lists as found fails the step and the reason names
+  it. `research` runs it after `synthesis`, reading `synthesis`, `lane-a.citations` and
+  `lane-b.citations`, so the synthesis never writes a quotation, and the gate checks the result.
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white
 space before `>` and `Source:` is ignored. A `Source:` line follows after at most one empty
@@ -83,8 +91,8 @@ HTML tags and entities are handled by the page-text parser. Before matching, `�
 read as `'`, and `“` and `”` as `"`, and then every white space character, backtick, asterisk, pipe
 and square bracket is removed, in the quotation, page text and body as served.
 An empty quotation line separates passages of one quotation; an empty last line adds none. A quotation
-is found when every passage is found, in any order on the page, and the first passage not found is the
-one reported.
+is found when every passage is found, in any order on the page; every passage not found is named, and
+the first one is reported in the gate's reason.
 A passage matches either as written or with each quoted line's initial Markdown marker
 removed and Markdown links `[words](address)` read as `words`. A marker is a number followed
 by `.` or `)`, a single `-`, `*` or `+`, or one to six `#`, followed by white space.
@@ -103,14 +111,18 @@ The output Artifact appends this block, using the earlier step's ID and SHA-256 
 
 ```text
 ---
-Citation check (citations, version 4) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
+Citation check (citations, version 5) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
 <n> quotations: <a> found, <b> not found, <c> not opened, <d> without a source.
-- not found: "<words, at most 200 characters>" at <address>
+- found: [<step id>:<n>] "<first words, at most 80 characters>"
+- not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>
 - not opened: <address> (<reason>)
 This check shows the words are on the page, not that the report's claim follows from them.
 ```
 
-Version 4 adds quoted-line markers and Markdown links as matching alternatives, omits
+A passage's label is `[<step id>:<n>]`: `n` counts passages from 1 over all quotations of the
+checked text in reading order. Every passage found on an opened page has a `found` line, including
+those of a quotation with another passage absent; every absent one has a `not found` line. Version 5
+adds these labels and the per-passage lines. Version 4 adds quoted-line markers and Markdown links as matching alternatives, omits
 MathML annotations from page text, raises the shared fetch/parser limit to 8 MiB, and
 prepares each page once per run.
 

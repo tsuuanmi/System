@@ -1,5 +1,5 @@
 id: research
-version: 5
+version: 6
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -60,19 +60,23 @@ steps:
       in `decides`, each finding one proposal of a sentence or two that names the quotation it rests on, or the
       one line that the answer suggests no change. A finding is a proposal, not a decision, and it rests only on
       quotations the citation check found.
-      Keep the address and quotation of every claim you keep.
-      Copy each quotation you keep whole and word for word from its lane's report: never shorten it, and never put
-      ... or words of your own inside it.
+      Keep the passage of every claim you keep, by its label. A passage's label is `[<step>:<n>]`, as a
+      citation check lists it among the passages it found, for example `[lane-a.report:3]`.
+      To keep a passage, write its label alone on a quotation line (a line beginning with >), under the claim
+      that rests on it. Write two labels on one line to keep two passages. Never write the words of a
+      quotation or a `Source:` line yourself: a later step writes the passage and its address in place of the label.
+      Use only labels that a citation check lists as found. Outside quotation lines, name a passage by what it
+      says, never by its label.
       Say where the reports differ and what only one of them found.
       Add no claim that neither report sources.
-      Keep no quotation that its lane's citation check did not find.
-      Say that a source whose page was not opened is unchecked; do not quote it as checked evidence.
-      Write every quotation you keep as consecutive Markdown quotation lines beginning with >,
-      followed, after at most one empty line, by Source: and its http:// or https:// address.
-      Consecutive quotation lines are read as one passage: keep the lane's empty quotation line (>) between passages
-      that are not next to each other on the page, and never set two such passages on lines that follow each other.
+      Say that a source whose page was not opened is unchecked; do not keep it as checked evidence.
+  - id: quotations
+    kind: worker
+    capability: citations.quote
+    produces: text
+    reads: [synthesis, lane-a.citations, lane-b.citations]
   - id: citations
     kind: worker
     capability: citations.gate
     produces: text
-    reads: [synthesis]
+    reads: [quotations]
