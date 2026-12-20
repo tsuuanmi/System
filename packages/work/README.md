@@ -19,7 +19,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from sources; `research`: two investigations and a synthesis. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: two web reports, citation notes, a synthesis and a citation gate. |
 | `src/processes.ts` | Process settlement shared by Worker adapters and the Check runner through `@system/work/processes`. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
 
@@ -68,7 +68,7 @@ after what the Workflow says of the step and before the Task's instructions.
 `work.show` has `memory`, the Artifact ID, absent when the Work has none. Workers
 only read a Memory; the Host never writes one, and no operation changes it.
 
-A Work with a repository is about that workspace's Project. A prose Work may name
+A Work with a repository is about that workspace's Project. A prose Work without repository input may name
 an approved workspace with `project`, without reading or changing its repository;
 its Memory is pinned and given to every step in the same way. An unknown name,
 or `project` together with `repository`, is refused. Without `project` a prose Work
@@ -79,8 +79,9 @@ a record admitted without a Project name shows none.
 
 `work.submit` takes a Task object matching the pinned Workflow's `task` declaration.
 Development requires `title`, `goal` and `acceptance`; `context`, `constraints`,
-`repairs` and `branch` are optional. Brainstorm, investigate and research declare
-`title`, `goal`, `context` and `constraints`; research also requires `decides` and `evidence` and may declare `round`. Only development declares `repairs`
+`repairs` and `branch` are optional. Brainstorm declares
+`title`, `goal`, `context` and `constraints`. Investigate and research also require
+`decides` and `evidence`; only research may declare `round`. Only development declares `repairs`
 and `branch`. The tier, Workflow, repository, ref and Project remain submission
 parameters, and Memory stays separate.
 
@@ -240,9 +241,12 @@ minutes and cost when supplied) complete the record. Statistics use Work records
 not the published prose.
 
 For a prose Workflow, admission needs a Worker for each capability, but no
-repository, ref, base, Check or Check runner. Giving `repository` or `ref` is
-refused. Its default idempotency key is made of the Task, Workflow and Project
-when named (and the tier when asked for).
+Check or Check runner. A Workflow without a step that reads a repository refuses
+`repository` and `ref`. A Workflow whose steps read a repository requires an approved
+`repository` and pins `ref` (default `HEAD`) as development does; a review instead
+reads its pull request and refuses those parameters with its own message. The default
+idempotency key includes the Task, Workflow and tier when asked for, and the Project
+when named; a submitted repository and its pinned commit identify an investigation.
 
 Each prose Worker gets the Task, the step's instructions, any pinned Memory,
 `produces: text` and `inputs`: the full texts of the steps in `reads`, in that
@@ -252,7 +256,10 @@ Attempt, beside its log, prompt and usage. An unavailable Worker opens the step
 for another, as for a change. After the last step succeeds, the Work succeeds
 with `result` naming that step's output Artifact and `integration: { state: none }`.
 Its view and receipt have no repository or base, and it has no candidate or Check
-Verdict. A failed step ends the Work with its reason.
+Verdict. An investigate Work pins the tree in `source` in its admitted record
+and shows it in `work show`. It receives the workspace's Project Memory, integrates
+nothing and publishes nothing. A replay is admitted as for other text Workflows.
+A failed step ends the Work with its reason.
 
 ### Slots, ownership and restart
 
@@ -356,30 +363,20 @@ steps:
 | `steps` | The steps, in the order they run. |
 | A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. |
 | `produces` on a Worker step | `change` by default, or `text`. |
-| `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
+| `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
-| A step of `kind: workflow` | Only `id`, `kind` and `uses`: the ID of another distributed Workflow. Its steps replace this step when the files load. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there. JSON is a part of YAML, so the same reader
-takes JSON. `workflowFileSchema` in `src/workflows.ts` checks the file;
-`workflowSchema` in `src/record.ts` checks the expanded definition. The first event
-of a Work pins that expanded definition as JSON: only worker and check steps,
-with no extra fields, events or Works. A changed file reaches only later admissions.
+takes JSON. `parseWorkflow` in `src/workflows.ts` checks the file against
+`workflowSchema` in `src/record.ts`, with a required Task declaration. The first event
+of a Work pins that definition as JSON. A changed file reaches only later admissions;
+a stored Work keeps its steps and instructions.
 
-A file step `{ id: lane, kind: workflow, uses: investigate }` expands in place,
-in order. Each inner ID and each inner `reads` reference gets the prefix `lane.`.
-A later step reading `lane` reads the last expanded step, which must produce text.
-Only one level is allowed: the used Workflow holds no workflow step, including a
-reference to itself. Every step gets the using Workflow's one Task. Its declaration
-must include every required field of the used Workflow as required and of the same kind.
-
-Refusals name the file and reason: an unknown field, duplicate YAML key, wrong
-filename, unknown `uses`, a used Workflow holding a workflow step, a file step ID
-with a dot, duplicate step IDs, an incompatible required Task field, or reading a
-used Workflow whose last step produces no text. Step IDs must also be distinct in
-the pinned definition. Prose and `reads` rules apply to the expanded list.
+Refusals name the file and reason: an unknown field or step kind, duplicate YAML key,
+wrong filename, duplicate step IDs or invalid reads. Only worker and check steps are
+admitted. A step ID may hold a dot, as the research lanes' IDs do.
 
 A Workflow has one of two kinds: every step is a Worker that produces a text
 (a **prose** Workflow), or no step produces a text or has `reads`. A mix is
@@ -395,23 +392,41 @@ Steps run one after the other.
 
 ### `investigate` and `research`
 
-[`investigate.yml`](workflows/investigate.yml), version 2, runs `report` with capability
-`research.investigate`, then `citations` with `citations.note`, reading `report`. Its Task declares
-required `title` (line) and `goal` (text holding the question), optional `context` (text) and
-`constraints` (list). The report uses sources opened during the run and the quotation/`Source:`
-written form of the [citation Verifier](../verification/README.md#citation-workers). It lists
-sources and what it could not open or find; without source access it says so first.
+Research has two kinds: `research` asks sources outside the project, and
+`investigate` asks the project's own sources at a pinned commit.
 
-[`research.yml`](workflows/research.yml), version 4, declares the same Task with required `decides` and `evidence` (text: what the answer would change, and what counts as an answer), an optional `round` and uses
-`investigate` as `lane-a` and `lane-b`, then `synthesis` with capability `research.synthesis`,
-reading both lanes' last texts: reports with citation result blocks. When two providers offer `research.investigate`, the two reports come from different providers ([Routing](#routing)). Synthesis keeps only found
-quotations, marks unopened sources unchecked and adds no claim neither report sources. It opens with
-the answer to `decides`, then an `Evidence:` line, and ends with a `Findings` section.
-The expanded steps are `lane-a.report`, `lane-a.citations`, `lane-b.report`, `lane-b.citations`,
-`synthesis`, `citations`. The last step uses `citations.gate`, reading `synthesis`; words absent
-from an opened page fail the Work. The result is the final text with its citation block.
-See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
-for Account capabilities and submission without a Project.
+[`investigate.yml`](workflows/investigate.yml), version 3, runs one `report` step with
+capability `investigate.report`, `produces: text` and `repository: read`. Its Task
+requires `title` (line), `goal`, `decides` and `evidence` (text), with optional
+`context` (text) and `constraints` (list). It answers from files opened in its checkout,
+citing repository paths and lines with verbatim passages. It opens with what supports
+`decides`, follows with an `Evidence:` line (`found`, `partly found` or `not found`),
+and closes with `Findings`: proposals tied to passages, or that no change is suggested.
+It says what it did not find, answers nothing from memory and changes nothing that lasts.
+No citation Verifier checks its file quotations.
+
+[`research.yml`](workflows/research.yml), version 5, declares the same Task and an
+optional `round`. It holds six steps itself:
+
+| Step | Capability | Reads |
+| --- | --- | --- |
+| `lane-a.report` | `research.investigate` | — |
+| `lane-a.citations` | `citations.note` | `lane-a.report` |
+| `lane-b.report` | `research.investigate` | — |
+| `lane-b.citations` | `citations.note` | `lane-b.report` |
+| `synthesis` | `research.synthesis` | `lane-a.citations`, `lane-b.citations` |
+| `citations` | `citations.gate` | `synthesis` |
+
+Each report asks for opened web pages, with verbatim quotations and `Source:` addresses
+of the pages holding the words themselves. Passages apart on a page are separated by
+an empty quotation line, never joined into one passage. When two providers offer
+`research.investigate`, the two reports come from different providers ([Routing](#routing)).
+Synthesis reads the reports with citation result blocks, keeps only found quotations,
+marks unopened sources unchecked and adds no claim neither report sources. It opens
+with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
+Words absent from an opened page fail the final gate. The result is its text with
+its citation block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
+for Account capabilities and submission of either kind.
 
 **A research round.** `round` is the number of the round's pull request, written as digits with no leading zero or as a
 whole number from 1 up that is exact; anything else is refused with "expected the number of the round's pull request,

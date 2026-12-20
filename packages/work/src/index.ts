@@ -304,7 +304,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         instructions: taskInstructions(structured, work.admitted.workflow.task),
         ...(memory === undefined ? {} : { memory: memory.text }),
         ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
-        ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' && review ? { base: review.head, ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: work.admitted.base, check: work.admitted.check }),
+        ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: work.admitted.source ?? review?.head, ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: work.admitted.base, check: work.admitted.check }),
         ...(move.tier === undefined ? {} : { tier: move.tier }),
         signal: stopping.signal,
       })
@@ -670,7 +670,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     let evidence = ''
     const reviewing = workflow.task.reviews !== undefined
     if (params.replay !== undefined && (reviewing || params.task.repairs !== undefined)) throw new ApiError('refused', `replay: a ${reviewing ? 'review' : 'repair'} exists only on a pull request and cannot be a replay`)
-    if (prose) {
+    const reading = !reviewing && workflow.steps.some(step => step.kind === 'worker' && step.repository === 'read')
+    if (prose && !reading) {
       if (params.repository !== undefined || params.ref !== undefined) throw new ApiError('refused', reviewing ? `reviews: the Workflow ${workflow.id} changes no repository and reads the one of the pull request; repository and ref cannot be given` : `the Workflow ${workflow.id} changes no repository`)
       if (reviewing) {
         const found = await admitReview(String(params.task.reviews))
@@ -689,7 +690,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       }
     } else {
       if (params.project !== undefined && params.repository !== undefined) throw new ApiError('refused', 'project cannot be given together with repository')
-      if (params.repository === undefined) throw new ApiError('refused', `repository is required for the Workflow ${workflow.id}`)
+      if (params.repository === undefined) throw new ApiError('refused', reading ? `the Workflow ${workflow.id} reads a repository; repository is required` : `repository is required for the Workflow ${workflow.id}`)
       if (!isAbsolute(params.repository)) throw new ApiError('refused', `the repository ${params.repository} is not an absolute path`)
       try {
         repository = await toplevel(params.repository)
@@ -700,7 +701,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (!approved) {
         throw new ApiError('refused', `the repository ${repository} is not a workspace of this Host; the operator approves one by listing it, with its Check, under workspaces in the work row of the Profile`)
       }
-      destination = params.replay === undefined ? approved.pullRequest : undefined
+      destination = !prose && params.replay === undefined ? approved.pullRequest : undefined
       if (typeof params.task.repairs === 'string') {
         const refuse = (why: string): never => { throw new ApiError('refused', `repairs: ${why}`) }
         if (params.ref !== undefined) refuse('ref cannot be given with repairs')
@@ -768,10 +769,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const evidenceArtifact = review === undefined ? undefined : await artifacts.putText({ kind: 'review-evidence', text: evidence, work: id })
     await inLane(() => table.put(id, {
       id,
-      events: [{ type: 'admitted', at: now(), key, request, workflow, ...(repository === undefined ? {} : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
+      events: [{ type: 'admitted', at: now(), key, request, workflow, ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
     }))
     kick()
-    return { work: id, status: 'running', ...(base === undefined ? {} : { base }), key, duplicate: false }
+    return { work: id, status: 'running', ...(prose || base === undefined ? {} : { base }), key, duplicate: false }
   }
 
   const publishing = new Map<string, Promise<WorkView>>()

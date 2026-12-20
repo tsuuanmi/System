@@ -291,7 +291,7 @@ test('a home has one Host: a second one does not start, and SIGTERM stops the fi
   assert.equal(host(home, 'check').status, 0)
 })
 
-test('brainstorm, research and investigate Works store their final texts and supply the earlier texts', { timeout: 240_000 }, async (t) => {
+test('brainstorm and research Works store their final texts and supply the earlier texts', { timeout: 240_000 }, async (t) => {
   const { home } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis'] }])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   await serve(t, home)
@@ -319,43 +319,80 @@ test('brainstorm, research and investigate Works store their final texts and sup
   t.after(() => { page.closeAllConnections(); page.close() })
   const address = `http://127.0.0.1:${(page.address() as AddressInfo).port}/page`
   const quotation = `> Local supporting words.\nSource: ${address}`
-  const reports = { 'lane-a.report': `First report with sources.\n${quotation}`, 'lane-b.report': `Second report with sources.\n${quotation}`, synthesis: `Combined report.\n${quotation}`, report: `One report with sources.\n${quotation}` }
-  const submissions = []
+  const reports = { 'lane-a.report': `First report with sources.\n${quotation}`, 'lane-b.report': `Second report with sources.\n${quotation}`, synthesis: `Combined report.\n${quotation}` }
   const question = { title: 'Answer a question.', goal: `What is known?\nFAKE ${JSON.stringify({ mode: 'text', texts: reports })}` }
   const refused = await client.call('work_submit', { workflow: 'research', task: question })
   assert.equal(refused.isError, true)
   assert.match(JSON.stringify(refused.content), /decides: missing; evidence: missing/)
   assert.match(JSON.stringify(refused.content), /decides: missing; evidence: missing\. Declared fields:[^]*decides \(text, required\), evidence \(text, required\)/)
   const asked = { ...question, decides: 'Whether to adopt the first course.', evidence: 'A quoted page that states the cost.' }
-  for (const workflow of ['research', 'investigate']) {
-    submissions.push(await client.call('work_submit', { workflow, task: workflow === 'research' ? asked : question }))
-  }
-  assert.deepEqual(submissions.map(result => result.isError), [undefined, undefined], JSON.stringify(submissions))
-  for (const [index, steps] of [['lane-a.report', 'lane-a.citations', 'lane-b.report', 'lane-b.citations', 'synthesis', 'citations'], ['report', 'citations']].entries()) {
-    const done = await finished(home, submissions[index]!.structuredContent.work)
+  const research = await client.call('work_submit', { workflow: 'research', task: asked })
+  assert.equal(research.isError, undefined, JSON.stringify(research.content))
+  const steps = ['lane-a.report', 'lane-a.citations', 'lane-b.report', 'lane-b.citations', 'synthesis', 'citations']
+  {
+    const done = await finished(home, research.structuredContent.work)
     assert.equal(done.status, 'succeeded', done.reason)
     assert.deepEqual(done.steps.map(step => step.id), steps)
     assert.deepEqual(done.steps.map(step => step.attempts.map(attempt => attempt.status)), steps.map(() => ['succeeded']))
     assert.deepEqual([done.repository, done.project, done.memory, done.candidate, done.check, done.integration], [undefined, undefined, undefined, undefined, undefined, { state: 'none' }])
     const finalText = (await client.call('artifact_read', { artifact: done.result! })).structuredContent.text
-    assert.ok(finalText.startsWith(index === 0 ? reports.synthesis : reports.report))
+    assert.ok(finalText.startsWith(reports.synthesis))
     assert.match(finalText, /Citation check \(citations, version 3\).*: no verdict\n1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source\./)
     assert.ok(finalText.includes(`- not opened: ${address} (not public)`))
     assert.match(finalText, /words are on the page, not that the report's claim follows from them\.$/)
-    assert.equal(done.steps.at(-1)!.attempts[0]!.worker, index === 0 ? 'citations/gate' : 'citations/note')
-    if (index === 0) {
-      const prompt = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'synthesis')!.attempts[0]!.prompt! })).text
-      assert.match(prompt, /Text of step lane-a\.citations:\nFirst report with sources\./)
-      assert.match(prompt, /Text of step lane-b\.citations:\nSecond report with sources\./)
-      assert.equal(prompt.match(/Citation check \(citations, version 3\)/g)?.length, 2)
-      const lane = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'lane-a.report')!.attempts[0]!.prompt! })).text
-      for (const text of [prompt, lane]) {
-        assert.ok(text.includes('decides:\nWhether to adopt the first course.') && text.includes('evidence:\nA quoted page that states the cost.'))
-      }
-      assert.match(prompt, /Open it with[^]*`decides`[^]*Evidence:[^]*found[^]*partly found[^]*not found[^]*Findings/)
+    assert.equal(done.steps.at(-1)!.attempts[0]!.worker, 'citations/gate')
+    const prompt = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'synthesis')!.attempts[0]!.prompt! })).text
+    assert.match(prompt, /Text of step lane-a\.citations:\nFirst report with sources\./)
+    assert.match(prompt, /Text of step lane-b\.citations:\nSecond report with sources\./)
+    assert.equal(prompt.match(/Citation check \(citations, version 3\)/g)?.length, 2)
+    const lane = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'lane-a.report')!.attempts[0]!.prompt! })).text
+    for (const text of [prompt, lane]) {
+      assert.ok(text.includes('decides:\nWhether to adopt the first course.') && text.includes('evidence:\nA quoted page that states the cost.'))
     }
+    assert.match(prompt, /Open it with[^]*`decides`[^]*Evidence:[^]*found[^]*partly found[^]*not found[^]*Findings/)
   }
   assert.equal(fetched, 0, 'a real Host never connects to the local page')
+})
+
+test('investigate reads the pinned repository and Project Memory, returns text and keeps no change', { timeout: 120_000 }, async t => {
+  const { home, repo, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['investigate.report'] }], 1, true)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
+  writeFileSync(join(repo, 'answer.txt'), 'Evidence only at the pinned commit.\n')
+  git(repo, 'add', '--all')
+  git(repo, 'commit', '--quiet', '-m', 'evidence')
+  const pinned = git(repo, 'rev-parse', 'HEAD')
+  git(repo, 'rm', 'answer.txt')
+  git(repo, 'commit', '--quiet', '-m', 'remove evidence')
+  mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
+  writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'The Project Memory for this question.')
+  const out = join(dir, 'seen.json')
+  const child = await serve(t, home)
+  const receipt = await call(socketPath(home), 'work.submit', { workflow: 'investigate', repository: repo, ref: pinned, task: {
+    title: 'Read the repository', goal: `Find evidence.\nFAKE ${JSON.stringify({ mode: 'text', read: 'answer.txt', out })}`,
+    decides: 'Choose a course', evidence: 'The pinned file',
+  } })
+  const done = await finished(home, receipt.work)
+  assert.equal(done.status, 'succeeded', done.reason)
+  assert.deepEqual(done.steps.map(step => [step.id, step.attempts[0]!.worker]), [['report', 'claude-code/1']])
+  assert.equal((await call(socketPath(home), 'artifact.read', { artifact: done.result! })).text, 'Evidence only at the pinned commit.\n')
+  const seen = JSON.parse(readFileSync(out, 'utf8'))
+  assert.equal(seen.git, true)
+  assert.match(seen.prompt, /The Project Memory for this question/)
+  assert.ok(seen.prompt.includes(`git checkout of commit ${pinned}`))
+  child.kill('SIGTERM')
+  assert.equal(await exited(child), 0)
+  await serve(t, home)
+  const shown = system(home, 'work', 'show', '--work', done.id)
+  assert.equal(shown.status, 0, shown.stderr)
+  assert.equal(JSON.parse(shown.stdout).source.commit, pinned)
+  assert.equal(receipt.base, undefined)
+  assert.equal(done.project, 'repo')
+  for (const field of ['repository', 'base', 'check', 'candidate', 'publication']) assert.equal(field in done, false, field)
+  assert.deepEqual(done.integration, { state: 'none' })
+  assert.equal(branchOf(repo, done.id), '')
+  assert.equal(existsSync(join(repo, 'discard.txt')), false)
+  assert.equal(git(repo, 'status', '--porcelain'), '')
+  assert.deepEqual(readState(join(home, 'github.json')).calls, [])
 })
 
 test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 120_000 }, async (t) => {

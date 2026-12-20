@@ -2045,3 +2045,59 @@ test('the report reads each recorded pull request from the git host once, stores
   assert.deepEqual([unread.pullRequests.recorded, unread.pullRequests.merged, unread.acceptedOutcomes.count, unread.pullRequests.unknown.map(one => one.work).sort()], [2, 0, 0, [first.id, second.id].sort()])
   assert.match(unread.pullRequests.unknown[0]!.reason, /gh auth login/)
 })
+
+
+test('research owns six steps and sends its reports to two providers before synthesizing checked texts', async t => {
+  const capabilities = ['research.investigate', 'research.synthesis', 'citations.note', 'citations.gate']
+  const dispatched: [string, string[]][] = []
+  const removers = capabilities.flatMap(capability => (capability === 'research.investigate' ? ['pages-a/1', 'pages-b/1'] : [`${capability}/1`]).map(ref => work.registerWorker({
+    ref, runtime: 'fake', capabilities: [capability], run: request => {
+      dispatched.push([request.step, [capability]])
+      seen.worker.push(request)
+      return behave.worker(request, ref)
+    },
+  })))
+  t.after(() => removers.forEach(remove => remove()))
+  behave.worker = async request => ({ status: 'succeeded', text: `Text of ${request.step}` })
+  const receipt = await work.submit({ workflow: 'research', task: { title: 'Question', goal: 'Outside sources', decides: 'Choose a course', evidence: 'Opened pages' } })
+  const done = await finished(receipt.work)
+  assert.equal(done.status, 'succeeded', done.reason)
+  assert.equal(done.workflow.version, 5)
+  assert.deepEqual(dispatched, [
+    ['lane-a.report', ['research.investigate']], ['lane-a.citations', ['citations.note']],
+    ['lane-b.report', ['research.investigate']], ['lane-b.citations', ['citations.note']],
+    ['synthesis', ['research.synthesis']], ['citations', ['citations.gate']],
+  ])
+  assert.notEqual(done.steps[0]!.attempts[0]!.worker!.split('/')[0], done.steps[2]!.attempts[0]!.worker!.split('/')[0])
+  assert.deepEqual(seen.worker.find(request => request.step === 'synthesis')!.inputs?.map(({ step, text }) => ({ step, text })), [
+    { step: 'lane-a.citations', text: 'Text of lane-a.citations' },
+    { step: 'lane-b.citations', text: 'Text of lane-b.citations' },
+  ])
+})
+
+
+test('investigate requires an approved repository and decision evidence, while other text Workflows refuse repository inputs', async t => {
+  const remove = registerWorker('checkout/1', ['investigate.report'])
+  t.after(remove)
+  const task = { title: 'Question', goal: 'Read files', decides: 'Choose a course', evidence: 'A passage' }
+  const ask = (extra: Record<string, unknown> = {}, fields: Record<string, unknown> = {}) => work.submit({ workflow: 'investigate', task: Object.fromEntries(Object.entries({ ...task, ...fields }).filter(([, value]) => value !== undefined)), ...extra } as any)
+  await t.test('a repository is required', () => assert.rejects(ask(), refused(/reads a repository.*repository.*required/)))
+  await t.test('a ref must name a commit', () => assert.rejects(ask({ repository: repo, ref: 'no-such-ref' }), refused(/ref no-such-ref names no commit/)))
+  await t.test('the repository must be approved', () => assert.rejects(ask({ repository: unapproved }), refused(/is not a workspace of this Host/)))
+  for (const field of ['decides', 'evidence']) await t.test(`${field} is required`, () => assert.rejects(ask({ repository: repo }, { [field]: undefined }), refused(new RegExp(`${field}: missing`))))
+  for (const workflow of ['research', 'brainstorm', 'review'] as const) for (const extra of [{ repository: repo }, { ref: 'HEAD' }]) {
+    await t.test(`${workflow} refuses ${Object.keys(extra)[0]}`, () => assert.rejects(work.submit({ workflow, task: workflow === 'review' ? { title: 'Review', reviews: 'w-none' } : workflow === 'research' ? task : { title: task.title, goal: task.goal }, ...extra }), refused(workflow === 'review' ? /reviews: .*repository and ref cannot be given/ : /changes no repository/)))
+  }
+  await t.test('a repository already identifies the Project', () => assert.rejects(ask({ repository: repo, project: 'named' }), refused(/project cannot be given together with repository/)))
+  await t.test('the default ref and a replay pin HEAD without publication', async () => {
+    behave.worker = async () => ({ status: 'succeeded', text: 'Repository findings' })
+    const receipt = await ask({ repository: repo, replay: 'repository-question' })
+    const done = await finished(receipt.work)
+    assert.equal(done.status, 'succeeded', done.reason)
+    assert.equal(done.source!.commit, await head())
+    assert.equal(done.replay, 'repository-question')
+    assert.equal(done.publication, undefined)
+    assert.equal(done.base, undefined)
+    assert.equal(seen.worker.at(-1)!.base!.commit, await head())
+  })
+})

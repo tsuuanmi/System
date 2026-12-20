@@ -1,5 +1,5 @@
 id: research
-version: 4
+version: 5
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -9,17 +9,49 @@ task:
   constraints: { kind: list }
   round: { kind: line }
 steps:
-  - id: lane-a
-    kind: workflow
-    uses: investigate
-  - id: lane-b
-    kind: workflow
-    uses: investigate
+  - id: lane-a.report
+    kind: worker
+    capability: research.investigate
+    produces: text
+    instructions: |
+      Answer the question in goal from sources you opened yourself during this run.
+      After each claim that rests on a source, give its address and quote the supporting passage word for word.
+      Write each supporting passage as consecutive Markdown quotation lines beginning with >.
+      Follow it, after at most one empty line, with Source: and the http:// or https:// address.
+      Give as Source: the address of the page that holds the quoted words themselves, not a page that links to it or summarises it; for a paper, use its full text, not its abstract page.
+      Quote a passage as it stands on the page. Put an empty quotation line (>) between passages that are not next to each other there; never join separate sentences or list items into one passage.
+      End with a list of sources and, separately, what you looked for but could not open or find.
+      Never present a source you did not open as read.
+      If you have no way to open sources, say so in the first line instead of answering from memory.
+  - id: lane-a.citations
+    kind: worker
+    capability: citations.note
+    produces: text
+    reads: [lane-a.report]
+  - id: lane-b.report
+    kind: worker
+    capability: research.investigate
+    produces: text
+    instructions: |
+      Answer the question in goal from sources you opened yourself during this run.
+      After each claim that rests on a source, give its address and quote the supporting passage word for word.
+      Write each supporting passage as consecutive Markdown quotation lines beginning with >.
+      Follow it, after at most one empty line, with Source: and the http:// or https:// address.
+      Give as Source: the address of the page that holds the quoted words themselves, not a page that links to it or summarises it; for a paper, use its full text, not its abstract page.
+      Quote a passage as it stands on the page. Put an empty quotation line (>) between passages that are not next to each other there; never join separate sentences or list items into one passage.
+      End with a list of sources and, separately, what you looked for but could not open or find.
+      Never present a source you did not open as read.
+      If you have no way to open sources, say so in the first line instead of answering from memory.
+  - id: lane-b.citations
+    kind: worker
+    capability: citations.note
+    produces: text
+    reads: [lane-b.report]
   - id: synthesis
     kind: worker
     capability: research.synthesis
     produces: text
-    reads: [lane-a, lane-b]
+    reads: [lane-a.citations, lane-b.citations]
     instructions: |
       Write one report from the two investigations. Open it with what the two reports support for the decision
       named in `decides`, in at most three sentences. Then one line that begins with `Evidence:` and says `found`,

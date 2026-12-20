@@ -66,6 +66,8 @@ const admitted = z
     request: z.string(),
     workflow: workflowSchema,
     repository: z.string().optional(),
+    /** The repository tree a text Work reads, separate from a change's base. */
+    source: gitTree.optional(),
     base: gitTree.optional(),
     project: z.string().optional(),
     /** The Artifact holding the instructions. */
@@ -167,6 +169,7 @@ export function fold(record: WorkRecord): WorkState {
     status: 'running',
     workflow: { id: first.workflow.id, version: first.workflow.version },
     ...(first.repository === undefined ? {} : { repository: first.repository, base: first.base }),
+    ...(first.source === undefined ? {} : { source: first.source }),
     ...(first.project === undefined ? {} : { project: first.project }),
     task: first.task,
     ...(first.repair ? { repairs: first.repair.work } : {}),

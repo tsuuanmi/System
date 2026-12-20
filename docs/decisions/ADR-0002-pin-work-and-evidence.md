@@ -15,9 +15,9 @@ An Attempt or conversation can end while its Work continues. Durable identity al
 
 ## Decision
 
-Give Work a durable identity and Attempts separate identities. A one-step Task needs no graph. When a Workflow exists, validate its capabilities, inputs, dependency cycles, outputs and authority before admission, and pin the resolved spec and criteria. Edits affect new Work, not admitted Work. A nested composition cannot remove required approval.
+Give Work a durable identity and Attempts separate identities. A one-step Task needs no graph. When a Workflow exists, validate its capabilities, inputs, dependency cycles, outputs and authority before admission, and pin the resolved spec and criteria. Edits affect new Work, not admitted Work.
 
-Write a Workflow as a YAML file. Validate its file shape, expand any use of another distributed Workflow by one level, then check the resolved definition against the schema a Work pins ([Workflows](../../packages/work/README.md#workflows)). A step's instructions are prose over several lines, and a file should say in a comment why a step is there; JSON is a part of YAML, so a Coordinator or a tool may hand JSON to the same reader. Pin the resolved definition as JSON. Derive any JSON Schema from the schema of the shape it describes. What a Workflow says of a step travels with the definition, not inside a Worker adapter.
+Write a Workflow as a YAML file. Validate its worker and check steps against the schema a Work pins ([Workflows](../../packages/work/README.md#workflows)). A step's instructions are prose over several lines, and a file should say in a comment why a step is there; JSON is a part of YAML, so a Coordinator or a tool may hand JSON to the same reader. Pin the definition as JSON. Derive any JSON Schema from the schema of the shape it describes. What a Workflow says of a step travels with the definition, not inside a Worker adapter.
 
 Use typed immutable Artifact references with producer, inputs and data classification. An Artifact ID is not read or export permission; derived data remains subject to its inputs' restrictions. Reconstruct execution from recorded observations, without repeating model calls or completed effects.
 
@@ -34,5 +34,5 @@ Research and software share the evidence contract, not a universal verifier. A q
   step were text inside one Worker adapter, where a second Workflow could neither
   use nor change them.
 - 2026-12-20: aligned role and client wording with the glossary; no decision changed.
-- 2026-12-20: distinguish Workflow files from the expanded definitions a Work pins;
-  reusable steps expand before admission without adding Work records or events.
+- 2026-12-20: research declares its six steps directly; Workflow files accept only
+  worker and check steps, and each Work pins its definition.
