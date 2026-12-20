@@ -1,6 +1,6 @@
 // A fake release of the Host: `check` and `serve` behave as the files `fail-check`, `unmounted-check` and `fail-serve` in
 // the release say. While the file `silent` in the home holds a number above 0, `serve` leaves that many asks unanswered
-// for longer than a caller waits, and counts them down.
+// for longer than a client waits, and counts them down.
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 

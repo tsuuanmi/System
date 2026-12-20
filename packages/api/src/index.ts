@@ -1,9 +1,9 @@
 /**
- * The caller contract: every operation a caller can ask of a Host, with the shape of its parameters and of its result.
+ * The client contract: every operation a client can ask of a Host, with the shape of its parameters and of its result.
  *
  * This table is the one source of the operations. The MCP tools (packages/mcp) and the CLI commands (packages/cli) are
  * generated from it, so the two routes always offer the same operations; the Host validates against the same schemas.
- * No operation asks for a confirmation or an Approval: in the Development phase a caller may run each of them directly.
+ * No operation asks for a confirmation or an Approval: in the Development phase a client may run each of them directly.
  */
 import { z } from 'zod'
 
@@ -184,7 +184,7 @@ export const rowView = z.object({ id: z.string(), name: z.string(), state: z.enu
 export interface Operation<P extends z.ZodType = z.ZodType, R extends z.ZodType = z.ZodType> {
   /** One sentence: the MCP tool's description and the CLI command's help. */
   summary: string
-  /** True when the operation changes nothing, so a caller may repeat it freely. */
+  /** True when the operation changes nothing, so a client may repeat it freely. */
   read: boolean
   params: P
   result: R
@@ -317,12 +317,12 @@ export const operations = {
 
 export type OperationName = keyof typeof operations
 export type Params<N extends OperationName> = z.output<(typeof operations)[N]['params']>
-/** What a caller sends: fields with a default may be left out. */
+/** What a client sends: fields with a default may be left out. */
 export type Input<N extends OperationName> = z.input<(typeof operations)[N]['params']>
 export type Result<N extends OperationName> = z.output<(typeof operations)[N]['result']>
 export const operationNames = Object.keys(operations) as OperationName[]
 
-/** Why an operation was not carried out. `not_connected` and `not_answering` are raised by the caller's side of a transport. */
+/** Why an operation was not carried out. `not_connected` and `not_answering` are raised by the client's side of a transport. */
 export type ErrorCode = 'invalid_params' | 'unknown_operation' | 'not_found' | 'refused' | 'internal' | 'not_connected' | 'not_answering'
 
 export class ApiError extends Error {

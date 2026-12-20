@@ -8,7 +8,7 @@ related: [operations/execution-and-portability, architecture/component-boundarie
 # Set up a development workspace
 
 Do this once per machine to build System from a checkout. The result is a Host
-that carries a `development` Work: a caller submits a Task, a Claude Code Worker
+that carries a `development` Work: a Coordinator submits a Task, a Claude Code Worker
 changes a worktree, and the repository's Check runs on the exact result. The
 first sections run the Host from the checkout, which is how a change is tried.
 [Install the Host](#install-the-host) then gives the Host that carries Works its
@@ -371,6 +371,7 @@ not made safe by it ([Recovery and releases](recovery-and-releases.md)).
 
 | Case | What the update does |
 | --- | --- |
+| A setting only the newer release understands | Add it after the update and remove it before going back to the older release, because an unknown row config key prevents that row from mounting, failing the boot trial of the way back or leaving an automatic rollback unable to read the settings. |
 | No Host serves the home | Switches `current` and restarts nothing. |
 | The Host of the home is not the unit `system-host` (started by hand, or from a checkout) | Switches `current`, restarts nothing and says so: whoever started that Host restarts it. |
 | A Work is unfinished | Waits, without a limit; there is no force. Interrupting the update is safe, and running it again finishes it. |

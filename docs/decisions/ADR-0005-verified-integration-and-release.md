@@ -25,7 +25,7 @@ Treat release as a distinct decision on a fixed commit, including release range,
 
 If a candidate already includes the current tip, verify that exact commit without inventing a new one. Report merge conflicts as failures. A forge record is optional metadata, not an alternate verifier. Reverify a held inconclusive Work at most once per changed check environment when policy permits and record why; retain the original criteria and Verdict. Never retry failures until green.
 
-An otherwise-supported partial source answer stays inconclusive and held; citations do not promote it to a pass. Human disposition is not a Verdict. For a published change, preserve bounded Item/Work/Attempt metadata without leaking private instructions; a Git author is attribution, not proof of caller identity. Verify the final candidate if metadata changes its commit identity.
+An otherwise-supported partial source answer stays inconclusive and held; citations do not promote it to a pass. Human disposition is not a Verdict. For a published change, preserve bounded Item/Work/Attempt metadata without leaking private instructions; a Git author is attribution, not proof of Coordinator identity. Verify the final candidate if metadata changes its commit identity.
 
 ### Tasks in the Development phase
 
@@ -71,3 +71,4 @@ Lighter PR gates may delay discovery but cannot weaken final verification. Appro
 - 2026-12-20: the Development phase uses the Task and pull request rules of
   ADR-0010; publication and repairs are Host Effects, while merge and release
   remain Coordinator decisions.
+- 2026-12-20: aligned role and client wording with the glossary; no decision changed.

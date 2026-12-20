@@ -1,4 +1,4 @@
-/** The caller contract carried out by a booted Host: each operation of `@system/api` answered from the rows' services. */
+/** The client contract carried out by a booted Host: each operation of `@system/api` answered from the rows' services. */
 import type { Context } from '@deepseek-ai/cordis'
 import { ApiError, type Handlers } from '@system/api'
 import type {} from '@system/artifacts'

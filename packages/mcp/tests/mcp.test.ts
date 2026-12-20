@@ -34,7 +34,7 @@ async function withHost(t: TestContext): Promise<string> {
   return home
 }
 
-test('initialize carries the instructions for the caller, and tools/list describes every operation from the table', async (t) => {
+test('initialize carries the instructions for the client, and tools/list describes every operation from the table', async (t) => {
   const c = await connect(t, await withHost(t))
   assert.equal(c.initialized.serverInfo.name, 'system')
   for (const phrase of ['work_show', 'work_submit', 'artifact_read', 'unverified', 'not connected', 'system <operation>', 'no candidate and no Check', 'result names the Artifact']) assert.ok(c.initialized.instructions.includes(phrase), phrase)

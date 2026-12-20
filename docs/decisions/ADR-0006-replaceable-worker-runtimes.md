@@ -1,6 +1,7 @@
 ---
 id: ADR-0006
 type: decision
+date: 2026-12-20
 status: proposed
 summary: "Keep provider-specific execution and Account state behind capability contracts."
 related: [architecture/component-boundaries, operations/execution-and-portability, RES-0007]
@@ -14,7 +15,7 @@ Runtimes differ in capabilities, availability and capacity. A single registry ca
 
 ## Decision
 
-Register eligibility, readiness and capacity through one Worker contract. Runtimes use scoped credential handles and report health and concurrency; the credential service holds secrets and policy grants scope. Sign-in and recheck are explicit optional operations. A caller reports unsupported or unavailable rather than reaching into a runtime's private state.
+Register eligibility, readiness and capacity through one Worker contract. Runtimes use scoped credential handles and report health and concurrency; the credential service holds secrets and policy grants scope. Sign-in and recheck are explicit optional operations. A Coordinator reports unsupported or unavailable rather than reaching into a runtime's private state.
 
 Prefer supported APIs or SDKs. Use only authorized accounts and provider-supported interfaces. Do not expose full operator or agent homes to an Attempt; record runtime and Account references without storing secrets in results. An optional browser adapter may use only interactions explicitly supported by the provider. Keep its configuration versioned. Stop on authentication restrictions, automation limits or security challenges.
 
@@ -29,3 +30,7 @@ Do not use private provider protocols or extract credentials or responses throug
 ## Consequences
 
 Verify provider-neutral mechanics with fixtures and real provider behavior separately with opt-in canaries. Raise concurrency only when measured outcomes support it. An Account or runtime can be replaced without moving the Work ledger.
+
+## Changes
+
+- 2026-12-20: aligned role and client wording with the glossary; no decision changed.

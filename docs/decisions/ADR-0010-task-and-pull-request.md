@@ -133,7 +133,7 @@ per pull request. A Work without a pull request is counted from its own record.
 ### Who acts
 
 The role that writes Tasks, submits Works, reads their results, reviews and merges
-is the Coordinator; the term replaces Caller ([glossary](../../GLOSSARY.md),
+is the Coordinator ([glossary](../../GLOSSARY.md),
 [ADR-0003](ADR-0003-host-and-caller.md)). A Worker is not one: it has none of
 System's MCP tools yet, and it never gets the operation that submits a Work.
 
@@ -208,3 +208,4 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
   publishing with durable retries and live GitHub state, repairs on the same
   branch with one evidence comment, and Worker Check Preflight. The Host uses
   git and gh with the operator's login, and never merges or forces a push.
+- 2026-12-20: aligned role and client wording with the glossary; no decision changed.

@@ -9,9 +9,9 @@ decided-by: [ADR-0001, ADR-0009]
 # System Architecture
 
 Proposed architecture. System owns Work, evidence, authorization and recovery.
-Callers coordinate with the operator; execution tools do not own Work or
+Coordinators coordinate with the operator; execution tools do not own Work or
 decide whether it is accepted. System builds on DSH and Cordis for composition
-and on the MCP SDK at the caller boundary ([Stack and reuse](#stack-and-reuse));
+and on the MCP SDK at the client boundary ([Stack and reuse](#stack-and-reuse));
 Work, evidence, authority and recovery remain System's own and independent of
 them. These views do not assert an implementation, deployment topology or
 package layout.
@@ -19,17 +19,17 @@ package layout.
 ## Target architecture
 
 The [system context](https://c4model.com/diagrams/system-context) shows the
-caller, the Work control plane and its replaceable execution capabilities.
+Coordinator, the Work control plane and its replaceable execution capabilities.
 
 ```mermaid
 flowchart TB
-    Caller["Claude Projects / Coordinator<br/>Example caller for intent and coordination"]
+    Coordinator["Coordinator<br/>Claude Projects session for intent and coordination"]
     Plan["Research planning (optional)<br/>Proposes a strategy and an experiment plan"]
     Core["System<br/>Work · Artifact · Verifier<br/>Admission, capability matching, provenance, recovery and verification"]
 
-    Caller -.->|"Requests advice"| Plan
-    Plan -.->|"Returns a proposal"| Caller
-    Caller -->|"Submits authorized Work through MCP"| Core
+    Coordinator -.->|"Requests advice"| Plan
+    Plan -.->|"Returns a proposal"| Coordinator
+    Coordinator -->|"Submits authorized Work through MCP"| Core
 
     subgraph Execution["Execution capabilities"]
       direction TB
@@ -46,22 +46,22 @@ flowchart TB
     end
     Core -->|"Dispatches bounded attempts and checks"| Execution
 
-    classDef caller fill:#edf2ff,stroke:#627dae,color:#14284a
+    classDef coordinator fill:#edf2ff,stroke:#627dae,color:#14284a
     classDef optional fill:#fff3db,stroke:#9b6b28,color:#3f2704,stroke-dasharray:5 4
     classDef core fill:#dce8ff,stroke:#365d9e,color:#14284a,stroke-width:2px
     classDef execution fill:#eaf5ef,stroke:#4e7864,color:#183c2a
-    class Caller caller
+    class Coordinator coordinator
     class Plan optional
     class Core core
     class Coding,Web,Models,Tools execution
 ```
 
-The Claude Projects coordinator, the optional planner and the Workers mirror
+The Claude Projects Coordinator, the optional planner and the Workers mirror
 the coordinator, "Professor" and Workers arrangement Anthropic has described
 for multi-agent research; here the Workers may differ in provider, model,
 Runtime and Machine. Claude Projects is an example, not a required provider.
 The planner offers advice; it does not admit Work,
-approve results or dispatch Workers. The caller can submit directly without it.
+approve results or dispatch Workers. The Coordinator can submit directly without it.
 System dispatches only when capability, data access, environment and authority
 match. Each execution path in the diagram is a candidate, not proof of support.
 
@@ -72,10 +72,10 @@ the boxes are responsibilities, not separate processes. The [placement map](comp
 
 ```mermaid
 flowchart TB
-    Caller["Caller"] -->|"Submit and observe"| API
+    Coordinator["Coordinator"] -->|"Submit and observe"| API
     Operator["Operator channel"] -->|"Confirm exact request"| API
     subgraph Host["System Host"]
-        API["Versioned caller operations"] -->|"Authenticated request"| Work["Work controller"]
+        API["Versioned client operations"] -->|"Authenticated request"| Work["Work controller"]
         Work -->|"Authorize and pin policy"| Policy["Policy and approvals"]
         Work -->|"Record state and receipts"| Ledger["Durable Work ledger"]
         Work -->|"Store and resolve evidence IDs"| Artifacts["Artifact store"]
@@ -102,8 +102,8 @@ Changing a definition does not rewrite admitted Work.
 
 Workflows may compose Workers, verifiers and effects; they cannot acquire
 credentials, install a dependency, grant egress or authorize an effect.
-A schedule is a caller under preauthorized rules, not a second planner or
-Work ledger. The Host resumes admitted Work; only the caller selects Items.
+A schedule is a Coordinator under preauthorized rules, not a second planner or
+Work ledger. The Host resumes admitted Work; only the Coordinator selects Items.
 
 ## From submission to evidence
 
@@ -112,7 +112,7 @@ external effect. Some Work only delivers an Artifact.
 
 ```mermaid
 sequenceDiagram
-    participant C as Caller
+    participant C as Coordinator
     participant H as Work controller
     participant W as Worker
     participant V as Verifier
@@ -187,7 +187,7 @@ qualified: they resolve together and boot an empty Host with no local patch. It
 does not qualify a Host that carries Work. A clean patch application does not
 show that a patch is still needed or that its fix works.
 
-The MCP SDK implements the caller protocol, not the Host's deployment model.
+The MCP SDK implements the client protocol, not the Host's deployment model.
 A working stdio session does not prove that sockets, background services or
 durable recovery are supported in that environment. See
 [execution and portability](../operations/execution-and-portability.md) for
@@ -201,12 +201,12 @@ qualification.
 | Isolation of execution | DSH local Sandbox (the `sandbox` row) when qualified; approved containment for the first slice | Require effective isolation for the Worker and candidate Check. |
 | Credentials | DSH credentials | Which Account a Worker may use; credentials are never Artifacts. |
 | Attachments, atomic writes, output retention, command line | DSH helper packages | Only the wiring. |
-| Config schema | schemastery, zod | The schemas of Tasks, Workflows and caller operations. |
-| Caller boundary | Official MCP SDK | The caller operations, their receipts and the Approval path. |
+| Config schema | schemastery, zod | The schemas of Tasks, Workflows and client operations. |
+| Client boundary | Official MCP SDK | The client operations, their receipts and the Approval path. |
 | Workers | Claude Code, and Codex since its adapter carried one Work end to end. Antigravity and permitted browser runtimes are candidates that require separate qualification. | Runtime adapters and the choice of Worker for each step. |
-| Callers | Claude Code for the first slice; Claude Projects as a target caller | Nothing: a caller coordinates, the Host owns Work. |
+| Clients | Claude Code for the first slice; Claude Projects as a target client | Nothing: a Coordinator uses a client to coordinate, the Host owns Work. |
 | Repository work | git worktrees, GitHub pull requests | Exact capture of a change and its merge after the Check. |
-| Timers | systemd | Nothing: a timer starts a caller. |
+| Timers | systemd | Nothing: a timer starts a client. |
 | Toolchain | Node.js, pnpm, TypeScript | Nothing. |
 
 System itself builds only:

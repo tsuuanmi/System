@@ -51,7 +51,7 @@ export interface WorkerResult {
   change?: GitTree
   /** The full output of a step that produces a text. */
   text?: string
-  /** Why the Attempt failed or was cancelled, in one line a caller can act on. */
+  /** Why the Attempt failed or was cancelled, in one line a Coordinator can act on. */
   reason?: string
   /** The Worker itself could not work: out of quota, or signed out. The controller then asks another Worker. */
   unavailable?: Unavailable

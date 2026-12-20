@@ -15,7 +15,7 @@ safe to repeat just because no response arrived.
 
 | Situation | First action |
 |---|---|
-| Caller disconnected | Reconnect to the same authority and follow the same Work ID from the last observed cursor. |
+| Client disconnected | Reconnect to the same authority and follow the same Work ID from the last observed cursor. |
 | Host unavailable or stalled | Distinguish endpoint failure from slow Work, record the release and environment, and inspect redacted diagnostics before restarting. |
 | Attempt interrupted | Find durable outputs and determine whether the previous attempt has stopped. Resume under the recorded policy, or report lost output explicitly. |
 | External effect outcome unknown | Reconcile with the receiving system and recorded effect identity before retrying. No duplicate publish, merge or notification. |
@@ -67,7 +67,7 @@ Steps, with `<...>` for what differs between machines:
      by any Host, the Work fails when its branch is made;
    - the `credentials` row with `config.path` set to the `.credentials.yaml` of
      the installed Host home, so the tokens are read where they are. The
-     credentials plugin writes that file only when a caller sets or removes a
+     credentials plugin writes that file only when a Coordinator sets or removes a
      credential, which System never does;
    - the Account rows as the installed Host has them, with one difference that
      lets `--tier` choose the Runtime: the Accounts of one Runtime map only
@@ -110,4 +110,4 @@ when that fails ([Update and go back](setup.md#update-and-go-back)). It is not t
 rehearsal of step 2: it switches code and proves nothing about records written by
 a newer release.
 
-For caller handoff, see [Use System through a caller](work-and-clients.md).
+For Coordinator handoff, see [Use System through a client](work-and-clients.md).

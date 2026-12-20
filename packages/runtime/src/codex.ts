@@ -151,7 +151,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
 type Quota = NonNullable<WorkerResult['quota']>
 const QUOTA_TIMEOUT_MS = 20_000
 
-/** A window's name is its length, so a caller can read it; the two common ones are named as the Claude Code Worker names them. */
+/** A window's name is its length, so a Coordinator can read it; the two common ones are named as the Claude Code Worker names them. */
 const windowName = (minutes: unknown) => (minutes === 300 ? 'five_hour' : minutes === 10080 ? 'seven_day' : `${minutes}_minutes`)
 
 /** The `primary` and `secondary` windows of an `account/rateLimits/read` answer; a window without a share from 0 to 100 is left out. */

@@ -1,7 +1,7 @@
 # host
 
 Owns the composition root and the Host's lifecycle: the Profile, the launcher that
-boots it and serves callers, the readiness report and the Host lock. It holds no
+boots it and serves clients, the readiness report and the Host lock. It holds no
 Work ledger; that is the `work` row's.
 
 Built on Cordis and DSH, used as a library of plugins and not as an application:
@@ -17,7 +17,7 @@ only the plugins the Profile names are installed.
 | `cordis.yml` | The Profile: the rows a Host mounts and which are enabled. A plain Cordis configuration file, read as it is. |
 | `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit` and `update`. |
 | `src/index.ts` | The readiness report: the state of every row the Loader mounted. |
-| `src/handlers.ts` | The operations of the [caller contract](../api/README.md), answered from the mounted services. |
+| `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
 | `src/unit.ts` | The systemd user unit that `host unit` prints. |
 | `src/lock.ts` | The locks of a home, `Host` (one Host per home) and `Host update` (one update per home), held by the kernel and released when the process dies. Linux only. |
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
@@ -49,7 +49,7 @@ decided in [Component Boundaries](../../docs/architecture/component-boundaries.m
 
 ```sh
 pnpm host check    # boot, print every row's state as JSON, exit
-pnpm host serve    # boot and serve callers until SIGTERM or SIGINT
+pnpm host serve    # boot and serve clients until SIGTERM or SIGINT
 pnpm host unit    # print the systemd user unit that runs serve from this checkout or install
 pnpm host update [--to <rev>]    # install origin/main (or <rev>) in the Host home and switch to it
 ```
@@ -73,7 +73,7 @@ row is `not mounted`. `check` writes only the report to stdout; pnpm adds its ow
 banner unless called as `pnpm --silent host check`.
 
 `serve` listens on `host.sock` in the Host home and prints one line,
-`{"listening": "<socket>", "pid": <pid>}`, when it does. Callers reach it through
+`{"listening": "<socket>", "pid": <pid>}`, when it does. Clients reach it through
 the [MCP server](../mcp/README.md) or the [command line](../cli/README.md). On a
 signal it stops listening, cancels every running Attempt, waits for its outcome,
 disposes the rows and exits 0. After a killed Host, the controller

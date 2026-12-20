@@ -1,6 +1,7 @@
 ---
 id: ADR-0004
 type: decision
+date: 2026-12-20
 status: proposed
 summary: "Keep protected operations separate from untrusted Work and candidate code."
 related: [operations/execution-and-portability, ADR-0009, RES-0004]
@@ -14,7 +15,7 @@ Work may execute code supplied by a candidate without trusting it with the opera
 
 ## Decision
 
-An ordinary caller and Worker cannot grant approval, change their own permissions or publish directly to a protected target. A worktree, UI prompt, identity claim or terminal presence is not enforcement. Use an actual credential, process or service boundary.
+An ordinary Coordinator and Worker cannot grant approval, change their own permissions or publish directly to a protected target. A worktree, UI prompt, identity claim or terminal presence is not enforcement. Use an actual credential, process or service boundary.
 
 Treat executable candidate code as untrusted, including checks it may change. Default-deny access to the Host store, operator homes, credentials and privileged services; grant only the required workspace, tools, data and permitted network access. An environment that cannot enforce required isolation is unavailable, not an unconfined fallback.
 
@@ -31,3 +32,7 @@ Qualify each platform and mode separately. A macOS Worker pass is not Linux veri
 [ADR-0009](ADR-0009-development-phase.md) disables the dedicated DSH `sandbox` row during Development; it does not defer authority, credential separation or containment. Restrict the scope to an approved non-sensitive workspace and demonstrate the effective isolation for both Workers and candidate Checks. Stop or use an approved isolated fixture if it cannot be established.
 
 Build a safe offline rejection fixture before admitting real Workers. Explicitly qualified post-install checks are a separate release stage, not permission to run arbitrary candidate code against production.
+
+## Changes
+
+- 2026-12-20: aligned role and client wording with the glossary; no decision changed.

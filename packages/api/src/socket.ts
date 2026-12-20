@@ -1,5 +1,5 @@
 /**
- * The local transport of the caller contract: JSON-RPC 2.0 over a Unix socket in the Host home, one JSON object per line.
+ * The local transport of the client contract: JSON-RPC 2.0 over a Unix socket in the Host home, one JSON object per line.
  * It is wiring, not contract: `index.ts` names no transport.
  */
 import { lstatSync, rmSync } from 'node:fs'

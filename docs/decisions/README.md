@@ -10,7 +10,7 @@ anything is implemented.
 <!-- docs:begin index:decision -->
 - [ADR-0001 — Build on DSH and Cordis; keep Work independent of them](ADR-0001-control-plane-boundaries.md) — accepted — System builds on DSH, Cordis and the MCP SDK; Work, evidence and authority stay its own.
 - [ADR-0002 — Pin Work and bind acceptance to immutable evidence](ADR-0002-pin-work-and-evidence.md) — proposed — Resume by exact Work and Artifact identity, not by session or model judgment.
-- [ADR-0003 — Resume admitted Work without letting the Host invent it](ADR-0003-host-and-caller.md) — proposed — Keep Work recovery in the Host and Item selection in the caller.
+- [ADR-0003 — Resume admitted Work without letting the Host invent it](ADR-0003-host-and-caller.md) — proposed — Keep Work recovery in the Host and Item selection in the Coordinator.
 - [ADR-0004 — Enforce operator authority at the execution boundary](ADR-0004-authorization-and-isolation.md) — proposed — Keep protected operations separate from untrusted Work and candidate code.
 - [ADR-0005 — Integrate only the candidate that passed its checks](ADR-0005-verified-integration-and-release.md) — proposed — Pin the tested candidate and approval, and separate integration from release.
 - [ADR-0006 — Use one Worker registry for replaceable runtimes](ADR-0006-replaceable-worker-runtimes.md) — proposed — Keep provider-specific execution and Account state behind capability contracts.

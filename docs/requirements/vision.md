@@ -8,7 +8,7 @@ related: [requirements/purpose, requirements/philosophy, architecture/system-arc
 
 Give System a goal on your phone or workstation. Agree on scope, constraints and what would count as done. Leave it overnight. When you return on another device, find the deliverable, the evidence and the one decision that may still need you instead of replaying an agent conversation.
 
-The advantage is **reliable delegation over days**, measured by outcomes someone can actually accept. More agents do not make a result more trustworthy. Better tools should make execution cheaper or better without forcing the operator to leave their preferred caller or lose the Work already recorded.
+The advantage is **reliable delegation over days**, measured by outcomes someone can actually accept. More agents do not make a result more trustworthy. Better tools should make execution cheaper or better without forcing the operator to leave their preferred client or lose the Work already recorded.
 
 ```mermaid
 flowchart LR
@@ -23,7 +23,7 @@ Where useful, System should surface a next step the operator did not think to re
 
 ## Reference point
 
-Anthropic has described a research system in which a coordinator, a planning role it calls the "Professor" and many worker agents share the work ([Inside Anthropic, episode 2](https://www.anthropic.com/podcast/what-could-ai-help-us-discover)). System takes inspiration from the coordination pattern, with a goal of lower measured cost, more diverse Workers and no provider lock-in. Planning is optional: a caller can submit bounded Work without it. That is a design goal, not a claim of implementation, parity or savings.
+Anthropic has described a research system in which a coordinator, a planning role it calls the "Professor" and many worker agents share the work ([Inside Anthropic, episode 2](https://www.anthropic.com/podcast/what-could-ai-help-us-discover)). System takes inspiration from the coordination pattern, with a goal of lower measured cost, more diverse Workers and no provider lock-in. Planning is optional: a Coordinator can submit bounded Work without it. That is a design goal, not a claim of implementation, parity or savings.
 
 ## Moat
 
