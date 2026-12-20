@@ -15,8 +15,9 @@ export const inject = ['work', 'credentials']
 // `auto`, or a Chat model's slug with the website's thinking effort after a colon (High is `gpt-6-thinking:extended`).
 // A Work-mode model (`-wm`) spends the Account's Codex quota, so it is refused.
 const EFFORTS = ['min', 'standard', 'extended', 'xhigh', 'max', 'ultra']
-const mode = z.string().regex(new RegExp(`^(auto|[a-z0-9][a-z0-9.-]*(?<!-wm)(:(${EFFORTS.join('|')}))?)$`),
-  `a mode is auto or a Chat model slug, not a Work one (-wm), with an optional :effort (${EFFORTS.join(', ')})`)
+// The website's picker never pairs an effort with `auto`, so `auto:<effort>` is refused too.
+const mode = z.string().regex(new RegExp(`^(auto|(?!auto(:|$))[a-z0-9][a-z0-9.-]*(?<!-wm)(:(${EFFORTS.join('|')}))?)$`),
+  `a mode is auto, or a Chat model slug, not a Work one (-wm), with an optional :effort (${EFFORTS.join(', ')})`)
 const accountSchema = z.object({
   ref: z.string().regex(/^chatgpt-website\/[1-9][0-9]*$/, 'an Account is named chatgpt-website/<number>'),
   cookiesRef: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a credential name is a shell identifier'),

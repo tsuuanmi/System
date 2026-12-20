@@ -69,7 +69,8 @@ On `gemini-website` only `auto` is accepted for every tier. On `chatgpt-website`
 mode is `auto` or a Chat model's slug with an optional thinking effort after a
 colon (`min`, `standard`, `extended`, `xhigh`, `max`, `ultra`). The website's own
 picker calls `gpt-6-thinking:extended` High and `gpt-6-thinking:standard` Medium
-(2026-12-20). A Work-mode slug (ending in `-wm`) is refused: a Work turn spends the
+(2026-12-20). The picker pairs no effort with `auto`, so `auto:<effort>` is refused.
+A Work-mode slug (ending in `-wm`) is refused: a Work turn spends the
 Account's Codex quota, and a website Worker sends Chat turns only. Another value
 is refused when the config is read, with an error naming `models`. `auto` asks the
 website to select a mode; the returned category or model slug is recorded without

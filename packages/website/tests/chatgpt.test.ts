@@ -133,6 +133,8 @@ test('the row is off without Accounts, registers each Account, and refuses inval
     [{ accounts: [{ ...accounts[0], userAgent: '' }] }, 'User-Agent'],
     [{ accounts: [{ ref: 'chatgpt-website/2', cookiesRef: 'X' }] }, 'userAgent'],
     [{ accounts: [{ ...accounts[0], models: { standard: 'gpt-6-thinking:hard' } }] }, 'standard'],
+    // The website's picker never pairs an effort with `auto`.
+    [{ accounts: [{ ...accounts[0], models: { standard: 'auto:extended' } }] }, 'standard'],
     // A Work-mode model (`-wm`) spends the Account's Codex quota: a website Worker uses Chat only.
     [{ accounts: [{ ...accounts[0], models: { standard: 'gpt-6-sol-wm' } }] }, 'standard'],
     [{ accounts: [...accounts, ...accounts] }, 'twice'],
