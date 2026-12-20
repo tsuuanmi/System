@@ -40,6 +40,9 @@
 # No Account listed, no Worker: it never uses the operator's own Codex login.
 - id: codex
   name: '@system/runtime/codex'
+# No Account listed, no Worker: website sessions are explicit credentials.
+- id: gemini-website
+  name: '@system/website/gemini'
 - id: checks
   name: '@system/verification/checks'
 # Disabled, not removed (ADR-0009).

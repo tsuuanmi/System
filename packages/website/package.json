@@ -1,0 +1,15 @@
+{
+  "name": "@system/website",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": { "./gemini": "./src/gemini.ts" },
+  "dependencies": {
+    "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/dsh-credentials": "catalog:",
+    "@system/runtime": "workspace:*",
+    "@system/work": "workspace:*",
+    "undici": "catalog:",
+    "zod": "catalog:"
+  }
+}
