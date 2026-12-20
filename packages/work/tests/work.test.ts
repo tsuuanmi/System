@@ -44,13 +44,13 @@ async function repository(path: string): Promise<void> {
 }
 
 /** One real commit on `base`: what a Worker returns. */
-async function change(base: GitTree, file = 'added.txt', text = 'new\n'): Promise<GitTree> {
+async function change(base: GitTree, file = 'added.txt', text = 'new\n', message = 'a change'): Promise<GitTree> {
   const dir = realpathSync(mkdtempSync(join(scratch, 'attempt-')))
   const tree = join(dir, 'work')
   await addWorktree(base.repository, tree, base.commit)
   try {
     writeFileSync(join(tree, file), text)
-    return await captureTree(base.repository, tree, base.commit, 'a change')
+    return await captureTree(base.repository, tree, base.commit, message)
   } finally {
     await removeWorktree(base.repository, tree)
   }
@@ -1009,6 +1009,68 @@ test('the stand-in gh keeps every update of calls that run at once, reads whole,
 // Uses the same controller, storage, Worker and Check ports as the other Work tests.
 test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 90_000 }, async t => {
   const remote = await gitHost(t)
+  const credential = 'made-up-worker-login-value-1234567890'
+  let loginValues = [credential, 'done']
+  const removeEmpty = work.registerWorker({ ref: 'empty/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [], run: async () => ({ status: 'failed' }) })
+  const removeLogin = work.registerWorker({ ref: 'other/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => loginValues, run: async () => ({ status: 'failed' }) })
+  for (const location of ['changes', 'commit message']) await t.test(`refuses a credential in candidate ${location}`, async () => {
+    const prs = github().prs.length
+    const calls = github().calls.length
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`, location === 'changes' ? 'x'.repeat(5 * 1024 * 1024) + '\0' + credential : 'safe', location === 'commit message' ? credential : 'safe') })
+    const refused = await publication((await submit()).work)
+    for (const view of [refused, await work.publish(refused.id)]) {
+      assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
+      assert.match(view.publication!.attempts.at(-1)!.reason!, new RegExp(`${location}.*other/login.*replace`))
+      assert.equal(JSON.stringify(work.show(view.id)).includes(credential), false, 'the refusal never records the credential')
+      assert.equal(await resolve(remote, `refs/heads/system/${view.id}`), undefined)
+      assert.equal(view.status, 'succeeded')
+      assert.ok(view.candidate)
+    }
+    assert.equal(github().prs.length, prs)
+    assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false)
+  })
+  await t.test('refuses an unreadable candidate diff without retaining git output', async () => {
+    const executable = join(home, 'bin', 'git')
+    const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+    const checks = behave.check
+    const calls = github().calls.length
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
+    behave.check = async request => {
+      writeFileSync(executable, `#!${process.execPath}
+import { spawnSync } from 'node:child_process'
+const args = process.argv.slice(2)
+if (args.includes('diff')) { process.stderr.write(${JSON.stringify(credential)}); process.exit(1) }
+const result = spawnSync(${JSON.stringify(realGit)}, args, { stdio: 'inherit' })
+process.exit(result.status ?? 1)
+`, { mode: 0o755 })
+      return passing(request)
+    }
+    try {
+      const refused = await publication((await submit()).work)
+      for (const view of [refused, await work.publish(refused.id)]) {
+        assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
+        assert.match(view.publication!.attempts.at(-1)!.reason!, /diff.*could not be read/)
+        assert.equal(JSON.stringify(work.show(view.id)).includes(credential), false)
+        assert.equal(await resolve(remote, `refs/heads/system/${view.id}`), undefined)
+      }
+      assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false)
+    } finally { rmSync(executable, { force: true }); behave.check = checks }
+  })
+  for (const location of ['title', "Worker's statement"]) await t.test(`refuses a credential in the ${location}`, async () => {
+    const before = github()
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: location === "Worker's statement" ? credential : 'safe' } })
+    const refused = await publication((await submit({ task: { ...taskObject(`Refuse ${location}`), title: location === 'title' ? credential : 'Safe title' } })).work)
+    for (const view of [refused, await work.publish(refused.id)]) {
+      assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
+      assert.match(view.publication!.attempts.at(-1)!.reason!, new RegExp(`${location}.*other/login.*replace`))
+      assert.equal(JSON.stringify(view.publication).includes(credential), false)
+      assert.equal(await resolve(remote, `refs/heads/system/${view.id}`), undefined)
+    }
+    assert.equal(github().prs.length, before.prs.length)
+    assert.equal(github().calls.slice(before.calls.length).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false, 'no value reaches even the Markdown API')
+  })
+  loginValues = ['done']
+  t.after(() => { removeLogin(); removeEmpty() })
   const oldPath = process.env.PATH!.slice(join(home, 'bin').length + 1)
   const attemptRoot = '/tmp/publication-attempt'
   const statement = `${attemptRoot}/added.txt:1 ${repo}/tracked.txt /private/elsewhere @someone #12 fixes #12 [link](https://example.com/path) <b>hello</b>\n\`\`\`\nfixes #12`
@@ -1143,6 +1205,24 @@ test('publishing renders the pinned Task and inert Worker statements, and record
   const pr = github().prs.find((p: any) => p.number === original.publication!.number)
   assert.equal(pr.comments.length, 1)
   assert.ok(pr.comments[0].body.includes('**title**\n\nRepair with lost comment.'))
+  const restoreWorker = behave.worker
+  const removeRepairLogin = work.registerWorker({ ref: 'repair/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [credential], run: async () => ({ status: 'failed' }) })
+  for (const location of ['changes', 'title', "Worker's statement"]) await t.test(`refuses a repair credential in ${location}`, async () => {
+    const before = await resolve(remote, `refs/heads/system/${original.id}`)
+    const calls = github().calls.length
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`, location === 'changes' ? credential : 'safe'), report: { ...report, reason: location === "Worker's statement" ? credential : 'safe' } })
+    const refused = await publication((await work.submit({ workflow: 'development', repository: repo, task: { ...repairTask, goal: `Refuse repair ${location}`, title: location === 'title' ? credential : 'Safe repair' } })).work)
+    for (const view of [refused, await work.publish(refused.id)]) {
+      assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
+      assert.match(view.publication!.attempts.at(-1)!.reason!, new RegExp(`${location}.*repair/login.*replace`))
+      assert.equal(JSON.stringify(view.publication).includes(credential), false)
+    }
+    assert.equal(await resolve(remote, `refs/heads/system/${original.id}`), before, 'no repair commit was pushed')
+    assert.equal(github().prs.find((p: any) => p.number === pr.number).comments.length, 1)
+    assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false)
+  })
+  removeRepairLogin()
+  behave.worker = restoreWorker
   for (const [repairs, ref, reason] of [['unknown', undefined, /unknown/], [repaired.id, undefined, new RegExp(original.id)], [original.id, 'HEAD', /ref/]] as const) {
     await assert.rejects(work.submit({ workflow: 'development', repository: repo, ...(ref ? { ref } : {}), task: { ...repairTask, repairs } }), (e: any) => /repairs/.test(e.message) && reason.test(e.message))
   }
@@ -1407,6 +1487,24 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   assert.equal(broken.status, 'failed')
   await assert.rejects(work.publish(broken.id), /only a review that succeeded/)
   assert.equal(pr().comments.length, count)
+
+  await t.test('refuses a credential in a review before rendering or posting', async () => {
+    const credential = 'made-up-review-login-value-1234567890'
+    const removeLogin = work.registerWorker({ ref: 'review/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [credential], run: async () => ({ status: 'failed' }) })
+    const saved = behave.worker
+    try {
+      behave.worker = async () => ({ status: 'succeeded', text: credential })
+      const calls = github().calls.length
+      const refused = await publication((await review({ context: 'Refuse a credential.' })).work)
+      for (const view of [refused, await work.publish(refused.id)]) {
+        assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
+        assert.match(view.publication!.attempts.at(-1)!.reason!, /review.*review\/login.*replace/)
+        assert.equal(JSON.stringify(work.show(view.id)).includes(credential), false)
+      }
+      assert.equal(mine(refused.id).length, 0)
+      assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || c.args[1] === 'comment'), false)
+    } finally { removeLogin(); behave.worker = saved }
+  })
 
   // A pull request with a repair by another Worker: both writers are barred, a review may name the repair, and the reviewer reads both Tasks and reports in the order they ran.
   unregister.worker()

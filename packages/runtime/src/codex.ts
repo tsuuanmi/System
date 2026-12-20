@@ -142,6 +142,18 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
       concurrency: account.maxConcurrentAttempts ?? config.maxConcurrentAttempts,
       login: signed.home,
       settle: settleAttempt,
+      async secrets() {
+        try {
+          const pending: unknown[] = [JSON.parse(readFileSync(join(signed.home, 'auth.json'), 'utf8'))]
+          const values: string[] = []
+          while (pending.length) {
+            const value = pending.shift()
+            if (typeof value === 'string' && value.length >= 20) values.push(value)
+            else if (value && typeof value === 'object') pending.push(...Object.values(value))
+          }
+          return values
+        } catch { return [] }
+      },
       capabilities: [...account.capabilities, ...tiers],
       run(request) {
         mkdirSync(config.root, { recursive: true, mode: 0o700 })

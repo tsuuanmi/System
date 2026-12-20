@@ -312,6 +312,12 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
     concurrency: account ? account.maxConcurrentAttempts ?? config.maxConcurrentAttempts : 1,
     login: account ? `claude-code/credential/${account.tokenRef}` : 'claude-code/operator',
     settle: settleAttempt,
+    async secrets() {
+      try {
+        const value = account && (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
+        return value ? [value] : []
+      } catch { return [] }
+    },
     capabilities,
     run(request) {
       mkdirSync(config.root, { recursive: true, mode: 0o700 })

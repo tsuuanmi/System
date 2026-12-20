@@ -166,6 +166,22 @@ The passed repair is pushed plainly to the original branch. A moved branch is
 refused and asks for a new repair. Its Task and evidence are posted as one comment,
 identified by the first line `System Host: Work <id>`; retry looks for it first.
 
+Before a push, render request, pull request or comment, the Host asks every registered
+Worker's optional `secrets()` port member for its current login values. The member
+never throws; values it cannot read are omitted. Values shorter than 20 characters
+are ignored. The Host looks for exact values in the candidate's added lines against
+the pinned base (the pinned pull request head for a repair), reading every file as
+text and the whole diff regardless of size, and in its commit messages. It also checks
+the title and both forms of the body or repair comment before rendering, and the
+forms of a review comment before rendering or posting. It guesses at no other secret.
+An unreadable diff or commit message refuses publication. A matching value refuses
+the whole publication: nothing is pushed, created or posted, and no value is masked.
+The existing `failed` outcome names the location and the Worker's `ref`, asks for the
+credential to be replaced, and includes none of its value. The Work keeps its status
+and candidate; another `work.publish` checks again and refuses while the value remains.
+This check writes no credential to a record, event, Artifact or log; stored Worker
+Artifacts and logs are outside its scope.
+
 Bodies and repair comments begin with `System Host: Work <id>`, then the Markdown
 sections Task, Worker's report, Check and Work. Task fields follow the Workflow's
 declared order, with paragraphs and list bullets preserved and criterion IDs

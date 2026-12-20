@@ -7,6 +7,7 @@ import { promisify } from 'node:util'
 import { z } from 'zod'
 import { git, GitError, resolve, snapshot, type GitTree } from '@system/git'
 import type { WorkView } from '@system/api'
+import type { WorkerPort } from './ports.ts'
 import type { WorkState } from './record.ts'
 import type { Criterion, Task } from './task.ts'
 
@@ -132,7 +133,7 @@ export const reviewLine = (worker: string, model: string | undefined, work: stri
   `Reviewer: ${worker}, model ${model ?? 'not reported'}; review Work ${work}; head ${head}`
 
 /** Post a review as one comment, unless the pull request already holds it: the answer of an earlier post may have been lost. */
-export async function postReview(repository: string, number: number, line: string, text: string): Promise<Omit<Outcome, 'at'>> {
+export async function postReview(repository: string, number: number, line: string, text: string, guard: (text: string, location: string) => void): Promise<Omit<Outcome, 'at'>> {
   let pr: PullRequest | undefined
   try {
     const found = (current: PullRequest) => current.comments?.find(comment => comment.body.split('\n')[0] === line)
@@ -141,7 +142,10 @@ export async function postReview(repository: string, number: number, line: strin
     if (earlier) return { outcome: 'found', number, url: pr.url, comment: earlier.url }
     const body = text.trim()
     const usual = `${line}\n\n${inertMentions(body)}\n`
-    const posting = await chosen(repository, usual, () => `${line}\n\n${shownAsWritten}\n\n${fenced(body)}\n`)
+    const safe = `${line}\n\n${shownAsWritten}\n\n${fenced(body)}\n`
+    guard(usual, 'the review')
+    guard(safe, 'the review')
+    const posting = await chosen(repository, usual, () => safe)
     await withBody(posting, file => gh(['comment', String(number), '--repo', repository, '--body-file', file]))
     pr = await readPullRequest(repository, number, true)
     const posted = found(pr)
@@ -247,7 +251,34 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
   ].join('\n\n') + '\n'
 }
 
-export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string): Promise<Omit<Outcome, 'at'>> {
+/** Values stay in this closure, never in the Work record or a diagnostic. */
+export async function publicationGuard(workers: readonly WorkerPort[]): Promise<(text: string, location: string) => void> {
+  const logins = await Promise.all(workers.map(async worker => ({ ref: worker.ref, values: (await worker.secrets?.() ?? []).filter(value => value.length >= 20) })))
+  return (text, location) => {
+    for (const { ref, values } of logins) {
+      if (values.some(value => text.includes(value))) throw new Error(`${location} holds a credential of Worker ${ref}; replace that credential before publishing`)
+    }
+  }
+}
+
+/** Read every added line as text, including binary files; failures never echo git's output. */
+async function inspectCandidate(work: WorkState, guard: (text: string, location: string) => void): Promise<void> {
+  const repository = work.admitted.repository!
+  const base = work.admitted.base!.commit
+  const head = work.view.candidate!.commit
+  let diff: string
+  let messages: string
+  try {
+    diff = await git(repository, ['diff', '--text', '--no-ext-diff', '--no-textconv', '--no-renames', '--unified=0', base, head, '--'])
+    messages = await git(repository, ['log', '--format=%B', `${base}..${head}`, '--'])
+  } catch {
+    throw new Error('the candidate diff or commit messages could not be read; publication refused')
+  }
+  guard(diff.split('\n').filter(line => line.startsWith('+')).map(line => line.slice(1)).join('\n'), "the candidate's changes")
+  guard(messages, 'a commit message')
+}
+
+export async function publishCandidate(work: WorkState, repository: string, body: (fieldsFenced: boolean) => string, title: string, guard: (text: string, location: string) => void): Promise<Omit<Outcome, 'at'>> {
   const { view, admitted } = work
   const destination = admitted.destination!
   const branch = admitted.repair?.branch ?? `system/${view.id}`
@@ -255,6 +286,10 @@ export async function publishCandidate(work: WorkState, repository: string, body
   let pr: PullRequest | undefined
   try {
     pr = await findPullRequest(repository, branch, destination.base)
+    await inspectCandidate(work, guard)
+    guard(title, 'the title')
+    guard(body(false), "the Task or Worker's statement")
+    guard(body(true), "the Task or Worker's statement")
     if (pr && pr.state !== 'OPEN') throw new Error(`pull request ${pr.url} is ${pr.state.toLowerCase()}; it will not be replaced`)
     if (!admitted.repair && pr) return { outcome: 'found', number: pr.number, url: pr.url }
     const marker = `System Host: Work ${view.id}\n`

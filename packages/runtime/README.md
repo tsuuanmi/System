@@ -160,6 +160,10 @@ small turn at the economy model, at most every 10 minutes for each Account while
 Works are routed ([routing](../work/README.md#routing)). The Worker on the
 operator's own login is not asked.
 
+The Claude Code Worker's `secrets()` resolves its Account's `tokenRef` at each call
+for the [publication check](../work/README.md#how-a-work-moves). It returns no values
+without Accounts or when the credential cannot be read, and never throws.
+
 ## Confinement
 
 The CLI's own sandbox for the Bash tool is **off** in the Development phase
@@ -278,6 +282,10 @@ because a Codex login is the file `auth.json` in a directory the CLI names by
 `CODEX_HOME`. An Attempt is the same as Claude Code's: the prompt, the final-result
 schemas and their reading are shared, a change is captured as one commit or a text
 is returned, and usage is recorded.
+
+Its `secrets()` reads the Account's current `auth.json` for the publication check,
+returning every string value of at least 20 characters at any depth, without relying
+on a key name. A missing, unreadable or invalid file gives no values; it never throws.
 
 A Codex Worker says how much of its Account's quota is used. `quota` starts
 `codex app-server` with the Account's `CODEX_HOME` and the environment of an Attempt,

@@ -144,6 +144,13 @@ test("an Account signs the CLI in with its own token and config directory, keeps
     { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', capabilities: ['research.answer'] },
   ]
   const [one, two] = claudeCodeWorkers({ command: fakeClaude, root: scratch(t), model: 'fallback', accounts }, { subprocess, credentials })
+  assert.equal(typeof one!.secrets, 'function', 'an Account supplies its login values')
+  assert.ok(JSON.stringify(await one!.secrets!()) === JSON.stringify(['token-one']), 'the credential is resolved now')
+  assert.deepEqual(await two!.secrets!(), [], 'a missing credential is omitted')
+  const [operator] = claudeCodeWorkers({ root: scratch(t) }, { subprocess })
+  assert.deepEqual(await operator!.secrets!(), [], 'no Account means no Host credential')
+  const [unreadable] = claudeCodeWorkers({ accounts }, { subprocess, credentials: { resolve: async () => { throw new Error('cannot read credential') } } })
+  assert.deepEqual(await unreadable!.secrets!(), [], 'a failed read never throws')
   assert.deepEqual([one!.login, two!.login], ['claude-code/credential/TOKEN_ONE', 'claude-code/credential/TOKEN_TWO'])
   assert.deepEqual(
     [one, two].map((worker) => [worker!.ref, worker!.capabilities]),
@@ -174,6 +181,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual([unset.status, unset.unavailable, unset.reason], ['failed', 'signed-out', 'the credential TOKEN_TWO of the Account claude-code/2 is not set'])
   // The token is read for each Attempt: one the operator sets is used by the next, without a restart.
   tokens.TOKEN_TWO = 'token-two'
+  assert.ok(JSON.stringify(await two!.secrets!()) === JSON.stringify(['token-two']), 'a changed credential is read without a restart')
   assert.equal((await run(two!)).status, 'succeeded')
   assert.deepEqual([seen().env.CLAUDE_CODE_OAUTH_TOKEN, model()], ['token-two', 'fallback'])
 
