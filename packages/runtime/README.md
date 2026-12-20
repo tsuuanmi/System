@@ -125,7 +125,7 @@ the separate `work.checks` limit ([controller](../work/README.md#slots-ownership
 | `tokenRef` | required | The name under which the credentials service holds the login's token. |
 | `models` | `{}` | The model of each tier: `economy`, `standard`, `frontier`. The Worker offers `tier.<name>` for each tier mapped, and a Work submitted with a tier goes only to a Worker that offers it. Without a tier the Worker runs `standard`, else the row's `model`. |
 | `capabilities` | `[develop.implement]` | The steps the Account may take. |
-| `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. |
+| `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. Attempts share its login directory (`CLAUDE_CONFIG_DIR`); a quota read can run beside them when the Account is not full. |
 | `configDir` | `accounts/<ref>` in the Host home | The CLI's own directory for this login (`CLAUDE_CONFIG_DIR`): its sessions and settings. |
 
 The token is the one `claude setup-token` prints for that login. It goes in
@@ -317,7 +317,7 @@ An unknown or wrong field is refused with its name. An Account:
 | `home` | `accounts/<ref>` in the Host home | The login's `CODEX_HOME`; a relative path is taken from `accounts` there. Created with mode 0700 when missing. It must be writable and stay the same directory: the CLI refreshes `auth.json` and keeps other state beside it. |
 | `models` | `{}` | `economy`, `standard`, `frontier`; a tier mapped is a `tier.<name>` capability. Without a tier the Worker runs `standard`, else no `-m`. |
 | `capabilities` | `[develop.implement]` | The steps the Account may take. |
-| `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. |
+| `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. Attempts share its login directory (`CODEX_HOME`); a quota read can run beside them when the Account is not full. A value above 1 is not yet tried: the login renews its refresh token there. This is a known limit, not a restriction enforced by the row. |
 
 Sign in once, per Account: `CODEX_HOME=<home> codex login --device-auth`. A home with
 no `auth.json` fails the Attempt as `signed-out` before the CLI is started. Nothing of
