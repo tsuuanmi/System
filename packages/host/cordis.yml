@@ -41,8 +41,8 @@
 - id: codex
   name: '@system/runtime/codex'
 # No Account listed, no Worker: website sessions are explicit credentials.
-- id: gemini-web
-  name: '@system/web/gemini'
+- id: gemini-website
+  name: '@system/website/gemini'
 - id: checks
   name: '@system/verification/checks'
 # Disabled, not removed (ADR-0009).

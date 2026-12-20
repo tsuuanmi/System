@@ -1,18 +1,18 @@
-/** The gemini-web Profile row: one text Worker per explicitly listed website Account. */
+/** The gemini-website Profile row: one text Worker per explicitly listed website Account. */
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { WorkerPort, WorkerResult } from '@system/work'
 import { websitePrompt } from './prompt.ts'
-import { emptyAnswer, MODES, type Mode } from './protocol.ts'
+import { emptyAnswer } from './protocol.ts'
 import { chatHttp, WebsiteError } from './http.ts'
 import { z } from 'zod'
 
-export const name = 'gemini-web'
+export const name = 'gemini-website'
 export const inject = ['work', 'credentials']
 
-const mode = z.enum(Object.keys(MODES) as Mode[])
+const mode = z.literal('auto')
 const accountSchema = z.object({
-  ref: z.string().regex(/^gemini-web\/[1-9][0-9]*$/, 'an Account is named gemini-web/<number>'),
+  ref: z.string().regex(/^gemini-website\/[1-9][0-9]*$/, 'an Account is named gemini-website/<number>'),
   cookiesRef: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a credential name is a shell identifier'),
   capabilities: z.array(z.string().min(1)).min(1).default(['brainstorm.idea', 'brainstorm.synthesis']),
   models: z.object({ economy: mode.optional(), standard: mode.optional(), frontier: mode.optional() }).strict().default({ standard: 'auto' }),
@@ -31,11 +31,11 @@ interface Dependencies {
 
 export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] {
   const parsed = configSchema.safeParse(input ?? {})
-  if (!parsed.success) throw new Error(`the config of the gemini-web row is not valid: ${z.prettifyError(parsed.error)}`)
+  if (!parsed.success) throw new Error(`the config of the gemini-website row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
   const refs = config.accounts.map(a => a.ref)
   const twice = refs.find((ref, i) => refs.indexOf(ref) !== i)
-  if (twice !== undefined) throw new Error(`the config of the gemini-web row lists the Account ${twice} twice`)
+  if (twice !== undefined) throw new Error(`the config of the gemini-website row lists the Account ${twice} twice`)
   return config.accounts.map(account => {
     let running = false
     return {
@@ -64,8 +64,6 @@ export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] 
           secrets = [cookie, ...cookie.split(';').map(pair => pair.slice(pair.indexOf('=') + 1).trim()).filter(Boolean)].sort((a, b) => b.length - a.length)
           text = redact(text)
           await chatHttp({ http, cookie, text, mode, signal }, kept)
-          if (mode !== 'auto' && kept.answer.model !== MODES[mode][0])
-            throw new WebsiteError(`requested mode ${mode} (${MODES[mode][0]}) but the website reported ${kept.answer.model || 'unknown'}; the request was not repeated`)
           return { ...record(), status: 'succeeded', text: redact(kept.answer.text) }
         } catch (error) {
           if (request.signal.aborted) return { ...record(), status: 'cancelled', reason: 'cancelled; the website request was stopped' }

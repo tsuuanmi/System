@@ -18,7 +18,7 @@ that enable them; this page does not repeat them.
 | [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a client. |
 | [`runtime`](runtime/README.md) | Attempt execution, cancellation and bounded output, and the CLI Worker adapters, Claude Code and Codex. Work owns Attempt records. | One row per CLI adapter, today `claude-code` and `codex`. It registers a Worker through the port of `work`, not a second registry. |
 | [`verification`](verification/README.md) | The Check runner and the Verifier implementations. They bind results to the exact subject and criteria; they grant no Approval. | `checks` and `verifiers`, two separate rows. |
-| [`web`](web/README.md) | Text Attempts through a website session and private protocol, with no CLI or worktree. | `gemini-web`, one Worker per listed Account; none without. |
+| [`website`](website/README.md) | Text Attempts through a website session and private protocol, with no CLI or worktree. | `gemini-website`, one Worker per listed Account; none without. |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger, with explicit internal boundaries. | `work`, which provides the controller. An authority: the row is how Cordis wires a service, and no other implementation can be selected. |
 
 The `sandbox` row of the Profile is DSH's own Sandbox plugin, reused; it is not a
@@ -40,7 +40,7 @@ someone else. The last column is the part System writes itself.
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk), for the protocol and the stdio transport; the operation table of `api` | A loop that registers one tool per operation |
 | `runtime` | The Claude Code CLI: the agent, its own sandbox and permission rules, its structured result; the DSH subprocess service for process groups, signals and bounded output; the DSH credentials service for the token of each Account; `git` | The lifecycle of one Attempt and the settings of one run |
 | `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git` | The containment policy and the record of a run |
-| `web` | [AGX's MIT HTTP protocol](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0), ported to TypeScript; Node's `fetch`; the DSH credentials service; zod | A text-only website Worker and its Account configuration; [source, revision, license and limits](web/README.md#protocol-and-qualification) |
+| `website` | [AGX's MIT HTTP protocol](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0), ported to TypeScript; Node's `fetch`; the DSH credentials service; zod | A text-only website Worker and its Account configuration; [source, revision, license and limits](website/README.md#protocol-and-qualification) |
 | `work` | The DSH storage domain for durable records; zod for the record's schema; the `yaml` parser, which DSH's boot library also reads the Profile with, for Workflow files; `artifacts` and `git` | Admission, the event record with its fold, and the controller |
 
 The toolchain is reused the same way: Node runs the TypeScript sources, so there is
@@ -58,7 +58,7 @@ packages of a lower layer. The general rule of dependency direction is in
 | --- | --- | --- |
 | 0. Contracts and libraries | `api`, `git`, `artifacts` | Nothing of System |
 | 1. The authority | `work` | Layer 0 |
-| 2. Implementations of its ports | `runtime`, `verification`, `web` | `work` for the port they implement, and layer 0; `web` also imports the pure shared `runtime/prompt` |
+| 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement, and layer 0; `website` also imports the pure shared `runtime/prompt` |
 | 3. The composition root | `host` | Any layer below; it names the rows of layer 2 in the Profile and imports none of their code |
 | Clients, outside the Host | `mcp`, `cli` | `api` only; they reach a Host through its socket |
 
@@ -78,7 +78,7 @@ stored, as a schema that is checked at run time.
 | `work` | `ctx.work` (`WorkService`) for the Host; `WorkerPort` and `CheckPort` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema |
 | `runtime` | The `claude-code` and `codex` rows and their config; it implements `WorkerPort` | `ClaudeCodeConfig`, `CodexConfig` and the [README](runtime/README.md#the-row) |
 | `verification` | The `checks` row and its config; it implements `CheckPort` | `ChecksConfig` and the [README](verification/README.md#checks-config) |
-| `web` | The `gemini-web` row and its config; it implements `WorkerPort` | `GeminiConfig` and the [README](web/README.md#the-row) |
+| `website` | The `gemini-website` row and its config; it implements `WorkerPort` | `GeminiConfig` and the [README](website/README.md#the-row) |
 | `host` | The Profile, the launcher's commands and exit statuses, the readiness report, the install in the Host home | `host/cordis.yml` and the [README](host/README.md#use) |
 | `git` | Its functions | `git/src/index.ts` |
 | `mcp`, `cli` | None of their own: both are generated from the table of `api` | |
@@ -111,10 +111,11 @@ the table above.
   readback tested under [ADR-0006](../docs/decisions/ADR-0006-replaceable-worker-runtimes.md).
   Qualify Gemini first through its direct web protocol, then ChatGPT; a browser
   transport comes later. [RES-0013](../docs/research/RES-0013-website-workers.md)
-  gives the first package's qualification: a TypeScript port of AGX's MIT protocol
-  code, no Python at run time, retaining source, revision and license. A probe of
-  the real site runs on a schedule, so a change of the site is met by the probe
-  before a Work meets it. A separate package needs a dependency, distribution or
+  gives the `website` package's qualification: a TypeScript port of AGX's MIT
+  protocol code, no Python at run time, retaining source, revision and license.
+  A scheduled probe of the real site is still required before unattended use.
+  Only `auto` is accepted; other modes wait for stability, a research Workflow
+  and qualification. A separate package needs a dependency, distribution or
   trust boundary.
 - **A distributable release:** today an install is a worktree of the repository in
   the Host home, which [`host update`](host/README.md#the-install) installs,

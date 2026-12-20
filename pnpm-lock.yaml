@@ -341,9 +341,9 @@ importers:
       '@system/verification':
         specifier: workspace:*
         version: link:../verification
-      '@system/web':
+      '@system/website':
         specifier: workspace:*
-        version: link:../web
+        version: link:../website
       '@system/work':
         specifier: workspace:*
         version: link:../work
@@ -413,7 +413,7 @@ importers:
         specifier: 'catalog:'
         version: 0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-subprocess@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-http-proxy@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)))(@deepseek-ai/dsh-timeout@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))
 
-  packages/web:
+  packages/website:
     dependencies:
       '@deepseek-ai/cordis':
         specifier: 'catalog:'

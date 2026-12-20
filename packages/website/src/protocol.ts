@@ -11,13 +11,12 @@ export const ORIGIN = 'https://gemini.google.com'
 const DEFAULT_BL = 'boq_gemini-web-uiserver_20261120.16_p0'
 const DEFAULT_SIGNATURE = '2//jkyLeqbh5nmFyM/1TSaWdaQv9jYNtCq858xN60Xi+M='
 const DEFAULT_PREFIX = '/_/BardChatUi'
-export const MODES = {
+const MODES = {
   auto: ['MODE_CATEGORY_AUTO', 4], fast: ['MODE_CATEGORY_FAST', 1],
   'fast-dynamic': ['MODE_CATEGORY_FAST_DYNAMIC_THINKING', 5], thinking: ['MODE_CATEGORY_THINKING', 2],
   pro: ['MODE_CATEGORY_PRO', 3], 'flash-lite': ['MODE_CATEGORY_FLASH_LITE', 6],
   'flash-plus': ['MODE_CATEGORY_FLASH_PLUS', 7], ultra: ['MODE_CATEGORY_ULTRA', 8],
 } as const
-export type Mode = keyof typeof MODES
 export interface Session { bl: string; signature: string; prefix: string; locale: string; agent: boolean }
 
 export function endpoints(prefix = DEFAULT_PREFIX) {
@@ -104,8 +103,8 @@ export function sessionFromPage(html: string): Session {
   }
 }
 
-export function payload(text: string, mode: Mode, session: Session, turnId: string = randomUUID()) {
-  const agent = session.agent && (mode === 'auto' || mode === 'ultra')
+export function payload(text: string, mode: 'auto', session: Session, turnId: string = randomUUID()) {
+  const agent = session.agent
   return {
     querySignature: session.signature,
     variables: {
@@ -130,7 +129,7 @@ const pv = (field: number, value: number) => Buffer.concat([varint(field * 8), v
 const pb = (field: number, bytes: Buffer) => Buffer.concat([varint(field * 8 + 2), varint(bytes.length), bytes])
 const ps = (field: number, text: string) => pb(field, Buffer.from(text, 'utf8'))
 
-export function extension(session: Session, mode: Mode, timezone = Intl.DateTimeFormat().resolvedOptions().timeZone, id: string = randomUUID()): string {
+export function extension(session: Session, mode: 'auto', timezone = Intl.DateTimeFormat().resolvedOptions().timeZone, id: string = randomUUID()): string {
   return Buffer.concat([
     pv(1, 1), ps(7, session.locale), pb(9, Buffer.from([4, 33, 22, 6, 16, 19, 20, 38])),
     pv(15, MODES[mode][1]), pv(16, 2), ps(17, id), pb(18, ps(1, session.bl)), ps(28, timezone),

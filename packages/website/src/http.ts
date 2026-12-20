@@ -4,7 +4,7 @@
  * License: ../LICENSE.agx. Node fetch replaces curl; only the HTTP text route is carried.
  */
 import { Agent } from 'undici'
-import { ORIGIN, endpoints, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isXsrf400, type Answer, type Mode } from './protocol.ts'
+import { ORIGIN, endpoints, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isXsrf400, type Answer } from './protocol.ts'
 
 // Google returns response headers larger than Node fetch's default limit.
 const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
@@ -25,7 +25,7 @@ function checkStatus(status: number): void {
 
 export interface Transcript { answer: Answer; raw: string }
 
-export async function chatHttp(o: { http: typeof fetch; cookie: string; text: string; mode: Mode; signal: AbortSignal }, kept: Transcript): Promise<void> {
+export async function chatHttp(o: { http: typeof fetch; cookie: string; text: string; mode: 'auto'; signal: AbortSignal }, kept: Transcript): Promise<void> {
   const get = async (url: string, accept: string) => {
     const response = await o.http(url, { ...transport, headers: { Cookie: o.cookie, Accept: accept }, signal: o.signal, redirect: 'manual' })
     if (response.status >= 300 && response.status < 400) { await response.body?.cancel(); throw challenge() }

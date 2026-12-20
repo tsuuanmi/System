@@ -1,11 +1,24 @@
 # Website Workers
 
-`@system/web/gemini` gives the Profile its `gemini-web` row: one text Worker per
+`@system/website/gemini` gives the Profile its `gemini-website` row: one text Worker per
 explicitly listed Gemini website Account. It spends the signed-in website's
-subscription quota, using Node's `fetch`, without a CLI, browser or worktree.
-The website session and private protocol are its trust boundary, separate from
-[`runtime`](../runtime/README.md). It implements the existing
-[`WorkerPort`](../work/src/ports.ts); Work owns routing and Attempt records.
+subscription quota, using Node's `fetch`. It owns website session requests and
+text readback. It owns no repository, CLI, browser, paid API or sign-in; it creates
+no worktree. Work owns routing and Attempt records.
+
+## Boundaries and entry points
+
+The entry point [`@system/website/gemini`](src/gemini.ts) exports the
+`gemini-website` row, its `GeminiConfig` type and the config parser used when the
+row mounts. Each Account implements [`WorkerPort`](../work/src/ports.ts).
+This is layer 2: it imports `work` for that port and the pure shared
+[`runtime/prompt`](../runtime/src/prompt.ts) for text-step content. The Host loads
+the row through its Profile; this package imports no Host code.
+
+[ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
+governs Account isolation, send-once and unavailability.
+[RES-0013](../../docs/research/RES-0013-website-workers.md) holds protocol research,
+browser observations and the qualification plan.
 
 ## The row
 
@@ -13,12 +26,12 @@ The Host includes the row with no Accounts: it mounts but registers no Worker.
 An operator's `cordis.patch.yml` replaces the row's whole config:
 
 ```yaml
-- id: gemini-web
+- id: gemini-website
   config:
     timeoutMinutes: 15
     accounts:
-      - ref: gemini-web/1
-        cookiesRef: GEMINI_WEB_COOKIES_1
+      - ref: gemini-website/1
+        cookiesRef: GEMINI_WEBSITE_COOKIES_1
         capabilities: [brainstorm.idea, brainstorm.synthesis]
         models: { standard: auto }
 ```
@@ -26,19 +39,17 @@ An operator's `cordis.patch.yml` replaces the row's whole config:
 | Field | Meaning and default |
 | --- | --- |
 | `accounts` | Accounts to register; default `[]`. References must be unique. |
-| `accounts[].ref` | Stable `gemini-web/<number>`, starting at 1. Never give a number to a different Account. |
+| `accounts[].ref` | Stable `gemini-website/<number>`, starting at 1. Never give a number to a different Account. |
 | `accounts[].cookiesRef` | Credential name holding the signed-in browser's complete Cookie header. Required. |
 | `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]`. |
-| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to an AGX mode category. Default `{ standard: auto }`. A mapped tier adds `tier.<tier>` to the capabilities. |
+| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to `auto`, the only accepted value. Default `{ standard: auto }`. A mapped tier adds `tier.<tier>` to the capabilities. |
 | `timeoutMinutes` | Positive Attempt time limit, default 15; bounded to Node's timer range. |
 
-Modes are `auto`, `fast`, `fast-dynamic`, `thinking`, `pro`, `flash-lite`,
-`flash-plus` and `ultra`. These request website categories, not guaranteed model
-identities. Mode numbers come from AGX at the pinned commit below; the Worker
-does not fetch the live mode list. A reported category that differs from the
-requested category fails the Attempt without returning text, except for `auto`,
-which accepts any reported category. Unknown fields, unsupported modes and
-duplicate Account references stop the row with a named error. There is no endpoint override in the Profile.
+Only `auto` is accepted for every tier. Another value is refused when the config
+is read, with an error naming `models`. `auto` asks the website to select a mode;
+the returned category is recorded without requiring a match. Unknown fields and
+duplicate Account references also stop the row with a named error. There is no
+endpoint override in the Profile.
 
 ## Cookie credential
 
@@ -49,13 +60,16 @@ header from a signed-in website request, without the `Cookie:` prefix. Put it in
 ```yaml
 version: 1
 refs:
-  GEMINI_WEB_COOKIES_1: '<the Cookie header value copied from the browser>'
+  GEMINI_WEBSITE_COOKIES_1: '<the Cookie header value copied from the browser>'
 ```
 
 Keep any other credentials already in this file. For further Accounts use
-`GEMINI_WEB_COOKIES_2` and `_3`, each named by its own Account entry. The DSH
+`GEMINI_WEBSITE_COOKIES_2` and `_3`, each named by its own Account entry. The DSH
 credentials service resolves the reference anew for every Attempt. No cookie
 scanning, browser login, challenge solving or cookie refresh is performed.
+When an Attempt reports `signed-out`, sign in again in the browser and replace
+that Account’s credential with the fresh complete Cookie header. Keep the same
+Account reference; the credentials service reloads the file for later Attempts.
 AGX names `__Secure-1PSID`, `__Secure-3PSID`, `__Secure-1PSIDTS` and
 `__Secure-1PSIDCC` as core login cookies. Copy the complete header, since the
 website may require more. Cookie values are redacted from the model prompt and
@@ -87,6 +101,8 @@ send is never repeated. A 5xx, broken stream, timeout or network failure fails
 the Attempt. Non-website errors include the error class, message and cause code
 when present, with credential redaction. Requests use a package-local Undici
 dispatcher accepting up to 128 KiB of response headers, without a Node flag.
+Cancellation aborts the in-flight HTTP request and returns `cancelled`; the
+Attempt time limit aborts it and returns `failed`. Neither repeats the turn.
 The sole retry is one explicit HTTP 400 XSRF rejection, after
 refreshing the XSRF token, using the same rejected request body. Missing cookies,
 401/403, UNAUTHENTICATED and an HTML challenge report `signed-out`; a person must
@@ -103,10 +119,8 @@ HTTP route is `chat_http_mode`, not WebChannel. Its subscription endpoint is
 on `gemini.google.com`; AGX's `DEFAULT_PA_HOST` and SAPISIDHASH authorization
 belong to its other transport and are not sent by `chat_http_mode`.
 
-[`gemini.test.ts`](tests/gemini.test.ts) uses a localhost website stand-in and
-fixed protocol inputs. It does not contact Google. Live qualification belongs to
-the Coordinator, as described by
-[RES-0013](../../docs/research/RES-0013-website-workers.md).
+AGX's mode table remains ported protocol data, not a list of qualified Profile
+settings. Provider wire identifiers retain their original spelling.
 
 ## Seen on the live website
 
@@ -117,7 +131,9 @@ limit rejected the first request with `UND_ERR_HEADERS_OVERFLOW`; allowing
 block with `status`, `text` and `reason`, prompting the website-specific prompt.
 Requested `thinking` was reported as `MODE_CATEGORY_FLASH_LITE`, and `auto` as
 `MODE_CATEGORY_FAST`. Requested `pro` did not complete within 3 minutes.
-Nothing beyond these observations was measured.
+Only `auto` was seen working across the three Accounts. Other modes, including
+Deep Research, wait until `auto` is stable, a research Workflow exists and the
+modes pass qualification. Nothing beyond these observations was measured.
 
 ## Known limits
 
@@ -128,3 +144,47 @@ support. The build label and query signature are refreshed from the signed-in
 page with AGX's pinned fallbacks; these age with website changes. A changed
 private protocol or expired cookies may stop the Worker. No scheduled live
 probe or automatic session renewal is provided by this package.
+
+## Direct protocol and browser automation
+
+The protocol comes first because it avoids a browser process per Account and its
+memory, startup and profile-lock costs. Structured frames carry the conversation
+ID, reported mode and failure codes; these are read directly rather than scraped.
+The HTTP lifecycle gives exact send-once and cancellation control locally, and a
+stand-in server tests those rules in CI without the site. Cancellation does not
+prove that the remote website stopped generating.
+
+The cost is a private protocol that can change without notice. Anti-abuse tokens
+must be ported: ChatGPT's sentinel, proof-of-work and Turnstile remain untried, as
+[RES-0013](../../docs/research/RES-0013-website-workers.md#sources-and-findings)
+records. Cookies come from a browser and can expire or rotate outside this Worker;
+a challenge cannot be solved in place. Node's HTTP and TLS fingerprint is not a
+browser's; its effect on this route is unverified.
+
+Browser automation lets the real page handle tokens, challenges and cookie
+rotation. A person can sign in or solve a challenge in the same profile, and page
+features can be reached before their protocol is known. These advantages have
+not been qualified in this package. It also needs one browser per Account;
+selectors can break with page redesigns, and completion, mode and errors must be
+read from the screen. It is slower and harder to test without the site. The
+[Attempt records of an earlier website runtime](../../docs/research/RES-0013-website-workers.md#observations-of-an-earlier-website-runtime)
+are the browser evidence; no paired speed or memory comparison with this package
+has been measured.
+
+A hybrid, with a browser holding the session and supplying tokens while HTTP
+carries the turn, is the likely shape for ChatGPT. It is a plan, not a result.
+
+## Tests
+
+```sh
+node --test packages/website/tests/gemini.test.ts
+node --test packages/host/tests/boot.test.ts
+```
+
+[`gemini.test.ts`](tests/gemini.test.ts) uses a localhost website stand-in and
+fixed protocol inputs, without contacting Google. It covers config rejection,
+Account registration, text-only requests, streamed readback and reported mode,
+send-once, the sole XSRF retry, unavailable classes, redaction, timeout,
+cancellation and one active Attempt per Account. The Host test boots the Profile
+in a temporary home and checks that `gemini-website` mounts from
+`@system/website/gemini`. These tests do not qualify live website behavior.

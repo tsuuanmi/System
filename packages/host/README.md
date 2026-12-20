@@ -39,7 +39,7 @@ removed, and a new one arrives with the package that needs it.
 | `work` | [`@system/work`](../work/README.md) | The Work Controller and its ledger. |
 | `claude-code` | [`@system/runtime/claude-code`](../runtime/README.md) | The Claude Code Worker. |
 | `codex` | [`@system/runtime/codex`](../runtime/README.md) | One Codex Worker for each Account the row lists; none without. |
-| `gemini-web` | [`@system/web/gemini`](../web/README.md) | Text steps through the Gemini website, one Worker per listed Account; none without. |
+| `gemini-website` | [`@system/website/gemini`](../website/README.md) | Text steps through the Gemini website, one Worker per listed Account; none without. |
 | `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
 | `verifiers` | `@system/verification` | Present and **disabled**: no Verifier exists yet. |
 

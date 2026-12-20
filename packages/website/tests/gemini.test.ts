@@ -11,7 +11,7 @@ import type { WorkerPort, WorkerRequest } from '@system/work'
 import { GraphQLStream, sessionFromPage, payload, extension, errorCode, unavailableForCode, isXsrf400, emptyAnswer, summarize } from '../src/protocol.ts'
 import { apply, geminiWorkers, type GeminiConfig } from '../src/gemini.ts'
 
-const accounts = [{ ref: 'gemini-web/1', cookiesRef: 'GEMINI_WEB_COOKIES_1' }]
+const accounts = [{ ref: 'gemini-website/1', cookiesRef: 'GEMINI_WEBSITE_COOKIES_1' }]
 const credentials = { async resolve() { return undefined } }
 const COOKIE = '__Secure-1PSID=test-login; __Secure-3PSID=test-3p; __Secure-1PSIDTS=test-ts; __Secure-1PSIDCC=test-cc; SAPISID=test-signing; __Secure-1PAPISID=test-1pa; __Secure-3PAPISID=test-3pa'
 const SIGNATURE = '2//testWebsiteSignature01234567890+M='
@@ -86,7 +86,7 @@ async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, 
   }
   const [worker] = geminiWorkers({ accounts, ...config }, { fetch: localFetch, credentials: {
     async resolve(ref) {
-      assert.equal(ref, 'GEMINI_WEB_COOKIES_1')
+      assert.equal(ref, 'GEMINI_WEBSITE_COOKIES_1')
       return cookie === null ? undefined : { value: cookie }
     },
   } })
@@ -98,7 +98,7 @@ test('the row is off without Accounts, registers each Account, and refuses inval
   assert.deepEqual(geminiWorkers(undefined, { credentials }), [])
   const workers = geminiWorkers({ accounts }, { credentials })
   assert.deepEqual(workers.map(w => [w.ref, w.runtime, w.capabilities]), [
-    ['gemini-web/1', 'gemini-web', ['brainstorm.idea', 'brainstorm.synthesis', 'tier.standard']],
+    ['gemini-website/1', 'gemini-website', ['brainstorm.idea', 'brainstorm.synthesis', 'tier.standard']],
   ])
   assert.equal(workers[0]!.quota, undefined)
   for (const [config, field] of [
@@ -106,10 +106,14 @@ test('the row is off without Accounts, registers each Account, and refuses inval
     [{ accounts: [{ ...accounts[0], typo: 1 }] }, 'typo'],
     [{ accounts: [{ ...accounts[0], ref: 'gemini/1' }] }, 'ref'],
     [{ accounts: [{ ...accounts[0], cookiesRef: 'not a ref' }] }, 'cookiesRef'],
-    [{ accounts: [{ ...accounts[0], models: { standard: 'deep-research' } }] }, 'standard'],
     [{ timeoutMinutes: 0 }, 'timeoutMinutes'],
     [{ accounts: [...accounts, ...accounts] }, 'twice'],
   ] as const) assert.throws(() => geminiWorkers(config, { credentials }), new RegExp(field))
+  for (const tier of ['economy', 'standard', 'frontier']) {
+    for (const mode of ['fast', 'fast-dynamic', 'thinking', 'pro', 'flash-lite', 'flash-plus', 'ultra', 'deep-research']) {
+      assert.throws(() => geminiWorkers({ accounts: [{ ...accounts[0], models: { [tier]: mode } }] }, { credentials }), /models/, `${tier}: ${mode}`)
+    }
+  }
   const ctx = new Context()
   const registered: WorkerPort[] = []
   try {
@@ -120,10 +124,10 @@ test('the row is off without Accounts, registers each Account, and refuses inval
     } })
     apply(ctx, {})
     assert.equal(registered.length, 0)
-    apply(ctx, { accounts: [...accounts, { ref: 'gemini-web/2', cookiesRef: 'GEMINI_WEB_COOKIES_2', capabilities: ['custom'], models: { economy: 'fast', frontier: 'ultra' } }] })
-    assert.deepEqual(registered.map(w => w.ref), ['gemini-web/1', 'gemini-web/2'])
+    apply(ctx, { accounts: [...accounts, { ref: 'gemini-website/2', cookiesRef: 'GEMINI_WEBSITE_COOKIES_2', capabilities: ['custom'], models: { economy: 'auto', frontier: 'auto' } }] })
+    assert.deepEqual(registered.map(w => w.ref), ['gemini-website/1', 'gemini-website/2'])
     assert.deepEqual(registered[1]!.capabilities, ['custom', 'tier.economy', 'tier.frontier'])
-    assert.equal(registered[1]!.login, 'GEMINI_WEB_COOKIES_2')
+    assert.equal(registered[1]!.login, 'GEMINI_WEBSITE_COOKIES_2')
   } finally { await ctx.fiber.dispose() }
   assert.deepEqual(registered, [], 'unmounting the row removes its Workers')
 })
@@ -185,28 +189,6 @@ test('a text step reads headers over 16 KiB and returns the streamed answer, rep
   assert.equal(sent[0]!.body.variables.input.request.query.text, result.prompt)
   assert.deepEqual(sent[0]!.body.variables.input.request.identifiers, {})
   assert.equal(await worker.settle!('previous-attempt'), true)
-})
-
-test('a requested mode must match the reported category, while auto accepts any category', { timeout: 10_000 }, async t => {
-  for (const [mode, reported, succeeds] of [
-    ['thinking', 'MODE_CATEGORY_FLASH_LITE', false],
-    ['thinking', false, false],
-    ['thinking', 'MODE_CATEGORY_THINKING', true],
-    ['auto', 'MODE_CATEGORY_FAST', true],
-  ] as const) await t.test(`${mode}: ${reported}`, async t => {
-    const { worker, sent } = await setup(t, res => res.end(JSON.stringify([frame('COMPLETED', 'The answer.', reported)])), COOKIE,
-      { accounts: [{ ...accounts[0]!, models: { standard: mode } }] })
-    const result = await worker.run(request())
-    assert.equal(result.status, succeeds ? 'succeeded' : 'failed')
-    assert.equal(result.model, reported || mode)
-    assert.equal(result.text, succeeds ? 'The answer.' : undefined)
-    assert.match(result.log!, new RegExp(`requested mode: ${mode}`))
-    if (!succeeds) {
-      assert.match(result.reason!, /thinking/)
-      assert.ok(result.reason!.includes(reported || 'unknown'))
-    }
-    assert.equal(sent.length, 1)
-  })
 })
 
 test('a website Worker refuses change steps and repository bases without sending', { timeout: 10_000 }, async t => {
@@ -315,15 +297,10 @@ test('fixed AGX inputs preserve the query, extension bytes, synced signature and
       }, clientTurnId: 'turn-1' }, turnConnections: [], sidebarConnections: [], isAgentDirectMessage: false,
     },
   })
-  const dynamic = payload('hello', 'fast-dynamic', synced, 'turn-2').variables.input.request
-  assert.equal(dynamic.requestedModeCategory, 'MODE_CATEGORY_FAST_DYNAMIC_THINKING')
-  assert.equal(dynamic.isAgentChat, false)
-  assert.equal(dynamic.userSelectedFeatureMode, undefined)
   const fallback = sessionFromPage('<html lang="vi"><script>window.WIZ_global_data = {"TSDtV":"{\\"flags\\":{\\"45829880\\":false}}"};</script>')
   assert.equal(fallback.signature, '2//jkyLeqbh5nmFyM/1TSaWdaQv9jYNtCq858xN60Xi+M=')
   assert.equal(fallback.bl, 'boq_gemini-web-uiserver_20261120.16_p0')
   assert.equal(fallback.locale, 'vi')
-  assert.equal(payload('hello', 'ultra', fallback, 'turn-3').variables.input.request.isAgentChat, false)
 })
 
 test('AGX decoding handles split XSSI, escaped strings, object streams, AST text and a shorter terminal snapshot', () => {
