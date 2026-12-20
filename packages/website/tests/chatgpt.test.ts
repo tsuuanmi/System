@@ -154,6 +154,7 @@ test('a text step answers the website prompt, returns the streamed answer, repor
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.text, 'The answer: 1 is true. (https://example.org/page)', 'a short cookie value does not redact the answer; a citation marker becomes its address or nothing')
   assert.equal(result.model, 'gpt-6')
+  assert.ok(Number.isInteger(result.usage?.durationMs) && result.usage!.durationMs! >= 0, 'the Attempt reports how long the website took')
   assert.match(result.summary!, /c_test/)
   assert.match(result.log!, /c_test/)
   assert.equal(turns.length, 1)

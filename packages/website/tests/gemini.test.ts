@@ -163,6 +163,7 @@ test('cancellation stops the request, the timeout bounds it, and an Account neve
     const result = await running
     assert.equal(result.status, kind === 'timeout' ? 'failed' : 'cancelled')
     assert.match(result.reason!, kind === 'timeout' ? /timed out/ : /cancelled/)
+    assert.ok(Number.isInteger(result.usage?.durationMs), 'a stopped request still reports how long it ran')
     assert.equal(sent.length, 1)
   })
 })
@@ -174,10 +175,11 @@ test('a text step reads headers over 16 KiB and returns the streamed answer, rep
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.text, 'A small improvement.')
   assert.equal(result.model, 'MODE_CATEGORY_THINKING')
+  assert.deepEqual(Object.keys(result.usage ?? {}), ['durationMs'], 'the Attempt reports how long the website took, and no token count or cost it was not told')
+  assert.ok(Number.isInteger(result.usage!.durationMs) && result.usage!.durationMs! >= 0)
   assert.match(result.summary!, /c_standin/)
   assert.match(result.log!, /c_standin/)
   assert.match(result.log!, /requested.*auto/)
-  assert.equal(result.usage, undefined)
   assert.equal(sent.length, 1)
   let previous = -1
   for (const part of ['Step: idea', step.stepInstructions!, step.memory!, 'Instructions:', step.instructions, 'Text of step earlier:', 'An earlier idea.', 'Evidence:', step.evidence!]) {
