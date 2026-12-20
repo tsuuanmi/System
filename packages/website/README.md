@@ -106,7 +106,11 @@ website may require more. The Cookie header and every cookie value of 20
 characters or more are redacted from the model prompt and all recorded strings,
 including echoed website responses. A shorter value is a setting such as `1` or
 `true`, not a credential: redacting it would corrupt the answer, and the Host
-ignores values that short too. Treat the credential file and browser's login
+ignores values that short too. The streams carry credential-like values that the log would
+otherwise keep: ChatGPT's `resume_conversation_token` event has a `token`, Gemini's
+frames a `resumeToken`. Each value of 20 characters or more of a `token`,
+`…_token` or `…Token` field is found in every recorded string and redacted there,
+however the turn ended; an answer that writes such a JSON field is redacted too. Treat the credential file and browser's login
 files as secrets.
 
 ## One Attempt
@@ -188,9 +192,7 @@ message. A stream that ends otherwise fails, even with partial text, and is not
 sent again. A proof-of-work challenge without a seed or a hex difficulty fails
 before the turn is sent. An HTTP 5xx is a server fault: its body is not read for
 a sign-in or usage-limit state. The access token is redacted from every recorded
-field, like the cookie values, and so is each value of 20 characters or more of a
-`token` or `…_token` field in the stream, such as the token of its
-`resume_conversation_token` event, which the log would otherwise keep. Each turn is a temporary chat
+field, like the cookie values. Each turn is a temporary chat
 (`history_and_training_disabled`): on 2026-12-20 such a turn answered normally,
 stayed out of the Account's conversation list, and could not be read again by its
 ID (404).

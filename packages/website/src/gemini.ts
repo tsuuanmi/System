@@ -5,7 +5,7 @@ import type { WorkerPort, WorkerResult } from '@system/work'
 import { websitePrompt } from './prompt.ts'
 import { emptyAnswer } from './protocol.ts'
 import { chatHttp, WebsiteError } from './http.ts'
-import { accountSecrets, cookieSecrets } from './secrets.ts'
+import { accountSecrets, cookieSecrets, redact as redactSecrets } from './secrets.ts'
 import { z } from 'zod'
 
 export const name = 'gemini-website'
@@ -58,7 +58,7 @@ export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] 
         const signal = AbortSignal.any([request.signal, timeout])
         let text = websitePrompt(request)
         let secrets: string[] = []
-        const redact = (value: string) => secrets.reduce((clean, secret) => clean.split(secret).join('[redacted]'), value)
+        const redact = (value: string) => redactSecrets(value, secrets)
         const mode = account.models[request.tier ?? 'standard'] ?? 'auto'
         const http = deps.fetch ?? fetch
         const kept = { answer: emptyAnswer(), raw: '' }

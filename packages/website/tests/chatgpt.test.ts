@@ -16,6 +16,7 @@ const COOKIE = 'oai-did=device-0123456789abcdef; __Secure-next-auth.session-toke
 const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/155.0.0.0'
 const TOKEN = 'access-secret-token-0123456789'
 const RESUME = 'resume-secret-token-abcdef0123456789'
+const REFRESH = 'refresh-secret-token-abcdef0123456789'
 const SEED = 'seed-xyz'
 const DIFFICULTY = '0f'
 const accounts = [{ ref: 'chatgpt-website/1', cookiesRef: 'CHATGPT_WEBSITE_COOKIES_1', userAgent: UA }]
@@ -270,22 +271,26 @@ test('the unavailable classes are read from the website', { timeout: 10_000 }, a
   }
 })
 
-test('no cookie value or access token appears in any recorded field', { timeout: 10_000 }, async t => {
-  // The log keeps the raw stream; make it echo the cookie to prove the recorded fields are redacted.
-  const { worker } = await setup(t, { turn: res => {
-    res.setHeader('Content-Type', 'text/event-stream')
-    res.write('data: ' + JSON.stringify(assistant(['The answer.'], { status: 'finished_successfully' })) + '\n\n')
-    res.write('data: ' + JSON.stringify({ echo: COOKIE, token: TOKEN }) + '\n\n')
-    // The website's first event carries a token that resumes the conversation; it is credential-like.
-    res.write('data: ' + JSON.stringify({ type: 'resume_conversation_token', kind: 'topic', token: RESUME, conversation_id: 'c_test' }) + '\n\n')
-    res.end('data: [DONE]\n\n')
-  } })
-  const result = await worker.run(request())
-  assert.equal(result.status, 'succeeded', result.reason)
-  assert.match(result.log!, /\[redacted\]/)
-  const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-0123456789abcdef', TOKEN, RESUME]
-  const fields = JSON.stringify(result)
-  for (const secret of secrets) assert.ok(!fields.includes(secret), `leaked: ${secret}`)
+test('no cookie value, access token or stream token appears in any recorded field, however the turn ends', { timeout: 10_000 }, async t => {
+  for (const ending of ['completed', 'cut'] as const) await t.test(ending, async t => {
+    // The log keeps the raw stream; make it echo the cookie to prove the recorded fields are redacted.
+    const { worker } = await setup(t, { turn: res => {
+      res.setHeader('Content-Type', 'text/event-stream')
+      // The website's first event carries a token that resumes the conversation; it is credential-like.
+      res.write('data: ' + JSON.stringify({ type: 'resume_conversation_token', kind: 'topic', token: RESUME, conversation_id: 'c_test' }) + '\n\n')
+      res.write('data: ' + JSON.stringify({ echo: COOKIE, access: TOKEN, refresh_token: REFRESH, token: 'short-setting' }) + '\n\n')
+      if (ending === 'cut') return res.end('data: ' + JSON.stringify(assistant(['A partial answer'])) + '\n\n')
+      res.write('data: ' + JSON.stringify(assistant(['The answer.'], { status: 'finished_successfully' })) + '\n\n')
+      res.end('data: [DONE]\n\n')
+    } })
+    const result = await worker.run(request())
+    assert.equal(result.status, ending === 'completed' ? 'succeeded' : 'failed', result.reason)
+    assert.match(result.log!, /\[redacted\]/)
+    assert.match(result.log!, /short-setting/, 'a value under 20 characters is a setting, not a credential')
+    const secrets = [COOKIE, 'sess-secret-value-abcdefghij', 'cf-secret-clearance-value', 'device-0123456789abcdef', TOKEN, RESUME, REFRESH]
+    const fields = JSON.stringify(result)
+    for (const secret of secrets) assert.ok(!fields.includes(secret), `leaked: ${secret}`)
+  })
 })
 
 test('secrets are the Cookie header and each cookie value, longest first', async t => {

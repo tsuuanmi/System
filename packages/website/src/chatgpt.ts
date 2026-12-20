@@ -6,7 +6,7 @@ import { websitePrompt } from './prompt.ts'
 import { WebsiteError } from './http.ts'
 import { chatgptTurn } from './chatgpt-http.ts'
 import { emptyChatAnswer } from './chatgpt-protocol.ts'
-import { accountSecrets, cookieSecrets } from './secrets.ts'
+import { accountSecrets, cookieSecrets, redact as redactSecrets } from './secrets.ts'
 import { z } from 'zod'
 
 export const name = 'chatgpt-website'
@@ -69,8 +69,7 @@ export function chatgptWorkers(input: unknown, deps: Dependencies): WorkerPort[]
         const http = deps.fetch ?? fetch
         // The turn adds the secrets it learns, such as the access token, to `kept.secrets`.
         const kept = { answer: emptyChatAnswer(), raw: '', secrets: [] as string[] }
-        const redact = (value: string) => (cookieValue ? cookieSecrets(cookieValue, ...kept.secrets) : kept.secrets)
-          .reduce((clean, secret) => clean.split(secret).join('[redacted]'), value)
+        const redact = (value: string) => redactSecrets(value, cookieValue ? cookieSecrets(cookieValue, ...kept.secrets) : kept.secrets)
         try {
           const value = await cookie()
           if (!value) return { status: 'failed', reason: 'the Account has no website Cookie credential; a person must sign in again', unavailable: 'signed-out' }
