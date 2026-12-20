@@ -99,6 +99,11 @@ function argvFor(config: Settled, model: string | undefined, worktree: string, s
     '--ephemeral',
     '--skip-git-repo-check',
     '--ignore-user-config',
+    // No app connector and no plugin of the login.
+    '--disable',
+    'apps',
+    '--disable',
+    'plugins',
     ...(model ? ['-m', model] : []),
     '-s',
     config.sandbox ? 'workspace-write' : 'danger-full-access',
