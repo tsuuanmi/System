@@ -1,17 +1,25 @@
 #!/usr/bin/env node
 // GitHub CLI 2.102.0 contract, backed only by a temporary bare repository.
-import { readFileSync, writeFileSync } from 'node:fs'
+import { readFileSync } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { lockState, readState, writeState } from './ghstate.ts'
 const file = process.env.FAKE_GH_STATE
-const state = JSON.parse(readFileSync(file, 'utf8'))
 const args = process.argv.slice(2)
 const flag = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined
 const fail = (reason, code = 1) => { process.stderr.write(`${reason}\n`); process.exit(code) }
+// A call of the Host is made before the lock is taken: the Host may be asking this stand-in too.
+const statuses = args[1] === 'list' && args[0] !== 'api' && process.env.FAKE_GH_HOST && flag('--repo') === 'test/project'
+  ? (await (await import('../../../api/src/socket.ts')).call((await import('../../../api/src/socket.ts')).socketPath(process.env.FAKE_GH_HOST), 'work.list', {})).works.map(work => [work.id, work.status])
+  : undefined
+// The state is locked from the read to the last write, and the lock goes with the process.
+const release = lockState(file)
+process.on('exit', release)
+const state = readState(file)
 if (args[0] === 'api' && args[1] === 'markdown') {
   if (state.mode === 'exit-before-read') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
   const input = JSON.parse(readFileSync(0, 'utf8'))
   state.calls.push({ args, input })
-  writeFileSync(file, JSON.stringify(state))
+  writeState(file, state)
   if (state.mode === 'fail-render') fail('rendering failed')
   const users = state.users ?? []
   const lines = String(input.text).split('\n')
@@ -30,13 +38,9 @@ const head = branch => spawnSync('git', ['--git-dir', state.remote, 'rev-parse',
 const select = value => Object.fromEntries(flag('--json').split(',').map(key => [key, value[key]]))
 const command = args[1]
 const entry = { args }
-if (command === 'list' && process.env.FAKE_GH_HOST) {
-  const { call, socketPath } = await import('../../../api/src/socket.ts')
-  const works = await call(socketPath(process.env.FAKE_GH_HOST), 'work.list', {})
-  entry.statuses = works.works.map(work => [work.id, work.status])
-}
+if (statuses) entry.statuses = statuses
 state.calls.push(entry)
-const save = () => writeFileSync(file, JSON.stringify(state))
+const save = () => writeState(file, state)
 save()
 if (state.mode === 'signed-out') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
 if (state.mode === 'unreachable') fail('could not reach github.com')

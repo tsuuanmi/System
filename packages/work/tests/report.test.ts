@@ -29,8 +29,8 @@ test('pull requests, repairs, accepted outcomes and time to merge come from the 
     opened('A', 1, { steps: [worker({ usage: usage(1) }), check('succeeded')] }),
     view('A1', { repairs: 'A', steps: [worker({ usage: usage(2) }), check('succeeded')] }),
     view('A2', { repairs: 'A', steps: [worker({ usage: usage(3) }, 'failed'), { ...worker({ usage: usage(4) }), id: 'again' }, check('succeeded')] }),
-    // B: merged without a repair; a first Work whose Runtime reported nothing.
-    opened('B', 2, { admittedAt: '2026-12-02T00:00:00.000Z', steps: [worker(), check('succeeded')] }),
+    // B: merged without a repair; one Attempt reported nothing, one reported tokens and no cost.
+    opened('B', 2, { admittedAt: '2026-12-02T00:00:00.000Z', steps: [worker(), { ...worker({ usage: { inputTokens: 0 } }), id: 'again' }, check('succeeded')] }),
     // C: still open. It cost something, and is no accepted outcome.
     opened('C', 3, { steps: [worker({ usage: usage(100) }), check('succeeded')] }),
     view('R', { workflow: { id: 'review', version: 1 }, reviews: { work: 'A', number: 1, url: 'u', head: SHA, mergeBase: SHA }, publication: { attempts: [], number: 1 }, steps: [worker({ usage: usage(50) })] }),
@@ -44,7 +44,7 @@ test('pull requests, repairs, accepted outcomes and time to merge come from the 
   const result = report({ views, pullRequests: states })
   assert.deepEqual(result.works, { total: 7, byWorkflow: { development: 5, review: 1, brainstorm: 1 }, byStatus: { succeeded: 6, failed: 0, running: 1 } })
   assert.deepEqual(result.pullRequests, { recorded: 3, open: 1, merged: 2, closed: 0, mergedWithoutRepair: 1, repairWorks: 2, repairsPerPullRequest: 2 / 3, unknown: [] })
-  assert.deepEqual(result.acceptedOutcomes, { count: 2, inputTokens: 1 + 2 + 3 + 4, outputTokens: 2 * (1 + 2 + 3 + 4), costUsd: 1, durationMs: 10_000, attempts: 5, attemptsWithoutUsage: 1 })
+  assert.deepEqual(result.acceptedOutcomes, { count: 2, inputTokens: 1 + 2 + 3 + 4, outputTokens: 2 * (1 + 2 + 3 + 4), costUsd: 1, durationMs: 10_000, attempts: 6, attemptsWithoutUsage: 1, attemptsWithoutCost: 1 })
   assert.deepEqual(result.timeToMerge, { count: 2, medianMs: 6 * 3600_000, longestMs: 10 * 3600_000 })
 })
 
@@ -132,7 +132,7 @@ test('replays are counted apart by label and are in none of the other figures', 
   const states = new Map<string, PullRequestState>([['A', { state: 'merged', mergedAt: '2026-12-01T10:00:00.000Z' }]])
   const replays = [
     first('R1', { replay: 'a', check: verdict('pass'), steps: [worker({ usage: usage(2), report: met('met', 'met', 'met') }), check('succeeded')] }),
-    first('R2', { replay: 'a', status: 'failed', reason: 'y', check: verdict('fail'), steps: [worker({ usage: usage(3), report: met('met', 'unmet') }), check('failed')] }),
+    first('R2', { replay: 'a', status: 'failed', reason: 'y', steps: [worker({ usage: usage(3), report: met('met', 'unmet') }, 'failed')] }),
     first('R3', { replay: 'b', status: 'running', steps: [worker()], integration: { state: 'pending' } }),
   ]
   const plain = report({ views: base, pullRequests: states })
@@ -140,7 +140,7 @@ test('replays are counted apart by label and are in none of the other figures', 
   assert.deepEqual({ ...result, replays: [] }, plain)
   assert.deepEqual(plain.replays, [])
   assert.deepEqual(result.replays, [
-    { label: 'a', works: 2, byStatus: { succeeded: 1, failed: 1, running: 0 }, failed: ['R2'], criteria: { declared: 5, met: 4, worksWithoutReport: 0 }, checksPassed: 1, cost: { count: 2, inputTokens: 5, outputTokens: 10, costUsd: 0.5, durationMs: 5000, attempts: 2, attemptsWithoutUsage: 0 } },
-    { label: 'b', works: 1, byStatus: { succeeded: 0, failed: 0, running: 1 }, failed: [], criteria: { declared: 0, met: 0, worksWithoutReport: 1 }, checksPassed: 0, cost: { count: 1, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 1, attemptsWithoutUsage: 1 } },
+    { label: 'a', works: 2, byStatus: { succeeded: 1, failed: 1, running: 0 }, failed: ['R2'], criteria: { declared: 5, met: 4, worksWithoutReport: 0 }, checksPassed: 1, cost: { count: 2, inputTokens: 5, outputTokens: 10, costUsd: 0.5, durationMs: 5000, attempts: 2, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 } },
+    { label: 'b', works: 1, byStatus: { succeeded: 0, failed: 0, running: 1 }, failed: [], criteria: { declared: 0, met: 0, worksWithoutReport: 1 }, checksPassed: 0, cost: { count: 1, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 1, attemptsWithoutUsage: 1, attemptsWithoutCost: 0 } },
   ])
 })

@@ -249,7 +249,7 @@ export const operations = {
           })
           .strict(),
         acceptedOutcomes: z
-          .object({ count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attempts: count, attemptsWithoutUsage: count })
+          .object({ count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attempts: count, attemptsWithoutUsage: count, attemptsWithoutCost: count })
           .strict(),
         criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
         timeToMerge: z.object({ count, medianMs: z.number().optional(), longestMs: z.number().optional() }).strict(),
@@ -266,7 +266,7 @@ export const operations = {
               failed: z.array(id),
               criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
               checksPassed: count,
-              cost: z.object({ count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attempts: count, attemptsWithoutUsage: count }).strict(),
+              cost: z.object({ count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attempts: count, attemptsWithoutUsage: count, attemptsWithoutCost: count }).strict(),
             })
             .strict(),
         ),

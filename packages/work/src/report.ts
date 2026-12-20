@@ -58,7 +58,7 @@ function replaysOf(replays: WorkView[]): Report['replays'] {
   return labels.map((label) => {
     const works = replays.filter((view) => view.replay === label)
     const byStatus = { succeeded: 0, failed: 0, running: 0 }
-    const cost = { count: works.length, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0 }
+    const cost = { count: works.length, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }
     for (const view of works) {
       byStatus[view.status]++
       for (const attempt of workerAttempts(view)) {
@@ -66,7 +66,9 @@ function replaysOf(replays: WorkView[]): Report['replays'] {
         if (!attempt.usage) { cost.attemptsWithoutUsage++; continue }
         cost.inputTokens += attempt.usage.inputTokens ?? 0
         cost.outputTokens += attempt.usage.outputTokens ?? 0
-        cost.costUsd += attempt.usage.costUsd ?? 0
+        if (attempt.usage.costUsd === undefined) cost.attemptsWithoutCost++
+        if (attempt.usage.costUsd === undefined) cost.attemptsWithoutCost++
+      cost.costUsd += attempt.usage.costUsd ?? 0
         cost.durationMs += attempt.usage.durationMs ?? 0
       }
     }
@@ -86,7 +88,6 @@ export function report(input: ReportInput): Report {
   const replays = replaysOf(input.views.filter((view) => view.replay !== undefined))
   const { pullRequests } = input
   const views = input.views.filter((view) => view.replay === undefined)
-  const all = input.all.filter((view) => view.replay === undefined)
   const byWorkflow: Record<string, number> = {}
   const byStatus = { succeeded: 0, failed: 0, running: 0 }
   for (const view of views) {
@@ -96,11 +97,11 @@ export function report(input: ReportInput): Report {
 
   // A group is the Work that opened a pull request and the repairs that name it; a review Work and a Work without a pull request are in none.
   const openers = views.filter(opensPullRequest)
-  const groups = openers.map((first) => ({ first, repairs: all.filter((view) => view.repairs === first.id), state: pullRequests.get(first.id) }))
+  const groups = openers.map((first) => ({ first, repairs: input.all.filter((view) => view.repairs === first.id), state: pullRequests.get(first.id) }))
 
   const count = { open: 0, closed: 0, merged: 0, mergedWithoutRepair: 0 }
   const unknown: Report['pullRequests']['unknown'] = []
-  const cost = { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0 }
+  const cost = { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }
   const times: number[] = []
   for (const { first, repairs, state } of groups) {
     if (!state || state.state === 'unknown') {
@@ -116,6 +117,7 @@ export function report(input: ReportInput): Report {
       if (!attempt.usage) { cost.attemptsWithoutUsage++; continue }
       cost.inputTokens += attempt.usage.inputTokens ?? 0
       cost.outputTokens += attempt.usage.outputTokens ?? 0
+      if (attempt.usage.costUsd === undefined) cost.attemptsWithoutCost++
       cost.costUsd += attempt.usage.costUsd ?? 0
       cost.durationMs += attempt.usage.durationMs ?? 0
     }

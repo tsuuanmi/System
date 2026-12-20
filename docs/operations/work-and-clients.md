@@ -147,7 +147,10 @@ A pull request and the Works on it are one group: the Work that opened it and ea
   `repairsPerPullRequest`; `unknown`.
 - `acceptedOutcomes`: the groups whose pull request is merged, and the input tokens, output tokens, cost and
   Worker time of every Worker Attempt of those groups, failed ones and repairs included. A figure a Runtime did
-  not report is not guessed: `attemptsWithoutUsage` says how many Attempts reported nothing.
+  not report is not guessed: `attemptsWithoutUsage` says how many Attempts reported nothing, and
+  `attemptsWithoutCost` how many reported usage and no `costUsd`. The cost is the sum of what was reported, so a
+  `costUsd` of 0 beside an `attemptsWithoutCost` above 0 is a cost not reported, not a free run. The same fields are
+  in the `cost` of each entry of `replays`.
 - `criteria`: counted over the first Works of the period, the Works that start from a commit of a repository and
   are no repair. For each, the criteria of the report of its last Worker Attempt that gave one: `declared` is how
   many, `met` how many say `met`. A first Work without any report is in `worksWithoutReport`, and its criteria are

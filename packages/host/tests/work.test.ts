@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Result } from '@system/api'
+import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, socketPath } from '@system/api/socket'
 import { connect } from '../../mcp/tests/support/client.ts'
 
@@ -44,7 +45,7 @@ function site(t: TestContext, accounts: object[] = [], slots = 1, publish = fals
     git(repo, 'push', 'origin', 'main:dev')
     mkdirSync(join(home, 'bin'))
     symlinkSync(resolve(import.meta.dirname, '../../work/tests/fixtures/gh.mjs'), join(home, 'bin', 'gh'))
-    writeFileSync(join(home, 'github.json'), JSON.stringify({ remote, prs: [], calls: [] }))
+    writeState(join(home, 'github.json'), { remote, prs: [], calls: [] })
   }
   // The operator's settings: YAML, of which JSON is a part.
   const settings = [
@@ -311,12 +312,8 @@ test('invalid criterion reports fail and unmet criteria prevent a candidate thro
 })
 
 
-const github = (home: string): any => JSON.parse(readFileSync(join(home, 'github.json'), 'utf8'))
-const setGithub = (home: string, update: (state: any) => void) => {
-  const state = github(home)
-  update(state)
-  writeFileSync(join(home, 'github.json'), JSON.stringify(state))
-}
+const github = (home: string): any => readState(join(home, 'github.json'))
+const setGithub = (home: string, update: (state: any) => void) => updateState(join(home, 'github.json'), update)
 async function publication(home: string, work: string) {
   for (let count = 0; count < 400; count++) {
     const view = await call(socketPath(home), 'work.show', { work })

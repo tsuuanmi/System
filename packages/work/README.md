@@ -415,4 +415,6 @@ real Worker adapter and the real Check runner is
 The one GitHub CLI stand-in (its state may hold `mergedAt` for a merged pull request) is `tests/fixtures/gh.mjs`, used by in-process Work
 and real Host publishing tests with a temporary bare remote. It checks explicit repository
 selection and refuses duplicate open pull requests, missing branches and signed-out
-logins as the supplied GitHub CLI contract does. Tests never reach GitHub.
+logins as the supplied GitHub CLI contract does. Its state is locked for each call, from the read to the last write, and
+replaced by a rename (`tests/fixtures/ghstate.ts`, which the tests' own helpers use too); a lock whose holder no longer
+runs is broken at once. Tests never reach GitHub.

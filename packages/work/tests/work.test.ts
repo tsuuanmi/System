@@ -4,8 +4,9 @@
  * test tells it to.
  */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { after, before, beforeEach, test, type TestContext } from 'node:test'
@@ -16,6 +17,7 @@ import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } 
 import { inertMentions, publicationBody, rendersMention, repositoryPaths } from '../src/publish.ts'
 import { fold } from '../src/record.ts'
 import { workflows } from '../src/workflows.ts'
+import { readState, updateState, writeState } from './fixtures/ghstate.ts'
 import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService } from '../src/index.ts'
 
 const profile = resolvePath(import.meta.dirname, 'cordis.yml')
@@ -895,12 +897,8 @@ test('Task refusal lists all wrong paths and declared fields without admitting a
 })
 
 
-const github = (): any => JSON.parse(readFileSync(join(home, 'github.json'), 'utf8'))
-const setGithub = (update: (state: any) => void) => {
-  const state = github()
-  update(state)
-  writeFileSync(join(home, 'github.json'), JSON.stringify(state))
-}
+const github = (): any => readState(join(home, 'github.json'))
+const setGithub = (update: (state: any) => void) => updateState(join(home, 'github.json'), update)
 async function publication(id: string): Promise<WorkView> {
   for (let count = 0; count < 1000; count++) {
     const view = work.show(id)!
@@ -925,7 +923,7 @@ async function gitHost(t: TestContext): Promise<string> {
     await git(repo, ['push', 'origin', 'main:dev'])
     mkdirSync(join(home, 'bin'))
     symlinkSync(resolvePath(import.meta.dirname, 'fixtures/gh.mjs'), join(home, 'bin/gh'))
-    writeFileSync(join(home, 'github.json'), JSON.stringify({ remote, prs: [], calls: [] }))
+    writeState(join(home, 'github.json'), { remote, prs: [], calls: [] })
     return remote
   })()
   const remote = await hosted
@@ -938,6 +936,36 @@ async function gitHost(t: TestContext): Promise<string> {
   await start(undefined, [], true)
   return remote
 }
+
+test('the stand-in gh keeps every update of calls that run at once, reads whole, and is not stopped by a dead lock', { timeout: 90_000 }, async t => {
+  await gitHost(t)
+  const state = join(home, 'github.json')
+  const gh = fileURLToPath(new URL('./fixtures/gh.mjs', import.meta.url))
+  const run = (...args: string[]) => new Promise<number | null>(done => { const child = spawn(process.execPath, [gh, ...args], { env: process.env, stdio: 'ignore' }); child.on('close', done) })
+  const kept = github()
+  t.after(() => setGithub(s => { s.prs = kept.prs; s.calls = kept.calls }))
+  setGithub(s => { s.prs = [{ number: 1, url: 'https://github.com/test/project/pull/1', title: 't', body: '', state: 'OPEN', isDraft: false, baseRefName: 'dev', headRefName: 'x', headRefOid: '', comments: [] }]; s.calls = [] })
+  const bodies = Array.from({ length: 24 }, (_, i) => { const file = join(home, `comment-${i}.txt`); writeFileSync(file, `comment ${i}`); return file })
+  let running = true
+  let reads = 0
+  const reader = (async () => { while (running) { github(); reads++; await new Promise(done => setTimeout(done, 1)) } })()
+  const codes = await Promise.all(bodies.map(file => run('pr', 'comment', '1', '--repo', 'test/project', '--body-file', file)))
+  running = false
+  await reader
+  assert.deepEqual(codes, bodies.map(() => 0))
+  assert.ok(reads > 0)
+  const after = github()
+  assert.deepEqual(after.prs[0].comments.map((c: any) => c.body).sort(), bodies.map((_, i) => `comment ${i}`).sort())
+  assert.equal(after.calls.length, bodies.length)
+
+  // A lock whose holder is gone does not stop the next call.
+  const dead = spawnSync(process.execPath, ['-e', ''])
+  writeFileSync(`${state}.lock`, String(dead.pid))
+  const started = Date.now()
+  assert.equal(await run('pr', 'view', '1', '--repo', 'test/project', '--json', 'number'), 0)
+  assert.ok(Date.now() - started < 5000)
+  assert.equal(github().calls.length, bodies.length + 1)
+})
 
 // Uses the same controller, storage, Worker and Check ports as the other Work tests.
 test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 90_000 }, async t => {
@@ -1409,6 +1437,7 @@ test('a replay is never published, whatever the workspace names, and a review or
   assert.deepEqual(github().calls.slice(calls).filter((call: any) => JSON.stringify(call.args).includes(done.id)), [], 'the git host is not asked about it')
   assert.equal(github().prs.length, opened + 1, `only the control ${control.id} has a pull request`)
   assert.equal(done.publication?.attempts.length, 0)
+  assert.equal(done.publication?.reason, 'no pull request is opened because the Work is a replay')
   await assert.rejects(work.publish(done.id), refused(/replay is never published/))
   assert.equal(github().prs.length, opened + 1)
 
