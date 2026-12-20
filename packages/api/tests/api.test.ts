@@ -110,9 +110,13 @@ test('parameters that do not fit the contract never reach the handler', async (t
   assert.deepEqual(seen, [])
   await assert.rejects(request(path, 'work.report', { since: 'yesterday' }), code('invalid_params'))
   await assert.rejects(request(path, 'work.report', { until: '' }), code('invalid_params'))
+  for (const bound of ['2026-12-01T00:00:00', '2026-12-01 00:00', '5', 'yesterday']) {
+    for (const key of ['since', 'until']) await assert.rejects(request(path, 'work.report', { [key]: bound }), (error: unknown) => code('invalid_params')(error) && /zone|Z or an offset/.test((error as Error).message))
+  }
   assert.deepEqual(seen, [])
-  await call(path, 'work.report', { since: '2026-12-01T00:00:00Z' })
-  assert.deepEqual(seen, [{ since: '2026-12-01T00:00:00Z' }])
+  const bounds = ['2026-12-01', '2026-12-01T00:00:00Z', '2026-12-01T08:30:00+07:00', '2026-12-01T00:00:00.000Z']
+  for (const bound of bounds) for (const key of ['since', 'until']) await call(path, 'work.report', { [key]: bound })
+  assert.deepEqual(seen, bounds.flatMap((bound) => [{ since: bound }, { until: bound }]))
 })
 
 test('an error keeps its code across the socket: unknown operation, not found, and a handler that throws', async (t) => {

@@ -1507,6 +1507,25 @@ test('the report reads each recorded pull request from the git host once, stores
   const closed = await work.report(period)
   assert.deepEqual([closed.pullRequests.open, closed.pullRequests.closed, closed.pullRequests.merged, closed.acceptedOutcomes.count], [0, 1, 1, 1])
 
+  // A date alone is the start of that day in UTC, whatever the zone of the machine.
+  const zone = process.env.TZ
+  t.after(() => { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone })
+  const day = first.admittedAt.slice(0, 10)
+  const nextDay = new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10)
+  for (const tz of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+    process.env.TZ = tz
+    const inDay = await work.report({ since: day, until: nextDay })
+    assert.deepEqual(inDay.works, (await work.report({ since: `${day}T00:00:00Z`, until: `${nextDay}T00:00:00Z` })).works, `a date alone is read in UTC in ${tz}`)
+  }
+  if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone
+  // A merge time that is no time leaves the pull request unknown, and the rest of the report is given.
+  setGithub(s => { const pr = s.prs.find((p: any) => p.number === first.publication!.number); pr.state = 'MERGED'; pr.mergedAt = 'not a time' })
+  const odd = await work.report(period)
+  assert.deepEqual([odd.pullRequests.merged, odd.pullRequests.closed, odd.pullRequests.unknown.map(one => one.work)], [0, 1, [first.id]])
+  assert.match(odd.pullRequests.unknown[0]!.reason, /no time/)
+  assert.equal(odd.acceptedOutcomes.count, 0)
+  assert.equal(odd.timeToMerge.count, 0)
+
   setGithub(s => { s.mode = 'signed-out' })
   const unread = await work.report(period)
   assert.deepEqual([unread.pullRequests.recorded, unread.pullRequests.merged, unread.acceptedOutcomes.count, unread.pullRequests.unknown.map(one => one.work).sort()], [2, 0, 0, [first.id, second.id].sort()])

@@ -871,7 +871,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         const { repository, number } = view.publication!
         try {
           const pr = await readPullRequest(repository!, number!)
-          pullRequests.set(view.id, pr.state === 'MERGED' ? (pr.mergedAt ? { state: 'merged', mergedAt: pr.mergedAt } : { state: 'unknown', reason: 'the git host gave no time for the merge' }) : { state: pr.state === 'CLOSED' ? 'closed' : 'open' })
+          pullRequests.set(view.id, pr.state === 'MERGED' ? (pr.mergedAt && !Number.isNaN(Date.parse(pr.mergedAt)) ? { state: 'merged', mergedAt: pr.mergedAt } : { state: 'unknown', reason: 'the git host gave no time, or one that is no time, for the merge' }) : { state: pr.state === 'CLOSED' ? 'closed' : 'open' })
         } catch (error) {
           pullRequests.set(view.id, { state: 'unknown', reason: message(error) })
         }

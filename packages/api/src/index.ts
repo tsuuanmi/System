@@ -11,7 +11,11 @@ const id = z.string().min(1)
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
 const count = z.number().int().nonnegative()
 const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not a slug')
-const time = z.string().refine((value) => !Number.isNaN(Date.parse(value)), 'not a time')
+/** A bound of a period: a date alone (the start of that day in UTC), or a date and a time that ends with `Z` or an offset. */
+const time = z
+  .string()
+  .refine((value) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/.test(value), 'not a time: write a date alone (2026-12-01, UTC) or a time with its zone, ending with Z or an offset (2026-12-01T08:30:00+07:00)')
+  .refine((value) => !Number.isNaN(Date.parse(value)), 'not a time')
 
 /** An exact state of a repository. `parent` is the commit a captured change was made on. */
 export const gitTree = z.object({ repository: z.string(), commit: sha, tree: sha, parent: sha.optional() }).strict()
@@ -237,7 +241,7 @@ export const operations = {
       'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, and why Works failed; replays are counted apart, by label. ' +
       'Computed from the Work records and the git host when asked; nothing is stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
     read: true,
-    params: z.object({ since: time.optional().describe('Include Works admitted at or after this time (ISO 8601).'), until: time.optional().describe('Include Works admitted before this time (ISO 8601).') }).strict(),
+    params: z.object({ since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'), until: time.optional().describe('Include Works admitted before this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).') }).strict(),
     result: z
       .object({
         works: z.object({ total: count, byWorkflow: z.record(z.string(), count), byStatus: z.object({ succeeded: count, failed: count, running: count }).strict() }).strict(),

@@ -132,7 +132,7 @@ test('replays are counted apart by label and are in none of the other figures', 
   const states = new Map<string, PullRequestState>([['A', { state: 'merged', mergedAt: '2026-12-01T10:00:00.000Z' }]])
   const replays = [
     first('R1', { replay: 'a', check: verdict('pass'), steps: [worker({ usage: usage(2), report: met('met', 'met', 'met') }), check('succeeded')] }),
-    first('R2', { replay: 'a', status: 'failed', reason: 'y', steps: [worker({ usage: usage(3), report: met('met', 'unmet') }, 'failed')] }),
+    first('R2', { replay: 'a', status: 'failed', reason: 'y', steps: [{ ...worker({ usage: { inputTokens: 4, outputTokens: 8, durationMs: 1000 }, report: met('met', 'unmet') }, 'failed'), attempts: [{ id: 'a', status: 'failed', usage: { inputTokens: 4, outputTokens: 8, durationMs: 1000 }, report: met('met', 'unmet') }, { id: 'b', status: 'failed' }] }] }),
     first('R3', { replay: 'b', status: 'running', steps: [worker()], integration: { state: 'pending' } }),
   ]
   const plain = report({ views: base, pullRequests: states })
@@ -140,7 +140,7 @@ test('replays are counted apart by label and are in none of the other figures', 
   assert.deepEqual({ ...result, replays: [] }, plain)
   assert.deepEqual(plain.replays, [])
   assert.deepEqual(result.replays, [
-    { label: 'a', works: 2, byStatus: { succeeded: 1, failed: 1, running: 0 }, failed: ['R2'], criteria: { declared: 5, met: 4, worksWithoutReport: 0 }, checksPassed: 1, cost: { count: 2, inputTokens: 5, outputTokens: 10, costUsd: 0.5, durationMs: 5000, attempts: 2, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 } },
+    { label: 'a', works: 2, byStatus: { succeeded: 1, failed: 1, running: 0 }, failed: ['R2'], criteria: { declared: 5, met: 4, worksWithoutReport: 0 }, checksPassed: 1, cost: { count: 2, inputTokens: 6, outputTokens: 12, costUsd: 0.2, durationMs: 3000, attempts: 3, attemptsWithoutUsage: 1, attemptsWithoutCost: 1 } },
     { label: 'b', works: 1, byStatus: { succeeded: 0, failed: 0, running: 1 }, failed: [], criteria: { declared: 0, met: 0, worksWithoutReport: 1 }, checksPassed: 0, cost: { count: 1, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 1, attemptsWithoutUsage: 1, attemptsWithoutCost: 0 } },
   ])
 })

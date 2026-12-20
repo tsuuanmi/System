@@ -67,8 +67,7 @@ function replaysOf(replays: WorkView[]): Report['replays'] {
         cost.inputTokens += attempt.usage.inputTokens ?? 0
         cost.outputTokens += attempt.usage.outputTokens ?? 0
         if (attempt.usage.costUsd === undefined) cost.attemptsWithoutCost++
-        if (attempt.usage.costUsd === undefined) cost.attemptsWithoutCost++
-      cost.costUsd += attempt.usage.costUsd ?? 0
+        cost.costUsd += attempt.usage.costUsd ?? 0
         cost.durationMs += attempt.usage.durationMs ?? 0
       }
     }

@@ -9,7 +9,7 @@ const flag = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefi
 const fail = (reason, code = 1) => { process.stderr.write(`${reason}\n`); process.exit(code) }
 // A call of the Host is made before the lock is taken: the Host may be asking this stand-in too.
 const statuses = args[1] === 'list' && args[0] !== 'api' && process.env.FAKE_GH_HOST && flag('--repo') === 'test/project'
-  ? (await (await import('../../../api/src/socket.ts')).call((await import('../../../api/src/socket.ts')).socketPath(process.env.FAKE_GH_HOST), 'work.list', {})).works.map(work => [work.id, work.status])
+  ? await (async socket => (await socket.call(socket.socketPath(process.env.FAKE_GH_HOST), 'work.list', {})).works.map(work => [work.id, work.status]))(await import('../../../api/src/socket.ts'))
   : undefined
 // The state is locked from the read to the last write, and the lock goes with the process.
 const release = lockState(file)

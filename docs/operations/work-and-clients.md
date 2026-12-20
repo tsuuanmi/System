@@ -136,11 +136,14 @@ only the writer's Account offering the capability, the Work fails and says so.
 
 `system work report [--since <time>] [--until <time>]` (the MCP tool `work_report`) gives one JSON object for
 a period. A Work is in the period by its admission time: at or after `since`, before `until`; without bounds,
-every Work the Host holds. It is computed when asked from the Work records and from the git host, which is
+every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of that day in UTC) or a date and a time
+that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
 read once for each pull request the period recorded (`gh` missing or signed out leaves each of them under
 `pullRequests.unknown` with the reason, and the rest of the report is given). It stores nothing.
 
-A pull request and the Works on it are one group: the Work that opened it and each repair that names that Work.
+A pull request and the Works on it are one group: the Work that opened it and each repair that names that Work. A repair is counted when it names the Work that opened the pull request, whether or
+not its own commit reached the pull request: a repair that failed is still a repair Task of that pull request, in
+`repairWorks`, in `mergedWithoutRepair` and in the cost.
 
 - `works`: how many, by Workflow and by status.
 - `pullRequests`: recorded, and open, merged and closed now; `mergedWithoutRepair`; `repairWorks` and
@@ -160,8 +163,10 @@ A pull request and the Works on it are one group: the Work that opened it and ea
 - `timeToMerge`: for merged groups, from the first Work's admission to the merge time the git host gives
   (`count`, `medianMs`, `longestMs`).
 - `failures`: the failed Works by class, with their IDs: `criterion-not-met`, `check-failed`,
-  `check-no-verdict`, `attempt-lost`, `no-worker` (out of quota, signed out, none capable, or the writer of the
-  change under review), `branch-not-made`, and `other` with its reason. The class is read from the record's
+  `check-no-verdict`, `attempt-lost`, `no-worker` (out of quota, signed out, none capable, the writer of the
+  change under review, or the Host could not carry out the move to a Worker: the Worker step is still pending and
+  the record does not tell the two apart), `branch-not-made` (also a Work whose steps all succeeded and that
+  produced no candidate), and `other` with its reason. The class is read from the record's
   steps, Attempts and Verdict, not from the words of a reason.
 
 - `replays`: one entry for each label of the period, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works` and `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and `cost` as `acceptedOutcomes` gives it over every Worker Attempt of those Works. A replay is never published and is in none of the other figures; two labels side by side are the comparison.
