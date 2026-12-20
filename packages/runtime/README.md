@@ -159,7 +159,8 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | Reads of the Host home, `~/.dsh`, the CLI's login file and `denyRead` | Denied to the Read and Edit tools; with the sandbox on, to commands too. |
 | Writes, with the sandbox on | Only the worktree and `allowWrite`. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `hooks` and `info` are denied again, because the CLI opens the git directory so that a worktree can commit. |
 | Network, with the sandbox on | None but `allowedDomains`. |
-| The operator's own setup | `--setting-sources project`, an empty MCP configuration and no slash commands: none of the operator's hooks, plugins, skills or MCP servers. The repository's own skills do not reach a Worker either (`--disable-slash-commands` turns every skill off); they stay files it can read by path. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
+| The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
+| Tools that act outside the machine or outlive the Attempt | `--disallowedTools` names `CronCreate`, `CronDelete`, `CronList`, `RemoteTrigger`, `PublishPlugin`, `SavePlugin`, `ShareOnboardingGuide` and `PushNotification`, with `AskUserQuestion`, `WebFetch`, `WebSearch` and `Monitor`. |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
 | Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and System's commit identity. Nothing else of the Host's. |
 | An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get neither: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets the token before each command, and the Read and Edit tools are refused the directory. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` stays the operator's, so a command finds the same toolchain on every Account. |
@@ -210,17 +211,15 @@ What a Worker starts with, Claude Code 2.1.353, `--model sonnet`, the sandbox of
 `development` Task that asked the Worker to list the skills, instruction files and
 tools it was given at its start, on a scratch Host, 2026-12-20:
 
-- It is offered no skill and has no Skill tool. The repository's own skills (`lean`,
-  `dsh-doc`) are not offered either, although `.claude/skills/<name>` links to them.
-- The cause is `--disable-slash-commands` in `argvFor`: with the command line used
-  here it turns every skill off, the repository's too.
+- It has the Skill tool and is offered the repository's skills (`lean`, `dsh-doc`,
+  through `.claude/skills/<name>`) and sixteen skills built into the command line,
+  and none of the operator's plugins or personal skills: `--setting-sources project`
+  and the Account's own directory keep those out.
+- None of the eight tools named in the Confinement table is offered. It keeps `Agent`,
+  `Bash`, `Edit`, `ListAgents`, `Read`, `ReportFindings`, `ScheduleWakeup`, `Skill`,
+  `StructuredOutput`, `ToolSearch`, `Workflow` and `Write`, and, loaded on demand,
+  `EnterWorktree`, `ExitWorktree`, `NotebookEdit`, `SendMessage` and `TaskStop`.
 - Its instruction files are `CLAUDE.md` and `AGENTS.md` of its worktree.
-- With that one argument taken out (a local edit on the scratch Host, not in the
-  repository) the same Worker is offered `lean` and `dsh-doc`, and sixteen skills
-  built into the command line (among them `code-review`, `simplify`, `init`,
-  `security-review`, `loop`, `schedule`), and none of the operator's plugins or
-  personal skills: `--setting-sources project` and the Account's own directory keep
-  those out without it.
 - Not tried: the same with the sandbox on, or a Worker of another model.
 
 ### Known limits
@@ -236,6 +235,11 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 - Sandboxed commands can **read** most of the disk that is not denied: other
   projects, other Attempts' worktrees, `~/.claude`. Put secrets in `denyRead`.
 - The objects of the git directory stay writable.
+- A Codex Worker is still offered a personal skill from `.agents/skills` of the home
+  directory: no switch for it was found, and `HOME` stays the operator's so that a
+  command finds the same toolchain on every Account.
+- A Codex Worker has a web tool and a Claude Code Worker has none; whether a Worker
+  may search the web is decided with the `research` Workflow.
 - With the sandbox on, the network is off unless `allowedDomains` names a domain, so
   a Worker cannot install packages: dependencies come from the checkout or from a
   store in `allowWrite`.
@@ -344,25 +348,18 @@ usage limit or a sign-in message is `unavailable` and the step moves to another 
 What a Worker starts with, `codex-cli 0.171.0`, `--model gpt-6-luna`, the sandbox off,
 the same Task on a scratch Host, 2026-12-20:
 
-- It is offered the repository's skills `lean` and `dsh-doc`.
-- It is also offered parts of the operator's own setup: one personal skill from
-  `.agents/skills` of the home directory (`HOME` stays the operator's), twelve skills
-  of plugins of the Codex login, and four built into the command line.
-- Its tools reach outside the machine: eight app connectors of the login and a web
-  tool. Whether a call to a connector succeeds was not tried.
+- `codex exec` is passed `--disable apps --disable plugins`. It is offered the
+  repository's skills `lean` and `dsh-doc`, four skills built into the command line,
+  one personal skill from `.agents/skills` of the home directory (`HOME` stays the
+  operator's), the web tool and image generation.
+- It is offered no app connector of the login, no skill of a plugin and no tool that
+  installs plugins.
 - Its instruction file is `AGENTS.md`.
-- With `--disable apps --disable plugins` added to the arguments of `codex exec` (a
-  local edit on the scratch Host, not in the repository; `codex features list` names
-  both) the same Worker is no longer offered the eight app connectors, the twelve
-  skills of plugins or the tools that install plugins.
-- Still offered with those two features disabled: the repository's `lean` and
-  `dsh-doc`, the personal skill from `.agents/skills` of the home directory, the four
-  skills built into the command line, the web tool and image generation.
 - Not tried: the same with the sandbox on, or a Worker of another model.
 
 Neither adapter's Worker is offered a skill of a plugin that
 [`.agents/README.md`](../../.agents/README.md) names; those reach a session of the
-operator.
+operator. This is a known limit of both rows.
 
 Not verified: the wording of a real usage-limit or sign-in message (tested on stand-in
 messages), and whether what the CLI keeps in an Account's directory changes a later

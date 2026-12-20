@@ -272,7 +272,6 @@ function argvFor(command: string, model: string | undefined, settingsFile: strin
     '--strict-mcp-config',
     '--mcp-config',
     '{"mcpServers":{}}',
-    '--disable-slash-commands',
     '--json-schema',
     produces === 'text' ? TEXT_FINAL_RESULT_SCHEMA : FINAL_RESULT_SCHEMA,
     '--allowedTools',
@@ -282,6 +281,15 @@ function argvFor(command: string, model: string | undefined, settingsFile: strin
     'WebFetch',
     'WebSearch',
     'Monitor',
+    // Tools that act outside the machine or outlive the Attempt.
+    'CronCreate',
+    'CronDelete',
+    'CronList',
+    'RemoteTrigger',
+    'PublishPlugin',
+    'SavePlugin',
+    'ShareOnboardingGuide',
+    'PushNotification',
   ]
 }
 
