@@ -1,25 +1,25 @@
 id: investigate
-version: 2
+version: 3
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
+  decides: { kind: text, required: true }
+  evidence: { kind: text, required: true }
   context: { kind: text }
   constraints: { kind: list }
 steps:
   - id: report
     kind: worker
-    capability: research.investigate
+    capability: investigate.report
     produces: text
+    repository: read
     instructions: |
-      Answer the question in goal from sources you opened yourself during this run.
-      After each claim that rests on a source, give its address and quote the supporting passage word for word.
-      Write each supporting passage as consecutive Markdown quotation lines beginning with >.
-      Follow it, after at most one empty line, with Source: and the http:// or https:// address.
-      End with a list of sources and, separately, what you looked for but could not open or find.
-      Never present a source you did not open as read.
-      If you have no way to open sources, say so in the first line instead of answering from memory.
-  - id: citations
-    kind: worker
-    capability: citations.note
-    produces: text
-    reads: [report]
+      Answer the question in goal from the files of the checkout you are in: the repository at the commit the Work pinned.
+      After each claim, give the file's path in the repository and the line or lines, and quote the supporting passage word for word.
+      Open the report with what the sources support for the decision named in `decides`, in at most three sentences.
+      Then one line that begins with `Evidence:` and says `found`, `partly found` or `not found` for what `evidence` asks, and what is missing.
+      Close the report with a last section headed `Findings`: what the answer suggests changing for the decision in `decides`, each finding one proposal of a sentence or two that names the passage it rests on, or the one line that the answer suggests no change.
+      A finding is a proposal, not a decision.
+      Say what you looked for and did not find.
+      Never present a file you did not open as read, and answer nothing from memory.
+      Change nothing that lasts: what you change in your checkout is thrown away. Do not push, comment or open anything.

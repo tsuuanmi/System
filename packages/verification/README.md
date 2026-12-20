@@ -41,10 +41,10 @@ Both Workers use runtime `citations`, offer all three `tier.*` capabilities, rea
 text from `inputs`, and return it unchanged followed by their result block. Instructions do
 not select their behaviour. They report no usage, model or quota.
 
-- `citations.note` always succeeds after a completed check, even with a `fail` Verdict. `investigate`
-  version 2 runs it after `report`, so a research synthesis reads each lane's report and check together.
+- `citations.note` always succeeds after a completed check, even with a `fail` Verdict. `research`
+  runs it after each lane's `report`, so its synthesis reads each lane's report and check together.
 - `citations.gate` fails its Attempt on `fail`, naming the counts and first absent quotation with
-  its address in one line. `research` version 2 runs it after `synthesis`; a failure ends the Work.
+  its address in one line. `research` runs it after `synthesis`; a failure ends the Work.
   Aborting either Worker cancels its Attempt and stops fetches.
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white

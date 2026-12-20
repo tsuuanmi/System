@@ -59,30 +59,43 @@ which inherits the original Work's branch.
 
 ## Ask for research
 
-A Coordinator submits `workflow: research` with a Task: required `title` (one
-line), `goal` (the question as text), `decides` (text: what the answer would
-change) and `evidence` (text: what counts as an answer, and what does not),
-optional `context` (text) and `constraints` (a list). The Host refuses `repository` and `ref` for this Work.
-Optionally give `project`, the name of an approved workspace, to give every step
-that Project's Memory ([a round](#follow-research-on-a-round) needs it). Use `investigate`, which needs only `title` and `goal`, for one
-report instead of two investigations and a synthesis.
+Research has two kinds. Use `research` to ask sources outside the project: pages
+opened on the web. Use `investigate` to ask the project's own sources: files in a
+repository at a pinned commit. Both take a Task with required `title` (one line),
+`goal` (the question as text), `decides` (text: what the answer would change) and
+`evidence` (text: what counts as an answer, and what does not), with optional
+`context` (text) and `constraints` (a list).
 
-The Host needs Accounts offering `research.investigate` and `research.synthesis`.
-Give `research.investigate` only to Accounts whose Worker can open sources:
-today a Codex Worker has a web tool and a Claude Code Worker has none
-([Runtime tools](../../packages/runtime/README.md)). System grants no extra tools to those Accounts. The deterministic citation Workers fetch public pages separately. The investigation instructions require opened sources,
-addresses and verbatim quotations; a Worker with no source access says so first.
-The synthesis reads both reports with their citation blocks and preserves found quotations for claims it keeps.
-It opens with what the reports support for `decides`, then an `Evidence:` line (`found`, `partly found` or
-`not found`), and closes with a `Findings` section: proposals of what to change, each resting on a found quotation.
-No program reads these lines.
+For `research`, give Accounts the capabilities `research.investigate` and
+`research.synthesis` whose Workers can open pages: today the website Workers.
+System grants no extra tools to an Account ([Runtime tools](../../packages/runtime/README.md)).
+Submit with `system work submit --workflow research --task question.yml`.
+The Host refuses `repository` and `ref`. Optionally give `--project <name>`, an
+approved workspace's Project, to give every step its Memory
+([a round](#follow-research-on-a-round) needs it). Only a research Task may name `round`.
 
-Read the last text Artifact through `work.show`'s `result` and `artifact.read`.
-The enabled [citation Workers](../../packages/verification/README.md#citation-workers) append a
-Verdict block bound to the report text. Absent words on an opened page fail `research`;
-unopened pages leave the quotations unchecked. `investigate` notes mismatches and continues.
-Citation matching does not judge entailment or establish acceptance. The [Workflow definitions](../../packages/work/README.md#investigate-and-research)
-name the steps and the rules for composition.
+For `investigate`, give `investigate.report` to Accounts whose Worker reads a
+checkout: today Claude Code and Codex. Submit with
+`system work submit --workflow investigate --repository <workspace> --ref <commit> --task question.yml`.
+The repository must be an approved workspace; omit `--ref` to pin `HEAD`. The Host
+refuses a ref that names no commit, as for development. It pins the Project's Memory
+and gives the Worker a worktree at that commit. `work show` shows the pinned tree in
+`source`. The Work returns text, with no integration, Check or publication. It cites
+opened files by repository path and lines with verbatim passages, says what it did
+not find and changes nothing that lasts. No citation Verifier checks these passages.
+
+Read either kind's last text Artifact through `work.show`'s `result` and `artifact.read`.
+Both reports open with what the sources support for `decides`, then an `Evidence:`
+line (`found`, `partly found` or `not found`), and close with `Findings`: proposals
+resting on supporting passages, or that no change is suggested. No program reads these lines.
+For research, the synthesis reads both lanes' reports with their citation blocks and
+preserves found quotations for claims it keeps. The deterministic
+[citation Workers](../../packages/verification/README.md#citation-workers) fetch public
+pages separately and append a Verdict block bound to the report text. Absent words
+on an opened page fail `research`; unopened pages leave quotations unchecked.
+Citation matching does not judge entailment or establish acceptance.
+The [Workflow definitions](../../packages/work/README.md#investigate-and-research)
+name the steps of both kinds.
 
 ### Follow research on a round
 
@@ -91,9 +104,9 @@ round. A topic holds several questions; a topic that serves a decision is closed
 and one that watches something System depends on stays open. A
 Coordinator opens the round as any pull request to the workspace's base (for example one that holds the topic and its
 questions) and gives its number as `round` in each Task of the topic, with `project` naming a workspace that has a
-`pullRequest` destination. The Host refuses a round without either, and a `round` that is not the number of a pull request, written as digits or as a number. The comment refers to no issue, pull request or discussion of any project, so it adds nothing to their pages: an address is shown as code, and a short form such as `owner/name#12` makes the Host post the result as written in a fence. A result too long for a comment is cut at a line end after a note that names its Artifact. When a Work succeeds, the Host posts its stored result as one comment on that pull request: the first
+`pullRequest` destination. The Host refuses a round without either, and a `round` that is not the number of a pull request, written as digits or as a number. When a Work succeeds, the Host posts its stored result as one comment on that pull request: the first
 line names the Work and the research version, the list gives the Artifact IDs of the Task, each step's output and the
-result, which `system artifact read --artifact <id>` opens on the Host that ran the Work. `work show` gives the
+result, which `system artifact read --artifact <id>` opens on the Host that ran the Work. The comment refers to no issue, pull request or discussion of any project, so it adds nothing to their pages: an address is shown as code, and a short form such as `owner/name#12` makes the Host post the result as written in a fence. A result too long for a comment is cut at a line end after a note that names its Artifact. `work show` gives the
 comment's address; if the pull request was closed, reopen it and run `system work publish --work <id>`. The Host
 opens no pull request, commits nothing and never merges it: read it for its findings. Its Works are counted under
 `research` in the report and in no pull-request figure.

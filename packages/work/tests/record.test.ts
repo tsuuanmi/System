@@ -1,5 +1,6 @@
 /** The next-move decision at the points a Host could have stopped: states the controller tests cannot reach without killing it. */
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fold, nextMove, recordSchema, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { parseWorkflow, workflows } from '../src/workflows.ts'
@@ -88,16 +89,7 @@ test('a stop of the Host opens each step once, keeps the Check subject, and leav
 })
 
 const titleTask = { title: { kind: 'line', required: true } }
-const textStep = { id: 'first', kind: 'worker', capability: 'idea', produces: 'text' }
 const fileText = (id: string, steps: unknown[], task: unknown = titleTask) => JSON.stringify({ id, version: 1, task, steps })
-const workflowFiles = {
-  part: fileText('part', [textStep, { ...textStep, id: 'last', reads: ['first'] }]),
-  nested: fileText('nested', [{ id: 'inside', kind: 'workflow', uses: 'part' }]),
-  change: fileText('change', [{ id: 'edit', kind: 'worker', capability: 'edit' }]),
-  required: fileText('required', [textStep], { ...titleTask, goal: { kind: 'text', required: true } }),
-  untitled: fileText('untitled', [textStep], {}),
-}
-
 test('a Workflow file is refused for a field the schema lacks, a key written twice, or a name that is not its id', () => {
   const text = 'id: one\nversion: 1\ntask:\n  title: { kind: line, required: true }\nsteps:\n  - id: a\n    kind: worker\n    capability: x.y\n    instructions: |\n      Do it.\n'
   assert.deepEqual(parseWorkflow(text, '/w/one.yml'), { id: 'one', version: 1, task: { title: { kind: 'line', required: true } }, steps: [{ id: 'a', kind: 'worker', capability: 'x.y', instructions: 'Do it.\n' }] })
@@ -106,40 +98,9 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(text, '/w/two.yml'), /\/w\/two\.yml holds the id one/)
   assert.equal(workflowSchema.safeParse({ ...workflows.development, steps: [workflows.development!.steps[0], workflows.development!.steps[0]] }).success, false)
   assert.throws(() => parseWorkflow(text + '  - id: a\n    kind: check\n', '/w/one.yml'), /one\.yml[^]*distinct/)
-  const use = { id: 'lane', kind: 'workflow', uses: 'part' }
-  const cases: [unknown[], unknown, RegExp][] = [
-    [[{ ...use, uses: 'missing' }], titleTask, /unknown.*missing/],
-    [[{ ...use, uses: 'nested' }], titleTask, /nested.*workflow step/],
-    [[{ ...use, uses: 'one' }], titleTask, /one.*workflow step/],
-    [[{ ...textStep, id: 'has.dot' }], titleTask, /dot/],
-    [[use, use], titleTask, /distinct/],
-    [[use, { ...textStep, id: 'lane' }], titleTask, /distinct/],
-    [[{ ...use, instructions: 'extra' }], titleTask, /instructions/],
-    [[{ ...use, uses: 'untitled' }], titleTask, /used Workflow untitled[^]*title must be required and of kind line/],
-    ...[titleTask, { ...titleTask, goal: { kind: 'text' } }, { ...titleTask, goal: { kind: 'line', required: true } }].map(task => [[{ ...use, uses: 'required' }], task, /goal.*required.*text/] as [unknown[], unknown, RegExp]),
-  ]
-  const failures = cases.map(([steps, task, reason]) => {
-    const text = fileText('one', steps, task)
-    try { parseWorkflow(text, '/w/one.yml', { ...workflowFiles, one: text }); return 'accepted' }
-    catch (error) { const message = String(error); return message.includes('/w/one.yml') && reason.test(message) ? 'refused' : message }
-  })
-  assert.deepEqual(failures, cases.map(() => 'refused'))
+  assert.throws(() => parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }), '/w/one.yml'), /one\.yml[^]*kind/)
   assert.deepEqual(Object.keys(workflows), ['brainstorm', 'development', 'investigate', 'research', 'review'], 'the Workflows distributed with the Host are the files of the package')
-  assert.deepEqual([workflows.investigate!.version, workflows.research!.version], [2, 4])
-})
-
-test('a Workflow file expands one level in order, prefixes reads and pins only worker and check steps', () => {
-  const steps = [{ ...textStep, id: 'before' }, { id: 'lane', kind: 'workflow', uses: 'part' }, { ...textStep, id: 'after', reads: ['before', 'lane'] }]
-  const expanded = parseWorkflow(fileText('one', steps), '/w/one.yml', workflowFiles)
-  assert.deepEqual(expanded.steps, [
-    { ...textStep, id: 'before' }, { ...textStep, id: 'lane.first' },
-    { ...textStep, id: 'lane.last', reads: ['lane.first'] }, { ...textStep, id: 'after', reads: ['before', 'lane.last'] },
-  ])
-  assert.deepEqual(workflowSchema.parse(expanded), expanded)
-  assert.equal(workflowSchema.safeParse({ ...expanded, steps }).success, false, 'records never hold workflow steps')
-  assert.deepEqual(parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'change' }]), 'one.yml', workflowFiles).steps,
-    [{ id: 'lane.edit', kind: 'worker', capability: 'edit' }])
-  assert.equal(parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'required' }], { ...titleTask, goal: { kind: 'text', required: true } }), 'one.yml', workflowFiles).steps.length, 1)
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version], [3, 5])
 })
 
 test('a prose record carries outputs and ordered reads, then finishes without integration', () => {
@@ -164,6 +125,28 @@ test('a prose record carries outputs and ordered reads, then finishes without in
   assert.equal(fold(recordSchema.parse({ id: 'w', events: [admitted] })).view.project, undefined, 'records without a Project still read')
 })
 
+test('a stored research version 4 keeps its expanded steps, instructions and result', () => {
+  const pinned = JSON.parse(readFileSync(new URL('./fixtures/research-v4.json', import.meta.url), 'utf8'))
+  const record = recordSchema.parse({ id: 'w', events: [{ type: 'admitted', at, key: 'r', request: 'r', task: 'task', workflow: pinned }] })
+  for (const step of ['lane-a.report', 'lane-a.citations', 'lane-b.report', 'lane-b.citations', 'synthesis', 'citations']) {
+    const move = nextMove(fold(record))
+    assert.equal(move.kind, 'worker')
+    if (move.kind !== 'worker') throw new Error('expected Worker move')
+    assert.equal(move.step, step)
+    if (step.endsWith('.report')) assert.deepEqual(move.capabilities, ['research.investigate'])
+    if (step === 'synthesis') assert.deepEqual(move.inputs, [
+      { step: 'lane-a.citations', output: 'output-lane-a.citations' },
+      { step: 'lane-b.citations', output: 'output-lane-b.citations' },
+    ])
+    record.events.push(dispatched(step), { type: 'observed', at, step, attempt: `w.${step}.1`, status: 'succeeded', output: `output-${step}` })
+  }
+  const state = fold(record)
+  assert.equal(state.view.workflow.version, 4)
+  assert.deepEqual(state.admitted.workflow, pinned)
+  assert.equal(state.view.result, 'output-citations')
+  assert.deepEqual(nextMove(state), { kind: 'finish', status: 'succeeded' })
+})
+
 test('admission records require repository, base and Check together', () => {
   for (const fields of [[], ['repository'], ['base'], ['check'], ['repository', 'base'], ['repository', 'check'], ['base', 'check'], ['repository', 'base', 'check']]) {
     const { repository, base, check, ...rest } = admitted
@@ -183,17 +166,6 @@ test('prose Workflows refuse mixed steps and reads that are not unique earlier t
   }
   for (const reads of [['b'], ['missing'], ['a', 'a']]) assert.throws(() => parse([a, { ...b, reads }]), /reads/i)
   assert.throws(() => parse([{ ...a, reads: ['b'] }, b]), /reads/i)
-  const use = { id: 'lane', kind: 'workflow', uses: 'part' }
-  const cases: [unknown[], RegExp][] = [
-    [[{ ...use, uses: 'change' }, { ...b, reads: ['lane'] }], /lane.*last step.*text/],
-    [[use, { id: 'check', kind: 'check' }], /mix/],
-    [[{ ...b, reads: ['lane'] }, use], /reads/],
-    [[use, { ...b, reads: ['lane', 'lane.last'] }], /reads/],
-  ]
-  assert.deepEqual(cases.map(([steps, reason]) => {
-    try { parseWorkflow(fileText('prose', steps), 'prose.yml', workflowFiles); return 'accepted' }
-    catch (error) { return /prose\.yml/.test(String(error)) && reason.test(String(error)) ? 'refused' : String(error) }
-  }), cases.map(() => 'refused'))
 })
 
 test('only a step that produces a text reads a repository', () => {

@@ -136,6 +136,8 @@ export const workView = z
     reason: z.string().optional(),
     workflow: z.object({ id: z.string(), version: z.number().int() }).strict(),
     repository: z.string().optional(),
+    /** The repository tree a text Work reads, separate from a change's base. */
+    source: gitTree.optional(),
     project: z.string().optional(),
     /** The commit the Task was pinned to at admission. */
     base: gitTree.optional(),
@@ -201,16 +203,16 @@ export const operations = {
   }),
   'work.submit': operation({
     summary:
-      'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers a question from sources; research combines two investigations into one report. ' +
+      'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers from repository files at a pinned commit; research asks web sources in two lanes and synthesizes their checked reports. ' +
       'The same request, or the same key, returns the Work already admitted instead of a second one.',
     read: false,
     params: z
       .object({
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
         task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
-        workflow: z.enum(['development', 'brainstorm', 'review', 'investigate', 'research']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; investigate answers a question from sources; research combines two investigations into one report.'),
+        workflow: z.enum(['development', 'brainstorm', 'review', 'investigate', 'research']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; investigate answers from repository files at a pinned commit; research asks web sources in two lanes and synthesizes their checked reports.'),
         project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. A research Task with `round` needs it, and its workspace must name a pull request destination: the Host posts the result there. Omit with repository.'),
-        ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development. It is pinned to a commit at admission.'),
+        ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development and investigate. It is pinned to a commit at admission.'),
         tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),
         replay: slug.optional().describe('Run the Task again as a replay with this label: a Work of its own that is never published and is counted apart by label in the report. The same Task on the same commit with the same label is that Work again.'),
         key: z.string().min(1).optional().describe('An idempotency key. Without one, the request itself is the key; pass a new key to run the same Task again.'),
