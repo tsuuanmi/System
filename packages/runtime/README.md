@@ -15,7 +15,7 @@ service, which holds the token of each Account; and on
 
 | Path | What it is |
 | --- | --- |
-| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change, or an empty directory for a text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
+| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change or for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota or a sign-out from any other failure. |
@@ -37,7 +37,11 @@ result with a reason. The worktree and the Attempt directory are removed whateve
 happens.
 
 For a change step, the Worker reads what its Workflow says of the step (for
-`development`: write the test first), then the Task. It is given the Check it will have to pass, and ends with a
+`development`: write the test first), then the Task. The prompt names the workspace Check command and tells it to run that command
+in its working directory before reporting, fixing the change until it passes.
+When it cannot, it reports the affected criteria as unmet or blocked and says
+what failed. This is a Preflight: the Host still runs the Check on the exact
+candidate, and only that run is a Verdict. Workers never push. It ends with a
 structured result with `status` (`done` or `blocked`), `reason` and `criteria`.
 Each criterion entry holds its `id`, `status` (`met`, `unmet`, `blocked`) and
 nonempty `evidence`. Evidence for `met` names a test, a file and line, or a command
@@ -51,7 +55,11 @@ evidence.
 The Task's fields appear under plain headings in Workflow declaration order,
 with omitted fields absent and criteria listed as `id: requirement`.
 
-For a text step, `<root>/<attempt>/work` is empty, with no git worktree. The prompt
+For a text step, `<root>/<attempt>/work` is empty, with no git worktree, unless the
+request has a `base` (a step that reads a repository, such as `review`): then it is a
+detached worktree of that commit, locked and removed like a change's, and what the
+Worker writes there is thrown away, with no capture. The prompt names the commit and,
+after the inputs, carries the `evidence` the Host pinned under `Evidence:`. The prompt
 says the Worker writes a text, changes no repository and keeps nothing written to
 disk. It carries the step, what the Workflow says of it, any Memory, the Task,
 then each input in order under `Text of step <id>:`. It ends by asking for the whole
@@ -61,7 +69,9 @@ where the change schema requires exactly `status`, `reason` and `criteria`. A mi
 invalid; the controller checks whether it is blank or too large. A `blocked`
 result fails with its reason. The Account, environment, sandbox, usage, Quota
 reading, log and stored prompt are carried as for a change step; Claude Code's
-sandbox settings have no git guards for a text step. Cancel, time limit and turn
+sandbox settings have git guards for a text step only when it has a `base`.
+Each result carries `model`, the model passed to the CLI (`--model`, `-m`), and
+absent when the CLI chose its own; the Attempt's record holds it. Cancel, time limit and turn
 failure have the same order, and the whole Attempt directory is always removed.
 
 ## The row
@@ -224,6 +234,11 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 
 ### Known limits
 
+- A process that clears its environment is invisible to the Attempt mark. Settlement
+  requires Linux `/proc`; without it the answer is false. A process that hides its
+  environment from its own user is not seen. The mark is cleanup identity, not
+  containment against a hostile process.
+
 - **With the sandbox off, a command the Worker runs can read and write whatever
   the operator can**, the Host home and the credentials file included. Only
   approved workspaces that hold nothing sensitive.
@@ -371,3 +386,20 @@ Attempt on the same Account.
 node --test "packages/runtime/tests/*.test.ts"                           # about 15 s
 SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts # the real CLI: a few cents, needs the login
 ```
+
+## Settlement after a restart
+
+Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by
+its children. Quota reads carry no Attempt mark. The ports implement
+`settle(attempt)` using the shared helper in `work/src/processes.ts`: scan this
+user's `/proc/<pid>/environ`, send TERM to marked processes, then KILL after a
+one-second grace, and confirm only when a fresh scan finds none. Only
+processes whose environment this user can read are looked at: a process that
+hides its environment from its own user is not seen and never keeps an Attempt
+unconfirmed. Where the processes cannot be listed at all, the answer is false and
+the controller retains ownership and retries.
+
+
+The Codex Worker's `login` is the resolved login directory. Claude Code uses the
+credential name for a configured Account and `claude-code/operator` for the
+operator's own login; aliases of one login therefore share its single Attempt.

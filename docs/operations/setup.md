@@ -69,10 +69,20 @@ with one entry for each row the
      config:
        workspaces:
          - path: /home/me/workspaces/System
+           pullRequest: { remote: origin, base: dev }
            check:
              name: check
              run: corepack pnpm install --frozen-lockfile && node --run check
    ```
+
+   `pullRequest` is optional; when present, both `remote` and `base` are required.
+   Nothing is inferred. The named git remote must have a GitHub URL, and the Host's
+   environment must let `git` fetch and push its branches and a signed-in `gh`
+   list, view, create draft pull requests and post comments in that repository.
+   The Host passes the repository explicitly to `gh`. Install `gh` on the Host's
+   `PATH` and sign in with `gh auth login`; missing or signed-out `gh` fails a
+   publishing try, without preventing the Host from starting. Without a destination,
+   the Work keeps a local branch and says why no pull request was opened.
 
    List only workspaces that hold no sensitive data
    ([ADR-0009](../decisions/ADR-0009-development-phase.md)). The
@@ -118,8 +128,10 @@ with one entry for each row the
    Both routes offer the same operations and neither asks for a confirmation.
    Submit once and keep the Work ID; `work show` reopens the Work from any
    session. A Work that passes its Check leaves the branch `system/<work id>` in
-   the repository, at the candidate; nothing is pushed or merged, and its
-   `acceptance` stays `unverified`.
+   the repository at the candidate. With a destination the Host then pushes it and
+   opens a draft pull request. `work show` reports publishing attempts and live
+   state; `system work publish --work <id>` retries a failed try. The Host never
+   merges, and `acceptance` stays `unverified`. See [review and repairs](work-and-clients.md#from-a-work-to-dev).
 
 ## Add an Account
 
@@ -239,7 +251,10 @@ recommends one course.
    ```
 
    A Codex Account takes the same field. Restart the Host; `worker list` shows
-   what each Worker offers.
+   what each Worker offers. For a [review](work-and-clients.md#ask-for-a-review), give
+   the capability `review.finding` to at least two Accounts, or to one that never
+   writes: every Account of a Host may write, and a review goes only to a login that
+   wrote no Attempt of the change it reads.
 
 2. **Submit**, with no repository. Write `brainstorm.yml`:
 

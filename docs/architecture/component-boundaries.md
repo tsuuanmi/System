@@ -99,9 +99,11 @@ not loaded. Nothing is deleted.
   enabled Sandbox row is not evidence that sensitive-data isolation works.
 - **No operator Approval yet.** Every operation of the caller contract runs when
   it is called, through MCP or the command line, without a confirmation, a hold
-  or an Approval record. Integration is a local branch; a Work cannot push,
-  publish or cause an external Effect. Approval returns before a Work can do any
-  of those, and before sensitive Work is admitted.
+  or an Approval record. After recording the final result, the Host may publish
+  the passed candidate as a draft pull request to the workspace's explicit
+  destination. The Task must be fit to publish, Memory is excluded, and the
+  Coordinator reviews and merges ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)).
+  Approval returns before other external Effects or sensitive Work are admitted.
 - **Also off as merge gates:** the documentation checker, package-layer tests,
   the upgrade rehearsal, the Item anchor rule, gate paths and the citation ratio.
 

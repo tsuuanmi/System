@@ -29,7 +29,7 @@ if (command === 'check') {
       writeFileSync(join(home, 'silent'), String(silent - 1))
       await new Promise((done) => setTimeout(done, 5000))
     }
-    return { ready: true, ...(existsSync(join(home, 'legacy')) ? {} : { root, pid: process.pid }), rows: [], works: { total: running(), running: running() } }
+    return { ready: true, ...(existsSync(join(home, 'legacy')) ? {} : { root, pid: process.pid }), rows: [], slots: 1, unconfirmed: [], works: { total: running(), running: running() } }
   })
   process.on('SIGTERM', () => void served.close().then(() => process.exit(0)))
   setInterval(() => {}, 1000)

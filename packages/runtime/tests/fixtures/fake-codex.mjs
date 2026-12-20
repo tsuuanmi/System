@@ -21,7 +21,7 @@ else await exec()
 async function appServer() {
   const home = process.env.CODEX_HOME
   const plan = JSON.parse(readFileSync(`${home}/app-server.json`, 'utf8'))
-  writeFileSync(`${home}/app-server-seen.json`, JSON.stringify({ argv, codexHome: home, pid: process.pid, canary: process.env.SYSTEM_TEST_CANARY }))
+  writeFileSync(`${home}/app-server-seen.json`, JSON.stringify({ argv, codexHome: home, pid: process.pid, canary: process.env.SYSTEM_TEST_CANARY, attempt: process.env.SYSTEM_ATTEMPT }))
   const reply = (message) => process.stdout.write(`${JSON.stringify(message)}\n`)
   let initialized = false
   for await (const text of createInterface({ input: process.stdin })) {

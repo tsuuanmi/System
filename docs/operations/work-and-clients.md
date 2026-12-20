@@ -88,24 +88,125 @@ that changed nothing has no commit.
 
 ## From a Work to `dev`
 
-A Work that changed a repository has one pull request, which is its record
-([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). The Host does not open
-it yet, so the Coordinator does, in the shape the Host will use:
+For a workspace with a [pull request destination](setup.md#carry-a-work), the
+Host records the finished Work and its branch, then pushes the candidate that
+passed its Check and opens a draft pull request to the configured base
+([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). It uses the Task's
+title. The Markdown body starts with `System Host: Work <id>` and has Task,
+Worker's report, Check and Work sections. The Task's paragraphs, lists and
+criterion IDs follow the Workflow's declared order, unchanged; its title is
+already the pull request title and is the first field in a repair comment.
+Worker statements are inert fenced text: mentions, issue references and markup
+cannot act on GitHub. Only Worker statements have paths mapped to repository
+paths or redacted for other absolute paths; a path under the home or the temporary
+directory is redacted wherever it stands, and so is one in the title. Memory is excluded:
+a line of it that a Worker's statement quotes verbatim (at least 20 characters) is posted
+as `[line of the Memory]`; a paraphrase is not caught. The Check gives
+its name, Verdict, commit, command and seconds; Work gives the ID, Workflow and
+version, tier, base commit, and each Attempt's Worker and usage in tokens,
+minutes and cost when supplied.
 
-1. The Work ended `succeeded` and its Check Verdict is a pass. Its candidate is the
-   local branch `system/<work id>`. A Work that failed, or one that changes no
-   repository, gets no pull request.
-2. Push that branch and open a draft pull request to `dev`. The title is the Task's.
-   The body holds the Task, what the Worker reported, the Check Verdict, the Work ID
-   and the cost. Leave out the Memory and anything that may not be published.
-3. Review on the pull request with a comment review. The first line of a comment an
-   agent writes names its role and its model, such as `**Coordinator (model name)**`.
-   Post your own proof of the tests there too: what you ran for real, and every
-   test the change deleted, skipped, loosened or isolated.
-4. To fix what a review found, submit a repair: a Task that names the Work, with
-   the pull request's branch as its ref. Push its candidate to the same branch.
-5. When the check named `check` has passed and no conversation is open, mark the
-   pull request ready, merge it by squash and delete the branch.
+1. Reopen with `system work show --work <id>`. Read the Work's result and the
+   `publication` attempts separately. Its number and URL are recorded; its
+   open, draft, closed or merged state is read from GitHub for this response.
+   An unreachable GitHub gives unknown with the reason, leaving the Work readable.
+2. If publishing failed, fix the reported cause and run
+   `system work publish --work <id>` (MCP: `work_publish`). No timer retries it.
+   The Host finds an existing pull request before creating anything and never
+   replaces a closed or merged one. Multiple matches or another base stop the try.
+3. Review on the pull request with a comment review. The first line of a comment
+   an agent writes names its role and model, such as `**Coordinator (model name)**`.
+   Post proof of the tests: what ran for real, and each test deleted, skipped,
+   loosened or isolated.
+4. To fix what review found, submit a new development Task with `repairs: <work id>`
+   naming the Work that owns the pull request. Omit `ref`: the Host fetches and pins
+   its remote head, including human commits. A passed repair pushes to that branch
+   and posts one comment with its own Task and evidence. If the branch moved after
+   admission, a plain push is refused; submit a new repair. Nothing is forced.
+5. When the check named `check` has passed and no conversation is open, the
+   Coordinator marks the pull request ready and squash-merges it. The Host never
+   merges, deletes a remote branch, or edits or closes a pull request.
+
+A workspace without a destination keeps a local branch and says why no pull
+request was opened. There the Coordinator may push the branch and open the draft
+by hand, with the same body described above. Failed Works, failed Checks and
+Workflows that change no repository publish nothing.
+
+## Ask for a review
+
+`review` is a Workflow that changes no repository. A Worker whose login wrote no
+Attempt of the change reads a pull request the Host recorded, at its head, against
+the Task, and the Host posts its text as one comment. A Coordinator submits it after
+a pull request is opened, and again after a repair or a human commit; the Host
+starts none.
+
+1. **Let an Account take it.** Give the capability `review.finding` to an Account
+   other than the one that writes ([setup](setup.md#carry-a-work)).
+2. **Submit.** Write `review.yml` with `title`, `reviews: <work id>` and optionally
+   `context` (what to look at), then
+   `system work submit --workflow review --task review.yml`. Give no repository or
+   ref. The Host refuses a Work that is unknown, has no recorded pull request or
+   whose pull request is not open, and pins the head it reads.
+3. **Read it.** `system work show --work <id>` gives the pull request, the comment's
+   URL and the model that wrote the review. The comment's first line names the role,
+   the Worker, its model, the review Work and the head. If posting failed, fix the
+   cause and run `system work publish --work <id>`; it posts one comment only.
+
+A review informs whoever merges: it says whether each criterion's evidence holds,
+what was run for real, which tests were deleted, skipped, loosened or isolated, and
+ranked findings. It is no Verdict, merges nothing and blocks nothing; the Coordinator
+still decides. It is about the head it read: a later push needs a new review. With
+only the writer's Account offering the capability, the Work fails and says so.
+
+## Run a recorded Task again
+
+`system work submit --replay <label> ...` runs a Task again as a replay: the same Task on the same commit is a Work of its own under each label, and the same label finds that Work again. The Host carries it like any Work (the Worker, the Check, the branch `system/<work id>` in the repository) and publishes nothing, whatever the workspace names; `work show` gives `replay` with the label. A `review` and a repair cannot be replays. The [replay set](../../.agents/replay/README.md) holds recorded Tasks with their base commits.
+
+## Read the report
+
+`system work report [--since <time>] [--until <time>]` (the MCP tool `work_report`) gives one JSON object for
+a period. A Work is in the period by its admission time: at or after `since`, before `until`; without bounds,
+every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of that day in UTC) or a date and a time
+that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
+read once for each pull request the period recorded (`gh` missing or signed out leaves each of them under
+`pullRequests.unknown` with the reason, and the rest of the report is given). It stores nothing.
+
+A pull request and the Works on it are one group: the Work that opened it and each repair that names that Work. A repair is counted when it names the Work that opened the pull request, whether or
+not its own commit reached the pull request: a repair that failed is still a repair Task of that pull request, in
+`repairWorks`, in `mergedWithoutRepair` and in the cost.
+
+- `works`: how many, by Workflow and by status.
+- `pullRequests`: recorded, and open, merged and closed now; `mergedWithoutRepair`; `repairWorks` and
+  `repairsPerPullRequest`; `unknown`.
+- `acceptedOutcomes`: the groups whose pull request is merged, and the input tokens, output tokens, cost and
+  Worker time of every Worker Attempt of those groups, failed ones and repairs included. A figure a Runtime did
+  not report is not guessed: `attemptsWithoutUsage` says how many Attempts reported nothing, and
+  `attemptsWithoutCost` how many reported usage and no `costUsd`. The cost is the sum of what was reported, so a
+  `costUsd` of 0 beside an `attemptsWithoutCost` above 0 is a cost not reported, not a free run. The same fields are
+  in the `cost` of each entry of `replays`.
+- `criteria`: counted over the first Works of the period, the Works that start from a commit of a repository and
+  are no repair. For each, the criteria of the report of its last Worker Attempt that gave one: `declared` is how
+  many, `met` how many say `met`. A first Work without any report is in `worksWithoutReport`, and its criteria are
+  in neither figure. It is the Workers' own statement, not a Verdict, and it moves only with the Works that failed
+  on a criterion: the Host fails a Work whose report says a criterion is not met, and that Work opens no pull
+  request.
+- `timeToMerge`: for merged groups, from the first Work's admission to the merge time the git host gives
+  (`count`, `medianMs`, `longestMs`).
+- `failures`: the failed Works by class, with their IDs: `criterion-not-met`, `check-failed`,
+  `check-no-verdict`, `attempt-lost`, `no-worker` (out of quota, signed out, none capable, the writer of the
+  change under review, or the Host could not carry out the move to a Worker: the Worker step is still pending and
+  the record does not tell the two apart), `branch-not-made` (also a Work whose steps all succeeded and that
+  produced no candidate), and `other` with its reason. The class is read from the record's
+  steps, Attempts and Verdict, not from the words of a reason.
+
+- `replays`: one entry for each label of the period, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works` and `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and `cost` as `acceptedOutcomes` gives it over every Worker Attempt of those Works. A replay is never published and is in none of the other figures; two labels side by side are the comparison.
+
+A `review` Work is counted in `works` and in no group, and its cost is not a group's. What the report cannot know:
+a Work without a pull request (a prose Work, or a workspace without a destination) is counted as a Work and
+nowhere else, because the Host does not know whether its result was used; and Operator acts are not in it,
+because no record holds them yet: a Coordinator counts them at each release. A group is in the period by the Work that opened its pull
+request and holds every repair that names that Work, whenever it was admitted; `works` counts each Work by its own
+admission, so a repair in the period whose first Work is before it is in `works` and in no group.
 
 ## Client compatibility
 

@@ -105,10 +105,11 @@ test('the command sees none of the Host environment: its own HOME inside the scr
   process.env.SYSTEM_TEST_CANARY = 'canary-value'
   t.after(() => delete process.env.SYSTEM_TEST_CANARY)
   const result = await runner({ env: { EXTRA: 'yes' } }).run(request(trees[0]!, check('env; echo "CWD=$(pwd)"')))
+  assert.equal(result.stdout.includes(`SYSTEM_ATTEMPT=${request(trees[0]!, check('')).attempt}`), true)
   const lines = result.stdout.trim().split('\n')
   const env = Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
   assert.ok(!result.stdout.includes('canary'))
-  const allowed = new Set(['PATH', 'HOME', 'LANG', 'CI', 'SYSTEM_CHECK_NAME', 'EXTRA', 'CWD', 'PWD', 'SHLVL', '_', 'OLDPWD'])
+  const allowed = new Set(['PATH', 'HOME', 'LANG', 'CI', 'SYSTEM_CHECK_NAME', 'SYSTEM_ATTEMPT', 'EXTRA', 'CWD', 'PWD', 'SHLVL', '_', 'OLDPWD'])
   assert.deepEqual(Object.keys(env).filter((k) => !allowed.has(k)), [])
   assert.deepEqual([env.PATH, env.CI, env.SYSTEM_CHECK_NAME, env.EXTRA], [process.env.PATH, '1', 'unit', 'yes'])
   const scratch = dirname(env.CWD!)

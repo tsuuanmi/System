@@ -29,7 +29,7 @@ const view: Result<'work.show'> = {
 /** Handlers that record what they were given. */
 function handlers(seen: unknown[] = []): Handlers {
   return {
-    'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], works: { total: 0, running: 0 } }),
+    'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], works: { total: 0, running: 0 } }),
     'work.submit': (params) => {
       seen.push(params)
       return { work: 'work:1', status: 'running', base, key: params.key ?? 'derived', duplicate: false }
@@ -38,7 +38,12 @@ function handlers(seen: unknown[] = []): Handlers {
       if (work !== 'work:1') throw new ApiError('not_found', `no Work ${work}`)
       return view
     },
+    'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
     'work.list': () => ({ works: [] }),
+    'work.report': (params) => {
+      seen.push(params)
+      return { works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], replays: [] }
+    },
     'worker.list': () => ({ workers: [] }),
     'artifact.read': () => {
       throw new Error('the store is on fire')
@@ -101,7 +106,17 @@ test('parameters that do not fit the contract never reach the handler', async (t
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'a text Task' }), code('invalid_params'))
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'x', surprise: true }), code('invalid_params'))
   await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: 'x', workflow: 'research' }), code('invalid_params'))
+  await assert.rejects(request(path, 'work.submit', { repository: '/repo', task: {}, replay: 'Not a slug' }), (error: unknown) => code('invalid_params')(error) && /replay/.test((error as Error).message))
   assert.deepEqual(seen, [])
+  await assert.rejects(request(path, 'work.report', { since: 'yesterday' }), code('invalid_params'))
+  await assert.rejects(request(path, 'work.report', { until: '' }), code('invalid_params'))
+  for (const bound of ['2026-12-01T00:00:00', '2026-12-01 00:00', '5', 'yesterday']) {
+    for (const key of ['since', 'until']) await assert.rejects(request(path, 'work.report', { [key]: bound }), (error: unknown) => code('invalid_params')(error) && /zone|Z or an offset/.test((error as Error).message))
+  }
+  assert.deepEqual(seen, [])
+  const bounds = ['2026-12-01', '2026-12-01T00:00:00Z', '2026-12-01T08:30:00+07:00', '2026-12-01T00:00:00.000Z']
+  for (const bound of bounds) for (const key of ['since', 'until']) await call(path, 'work.report', { [key]: bound })
+  assert.deepEqual(seen, bounds.flatMap((bound) => [{ since: bound }, { until: bound }]))
 })
 
 test('an error keeps its code across the socket: unknown operation, not found, and a handler that throws', async (t) => {
@@ -155,7 +170,7 @@ test('serve replaces the socket file of a dead Host, answers several requests on
     socket.write('{"jsonrpc":"2.0","id":"a","method":"host.status"}\nnot json\n{"jsonrpc":"2.0","id":7,"method":"work.list","params":{}}\n')
   })
   const byId = new Map(replies.map((line) => [(JSON.parse(line) as { id: unknown }).id, JSON.parse(line) as { result?: unknown; error?: { code: number } }]))
-  assert.deepEqual(byId.get('a')?.result, { ready: true, root: '/r', pid: 1, rows: [], works: { total: 0, running: 0 } })
+  assert.deepEqual(byId.get('a')?.result, { ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], works: { total: 0, running: 0 } })
   assert.deepEqual(byId.get(7)?.result, { works: [] })
   assert.equal(byId.get(null)?.error?.code, -32700)
 
@@ -174,7 +189,7 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
-  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.list', 'worker.list', 'artifact.read'])
+  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.publish', 'work.list', 'work.report', 'worker.list', 'artifact.read'])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)

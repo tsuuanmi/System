@@ -10,6 +10,12 @@ import { z } from 'zod'
 const id = z.string().min(1)
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
 const count = z.number().int().nonnegative()
+const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not a slug')
+/** A bound of a period: a date alone (the start of that day in UTC), or a date and a time that ends with `Z` or an offset. */
+const time = z
+  .string()
+  .refine((value) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2}))?$/.test(value), 'not a time: write a date alone (2026-12-01, UTC) or a time with its zone, ending with Z or an offset (2026-12-01T08:30:00+07:00)')
+  .refine((value) => !Number.isNaN(Date.parse(value)), 'not a time')
 
 /** An exact state of a repository. `parent` is the commit a captured change was made on. */
 export const gitTree = z.object({ repository: z.string(), commit: sha, tree: sha, parent: sha.optional() }).strict()
@@ -67,6 +73,8 @@ export const attemptView = z
     output: id.optional(),
     /** What the Attempt cost, as the Runtime reported it. Absent when it reported nothing. */
     usage: usage.optional(),
+    /** The model the Runtime passed to its CLI for this Attempt; absent when it passed none. */
+    model: z.string().optional(),
   })
   .strict()
 
@@ -98,6 +106,24 @@ export const checkVerdict = z
   .strict()
 export type CheckVerdict = z.infer<typeof checkVerdict>
 
+/** Pinned workspace destination; both fields are required together. */
+export const pullRequestDestination = z.object({ remote: z.string().min(1).regex(/^[^\s-][^\s]*$/), base: z.string().min(1).regex(/^[^\s-][^\s]*$/) }).strict()
+export const publicationAttempt = z.object({
+  at: z.string(), outcome: z.enum(['opened', 'found', 'failed']), reason: z.string().optional(),
+  commit: sha.optional(), number: count.optional(), url: z.string().optional(),
+  /** The URL of the comment a review Work posted. */
+  comment: z.string().optional(),
+}).strict()
+export const publicationView = z.object({
+  destination: pullRequestDestination.optional(), owner: id.optional(),
+  attempts: z.array(publicationAttempt), number: count.optional(), url: z.string().optional(),
+  repository: z.string().optional(),
+  /** The URL of the one comment a review Work posted on the pull request. */
+  comment: z.string().optional(),
+  /** Observed only for this response, never stored. */
+  state: z.enum(['open', 'draft', 'closed', 'merged', 'unknown']).optional(), reason: z.string().optional(),
+}).strict()
+
 export const workView = z
   .object({
     id,
@@ -122,6 +148,12 @@ export const workView = z
     candidate: gitTree.optional(),
     result: id.optional(),
     check: checkVerdict.optional(),
+    repairs: id.optional(),
+    /** The label of a replay: the Work runs a recorded Task again and is never published. */
+    replay: slug.optional(),
+    /** A review Work: the Work whose pull request it reads, the pull request, and the head it was pinned to. */
+    reviews: z.object({ work: id, number: count, url: z.string(), head: sha, mergeBase: sha }).strict().optional(),
+    publication: publicationView.optional(),
     /** `none` for prose; `blocked` when the Check failed; `done` when the candidate is on `branch`. */
     integration: z.object({ state: z.enum(['none', 'pending', 'blocked', 'done']), branch: z.string().optional() }).strict(),
     /** No Verifier has judged the outcome. A passing Check is not a verified outcome. */
@@ -165,7 +197,7 @@ export const operations = {
     summary: 'Report whether the Host is ready, the directory its code runs from, the rows its Profile mounted, and how many Works it holds.',
     read: true,
     params: z.object({}).strict(),
-    result: z.object({ ready: z.boolean(), root: z.string(), pid: z.number().int().positive(), rows: z.array(rowView), works: z.object({ total: count, running: count }).strict() }).strict(),
+    result: z.object({ ready: z.boolean(), root: z.string(), pid: z.number().int().positive(), rows: z.array(rowView), slots: z.union([z.literal(1), z.literal(2)]), unconfirmed: z.array(z.string()), works: z.object({ total: count, running: count }).strict() }).strict(),
   }),
   'work.submit': operation({
     summary:
@@ -176,10 +208,11 @@ export const operations = {
       .object({
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
         task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
-        workflow: z.enum(['development', 'brainstorm']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis.'),
+        workflow: z.enum(['development', 'brainstorm', 'review']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work.'),
         project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. Omit with repository.'),
         ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development. It is pinned to a commit at admission.'),
         tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),
+        replay: slug.optional().describe('Run the Task again as a replay with this label: a Work of its own that is never published and is counted apart by label in the report. The same Task on the same commit with the same label is that Work again.'),
         key: z.string().min(1).optional().describe('An idempotency key. Without one, the request itself is the key; pass a new key to run the same Task again.'),
       })
       .strict(),
@@ -191,11 +224,58 @@ export const operations = {
     params: z.object({ work: id.describe('The Work ID from the receipt.') }).strict(),
     result: workView,
   }),
+  'work.publish': operation({
+    summary: 'Try publishing a finished Work’s passed candidate to its recorded pull request destination, safely finding an existing pull request first.',
+    read: false,
+    params: z.object({ work: id.describe('The Work ID to publish.') }).strict(),
+    result: workView,
+  }),
   'work.list': operation({
     summary: 'List the Works the Host holds, newest first.',
     read: true,
     params: z.object({}).strict(),
     result: z.object({ works: z.array(z.object({ id, status: workStatus, repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()) }).strict(),
+  }),
+  'work.report': operation({
+    summary:
+      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, and why Works failed; replays are counted apart, by label. ' +
+      'Computed from the Work records and the git host when asked; nothing is stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
+    read: true,
+    params: z.object({ since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'), until: time.optional().describe('Include Works admitted before this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).') }).strict(),
+    result: z
+      .object({
+        works: z.object({ total: count, byWorkflow: z.record(z.string(), count), byStatus: z.object({ succeeded: count, failed: count, running: count }).strict() }).strict(),
+        pullRequests: z
+          .object({
+            recorded: count, open: count, merged: count, closed: count, mergedWithoutRepair: count, repairWorks: count, repairsPerPullRequest: z.number().nonnegative(),
+            /** Pull requests whose state the git host could not give, with the Work that opened each and why. They are in no count of a state. */
+            unknown: z.array(z.object({ work: id, url: z.string().optional(), reason: z.string() }).strict()),
+          })
+          .strict(),
+        acceptedOutcomes: z
+          .object({ count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attempts: count, attemptsWithoutUsage: count, attemptsWithoutCost: count })
+          .strict(),
+        criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
+        timeToMerge: z.object({ count, medianMs: z.number().optional(), longestMs: z.number().optional() }).strict(),
+        failures: z.array(
+          z.object({ class: z.enum(['criterion-not-met', 'check-failed', 'check-no-verdict', 'attempt-lost', 'no-worker', 'branch-not-made', 'other']), works: z.array(id), reason: z.string().optional() }).strict(),
+        ),
+        /** Replays of the period, one entry for each label; they are in none of the figures above. */
+        replays: z.array(
+          z
+            .object({
+              label: slug,
+              works: count,
+              byStatus: z.object({ succeeded: count, failed: count, running: count }).strict(),
+              failed: z.array(id),
+              criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
+              checksPassed: count,
+              cost: z.object({ count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attempts: count, attemptsWithoutUsage: count, attemptsWithoutCost: count }).strict(),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
   }),
   'worker.list': operation({
     summary:

@@ -13,7 +13,9 @@ generated from this table, so the two always offer the same operations. Built on
 | `host.status` | No | Whether the Host is ready, the rows its Profile mounted, how many Works it holds. |
 | `work.submit` | Yes | Admits a Work: `task` (an object matching its Workflow), `workflow` (`development` by default, or `brainstorm`), `tier` (`economy`, `standard` or `frontier`), `key`. Development requires `repository`, with optional `ref` (default `HEAD`); its receipt names the exact base. Brainstorm refuses `repository` and `ref`, accepts an optional approved workspace name as `project` for its Memory, and has no base in its receipt. The same request again returns the same Work with `duplicate: true`. |
 | `work.show` | No | One Work by its ID: status, the tier it was submitted with, what it waits for, its steps and Attempts (including each change Attempt’s criterion `report`), its Project name when pinned, the candidate or text `result`, the Check result, the integration and the events. A prose Work has no repository, base, candidate or Check Verdict; each Attempt names its text Artifact as `output`, and the last step's output is the Work's `result`, with `integration.state: none`. |
+| `work.publish` | Yes | Tries the draft pull request Effect for a finished candidate that passed its Check, returning the Work with its publishing outcome. |
 | `work.list` | No | Every Work, newest first. |
+| `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host; `since` and `until` (times) bound the period by admission, and nothing is stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `worker.list` | No | The Workers ready on the Host: what each offers, its `state` (`headroom`, `blind`, `over` the quota ceiling or `signed-out`), the last Quota reading, and `until` when it is over. |
 | `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. |
 
@@ -47,3 +49,7 @@ report rules live in [work](../work/README.md#the-task-and-criterion-report).
 
 `node --test packages/api/tests/api.test.ts` runs the contract over a real socket
 in a temporary directory.
+
+`work.show` returns durable publishing attempts and the recorded destination, pushed commit,
+number and URL, with current pull request state read from GitHub for that response.
+An unreachable GitHub gives unknown with the reason; it does not hide the Work.

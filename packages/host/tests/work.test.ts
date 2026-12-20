@@ -5,11 +5,12 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Result } from '@system/api'
+import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, socketPath } from '@system/api/socket'
 import { connect } from '../../mcp/tests/support/client.ts'
 
@@ -25,7 +26,7 @@ function git(cwd: string, ...args: string[]): string {
 const branchOf = (repo: string, work: string) => spawnSync('git', ['rev-parse', '--verify', '--quiet', `refs/heads/system/${work}`], { cwd: repo, encoding: 'utf8' }).stdout.trim()
 
 /** A Host home and a repository it may work in, whose Check is its tests. The Worker's CLI is the stand-in, on the `accounts` given. */
-function site(t: TestContext, accounts: object[] = []): { dir: string; home: string; repo: string } {
+function site(t: TestContext, accounts: object[] = [], slots = 1, publish = false): { dir: string; home: string; repo: string } {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-e2e-')))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const home = join(dir, 'home')
@@ -36,9 +37,19 @@ function site(t: TestContext, accounts: object[] = []): { dir: string; home: str
   writeFileSync(join(repo, 'README.md'), 'A repository for the tests.\n')
   git(repo, 'add', '--all')
   git(repo, 'commit', '--quiet', '-m', 'first')
+  if (publish) {
+    const remote = join(dir, 'remote.git')
+    git(repo, 'init', '--bare', remote)
+    git(repo, 'remote', 'add', 'origin', 'https://github.com/test/project.git')
+    git(repo, 'config', `url.${remote}.insteadOf`, 'https://github.com/test/project.git')
+    git(repo, 'push', 'origin', 'main:dev')
+    mkdirSync(join(home, 'bin'))
+    symlinkSync(resolve(import.meta.dirname, '../../work/tests/fixtures/gh.mjs'), join(home, 'bin', 'gh'))
+    writeState(join(home, 'github.json'), { remote, prs: [], calls: [] })
+  }
   // The operator's settings: YAML, of which JSON is a part.
   const settings = [
-    { id: 'work', config: { workspaces: [{ path: repo, check: { name: 'tests', run: 'node --test', timeoutSeconds: 120 } }] } },
+    { id: 'work', config: { slots, workspaces: [{ path: repo, ...(publish ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}), check: { name: 'tests', run: 'node --test', timeoutSeconds: 120 } }] } },
     { id: 'claude-code', config: { command: fakeClaude, root: join(dir, 'attempts'), accounts } },
   ]
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
@@ -47,7 +58,7 @@ function site(t: TestContext, accounts: object[] = []): { dir: string; home: str
 
 const environment = (home: string) => {
   const { SYSTEM_HOME: _system, DSH_HOME: _dsh, ...rest } = process.env
-  return { ...rest, SYSTEM_HOME: home }
+  return { ...rest, SYSTEM_HOME: home, PATH: `${join(home, 'bin')}:${rest.PATH}`, FAKE_GH_HOST: home, FAKE_GH_STATE: join(home, 'github.json') }
 }
 const host = (home: string, command: string) => spawnSync(process.execPath, [launcher, command], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
 const system = (home: string, ...args: string[]) => spawnSync(process.execPath, [commandLine, ...args], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
@@ -58,7 +69,12 @@ async function serve(t: TestContext, home: string): Promise<ChildProcess> {
   const child = spawn(process.execPath, [launcher, 'serve'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
   let stderr = ''
   child.stderr.on('data', (chunk) => (stderr += chunk))
-  t.after(() => void child.kill('SIGKILL'))
+  t.after(async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return
+    child.kill('SIGTERM')
+    const timer = setTimeout(() => child.kill('SIGKILL'), 10_000)
+    try { await exited(child) } finally { clearTimeout(timer) }
+  })
   await new Promise<void>((ready, fail) => {
     const timer = setTimeout(() => fail(new Error(`the Host did not start: ${stderr}`)), 60_000)
     child.stdout.once('data', () => (clearTimeout(timer), ready()))
@@ -108,6 +124,7 @@ test('a caller submits a Task through MCP: a Worker changes a worktree, the Chec
   assert.equal(branchOf(repo, view.id), view.candidate.commit)
   assert.equal(git(repo, 'show', `system/${view.id}:sum.mjs`), 'export const sum = (a, b) => a + b')
   assert.deepEqual([git(repo, 'rev-parse', 'HEAD'), git(repo, 'status', '--porcelain'), git(repo, 'worktree', 'list').split('\n').length], [base, '', 1], "the operator's checkout is as it was")
+  assert.match(view.publication?.reason ?? '', /workspace names no destination/)
   assert.equal(view.acceptance, 'unverified', 'a passing Check is not a verified outcome')
   assert.equal(JSON.parse(system(home, 'artifact.read', '--artifact', view.memory!).stdout).text, 'The Check needs Node 24.\n', 'the Memory is pinned as an Artifact')
   const told = (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text
@@ -201,16 +218,10 @@ test('a candidate that fails the Check is not integrated: the Work fails and no 
 })
 
 test('a Host killed under a running Attempt comes back with the same Work, its Attempt marked lost, and carries on with the next Work', { timeout: 240_000 }, async (t) => {
-  const { dir, home, repo } = site(t)
+  const { dir, home, repo } = site(t, [], 2)
   const pids = join(dir, 'pids')
-  t.after(() => {
-    for (const pid of existsSync(pids) ? (JSON.parse(readFileSync(pids, 'utf8')) as number[]) : []) {
-      try {
-        process.kill(pid, 'SIGKILL')
-      } catch {}
-    }
-  })
   const first = await serve(t, home)
+  assert.equal((await call(socketPath(home), 'host.status', {})).slots, 2)
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Never finishes.', { mode: 'hang', pids }) })
   for (let waited = 0; !existsSync(pids) && waited < 60_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
   assert.equal((await call(socketPath(home), 'work.show', { work: receipt.work })).waiting, 'the Worker claude-code/1 on step implement')
@@ -219,12 +230,21 @@ test('a Host killed under a running Attempt comes back with the same Work, its A
   await exited(first)
   await assert.rejects(call(socketPath(home), 'work.show', { work: receipt.work }), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
 
+  for (const pid of JSON.parse(readFileSync(pids, 'utf8')) as number[]) {
+    process.kill(pid, 0)
+    assert.ok(!readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.startsWith('Z'), 'the Attempt outlived the killed Host')
+  }
   await serve(t, home)
   const view = await finished(home, receipt.work)
   assert.equal(view.id, receipt.work)
   assert.equal(view.status, 'failed')
   assert.equal(view.steps[0]!.attempts[0]!.status, 'lost')
   assert.equal(view.reason, 'the Host stopped while the Attempt was running')
+  for (const pid of JSON.parse(readFileSync(pids, 'utf8')) as number[]) {
+    let running = false
+    try { running = !readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.startsWith('Z') } catch {}
+    assert.equal(running, false, `the new Host ended process ${pid}`)
+  }
   const next = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
   assert.equal((await finished(home, next.work)).status, 'succeeded')
 })
@@ -253,6 +273,7 @@ test('a brainstorm Work without a repository stores its synthesis and gives it b
   assert.equal(submitted.isError, undefined, JSON.stringify(submitted.content))
   const view = await finished(home, submitted.structuredContent.work)
   assert.equal(view.status, 'succeeded', view.reason)
+  await assert.rejects(call(socketPath(home), 'work.publish', { work: view.id }), /candidate.*passed/)
   assert.deepEqual([view.candidate, view.check, view.integration], [undefined, undefined, { state: 'none' }])
   assert.ok(view.result)
   assert.equal((await caller.call('artifact_read', { artifact: view.result })).structuredContent.text, texts.synthesis)
@@ -288,4 +309,90 @@ test('invalid criterion reports fail and unmet criteria prevent a candidate thro
     assert.equal(branchOf(repo, view.id), '')
     if (report[0]?.status === 'unmet' || report[0]?.status === 'blocked') assert.deepEqual(view.steps[0]!.attempts[0]!.report?.criteria, report)
   }
+})
+
+
+const github = (home: string): any => readState(join(home, 'github.json'))
+const setGithub = (home: string, update: (state: any) => void) => updateState(join(home, 'github.json'), update)
+async function publication(home: string, work: string) {
+  for (let count = 0; count < 400; count++) {
+    const view = await call(socketPath(home), 'work.show', { work })
+    if (view.publication?.attempts.length) return view
+    await new Promise(done => setTimeout(done, 25))
+  }
+  throw new Error(`Work ${work} did not record its publishing outcome`)
+}
+
+test('the Host publishes from Task and evidence after ending, exposes CLI and MCP, repairs once and recovers between push and opening', { timeout: 240_000 }, async t => {
+  const { home, repo } = site(t, [], 1, true)
+  mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
+  writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'PRIVATE MEMORY NEVER PUBLISHED')
+  const child = await serve(t, home)
+  setGithub(home, s => { s.mode = 'crash-create' })
+  const instructions = task('Publish sum.', { ...adds, absoluteEvidence: true })
+  const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: instructions })
+  await exited(child)
+  assert.ok(git(repo, 'ls-remote', 'origin', `refs/heads/system/${receipt.work}`), 'the candidate was pushed before the Host stopped')
+  assert.equal(github(home).prs.filter((pr: any) => pr.headRefName === `system/${receipt.work}`).length, 0)
+  setGithub(home, s => { delete s.mode })
+  // Change the Profile too: this Work must still use the destination pinned at admission.
+  const profile = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
+  profile[0].config.workspaces[0].pullRequest.base = 'another-base'
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(profile))
+  await serve(t, home)
+  const view = await publication(home, receipt.work)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.equal(view.publication?.attempts[0]?.outcome, 'opened')
+  assert.equal(view.publication?.attempts[0]?.commit, view.candidate?.commit)
+  assert.deepEqual(view.publication?.destination, { remote: 'origin', base: 'dev' })
+  const state = github(home), pr = state.prs[0]
+  assert.equal(state.prs.length, 1)
+  assert.deepEqual([pr.title, pr.isDraft, pr.baseRefName, pr.headRefName], [instructions.title, true, 'dev', `system/${view.id}`])
+  assert.equal(git(repo, 'ls-remote', 'origin', `refs/heads/system/${view.id}`).split(/\s/)[0], view.candidate?.commit)
+  assert.ok(state.calls[0].statuses.some(([id, status]: string[]) => id === view.id && status === 'succeeded'), 'the Work ended before the first remote act')
+  for (const text of ["## Task", "## Worker's report", '## Check', '## Work', instructions.context, 'sum.test.mjs:4', view.candidate!.commit]) assert.ok(pr.body.includes(text), text)
+  assert.ok(!pr.body.includes('PRIVATE MEMORY') && !pr.body.includes(home) && !pr.body.includes('/attempts/'), pr.body)
+  assert.match(view.steps[0]!.attempts[0]!.report!.criteria[0]!.evidence, /\/attempts\//)
+  const cli = system(home, 'work', 'publish', '--work', view.id)
+  assert.equal(cli.status, 0, cli.stderr)
+  const client = await connect(t, home)
+  assert.equal((await client.call('work_publish', { work: view.id })).isError, undefined)
+  assert.equal(github(home).prs.length, 1)
+  const repair = await call(socketPath(home), 'work.submit', { repository: repo, task: { ...task('Repair sum.', { mode: 'write', files: { 'repair.txt': 'fixed' } }), repairs: view.id } })
+  assert.equal(repair.base?.commit, view.candidate!.commit)
+  const repaired = await publication(home, repair.work)
+  assert.equal(repaired.status, 'succeeded', repaired.reason)
+  assert.equal(repaired.publication?.attempts[0]?.outcome, 'found', 'a repair uses the existing pull request')
+  assert.equal(git(repo, 'ls-remote', 'origin', `refs/heads/system/${view.id}`).split(/\s/)[0], repaired.candidate?.commit)
+  assert.equal(repaired.candidate?.parent, view.candidate!.commit)
+  assert.equal(github(home).prs.length, 1)
+  assert.equal(github(home).prs[0].comments.length, 1)
+  assert.ok(github(home).prs[0].comments[0].body.startsWith(`System Host: Work ${repair.work}\n`))
+})
+
+test('a review by another Account reads the pull request of a Work at its head and is posted as one signed comment', { timeout: 240_000 }, async t => {
+  const { home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'WRITER' }, { ref: 'claude-code/2', tokenRef: 'READER', capabilities: ['review.finding'], models: { standard: 'reader-model' } }], 1, true)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WRITER: stand-in\n  READER: stand-in\n', { mode: 0o600 })
+  await serve(t, home)
+  const written = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum for review.', adds) })
+  const original = await publication(home, written.work)
+  assert.equal(original.publication?.attempts[0]?.outcome, 'opened', original.reason)
+  const branches = git(repo, 'branch', '--list')
+  writeFileSync(join(home, 'review-task.json'), JSON.stringify({ title: 'Review the sum', reviews: original.id, context: `Look at it.\nFAKE ${JSON.stringify({ mode: 'text', text: 'The evidence holds. @someone See [sum]($CWD/sum.mjs:3) and /home/someone/notes' })}` }))
+  const review = system(home, 'work', 'submit', '--workflow', 'review', '--task', join(home, 'review-task.json'))
+  assert.equal(review.status, 0, review.stderr)
+  const view = await publication(home, JSON.parse(review.stdout).work)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.equal(view.steps[0]!.attempts[0]!.worker, 'claude-code/2', 'the Account that wrote the change did not review it')
+  assert.equal(view.steps[0]!.attempts[0]!.model, 'reader-model')
+  const [pr] = github(home).prs
+  assert.equal(pr.comments.length, 1)
+  assert.equal(pr.comments[0].body.split('\n')[0], `Reviewer: claude-code/2, model reader-model; review Work ${view.id}; head ${original.candidate!.commit}`)
+  assert.ok(pr.comments[0].body.includes('The evidence holds. `@someone` See [sum](sum.mjs:3) and [path outside repository]'), pr.comments[0].body)
+  assert.ok(!pr.comments[0].body.includes('/home/someone') && !pr.comments[0].body.includes(home), 'no path of the machine is posted')
+  assert.equal(JSON.parse(system(home, 'work', 'show', '--work', view.id).stdout).publication.comment, pr.comments[0].url)
+  const told = (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text
+  for (const text of ['Add sum for review.', `Head you read: ${original.candidate!.commit}`, 'sum.test.mjs:4', 'node --test']) assert.ok(told.includes(text), text)
+  assert.deepEqual([git(repo, 'branch', '--list'), git(repo, 'status', '--porcelain'), git(repo, 'worktree', 'list').split('\n').length], [branches, '', 1], 'the review left the repository as it was')
+  assert.equal(existsSync(join(repo, 'discard.txt')), false)
 })

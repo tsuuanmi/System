@@ -131,3 +131,13 @@ test('overrides that cannot be read as a list of patches stop the boot', (t) => 
   assert.equal(run.stdout, '', 'no readiness report is printed')
   assert.match(run.stderr, /cordis\.patch\.yml/)
 })
+
+test('the work row refuses slots other than one or two when the Profile is read', t => {
+  for (const slots of [0, 3, 1.5, '2', null]) {
+    const home = scratch(t)
+    overrides(home, JSON.stringify([{ id: 'work', config: { slots } }]))
+    const run = host(['check'], { SYSTEM_HOME: home })
+    assert.equal(run.status, 1)
+    assert.match(run.stderr, /slots/)
+  }
+})

@@ -1,3 +1,4 @@
+import { ATTEMPT_ENV } from '@system/work/processes'
 /**
  * One Attempt of a Worker, whatever the Runtime: one turn in a worktree or an empty directory,
  * the change captured as one exact commit or the text returned, and the cleanup. Also the process helper, over DSH's
@@ -28,6 +29,7 @@ export function prompt(request: WorkerRequest, worktree: string): string {
   if (request.produces === 'text') return [
     'You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.',
     'You change no repository, and nothing you write to disk is kept.',
+    ...(request.base ? [`Your working directory is a git checkout of commit ${request.base.commit}; what you change there is thrown away.`] : []),
     '',
     `Step: ${request.step}`,
     ...(request.stepInstructions ? ['', request.stepInstructions.trimEnd()] : []),
@@ -36,6 +38,7 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     'Instructions:',
     request.instructions,
     ...(request.inputs ?? []).flatMap((input) => ['', `Text of step ${input.step}:`, input.text]),
+    ...(request.evidence ? ['', 'Evidence:', request.evidence.trimEnd()] : []),
     '',
     `Your working directory is ${worktree}.`,
     'Do not read or change anything outside the working directory.',
@@ -60,7 +63,7 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     '',
     'Do not read or change anything outside the working directory.',
     'Run each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.',
-    `Your change must pass this Check, which System runs after you finish: \`${request.check!.run}\`. Leave the full Check to System. If a check cannot pass for a reason outside your change, say so in your final message.`,
+    `Run this Check in your working directory before you report: \`${request.check!.run}\`. Fix your change until it passes. If you cannot make it pass, report the affected criteria as unmet or blocked and say what failed. This is a Preflight; System still runs the Check on the exact candidate, and only that run is a Verdict.`,
     '',
     'End with the structured result: status "done" when the change is complete, or "blocked" with the reason when you cannot complete it.',
     'Include criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository.',
@@ -88,7 +91,7 @@ export function finalResult(value: unknown, produces?: WorkerRequest['produces']
 
 /** What a turn is given. */
 export interface TurnContext {
-  /** The Worker's working directory: a detached checkout for a change, an empty directory for a text. */
+  /** The Worker's working directory: a detached checkout for a change or for a text step that names a repository (never captured), an empty directory for any other text. */
   worktree: string
   /** The Attempt's own directory, outside the worktree, for files the Runtime needs and the Worker must not capture. */
   dir: string
@@ -109,6 +112,8 @@ export interface TurnOutcome {
   log?: string
   prompt?: string
   usage?: WorkerResult['usage']
+  /** The model passed to the CLI; absent when the CLI chose its own. */
+  model?: string
   /** The Quota reading the CLI printed during the turn. */
   quota?: WorkerResult['quota']
 }
@@ -142,6 +147,7 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const { request, root } = o
+  const attemptEnv = { [ATTEMPT_ENV]: request.attempt }
   const text = request.produces === 'text'
   const stopper = new AbortController()
   const forward = () => stopper.abort()
@@ -157,10 +163,10 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     if (request.signal.aborted) return cancelled()
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
-      if (text) mkdirSync(worktree)
-      else await addWorktree(request.base!.repository, worktree, request.base!.commit)
+      if (text && !request.base) mkdirSync(worktree)
+      else await addWorktree(request.base!.repository, worktree, request.base!.commit, attemptEnv)
     } catch (error) {
-      return { status: 'failed', reason: `could not prepare the ${text ? 'working directory' : 'worktree'}: ${message(error)}` }
+      return { status: 'failed', reason: `could not prepare the ${text && !request.base ? 'working directory' : 'worktree'}: ${message(error)}` }
     }
     let failure: string | undefined
     if (!stopper.signal.aborted) {
@@ -186,8 +192,8 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     try {
       const { repository, commit } = request.base!
       const subject = request.step
-      const change = await captureTree(repository, worktree, commit, `system: ${subject} of ${request.work}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`)
-      await pin(repository, change.commit)
+      const change = await captureTree(repository, worktree, commit, `system: ${subject} of ${request.work}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`, attemptEnv)
+      await pin(repository, change.commit, attemptEnv)
       if (failure !== undefined) return { ...carry(outcome), status: 'failed', reason: failure, ...(change.commit === commit ? {} : { change }) }
       return { ...carry(outcome), status: 'succeeded', change }
     } catch (error) {
@@ -196,7 +202,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   } finally {
     clearTimeout(timer)
     request.signal.removeEventListener('abort', forward)
-    if (!text && request.base) await removeWorktree(request.base.repository, worktree)
+    if (request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
     rmSync(dir, { recursive: true, force: true })
   }
 }
@@ -209,6 +215,7 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
     ...(outcome.log === undefined ? {} : { log: outcome.log }),
     ...(outcome.prompt === undefined ? {} : { prompt: outcome.prompt }),
     ...(outcome.usage === undefined ? {} : { usage: outcome.usage }),
+    ...(outcome.model === undefined ? {} : { model: outcome.model }),
     ...(outcome.quota === undefined ? {} : { quota: outcome.quota }),
   }
 }

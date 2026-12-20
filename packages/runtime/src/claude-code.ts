@@ -1,3 +1,4 @@
+import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
 /**
  * The Profile row `claude-code`: a Worker that runs the Claude Code CLI in the Attempt's worktree, confined by the CLI's own
  * sandbox, and returns what it changed as one commit.
@@ -304,6 +305,8 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
   const worker = (ref: string, capabilities: string[], account?: Signed): WorkerPort => ({
     ref,
     runtime: 'claude-code',
+    login: account ? `claude-code/credential/${account.tokenRef}` : 'claude-code/operator',
+    settle: settleAttempt,
     capabilities,
     run(request) {
       mkdirSync(config.root, { recursive: true, mode: 0o700 })
@@ -384,7 +387,7 @@ async function turnOf(
     writeFileSync(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', { mode: 0o600 })
     Object.assign(login, { CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token!, CLAUDE_ENV_FILE: envFile })
   }
-  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, config.sandbox && request.produces !== 'text' ? await gitGuards(request.base!.repository) : []), null, 2)}\n`, { mode: 0o600 })
+  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, config.sandbox && request.base !== undefined ? await gitGuards(request.base!.repository) : []), null, 2)}\n`, { mode: 0o600 })
   const started = Date.now()
   let outcome: { exitCode: number | null; signal: string | null }
   const handle = (() => {
@@ -392,7 +395,7 @@ async function turnOf(
       return spawn(deps.subprocess, {
         argv: argvFor(config.command, model, settingsFile, request.produces),
         cwd: worktree,
-        env: { ...workerEnv(), ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
+        env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
         stdin: text,
         signal,
       })
@@ -409,7 +412,7 @@ async function turnOf(
   const durationMs = Date.now() - started
   const parsed = parse(log, request.produces)
   const usage: WorkerResult['usage'] = { ...parsed.usage, durationMs }
-  const kept = { log, prompt: text, usage, ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
+  const kept = { log, prompt: text, usage, ...(model === undefined ? {} : { model }), ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`

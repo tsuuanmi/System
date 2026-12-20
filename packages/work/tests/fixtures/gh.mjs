@@ -1,0 +1,75 @@
+#!/usr/bin/env node
+// GitHub CLI 2.102.0 contract, backed only by a temporary bare repository.
+import { readFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { lockState, readState, writeState } from './ghstate.ts'
+const file = process.env.FAKE_GH_STATE
+const args = process.argv.slice(2)
+const flag = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined
+const fail = (reason, code = 1) => { process.stderr.write(`${reason}\n`); process.exit(code) }
+// A call of the Host is made before the lock is taken: the Host may be asking this stand-in too.
+const statuses = args[1] === 'list' && args[0] !== 'api' && process.env.FAKE_GH_HOST && flag('--repo') === 'test/project'
+  ? await (async socket => (await socket.call(socket.socketPath(process.env.FAKE_GH_HOST), 'work.list', {})).works.map(work => [work.id, work.status]))(await import('../../../api/src/socket.ts'))
+  : undefined
+// The state is locked from the read to the last write, and the lock goes with the process.
+const release = lockState(file)
+process.on('exit', release)
+const state = readState(file)
+if (args[0] === 'api' && args[1] === 'markdown') {
+  if (state.mode === 'exit-before-read') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
+  const input = JSON.parse(readFileSync(0, 'utf8'))
+  state.calls.push({ args, input })
+  writeState(file, state)
+  if (state.mode === 'fail-render') fail('rendering failed')
+  const users = state.users ?? []
+  const lines = String(input.text).split('\n')
+  let open
+  const html = lines.map(line => {
+    const fence = /^\s*(`{3,}|~{3,})/.exec(line)
+    if (open) { if (fence && fence[1][0] === open[0] && fence[1].length >= open.length && /^\s*(`+|~+)\s*$/.test(line)) open = undefined; return '' }
+    if (fence) { open = fence[1]; return '' }
+    return line.split(/(`+)([^`]|[^`].*?[^`])\1(?!`)/).map((part, i) => i % 3 === 0 ? part.replace(/(?<![\w@/])@([A-Za-z0-9][\w-]*)/g, (found, name) => users.includes(name) ? `<a class="user-mention notranslate" href="https://github.com/${name}">@${name}</a>` : found) : '').join('')
+  }).join('\n')
+  process.stdout.write(`<p>${html}</p>\n`)
+  process.exit(0)
+}
+if (flag('--repo') !== 'test/project') fail('an explicit --repo test/project is required')
+const head = branch => spawnSync('git', ['--git-dir', state.remote, 'rev-parse', '--verify', `refs/heads/${branch}`], { encoding: 'utf8' })
+const select = value => Object.fromEntries(flag('--json').split(',').map(key => [key, value[key]]))
+const command = args[1]
+const entry = { args }
+if (statuses) entry.statuses = statuses
+state.calls.push(entry)
+const save = () => writeState(file, state)
+save()
+if (state.mode === 'signed-out') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
+if (state.mode === 'unreachable') fail('could not reach github.com')
+if (command === 'list') {
+  process.stdout.write(JSON.stringify(state.prs.filter(pr => pr.headRefName === flag('--head') && ((flag('--state') ?? 'open') === 'all' || pr.state.toLowerCase() === (flag('--state') ?? 'open'))).map(pr => select({ ...pr, headRefOid: head(pr.headRefName).stdout.trim() || pr.headRefOid }))))
+} else if (command === 'create') {
+  if (state.mode === 'crash-create') { process.kill(process.ppid, 'SIGKILL'); process.exit(1) }
+  if (state.mode === 'fail-create') fail('opening failed')
+  const branch = flag('--head'), base = flag('--base')
+  const existing = state.prs.find(pr => pr.headRefName === branch && pr.baseRefName === base && pr.state === 'OPEN')
+  if (existing) fail(`a pull request for branch "${branch}" into branch "${base}" already exists:\n${existing.url}`)
+  const commit = head(branch)
+  if (commit.status !== 0 || head(base).status !== 0 || commit.stdout === head(base).stdout) fail(`pull request create failed: GraphQL: Head sha can't be blank, Base sha can't be blank, No commits between ${base} and ${branch}, Head ref must be a branch (createPullRequest)`)
+  const number = state.prs.length + 1
+  const pr = { number, url: `https://github.com/test/project/pull/${number}`, title: flag('--title'), body: readFileSync(flag('--body-file'), 'utf8'), state: 'OPEN', isDraft: args.includes('--draft'), baseRefName: base, headRefName: branch, headRefOid: commit.stdout.trim(), comments: [] }
+  state.prs.push(pr)
+  save()
+  if (state.mode === 'lost-create') fail('the answer was lost')
+  process.stdout.write(`${pr.url}\n`)
+} else if (command === 'view') {
+  const pr = state.prs.find(pr => pr.number === Number(args[2]))
+  if (!pr) fail('no pull request found')
+  const current = head(pr.headRefName)
+  process.stdout.write(JSON.stringify(select({ ...pr, headRefOid: current.status === 0 ? current.stdout.trim() : pr.headRefOid, closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })))
+} else if (command === 'comment') {
+  const pr = state.prs.find(pr => pr.number === Number(args[2]))
+  if (!pr) fail('no pull request found')
+  pr.comments.push({ body: readFileSync(flag('--body-file'), 'utf8'), url: `${pr.url}#issuecomment-${pr.comments.length + 1}` })
+  save()
+  if (state.mode === 'lost-comment') fail('the answer was lost')
+  process.stdout.write(`${pr.comments.at(-1).url}\n`)
+} else fail(`unsupported command ${args.join(' ')}`)

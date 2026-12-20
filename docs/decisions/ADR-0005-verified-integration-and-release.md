@@ -2,7 +2,7 @@
 id: ADR-0005
 type: decision
 status: proposed
-date: 2026-12-19
+date: 2026-12-20
 summary: "Pin the tested candidate and approval, and separate integration from release."
 related: [requirements/stability, operations/recovery-and-releases, RES-0006]
 ---
@@ -27,18 +27,14 @@ If a candidate already includes the current tip, verify that exact commit withou
 
 An otherwise-supported partial source answer stays inconclusive and held; citations do not promote it to a pass. Human disposition is not a Verdict. For a published change, preserve bounded Item/Work/Attempt metadata without leaking private instructions; a Git author is attribution, not proof of caller identity. Verify the final candidate if metadata changes its commit identity.
 
-### Milestones in the Development phase
+### Tasks in the Development phase
 
-A step of the [Plan](../../PLAN.md) is a milestone. It has one branch, `m/<name>`, cut
-from `dev`, and one draft pull request to `dev` that says what the milestone is for
-and shows its evidence. Every change of the milestone lands on that branch: a direct
-session commits to it, and a Work's candidate is brought in after its Check passed on
-that exact commit. A milestone that needs one not yet merged is cut from that one's
-branch and its pull request targets `dev` once the one under it is merged.
+[ADR-0010](ADR-0010-task-and-pull-request.md) owns the Task and its pull request:
+a Work publishes its passed candidate as one draft, and repairs continue on that
+pull request. The Coordinator reviews and squash-merges to `dev`; the Host never
+merges. There is no milestone branch.
 
-The pull request is squash-merged into `dev` when the exit evidence the Plan names is
-met and the Check passes on its head. `dev` is then what the next milestone starts
-from. `main` moves only by a release: a merge of `dev` into `main` at a fixed commit
+`main` moves only by a release: a merge of `dev` into `main` at a fixed commit
 on which the Check passed. In the Development phase the operator or the coordinating
 session makes that merge, and whoever makes it reports the commit and the release the
 Host ran before, which is the way back.
@@ -72,3 +68,6 @@ Lighter PR gates may delay discovery but cannot weaken final verification. Appro
   stacked on each other left `dev` behind the work for days; one branch for each
   milestone keeps `dev` whole and lets a Work update a pull request that already
   explains itself.
+- 2026-12-20: the Development phase uses the Task and pull request rules of
+  ADR-0010; publication and repairs are Host Effects, while merge and release
+  remain Coordinator decisions.

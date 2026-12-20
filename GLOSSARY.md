@@ -10,6 +10,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Task | The unit of work: the request a Work carries, pinned when it is submitted. It states a goal and its Acceptance criteria, in the form its Workflow asks for. A plan that was not submitted is not a Task. |
 | Acceptance criterion | One requirement of a Task, under an ID that stays the same. A Worker reports each as met, unmet or blocked, with its evidence. That report is the Worker's statement, not a Verdict. |
 | Repair | A Task that names an earlier Work and continues from its result, to fix what a review or a run found. |
+| Replay | A recorded Task run again on its base commit, as a Work that is never published. It carries a label, and the report counts it apart by that label. |
 | Workflow | A versioned configuration of steps, dependencies and checks. It says what a Task for it must hold. A Task need not be split into multiple steps. |
 | Project | An approved workspace under a name, with its Check and its Memory. |
 | Memory | Facts about a Project on one Host that stay true and do not belong in its repository, such as where a tool is on that machine; the Host gives them to every Worker. What is true of the repository is written in the repository. |
@@ -33,6 +34,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Runtime | The tool that executes an Attempt, such as a coding-agent CLI or a browser session. |
 | Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It is observed at a time and goes stale. |
 | Headroom | How much of an Account's quota is left: what the fullest window of its Quota reading leaves. A step goes to the Account with the most. |
+| Slot | Room on a Host for one Attempt of a Worker to run. A Host has one unless its Profile gives it two. |
 | Machine | A computer that supplies execution resources to Workers. |
 | Release | One commit of the release branch, installed in a Host home. A Host runs one release at a time; an update moves it to another one and back. |
 | Account | A configured identity with its own access and service limits. Credentials are not Work artifacts. |

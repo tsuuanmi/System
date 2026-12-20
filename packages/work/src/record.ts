@@ -3,7 +3,7 @@
  * stored; its status, its steps and what it waits for are read off the events each time: a pure fold, and a pure
  * decision of the next move.
  */
-import { gitTree, tier, unavailable, usage, workerReport, type CheckVerdict, type GitTree, type Tier, type WorkView } from '@system/api'
+import { publicationAttempt, pullRequestDestination, gitTree, tier, unavailable, usage, workerReport, type CheckVerdict, type GitTree, type Tier, type WorkView } from '@system/api'
 import { z } from 'zod'
 import { taskDeclaration } from './task.ts'
 
@@ -21,6 +21,8 @@ const stepSchema = z.discriminatedUnion('kind', [
       capability: z.string().min(1),
       produces: z.enum(['change', 'text']).optional(),
       reads: z.array(id).optional(),
+      /** `read`: the Worker of a text step gets a worktree at the commit the Work pinned, and what it changes there is thrown away. */
+      repository: z.literal('read').optional(),
       /** What the Workflow tells the Worker of this step: how it is done, whatever the Task. */
       instructions: z.string().min(1).max(8192).optional(),
     })
@@ -39,6 +41,9 @@ export const workflowSchema = z.object({ id, version: z.number().int().positive(
     const criteria = Object.entries(workflow.task).filter(([, field]) => field.kind === 'criteria')
     if (criteria.length > 1 || (prose && criteria.length)) ctx.addIssue({ code: 'custom', path: ['task'], message: 'at most one criteria field, and none for text steps' })
   }
+  workflow.steps.forEach((step, index) => {
+    if (step.kind === 'worker' && step.repository !== undefined && step.produces !== 'text') ctx.addIssue({ code: 'custom', path: ['steps', index, 'repository'], message: 'only a step that produces a text reads a repository' })
+  })
   const earlier = new Set<string>()
   for (const [index, step] of workflow.steps.entries()) {
     if (step.kind !== 'worker') continue
@@ -70,6 +75,15 @@ const admitted = z
     tier: tier.optional(),
     /** The Check as the operator approved it when the Work was admitted. A later change of the Profile does not reach this Work. */
     check: checkSchema.optional(),
+    destination: pullRequestDestination.optional(),
+    /** The label of a replay. */
+    replay: z.string().optional(),
+    /** A review: the pull request it reads, the head and merge base pinned for it, the evidence Artifact, and the logins that wrote the change. */
+    review: z
+      .object({ work: id, number: z.number().int().positive(), url: z.string(), repository: z.string(), head: gitTree, mergeBase: sha, evidence: id, writers: z.array(z.string()) })
+      .strict()
+      .optional(),
+    repair: z.object({ work: id, branch: z.string(), number: z.number().int().positive(), url: z.string(), repository: z.string() }).strict().optional(),
   })
   .strict()
   .refine((event) => {
@@ -78,7 +92,8 @@ const admitted = z
   }, 'repository, base and check must be present together or absent together')
 
 const laterEvent = z.discriminatedUnion('type', [
-  z.object({ type: z.literal('dispatched'), at, step: id, attempt: id, worker: z.string().optional() }).strict(),
+  publicationAttempt.extend({ type: z.literal('published'), repository: z.string().optional() }).strict(),
+  z.object({ type: z.literal('dispatched'), at, step: id, attempt: id, worker: z.string().optional(), login: z.string().optional() }).strict(),
   z
     .object({
       type: z.literal('observed'),
@@ -95,6 +110,7 @@ const laterEvent = z.discriminatedUnion('type', [
       log: id.optional(),
       prompt: id.optional(),
       usage: usage.optional(),
+      model: z.string().optional(),
     })
     .strict(),
   z
@@ -149,6 +165,10 @@ export function fold(record: WorkRecord): WorkState {
     ...(first.repository === undefined ? {} : { repository: first.repository, base: first.base }),
     ...(first.project === undefined ? {} : { project: first.project }),
     task: first.task,
+    ...(first.repair ? { repairs: first.repair.work } : {}),
+    ...(first.replay === undefined ? {} : { replay: first.replay }),
+    ...(first.destination ? { publication: { destination: first.destination, owner: first.repair?.work ?? record.id, attempts: [] } } : {}),
+    ...(first.review ? { reviews: { work: first.review.work, number: first.review.number, url: first.review.url, head: first.review.head.commit, mergeBase: first.review.mergeBase }, publication: { owner: record.id, attempts: [], number: first.review.number, url: first.review.url, repository: first.review.repository } } : {}),
     ...(first.memory === undefined ? {} : { memory: first.memory }),
     steps,
     integration: { state: first.repository === undefined ? 'none' : 'pending' },
@@ -191,6 +211,7 @@ export function fold(record: WorkRecord): WorkState {
         if (event.prompt !== undefined) attempt.prompt = event.prompt
         if (event.output !== undefined) attempt.output = event.output
         if (event.usage !== undefined) attempt.usage = event.usage
+        if (event.model !== undefined) attempt.model = event.model
         step.state = attempt.status === 'succeeded' ? 'succeeded' : open ? 'pending' : 'failed'
         if (step.kind === 'worker' && attempt.status === 'succeeded' && event.change) view.candidate = event.change
         if (step === steps.at(-1) && attempt.status === 'succeeded' && event.output !== undefined) view.result = event.output
@@ -231,8 +252,21 @@ export function fold(record: WorkRecord): WorkState {
         step.state = 'failed'
         break
       }
+      case 'published': {
+        const { type: _, repository, ...attempt } = event
+        view.publication ??= { attempts: [] }
+        view.publication.attempts.push(attempt)
+        if (event.number !== undefined) view.publication.number = event.number
+        if (event.url !== undefined) view.publication.url = event.url
+        if (repository !== undefined) view.publication.repository = repository
+        if (event.comment !== undefined) view.publication.comment = event.comment
+        if (event.reason !== undefined) view.publication.reason = event.reason
+        else delete view.publication.reason
+        break
+      }
       case 'terminal':
         view.status = event.status
+        if (event.status === 'succeeded' && first.repository && !first.destination) view.publication = { attempts: [], reason: first.replay === undefined ? 'no pull request is opened because the workspace names no destination' : 'no pull request is opened because the Work is a replay' }
         if (event.reason !== undefined) view.reason = event.reason
         break
     }
@@ -245,7 +279,7 @@ export type Move =
   /** An Attempt of this step is running in this Host. */
   | { kind: 'wait'; step: string }
   /** `tried` are the Workers that already had an Attempt of this step; none of them is asked again. */
-  | { kind: 'worker'; step: string; capabilities: string[]; tier?: Tier; instructions?: string; produces?: 'text'; inputs?: { step: string; output: string }[]; attempt: string; tried: string[] }
+  | { kind: 'worker'; step: string; capabilities: string[]; tier?: Tier; instructions?: string; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
   | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
@@ -277,6 +311,7 @@ export function nextMove({ admitted, view }: WorkState): Move {
         ...(definition.instructions === undefined ? {} : { instructions: definition.instructions }),
         ...(definition.produces !== 'text' ? {} : {
           produces: 'text' as const,
+          ...(definition.repository === undefined ? {} : { repository: definition.repository }),
           inputs: (definition.reads ?? []).map((step) => ({ step, output: view.steps.find((one) => one.id === step)!.attempts.at(-1)!.output! })),
         }),
         attempt,

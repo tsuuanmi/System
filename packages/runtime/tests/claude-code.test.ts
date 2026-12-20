@@ -47,6 +47,7 @@ const worktrees = (repo: string) => git(repo, 'worktree', 'list', '--porcelain')
 test("a successful Attempt returns one commit by System on the base with the CLI's edits, what it used, and leaves nothing behind", BOUND, async (t) => {
   const { repo, root, worker, instructions } = await setup(t)
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['claude-code/1', 'claude-code', ['develop.implement']])
+  assert.equal(worker.login, 'claude-code/operator')
   const request = await makeRequest(repo, { instructions: instructions({ mode: 'edit' }) })
   const result = await worker.run(request)
   assert.equal(result.status, 'succeeded', result.reason)
@@ -85,13 +86,14 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   const { argv, cwd, env, prompt, settings } = seen()
   const flag = (name: string) => argv[argv.indexOf(name) + 1]
 
+  assert.equal(env.SYSTEM_ATTEMPT, request.attempt)
   assert.equal(result.prompt, prompt, 'the prompt is what the CLI read on stdin')
   for (const part of ['Change the README.', cwd, request.base.commit, '`pnpm check`', 'Follow the rules of this step.']) assert.ok(prompt.includes(part), part)
   assert.ok(!prompt.includes('Write the test first'), 'how a step is done is said by its Workflow, not by the adapter')
   const at = (part: string) => prompt.indexOf(part)
   assert.ok(at('Follow the rules of this step.') < at('The Check needs Node 24.') && at('The Check needs Node 24.') < at('Change the README.'), 'the Memory follows the step and comes before the Task')
 
-  const allowed = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS']
+  const allowed = ['SYSTEM_ATTEMPT', 'PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS']
   assert.deepEqual(Object.keys(env).filter((key) => !allowed.includes(key)), [], 'nothing of the Host environment but the names a Worker keeps')
   assert.deepEqual([env.PATH, env.GIT_AUTHOR_NAME], [process.env.PATH, 'System'])
   assert.match(env.GIT_SSH_COMMAND!, /no push access/)
@@ -116,6 +118,9 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   const denied = argv.slice(argv.indexOf('--disallowedTools') + 1)
   for (const name of ['AskUserQuestion', 'WebFetch', 'WebSearch', 'Monitor', 'CronCreate', 'CronDelete', 'CronList', 'RemoteTrigger', 'PublishPlugin', 'SavePlugin', 'ShareOnboardingGuide', 'PushNotification']) assert.ok(denied.includes(name), name)
   assert.equal(Object.hasOwn(JSON.parse(flag('--json-schema')!), '$schema'), false)
+  assert.ok(!prompt.includes('Leave the full Check to System'))
+  assert.match(prompt, /Run this Check in your working directory before you report/)
+  assert.match(prompt, /unmet.*blocked/)
   assert.match(prompt, /Name a file by its path in the repository\./)
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
 })
@@ -139,6 +144,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
     { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', capabilities: ['research.answer'] },
   ]
   const [one, two] = claudeCodeWorkers({ command: fakeClaude, root: scratch(t), model: 'fallback', accounts }, { subprocess, credentials })
+  assert.deepEqual([one!.login, two!.login], ['claude-code/credential/TOKEN_ONE', 'claude-code/credential/TOKEN_TWO'])
   assert.deepEqual(
     [one, two].map((worker) => [worker!.ref, worker!.capabilities]),
     [
@@ -151,7 +157,8 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   const seen = (): Seen => JSON.parse(readFileSync(out, 'utf8'))
   const model = () => seen().argv[seen().argv.indexOf('--model') + 1]
 
-  assert.equal((await run(one!, {}, 'economy')).status, 'succeeded')
+  const economy = await run(one!, {}, 'economy')
+  assert.deepEqual([economy.status, economy.model], ['succeeded', 'haiku'], 'the model passed to the CLI is reported')
   const { env, envFile, settings } = seen()
   const dir = join(home, 'accounts', 'claude-code', '1')
   assert.deepEqual([env.CLAUDE_CONFIG_DIR, env.CLAUDE_CODE_OAUTH_TOKEN, env.HOME, model()], [dir, 'token-one', process.env.HOME, 'haiku'])
@@ -186,6 +193,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.equal(typeof two!.quota, 'function')
   assert.deepEqual((await ask(one!, { rate })).quota?.windows, windows)
   const asked = seen()
+  assert.equal(asked.env.SYSTEM_ATTEMPT, undefined)
   assert.deepEqual([asked.env.CLAUDE_CODE_OAUTH_TOKEN, asked.env.CLAUDE_CONFIG_DIR, model(), asked.prompt], ['token-one', dir, 'haiku', 'Reply with the single word: ok'])
   assert.ok(asked.argv.includes('--no-session-persistence') && asked.argv[asked.argv.indexOf('--tools') + 1] === '', 'a bare run with no tools')
   assert.equal(existsSync(asked.cwd), false, 'its empty directory is removed afterwards')
@@ -365,4 +373,22 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' })
   assert.deepEqual([blocked.status, blocked.reason], ['failed', 'the Worker is blocked: needs a decision'])
   assert.deepEqual(readdirSync(root), [])
+})
+
+test('a text step that names a repository runs in a checkout of its commit, is given the evidence, and throws away what it writes', BOUND, async (t) => {
+  const { repo, root, worker, instructions, seen } = await setup(t, { sandbox: true })
+  const branches = git(repo, 'branch', '--list')
+  const request = await makeRequest(repo, { step: 'review', attempt: 'w-2.review.1', produces: 'text', evidence: 'Head you read: the-head\nPull request: #7', instructions: instructions({ mode: 'text', text: 'A review.' }, 'Review it.') })
+  delete (request as { check?: unknown }).check
+  const result = await worker.run(request)
+  assert.deepEqual([result.status, result.text, result.change], ['succeeded', 'A review.', undefined], result.reason)
+  const observed = seen()
+  assert.ok(observed.entries.includes('README.md'), 'a file of the head is there to read')
+  assert.equal(observed.git, true)
+  assert.equal(observed.cwd, join(root, 'w-2.review.1', 'work'))
+  assert.match(observed.prompt, new RegExp(`git checkout of commit ${request.base.commit}; what you change there is thrown away`))
+  assert.match(observed.prompt, /Evidence:\nHead you read: the-head\nPull request: #7/)
+  assert.ok(observed.settings.sandbox.filesystem.denyWrite.length > 0, "the repository's git directory is guarded as for a change")
+  assert.deepEqual([worktrees(repo), git(repo, 'status', '--short', '--untracked-files=all'), git(repo, 'branch', '--list'), existsSync(join(repo, 'discard.txt')), readdirSync(root)], [1, '', branches, false, []])
+  assert.equal(git(repo, 'rev-parse', 'HEAD').trim(), request.base.commit)
 })

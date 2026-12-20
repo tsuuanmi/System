@@ -75,9 +75,10 @@ banner unless called as `pnpm --silent host check`.
 `serve` listens on `host.sock` in the Host home and prints one line,
 `{"listening": "<socket>", "pid": <pid>}`, when it does. Callers reach it through
 the [MCP server](../mcp/README.md) or the [command line](../cli/README.md). On a
-signal it stops listening, stops the running Attempt (its Work ends `failed`),
-disposes the rows and exits 0. A Host that is killed instead leaves the running
-Attempt to be marked `lost` at the next start.
+signal it stops listening, cancels every running Attempt, waits for its outcome,
+disposes the rows and exits 0. After a killed Host, the controller
+[settles running Attempts](../work/README.md#slots-ownership-and-restart) before
+recording them lost. `host.status` reports `slots` and names `unconfirmed` Attempts.
 
 ## The Host home
 
@@ -143,3 +144,9 @@ else (the store, the attachments and `accounts/` are never read or changed):
 
 It prints `{"release": "<commit>", "previous": "<commit>" | null, "restarted": true | false}`
 on success; progress and errors go to stderr. The update never writes a unit file.
+
+For a workspace with an explicit pull request destination, the Host publishes a
+passed candidate after recording the Work's final result. `work.publish` retries
+that Effect and `work.show` reads live GitHub state without changing the result.
+The Host needs git access and a signed-in `gh`; unavailable `gh` fails publishing,
+not startup. See [workspace setup](../../docs/operations/setup.md#carry-a-work).

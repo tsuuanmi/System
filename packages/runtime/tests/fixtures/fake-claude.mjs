@@ -48,7 +48,7 @@ const rate = plan.rates?.[process.env.CLAUDE_CODE_OAUTH_TOKEN] ?? plan.rate
 if (rate) say({ type: 'rate_limit_event', rate_limit_info: rate })
 
 const result = (extra) => {
-  if (extra.structured_output && mode !== 'text') extra.structured_output.criteria = plan.criteria ?? []
+  if (extra.structured_output && mode !== 'text') extra.structured_output.criteria = (plan.criteria ?? []).map(criterion => plan.absoluteEvidence ? { ...criterion, evidence: `${process.cwd()}/${criterion.evidence}` } : criterion)
   say({
     type: 'result',
     subtype: 'success',
@@ -67,7 +67,7 @@ switch (mode) {
   case 'text': {
     const step = prompt.match(/^Step: (.+)$/m)?.[1]
     writeFileSync('discard.txt', 'not kept')
-    result({ structured_output: { status: plan.status ?? 'done', reason: plan.reason ?? 'a proposal', text: plan.text ?? plan.texts?.[step] } })
+    result({ structured_output: { status: plan.status ?? 'done', reason: plan.reason ?? 'a proposal', text: (plan.text ?? plan.texts?.[step])?.replaceAll('$CWD', process.cwd()) } })
     break
   }
   case 'edit':
@@ -77,6 +77,7 @@ switch (mode) {
     result({ structured_output: { status: 'done', reason: 'edited README and added new.txt' } })
     break
   case 'write':
+    if (plan.delayMs) await new Promise(done => setTimeout(done, plan.delayMs))
     // The files a test names, as a Worker carrying out its Task would leave them.
     for (const [path, content] of Object.entries(plan.files)) writeFileSync(path, content)
     result({ structured_output: { status: 'done', reason: `wrote ${Object.keys(plan.files).join(', ')}` } })

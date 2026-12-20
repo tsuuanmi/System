@@ -9,14 +9,16 @@ import { readiness, type LoaderView } from './index.ts'
 export function handlers(ctx: Context, root: string): Handlers {
   const { work, artifacts } = ctx
   return {
-    'host.status': () => ({ ...readiness(ctx.get('loader') as LoaderView | undefined), root, pid: process.pid, works: work.counts() }),
+    'host.status': () => ({ ...readiness(ctx.get('loader') as LoaderView | undefined), root, pid: process.pid, works: work.counts(), ...work.capacity() }),
     'work.submit': (params) => work.submit(params),
-    'work.show': ({ work: id }) => {
-      const view = work.show(id)
+    'work.publish': ({ work: id }) => work.publish(id),
+    'work.show': async ({ work: id }) => {
+      const view = await work.inspect(id)
       if (!view) throw new ApiError('not_found', `this Host holds no Work ${id}`)
       return view
     },
     'work.list': () => ({ works: work.list() }),
+    'work.report': (params) => work.report(params),
     'worker.list': () => ({ workers: work.workers() }),
     'artifact.read': async ({ artifact, offset, maxBytes }) => {
       const part = await artifacts.readText(artifact, { offset, maxBytes })
