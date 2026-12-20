@@ -111,8 +111,12 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.ok(flag('--settings')!.startsWith(cwd.replace(/\/work$/, '/')) && !flag('--settings')!.startsWith(`${cwd}/`), 'the settings file is in the Attempt directory, not in the worktree that is captured')
   // No user settings, hooks, plugins, MCP servers or skills of the operator, and no question asked.
   assert.deepEqual(['--setting-sources', '--mcp-config', '--permission-mode', '--model', '--output-format'].map(flag), ['project', '{"mcpServers":{}}', 'acceptEdits', 'haiku', 'stream-json'])
-  for (const name of ['-p', '--verbose', '--strict-mcp-config', '--disable-slash-commands']) assert.ok(argv.includes(name), name)
-  assert.match(flag('--disallowedTools')!, /AskUserQuestion/)
+  for (const name of ['-p', '--verbose', '--strict-mcp-config']) assert.ok(argv.includes(name), name)
+  // The repository's skills reach the Worker: slash commands are not disabled.
+  assert.equal(argv.includes('--disable-slash-commands'), false)
+  // Tools that act outside the machine or outlive the Attempt are not offered.
+  const denied = argv.slice(argv.indexOf('--disallowedTools') + 1)
+  for (const name of ['AskUserQuestion', 'WebFetch', 'WebSearch', 'Monitor', 'CronCreate', 'CronDelete', 'CronList', 'RemoteTrigger', 'PublishPlugin', 'SavePlugin', 'ShareOnboardingGuide', 'PushNotification']) assert.ok(denied.includes(name), name)
   assert.equal(Object.hasOwn(JSON.parse(flag('--json-schema')!), '$schema'), false)
   assert.ok(!prompt.includes('Leave the full Check to System'))
   assert.match(prompt, /Run this Check in your working directory before you report/)
