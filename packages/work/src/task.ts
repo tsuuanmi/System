@@ -23,7 +23,7 @@ export function taskErrors(value: unknown, declaration: TaskDeclaration): string
     const member = value[key]
     if (!Object.hasOwn(value, key)) { if (field.required) wrong(key, 'missing'); continue }
     if (key === 'round') {
-      if (typeof member !== 'string' || !/^[1-9][0-9]*$/.test(member)) wrong(key, "expected the number of the round's pull request: digits only, no leading zero")
+      if (!(typeof member === 'string' ? /^[1-9][0-9]*$/.test(member) : typeof member === 'number' && Number.isSafeInteger(member) && member >= 1)) wrong(key, "expected the number of the round's pull request, such as 61")
       continue
     }
     if (field.kind === 'line' || field.kind === 'text') { text(member, key, field.kind === 'line'); continue }

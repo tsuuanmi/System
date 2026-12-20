@@ -60,8 +60,7 @@ export async function reviewHead(repository: string, remote: string, branch: str
 }
 
 /** A mention of a user or team notifies them: put each one outside a code block and a code span in a code span, where it is shown and notifies nobody. A fenced block ends at a fence of its own character at least as long as the one that opened it; a code span ends at the next run of backticks of exactly its length. */
-export function inertMentions(text: string): string {
-  const mention = /(?<![\w@/])@[A-Za-z0-9][\w-]*(?:\/[\w.-]+)?/g
+export function inertMentions(text: string, mention = /(?<![\w@/])@[A-Za-z0-9][\w-]*(?:\/[\w.-]+)?/g): string {
   const inline = (chunk: string): string => {
     const parts: { text: string; code: boolean }[] = []
     const loose: number[] = []
@@ -110,8 +109,14 @@ export function inertMentions(text: string): string {
 
 /** Ask the git host to render a Markdown body, as it would a comment on the repository, and answer whether the rendering holds a link that notifies a user or a team. Nothing is posted. The text goes in a JSON body on standard input, never as an argument. */
 export async function rendersMention(repository: string, body: string): Promise<boolean> {
+  return (await rendering(repository, body)).mention
+}
+
+/** What the git host's rendering of a body holds: whether it notifies a user or a team, and the address of each link it makes as a reference to an issue, a pull request or a discussion (`issue-link`). */
+async function rendering(repository: string, body: string): Promise<{ mention: boolean; addresses: string[] }> {
   const html = await ghRun(['api', 'markdown', '--input', '-'], JSON.stringify({ mode: 'gfm', context: repository, text: body }))
-  return /<[^>]*\bclass="[^"]*\b(?:user|team)-mention\b/.test(html)
+  const addresses = [...html.matchAll(/<a\b[^>]*>/g)].flatMap(([tag]) => /\bclass="[^"]*\bissue-link\b/.test(tag) ? [/\bhref="([^"]*)"/.exec(tag)?.[1]?.replaceAll('&amp;', '&')].filter((one): one is string => !!one) : [])
+  return { mention: /<[^>]*\bclass="[^"]*\b(?:user|team)-mention\b/.test(html), addresses }
 }
 
 /** A text fenced with a fence longer than any run of backticks in it, so nothing inside is rendered. */
@@ -121,11 +126,27 @@ const fenced = (text: string): string => {
 }
 
 const shownAsWritten = 'This text is shown as written, because rendered it would notify a user or a team.'
+const roundShownAsWritten = 'This text is shown as written, because rendered it would notify someone or refer to an issue or a pull request.'
 const fieldsShownAsWritten = 'The fields are shown as written, because rendered they would notify a user or a team.'
 
 /** The one rule for what the Host posts: ask the git host how the usual text renders, and post the usual text unless it would notify, then the form that cannot. */
 async function chosen(repository: string, usual: string, safe: () => string): Promise<string> {
   return await rendersMention(repository, usual) ? safe() : usual
+}
+
+/** A round's comment refers to no issue, pull request or discussion and notifies nobody: the usual text if its rendering does neither, else each address it links written in a code span, else the text as written. */
+async function roundPosting(repository: string, line: string, body: string, why: string): Promise<string> {
+  const usual = `${line}\n\n${inertMentions(body)}\n`
+  const first = await rendering(repository, usual)
+  if (!first.mention && !first.addresses.length) return usual
+  const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  const addresses = [...new Set(first.addresses)].filter(address => body.includes(address)).sort((a, b) => b.length - a.length)
+  const coded = `${line}\n\n${inertMentions(inertMentions(body), new RegExp(addresses.map(escape).join('|'), 'g'))}\n`
+  if (addresses.length) {
+    const second = await rendering(repository, coded)
+    if (!second.mention && !second.addresses.length) return coded
+  }
+  return `${line}\n\n${why}\n\n${fenced(body)}\n`
 }
 
 /** The first line of a review's comment: the role, the Worker and its model, the review Work and the head it read. */
@@ -143,10 +164,10 @@ export async function postReview(repository: string, number: number, line: strin
     if (round && pr.state !== 'OPEN') throw new Error(`the round's pull request is not open: it is ${pr.state.toLowerCase()}`)
     const body = text.trim()
     const usual = `${line}\n\n${inertMentions(body)}\n`
-    const safe = `${line}\n\n${shownAsWritten}\n\n${fenced(body)}\n`
+    const safe = `${line}\n\n${round ? roundShownAsWritten : shownAsWritten}\n\n${fenced(body)}\n`
     guard(usual, round ? 'the research result' : 'the review')
     guard(safe, round ? 'the research result' : 'the review')
-    const posting = await chosen(repository, usual, () => safe)
+    const posting = round ? await roundPosting(repository, line, body, roundShownAsWritten) : await chosen(repository, usual, () => safe)
     await withBody(posting, file => gh(['comment', String(number), '--repo', repository, '--body-file', file]))
     pr = await readPullRequest(repository, number, true)
     const posted = found(pr)
@@ -346,8 +367,8 @@ export function roundComment({ view }: WorkState, title: string, result: { id: s
   const text = clean(result.text).trim()
   const whole = `${head}\n\n${text}`
   if (line.length + 2 + whole.length <= commentLimit) return { line, text: whole }
-  const note = `The rest of the result is in the result Artifact ${result.id}.`
+  const note = `The result is longer than a comment holds: what follows is its beginning, and the whole is in the result Artifact ${result.id}.`
   const room = commentLimit - line.length - head.length - note.length - 8
   const kept = text.slice(0, Math.max(room, 0))
-  return { line, text: `${head}\n\n${kept.slice(0, Math.max(kept.lastIndexOf('\n'), 0))}\n\n${note}` }
+  return { line, text: `${head}\n\n${note}\n\n${kept.slice(0, Math.max(kept.lastIndexOf('\n'), 0))}` }
 }

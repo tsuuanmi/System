@@ -413,8 +413,9 @@ from an opened page fail the Work. The result is the final text with its citatio
 See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
 for Account capabilities and submission without a Project.
 
-**A research round.** `round` is a line: the number of the round's pull request, digits only with no leading
-zero; anything else is refused with that form. A Task with `round` is refused without `project`, and for a
+**A research round.** `round` is the number of the round's pull request, written as digits with no leading zero or as a
+whole number from 1 up that is exact; anything else is refused with "expected the number of the round's pull request,
+such as 61". A Task with `round` is refused without `project`, and for a
 workspace that names no pull request destination; `repository` and `ref` stay refused, and the git host is not asked
 at admission. Its record holds `project` and `destination` and none of `repository`, `base` and `check`; a replay with
 a round is admitted and never published. When the Work succeeded, the Host posts one comment on that pull request in
@@ -423,9 +424,8 @@ workspace fails the publication). The first line is `System Host: research Work 
 finds the comment again so that none is posted twice. Then the Task's title, the Artifact IDs of the Task, of each
 step's output and of the result, how to open them (`system work show`, `system artifact read`), and the result as stored.
 A path under the home or the temporary directory becomes `[path outside repository]`, and a verbatim line of the
-Memory `[line of the Memory]`; other words that begin with a slash stay. Mentions are made inert, the credential guard
-runs first, and a comment too long for the git host is cut at a line end with a last line that names the result
-Artifact. A pull request that is not open gives `failed` ("the round's pull request is not open"); `work.show` shows the
+Memory `[line of the Memory]`; other words that begin with a slash stay. The comment refers to no issue, pull request or discussion: each address the git host's rendering links as one is written in a code span, and a text that still links one (a short form such as `owner/name#12`) is posted as written in a fence. Mentions are made inert, the credential guard
+runs first, and a result too long for a comment follows a note placed before it that names the result Artifact, and is cut at a line end. A pull request that is not open gives `failed` ("the round's pull request is not open"); `work.show` shows the
 outcome and `work.publish` tries a failed one again. A failed Work posts nothing, and the Work is in none of the
 pull-request figures of `work.report`.
 
