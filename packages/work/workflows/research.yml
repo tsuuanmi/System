@@ -1,0 +1,23 @@
+id: research
+version: 1
+task:
+  title: { kind: line, required: true }
+  goal: { kind: text, required: true }
+  context: { kind: text }
+  constraints: { kind: list }
+steps:
+  - id: lane-a
+    kind: workflow
+    uses: investigate
+  - id: lane-b
+    kind: workflow
+    uses: investigate
+  - id: synthesis
+    kind: worker
+    capability: research.synthesis
+    produces: text
+    reads: [lane-a, lane-b]
+    instructions: |
+      Write one report from the two investigations. Keep the address and quotation of every claim you keep.
+      Say where the reports differ and what only one of them found.
+      Add no claim that neither report sources.
