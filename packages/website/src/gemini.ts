@@ -5,7 +5,7 @@ import type { WorkerPort, WorkerResult } from '@system/work'
 import { websitePrompt } from './prompt.ts'
 import { emptyAnswer } from './protocol.ts'
 import { chatHttp, WebsiteError } from './http.ts'
-import { cookieSecrets } from './secrets.ts'
+import { accountSecrets, cookieSecrets } from './secrets.ts'
 import { z } from 'zod'
 
 export const name = 'gemini-website'
@@ -46,10 +46,7 @@ export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] 
       login: account.cookiesRef,
       capabilities: [...account.capabilities, ...Object.keys(account.models).map(tier => `tier.${tier}`)],
       settle: async () => true,
-      async secrets() {
-        const value = await cookieOf()
-        return value ? cookieSecrets(value) : []
-      },
+      secrets: () => accountSecrets(cookieOf),
       async run(request): Promise<WorkerResult> {
         if (request.produces !== 'text' || request.base !== undefined)
           return { status: 'failed', reason: 'a website Worker writes text only, without a repository base' }

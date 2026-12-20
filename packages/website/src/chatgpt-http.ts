@@ -34,7 +34,7 @@ function statusError(status: number): WebsiteError {
   )
 }
 
-export interface Transcript { answer: ChatAnswer; raw: string }
+export interface Transcript { answer: ChatAnswer; raw: string; secrets: string[] }
 
 export async function chatgptTurn(
   o: { http: typeof fetch; cookie: string; userAgent: string; text: string; signal: AbortSignal },
@@ -57,6 +57,7 @@ export async function chatgptTurn(
   let token: string | undefined
   try { token = JSON.parse(sessionText).accessToken } catch { throw challenge() }
   if (!token) throw challenge()
+  kept.secrets.push(token)
   const device = cookieValue(o.cookie, 'oai-did')
   const config = proofConfig(o.userAgent)
 
@@ -72,9 +73,11 @@ export async function chatgptTurn(
   try { requirements = JSON.parse(await reqRes.text()) } catch { throw challenge() }
   if (!requirements.token) throw new WebsiteError('the website returned no requirements token')
   const pow = requirements.proofofwork
+  if (pow?.required !== false && !(pow?.seed && /^[0-9a-f]+$/.test(pow.difficulty ?? '')))
+    throw new WebsiteError('the website asked for a proof-of-work without a seed or a hex difficulty; the turn was not sent')
   const proof = pow?.required === false
     ? 'gAAAAAB' + Buffer.from('"no-pow"').toString('base64')
-    : answerToken(pow?.seed ?? '', pow?.difficulty ?? '0', config)
+    : answerToken(pow.seed!, pow.difficulty!, config)
 
   // 3. The turn. Turnstile and `so` are not answered; a refusal is reported.
   const turnRes = await o.http(`${ORIGIN}/backend-api/f/conversation`, {
@@ -96,7 +99,8 @@ export async function chatgptTurn(
   if (turnRes.status !== 200) {
     const body = await turnRes.text()
     kept.raw += body
-    const unavailable = unavailableForChatStatus(turnRes.status) ?? unavailableForChatError(body)
+    // A server fault is not read for an Account state: its body can name an account or a limit by chance.
+    const unavailable = unavailableForChatStatus(turnRes.status) ?? (turnRes.status < 500 ? unavailableForChatError(body) : undefined)
     if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
     if (/turnstile|enforcement|unsupported_country|cf-|challenge/i.test(body)) throw challenge()
     throw new WebsiteError(`the website refused the turn with HTTP ${turnRes.status}`)
@@ -111,12 +115,14 @@ export async function chatgptTurn(
 
   const parser = new ChatGPTStream()
   const decoder = new TextDecoder()
-  let seen = ''
+  let started = false
   for await (const chunk of turnRes.body) {
     const text = decoder.decode(chunk, { stream: true })
     kept.raw += text
-    seen += text
-    if (seen.trimStart().startsWith('<')) throw challenge()
+    if (!started && text.trim()) {
+      started = true
+      if (text.trimStart().startsWith('<')) throw challenge()
+    }
     parser.push(text)
     parser.fold(kept.answer)
   }
@@ -127,7 +133,7 @@ export async function chatgptTurn(
     if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
   }
   if (kept.answer.errors.length) throw new WebsiteError('the website reported an error on the turn')
-  if (!kept.answer.completed && !kept.answer.text.trim()) throw new WebsiteError('the answer stream ended without a completed turn; the request was not repeated')
+  if (!kept.answer.completed && !parser.done) throw new WebsiteError('the answer stream ended before the turn completed; the request was not repeated')
   if (!kept.answer.text.trim()) throw new WebsiteError('the website completed the turn without text')
 }
 

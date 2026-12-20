@@ -15,7 +15,8 @@ creates no worktree. Work owns routing and Attempt records.
 `chatgpt-website` row and its `ChatgptConfig`. Each exports the config parser used
 when the row mounts, and each Account implements [`WorkerPort`](../work/src/ports.ts),
 including its `secrets()` (the Cookie header and each cookie value, so the Host can
-withhold them from anything it publishes).
+withhold them from anything it publishes; an unreadable credential gives none,
+and the call never throws).
 This is layer 2: it imports `work` for that port and the pure shared
 [`runtime/prompt`](../runtime/src/prompt.ts) for text-step content. The Host loads
 the rows through its Profile; this package imports no Host code.
@@ -162,7 +163,17 @@ The `chatgpt-website` row replays the ChatGPT web client's own request flow on
    to `POST /backend-api/f/conversation` with the requirements and proof tokens.
 4. The streamed answer, its `conversation_id` and its `model_slug` (`auto`
    resolves to the website's default, `gpt-6` on 2026-12-20) are read from the
-   event stream.
+   event stream. The stream sends whole messages or deltas against the message
+   it last added; only an assistant message's text is the answer.
+
+The turn is complete when the stream ends with `[DONE]` or a finished assistant
+message. A stream that ends otherwise fails, even with partial text, and is not
+sent again. A proof-of-work challenge without a seed or a hex difficulty fails
+before the turn is sent. An HTTP 5xx is a server fault: its body is not read for
+a sign-in or usage-limit state. The access token is redacted from every recorded
+field, like the cookie values. Each turn opens a conversation in the Account's
+ChatGPT history, as the web client does, so the Account's own data settings apply
+to the prompt.
 
 The proof-of-work computation is ported from
 [chat2api](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30),
@@ -173,8 +184,9 @@ tables; the server checks only the hash of the base64 config, never its contents
 
 On 2026-12-20 this Worker was run through its adapter on two operator Accounts:
 each answered in `auto`, reported model `gpt-6`, and returned a conversation ID,
-with the proof-of-work token alone. This is one end-to-end run, not continuous
-qualification.
+with the proof-of-work token alone. A later turn on the first Account ended its
+stream with a finished assistant message and `[DONE]`. These are single
+end-to-end runs, not continuous qualification.
 
 **Turnstile and `so` are not answered.** The sentinel also marks a Turnstile token
 and an `so` token as requested. This package never computes, solves, forges or

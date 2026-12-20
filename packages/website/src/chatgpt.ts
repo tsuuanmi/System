@@ -6,7 +6,7 @@ import { websitePrompt } from './prompt.ts'
 import { WebsiteError } from './http.ts'
 import { chatgptTurn } from './chatgpt-http.ts'
 import { emptyChatAnswer } from './chatgpt-protocol.ts'
-import { cookieSecrets } from './secrets.ts'
+import { accountSecrets, cookieSecrets } from './secrets.ts'
 import { z } from 'zod'
 
 export const name = 'chatgpt-website'
@@ -48,10 +48,7 @@ export function chatgptWorkers(input: unknown, deps: Dependencies): WorkerPort[]
       login: account.cookiesRef,
       capabilities: [...account.capabilities, ...Object.keys(account.models).map(tier => `tier.${tier}`)],
       settle: async () => true,
-      async secrets() {
-        const value = await cookie()
-        return value ? cookieSecrets(value) : []
-      },
+      secrets: () => accountSecrets(cookie),
       async run(request): Promise<WorkerResult> {
         if (request.produces !== 'text' || request.base !== undefined)
           return { status: 'failed', reason: 'a website Worker writes text only, without a repository base' }
@@ -61,15 +58,17 @@ export function chatgptWorkers(input: unknown, deps: Dependencies): WorkerPort[]
         const timeout = AbortSignal.timeout(Math.ceil(config.timeoutMinutes * 60_000))
         const signal = AbortSignal.any([request.signal, timeout])
         let text = websitePrompt(request)
-        let redactions: string[] = []
-        const redact = (value: string) => redactions.reduce((clean, secret) => clean.split(secret).join('[redacted]'), value)
+        let cookieValue = ''
         const requested = account.models[request.tier ?? 'standard'] ?? 'auto'
         const http = deps.fetch ?? fetch
-        const kept = { answer: emptyChatAnswer(), raw: '' }
+        // The turn adds the secrets it learns, such as the access token, to `kept.secrets`.
+        const kept = { answer: emptyChatAnswer(), raw: '', secrets: [] as string[] }
+        const redact = (value: string) => (cookieValue ? cookieSecrets(cookieValue, ...kept.secrets) : kept.secrets)
+          .reduce((clean, secret) => clean.split(secret).join('[redacted]'), value)
         try {
           const value = await cookie()
           if (!value) return { status: 'failed', reason: 'the Account has no website Cookie credential; a person must sign in again', unavailable: 'signed-out' }
-          redactions = cookieSecrets(value)
+          cookieValue = value
           text = redact(text)
           await chatgptTurn({ http, cookie: value, userAgent: account.userAgent, text, signal }, kept)
           return { ...record(), status: 'succeeded', text: redact(kept.answer.text) }

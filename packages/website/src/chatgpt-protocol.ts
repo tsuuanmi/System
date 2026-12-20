@@ -61,9 +61,11 @@ export interface ChatAnswer {
   conversationId: string
   completed: boolean
   errors: string[]
+  /** The author of the message the stream is extending; only an assistant's text is the answer. */
+  role: string
 }
 export function emptyChatAnswer(): ChatAnswer {
-  return { text: '', model: '', conversationId: '', completed: false, errors: [] }
+  return { text: '', model: '', conversationId: '', completed: false, errors: [], role: '' }
 }
 
 /**
@@ -81,6 +83,7 @@ function fold(frame: unknown, answer: ChatAnswer): void {
     const authorRole = (message.author as Record<string, unknown> | undefined)?.role
     const content = message.content as Record<string, unknown> | undefined
     const parts = content?.parts
+    answer.role = typeof authorRole === 'string' ? authorRole : ''
     if (authorRole === 'assistant' && Array.isArray(parts)) {
       answer.text = parts.filter(p => typeof p === 'string').join('')
       const slug = (message.metadata as Record<string, unknown> | undefined)?.model_slug
@@ -93,6 +96,9 @@ function fold(frame: unknown, answer: ChatAnswer): void {
   const path = f.p
   const op = f.o
   const value = f.v
+  if (f.error) answer.errors.push(String(f.error))
+  if (f.type === 'moderation' && f.blocked === true) answer.errors.push('moderation blocked the turn')
+  if (answer.role !== 'assistant') return
   if ((path === '/message/content/parts/0' || (path === '' && op === 'append') || (path === undefined && typeof value === 'string')) && typeof value === 'string') {
     answer.text += value
   }
@@ -101,8 +107,6 @@ function fold(frame: unknown, answer: ChatAnswer): void {
       answer.text += (entry as Record<string, unknown>).v as string
     }
   }
-  if (f.error) answer.errors.push(String(f.error))
-  if (f.type === 'moderation' && f.blocked === true) answer.errors.push('moderation blocked the turn')
 }
 
 /** A streaming parser for the `text/event-stream` turn response. */
@@ -147,6 +151,6 @@ export function unavailableForChatStatus(status: number): 'signed-out' | 'quota'
 export function unavailableForChatError(message: string): 'signed-out' | 'quota' | undefined {
   const lower = message.toLowerCase()
   if (/usage|rate limit|too many|quota|limit reached|exceeded/.test(lower)) return 'quota'
-  if (/token_expired|unauthorized|not signed|session|forbidden|account/.test(lower)) return 'signed-out'
+  if (/token_expired|token_invalidated|unauthorized|not signed|deactivated|forbidden/.test(lower)) return 'signed-out'
   return undefined
 }
