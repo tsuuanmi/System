@@ -11,9 +11,7 @@ Scope: any change a test can observe, including a bug fix, a pipeline step, a sc
 
 ## 0. The project's profile
 
-Read `.agents/project.md` when the repository has one: its commands (setup, build, one test, the affected tests, the full checks), where tests live, and its own rules. Its rules win over this skill's defaults.
-
-Without one, find the same facts in the repository's files: `AGENTS.md`/`CLAUDE.md`, the README, the task runner (`package.json` scripts, `Makefile`, `justfile`, `pyproject.toml`, `tox.ini`, `noxfile.py`, `Cargo.toml`), the CI configuration (`.github/workflows/`, `.gitlab-ci.yml`, `.system/checks.yaml`) and the existing tests next to the code you change. Say which commands you inferred. When you finish, offer `/craft:setup` to record them.
+Read `.agents/project.md`: its commands (setup, build, one test, the affected tests, the full checks), where tests live, and its own rules. Its rules win over this skill's defaults.
 
 Read the project's glossary and decision records (`GLOSSARY.md`, ADRs) for the area you change, when it has them, so test names use the domain's words and respect its decisions.
 

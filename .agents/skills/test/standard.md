@@ -34,15 +34,6 @@ Run real code through its public seam: real files in a temporary directory, a re
 - **No clock bounds.** Wait for a condition, not a duration; a sleep is either too short on a busy machine or wasted on an idle one.
 - **Fails loud.** A missing prerequisite fails the test; a skip happens only behind an explicit, named switch.
 
-## Scientific and numeric code
-
-- **Known answers.** Small hand-checkable inputs with results worked out by hand, from a closed form, or from a published reference (a textbook example, a reference dataset); never the current output pasted back as "expected".
-- **Tolerances stated.** Floating-point results are compared with an explicit absolute and relative tolerance chosen from the method's error, never with `==` and never with a tolerance loosened until the test passes.
-- **Invariants and properties.** Conservation, symmetry, monotonicity, bounds (a probability in [0, 1], counts never negative), round trips (parse then write gives the input) and agreement with a slow, obviously correct implementation on random inputs.
-- **Edge data.** Empty input, one record, missing values, duplicates, the boundaries of every filter and threshold, and malformed records.
-- **Determinism.** Seed every random generator and record the seed; pin the data by hash and the tool versions, so a test's red is the code's, not the environment's.
-- **Golden files** (a whole output compared with a stored one) are for outputs too large to assert piece by piece; each update of one is reviewed as a diff with its reason, never regenerated blind.
-
 ## Automation and scripts
 
 - Run the script with controlled inputs in a temporary directory and assert its exit code, its output files and its side effects.
