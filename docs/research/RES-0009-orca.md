@@ -201,6 +201,13 @@ on stdout and no stderr. Report only that check's ID and state, without
 configuration or raw output; the installed pointer and running Host stay put.
 [T3 Code's study](RES-0008-t3-code.md#running-independent-works-in-parallel) covers failure after the switch.
 
+Orca can [share a PR's mobile bundle before verification finishes](https://github.com/stablyai/orca/blob/d28a1ee98cb3af991ff7c18c4c9e11c5f433b1b4/.github/workflows/pr.yml#L841-L869);
+availability is not a passing Check. Keep System's existing installer, not
+bundle packaging. Before [reusing a prepared release checkout](https://github.com/tsuuanmi/System/blob/8704b2f21ba2174fdb68b0166a5a0f97da23fcf0/packages/host/src/release.ts#L206-L218),
+confirm its revision and tracked contents match the requested commit. In the
+existing updater fixture, an unverifiable checkout must leave the current
+release and running Host unchanged; an exact checkout is the reuse control.
+
 **Reject a stale workspace choice.** Orca
 [applies an async repo switch only if its original prompt is still current](https://github.com/stablyai/orca/blob/7bdb4c9cd6a7d04bd64c5d421a24a43a3079dbc2/mobile/src/new-workspace/source-selection/presentation/SmartWorkspaceSourceDrawer.tsx#L171-L199).
 In a caller-only test two approved repos both have issue #7. Hold the lookup

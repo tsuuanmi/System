@@ -141,7 +141,10 @@ Neither proves safe retry after a lost create reply. For ADR-0010, simulate one
 forge-side draft creation followed by a lost reply and an inconclusive first
 read after restart. Keep outcome unknown, do not create again, and bind the
 original Work only when readback confirms the exact repo, head, base and
-candidate. A repair racing a different head does not overwrite it or open
+candidate. Apply the same rule to [draft #27's review-comment readback](https://github.com/tsuuanmi/System/blob/5566beb0005ab01156f80ab8bb723cb482856701/packages/work/src/publish.ts#L135-L151):
+an omitted comments list is unknown, not empty. The lost-reply fixture should
+not publish again while that observation is incomplete.
+A repair racing a different head does not overwrite it or open
 another PR. Build the draft from explicitly publishable Work fields, not by
 stripping strings from a raw execution prompt. In the same fixture, preserve
 a harmless quotation in the approved Task while keeping synthetic markers
@@ -276,11 +279,14 @@ System's [Claude usage reducer drops cost when token fields are incomplete](http
 Extend the fake result fixture: keep fully reported CLI cost, including zero,
 without inventing token counts. If any turn lacks cost, leave the total
 unknown. This is reported usage, not an invoice or a routing signal.
-The [unmerged #28 report](https://github.com/tsuuanmi/System/blob/a3ba54405cd532c30dfe143b96b93bd5457a75b7/packages/work/src/report.ts#L55-L72)
-adds reported subtotals, but counts missing usage objects rather than missing
-fields. An Attempt with only duration and one with recorded zero cost look
-the same in the USD subtotal. Keep cost coverage separate from token and
-duration coverage before describing an aggregate as complete.
+The [unmerged #28 report](https://github.com/tsuuanmi/System/blob/9f1be77566ed421b8076075fe80936ce3303d6f9/packages/work/src/report.ts#L49-L74)
+totals opening and repair Attempts for merged PRs. Its USD subtotal treats
+missing USD like reported zero when other usage is present. Keep cost coverage
+separate from token and duration coverage. For [cost per accepted outcome](../requirements/purpose.md#success-measures),
+compare the same Task and pinned base in fresh scratch repositories per path.
+Count every Attempt, including independent review and unaccepted runs; track
+acceptance, operator actions and unknown costs separately. Keep this comparison
+outside the merged-PR report.
 
 **Measure verification cost separately from page size.** T3's
 [preview renewal fixture](https://github.com/pingdotgg/t3code/blob/3334902019239a5b98e87d7b7879de8e6ea2d690/apps/web/src/components/files/AudioPreview.browser.test.tsx#L38-L52)
