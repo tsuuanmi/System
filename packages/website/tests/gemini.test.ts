@@ -152,6 +152,7 @@ test('cancellation stops the request, the timeout bounds it, and an Account neve
       assert.equal(already.status, 'cancelled')
       assert.equal(sent.length, 0)
     }
+    const before = performance.now()
     const running = worker.run(request({ signal: AbortSignal.any([controller.signal, t.signal]) }))
     await started
     if (kind === 'concurrent') {
@@ -161,9 +162,11 @@ test('cancellation stops the request, the timeout bounds it, and an Account neve
       controller.abort()
     }
     const result = await running
+    const measured = Math.ceil(performance.now() - before)
     assert.equal(result.status, kind === 'timeout' ? 'failed' : 'cancelled')
     assert.match(result.reason!, kind === 'timeout' ? /timed out/ : /cancelled/)
-    assert.ok(Number.isInteger(result.usage?.durationMs), 'a stopped request still reports how long it ran')
+    assert.ok(Number.isInteger(result.usage?.durationMs) && result.usage!.durationMs! <= measured, 'a stopped request still reports how long it ran')
+    if (kind === 'timeout') assert.ok(result.usage!.durationMs! >= 600, 'a 0.01-minute timeout ran at least 600 ms')
     assert.equal(sent.length, 1)
   })
 })
@@ -171,12 +174,14 @@ test('cancellation stops the request, the timeout bounds it, and an Account neve
 test('a text step reads headers over 16 KiB and returns the streamed answer, reported mode and conversation ID', { timeout: 10_000 }, async t => {
   const { worker, sent } = await setup(t)
   const step = request()
+  const before = performance.now()
   const result = await worker.run(step)
+  const measured = Math.ceil(performance.now() - before)
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.text, 'A small improvement.')
   assert.equal(result.model, 'MODE_CATEGORY_THINKING')
   assert.deepEqual(Object.keys(result.usage ?? {}), ['durationMs'], 'the Attempt reports how long the website took, and no token count or cost it was not told')
-  assert.ok(Number.isInteger(result.usage!.durationMs) && result.usage!.durationMs! >= 0)
+  assert.ok(Number.isInteger(result.usage!.durationMs) && result.usage!.durationMs! >= 0 && result.usage!.durationMs! <= measured)
   assert.match(result.summary!, /c_standin/)
   assert.match(result.log!, /c_standin/)
   assert.match(result.log!, /requested.*auto/)
