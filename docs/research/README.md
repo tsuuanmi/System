@@ -15,5 +15,5 @@ and describe what would justify adoption. A report does not establish product po
 - [RES-0009 — Orca Evaluation](RES-0009-orca.md) — active — Orca's workspace lifecycle, remote access and Bots, and what System should adopt or leave at the caller boundary.
 - [RES-0010 — DSH 0.3 Stack Qualification](RES-0010-dsh-0-3-stack-qualification.md) — active — DSH 0.3.0-rc.4, Cordis 4.2.1 and MCP SDK 2.6.0 resolve together and boot a Host unpatched from one Cordis configuration file; four known DSH faults remain and none needs a patch yet.
 - [RES-0012 — AI-Native SDLC Playbook Evaluation](RES-0012-ai-native-sdlc-playbook.md) — active — A vendor playbook for an agent-run development lifecycle confirms System's artifact chain and shows its gaps on the review side.
-- [RES-0013 — ChatGPT and Gemini Worker Transport Evaluation](RES-0013-chatgpt-gemini-transport-evaluation.md) — active — Evaluate ChatGPT and Gemini transport-backed Workers against System V1 browser execution and the current WorkerPort.
+- [RES-0013 — Agnostic Research Worker: ChatGPT, Gemini, Dots and Browser Automation](RES-0013-chatgpt-gemini-transport-evaluation.md) — active — Qualify an agnostic Research Worker across ChatGPT, Gemini, Dots, and browser automation.
 <!-- docs:end index:research -->
