@@ -69,7 +69,7 @@ export interface WorkerResult {
 }
 
 /** A Worker never throws for a failed Attempt: it returns `failed` with a reason. */
-export interface WorkerPort {
+export interface Worker {
   /** Names the Worker in records, for example `claude-code/1`. */
   ref: string
   runtime: string
@@ -120,13 +120,13 @@ export interface CheckResult {
  * Runs a Check on an exact commit under enforced containment. It rejects when the command could not be run as required,
  * for example when the containment is not available: that is no Verdict, and the controller fails the Attempt.
  */
-export interface CheckPort {
+export interface Checker {
   settle?(attempt: string): Promise<boolean>
   run(request: CheckRequest): Promise<CheckResult>
 }
 
 /** The part of `ctx.work` a contributing row uses. Each call returns the function that takes the port out again. */
 export interface Registry {
-  registerWorker(worker: WorkerPort): () => void
-  registerCheck(runner: CheckPort): () => void
+  registerWorker(worker: Worker): () => void
+  registerCheck(runner: Checker): () => void
 }

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { test, type TestContext } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import type { WorkerPort, WorkerRequest } from '@system/work'
+import type { Worker, WorkerRequest } from '@system/work'
 import { GraphQLStream, sessionFromPage, payload, extension, errorCode, unavailableForCode, isXsrf400, emptyAnswer, summarize } from '../src/providers/gemini/protocol.ts'
 import { apply, geminiWorkers, type GeminiConfig } from '../src/providers/gemini/index.ts'
 
@@ -123,10 +123,10 @@ test('the row is off without Accounts, registers each Account, and refuses inval
     }
   }
   const ctx = new Context()
-  const registered: WorkerPort[] = []
+  const registered: Worker[] = []
   try {
     ctx.provide('credentials', credentials)
-    ctx.provide('work', { registerWorker(worker: WorkerPort) {
+    ctx.provide('work', { registerWorker(worker: Worker) {
       registered.push(worker)
       return () => { registered.splice(registered.indexOf(worker), 1) }
     } })

@@ -7,7 +7,7 @@ import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, git, removeWorktree } from '@system/git'
-import type { CheckPort, CheckRequest, CheckResult } from '@system/work'
+import type { Checker, CheckRequest, CheckResult } from '@system/work'
 import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
@@ -154,7 +154,7 @@ function unlock(path: string, env: Record<string, string>): void {
 }
 
 /** The Check runner of one row. Its config is validated here, so a mistake fails when the row is mounted. */
-export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): CheckPort {
+export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker {
   const config = parseConfig(rawConfig)
   const clocks = { ...CLOCKS, ...deps }
   const bwrap = config.bwrap ?? 'bwrap'

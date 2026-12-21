@@ -23,7 +23,7 @@ ChatGPT keep their HTTP calls in `http.ts`. The rows export `GeminiConfig`,
 [`websiteRow`](src/row.ts), which owns the Account schema, the config parser used
 when the row mounts, the limit on Attempts at once, redaction and the Attempt
 record; a provider supplies only its turn. Each Account implements
-[`WorkerPort`](../work/src/ports.ts), including its `secrets()` (the credential and
+[`Worker`](../work/src/ports.ts), including its `secrets()` (the credential and
 each cookie value of 20 characters or more, so the Host can withhold them from
 anything it publishes; an unreadable credential gives none, and the call never
 throws).
@@ -110,7 +110,7 @@ Its `ref` is `chatgpt-website/<number>`.
 | `accounts[].connection` | `openai-compatible` only: the gateway connection the turn is pinned to, sent as `x-omniroute-connection`. Optional. |
 | `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]` on Gemini, `[brainstorm.idea]` on the other rows. |
 | `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto`, `auto`, `chat`, `k28-instant`; `openai-compatible` has none and maps each tier to an exact model ID of its endpoint. A mapped tier adds `tier.<tier>` to the capabilities. |
-| `maxConcurrentAttempts` | Whole number of at least 1, default 1: how many Attempts the row's Accounts each run at once. It is the Worker's `WorkerPort.concurrency`; a `run` that starts with that many in flight fails as already running. |
+| `maxConcurrentAttempts` | Whole number of at least 1, default 1: how many Attempts the row's Accounts each run at once. It is the Worker's `Worker.concurrency`; a `run` that starts with that many in flight fails as already running. |
 | `accounts[].maxConcurrentAttempts` | The same for one Account; the row's value when unset. Accounts sharing a `cookiesRef` or `tokenRef` share the smallest limit. |
 | `timeoutMinutes` | Positive Attempt time limit, default 15; bounded to Node's timer range. |
 

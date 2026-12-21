@@ -3,7 +3,7 @@
 Runs one Attempt of a Worker: a git worktree at the pinned base commit, the Claude
 Code CLI or the Codex CLI in it, the result captured as one exact commit, and the
 cleanup. A text step instead runs in an empty directory and returns its text
-without capture. It implements the `WorkerPort` of [`work`](../work/README.md).
+without capture. It implements the `Worker` of [`work`](../work/README.md).
 
 Built on the Claude Code CLI and the Codex CLI, which are the agents and brings its own sandbox,
 permission rules and structured result; on the DSH subprocess service, which owns
@@ -115,7 +115,7 @@ row should have.
 ### Accounts
 
 An Account is one login of the CLI other than the operator's own. Both Runtime
-rows pass its `maxConcurrentAttempts` as `WorkerPort.concurrency`. Workers sharing
+rows pass its `maxConcurrentAttempts` as `Worker.concurrency`. Workers sharing
 one login share the smallest limit: Claude Code identifies it by `tokenRef`, Codex
 by the resolved `home`. The operator's own Claude Code login stays at one Attempt,
 regardless of the row's default. Host Slots also bound Worker Attempts; Checks use

@@ -23,8 +23,8 @@ no implementation was copied. The package has no install script.
 | Path | What it is |
 | --- | --- |
 | `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). Pure apart from reading the file system for PATH entries. |
-| `src/checks.ts` | The `checks` row and `checkRunner(config, { subprocess })`, which returns the `CheckPort` of `@system/work`. |
-| `src/index.ts` | The `verifiers` row, registering the citation Workers through `WorkerPort`. |
+| `src/checks.ts` | The `checks` row and `checkRunner(config, { subprocess })`, which returns the `Checker` of `@system/work`. |
+| `src/index.ts` | The `verifiers` row, registering the citation Workers through `Worker`. |
 | `src/citations.ts` | Quotation parsing, public-address policy, bounded page fetching and the result block. |
 | `tests/` | Real git repositories in temporary directories, a real `ctx.subprocess` from a small Cordis tree (`tests/support/`) and the real `bwrap`. |
 

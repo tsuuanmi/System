@@ -9,7 +9,7 @@ import { createInterface } from 'node:readline'
 import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import type { WorkerPort, WorkerRequest, WorkerResult } from '@system/work'
+import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, prompt, runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
@@ -123,7 +123,7 @@ function argvFor(config: Settled, model: string | undefined, worktree: string, s
 }
 
 /** The Workers of the row, one for each Account. `deps.subprocess` is the DSH service. */
-export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRuntime }): WorkerPort[] {
+export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRuntime }): Worker[] {
   const parsed = configSchema.safeParse(input ?? {})
   if (!parsed.success) throw new Error(`the config of the codex row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data

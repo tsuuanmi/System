@@ -5,7 +5,7 @@ import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import type { WorkerPort, WorkerRequest } from '@system/work'
+import type { Worker, WorkerRequest } from '@system/work'
 import * as verifiers from '../src/index.ts'
 import { citationWorkers } from '../src/index.ts'
 import { readQuotations, isPublicAddress, openPage, publicAddress, type ResolveAddress } from '../src/citations.ts'
@@ -145,7 +145,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   t.after(() => { server.closeAllConnections(); server.close() })
   const address = `http://page.test:${(server.address() as AddressInfo).port}/`
   const resolve: ResolveAddress = async () => '127.0.0.1'
-  const [note, gate, quoter] = citationWorkers(resolve) as [WorkerPort, WorkerPort, WorkerPort]
+  const [note, gate, quoter] = citationWorkers(resolve) as [Worker, Worker, Worker]
   assert.deepEqual([note.ref, gate.ref, quoter.ref, note.runtime, gate.runtime], ['citations/note', 'citations/gate', 'citations/quote', 'citations', 'citations'])
   assert.deepEqual(quoter.capabilities, ['citations.quote', 'tier.economy', 'tier.standard', 'tier.frontier'])
   for (const worker of [note, gate]) assert.deepEqual(worker.capabilities, [`citations.${worker === note ? 'note' : 'gate'}`, 'tier.economy', 'tier.standard', 'tier.frontier'])
@@ -281,9 +281,9 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
 
 test('the verifiers row registers the three Workers and removes them when disposed', async () => {
   const ctx = new Context()
-  const registered: WorkerPort[] = []
+  const registered: Worker[] = []
   await ctx.plugin({ name: 'registry', apply(ctx: Context) {
-    ctx.provide('work', { registerWorker(worker: WorkerPort) {
+    ctx.provide('work', { registerWorker(worker: Worker) {
       registered.push(worker)
       return () => { registered.splice(registered.indexOf(worker), 1) }
     } })

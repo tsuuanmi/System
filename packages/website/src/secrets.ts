@@ -23,7 +23,7 @@ export function redact(value: string, secrets: string[]): string {
     .reduce((clean, secret) => clean.split(secret).join('[redacted]'), value)
 }
 
-/** `WorkerPort.secrets`: never throws; an unreadable or missing credential gives no secrets. */
+/** `Worker.secrets`: never throws; an unreadable or missing credential gives no secrets. */
 export async function accountSecrets(read: () => Promise<string | undefined>): Promise<string[]> {
   try {
     const cookie = await read()

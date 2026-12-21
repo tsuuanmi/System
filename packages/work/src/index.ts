@@ -15,14 +15,14 @@ import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
 import { rankByHeadroom } from './headroom.ts'
-import type { CheckPort, Registry, WorkerPort, WorkerResult } from './ports.ts'
+import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
 import { checkSchema, fold, nextMove, nextMoves, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
 import { report as buildReport, opensPullRequest, type PullRequestState } from './report.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
-export type { Check, CheckPort, CheckRequest, CheckResult, Registry, WorkerPort, WorkerRequest, WorkerResult } from './ports.ts'
+export type { Check, Checker, CheckRequest, CheckResult, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 
 export const name = 'work'
 export const inject = ['storageDomain', 'artifacts']
@@ -141,8 +141,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return key
   }
 
-  const workers: WorkerPort[] = []
-  let checkRunner: CheckPort | undefined
+  const workers: Worker[] = []
+  let checkRunner: Checker | undefined
   const stopping = new AbortController()
   let pumping: Promise<void> | undefined
   let requested = false
@@ -172,7 +172,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** The provider a Worker declares, else the part of its ref before the slash; a ref no registered Worker holds gives its prefix. */
   const providerOf = (ref: string): string => workers.find((worker) => worker.ref === ref)?.provider ?? ref.split('/')[0]!
   /** The Workers with every capability, less those whose login is barred (a review never goes to a login that wrote the change) and those of a passed-over provider. */
-  const capable = (required: readonly string[], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): WorkerPort[] =>
+  const capable = (required: readonly string[], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): Worker[] =>
     workers.filter((worker) => required.every((capability) => worker.capabilities.includes(capability)) && !barred.includes(worker.login ?? worker.ref) && !passed.has(providerOf(worker.ref)))
   /**
    * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
@@ -192,7 +192,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const free = workers.some((worker) => move.capabilities.every((capability) => worker.capabilities.includes(capability)) && !taken.has(providerOf(worker.ref)))
     return free ? taken : new Map()
   }
-  const rank = (list: readonly WorkerPort[]) =>
+  const rank = (list: readonly Worker[]) =>
     rankByHeadroom(
       list.map((worker) => {
         const entry = known.get(worker.ref)
@@ -204,7 +204,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       Date.now(),
     )
   /** The Workers that can take a step, best first: the most headroom, then blind ones; never one over, signed out, or that already tried. */
-  const candidates = (required: readonly string[], tried: readonly string[] = [], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): WorkerPort[] => {
+  const candidates = (required: readonly string[], tried: readonly string[] = [], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): Worker[] => {
     const { order } = rank(capable(required, barred, passed))
     return order.filter((ref) => !tried.includes(ref)).map((ref) => workers.find((worker) => worker.ref === ref)!)
   }
@@ -228,7 +228,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
 
   /** Ask each Worker that can say how much quota is used and whose knowledge is stale, all at once. */
-  const refresh = async (list: readonly WorkerPort[]): Promise<void> => {
+  const refresh = async (list: readonly Worker[]): Promise<void> => {
     const now = Date.now()
     const stale = list.filter((worker) => {
       if (!worker.quota) return false
@@ -240,7 +240,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     })
     await Promise.all(
       stale.map(async (worker) => {
-        let found: Awaited<ReturnType<NonNullable<WorkerPort['quota']>>>
+        let found: Awaited<ReturnType<NonNullable<Worker['quota']>>>
         try {
           found = await worker.quota!(stopping.signal)
         } catch {
@@ -279,7 +279,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return { ...result, change: { repository: base.repository, commit: change.commit, tree, parent: base.commit } }
   }
 
-  const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: WorkerPort): Promise<Exclude<WorkEvent, Admitted>> => {
+  const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: Worker): Promise<Exclude<WorkEvent, Admitted>> => {
     const { id } = work.view
     const task = await artifacts.readText(work.admitted.task)
     if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
@@ -355,7 +355,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
-  const runCheck = async (work: WorkState, move: Extract<Move, { kind: 'check' }>, runner: CheckPort): Promise<Exclude<WorkEvent, Admitted>> => {
+  const runCheck = async (work: WorkState, move: Extract<Move, { kind: 'check' }>, runner: Checker): Promise<Exclude<WorkEvent, Admitted>> => {
     const { id } = work.view
     const check = work.admitted.check!
     const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: stopping.signal.aborted ? 'cancelled' : 'failed', reason })
@@ -403,7 +403,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     await append(id, { type: 'integrated', at: now(), branch, commit: candidate.commit })
   }
 
-  const login = (worker: WorkerPort) => worker.login ?? worker.ref
+  const login = (worker: Worker) => worker.login ?? worker.ref
   const attempts = () => running().flatMap(work => work.view.steps.flatMap(step => {
     const attempt = step.attempts.at(-1)
     if (step.state !== 'running' || !attempt) return []
@@ -412,9 +412,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return [{ work, step, attempt, login: dispatch?.type === 'dispatched' ? dispatch.login ?? (worker ? login(worker) : attempt.worker) : attempt.worker }]
   }))
   const unconfirmed = () => attempts().filter(one => !executing.has(one.attempt.id))
-  const concurrency = (worker: WorkerPort) => Math.min(...workers.filter(other => login(other) === login(worker)).map(other => other.concurrency ?? 1))
-  const loginAttempts = (worker: WorkerPort) => attempts().filter(one => one.step.kind === 'worker' && one.login === login(worker))
-  const busy = (worker: WorkerPort) => loginAttempts(worker).length >= concurrency(worker)
+  const concurrency = (worker: Worker) => Math.min(...workers.filter(other => login(other) === login(worker)).map(other => other.concurrency ?? 1))
+  const loginAttempts = (worker: Worker) => attempts().filter(one => one.step.kind === 'worker' && one.login === login(worker))
+  const busy = (worker: Worker) => loginAttempts(worker).length >= concurrency(worker)
   const earlier = (work: WorkState) => {
     const old = unconfirmed().find(one => one.work.view.id === work.view.id)
     return old ? `; Attempt ${old.attempt.id} of an earlier Host is not confirmed stopped` : ''

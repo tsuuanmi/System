@@ -7,7 +7,7 @@ import { promisify } from 'node:util'
 import { z } from 'zod'
 import { git, GitError, resolve, snapshot, type GitTree } from '@system/git'
 import type { WorkView } from '@system/api'
-import type { WorkerPort } from './ports.ts'
+import type { Worker } from './ports.ts'
 import type { WorkState } from './record.ts'
 import type { Criterion, Task } from './task.ts'
 
@@ -279,7 +279,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
 }
 
 /** Values stay in this closure, never in the Work record or a diagnostic. */
-export async function publicationGuard(workers: readonly WorkerPort[]): Promise<(text: string, location: string) => void> {
+export async function publicationGuard(workers: readonly Worker[]): Promise<(text: string, location: string) => void> {
   const logins = await Promise.all(workers.map(async worker => ({ ref: worker.ref, values: (await worker.secrets?.() ?? []).filter(value => value.length >= 20) })))
   return (text, location) => {
     for (const { ref, values } of logins) {

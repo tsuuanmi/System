@@ -21,7 +21,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
 | `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis and a citation gate. |
 | `src/processes.ts` | Process settlement shared by Worker adapters and the Check runner through `@system/work/processes`. |
-| `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
+| `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
 
 ## Config
 
@@ -275,13 +275,13 @@ The controller's lane visits unfinished Works oldest first and starts every move
 that can start now. It leaves blocked Works waiting and goes on, even with one
 Slot. When two Works wait for the same resource, the older gets it. Steps of one
 Work remain in sequence. Among available capable Workers it chooses the one whose login runs the fewest Attempts, then the most
-Headroom; it does not wait for a better busy Worker. `WorkerPort.login` names the
-login, defaulting to the Worker's `ref`. `WorkerPort.concurrency` limits its running
+Headroom; it does not wait for a better busy Worker. `Worker.login` names the
+login, defaulting to the Worker's `ref`. `Worker.concurrency` limits its running
 Attempts, defaulting to 1. Workers sharing a login share the smallest of their
 limits. A full login is not asked for quota. The Runtime rows and the website rows
 expose this as `maxConcurrentAttempts`
 ([Runtime](../runtime/README.md#accounts), [website](../website/README.md)).
-The controller takes `WorkerPort.concurrency` as given; the row validates it
+The controller takes `Worker.concurrency` as given; the row validates it
 (these rows refuse values below 1 or not whole).
 
 Works of one repository run side by side, each on its own pinned base and in its
