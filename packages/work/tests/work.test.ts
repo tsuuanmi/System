@@ -880,7 +880,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.deepEqual(attempts(await run()), [['fake/2', 'failed', 'signed-out']])
   second()
 
-  // Of two Accounts that each allow two Attempts, the step goes to the one running fewer, then to the one with more headroom.
+  // Of two Accounts, the step goes to the one running fewer Attempts, then to the one with more headroom; a full one is passed over.
   await ctx.fiber.dispose()
   await start(3)
   unregister.worker()
@@ -889,20 +889,28 @@ test('a step goes to the Account with the most headroom, then the Worker used le
     await new Promise<void>((done) => { held.set(request.work, done); request.signal.addEventListener('abort', () => done(), { once: true }) })
     return succeed(request, ref)
   }
-  const roomy = (ref: string, percentUsed: number) => work.registerWorker({ ref, runtime: 'fake', capabilities: ['develop.implement'], concurrency: 2, run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })), quota: async () => ({ quota: reading(percentUsed) }) })
-  const removes = [roomy('fake/1', 10), roomy('fake/2', 50)]
-  try {
+  const roomy = (ref: string, percentUsed: number, concurrency: number) => work.registerWorker({ ref, runtime: 'fake', capabilities: ['develop.implement'], concurrency, run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })), quota: async () => ({ quota: reading(percentUsed) }) })
+  for (const [limits, expected, why] of [
+    [[2, 2], ['fake/1', 'fake/2', 'fake/1'], 'one running on the first sends the next to the second; one each sends it back to the first'],
+    [[1, 3], ['fake/1', 'fake/2', 'fake/2'], 'one each, the first with more headroom is full: the step goes to the second'],
+  ] as const) {
+    held.clear()
     const receipts: string[] = []
-    const chosen: string[] = []
-    for (let n = 1; n <= 3; n++) {
-      receipts.push((await submit()).work)
-      await until(() => held.size === n)
-      chosen.push(work.show(receipts.at(-1)!)!.steps[0]!.attempts[0]!.worker!)
+    const removes = [roomy('fake/1', 10, limits[0]), roomy('fake/2', 50, limits[1])]
+    try {
+      const chosen: string[] = []
+      for (let n = 1; n <= 3; n++) {
+        const receipt = await submit()
+        receipts.push(receipt.work)
+        await until(() => held.size === n)
+        chosen.push(work.show(receipt.work)!.steps[0]!.attempts[0]!.worker!)
+      }
+      assert.deepEqual(chosen, expected, why)
+    } finally {
+      for (const release of held.values()) release()
+      for (const id of receipts) await finished(id)
+      removes.forEach((remove) => remove())
     }
-    assert.deepEqual(chosen, ['fake/1', 'fake/2', 'fake/1'], 'one running on the first sends the next to the second; one each sends it back to the first')
-  } finally {
-    for (const release of held.values()) release()
-    removes.forEach((remove) => remove())
   }
 })
 
