@@ -11,7 +11,7 @@ related: [ADR-0010, RES-0005]
 
 ## Question
 
-How should System check a change, and a report, before a Coordinator relies on it? The questions ask what open-source orchestrators require before a merge and how they loop a repair, and how research tools check a report's quotations beyond a word-for-word match.
+How should System check a change, and a report, before a Coordinator relies on it? The questions ask what open-source orchestrators require before a merge and how they loop a repair, how research tools check a report's quotations beyond a word-for-word match, how a test written with a change is shown to fail when the code it covers breaks, and how a report about a repository's code is checked against the code.
 
 This topic serves decisions: its questions are asked until the decisions they name are taken, and then its round is closed.
 
@@ -37,6 +37,20 @@ Find how open-source research agents and published methods check that a generate
 
 - **Decides:** What System's citation check should add after the exact match, if anything: a normalisation that avoids false failures, a second check of entailment by a model, or a measure to report per round.
 - **Evidence:** For each method, a quotation from the tool's source or documentation or from the paper that states how the match or the judgment is made. A method without a public description does not count.
+
+### 3. How a test written with a change is shown to fail when the code it covers is broken
+
+Find how open-source coding-agent tools, test-generation tools and published methods check that a test written with a change would fail if the changed code were wrong: mutation testing run on the changed lines only, a required failing run before the fix, a reviewing agent asked to break the code, or a score reported for each change. For each, say what is broken and how, what it costs in time, and what is done with a break that no test catches. Name the tool or paper.
+
+- **Decides:** Whether System adds a step that breaks the changed code and looks for a failing test before a pull request reaches the Coordinator, what that step should break (changed lines, changed conditions), and what it does with a break that no test catches.
+- **Evidence:** For each method, a quotation from the tool's source or documentation or from the paper that states what is broken and how a break that survives is treated. A method without a public description does not count.
+
+### 4. How a report about a repository's code is checked against the code
+
+Find how open-source code-review agents, tools that answer questions about a repository, and published methods check that a generated statement about a codebase holds: a citation of a file and a line range that is opened again, quoted code matched against the file at a commit, a path or a symbol checked for existence, a second model asked to verify, or a measure of how often such references are wrong. For each, say what is checked mechanically and what is left to the reader. Name the tool or paper.
+
+- **Decides:** Whether System's report on its own repository gets a mechanical check (each quoted passage found at its path in the pinned commit), what else is worth checking (line numbers, that a named symbol exists), and what the check does with a claim that has no quotation.
+- **Evidence:** For each method, a quotation from the tool's source or documentation or from the paper that states what is checked and how. A method without a public description does not count.
 
 ## Sources and findings
 
