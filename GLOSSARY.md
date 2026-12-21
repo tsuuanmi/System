@@ -39,8 +39,9 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Host | The System service responsible for durable Work, policy and evidence. Distinct from the machine it runs on. |
 | Worker | An eligible executor; it may use an account, model, deterministic tool or runtime. |
 | Runtime | The tool that executes an Attempt, such as a coding-agent CLI or a browser session. |
+| Gateway | A service that reaches several Providers through one interface, such as OmniRoute. It carries a Worker's turn and can report on the Account behind it; System still chooses the Account, and a Worker reached through a Gateway uses one pinned Account of it and never falls back to another. |
 | Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It is observed at a time and goes stale. |
-| Provider | Who answers a Worker's steps: the part of a Worker's ref before the slash, as in `gemini-website/2`. Steps of one Work that ask for the same capability are answered by different Providers. |
+| Provider | Who really answers a Worker's steps, such as Google, OpenAI or DeepSeek, as the Worker declares it; a Worker that declares none is named by the part of its ref before the slash, as in `gemini-website/2`. A Gateway is not a Provider: a Worker reached through one declares the Provider behind it, so a Gateway that fronts several Providers gives as many, and one Provider reached through two Gateways, or through a Gateway and a row of its own, counts once. Steps of one Work that ask for the same capability are answered by different Providers. |
 | Headroom | How much of an Account's quota is left: what the fullest window of its Quota reading leaves. A step goes to the Account whose login runs the fewest Attempts, and among those to the one with the most. |
 | Slot | Room on a Host for one Attempt of a Worker to run. The `work` row sets any positive whole number of Slots, default 1; a Check takes none. |
 | Machine | A computer that supplies execution resources to Workers. |
