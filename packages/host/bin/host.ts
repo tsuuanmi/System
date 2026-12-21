@@ -15,6 +15,7 @@ import { handlers } from '../src/handlers.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
 import { acquireLock, LockHeld } from '../src/lock.ts'
 import { unitLauncher, update, UpdateFailed } from '../src/release.ts'
+import { followSettings } from '../src/settings.ts'
 import { unitText } from '../src/unit.ts'
 
 const NAME = 'host'
@@ -95,8 +96,9 @@ if (!report.ready) {
 }
 // Every Worker is mounted before an overdue Schedule asks admission.
 ctx.schedule.start()
+const settings = followSettings(ctx, PROFILE, join(home, 'cordis.patch.yml'), overrides)
 const path = socketPath(home)
-const served = await serve(path, (name, params) => perform(handlers(ctx, ROOT), name, params))
+const served = await serve(path, (name, params) => perform(handlers(ctx, ROOT, settings.status), name, params))
 process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid })}\n`)
 
 let stopping = false
@@ -104,6 +106,7 @@ async function stop(): Promise<void> {
   if (stopping) return
   stopping = true
   setTimeout(() => process.exit(1), STOP_LIMIT_MS).unref()
+  await settings.stop()
   const schedulesStopped = ctx.schedule.stop()
   await served.close()
   await schedulesStopped

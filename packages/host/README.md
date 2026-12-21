@@ -119,7 +119,15 @@ patches over the Profile in DSH's patch format:
 
 A patch's `config` replaces the row's whole config; it is not merged with the
 Profile's. The launcher never writes that file. One that is present and cannot be
-applied stops the boot.
+applied stops the boot. While serving, the Host follows changes to the `schedule`
+row's config every half second through DSH's `reconcileProfilePatches`, retaining
+the boot patches for every other row. It validates the Schedule config before
+stopping the active Schedules, waits for pending admissions before replacing the
+row, then starts it again. A refused edit leaves the active Schedules running.
+`host.status.settings.pendingRestart` names rows with edits waiting for a restart;
+`settings.reason` reports a refused file edit until it is fixed. Schedule additions,
+removals and cadence changes apply live; removed state files stay. Other row
+changes, including row identity and lifecycle settings, apply only at restart.
 
 ### The install
 

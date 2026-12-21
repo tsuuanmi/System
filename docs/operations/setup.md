@@ -170,6 +170,15 @@ to that home before starting.
    preventing startup. The [`work` package](../../packages/work/README.md#config)
    owns the schema.
 
+Only the `schedule` row's config is applied live from `cordis.patch.yml`, within a
+few seconds, including changes to `at`, additions and removals. It does not
+interrupt running Work. Other rows (including `work` and Accounts), and row
+lifecycle changes, require the trial and restart below.
+`system host status` reports their row names in `settings.pendingRestart`; after
+a restart that list is empty. Invalid YAML or a refused Schedule config leaves
+the active Schedules running and reports `settings.reason` until the file is fixed.
+See [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
+
 3. **Try the settings before the restart.** Run the installed release's launcher
    directly: the installed `system` launcher fixes its Host home, so overriding
    its environment is not a boot trial. These commands copy only the edited
@@ -569,6 +578,43 @@ the tests always do; a release is rehearsed that way
 ([steps](recovery-and-releases.md#rehearse-a-release-on-a-machine)). The launcher never uses `~/.dsh` or a `DSH_HOME` from the
 environment, so a DSH installation on the same machine is left alone. The
 [host package](../../packages/host/README.md#the-host-home) owns the details.
+
+## Keep the Host home under version control
+
+Keep settings and Project files, including Questions, in a private local Git
+repository. Run in the Host home (`~/.system` by default; use your configured
+Host home instead when different):
+
+```sh
+cd ~/.system
+git init
+cat > .gitignore <<'EOF'
+/.credentials.yaml
+/accounts/
+/attachments/
+/releases/
+/source/
+/current
+/bin/
+/host.sock
+/state.sqlite*
+/schedules/
+__pycache__/
+EOF
+git add .gitignore cordis.patch.yml projects/
+git diff --cached
+git commit -m "Track Host settings and Project files"
+```
+
+Keep `cordis.patch.yml` and `projects/`, including the Questions under each
+Project. The ignored top-level `schedules/` holds runtime state. A value from
+`.credentials.yaml` must never appear in a tracked file: keep credential
+references in settings and inspect the staged diff before committing.
+
+After every settings or Question change, stage the changed files, inspect
+`git diff --cached` and commit. Use `git log` to inspect changes and
+`git revert <commit>` to undo one instead of keeping hand copies of settings.
+Never push this repository to a public remote; any remote must be private.
 
 ## Agent tools
 

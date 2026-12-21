@@ -31,6 +31,16 @@ which inherits the original Work's branch.
   takes, a run against the real git host or a real agent CLI. A review checks
   those. A Worker that cannot show a criterion reports it `blocked`, and the Work
   fails although the work may be done.
+- **A criterion about behaviour names its entry point, the action and the
+  observed result.** The entry point is what a user calls: a command, an MCP tool
+  or a Host operation, not an internal function. The criterion says what is done
+  there and what a reader sees. A criterion about a document names the code or
+  test that holds each new statement. Without the rule, "Publishing a failed Work
+  again opens one pull request" leaves the Worker to choose the entry point; with
+  it: "Run `system work publish --work <id>` (MCP: `work_publish`) on a Work whose
+  publication failed; `system work show --work <id>` then reports one pull request
+  number." The operator decided to judge this rule after ten pull requests whose
+  Tasks follow it: six or more merged without a repair is a sign that it helps.
 - **A Task does not contradict what the Host tells every Worker.** The prompt
   says where the Worker works and what it runs before it reports
   ([runtime](../../packages/runtime/README.md)). Where a Task says otherwise, the

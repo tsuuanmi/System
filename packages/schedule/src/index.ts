@@ -25,7 +25,7 @@ interface Io {
 }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function declarations(raw: unknown): Declaration[] {
+function validateSchedules(raw: unknown): Declaration[] {
   if (!isMap(raw) || Object.keys(raw).some(key => key !== 'schedules') || !Array.isArray(raw.schedules)) throw new Error('the config of the schedule row must hold only schedules, a list')
   const names = new Set<string>()
   return raw.schedules.map((value, index) => {
@@ -57,6 +57,7 @@ interface State {
   reason?: string
 }
 export interface ScheduleService {
+  validate(config: unknown): void
   start(): void
   stop(): Promise<void>
   tick(): Promise<void>
@@ -66,7 +67,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 
 /** Time and the machine's calendar command can be controlled without replacing the row's rules. */
 export function createSchedules(raw: unknown, io: Io): ScheduleService {
-  const entries = declarations(raw).map(plan => {
+  const entries = validateSchedules(raw).map(plan => {
     const path = join(io.home, 'schedules', `${plan.name}.json`)
     let state: State = { next: 0 }
     let persisted: string | undefined
@@ -180,8 +181,10 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   let timer: NodeJS.Timeout | undefined
   let stopped = false
   const service: ScheduleService = {
+    validate(config) { validateSchedules(config) },
     start() {
-      if (stopped || timer || !entries.length) return
+      if (timer || !entries.length) return
+      stopped = false
       timer = setInterval(() => { void service.tick() }, 1_000)
       timer.unref()
       void service.tick()
@@ -189,6 +192,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     async stop() {
       stopped = true
       clearInterval(timer)
+      timer = undefined
       await Promise.all(entries.map(entry => entry.turning))
     },
     async tick() {
