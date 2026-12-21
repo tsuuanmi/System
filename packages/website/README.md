@@ -277,11 +277,11 @@ intentionally outside this inventory.
 | [DeepSeek](https://chat.deepseek.com/) | The free chat app offers Web Search and Deep-Think. This is useful research assistance, but is not documented as the same kind of autonomous Deep Research report agent. | **P0 — test as a search Worker.** Do not label it Deep Research without a separate qualification. |
 | [Elicit](https://elicit.com/) and [Consensus](https://consensus.app/) | Both have free tiers with limited Research Agent usage and strong scholarly-paper search. | **P1 — scientific research.** Evaluate for literature and evidence reviews, not general web coverage. |
 | [Grok](https://grok.com/) | The free plan includes real-time web and X search. | **P1 — search Worker.** Deep research availability on Free is not established here. |
-| [Mistral Vibe](https://chat.mistral.ai/) | The Free plan includes limited messages and web searches; long-horizon agents require Pro. | **P1 — search Worker.** Not a free long-running research agent. |
+| [Le Chat](https://chat.mistral.ai/) | The Free plan includes limited messages and web searches; long-horizon agents require Pro. | **P1 — search Worker.** Not a free long-running research agent. |
 | [NotebookLM](https://notebooklm.google/) | Free users can use source-grounded notebooks (up to 50 sources); Google documents Fast Research for finding web/Drive sources. | **P1 — research companion.** Not equivalent to an unrestricted autonomous web researcher. |
 | [SciSpace](https://scispace.com/) | Free access is available with limits for research-paper search, literature review and paper chat. | **P2 — specialist candidate.** Verify Research Agent depth and export limits. |
 | [Genspark](https://www.genspark.ai/) | Free accounts receive 100 daily credits subject to a lifetime allowance and have limited agent access. The documented no-cost Free Quota for Deep Research applies to paid plans, not the Free plan. | **Watchlist.** Do not count Deep Research as a reliable free capability. |
-| [Meta Muse](https://muse.ai/) | Free with usage limits; can browse the web, work across connected apps and continue tasks in the background. Availability is regional. | **Future account-dependent candidate.** It is a general personal agent, not a dedicated research product. |
+| [Meta Muse](https://www.meta.ai/) | Free with usage limits; can browse the web, work across connected apps and continue tasks in the background. Availability is regional. | **Future account-dependent candidate.** It is a general personal agent, not a dedicated research product. |
 
 See [RES-0018](../../docs/research/RES-0018-free-research-websites.md) for
 first-party evidence, source dates, watchlist candidates and qualification gates.
