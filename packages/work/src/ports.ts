@@ -75,6 +75,8 @@ export interface WorkerPort {
   runtime: string
   /** Identity of the login; defaults to ref. */
   login?: string
+  /** Who really answers its steps, such as a Provider behind a Gateway; defaults to the part of ref before the slash. */
+  provider?: string
   /** Maximum simultaneous Attempts for this login; absent means one. Shared logins use the smallest limit. */
   concurrency?: number
   /** End processes left by an earlier Host; true only when none remain. */

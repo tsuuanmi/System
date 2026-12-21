@@ -169,8 +169,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const used = new Map<string, number>()
   let turn = 0
   const ceiling = config.quotaCeilingPercent
-  /** A Worker's provider is the part of its ref before the slash. */
-  const providerOf = (ref: string): string => ref.split('/')[0]!
+  /** The provider a Worker declares, else the part of its ref before the slash; a ref no registered Worker holds gives its prefix. */
+  const providerOf = (ref: string): string => workers.find((worker) => worker.ref === ref)?.provider ?? ref.split('/')[0]!
   /** The Workers with every capability, less those whose login is barred (a review never goes to a login that wrote the change) and those of a passed-over provider. */
   const capable = (required: readonly string[], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): WorkerPort[] =>
     workers.filter((worker) => required.every((capability) => worker.capabilities.includes(capability)) && !barred.includes(worker.login ?? worker.ref) && !passed.has(providerOf(worker.ref)))

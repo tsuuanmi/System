@@ -4,14 +4,14 @@
  * never computed; a turn the website refuses for lack of them is reported as
  * signed-out, not worked around. The request flow follows chat2api (MIT), commit
  * a63a90cec90dea3fea3e272d22f8c5799de14e30, chatgpt/ChatService.py; see
- * ../LICENSE.chat2api.
+ * ../../../LICENSE.chat2api.
  */
 import { Agent } from 'undici'
-import { WebsiteError } from './http.ts'
+import { WebsiteError } from '../../errors.ts'
 import {
   ChatGPTStream, type ChatAnswer, proofConfig, requirementsToken, answerToken, ProofError, renderCitations,
   unavailableForChatStatus, unavailableForChatError,
-} from './chatgpt-protocol.ts'
+} from './protocol.ts'
 
 const ORIGIN = 'https://chatgpt.com'
 // Cloudflare can send response headers larger than Node fetch's default limit.

@@ -545,8 +545,12 @@ Nothing waits for a reset. With no capable Worker registered the step waits for 
 A `review` step passes over any Worker whose login wrote the change under review.
 
 Steps of one Work that ask for the same capability are answered by Workers of
-different providers. A Worker's **provider** is the part of its ref before the slash:
-`gemini-website/2` is of `gemini-website`. When a Worker step is routed, the providers
+different providers. A Worker's **provider** is who really answers it, as its row
+declares in the Worker's `provider`; a Worker that declares none is of the part of its
+ref before the slash: `gemini-website/2` is of `gemini-website`. Two Workers behind one
+gateway, such as OmniRoute, that declare two providers count as two, and one provider reached through a
+gateway and through a row of its own counts once. A finished Attempt whose Worker is no
+longer registered counts as the provider its ref names. When a Worker step is routed, the providers
 of the Workers that answer or answered another Worker step of the Work with
 the same capability (its latest Attempt runs or succeeded) are taken, read from
 the Work's own Attempts each time, so a restart or a step routed again after

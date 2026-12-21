@@ -2,7 +2,7 @@
  * Ported from AGX (MIT), commit 51f8b9a823f64e67af7345398c587b745d1f6dc0.
  * Source: src/agx_cli.py lines 324–433, 538–583, 1043–1051, 1589–1661,
  * 2625–2681, 2866–2875, 2891–2923, 3325–3446, 3614–3744, 3747–3895,
- * 3980–4021, 4043–4175, 4421–4536 and 5366–5390. License: ../LICENSE.agx.
+ * 3980–4021, 4043–4175, 4421–4536 and 5366–5390. License: ../../../LICENSE.agx.
  * HTTP text-only subset: no WebChannel, attachments, tools, thoughts or disk state.
  */
 import { randomUUID } from 'node:crypto'

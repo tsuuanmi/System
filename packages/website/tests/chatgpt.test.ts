@@ -9,7 +9,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { test, type TestContext } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import type { WorkerPort, WorkerRequest } from '@system/work'
-import { apply, chatgptWorkers, type ChatgptConfig } from '../src/chatgpt.ts'
+import { apply, chatgptWorkers, type ChatgptConfig } from '../src/providers/chatgpt/index.ts'
 
 // Short values are settings, not secrets: like the Host, the Worker redacts only values of 20 characters or more.
 const COOKIE = 'oai-did=device-0123456789abcdef; __Secure-next-auth.session-token=sess-secret-value-abcdefghij; cf_clearance=cf-secret-clearance-value; oai-nav-state=1; oai-hlib=true'
