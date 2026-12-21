@@ -7,7 +7,7 @@
  * ../../../LICENSE.chat2api.
  */
 import { Agent } from 'undici'
-import { WebsiteError } from '../../errors.ts'
+import { WebsiteError, serverFault } from '../../errors.ts'
 import {
   ChatGPTStream, type ChatAnswer, proofConfig, requirementsToken, answerToken, ProofError, renderCitations,
   unavailableForChatStatus, unavailableForChatError,
@@ -30,7 +30,7 @@ function statusError(status: number): WebsiteError {
     unavailable === 'signed-out' ? 'the Account is signed out; a person must sign in again'
       : unavailable === 'quota' ? 'the Account has reached a website usage limit'
       : `the website returned HTTP ${status}`,
-    unavailable,
+    unavailable ?? serverFault(status),
   )
 }
 

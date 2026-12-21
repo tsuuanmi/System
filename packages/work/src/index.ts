@@ -10,7 +10,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { ApiError, pullRequestDestination, type Params, type Quota, type Receipt, type Result, type WorkView } from '@system/api'
+import { ApiError, pullRequestDestination, type Params, type Quota, type Receipt, type Unavailable, type Result, type WorkView } from '@system/api'
 import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
@@ -87,6 +87,8 @@ function workIdOf(key: string): string {
 /** How long what routing learned about a Worker's quota is fresh. */
 export const SETTLE_INTERVAL_MS = 1_000
 export const QUOTA_TTL_MS = 10 * 60_000
+/** How long a Worker whose service answered overloaded takes no step. */
+const REST_MS = 10 * 60_000
 /** When an Account failed as out of quota and gave no reading with a window at the ceiling: its window is taken as full for this long. */
 const QUOTA_FALLBACK_RESET_MS = 5 * 60 * 60_000
 
@@ -166,6 +168,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   /** What routing last learned of each Worker, by its ref, and when. In memory: a restart asks every Worker afresh. */
   const known = new Map<string, { reading?: Quota; signedOut: boolean; at: number }>()
+  /** Until when each Worker rests after an overloaded answer, in milliseconds since the epoch. */
+  const rests = new Map<string, number>()
   const used = new Map<string, number>()
   let turn = 0
   const ceiling = config.quotaCeilingPercent
@@ -198,7 +202,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         const entry = known.get(worker.ref)
         // A signed-out mark is believed as long as any knowledge: a Worker that cannot be asked is then tried again.
         const signedOut = entry !== undefined && entry.signedOut && Date.now() - entry.at < QUOTA_TTL_MS
-        return { ref: worker.ref, signedOut, used: used.get(worker.ref) ?? 0, ...(entry?.reading === undefined ? {} : { reading: entry.reading }) }
+        const restsUntil = rests.get(worker.ref)
+        return { ref: worker.ref, signedOut, used: used.get(worker.ref) ?? 0, ...(entry?.reading === undefined ? {} : { reading: entry.reading }), ...(restsUntil === undefined ? {} : { restsUntil }) }
       }),
       ceiling,
       Date.now(),
@@ -216,8 +221,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const fallback: Quota = { observedAt: new Date(at).toISOString(), windows: { limit: { percentUsed: 100, resetsAt: new Date(at + QUOTA_FALLBACK_RESET_MS).toISOString() } } }
     known.set(ref, { reading: own ?? fallback, signedOut: false, at })
   }
-  const learn = (ref: string, found: { quota?: Quota; unavailable?: 'quota' | 'signed-out' }): void => {
+  const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }): void => {
     const before = known.get(ref)
+    // An overloaded service says nothing of the Account: the Worker rests, and its reading stands.
+    if (found.unavailable === 'overloaded') {
+      rests.set(ref, Math.max(rests.get(ref) ?? 0, Date.now() + REST_MS))
+      if (found.quota !== undefined) known.set(ref, { ...before, reading: found.quota, signedOut: before?.signedOut ?? false, at: Date.now() })
+      return
+    }
     if (found.unavailable === 'quota') return learnOut(ref, found.quota)
     if (found.unavailable === 'signed-out') {
       known.set(ref, { ...(found.quota === undefined ? {} : { reading: found.quota }), signedOut: true, at: Date.now() })
@@ -520,10 +531,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             if (move.provider !== undefined && providerOf(member.ref) !== move.provider) return `${member.ref} (not of ${move.provider}, whose pool member this step is)`
             if (passed.has(providerOf(member.ref))) return `${member.ref} (the provider that answered ${passed.get(providerOf(member.ref))})`
             const said = step.attempts.findLast(attempt => attempt.worker === member.ref)
-            if (said?.unavailable !== undefined) return `${member.ref} (${said.unavailable === 'signed-out' ? 'signed out' : 'out of quota'})`
+            if (said?.unavailable !== undefined) return `${member.ref} (${said.unavailable === 'signed-out' ? 'signed out' : said.unavailable === 'overloaded' ? 'overloaded' : 'out of quota'})`
             const { state, until } = states[member.ref]!
             if (state === 'over') return `${member.ref} (over the ${ceiling}% ceiling${until === undefined ? '' : ` until ${until}`})`
             if (state === 'signed-out') return `${member.ref} (signed out)`
+            if (state === 'resting') return `${member.ref} (resting after an overloaded answer until ${until})`
             return `${member.ref} (${said?.status === 'lost' || said?.status === 'cancelled' ? 'stopped with the Host' : said ? 'failed' : state})`
           })
           const left = `no Worker is left for ${move.capabilities.join(', ')}: ${each.join(', ')}`
@@ -963,7 +975,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           capabilities: [...worker.capabilities],
           state,
           ...(reading === undefined ? {} : { quota: reading }),
-          ...(state === 'over' && until !== undefined ? { until } : {}),
+          ...((state === 'over' || state === 'resting') && until !== undefined ? { until } : {}),
         }
       })
     },

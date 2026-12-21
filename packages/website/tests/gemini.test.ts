@@ -172,6 +172,7 @@ test('cancellation stops the request, the timeout bounds it, and an Account neve
     const measured = Math.ceil(performance.now() - before)
     assert.equal(result.status, kind === 'timeout' ? 'failed' : 'cancelled')
     assert.match(result.reason!, kind === 'timeout' ? /timed out/ : /cancelled/)
+    assert.equal(result.unavailable, kind === 'timeout' ? 'overloaded' : undefined, 'a timeout lets another Worker take the step')
     assert.ok(Number.isInteger(result.usage?.durationMs) && result.usage!.durationMs! <= measured, 'a stopped request still reports how long it ran')
     if (kind === 'timeout') assert.ok(result.usage!.durationMs! >= 500, 'a 0.01-minute (600 ms) timeout ran well over a constant; a timer may fire a little early')
     assert.equal(sent.length, 1)
@@ -300,6 +301,7 @@ test('a sent request is never repeated after a cut stream or 5xx; only XSRF 400 
     } else {
       assert.equal(result.status, 'failed')
       assert.ok(result.reason)
+      assert.equal(result.unavailable, kind === '5xx' ? 'overloaded' : undefined, 'only a server fault is the service\'s')
       if (kind === 'cut' || kind === 'stopped') assert.match(result.log!, /Partial answer/)
     }
     assert.equal(sent.length, kind.startsWith('xsrf') ? 2 : 1)
@@ -321,6 +323,7 @@ test('cookies never enter returned text, reason, summary, log or prompt even whe
     }, COOKIE, {}, kind === 'thrown' ? new TypeError(`fetch failed: ${COOKIE}`, { cause: { code: 'UND_ERR_HEADERS_OVERFLOW' } }) : undefined)
     const result = await worker.run(request({ instructions: `Never expose ${COOKIE}` }))
     if (kind === 'thrown') assert.equal(result.reason, 'the website request failed: TypeError: fetch failed: [redacted] (UND_ERR_HEADERS_OVERFLOW); the request was not repeated')
+    if (kind === 'thrown') assert.equal(result.unavailable, 'overloaded', 'a connection that failed is the service\'s')
     assert.equal(sent.length, 1)
     assert.equal(result.status, kind === 'success' ? 'succeeded' : 'failed')
     for (const secret of [COOKIE, ...COOKIE.split('; ').map(pair => pair.slice(pair.indexOf('=') + 1))]) {

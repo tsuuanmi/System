@@ -1,7 +1,7 @@
 /** The kimi-website Profile row: one text Worker per explicitly listed website Account. */
 import { Agent } from 'undici'
 import { z } from 'zod'
-import { WebsiteError } from '../../errors.ts'
+import { WebsiteError, serverFault } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 import { KimiStream, answerText, emptyKimiAnswer, envelope, unavailableFor } from './protocol.ts'
 
@@ -53,7 +53,7 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
       try { error = JSON.parse(raw) } catch {}
       const unavailable = unavailableFor(String(error?.code ?? ''), String(error?.message ?? ''))
       if (unavailable) throw unavailable === 'quota' ? new WebsiteError('the Account has reached a website usage limit', 'quota') : signedOut()
-      throw new WebsiteError(`the website returned HTTP ${response.status}`)
+      throw new WebsiteError(`the website returned HTTP ${response.status}`, serverFault(response.status))
     }
     return JSON.parse(raw)
   }
