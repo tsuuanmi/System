@@ -363,7 +363,7 @@ steps:
 | --- | --- |
 | `id`, `version` | The name a Coordinator submits, and a number raised with each change of the file. A Work shows both. |
 | `task` | Task fields, in prompt order: each declares `kind` (`line`, `text`, `list`, `criteria`) and optional `required`. A required `title` of kind `line` is mandatory. At most one criteria field, and none for prose. |
-| `steps` | The steps, in the order they run. |
+| `steps` | The steps. In a Workflow of text steps a step starts once the steps it `reads` have succeeded, so steps that read nothing of each other run at once, each in a slot of its own; in any other Workflow each step waits for the one before. A failed step ends the Work once its running steps have ended. |
 | A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. |
 | `produces` on a Worker step | `change` by default, or `text`. |
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
@@ -547,9 +547,8 @@ A `review` step passes over any Worker whose login wrote the change under review
 Steps of one Work that ask for the same capability are answered by Workers of
 different providers. A Worker's **provider** is the part of its ref before the slash:
 `gemini-website/2` is of `gemini-website`. When a Worker step is routed, the providers
-of the Workers that answered another Worker step of the Work with
-the same capability (its latest Attempt succeeded; no other state is met, because the
-steps of a Work run one at a time) are taken, read from
+of the Workers that answer or answered another Worker step of the Work with
+the same capability (its latest Attempt runs or succeeded) are taken, read from
 the Work's own Attempts each time, so a restart or a step routed again after
 `unavailable` follows the same rule. A Worker of a taken provider is passed over as
 long as a Worker of a provider that is not taken is registered with everything the

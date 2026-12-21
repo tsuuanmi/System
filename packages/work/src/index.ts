@@ -16,7 +16,7 @@ import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@s
 import { z } from 'zod'
 import { rankByHeadroom } from './headroom.ts'
 import type { CheckPort, Registry, WorkerPort, WorkerResult } from './ports.ts'
-import { checkSchema, fold, nextMove, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
+import { checkSchema, fold, nextMove, nextMoves, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
 import { report as buildReport, opensPullRequest, type PullRequestState } from './report.ts'
@@ -176,8 +176,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     workers.filter((worker) => required.every((capability) => worker.capabilities.includes(capability)) && !barred.includes(worker.login ?? worker.ref) && !passed.has(providerOf(worker.ref)))
   /**
    * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
-   * read from the Work's own Attempts. Only a succeeded Attempt takes its provider: the steps of a Work run one at a time,
-   * so when a step is routed every other step has succeeded or not started. Empty when every provider that offers all the step asks for is taken.
+   * read from the Work's own Attempts. A running or succeeded Attempt takes its provider: steps that run at once
+   * pass over each other's. Empty when every provider that offers all the step asks for is taken.
    * A pool member's step passes over every provider but its own.
    */
   const passedOver = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): ReadonlyMap<string, string> => {
@@ -187,7 +187,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     work.admitted.workflow.steps.forEach((definition, index) => {
       if (definition.kind !== 'worker' || definition.id === move.step || own?.kind !== 'worker' || definition.capability !== own.capability) return
       const last = work.view.steps[index]?.attempts.at(-1)
-      if (last?.worker !== undefined && last.status === 'succeeded' && !taken.has(providerOf(last.worker))) taken.set(providerOf(last.worker), definition.id)
+      if (last?.worker !== undefined && (last.status === 'succeeded' || last.status === 'running') && !taken.has(providerOf(last.worker))) taken.set(providerOf(last.worker), definition.id)
     })
     const free = workers.some((worker) => move.capabilities.every((capability) => worker.capabilities.includes(capability)) && !taken.has(providerOf(worker.ref)))
     return free ? taken : new Map()
@@ -479,9 +479,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   /** Inspect every unfinished Work oldest first, dispatching each move that can start. */
   const advance = async (): Promise<boolean> => {
-    for (const work of running()) {
+    for (const work of running()) for (const move of nextMoves(work)) {
       const { id } = work.view
-      const move = nextMove(work)
       try {
         if (stopping.signal.aborted || move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
@@ -511,6 +510,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           }
           // An untried busy login can become available; exhaustion of idle Workers is not a failure yet.
           if (capable(move.capabilities, barred, passed).some(worker => !move.tried.includes(worker.ref) && busy(worker))) continue
+          // The Work ends once its other steps have ended.
+          if (work.view.steps.some(step => step.state === 'running')) continue
           const step = work.view.steps.find(candidate => candidate.id === move.step)!
           const { states } = rank(capable(move.capabilities))
           const each = capable(move.capabilities).map(member => {

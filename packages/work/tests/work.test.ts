@@ -2097,7 +2097,9 @@ test('the report reads each recorded pull request from the git host once, stores
 })
 
 
-test('research asks one report of each provider in its pool, each from that provider, before synthesizing checked texts', async t => {
+test('research asks one report of each provider in its pool at once, each from that provider, before synthesizing checked texts', async t => {
+  await ctx.fiber.dispose()
+  await start(3)
   const capabilities = ['research.investigate', 'research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']
   const dispatched: [string, string[]][] = []
   const removers = capabilities.flatMap(capability => (capability === 'research.investigate' ? ['pages-c/1', 'pages-a/1', 'pages-a/2', 'pages-b/1'] : [`${capability}/1`]).map(ref => work.registerWorker({
@@ -2108,20 +2110,39 @@ test('research asks one report of each provider in its pool, each from that prov
     },
   })))
   t.after(() => removers.forEach(remove => remove()))
-  behave.worker = async request => ({ status: 'succeeded', text: `Text of ${request.step}` })
-  const receipt = await work.submit({ workflow: 'research', task: { title: 'Question', goal: 'Outside sources', decides: 'Choose a course', evidence: 'Opened pages' } })
+  let running = 0
+  let most = 0
+  behave.worker = async request => {
+    if (!request.step.endsWith('.report')) return { status: 'succeeded', text: `Text of ${request.step}` }
+    most = Math.max(most, ++running)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    running--
+    return { status: 'succeeded', text: `Text of ${request.step}` }
+  }
+  const question = { title: 'Question', goal: 'Outside sources', decides: 'Choose a course', evidence: 'Opened pages' }
+  const receipt = await work.submit({ workflow: 'research', task: question })
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
   assert.equal(done.workflow.version, 7)
+  assert.equal(most, 3, 'the three reports run at once')
   const members = ['pages-a', 'pages-b', 'pages-c']
-  assert.deepEqual(dispatched, [
-    ...members.flatMap(member => [[`${member}.report`, ['research.investigate']], [`${member}.citations`, ['citations.note']]]),
-    ['synthesis', ['research.synthesis']], ['quotations', ['citations.quote']], ['citations', ['citations.gate']],
-  ])
+  assert.deepEqual(new Set(dispatched.slice(0, 3).map(([step]) => step)), new Set(members.map(member => `${member}.report`)))
+  assert.deepEqual(dispatched.slice(-3), [['synthesis', ['research.synthesis']], ['quotations', ['citations.quote']], ['citations', ['citations.gate']]])
   for (const member of members) assert.equal(done.steps.find(step => step.id === `${member}.report`)!.attempts[0]!.worker!.split('/')[0], member)
   assert.deepEqual(seen.worker.find(request => request.step === 'synthesis')!.inputs?.map(({ step, text }) => ({ step, text })), members.map(member => ({ step: `${member}.citations`, text: `Text of ${member}.citations` })))
   assert.deepEqual(seen.worker.find(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', ...members.map(member => `${member}.citations`)])
   assert.deepEqual(seen.worker.find(request => request.step === 'citations')!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'quotations', text: 'Text of quotations' }])
+
+  // A report that fails ends the Work only once the reports still running have ended.
+  behave.worker = async request => {
+    if (request.step === 'pages-b.report') return { status: 'failed', reason: 'no page opened' }
+    await new Promise(resolve => setTimeout(resolve, request.step.endsWith('.report') ? 200 : 0))
+    return { status: 'succeeded', text: `Text of ${request.step}` }
+  }
+  const failed = await finished((await work.submit({ workflow: 'research', task: { ...question, title: 'Another question' } })).work)
+  assert.equal(failed.status, 'failed')
+  assert.match(failed.reason!, /step pages-b\.report failed: no page opened/)
+  assert.deepEqual(failed.steps.filter(step => step.id.endsWith('.report')).map(step => step.attempts.map(attempt => attempt.status)), [['succeeded'], ['failed'], ['succeeded']])
 })
 
 

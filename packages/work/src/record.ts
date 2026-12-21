@@ -292,27 +292,40 @@ export type Move =
   | { kind: 'integrate'; candidate: GitTree }
   | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
 
-/** What the controller does next for a Work. A pure decision: it reads the state and changes nothing. */
-export function nextMove({ admitted, view }: WorkState): Move {
-  if (view.status !== 'running') return { kind: 'none' }
+/**
+ * What the controller can do now for a Work, in step order. A pure decision: it reads the state and changes nothing.
+ * In a Workflow of text steps a step waits only for the steps it reads, so steps that read nothing of each other run at once;
+ * in any other Workflow a step waits for the one before. A failed step ends the Work once no other step of it runs.
+ */
+export function nextMoves({ admitted, view }: WorkState): Move[] {
+  if (view.status !== 'running') return [{ kind: 'none' }]
+  const prose = admitted.workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')
+  const running = view.steps.find((step) => step.state === 'running')
+  const failed = view.steps.find((step) => step.state === 'failed')
+  if (failed) {
+    if (running) return [{ kind: 'wait', step: running.id }]
+    const last = failed.attempts.at(-1)
+    const why = last?.reason ?? 'no reason was recorded'
+    if (failed.kind === 'check' && view.check?.verdict === 'fail') {
+      return [{ kind: 'finish', status: 'failed', reason: `the Check "${view.check.name}" failed on ${short(view.check.subject)} (${why}); integration is blocked` }]
+    }
+    if (failed.kind === 'check') return [{ kind: 'finish', status: 'failed', reason: `the Check gave no Verdict: ${why}` }]
+    return [{ kind: 'finish', status: 'failed', reason: last?.status === 'lost' ? why : `step ${failed.id} failed: ${why}` }]
+  }
+  const moves: Move[] = []
   for (const [index, step] of view.steps.entries()) {
     if (step.state === 'succeeded') continue
-    if (step.state === 'running') return { kind: 'wait', step: step.id }
-    const last = step.attempts.at(-1)
-    if (step.state === 'failed') {
-      const why = last?.reason ?? 'no reason was recorded'
-      if (step.kind === 'check' && view.check?.verdict === 'fail') {
-        return { kind: 'finish', status: 'failed', reason: `the Check "${view.check.name}" failed on ${short(view.check.subject)} (${why}); integration is blocked` }
-      }
-      if (step.kind === 'check') return { kind: 'finish', status: 'failed', reason: `the Check gave no Verdict: ${why}` }
-      return { kind: 'finish', status: 'failed', reason: last?.status === 'lost' ? why : `step ${step.id} failed: ${why}` }
+    if (step.state === 'running') {
+      if (prose) continue
+      return [{ kind: 'wait', step: step.id }]
     }
+    const definition = admitted.workflow.steps[index]!
+    if (prose && definition.kind === 'worker' && !(definition.reads ?? []).every((read) => view.steps.find((one) => one.id === read)!.state === 'succeeded')) continue
     // A reopened step retains every Attempt, including the stopped Worker in `tried`.
     const attempt = `${view.id}.${step.id}.${step.attempts.length + 1}`
-    const definition = admitted.workflow.steps[index]!
     if (definition.kind === 'worker') {
       const { tier: asked } = admitted
-      return {
+      moves.push({
         kind: 'worker',
         step: step.id,
         capabilities: [definition.capability, ...(asked === undefined ? [] : [`tier.${asked}`])],
@@ -326,16 +339,23 @@ export function nextMove({ admitted, view }: WorkState): Move {
         }),
         attempt,
         tried: step.attempts.flatMap((earlier) => earlier.worker ?? []),
-      }
+      })
+      if (prose) continue
+      return moves
     }
     // A Check runs on the candidate and on nothing else; without one there is nothing it could pass.
-    if (!view.candidate) return { kind: 'finish', status: 'failed', reason: 'there is no candidate for the Check to run on' }
-    return { kind: 'check', step: step.id, attempt, subject: view.candidate }
+    if (!view.candidate) return [{ kind: 'finish', status: 'failed', reason: 'there is no candidate for the Check to run on' }]
+    return [{ kind: 'check', step: step.id, attempt, subject: view.candidate }]
   }
-  if (view.integration.state === 'none') return { kind: 'finish', status: 'succeeded' }
+  if (moves.length) return moves
+  if (running) return [{ kind: 'wait', step: running.id }]
+  if (view.integration.state === 'none') return [{ kind: 'finish', status: 'succeeded' }]
   if (view.integration.state !== 'done') {
-    if (!view.candidate) return { kind: 'finish', status: 'failed', reason: 'every step succeeded and none produced a candidate' }
-    return { kind: 'integrate', candidate: view.candidate }
+    if (!view.candidate) return [{ kind: 'finish', status: 'failed', reason: 'every step succeeded and none produced a candidate' }]
+    return [{ kind: 'integrate', candidate: view.candidate }]
   }
-  return { kind: 'finish', status: 'succeeded' }
+  return [{ kind: 'finish', status: 'succeeded' }]
 }
+
+/** The first of the moves the controller can make now for a Work. */
+export const nextMove = (state: WorkState): Move => nextMoves(state)[0]!
