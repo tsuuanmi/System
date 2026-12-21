@@ -7,7 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { ApiError, type Params, type Receipt, type WorkView } from '@system/api'
+import { ApiError, type Params, type Receipt, type Result, type WorkView } from '@system/api'
 import { createSchedules, parseCalendar } from '../src/index.ts'
 
 const declaration = { name: 'nightly', project: 'P', workflow: 'research', at: '*-*-* 0/3:00:00', tier: 'standard', round: 66 }
@@ -268,13 +268,15 @@ test('the real Profile fires an overdue Schedule as a Work of its Project, serve
   t.after(() => rmSync(attempts, { recursive: true, force: true }))
   // Fix the child Host's clock as well as its calendar output.
   const clock = join(home, 'clock.mjs')
-  writeFileSync(clock, "Date.now = () => Date.parse('2026-12-21T00:00:00.000Z')\n")
+  writeFileSync(join(home, 'now.json'), JSON.stringify('2026-12-21T00:00:00.000Z'))
+  writeFileSync(clock, `import { readFileSync } from 'node:fs'\nDate.now = () => Date.parse(JSON.parse(readFileSync(${JSON.stringify(join(home, 'now.json'))}, 'utf8')))\n`)
   const bin = join(home, 'bin')
   mkdirSync(bin)
-  writeFileSync(join(bin, 'systemd-analyze'), `#!${process.execPath}\nif (process.argv.length !== 4 || process.argv[2] !== 'calendar') process.exit(2)\nif (process.argv[3] === 'wrong') { process.stderr.write(process.env.SYSTEMD_LOG_COLOR === '0' ? 'Failed to parse calendar specification' : String.fromCharCode(27) + '[0;1;31mFailed to parse calendar specification' + String.fromCharCode(27) + '[0m'); process.exit(1) }\nconsole.log('Next elapse: Tue 2999-01-01 00:00:00 UTC')\n`, { mode: 0o755 })
+  writeFileSync(join(bin, 'systemd-analyze'), `#!${process.execPath}\nif (process.argv.length !== 4 || process.argv[2] !== 'calendar') process.exit(2)\nif (process.argv[3] === 'wrong') { process.stderr.write(process.env.SYSTEMD_LOG_COLOR === '0' ? 'Failed to parse calendar specification' : String.fromCharCode(27) + '[0;1;31mFailed to parse calendar specification' + String.fromCharCode(27) + '[0m'); process.exit(1) }\nconst year = Math.max(2999, Number(JSON.parse(require('node:fs').readFileSync(${JSON.stringify(join(home, 'now.json'))}, 'utf8')).slice(0, 4)) + 1)\nconsole.log('Next elapse: Tue ' + year + '-01-01 00:00:00 UTC')\n`, { mode: 0o755 })
   mkdirSync(join(home, 'schedules'))
   writeFileSync(state, JSON.stringify({ next: 0, at: 'daily', nextAt: '2000-01-01T00:00:00.000Z' }))
   writeFileSync(join(questions, 'a.yml'), `title: Scheduled proposal\ngoal: 'FAKE {"mode":"text","text":"A proposal."}'\n`)
+  writeFileSync(join(questions, 'c.yml'), `title: Another proposal\ngoal: 'FAKE {"mode":"text","text":"Another proposal."}'\n`)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TEST: stand-in\n', { mode: 0o600 })
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([
     { id: 'work', config: { workspaces: [{ name: 'P', path: home, check: { name: 'unused', run: 'node --test' } }] } },
@@ -326,6 +328,34 @@ test('the real Profile fires an overdue Schedule as a Work of its Project, serve
   assert.equal((await call(socketPath(home), 'work.list', {})).works.length, 1)
   const ended = await call(socketPath(home), 'host.status', {})
   assert.deepEqual(ended.schedules.find(s => s.name === 'nightly')!.last, { work: view.id, status: 'succeeded', retry: false })
+  const patchPath = join(home, 'cordis.patch.yml')
+  const good = readFileSync(patchPath, 'utf8')
+  const refused = JSON.parse(good)
+  refused.find((row: { id: string }) => row.id === 'schedule').config.schedules[0].unexpected = true
+  async function waitFor(predicate: (s: Result<'host.status'>) => boolean, reason: string) {
+    let s = await call(socketPath(home), 'host.status', {})
+    const deadline = performance.now() + 10_000
+    while (!predicate(s) && performance.now() < deadline) {
+      await new Promise(done => setTimeout(done, 50))
+      s = await call(socketPath(home), 'host.status', {})
+    }
+    assert.ok(predicate(s), `${reason}: ${JSON.stringify(s)}`)
+    return s
+  }
+  let lastWork = view.id
+  for (const [contents, reason, year] of [[JSON.stringify(refused), /nightly.*unknown field unexpected/, 3000], ['[', /failed to parse/, 4000]] as const) {
+    writeFileSync(patchPath, contents)
+    await waitFor(s => reason.test(s.settings?.reason ?? ''), 'refused edit is reported')
+    writeFileSync(join(home, 'now.json'), JSON.stringify(`${year}-01-01T00:00:00.000Z`))
+    const fired = await waitFor(s => {
+      const last = s.schedules.find(entry => entry.name === 'nightly')?.last
+      return last !== undefined && last.work !== lastWork && last.status === 'succeeded'
+    }, 'Schedules keep firing under a refused edit')
+    assert.match(fired.settings!.reason!, reason)
+    lastWork = fired.schedules.find(entry => entry.name === 'nightly')!.last!.work
+  }
+  writeFileSync(patchPath, good)
+  await waitFor(s => s.settings?.reason === undefined, 'repair clears the refusal')
 })
 
 

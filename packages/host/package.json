@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/cordis-plugin-loader": "catalog:",
     "@deepseek-ai/dsh-app-boot": "catalog:",
     "@deepseek-ai/dsh-attachment-local": "catalog:",
     "@deepseek-ai/dsh-credentials-local": "catalog:",
@@ -23,6 +24,7 @@
     "@system/schedule": "workspace:*",
     "@system/verification": "workspace:*",
     "@system/website": "workspace:*",
-    "@system/work": "workspace:*"
+    "@system/work": "workspace:*",
+    "yaml": "catalog:"
   }
 }

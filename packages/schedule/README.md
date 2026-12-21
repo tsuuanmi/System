@@ -23,6 +23,14 @@ The Task must be a YAML map. A Schedule's `round` is written into its Task as di
 a file that holds `round` beside the Schedule's is refused for that Firing.
 Without a Schedule round, the Task's own round passes through.
 
+The running Host reads `cordis.patch.yml` every half second and applies changes
+only to the `schedule` row's config: cadence changes, additions and removals need
+no restart or command and do not interrupt a running Work. A removed Schedule's
+state file stays in place. Other rows, and changes to a row's identity or lifecycle
+settings, wait for a restart. `host.status.settings.pendingRestart` names those
+rows; `settings.reason` names a refused edit. Invalid YAML or an invalid Schedule
+config leaves the active Schedules running; fixing the file clears the reason.
+
 See [Schedule as a Coordinator](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)
 for a settings example, a hand trial and recovery for each reason.
 
@@ -47,7 +55,7 @@ The row checks time and Work outcomes every second. It asks systemd at first
 start and after a due time, rather than on each check. A new Schedule waits for
 its first time. A stored time in the past fires once at startup, however many
 times were missed, then asks systemd for its next time. A changed `at` takes
-effect at restart: the stored time is discarded without a Firing for the earlier
+effect live: the stored time is discarded without a Firing for the earlier
 expression, and systemd supplies the new time. A stored time without an expression
 is discarded too. The position, last Work and pending request stay. A due Firing is skipped
 while the last Work, a retry included, runs; nothing is queued.

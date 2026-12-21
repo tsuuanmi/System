@@ -25,7 +25,7 @@ interface Io {
 }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function declarations(raw: unknown): Declaration[] {
+export function validateSchedules(raw: unknown): Declaration[] {
   if (!isMap(raw) || Object.keys(raw).some(key => key !== 'schedules') || !Array.isArray(raw.schedules)) throw new Error('the config of the schedule row must hold only schedules, a list')
   const names = new Set<string>()
   return raw.schedules.map((value, index) => {
@@ -66,7 +66,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 
 /** Time and the machine's calendar command can be controlled without replacing the row's rules. */
 export function createSchedules(raw: unknown, io: Io): ScheduleService {
-  const entries = declarations(raw).map(plan => {
+  const entries = validateSchedules(raw).map(plan => {
     const path = join(io.home, 'schedules', `${plan.name}.json`)
     let state: State = { next: 0 }
     let persisted: string | undefined
