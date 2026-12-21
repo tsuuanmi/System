@@ -226,6 +226,25 @@ lists 541 providers overall, including 36 in the Web Cookie category. The 541
 count includes paid API, OAuth, local, search, media and other providers; it is
 not a count of free website accounts.
 
+The [README of its default branch](https://github.com/cheaper-inference/OmniRoute#readme),
+read on 2026-12-21, heads with "~11.8B\* free tokens a month. 541 providers, 78
+with free access. 311 distinct free models." Its own notes qualify each figure:
+
+- The 11.8 billion tokens add up every catalog row, ended offers included;
+  counting each shared quota once gives about 135 million a month.
+- Of the 78 providers with free access, 75 need an API key, 1 needs none, 2 go
+  through a tool account and none through a web chat.
+- The 311 free models are spread over 369 catalog rows with free access; the
+  catalog was audited on 2026-12-16.
+- The tiers are the providers' own: "Bring your own provider accounts", each
+  with its own limits, availability and terms.
+
+So nearly all of that free access is free developer API tiers, not the website
+quota the rows of this inventory spend. A free API tier is a supported interface,
+outside ADR-0006's restriction on private protocols, and is a separate candidate:
+each needs its own check of terms (notably whether free-tier prompts are used for
+training) and its own qualification. None was measured here.
+
 Current Web Cookie entries relevant to free/consumer research include:
 
 - deepseek-web, gemini-web, chatgpt-web, kimi-web, muse-spark-web.
@@ -348,6 +367,27 @@ are configuration, not secrets. The provider's website credentials remain in
 OmniRoute's private data directory, so this introduces a second credential
 boundary that must be explicit and operator-managed.
 
+### Account management OmniRoute could take over
+
+The operator noted on 2026-12-21 that OmniRoute could replace part of System's
+current Account management, and do it more effectively. Compared with what
+[Work's routing](../../packages/work/README.md#routing) and the website rows do
+today:
+
+| Concern | System today | OmniRoute, by its documents | Candidate |
+| --- | --- | --- | --- |
+| Quota of a website Account | No reading: the website rows have no `quota`, so routing keeps them blind; a quota failure counts as one full window that resets in 5 hours. | Usage and limits per connection, and live used and remaining free-tier tokens on its dashboard; for a Web Cookie provider that reports no usage, an estimate of about four characters per token. | A reading from OmniRoute could answer the Worker port's `quota`, where it is the provider's own limit; an estimate stays marked as one, never a reading. |
+| State after a failure | `signed-out` and `over`, known for 10 minutes. | Connection cooldown with exponential backoff, circuit breaker, model lockout; banned, expired and out-of-credit as terminal states. | Finer states, mapped onto `over` and `signed-out`. |
+| Session renewal | None: a person signs in again and replaces the credential. | Provider protocol and session renewal (see the table above). | Fewer operator interventions, if measured. |
+| Choice among Accounts | Work's routing: fewest running Attempts, then most headroom. | 22 routing strategies, combos with fallback. | Stays System's: a second chooser would be a second scheduler and could move to another Account to get around a limit ([Account isolation](#account-isolation-a-critical-caveat)). |
+| Credential storage | The Host home's credentials file, resolved anew for every Attempt. | Encrypted fields in its SQLite store. | A second credential boundary (see [What remains System-owned](#what-remains-system-owned)). |
+
+"More effectively" is a hypothesis for O2 to measure: operator minutes spent
+signing in again and replacing credentials, Attempts that end `signed-out` or
+`quota`, and time an Account is taken as full when it is not (for example the
+5-hour window against the provider's real reset, such as Kimi's five-hour credit
+limit). None of these was measured here.
+
 ### Privacy, persistence and observability
 
 OmniRoute stores provider connections and operational state in SQLite (WAL).
@@ -445,7 +485,8 @@ OmniRoute for the same provider Account. Compare:
 - account identity and whether any fallback occurred;
 - cancellation behavior and unknown-send behavior;
 - provider-reported quota vs estimated/unknown usage;
-- Host restart behavior and operator maintenance time.
+- Host restart behavior and operator maintenance time;
+- the Account-management measures of [the section above](#account-management-omniroute-could-take-over).
 
 **O3 — replace, retain or reject**
 
