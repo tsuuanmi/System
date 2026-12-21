@@ -475,8 +475,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
-  /** The Works whose terminal event is being written and whose publication try has not yet started. */
-  const ending = new Set<string>()
   /** Inspect every unfinished Work oldest first, dispatching each move that can start. */
   const advance = async (): Promise<boolean> => {
     for (const work of running()) {
@@ -486,14 +484,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (stopping.signal.aborted || move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
           const publishes = move.status === 'succeeded' && (work.admitted.destination || work.admitted.review)
-          // Counted as running from before its status leaves `running` until its publication try is in the map `publishing`.
-          if (publishes) ending.add(id)
-          try {
-            await append(id, { type: 'terminal', at: now(), status: move.status, ...(move.reason === undefined ? {} : { reason: move.reason }) })
-            if (publishes) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
-          } finally {
-            ending.delete(id)
-          }
+          // The count has no gap: the record is in memory before `append` resolves, `publish` puts its try in `publishing`
+          // before its first `await`, and a status request is answered from an I/O callback, which cannot run between microtasks.
+          await append(id, { type: 'terminal', at: now(), status: move.status, ...(move.reason === undefined ? {} : { reason: move.reason }) })
+          if (publishes) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
           return true
         }
         if (blocked(work, move)) continue
@@ -961,7 +955,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     },
     counts() {
       const counted = new Set(running().map(work => work.view.id))
-      for (const id of ending) counted.add(id)
       for (const id of publishing.keys()) counted.add(id)
       return { total: table.size, running: counted.size }
     },
