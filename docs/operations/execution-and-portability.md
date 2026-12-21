@@ -50,6 +50,11 @@ fixture or do not run the Work.
 
 ## Schedule as a Coordinator
 
+For writing briefs, choosing cadence and retiring Questions, use the
+[`schedule-questions` skill](../../.agents/skills/schedule-questions/SKILL.md).
+Commit settings and Question changes as described in
+[Keep the Host home under version control](setup.md#keep-the-host-home-under-version-control).
+
 A Schedule is a Coordinator under rules the operator approved beforehand. The
 Host's [`schedule` row](../../packages/schedule/README.md) asks one Topic's Questions
 in order, for one Project, through the same admission as `work.submit`.

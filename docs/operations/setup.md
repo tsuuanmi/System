@@ -535,6 +535,43 @@ the tests always do; a release is rehearsed that way
 environment, so a DSH installation on the same machine is left alone. The
 [host package](../../packages/host/README.md#the-host-home) owns the details.
 
+## Keep the Host home under version control
+
+Keep settings and Project files, including Questions, in a private local Git
+repository. Run in the Host home (`~/.system` by default; use your configured
+Host home instead when different):
+
+```sh
+cd ~/.system
+git init
+cat > .gitignore <<'EOF'
+/.credentials.yaml
+/accounts/
+/attachments/
+/releases/
+/source/
+/current
+/bin/
+/host.sock
+/state.sqlite*
+/schedules/
+__pycache__/
+EOF
+git add .gitignore cordis.patch.yml projects/
+git diff --cached
+git commit -m "Track Host settings and Project files"
+```
+
+Keep `cordis.patch.yml` and `projects/`, including the Questions under each
+Project. The ignored top-level `schedules/` holds runtime state. A value from
+`.credentials.yaml` must never appear in a tracked file: keep credential
+references in settings and inspect the staged diff before committing.
+
+After every settings or Question change, stage the changed files, inspect
+`git diff --cached` and commit. Use `git log` to inspect changes and
+`git revert <commit>` to undo one instead of keeping hand copies of settings.
+Never push this repository to a public remote; any remote must be private.
+
 ## Agent tools
 
 [`.agents/README.md`](../../.agents/README.md) lists the skills a coding agent
