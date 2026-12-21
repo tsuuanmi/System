@@ -19,7 +19,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis and a citation gate. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis and a citation gate; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate. |
 | `src/processes.ts` | Process settlement shared by Worker adapters and the Check runner through `@system/work/processes`. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
 
@@ -387,7 +387,7 @@ A Workflow has one of two kinds: every step is a Worker that produces a text
 refused. A prose Workflow has no Check step.
 
 `work.submit` takes `workflow: development` (the default), `brainstorm`, `review`,
-`investigate` or `research`.
+`investigate`, `research` or `attest`.
 [`brainstorm.yml`](workflows/brainstorm.yml), version 2, runs `idea-a` and `idea-b`
 with capability `brainstorm.idea`, each committing to one proposal, then
 `synthesis` with capability `brainstorm.synthesis`, reading both proposals and
@@ -438,6 +438,15 @@ address. Synthesis opens with the answer to `decides`, then an `Evidence:` line,
 Words absent from an opened page fail the final gate. The result is its text with
 its citation block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
 for Account capabilities and submission of either kind.
+
+**A report written elsewhere.** [`attest.yml`](workflows/attest.yml), version 1, checks a report that System did not
+write, such as a Deep Research export. Its Task requires `title` (line) and `report` (text: the report as given), with
+optional `decides`, `context` (text) and `constraints` (list). Step `attest`, with capability `research.investigate`,
+opens the sources the report cites and writes each claim with the passage that supports it, quoted with its `Source:`
+address, or says that its source contradicts it, does not support it or could not be opened. It opens with the count of
+each kind and ends with the claims that did not hold. Step `citations`, with `citations.gate`, reads it: words absent from
+an opened page fail the Work, as in `research`. One Worker answers, the one [Routing](#routing) picks; the report itself is
+not rewritten.
 
 **A research round.** `round` is the number of the round's pull request, written as digits with no leading zero or as a
 whole number from 1 up that is exact; anything else is refused with "expected the number of the round's pull request,

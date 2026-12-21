@@ -1133,7 +1133,7 @@ test('Task refusal lists all wrong paths and declared fields without admitting a
     })
   }
   await assert.rejects(work.submit({ repository: repo, workflow: 'development', task: { ...taskObject('A repair inherits its branch.'), repairs: 'w-unknown', branch: 'fix/repair' } }), refused(/branch:.*repairs/))
-  for (const workflow of ['brainstorm', 'investigate', 'research', 'review'] as const) {
+  for (const workflow of ['brainstorm', 'investigate', 'research', 'review', 'attest'] as const) {
     await assert.rejects(work.submit({ workflow, task: { title: 'No branch', goal: 'Read only.', branch: 'docs/prose' } }), refused(/branch: not a field/))
   }
   assert.equal(work.counts().total, count)
@@ -2166,6 +2166,17 @@ test('research asks one report of each provider in its pool at once, each from t
   assert.match(without.reason!, /the pool reports went on without pages-c/)
   assert.deepEqual(seen.worker.findLast(request => request.step === 'synthesis')!.inputs?.map(({ step }) => step), ['pages-a.citations', 'pages-b.citations'])
   assert.deepEqual(seen.worker.findLast(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', 'pages-a.citations', 'pages-b.citations'])
+
+  // attest checks a report written elsewhere: one Worker that opens pages ties its claims to passages, and the gate checks them.
+  await assert.rejects(work.submit({ workflow: 'attest', task: { title: 'No report' } }), refused(/report: missing/))
+  dispatched.length = 0
+  seen.worker.length = 0
+  const given = 'A report from elsewhere.\n\nIts claim rests on https://example.org/page.'
+  const attested = await finished((await work.submit({ workflow: 'attest', task: { title: 'Check a given report', report: given } })).work)
+  assert.equal(attested.status, 'succeeded', attested.reason)
+  assert.deepEqual(dispatched, [['attest', ['research.investigate']], ['citations', ['citations.gate']]])
+  assert.ok(seen.worker[0]!.instructions.includes(`report:\n${given}\n`), 'the Worker reads the given report')
+  assert.deepEqual(seen.worker[1]!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'attest', text: 'Text of attest' }])
 })
 
 
