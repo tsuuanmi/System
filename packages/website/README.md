@@ -168,7 +168,7 @@ and none is guessed. Quota readings are unknown and omitted; there is no
 `quota()` operation. `settle()` returns
 true because no local process outlives an Attempt.
 
-Both rows keep [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
+Every row keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
 Accounts are explicit, each has at most one active request, and an uncertain
 send is never repeated. A 5xx, broken stream, timeout or network failure fails
 the Attempt. Non-website errors include the error class, message and cause code
@@ -389,9 +389,9 @@ clients, DeepSeek Web bridges, Qwen browser proxies and ChatGPT browser workers,
 including current maintenance and licence evidence. It also records which
 OmniRoute web-cookie providers remain active and which were retired.
 
-This inventory is not an authorization to add a private-protocol adapter. The
-current ADR-0006 website exception names ChatGPT and Gemini; the DeepSeek and
-Kimi rows in this PR need an explicit ADR reconciliation before merge. Qwen,
+This inventory is not an authorization to add a private-protocol adapter:
+[ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
+allows the four websites of this package's rows and no other. Qwen,
 Meta's assistant and Google AI Studio were tried on 2026-12-21 and stopped at a
 WAF, JavaScript or attestation challenge this package does not answer.
 

@@ -39,10 +39,9 @@ This is a provider inventory, not an integration or an entitlement claim.
 - The target is consumer website access using the operator's own free allowance
   or an existing website subscription, not a separately billed developer API.
   A website-session client is not automatically provider-authorized.
-- Current ADR-0006 explicitly names ChatGPT and Gemini as its website-protocol
-  exception. The DeepSeek and Kimi rows in this PR extend that scope and need an
-  explicit ADR-0006 reconciliation before merge; this inventory does not authorize
-  additional private-protocol adapters.
+- [ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
+  allows website Workers for ChatGPT and Gemini, and since 2026-12-21 for
+  DeepSeek and Kimi. This inventory does not authorize any other website.
 - Do not solve WAF, JavaScript, Turnstile or attestation challenges, evade limits,
   farm accounts or rotate Accounts to get around a restriction. Stop and report
   the provider unavailable. A normal web-client proof-of-work is distinct from
