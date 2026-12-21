@@ -17,14 +17,14 @@ const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
   work: 'w-1', attempt: 'w-1/idea-a/1', step: 'idea-a', produces: 'text', instructions: 'Name one idea.', signal: new AbortController().signal, ...over,
 })
 
-function setup(t: TestContext, behave: string) {
+function setup(t: TestContext, behave: string, account: { waitSeconds?: number } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'muse-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const log = join(dir, 'calls.jsonl')
   process.env.MUSE_FAKE = behave
   process.env.MUSE_FAKE_LOG = log
   t.after(() => { delete process.env.MUSE_FAKE; delete process.env.MUSE_FAKE_LOG })
-  const [worker] = museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE_WEBSITE_COOKIES_1', command: FAKE }] },
+  const [worker] = museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE_WEBSITE_COOKIES_1', command: FAKE, settleSeconds: 0, ...account }] },
     { credentials: { async resolve(ref) { assert.equal(ref, 'MUSE_WEBSITE_COOKIES_1'); return { value: COOKIES } } } })
   const calls = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   return { worker: worker!, calls }
@@ -37,8 +37,9 @@ test('a turn sends once in a side chat of its own, deletes it, and keeps the log
   assert.equal(result.text, 'One idea from Muse; cookie [redacted] stays out.')
   assert.equal(result.summary, 'Muse conversation side-7')
   const seen = calls()
-  assert.deepEqual(seen.map(call => call.command), ['session-start', 'send', 'session-delete'])
-  const [, send, remove] = seen
+  assert.deepEqual(seen.map(call => call.command), ['session-start', 'send', 'history', 'session-delete'])
+  const [, send, history, remove] = seen
+  assert.deepEqual(history.rest, ['--thread', 'side-7', '--limit', '20', '--raw'])
   assert.match(send.rest[0], /Name one idea\./)
   assert.deepEqual(send.rest.slice(1, 3), ['--thread', 'side-7'])
   assert.deepEqual(remove.rest, ['side-7'])
@@ -46,6 +47,19 @@ test('a turn sends once in a side chat of its own, deletes it, and keeps the log
   assert.equal(send.cookie.mode, '600')
   assert.deepEqual(send.env.filter((name: string) => !['HOME', 'PATH', 'LANG'].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
   assert.equal(existsSync(send.home), false, 'the private home is removed after the turn')
+})
+
+test('a reply that only announces the work is followed to the answer the side chat ends with, and one never finished fails the Attempt', { timeout: 20_000 }, async t => {
+  const followed = setup(t, 'preamble')
+  const result = await followed.worker.run(request())
+  assert.equal(result.status, 'succeeded', result.reason)
+  assert.equal(result.text, 'One idea from Muse; cookie [redacted] stays out.')
+  assert.deepEqual(followed.calls().map(call => call.command), ['session-start', 'send', 'history', 'history', 'session-delete'])
+  const unfinished = setup(t, 'unfinished', { waitSeconds: 10 })
+  const failed = await unfinished.worker.run(request())
+  assert.equal(failed.status, 'failed')
+  assert.match(failed.reason!, /the reply was still being written after 10 s; the message was not sent again/)
+  assert.equal(unfinished.calls().at(-1).command, 'session-delete')
 })
 
 test('a refused login, a send with no reply and a gateway fault end the Attempt after one send, and the side chat is still deleted', async t => {
@@ -78,6 +92,6 @@ test('a side chat still finishing its reply is deleted once muse.ai allows it', 
   const { worker, calls } = setup(t, 'busy')
   const result = await worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)
-  assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'session-delete', 'session-delete'])
+  assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'history', 'session-delete', 'session-delete'])
   assert.match(result.log!, /side chat deleted: yes/)
 })

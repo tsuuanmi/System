@@ -103,7 +103,8 @@ Its `ref` is `chatgpt-website/<number>`.
 | `accounts[].ref` | Stable `<row id>/<number>`, starting at 1. Never give a number to a different Account. |
 | `accounts[].cookiesRef` | Gemini, ChatGPT and Muse: credential name holding the signed-in browser's complete Cookie header. Required. |
 | `accounts[].command` | Muse only: the muse-cli executable, default `muse-cli` on the Host's `PATH`. |
-| `accounts[].waitSeconds` | Muse only: how long one send waits for the reply, 10 to 3600, default 900; `timeoutMinutes` still bounds the Attempt. |
+| `accounts[].waitSeconds` | Muse only: how long one send waits for the reply, 10 to 3600, default 900, counting the time the side chat takes to finish it; `timeoutMinutes` still bounds the Attempt. |
+| `accounts[].settleSeconds` | Muse only: how long the side chat must stay quiet, every reply finished, before its last reply is the answer; 0 to 300, default 30. |
 | `accounts[].tokenRef` | DeepSeek and Kimi: credential name holding the website's token; `openai-compatible`: the endpoint's key. Required. |
 | `accounts[].endpoint` | `openai-compatible` only: the base address the chat call is sent to, ending before `/chat/completions`. `https`, or `http` on this machine only (`127.0.0.1`, `localhost`, `[::1]`). Required. |
 | `accounts[].provider` | `openai-compatible` only: who really answers, declared as the Worker's provider ([routing](../work/README.md#routing)). A lowercase name; to count as one provider with a row of its own, use that row's name, such as `kimi-website`. Required. |
@@ -384,10 +385,18 @@ A turn makes a home of its own in the system's temporary directory, writes the
 credential there as `~/.config/muse-cli/cookies.txt` (mode 600), and runs
 `muse-cli` with that `HOME`, `PATH`, `LANG` and the `MUSE_*` variables only:
 `session-start` opens a side chat, `send <text> --thread <id> --wait <waitSeconds>`
-sends the step's text once and returns the reply, and `session-delete <id>` deletes
+sends the step's text once and returns the first finished reply,
+`history --thread <id> --limit 20 --raw` is then read until the side chat has stayed quiet for
+`settleSeconds` with no reply still being written, and `session-delete <id>` deletes
 that side chat whatever the end; the home is then removed. The main chat and the
 other side chats are never read or touched. The only mode is `auto`: muse.ai picks
 the model.
+
+Muse is an agent: its first reply may only announce the work ("Synthesizing the three
+investigation reports…") and the answer come in a later message, which `send` does not wait
+for. The answer is the side chat's last finished reply after the send, leaving out a message
+the agent pushes of its own (one that names itself as the message it answers). A reply still
+being written when `waitSeconds` ends fails the Attempt.
 
 A refused login (`auth error`) reports `signed-out`. A send with no reply in time,
 a gateway fault, or anything else fails the Attempt; nothing is sent again.
