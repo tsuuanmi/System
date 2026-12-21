@@ -24,6 +24,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Only for the sandbox, which is off in the Development phase, and for the tests of it that `pnpm check` runs. `bwrap --ro-bind / / true` must exit 0. |
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
+| muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
 | Git, Python 3.8 or later | | Python is for the [documentation checks](../governance/bootstrap.md#check-a-change). |
 
 ## Steps
@@ -327,6 +328,49 @@ Use each login in one place. The refresh token changes when the CLI renews it,
 so a copy of `auth.json` left in another directory stops working once the Host
 has used the Account. The [`runtime`](../../packages/runtime/README.md#the-codex-row)
 package owns the fields and what was seen with the real CLI.
+
+### A Muse Account
+
+A Muse Account is a muse.ai login, and its Worker runs the
+[muse-cli](https://github.com/nikships/muse-cli) command (MIT) for each turn. The
+row `muse-website` registers one Worker for each Account it lists and none without
+one ([the row](../../packages/website/README.md#muse)).
+
+1. **Install muse-cli** for the user the Host runs as. The installer adds uv, the
+   command (in `~/.local/bin`), an agent skill and Bun for its full-screen app;
+   `MUSE_CLI_NO_LAUNCH=1` keeps it from opening that app:
+
+   ```sh
+   curl -fsSL https://raw.githubusercontent.com/nikships/muse-cli/main/install.sh | MUSE_CLI_NO_LAUNCH=1 bash
+   muse-cli --version
+   ```
+
+   `uv tool install muse-cli` installs the command alone.
+
+2. **Store the login.** Signed in at https://muse.ai/, copy the `Cookie` header of a
+   request to `muse.ai` from the browser's developer tools (it holds `hatch_sess`)
+   and store it in `.credentials.yaml` under a name you choose, such as
+   `MUSE_WEBSITE_COOKIES_1`. A pasted header is often longer than the 4095
+   characters a terminal line takes: store it with a tool that reads it whole.
+
+3. **List the Account** in `cordis.patch.yml`. Name the command by its full path:
+   a Host started by systemd does not have `~/.local/bin` on its `PATH`.
+
+   ```yaml
+   - id: muse-website
+     config:
+       accounts:
+         - ref: muse-website/1
+           cookiesRef: MUSE_WEBSITE_COOKIES_1
+           command: /home/<you>/.local/bin/muse-cli
+           capabilities: [brainstorm.idea]
+   ```
+
+4. **Restart the Host and look**, as above.
+
+Muse is a personal agent: whatever apps the Account has connected (mail,
+calendars, payments) it can act on, and a Task's text reaches it. Use an Account
+with no connected apps.
 
 ## Give a Project its Memory
 

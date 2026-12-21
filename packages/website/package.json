@@ -7,7 +7,8 @@
     "./gemini": "./src/providers/gemini/index.ts",
     "./chatgpt": "./src/providers/chatgpt/index.ts",
     "./deepseek": "./src/providers/deepseek/index.ts",
-    "./kimi": "./src/providers/kimi/index.ts"
+    "./kimi": "./src/providers/kimi/index.ts",
+    "./muse": "./src/providers/muse/index.ts"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",

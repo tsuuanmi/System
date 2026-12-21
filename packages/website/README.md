@@ -1,10 +1,11 @@
 # Website Workers
 
-This package gives the Profile four text Worker rows, one per provider:
+This package gives the Profile five text Worker rows, one per provider:
 [`@system/website/gemini`](src/providers/gemini/index.ts) (`gemini-website`),
 [`@system/website/chatgpt`](src/providers/chatgpt/index.ts) (`chatgpt-website`),
 [`@system/website/deepseek`](src/providers/deepseek/index.ts) (`deepseek-website`) and
-[`@system/website/kimi`](src/providers/kimi/index.ts) (`kimi-website`). Each registers one
+[`@system/website/kimi`](src/providers/kimi/index.ts) (`kimi-website`) and
+[`@system/website/muse`](src/providers/muse/index.ts) (`muse-website`). Each registers one
 text Worker per explicitly listed Account, which spends that signed-in website's
 subscription or free quota using Node's `fetch`. The package owns website session requests
 and text readback. It owns no repository, CLI, browser, paid API or sign-in; it
@@ -15,7 +16,7 @@ creates no worktree. Work owns routing and Attempt records.
 Each provider has its folder under [`src/providers`](src/providers): `index.ts` is the
 row, `protocol.ts` the parts of its web protocol that need no network, and Gemini and
 ChatGPT keep their HTTP calls in `http.ts`. The rows export `GeminiConfig`,
-`ChatgptConfig`, `DeepseekConfig` and `KimiConfig`. Every row is made by one factory,
+`ChatgptConfig`, `DeepseekConfig`, `KimiConfig` and `MuseConfig`. Every row is made by one factory,
 [`websiteRow`](src/row.ts), which owns the Account schema, the config parser used
 when the row mounts, the limit on Attempts at once, redaction and the Attempt
 record; a provider supplies only its turn. Each Account implements
@@ -67,6 +68,12 @@ operator's `cordis.patch.yml` replaces a row's whole config:
       - ref: kimi-website/1
         tokenRef: KIMI_WEBSITE_TOKEN_1
         models: { standard: k28-instant, frontier: 'k28-instant:low' }
+- id: muse-website
+  config:
+    accounts:
+      - ref: muse-website/1
+        cookiesRef: MUSE_WEBSITE_COOKIES_1
+        command: /home/<you>/.local/bin/muse-cli
 ```
 
 The `deepseek-website` and `kimi-website` Accounts name a `tokenRef` instead of a
@@ -82,7 +89,9 @@ Its `ref` is `chatgpt-website/<number>`.
 | --- | --- |
 | `accounts` | Accounts to register; default `[]`. References must be unique. |
 | `accounts[].ref` | Stable `<row id>/<number>`, starting at 1. Never give a number to a different Account. |
-| `accounts[].cookiesRef` | Gemini and ChatGPT: credential name holding the signed-in browser's complete Cookie header. Required. |
+| `accounts[].cookiesRef` | Gemini, ChatGPT and Muse: credential name holding the signed-in browser's complete Cookie header. Required. |
+| `accounts[].command` | Muse only: the muse-cli executable, default `muse-cli` on the Host's `PATH`. |
+| `accounts[].waitSeconds` | Muse only: how long one send waits for the reply, 10 to 3600, default 900; `timeoutMinutes` still bounds the Attempt. |
 | `accounts[].tokenRef` | DeepSeek and Kimi: credential name holding the website's token. Required. |
 | `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]` on Gemini, `[brainstorm.idea]` on the other rows. |
 | `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto`, `auto`, `chat`, `k28-instant`. A mapped tier adds `tier.<tier>` to the capabilities. |
@@ -325,6 +334,30 @@ limit reason report `quota`; another error fails the Attempt with its message.
 The message and envelope shapes agree with
 [kimi-chat's protocol notes](https://github.com/paceyw/kimi-chat) (MIT); no code was taken from it.
 
+## Muse
+
+The `muse-website` row reaches [muse.ai](https://muse.ai/), Meta's personal agent,
+through the [muse-cli](https://github.com/nikships/muse-cli) command (MIT,
+version 0.3.35 read on 2026-12-21), which speaks the muse.ai gateway itself: HTTPS
+sign-in, then a Noise-XX WebSocket to the Account's own VM. The package runs it as a
+process and takes none of its code. Installing it is in the
+[setup guide](../../docs/operations/setup.md#a-muse-account).
+
+A turn makes a home of its own in the system's temporary directory, writes the
+credential there as `~/.config/muse-cli/cookies.txt` (mode 600), and runs
+`muse-cli` with that `HOME`, `PATH`, `LANG` and the `MUSE_*` variables only:
+`session-start` opens a side chat, `send <text> --thread <id> --wait <waitSeconds>`
+sends the step's text once and returns the reply, and `session-delete <id>` deletes
+that side chat whatever the end; the home is then removed. The main chat and the
+other side chats are never read or touched. The only mode is `auto`: muse.ai picks
+the model.
+
+A refused login (`auth error`) reports `signed-out`. A send with no reply in time,
+a gateway fault, or anything else fails the Attempt; nothing is sent again.
+Cancelling the Attempt stops the command. A text longer than one command-line
+argument (128 KiB) is refused before anything is sent. Muse acts on whatever apps
+the Account has connected, so an Account for System has none.
+
 ## Seen on the live website
 
 On Gemini, on 2026-12-20 the Coordinator ran the Worker on three operator Accounts. All
@@ -430,7 +463,8 @@ node --test packages/host/tests/boot.test.ts
 [`gemini.test.ts`](tests/gemini.test.ts),
 [`chatgpt.test.ts`](tests/chatgpt.test.ts),
 [`deepseek.test.ts`](tests/deepseek.test.ts) and [`kimi.test.ts`](tests/kimi.test.ts)
-use a localhost website stand-in and fixed protocol inputs, without contacting
+use a localhost website stand-in, and [`muse.test.ts`](tests/muse.test.ts) a stand-in
+of the muse-cli command and fixed protocol inputs, without contacting
 any website. They cover config
 rejection, Account registration, text-only requests, streamed readback and
 reported model, send-once, unavailable classes, redaction, cancellation and the
