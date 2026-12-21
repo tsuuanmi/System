@@ -33,7 +33,7 @@ From the release notes or changelogs of the Claude Code command line (Anthropic)
 
 ### 2. What open-source clients of the Gemini and ChatGPT websites changed in their protocol handling
 
-For the maintained open-source projects that send prompts to gemini.google.com or chatgpt.com over the website's own protocol without a browser, list what changed in the last 30 days in how they sign in, keep a session alive, pass the website's bot checks, pick a model, and read the answer stream. Name the commit, release or issue that shows each change.
+Three open-source projects send prompts to gemini.google.com or chatgpt.com over the website's own protocol without a browser: github.com/xsser/agx and github.com/HanaokaYuzu/Gemini-API for Gemini, github.com/lanqian528/chat2api for ChatGPT. For these three only, list what changed in the last 30 days in how they sign in, keep a session alive, pass the website's bot checks, pick a model, and read the answer stream. Name the commit, release or issue that shows each change. A commit is cited by the address of its own page with its full hash, never by an address that names a branch.
 
 - **Decides:** Whether System's website Workers for Gemini and ChatGPT need a change to keep working, and which failure to expect next (a rotated cookie, a new request field, a changed stream format).
 - **Evidence:** A quotation from a commit, release note, issue or source file of the project for each change. A relative date such as "3 days ago" counts only with the date of this run beside it.
