@@ -276,6 +276,23 @@ providers. It could also replace the current direct DeepSeek/Kimi/Gemini/ChatGPT
 protocol code over time if paired tests show equal or better outcomes. Do not
 vendor or copy OmniRoute's full router into System merely to obtain this benefit.
 
+### OmniRoute, AGX and System are different layers
+
+| Project | Primary role | What System could reuse |
+| --- | --- | --- |
+| [AGX](https://github.com/xsser/agx) | Specialized Gemini Web / Antigravity quota bridge, including MCP and agent-oriented workflows. | A provider-specific Gemini runtime where its native agent behavior is better than a generic chat turn. Keep its account and transport assumptions isolated. |
+| [OmniRoute](https://github.com/cheaper-inference/OmniRoute) | General multi-provider gateway, including many Web Cookie transports behind OpenAI/Anthropic-compatible endpoints. | A generic external chat Worker transport for several website providers, if connection isolation and evidence survive qualification. |
+| System | Work control plane and research/evidence workflow. | Owns Work, Attempt, Account authorization, Artifacts, provenance, recovery, synthesis and verification. |
+
+OmniRoute is not a replacement for AGX's Gemini-specific agent behavior, and
+neither AGX nor OmniRoute replaces System's control plane. They are alternative
+or complementary execution runtimes. Choose by measured capability: if a
+provider-native research agent is available and materially better, call it as
+one whole-task Worker; if only chat/search is available, let the existing System
+Research Workflow orchestrate the independent lanes and verify the resulting
+evidence. Do not infer Deep Research support from a provider appearing in a
+gateway's model catalog.
+
 ### Account isolation: a critical caveat
 
 OmniRoute documents x-omniroute-connection as a strict pin for a
@@ -374,9 +391,11 @@ Sources: [Database Guide](https://github.com/cheaper-inference/OmniRoute/blob/re
   usage; OmniRoute estimates tokens using approximately four characters per
   token. This is not the provider's real subscription quota. System must leave
   quota/cost unknown unless the provider reports an authoritative value.
-- The generic API's five-second idempotency window is in-memory and is not a
-  durable receipt for a Host restart. System's Work ledger, send-once behavior
-  and recovery remain authoritative.
+- The generic API documents a five-second Idempotency-Key deduplication window;
+  this is not a durable receipt for a Host restart. The separately documented
+  Gemini stream replay uses bounded in-memory receipts and has additional
+  eligibility limits. System's Work ledger, send-once behavior and recovery
+  remain authoritative.
 - Cancellation is documented at the client stream boundary. Qualification must
   verify what happens upstream when System aborts; do not assume closing the
   local stream proves the website stopped generating.
