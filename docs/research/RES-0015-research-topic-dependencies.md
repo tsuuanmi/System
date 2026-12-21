@@ -11,7 +11,7 @@ related: [ADR-0010, RES-0005]
 
 ## Question
 
-What changed in the things System depends on, and which of those changes needs a change in System? The things are the command lines of Claude Code and Codex, the Gemini and ChatGPT websites as their open-source clients see them, and the pinned packages of the stack.
+What changed in the things System depends on, and which of those changes needs a change in System? The things are the command lines of Claude Code and Codex, the Gemini and ChatGPT websites as their open-source clients see them, the pinned packages of the stack with the security advisories published for them, and Node.
 
 This topic is a watch: its questions are asked again for as long as System depends on these things, and its round stays open.
 
@@ -44,6 +44,20 @@ For these npm packages, give the latest published version and what changed since
 
 - **Decides:** Which pinned versions System should raise next, and which raise needs care (a breaking change) or is urgent (a security fix).
 - **Evidence:** For each package, the latest version as its registry or release page states it, and a quotation of the note that names a breaking change, a security fix or a deprecation, or the statement that none was found on the pages opened.
+
+### 4. Published security advisories that affect the versions System pins
+
+For these npm packages at these versions, say whether a published security advisory affects the version: @deepseek-ai/cordis 4.2.x, the @deepseek-ai/dsh-* plugins 0.3.0-rc.4, @modelcontextprotocol/server 2.6.0, undici 7.30.5, yaml 2.9.1, zod 4.6.x, html-to-text 10.0.1, typescript 7.1.2. Use the GitHub Advisory Database, OSV and each repository's security page. For each advisory give its identifier, the affected range, the fixed version and what an attacker needs. Then say how open-source projects check their pinned versions against advisories at a release (a command, a scheduled job, a bot).
+
+- **Decides:** Which pinned version System must raise now because of a published advisory, and whether a release gets a step that asks an advisory database about the pinned versions.
+- **Evidence:** For each advisory, a quotation from its own page (the database entry or the project's security page) that states the affected range and the fixed version. For a package without one, the statement that no advisory was found on the pages opened, naming those pages.
+
+### 5. What Node.js changed for a program that runs TypeScript sources directly and tests with Node's own runner
+
+From the release notes of Node.js 24 and of the newer release lines, list the changes of the last 90 days that affect a program that runs TypeScript sources directly, without a build step: type stripping (which syntax is accepted, flags, warnings), the built-in test runner (`node:test` and `node --test`), `node --run`, and the permission model. Give the version and date of each change and say which are breaking. Say until when the Node 24 line receives fixes.
+
+- **Decides:** Which Node versions System names as supported next, whether a flag or a syntax rule it relies on changes, and by when it must leave the Node 24 line.
+- **Evidence:** A quotation from Node's own release notes, changelog or documentation for each change, with its version. A change reported only in an article does not count.
 
 ## Sources and findings
 
