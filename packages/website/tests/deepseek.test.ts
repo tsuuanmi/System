@@ -1,0 +1,135 @@
+/**
+ * DeepSeek website Worker, against a localhost stand-in. What every website row shares (config limits,
+ * concurrency, cancellation, redaction) is proven in gemini.test.ts and chatgpt.test.ts; this file proves
+ * the DeepSeek protocol: the proof-of-work, the stream, the switches, the error classes and the clean-up.
+ */
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { createServer, type ServerResponse } from 'node:http'
+import { test, type TestContext } from 'node:test'
+import type { WorkerRequest } from '@system/work'
+import { deepseekWorkers } from '../src/providers/deepseek/index.ts'
+import { sha3, solveChallenge } from '../src/providers/deepseek/protocol.ts'
+
+const TOKEN = 'deepseek-user-token-0123456789abcdef'
+const SESSION = 'session-0123'
+const accounts = [{ ref: 'deepseek-website/1', tokenRef: 'DEEPSEEK_WEBSITE_TOKEN_1' }]
+const credentials = { async resolve() { return undefined } }
+const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
+  work: 'w-1', attempt: 'w-1/lane/1', step: 'lane', produces: 'text', instructions: 'Find the release notes.', signal: new AbortController().signal, ...over,
+})
+
+// A challenge the website issued on 2026-12-21, and the nonce the website accepted for its kind.
+const LIVE = { algorithm: 'DeepSeekHashV1', challenge: '4a6b19e47fd2535a1cc30175db168e41a480c0dbd6fd82ec106632051ed9a74b', salt: 'dd3a0e1810abfe072a03', difficulty: 144000, expire_at: 1797832003555, signature: 's', target_path: '/api/v0/chat/completion' }
+
+test('DeepSeekHashV1 is SHA3-256 without its first round, and the answer is the nonce that hashes to the challenge', () => {
+  for (const text of ['', 'abc', 'x'.repeat(300)]) assert.equal(Buffer.from(sha3(Buffer.from(text))).toString('hex'), createHash('sha3-256').update(text).digest('hex'))
+  assert.equal(Buffer.from(sha3(Buffer.from(`${LIVE.salt}_${LIVE.expire_at}_138338`), 1)).toString('hex'), LIVE.challenge)
+  assert.equal(solveChallenge({ ...LIVE, algorithm: 'DeepSeekHashV2' }), undefined)
+  assert.equal(solveChallenge({ ...LIVE, difficulty: 10_000_000 }), undefined, 'a difficulty far above the website\'s is not answered')
+})
+
+const json = (res: ServerResponse, body: unknown, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
+const ok = (data: unknown) => ({ code: 0, msg: '', data: { biz_code: 0, biz_msg: '', biz_data: data } })
+const sse = (res: ServerResponse, lines: string[]) => { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); for (const line of lines) res.write(line + '\n'); res.end() }
+const data = (frame: unknown) => `data: ${JSON.stringify(frame)}`
+// The shapes of a search turn as the website streamed it: thinking, a search, an opened page, then the answer.
+const searchStream = (status = 'FINISHED') => [
+  'event: ready', data({ request_message_id: 1, response_message_id: 2, model_type: 'default' }), '',
+  data({ v: { response: { message_id: 2, status: 'WIP', fragments: [{ id: 2, type: 'THINK', content: 'Need' }] } } }),
+  data({ p: 'response/fragments/-1/content', o: 'APPEND', v: ' to search.' }),
+  data({ p: 'response', o: 'BATCH', v: [{ p: 'fragments', v: [{ id: 2, type: 'THINK', content: 'Need to search.' }, { id: 3, type: 'TOOL_SEARCH', results: [] }] }, { p: 'has_pending_fragment', v: false }] }),
+  data({ p: 'response/fragments', o: 'APPEND', v: [{ id: 4, type: 'TOOL_OPEN', result: { url: 'https://example.org/notes#1', title: 'Notes' } }] }),
+  data({ p: 'response/fragments', o: 'APPEND', v: [{ id: 5, type: 'RESPONSE', content: 'It is a security' }] }),
+  data({ p: 'response/fragments/-1/content', o: 'APPEND', v: ' release' }),
+  data({ v: `[reference:0]. The token ${TOKEN} is never kept[reference:7].` }),
+  ...(status ? [data({ p: 'response/status', o: 'SET', v: status })] : []),
+  'event: close', data({ click_behavior: 'none' }),
+]
+
+interface Options { mode?: string; completion?: (res: ServerResponse) => void; create?: (res: ServerResponse) => void }
+async function setup(t: TestContext, options: Options = {}) {
+  const posts: Record<string, any[]> = {}
+  const nonce = 37
+  const challenge = { algorithm: 'DeepSeekHashV1', salt: 'salt', expire_at: 1, difficulty: 50, signature: 'sig', target_path: '/api/v0/chat/completion',
+    challenge: Buffer.from(sha3(Buffer.from(`salt_1_${nonce}`), 1)).toString('hex') }
+  const server = createServer(async (req, res) => {
+    const body = await new Promise<string>(resolve => { let b = ''; req.on('data', c => (b += c)); req.on('end', () => resolve(b)) })
+    ;(posts[req.url!] ??= []).push({ headers: req.headers, body: JSON.parse(body || 'null') })
+    if (req.headers.authorization !== `Bearer ${TOKEN}`) return json(res, { code: 40002, msg: 'Missing Token', data: null })
+    if (req.url === '/api/v0/chat_session/create') return options.create ? options.create(res) : json(res, ok({ chat_session: { id: SESSION } }))
+    if (req.url === '/api/v0/chat/create_pow_challenge') return json(res, ok({ challenge }))
+    if (req.url === '/api/v0/chat_session/delete') return json(res, ok(null))
+    if (req.url === '/api/v0/chat/completion') {
+      const pow = JSON.parse(Buffer.from(String(req.headers['x-ds-pow-response']), 'base64').toString('utf8'))
+      if (pow.answer !== nonce || pow.challenge !== challenge.challenge || pow.signature !== 'sig') return json(res, { code: 40301, msg: 'bad pow', data: null }, 400)
+      return options.completion ? options.completion(res) : sse(res, searchStream())
+    }
+    res.writeHead(404).end()
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) }))
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const localFetch: typeof fetch = async (input, init) => {
+    const url = new URL(String(input))
+    assert.equal(url.origin, 'https://chat.deepseek.com', 'no request can reach an external network')
+    return fetch(`http://127.0.0.1:${address.port}${url.pathname}`, init)
+  }
+  const [worker] = deepseekWorkers({ accounts: [{ ...accounts[0], models: { standard: options.mode ?? 'think-search' } }] }, { fetch: localFetch, credentials: {
+    async resolve(ref) { assert.equal(ref, 'DEEPSEEK_WEBSITE_TOKEN_1'); return { value: TOKEN } },
+  } })
+  return { worker: worker!, posts }
+}
+
+test('the row registers each Account and refuses a mode the website has no switches for', () => {
+  const [worker] = deepseekWorkers({ accounts }, { credentials })
+  assert.deepEqual([worker!.ref, worker!.runtime, worker!.login, worker!.capabilities], ['deepseek-website/1', 'deepseek-website', 'DEEPSEEK_WEBSITE_TOKEN_1', ['brainstorm.idea', 'tier.standard']])
+  assert.throws(() => deepseekWorkers({ accounts: [{ ...accounts[0], models: { standard: 'expert' } }] }, { credentials }), /standard/)
+  assert.throws(() => deepseekWorkers({ accounts: [{ ref: 'deepseek-website/1', cookiesRef: 'X' }] }, { credentials }), /tokenRef/)
+})
+
+test('a turn answers with the proof-of-work, keeps only the answer, writes citations as addresses and deletes its chat', { timeout: 10_000 }, async t => {
+  const { worker, posts } = await setup(t)
+  const result = await worker.run(request())
+  assert.equal(result.status, 'succeeded', result.reason)
+  assert.equal(result.text, 'It is a security release (https://example.org/notes). The token [redacted] is never kept.')
+  assert.equal(result.model, 'default')
+  assert.match(result.summary!, new RegExp(SESSION))
+  assert.ok(!result.log!.includes(TOKEN))
+  const sent = posts['/api/v0/chat/completion']![0]!.body
+  assert.deepEqual([sent.chat_session_id, sent.thinking_enabled, sent.search_enabled], [SESSION, true, true])
+  assert.match(sent.prompt, /Find the release notes/)
+  assert.deepEqual(posts['/api/v0/chat_session/delete']!.map(p => p.body), [{ chat_session_id: SESSION }])
+  for (const [mode, switches] of [['chat', [false, false]], ['think', [true, false]], ['search', [false, true]]] as const) await t.test(mode, async t => {
+    const { worker, posts } = await setup(t, { mode })
+    assert.equal((await worker.run(request({ tier: 'standard' }))).status, 'succeeded')
+    const body = posts['/api/v0/chat/completion']![0]!.body
+    assert.deepEqual([body.thinking_enabled, body.search_enabled], switches)
+  })
+})
+
+test('a refused or cut turn is classified, never repeated, and its chat is still deleted', { timeout: 10_000 }, async t => {
+  const cases: [string, Options, string, string | undefined][] = [
+    ['cut', { completion: res => sse(res, searchStream('')) }, 'ended with status WIP', undefined],
+    ['invalid token', { completion: res => json(res, { code: 40003, msg: 'Invalid Token', data: null }) }, 'signed out', 'signed-out'],
+    ['limit', { completion: res => { res.writeHead(429).end() } }, 'usage limit', 'quota'],
+    ['WAF', { completion: res => { res.writeHead(202, { 'x-amzn-waf-action': 'challenge' }).end() } }, 'WAF challenge', undefined],
+    ['busy', { completion: res => json(res, { code: 0, msg: '', data: { biz_code: 3, biz_msg: 'server busy' } }, 200) }, 'server busy', undefined],
+  ]
+  for (const [name, options, reason, unavailable] of cases) await t.test(name, async t => {
+    const { worker, posts } = await setup(t, options)
+    const result = await worker.run(request())
+    assert.equal(result.status, 'failed')
+    assert.match(result.reason!, new RegExp(reason))
+    assert.equal(result.unavailable, unavailable)
+    assert.equal(posts['/api/v0/chat/completion']!.length, 1)
+    assert.equal(posts['/api/v0/chat_session/delete']!.length, 1)
+  })
+  await t.test('no session, nothing to delete', async t => {
+    const { worker, posts } = await setup(t, { create: res => json(res, { code: 40002, msg: 'Missing Token', data: null }) })
+    const result = await worker.run(request())
+    assert.equal(result.unavailable, 'signed-out')
+    assert.equal(posts['/api/v0/chat_session/delete'], undefined)
+  })
+})

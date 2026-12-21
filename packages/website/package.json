@@ -4,8 +4,10 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./gemini": "./src/gemini.ts",
-    "./chatgpt": "./src/chatgpt.ts"
+    "./gemini": "./src/providers/gemini/index.ts",
+    "./chatgpt": "./src/providers/chatgpt/index.ts",
+    "./deepseek": "./src/providers/deepseek/index.ts",
+    "./kimi": "./src/providers/kimi/index.ts"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",

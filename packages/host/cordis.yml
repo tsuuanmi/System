@@ -45,6 +45,10 @@
   name: '@system/website/gemini'
 - id: chatgpt-website
   name: '@system/website/chatgpt'
+- id: deepseek-website
+  name: '@system/website/deepseek'
+- id: kimi-website
+  name: '@system/website/kimi'
 - id: checks
   name: '@system/verification/checks'
 - id: verifiers

@@ -1,0 +1,129 @@
+/**
+ * Kimi website Worker, against a localhost stand-in. What every website row shares is proven in
+ * gemini.test.ts and chatgpt.test.ts; this file proves the Kimi protocol: the token refresh, the Connect
+ * stream, the mode, the error classes and the clean-up.
+ */
+import assert from 'node:assert/strict'
+import { createServer, type ServerResponse } from 'node:http'
+import { test, type TestContext } from 'node:test'
+import type { WorkerRequest } from '@system/work'
+import { kimiWorkers } from '../src/providers/kimi/index.ts'
+import { envelope } from '../src/providers/kimi/protocol.ts'
+
+const jwt = (claims: object) => `eyJhbGciOiJIUzUxMiJ9.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.signature-0123456789`
+const REFRESH = jwt({ typ: 'refresh', aud: ['kimi.ai'] })
+const ACCESS = 'kimi-access-token-0123456789abcdef'
+const NEXT_REFRESH = 'kimi-next-refresh-token-0123456789'
+const CHAT = 'chat-0123'
+const accounts = [{ ref: 'kimi-website/1', tokenRef: 'KIMI_WEBSITE_TOKEN_1' }]
+const credentials = { async resolve() { return undefined } }
+const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
+  work: 'w-1', attempt: 'w-1/lane/1', step: 'lane', produces: 'text', instructions: 'Find the release notes.', signal: new AbortController().signal, ...over,
+})
+
+const REF = '<REF>cite✦tools://fetch_urls:3#0:~:text=security release</REF>'
+const LOST = '<REF>cite✦tools://web_search:9#0</REF>'
+// The shapes of a search turn as the website streamed it: the chat, thinking, the answer in pieces, its references.
+const frames = (completed = true): unknown[] => [
+  { heartbeat: {} },
+  { op: 'set', chat: { id: CHAT, name: 'Untitled Chat' } },
+  { op: 'set', mask: 'chat.lastRequest', chat: { id: CHAT, lastRequest: { options: { model: 'k28-instant' } } } },
+  { op: 'set', mask: 'block.think', block: { id: '3', parentId: '2', think: { content: 'Thinking aloud.' } } },
+  { op: 'set', mask: 'block.text', block: { id: '10', parentId: '', text: { content: 'It is a security' } } },
+  { op: 'append', mask: 'block.text.content', block: { id: '10', text: { content: ` release. ${REF} Token ${ACCESS} and ${NEXT_REFRESH} stay out.${LOST}` } } },
+  { op: 'append', mask: 'message.references', message: { references: [{ matchedText: REF, items: [{ search: { base: { url: 'https://example.org/notes' } } }] }] } },
+  ...(completed ? [{ op: 'set', mask: 'message.status', message: { status: 'MESSAGE_STATUS_COMPLETED' } }, { done: {} }] : []),
+]
+const stream = (res: ServerResponse, bodies: unknown[], end: unknown = {}) => {
+  res.writeHead(200, { 'Content-Type': 'application/connect+json' })
+  for (const body of bodies) res.write(envelope(body))
+  const last = envelope(end)
+  last[0] = 2
+  res.end(last)
+}
+
+interface Options { mode?: string; token?: string; refresh?: (res: ServerResponse) => void; chat?: (res: ServerResponse) => void }
+async function setup(t: TestContext, options: Options = {}) {
+  const seen: { host: string; path: string; headers: Record<string, unknown>; body: any }[] = []
+  const server = createServer(async (req, res) => {
+    const raw = await new Promise<Buffer>(resolve => { const parts: Buffer[] = []; req.on('data', c => parts.push(c)); req.on('end', () => resolve(Buffer.concat(parts))) })
+    const host = String(req.headers['x-host'])
+    const body = req.headers['content-type'] === 'application/connect+json' ? JSON.parse(raw.subarray(5, 5 + raw.readUInt32BE(1)).toString()) : JSON.parse(raw.toString() || 'null')
+    seen.push({ host, path: req.url!, headers: req.headers, body })
+    if (req.url === '/api/account.gateway.v1.AuthService/RefreshToken') {
+      if (options.refresh) return options.refresh(res)
+      if (body.refreshToken !== (options.token ?? REFRESH)) return res.writeHead(401).end('{"code":"unauthenticated"}')
+      res.writeHead(200, { 'Content-Type': 'application/json' })
+      return res.end(JSON.stringify({ accessToken: ACCESS, refreshToken: NEXT_REFRESH }))
+    }
+    if (req.headers.authorization !== `Bearer ${ACCESS}`) return res.writeHead(401).end('{"code":"unauthenticated"}')
+    if (req.url === '/apiv2/kimi.gateway.chat.v1.ChatService/Chat') return options.chat ? options.chat(res) : stream(res, frames())
+    if (req.url === '/apiv2/kimi.gateway.chat.v1.ChatService/DeleteChat') { res.writeHead(200, { 'Content-Type': 'application/json' }); return res.end(JSON.stringify({ chatId: body.chatId })) }
+    res.writeHead(404).end()
+  })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  t.after(() => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) }))
+  const address = server.address()
+  assert.ok(address && typeof address !== 'string')
+  const localFetch: typeof fetch = async (input, init) => {
+    const url = new URL(String(input))
+    assert.match(url.hostname, /^(www|auth)\.kimi\.(ai|com)$/, 'no request can reach an external network')
+    return fetch(`http://127.0.0.1:${address.port}${url.pathname}`, { ...init, headers: { ...init?.headers as Record<string, string>, 'x-host': url.hostname } })
+  }
+  const [worker] = kimiWorkers({ accounts: [{ ...accounts[0], models: { standard: options.mode ?? 'k28-instant:low' } }] }, { fetch: localFetch, credentials: {
+    async resolve(ref) { assert.equal(ref, 'KIMI_WEBSITE_TOKEN_1'); return { value: options.token ?? REFRESH } },
+  } })
+  return { worker: worker!, seen }
+}
+
+test('the row registers each Account and refuses an agent model, which spends monthly credits', () => {
+  const [worker] = kimiWorkers({ accounts }, { credentials })
+  assert.deepEqual([worker!.ref, worker!.runtime, worker!.login], ['kimi-website/1', 'kimi-website', 'KIMI_WEBSITE_TOKEN_1'])
+  for (const standard of ['k3d1-agent', 'k28-agent-preview:high', 'k28-instant:hard'])
+    assert.throws(() => kimiWorkers({ accounts: [{ ...accounts[0], models: { standard } }] }, { credentials }), /standard/)
+})
+
+test('a turn refreshes the token, keeps only the answer, writes citations as addresses and deletes its chat', { timeout: 10_000 }, async t => {
+  const { worker, seen } = await setup(t)
+  const result = await worker.run(request())
+  assert.equal(result.status, 'succeeded', result.reason)
+  assert.equal(result.text, 'It is a security release. (https://example.org/notes) Token [redacted] and [redacted] stay out.')
+  assert.equal(result.model, 'k28-instant')
+  assert.match(result.summary!, new RegExp(CHAT))
+  for (const secret of [REFRESH, ACCESS, NEXT_REFRESH]) assert.ok(!result.log!.includes(secret))
+  assert.deepEqual(seen.map(s => `${s.host}${s.path}`), [
+    'auth.kimi.ai/api/account.gateway.v1.AuthService/RefreshToken',
+    'www.kimi.ai/apiv2/kimi.gateway.chat.v1.ChatService/Chat',
+    'www.kimi.ai/apiv2/kimi.gateway.chat.v1.ChatService/DeleteChat',
+  ])
+  const chat = seen[1]!.body
+  assert.deepEqual(chat.options, { model: 'k28-instant', thinking: true, reasoningEffort: 'REASONING_EFFORT_LOW' })
+  assert.deepEqual(chat.tools, [{ type: 'TOOL_TYPE_SEARCH', search: {} }])
+  assert.match(chat.message.blocks[0].text.content, /Find the release notes/)
+  assert.deepEqual(seen[2]!.body, { chatId: CHAT })
+  await t.test('a token issued for kimi.com uses kimi.com, and no effort means no thinking', async t => {
+    const { worker, seen } = await setup(t, { token: jwt({ typ: 'refresh', aud: ['kimi.com'] }), mode: 'k28-instant' })
+    assert.equal((await worker.run(request())).status, 'succeeded')
+    assert.deepEqual(seen.map(s => s.host), ['auth.kimi.com', 'www.kimi.com', 'www.kimi.com'])
+    assert.deepEqual(seen[1]!.body.options, { model: 'k28-instant', thinking: false })
+  })
+})
+
+test('a refused or cut turn is classified, never repeated, and its chat is still deleted', { timeout: 10_000 }, async t => {
+  const cases: [string, Options, string, string | undefined, number][] = [
+    ['refresh refused', { refresh: res => { res.writeHead(401).end() } }, 'signed out', 'signed-out', 0],
+    ['cut', { chat: res => stream(res, frames(false)) }, 'before the turn completed', undefined, 1],
+    ['rate limit', { chat: res => stream(res, frames(false), { error: { code: 'resource_exhausted', message: 'try later' } }) }, 'usage limit', 'quota', 1],
+    ['usage reason', { chat: res => stream(res, frames(false), { error: { code: 'unknown', message: 'TEXT_USAGE_EXCEEDED' } }) }, 'usage limit', 'quota', 1],
+    ['other', { chat: res => stream(res, frames(false), { error: { code: 'internal', message: 'LLM_UNAVAILABLE' } }) }, 'internal', undefined, 1],
+  ]
+  for (const [name, options, reason, unavailable, deletes] of cases) await t.test(name, async t => {
+    const { worker, seen } = await setup(t, options)
+    const result = await worker.run(request())
+    assert.equal(result.status, 'failed')
+    assert.match(result.reason!, new RegExp(reason))
+    assert.equal(result.unavailable, unavailable)
+    assert.equal(seen.filter(s => s.path.endsWith('/Chat')).length, deletes)
+    assert.equal(seen.filter(s => s.path.endsWith('/DeleteChat')).length, deletes)
+  })
+})
