@@ -17,7 +17,7 @@ import { z } from 'zod'
 import { rankByHeadroom } from './headroom.ts'
 import type { CheckPort, Registry, WorkerPort, WorkerResult } from './ports.ts'
 import { checkSchema, fold, nextMove, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
-import { workflows } from './workflows.ts'
+import { expandPools, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
 import { report as buildReport, opensPullRequest, type PullRequestState } from './report.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
@@ -178,8 +178,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
    * read from the Work's own Attempts. Only a succeeded Attempt takes its provider: the steps of a Work run one at a time,
    * so when a step is routed every other step has succeeded or not started. Empty when every provider that offers all the step asks for is taken.
+   * A pool member's step passes over every provider but its own.
    */
   const passedOver = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): ReadonlyMap<string, string> => {
+    if (move.provider !== undefined) return new Map(workers.map((worker) => providerOf(worker.ref)).filter((provider) => provider !== move.provider).map((provider) => [provider, move.step]))
     const taken = new Map<string, string>()
     const own = work.admitted.workflow.steps.find((step) => step.id === move.step)
     work.admitted.workflow.steps.forEach((definition, index) => {
@@ -513,6 +515,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const { states } = rank(capable(move.capabilities))
           const each = capable(move.capabilities).map(member => {
             if (barred.includes(login(member))) return `${member.ref} (wrote the change under review)`
+            if (move.provider !== undefined && providerOf(member.ref) !== move.provider) return `${member.ref} (not of ${move.provider}, whose pool member this step is)`
             if (passed.has(providerOf(member.ref))) return `${member.ref} (the provider that answered ${passed.get(providerOf(member.ref))})`
             const said = step.attempts.findLast(attempt => attempt.worker === member.ref)
             if (said?.unavailable !== undefined) return `${member.ref} (${said.unavailable === 'signed-out' ? 'signed out' : 'out of quota'})`
@@ -662,8 +665,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   const admit = async (params: Params<'work.submit'>): Promise<Receipt> => {
     if (stopping.signal.aborted) throw new ApiError('refused', 'the Host is stopping and admits no Work')
-    const workflow = workflows[params.workflow]
-    if (!workflow) throw new ApiError('refused', `the Workflow ${params.workflow} is not one of ${Object.keys(workflows).join(', ')}`)
+    const declared = workflows[params.workflow]
+    if (!declared) throw new ApiError('refused', `the Workflow ${params.workflow} is not one of ${Object.keys(workflows).join(', ')}`)
+    const workflow = shapeOf(declared)
     if (!workflow.task) throw new ApiError('refused', `the Workflow ${workflow.id} declares no Task`)
     const errors = taskErrors(params.task, workflow.task)
     if (errors.length) throw new ApiError('refused', `Task does not fit ${workflow.id}: ${errors.join('; ')}. Declared fields: ${Object.entries(workflow.task).map(([key, field]) => `${key} (${field.kind}${field.required ? ', required' : ''})`).join(', ')}`)
@@ -756,7 +760,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       }
       return { work: id, status: existing.view.status, ...(existing.admitted.base === undefined ? {} : { base: existing.admitted.base }), key, duplicate: true }
     }
-    for (const step of workflow.steps) {
+    const expanded = (() => {
+      try {
+        return expandPools(declared, (capability) => capable([capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])]).map((worker) => providerOf(worker.ref)))
+      } catch (error) {
+        throw new ApiError('refused', message(error))
+      }
+    })()
+    for (const step of expanded.steps) {
       const required = step.kind === 'worker' ? [step.capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])] : []
       if (step.kind === 'worker' && capable(required).length === 0) throw new ApiError('refused', `no Worker with ${required.join(', ')} is ready on this Host`)
       if (step.kind === 'check' && !checkRunner) throw new ApiError('refused', 'no Check runner is ready on this Host, so the result could not be checked')
@@ -776,7 +787,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const evidenceArtifact = review === undefined ? undefined : await artifacts.putText({ kind: 'review-evidence', text: evidence, work: id })
     await inLane(() => table.put(id, {
       id,
-      events: [{ type: 'admitted', at: now(), key, request, workflow, ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
+      events: [{ type: 'admitted', at: now(), key, request, workflow: expanded, ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
     }))
     kick()
     return { work: id, status: 'running', ...(prose || base === undefined ? {} : { base }), key, duplicate: false }

@@ -16,7 +16,7 @@ import { ApiError, operations, workView, type Input, type WorkView } from '@syst
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
 import { inertMentions, publicationBody, rendersMention, repositoryPaths, roundComment } from '../src/publish.ts'
 import { fold } from '../src/record.ts'
-import { workflows } from '../src/workflows.ts'
+import { expandPools, workflows } from '../src/workflows.ts'
 import { readState, updateState, writeState } from './fixtures/ghstate.ts'
 import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService } from '../src/index.ts'
 
@@ -1853,6 +1853,7 @@ test('a research round is asked for with a Project that names a destination, and
   await start(undefined, [], true)
   const again = registerWorker('research/1', ['research.investigate', 'citations.note', 'research.synthesis', 'citations.quote', 'citations.gate'])
   t.after(again)
+  t.after(registerWorker('pages/1', ['research.investigate']))
 
   const text = `Result: GET /v1/messages works.\nRead ${homedir()}/notes/x.txt and /v1/models.\nNever quote the private line of the Memory.\n`
   behave.worker = async request => ({ status: 'succeeded', text, model: 'model-x' })
@@ -1876,7 +1877,7 @@ test('a research round is asked for with a Project that names a destination, and
   assert.ok(body.includes(`- Task: \`${done.task}\``))
   for (const step of done.steps) {
     const attempt = step.attempts.findLast(a => a.output)
-    if (attempt) assert.ok(body.includes(`- ${step.id} (research/1, model-x): \`${attempt.output}\``), step.id)
+    if (attempt) assert.ok(body.includes(`- ${step.id} (${attempt.worker}, model-x): \`${attempt.output}\``), step.id)
   }
   assert.ok(body.includes(`- Result: \`${done.result}\``))
   assert.ok(body.includes(`\`system work show --work ${done.id}\` and \`system artifact read --artifact <Artifact ID>\``))
@@ -2010,7 +2011,7 @@ test('a replay is never published, whatever the workspace names, and a review or
 test('publication renders a summary without criteria as inert text', () => {
   const at = '2026-12-20T00:00:00.000Z'
   const state = fold({ id: 'w-summary', events: [
-    { type: 'admitted', at, key: 'key', request: 'request', workflow: workflows.brainstorm!, task: 'task' },
+    { type: 'admitted', at, key: 'key', request: 'request', workflow: expandPools(workflows.brainstorm!, () => []), task: 'task' },
     { type: 'dispatched', at, step: 'idea-a', attempt: 'attempt', worker: 'fake/1' },
     { type: 'observed', at, step: 'idea-a', attempt: 'attempt', status: 'succeeded', summary: '@someone fixes #12 <b>summary</b>' },
   ] })
@@ -2096,10 +2097,10 @@ test('the report reads each recorded pull request from the git host once, stores
 })
 
 
-test('research owns nine steps and sends its reports to three providers before synthesizing checked texts', async t => {
+test('research asks one report of each provider in its pool, each from that provider, before synthesizing checked texts', async t => {
   const capabilities = ['research.investigate', 'research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']
   const dispatched: [string, string[]][] = []
-  const removers = capabilities.flatMap(capability => (capability === 'research.investigate' ? ['pages-a/1', 'pages-b/1', 'pages-c/1'] : [`${capability}/1`]).map(ref => work.registerWorker({
+  const removers = capabilities.flatMap(capability => (capability === 'research.investigate' ? ['pages-c/1', 'pages-a/1', 'pages-a/2', 'pages-b/1'] : [`${capability}/1`]).map(ref => work.registerWorker({
     ref, runtime: 'fake', capabilities: [capability], run: request => {
       dispatched.push([request.step, [capability]])
       seen.worker.push(request)
@@ -2112,19 +2113,14 @@ test('research owns nine steps and sends its reports to three providers before s
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
   assert.equal(done.workflow.version, 7)
+  const members = ['pages-a', 'pages-b', 'pages-c']
   assert.deepEqual(dispatched, [
-    ['lane-a.report', ['research.investigate']], ['lane-a.citations', ['citations.note']],
-    ['lane-b.report', ['research.investigate']], ['lane-b.citations', ['citations.note']],
-    ['lane-c.report', ['research.investigate']], ['lane-c.citations', ['citations.note']],
+    ...members.flatMap(member => [[`${member}.report`, ['research.investigate']], [`${member}.citations`, ['citations.note']]]),
     ['synthesis', ['research.synthesis']], ['quotations', ['citations.quote']], ['citations', ['citations.gate']],
   ])
-  assert.equal(new Set([0, 2, 4].map(index => done.steps[index]!.attempts[0]!.worker!.split('/')[0])).size, 3)
-  assert.deepEqual(seen.worker.find(request => request.step === 'synthesis')!.inputs?.map(({ step, text }) => ({ step, text })), [
-    { step: 'lane-a.citations', text: 'Text of lane-a.citations' },
-    { step: 'lane-b.citations', text: 'Text of lane-b.citations' },
-    { step: 'lane-c.citations', text: 'Text of lane-c.citations' },
-  ])
-  assert.deepEqual(seen.worker.find(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', 'lane-a.citations', 'lane-b.citations', 'lane-c.citations'])
+  for (const member of members) assert.equal(done.steps.find(step => step.id === `${member}.report`)!.attempts[0]!.worker!.split('/')[0], member)
+  assert.deepEqual(seen.worker.find(request => request.step === 'synthesis')!.inputs?.map(({ step, text }) => ({ step, text })), members.map(member => ({ step: `${member}.citations`, text: `Text of ${member}.citations` })))
+  assert.deepEqual(seen.worker.find(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', ...members.map(member => `${member}.citations`)])
   assert.deepEqual(seen.worker.find(request => request.step === 'citations')!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'quotations', text: 'Text of quotations' }])
 })
 

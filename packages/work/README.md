@@ -19,7 +19,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: three web reports, citation notes, a synthesis and a citation gate. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis and a citation gate. |
 | `src/processes.ts` | Process settlement shared by Worker adapters and the Check runner through `@system/work/processes`. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
 
@@ -369,6 +369,7 @@ steps:
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
+| A step of `kind: pool` | Its `steps`, Worker steps, once for each provider that offers the capability of its first step when a Work is admitted, in name order. A member's steps are named `<provider>.<step>`, its first step goes to Workers of that provider only, and a `reads` inside the pool names the member's own steps. A later step that reads the pool reads the last step of every member. `min` (one by default) is the fewest providers a Work is admitted with; with fewer the submission is refused, naming the providers there are. The Work pins the expanded steps, so a restart runs the same members. |
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there. JSON is a part of YAML, so the same reader
@@ -409,29 +410,30 @@ It says what it did not find, answers nothing from memory and changes nothing th
 No citation Verifier checks its file quotations.
 
 [`research.yml`](workflows/research.yml), version 7, declares the same Task and an
-optional `round`. It holds nine steps itself:
+optional `round`. Its pool `reports` (at least two providers) gives each provider that
+offers `research.investigate` two steps, and four steps follow:
 
 | Step | Capability | Reads |
 | --- | --- | --- |
-| `lane-a.report` | `research.investigate` | — |
-| `lane-a.citations` | `citations.note` | `lane-a.report` |
-| `lane-b.report` | `research.investigate` | — |
-| `lane-b.citations` | `citations.note` | `lane-b.report` |
-| `lane-c.report` | `research.investigate` | — |
-| `lane-c.citations` | `citations.note` | `lane-c.report` |
-| `synthesis` | `research.synthesis` | `lane-a.citations`, `lane-b.citations`, `lane-c.citations` |
-| `quotations` | `citations.quote` | `synthesis`, `lane-a.citations`, `lane-b.citations`, `lane-c.citations` |
+| `<provider>.report` | `research.investigate`, of that provider | — |
+| `<provider>.citations` | `citations.note` | `<provider>.report` |
+| `synthesis` | `research.synthesis` | every `<provider>.citations` |
+| `quotations` | `citations.quote` | `synthesis`, every `<provider>.citations` |
 | `citations` | `citations.gate` | `quotations` |
+
+With `gemini-website` and `chatgpt-website` offering `research.investigate`, a Work runs
+`chatgpt-website.report`, `chatgpt-website.citations`, `gemini-website.report`,
+`gemini-website.citations`, then the four. A provider joins or leaves the pool when its
+Accounts gain or lose `research.investigate` ([setup](../../docs/operations/work-and-clients.md)); the Workflow is not changed.
 
 Each report asks for opened web pages, with verbatim quotations and `Source:` addresses
 of the pages holding the words themselves. Passages apart on a page are separated by
-an empty quotation line, never joined into one passage. Each report comes from a provider
-the other reports did not use while one that offers `research.investigate` is left ([Routing](#routing)):
-three providers give three, two give two and one repeats.
+an empty quotation line, never joined into one passage. A provider's several Accounts
+give one report: the step goes to whichever of them [Routing](#routing) picks.
 Synthesis reads the reports with citation result blocks, keeps a passage by writing its label
-(`[lane-a.report:3]`) alone on a quotation line, only for labels a block lists as found, marks unopened
+(`[gemini-website.report:3]`) alone on a quotation line, only for labels a block lists as found, marks unopened
 sources unchecked and adds no claim that no report sources. It never writes the words of a quotation
-or a `Source:` line: `quotations` replaces each label by the passage as its lane wrote it and its
+or a `Source:` line: `quotations` replaces each label by the passage as its report wrote it and its
 address. Synthesis opens with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
 Words absent from an opened page fail the final gate. The result is its text with
 its citation block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)

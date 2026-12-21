@@ -13,22 +13,23 @@ const sha = z.string().regex(/^[0-9a-f]{40}$/)
 
 export const checkSchema = z.object({ name: z.string().min(1), run: z.string().min(1), timeoutSeconds: z.number().int().positive() }).strict()
 
-const stepSchema = z.discriminatedUnion('kind', [
-  z
-    .object({
-      id,
-      kind: z.literal('worker'),
-      capability: z.string().min(1),
-      produces: z.enum(['change', 'text']).optional(),
-      reads: z.array(id).optional(),
-      /** `read`: the Worker of a text step gets a worktree at the commit the Work pinned, and what it changes there is thrown away. */
-      repository: z.literal('read').optional(),
-      /** What the Workflow tells the Worker of this step: how it is done, whatever the Task. */
-      instructions: z.string().min(1).max(8192).optional(),
-    })
-    .strict(),
-  z.object({ id, kind: z.literal('check') }).strict(),
-])
+export const workerStepSchema = z
+  .object({
+    id,
+    kind: z.literal('worker'),
+    capability: z.string().min(1),
+    produces: z.enum(['change', 'text']).optional(),
+    reads: z.array(id).optional(),
+    /** `read`: the Worker of a text step gets a worktree at the commit the Work pinned, and what it changes there is thrown away. */
+    repository: z.literal('read').optional(),
+    /** What the Workflow tells the Worker of this step: how it is done, whatever the Task. */
+    instructions: z.string().min(1).max(8192).optional(),
+    /** A member of a pool: only a Worker of this provider takes the step. */
+    provider: z.string().min(1).optional(),
+  })
+  .strict()
+export const checkStepSchema = z.object({ id, kind: z.literal('check') }).strict()
+const stepSchema = z.discriminatedUnion('kind', [workerStepSchema, checkStepSchema])
 /** A Workflow as a Work pins it. Task is optional only so records admitted without it remain readable. */
 export const workflowSchema = z.object({ id, version: z.number().int().positive(), task: taskDeclaration.optional(), steps: z.array(stepSchema).min(1) }).strict().superRefine((workflow, ctx) => {
   if (new Set(workflow.steps.map(step => step.id)).size !== workflow.steps.length) ctx.addIssue({ code: 'custom', path: ['steps'], message: 'step IDs must be distinct' })
@@ -286,7 +287,7 @@ export type Move =
   /** An Attempt of this step is running in this Host. */
   | { kind: 'wait'; step: string }
   /** `tried` are the Workers that already had an Attempt of this step; none of them is asked again. */
-  | { kind: 'worker'; step: string; capabilities: string[]; tier?: Tier; instructions?: string; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; attempt: string; tried: string[] }
+  | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; tier?: Tier; instructions?: string; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
   | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
@@ -315,6 +316,7 @@ export function nextMove({ admitted, view }: WorkState): Move {
         kind: 'worker',
         step: step.id,
         capabilities: [definition.capability, ...(asked === undefined ? [] : [`tier.${asked}`])],
+        ...(definition.provider === undefined ? {} : { provider: definition.provider }),
         ...(asked === undefined ? {} : { tier: asked }),
         ...(definition.instructions === undefined ? {} : { instructions: definition.instructions }),
         ...(definition.produces !== 'text' ? {} : {

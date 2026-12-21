@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Stands in for the `codex` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
- * `mode` is what to do (edit, text, noop, blocked, failed, errorthendone, exit3), `message` the text of a failure, `out` a file to
+ * `mode` is what to do (edit, text, noop, blocked, failed, errorthendone, exit3), `text` or `texts` (by step) the text, `message` the text of a failure, `out` a file to
  * write what the CLI saw (argv, environment, prompt, working directory, whether `auth.json` was in `CODEX_HOME`). It prints
  * the event lines of `codex exec --json` and writes the file of `-o`, as CLI 0.171.0 did.
  */
@@ -65,7 +65,7 @@ say({ type: 'turn.started' })
 switch (plan.mode) {
   case 'text':
     writeFileSync('discard.txt', 'not kept')
-    final(plan.status ?? 'done', plan.reason, { text: plan.text })
+    final(plan.status ?? 'done', plan.reason ?? 'a text', { text: plan.text ?? plan.texts?.[prompt.match(/^Step: (.+)$/m)?.[1]] })
     turn()
     break
   case 'edit':
