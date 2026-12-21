@@ -1315,6 +1315,22 @@ process.exit(result.status ?? 1)
     `${view.steps[0]!.id}, ${view.steps[0]!.attempts[0]!.id}: fake/1; input tokens: 10; output tokens: 20; 2 min; $0.25`,
   ]) assert.ok(body.includes(value), value)
 
+  // A Work whose status is `succeeded` is counted as running while its publication try is in flight: the stand-in `gh` waits for its state lock.
+  const lock = `${join(home, 'github.json')}.lock`
+  const quiet = work.counts().running
+  setGithub(s => { s.mode = 'fail-create' })
+  writeFileSync(lock, String(process.pid), { flag: 'wx' })
+  let held = true
+  try {
+    const flying = (await submit({ task: taskObject('Count the try in flight.') })).work
+    while (work.show(flying)?.status === 'running') await new Promise(done => setTimeout(done, 10))
+    assert.equal(work.show(flying)!.status, 'succeeded')
+    assert.equal(work.counts().running, quiet + 1, 'a succeeded Work whose publication try is in flight is running')
+    rmSync(lock); held = false
+    assert.equal((await publication(flying)).publication!.attempts[0]!.outcome, 'failed')
+    assert.equal(work.counts().running, quiet, 'the outcome is recorded: the Work is no longer counted')
+  } finally { if (held) rmSync(lock, { force: true }); setGithub(s => { delete s.mode }) }
+
   // A Task that names a user, outside a code span, is posted with its fields fenced; a failed rendering posts nothing.
   const rendered = () => github().calls.filter((c: any) => c.args[0] === 'api').length
   const sentence = 'The fields are shown as written, because rendered they would notify a user or a team.'
