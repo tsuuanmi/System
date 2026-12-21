@@ -2142,16 +2142,30 @@ test('research asks one report of each provider in its pool at once, each from t
   assert.deepEqual(seen.worker.find(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', ...members.map(member => `${member}.citations`)])
   assert.deepEqual(seen.worker.find(request => request.step === 'citations')!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'quotations', text: 'Text of quotations' }])
 
-  // A report that fails ends the Work only once the reports still running have ended.
+  // A member that fails, or whose provider has no Worker left, drops out of the pool: the pool goes on while two members remain.
   behave.worker = async request => {
     if (request.step === 'pages-b.report') return { status: 'failed', reason: 'no page opened' }
+    if (request.step === 'pages-c.report') return { status: 'failed', reason: 'out of quota', unavailable: 'quota' }
     await new Promise(resolve => setTimeout(resolve, request.step.endsWith('.report') ? 200 : 0))
     return { status: 'succeeded', text: `Text of ${request.step}` }
   }
+  seen.worker.length = 0
   const failed = await finished((await work.submit({ workflow: 'research', task: { ...question, title: 'Another question' } })).work)
-  assert.equal(failed.status, 'failed')
-  assert.match(failed.reason!, /step pages-b\.report failed: no page opened/)
-  assert.deepEqual(failed.steps.filter(step => step.id.endsWith('.report')).map(step => step.attempts.map(attempt => attempt.status)), [['succeeded'], ['failed'], ['succeeded']])
+  assert.equal(failed.status, 'failed', 'one member left is fewer than the pool needs')
+  assert.match(failed.reason!, /step pages-b\.report failed: no page opened; the pool reports needs 2 providers and 1 is left/)
+  assert.deepEqual(failed.steps.filter(step => step.id.endsWith('.report')).map(step => step.state), ['succeeded', 'failed', 'failed'], 'the Work ends once the reports still running have ended')
+  assert.match(failed.steps.find(step => step.id === 'pages-c.report')!.reason!, /no Worker is left for research\.investigate: pages-c\/1 \(out of quota\)/)
+  assert.equal(seen.worker.filter(request => request.step === 'synthesis').length, 0)
+
+  behave.worker = async request => {
+    if (request.step === 'pages-c.report') return { status: 'failed', reason: 'out of quota', unavailable: 'quota' }
+    return { status: 'succeeded', text: `Text of ${request.step}` }
+  }
+  const without = await finished((await work.submit({ workflow: 'research', task: { ...question, title: 'A third question' } })).work)
+  assert.equal(without.status, 'succeeded', without.reason)
+  assert.match(without.reason!, /the pool reports went on without pages-c/)
+  assert.deepEqual(seen.worker.findLast(request => request.step === 'synthesis')!.inputs?.map(({ step }) => step), ['pages-a.citations', 'pages-b.citations'])
+  assert.deepEqual(seen.worker.findLast(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', 'pages-a.citations', 'pages-b.citations'])
 })
 
 

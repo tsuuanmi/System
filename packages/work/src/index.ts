@@ -510,8 +510,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           }
           // An untried busy login can become available; exhaustion of idle Workers is not a failure yet.
           if (capable(move.capabilities, barred, passed).some(worker => !move.tried.includes(worker.ref) && busy(worker))) continue
-          // The Work ends once its other steps have ended.
+          // The Work ends once its other steps have ended; a pool member's step fails then, and the pool may go on without it.
           if (work.view.steps.some(step => step.state === 'running')) continue
+          const inPool = work.admitted.workflow.pools?.some(pool => pool.members.some(one => one.steps.includes(move.step))) === true
           const step = work.view.steps.find(candidate => candidate.id === move.step)!
           const { states } = rank(capable(move.capabilities))
           const each = capable(move.capabilities).map(member => {
@@ -525,7 +526,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             if (state === 'signed-out') return `${member.ref} (signed out)`
             return `${member.ref} (${said?.status === 'lost' || said?.status === 'cancelled' ? 'stopped with the Host' : said ? 'failed' : state})`
           })
-          await append(id, { type: 'terminal', at: now(), status: 'failed', reason: `step ${move.step} failed: no Worker is left for ${move.capabilities.join(', ')}: ${each.join(', ')}` })
+          const left = `no Worker is left for ${move.capabilities.join(', ')}: ${each.join(', ')}`
+          await append(id, inPool ? { type: 'abandoned', at: now(), step: move.step, reason: left } : { type: 'terminal', at: now(), status: 'failed', reason: `step ${move.step} failed: ${left}` })
           return true
         }
         if (move.kind === 'check') {

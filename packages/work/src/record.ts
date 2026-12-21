@@ -30,8 +30,14 @@ export const workerStepSchema = z
   .strict()
 export const checkStepSchema = z.object({ id, kind: z.literal('check') }).strict()
 const stepSchema = z.discriminatedUnion('kind', [workerStepSchema, checkStepSchema])
+/** A pool as admission expanded it: each member's steps, and the fewest members it goes on with. */
+const poolSchema = z.object({
+  id,
+  min: z.number().int().positive(),
+  members: z.array(z.object({ provider: id, steps: z.array(id).min(1) }).strict()).min(1),
+}).strict()
 /** A Workflow as a Work pins it. Task is optional only so records admitted without it remain readable. */
-export const workflowSchema = z.object({ id, version: z.number().int().positive(), task: taskDeclaration.optional(), steps: z.array(stepSchema).min(1) }).strict().superRefine((workflow, ctx) => {
+export const workflowSchema = z.object({ id, version: z.number().int().positive(), task: taskDeclaration.optional(), steps: z.array(stepSchema).min(1), pools: z.array(poolSchema).optional() }).strict().superRefine((workflow, ctx) => {
   if (new Set(workflow.steps.map(step => step.id)).size !== workflow.steps.length) ctx.addIssue({ code: 'custom', path: ['steps'], message: 'step IDs must be distinct' })
   const prose = workflow.steps.some((step) => step.kind === 'worker' && (step.produces === 'text' || step.reads !== undefined))
   if (prose && !workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')) {
@@ -138,6 +144,8 @@ const laterEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('integrated'), at, branch: z.string(), commit: sha }).strict(),
   /** The Host stopped under a running Attempt: nothing is known about what it did. */
   z.object({ type: z.literal('attempt-lost'), at, step: id, attempt: id }).strict(),
+  /** A pool member's step whose provider has no Worker left: the step fails, and the member drops out of its pool. */
+  z.object({ type: z.literal('abandoned'), at, step: id, reason: z.string() }).strict(),
   z.object({ type: z.literal('terminal'), at, status: z.enum(['succeeded', 'failed']), reason: z.string().optional() }).strict(),
 ])
 export type Admitted = z.infer<typeof admitted>
@@ -253,6 +261,13 @@ export function fold(record: WorkRecord): WorkState {
       case 'integrated':
         view.integration = { state: 'done', branch: event.branch }
         break
+      case 'abandoned': {
+        const step = steps.find((candidate) => candidate.id === event.step)
+        if (!step) throw new Error(`the record of Work ${record.id} abandons step ${event.step}, which its Workflow does not have`)
+        step.state = 'failed'
+        step.reason = event.reason
+        break
+      }
       case 'attempt-lost': {
         const { step, attempt } = find(event.step, event.attempt)
         attempt.status = 'lost'
@@ -293,19 +308,44 @@ export type Move =
   | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
 
 /**
+ * The steps a Work goes on without: every step of a pool member that has a failed step, while its pool keeps at least
+ * its `min` members with none; each such member's provider, by pool. Below `min`, the pool's failed steps fail the Work.
+ */
+function dropped(workflow: Workflow, view: WorkView): { steps: Set<string>; without: Map<string, string[]>; short: Map<string, string> } {
+  const state = new Map(view.steps.map((step) => [step.id, step.state]))
+  const steps = new Set<string>()
+  const without = new Map<string, string[]>()
+  const short = new Map<string, string>()
+  for (const pool of workflow.pools ?? []) {
+    const out = pool.members.filter((member) => member.steps.some((step) => state.get(step) === 'failed'))
+    const left = pool.members.length - out.length
+    if (left < pool.min) {
+      for (const member of out) for (const step of member.steps) short.set(step, `the pool ${pool.id} needs ${pool.min} providers and ${left} ${left === 1 ? 'is' : 'are'} left`)
+      continue
+    }
+    for (const member of out) member.steps.forEach((step) => steps.add(step))
+    if (out.length) without.set(pool.id, out.map((member) => member.provider))
+  }
+  return { steps, without, short }
+}
+
+/**
  * What the controller can do now for a Work, in step order. A pure decision: it reads the state and changes nothing.
  * In a Workflow of text steps a step waits only for the steps it reads, so steps that read nothing of each other run at once;
- * in any other Workflow a step waits for the one before. A failed step ends the Work once no other step of it runs.
+ * in any other Workflow a step waits for the one before. A failed step ends the Work once no other step of it runs, unless
+ * its pool member drops out and the pool goes on: a step that reads the pool then reads the members left.
  */
 export function nextMoves({ admitted, view }: WorkState): Move[] {
   if (view.status !== 'running') return [{ kind: 'none' }]
   const prose = admitted.workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')
+  const pools = dropped(admitted.workflow, view)
   const running = view.steps.find((step) => step.state === 'running')
-  const failed = view.steps.find((step) => step.state === 'failed')
+  const failed = view.steps.find((step) => step.state === 'failed' && !pools.steps.has(step.id))
   if (failed) {
     if (running) return [{ kind: 'wait', step: running.id }]
     const last = failed.attempts.at(-1)
-    const why = last?.reason ?? 'no reason was recorded'
+    const below = pools.short.get(failed.id)
+    const why = `${failed.reason ?? last?.reason ?? 'no reason was recorded'}${below === undefined ? '' : `; ${below}`}`
     if (failed.kind === 'check' && view.check?.verdict === 'fail') {
       return [{ kind: 'finish', status: 'failed', reason: `the Check "${view.check.name}" failed on ${short(view.check.subject)} (${why}); integration is blocked` }]
     }
@@ -314,13 +354,14 @@ export function nextMoves({ admitted, view }: WorkState): Move[] {
   }
   const moves: Move[] = []
   for (const [index, step] of view.steps.entries()) {
-    if (step.state === 'succeeded') continue
+    if (step.state === 'succeeded' || pools.steps.has(step.id)) continue
     if (step.state === 'running') {
       if (prose) continue
       return [{ kind: 'wait', step: step.id }]
     }
     const definition = admitted.workflow.steps[index]!
-    if (prose && definition.kind === 'worker' && !(definition.reads ?? []).every((read) => view.steps.find((one) => one.id === read)!.state === 'succeeded')) continue
+    const reads = definition.kind === 'worker' ? (definition.reads ?? []).filter((read) => !pools.steps.has(read)) : []
+    if (prose && !reads.every((read) => view.steps.find((one) => one.id === read)!.state === 'succeeded')) continue
     // A reopened step retains every Attempt, including the stopped Worker in `tried`.
     const attempt = `${view.id}.${step.id}.${step.attempts.length + 1}`
     if (definition.kind === 'worker') {
@@ -335,7 +376,7 @@ export function nextMoves({ admitted, view }: WorkState): Move[] {
         ...(definition.produces !== 'text' ? {} : {
           produces: 'text' as const,
           ...(definition.repository === undefined ? {} : { repository: definition.repository }),
-          inputs: (definition.reads ?? []).map((step) => ({ step, output: view.steps.find((one) => one.id === step)!.attempts.at(-1)!.output! })),
+          inputs: reads.map((step) => ({ step, output: view.steps.find((one) => one.id === step)!.attempts.at(-1)!.output! })),
         }),
         attempt,
         tried: step.attempts.flatMap((earlier) => earlier.worker ?? []),
@@ -349,7 +390,8 @@ export function nextMoves({ admitted, view }: WorkState): Move[] {
   }
   if (moves.length) return moves
   if (running) return [{ kind: 'wait', step: running.id }]
-  if (view.integration.state === 'none') return [{ kind: 'finish', status: 'succeeded' }]
+  const went = [...pools.without].map(([pool, providers]) => `the pool ${pool} went on without ${providers.join(', ')}`).join('; ')
+  if (view.integration.state === 'none') return [{ kind: 'finish', status: 'succeeded', ...(went ? { reason: went } : {}) }]
   if (view.integration.state !== 'done') {
     if (!view.candidate) return [{ kind: 'finish', status: 'failed', reason: 'every step succeeded and none produced a candidate' }]
     return [{ kind: 'integrate', candidate: view.candidate }]
