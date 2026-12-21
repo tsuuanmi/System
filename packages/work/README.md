@@ -19,7 +19,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: two web reports, citation notes, a synthesis and a citation gate. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: three web reports, citation notes, a synthesis and a citation gate. |
 | `src/processes.ts` | Process settlement shared by Worker adapters and the Check runner through `@system/work/processes`. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
 
@@ -408,8 +408,8 @@ and closes with `Findings`: proposals tied to passages, or that no change is sug
 It says what it did not find, answers nothing from memory and changes nothing that lasts.
 No citation Verifier checks its file quotations.
 
-[`research.yml`](workflows/research.yml), version 6, declares the same Task and an
-optional `round`. It holds seven steps itself:
+[`research.yml`](workflows/research.yml), version 7, declares the same Task and an
+optional `round`. It holds nine steps itself:
 
 | Step | Capability | Reads |
 | --- | --- | --- |
@@ -417,17 +417,20 @@ optional `round`. It holds seven steps itself:
 | `lane-a.citations` | `citations.note` | `lane-a.report` |
 | `lane-b.report` | `research.investigate` | — |
 | `lane-b.citations` | `citations.note` | `lane-b.report` |
-| `synthesis` | `research.synthesis` | `lane-a.citations`, `lane-b.citations` |
-| `quotations` | `citations.quote` | `synthesis`, `lane-a.citations`, `lane-b.citations` |
+| `lane-c.report` | `research.investigate` | — |
+| `lane-c.citations` | `citations.note` | `lane-c.report` |
+| `synthesis` | `research.synthesis` | `lane-a.citations`, `lane-b.citations`, `lane-c.citations` |
+| `quotations` | `citations.quote` | `synthesis`, `lane-a.citations`, `lane-b.citations`, `lane-c.citations` |
 | `citations` | `citations.gate` | `quotations` |
 
 Each report asks for opened web pages, with verbatim quotations and `Source:` addresses
 of the pages holding the words themselves. Passages apart on a page are separated by
-an empty quotation line, never joined into one passage. When two providers offer
-`research.investigate`, the two reports come from different providers ([Routing](#routing)).
+an empty quotation line, never joined into one passage. Each report comes from a provider
+the other reports did not use while one that offers `research.investigate` is left ([Routing](#routing)):
+three providers give three, two give two and one repeats.
 Synthesis reads the reports with citation result blocks, keeps a passage by writing its label
 (`[lane-a.report:3]`) alone on a quotation line, only for labels a block lists as found, marks unopened
-sources unchecked and adds no claim neither report sources. It never writes the words of a quotation
+sources unchecked and adds no claim that no report sources. It never writes the words of a quotation
 or a `Source:` line: `quotations` replaces each label by the passage as its lane wrote it and its
 address. Synthesis opens with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
 Words absent from an opened page fail the final gate. The result is its text with

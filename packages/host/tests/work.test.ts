@@ -320,7 +320,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   t.after(() => { page.closeAllConnections(); page.close() })
   const address = `http://127.0.0.1:${(page.address() as AddressInfo).port}/page`
   const quotation = `> Local supporting words.\nSource: ${address}`
-  const reports = { 'lane-a.report': `First report with sources.\n${quotation}`, 'lane-b.report': `Second report with sources.\n${quotation}`, synthesis: `Combined report.\n${quotation}` }
+  const reports = { 'lane-a.report': `First report with sources.\n${quotation}`, 'lane-b.report': `Second report with sources.\n${quotation}`, 'lane-c.report': `Third report with sources.\n${quotation}`, synthesis: `Combined report.\n${quotation}` }
   const question = { title: 'Answer a question.', goal: `What is known?\nFAKE ${JSON.stringify({ mode: 'text', texts: reports })}` }
   const refused = await client.call('work_submit', { workflow: 'research', task: question })
   assert.equal(refused.isError, true)
@@ -329,7 +329,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   const asked = { ...question, decides: 'Whether to adopt the first course.', evidence: 'A quoted page that states the cost.' }
   const research = await client.call('work_submit', { workflow: 'research', task: asked })
   assert.equal(research.isError, undefined, JSON.stringify(research.content))
-  const steps = ['lane-a.report', 'lane-a.citations', 'lane-b.report', 'lane-b.citations', 'synthesis', 'quotations', 'citations']
+  const steps = ['lane-a.report', 'lane-a.citations', 'lane-b.report', 'lane-b.citations', 'lane-c.report', 'lane-c.citations', 'synthesis', 'quotations', 'citations']
   {
     const done = await finished(home, research.structuredContent.work)
     assert.equal(done.status, 'succeeded', done.reason)
@@ -345,7 +345,8 @@ test('brainstorm and research Works store their final texts and supply the earli
     const prompt = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'synthesis')!.attempts[0]!.prompt! })).text
     assert.match(prompt, /Text of step lane-a\.citations:\nFirst report with sources\./)
     assert.match(prompt, /Text of step lane-b\.citations:\nSecond report with sources\./)
-    assert.equal(prompt.match(/Citation check \(citations, version 5\)/g)?.length, 2)
+    assert.match(prompt, /Text of step lane-c\.citations:\nThird report with sources\./)
+    assert.equal(prompt.match(/Citation check \(citations, version 5\)/g)?.length, 3)
     const lane = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'lane-a.report')!.attempts[0]!.prompt! })).text
     for (const text of [prompt, lane]) {
       assert.ok(text.includes('decides:\nWhether to adopt the first course.') && text.includes('evidence:\nA quoted page that states the cost.'))

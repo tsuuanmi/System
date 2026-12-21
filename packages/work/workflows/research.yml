@@ -1,5 +1,5 @@
 id: research
-version: 6
+version: 7
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -47,13 +47,32 @@ steps:
     capability: citations.note
     produces: text
     reads: [lane-b.report]
+  - id: lane-c.report
+    kind: worker
+    capability: research.investigate
+    produces: text
+    instructions: |
+      Answer the question in goal from sources you opened yourself during this run.
+      After each claim that rests on a source, give its address and quote the supporting passage word for word.
+      Write each supporting passage as consecutive Markdown quotation lines beginning with >.
+      Follow it, after at most one empty line, with Source: and the http:// or https:// address.
+      Give as Source: the address of the page that holds the quoted words themselves, not a page that links to it or summarises it; for a paper, use its full text, not its abstract page.
+      Quote a passage as it stands on the page. Put an empty quotation line (>) between passages that are not next to each other there; never join separate sentences or list items into one passage.
+      End with a list of sources and, separately, what you looked for but could not open or find.
+      Never present a source you did not open as read.
+      If you have no way to open sources, say so in the first line instead of answering from memory.
+  - id: lane-c.citations
+    kind: worker
+    capability: citations.note
+    produces: text
+    reads: [lane-c.report]
   - id: synthesis
     kind: worker
     capability: research.synthesis
     produces: text
-    reads: [lane-a.citations, lane-b.citations]
+    reads: [lane-a.citations, lane-b.citations, lane-c.citations]
     instructions: |
-      Write one report from the two investigations. Open it with what the two reports support for the decision
+      Write one report from the three investigations. Open it with what the three reports support for the decision
       named in `decides`, in at most three sentences. Then one line that begins with `Evidence:` and says `found`,
       `partly found` or `not found` for what `evidence` asks, and what is missing.
       Close the report with a last section headed `Findings`: what the answer suggests changing for the decision
@@ -68,13 +87,13 @@ steps:
       Use only labels that a citation check lists as found. Outside quotation lines, name a passage by what it
       says, never by its label.
       Say where the reports differ and what only one of them found.
-      Add no claim that neither report sources.
+      Add no claim that no report sources.
       Say that a source whose page was not opened is unchecked; do not keep it as checked evidence.
   - id: quotations
     kind: worker
     capability: citations.quote
     produces: text
-    reads: [synthesis, lane-a.citations, lane-b.citations]
+    reads: [synthesis, lane-a.citations, lane-b.citations, lane-c.citations]
   - id: citations
     kind: worker
     capability: citations.gate
