@@ -460,16 +460,15 @@ indefinitely without a measured reason.
 
 **P0 — qualify OmniRoute as an external runtime before adding more direct website
 protocol adapters.** Do not yet replace the four current System rows or merge a
-new generic adapter based only on documentation. The DeepSeek/Kimi direct rows
-remain the current experimental baseline in this PR; no research.investigate
+new generic adapter based only on documentation. The DeepSeek and Kimi direct rows
+remain the current experimental baseline; no research.investigate
 capability is granted until O2 passes.
 
 This is consistent with System's philosophy: reuse a maintained tool when it
 does the job better, but preserve System's control, evidence and verification.
-It does not change ADR-0006. The current ADR website-protocol exception names
-ChatGPT and Gemini; the DeepSeek/Kimi private-protocol rows and any future
-OmniRoute-backed website provider still need explicit scope reconciliation
-before they become authorized production Workers.
+It does not change ADR-0006, which allows website Workers for ChatGPT and Gemini
+and, since 2026-12-21, for DeepSeek and Kimi. A website beyond those four,
+OmniRoute-backed or not, needs an ADR-0006 decision before it becomes a Worker.
 
 ## Fit with System
 
