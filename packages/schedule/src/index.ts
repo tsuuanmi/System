@@ -181,7 +181,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   let stopped = false
   const service: ScheduleService = {
     start() {
-      if (stopped || timer || !entries.length) return
+      if (timer || !entries.length) return
+      stopped = false
       timer = setInterval(() => { void service.tick() }, 1_000)
       timer.unref()
       void service.tick()
@@ -189,6 +190,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     async stop() {
       stopped = true
       clearInterval(timer)
+      timer = undefined
       await Promise.all(entries.map(entry => entry.turning))
     },
     async tick() {

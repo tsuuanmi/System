@@ -13,7 +13,7 @@ type Settings = NonNullable<Result<'host.status'>['settings']>
 interface Row { id: string; config?: unknown; group?: boolean; [key: string]: unknown }
 
 /** Poll file contents so atomic replacements and a removed settings file are observed too. */
-export function followSettings(ctx: Context, profile: string, path: string, bootPatches: Patches) {
+export function followSettings(ctx: Context, profile: string, path: string, bootPatches: Patches, reconcile = reconcileProfilePatches) {
   function composition(patches: Patches): Map<string, Row> {
     const yaml = renderConfigDump('host', profile, [{ label: 'settings', patches }])
     const rows = parse(yaml, { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => ({ __jsExpr: value }) }] }) as Row[]
@@ -59,10 +59,10 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       const patches = (config: unknown): Patches => [...bootPatches, { id: 'schedule', config }]
       await ctx.schedule.stop()
       try {
-        await reconcileProfilePatches(ctx, patches(row.config), 'host', ['schedule'])
+        await reconcile(ctx, patches(row.config), 'host', ['schedule'])
         active = row.config
       } catch (error) {
-        await reconcileProfilePatches(ctx, patches(active), 'host', ['schedule'])
+        await reconcile(ctx, patches(active), 'host', ['schedule'])
         throw error
       } finally {
         if (!stopped) ctx.schedule.start()

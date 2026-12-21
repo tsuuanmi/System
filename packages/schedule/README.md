@@ -30,6 +30,8 @@ state file stays in place. Other rows, and changes to a row's identity or lifecy
 settings, wait for a restart. `host.status.settings.pendingRestart` names those
 rows; `settings.reason` names a refused edit. Invalid YAML or an invalid Schedule
 config leaves the active Schedules running; fixing the file clears the reason.
+If reconciliation fails, the Host restores the active config and restarts its
+Schedules, including when the same service remains mounted.
 
 See [Schedule as a Coordinator](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)
 for a settings example, a hand trial and recovery for each reason.
@@ -82,4 +84,6 @@ use a new name: an existing name's firing keys still find its Works.
 calendar command at the row's seam, uses real Question and state files, and boots
 one real Profile in a temporary home with a stand-in calendar command and Worker
 CLI. That Host carries a Firing to a successful Work of its named Project while
-serving another Schedule's reason.
+serving another Schedule's reason. Its settings fixture injects a pre-apply
+reconcile failure, observes that invalid edits stop and reconcile nothing, and
+holds an admission receipt across a cadence edit to check the Work and position.
