@@ -76,9 +76,9 @@ A Work-mode slug (ending in `-wm`) is refused: a Work turn spends the
 Account's Codex quota, and a website Worker sends Chat turns only. Another value
 is refused when the config is read, with an error naming `models`. `auto` asks the
 website to select a mode; the returned category or model slug is recorded without
-requiring a match. Unknown fields, a duplicate Account reference, and (for `chatgpt-website`) a
-missing `userAgent` also stop the row with a named error. There is no endpoint
-override in the Profile.
+requiring a match. Unknown fields, a duplicate Account reference, and (for
+`chatgpt-website`) a missing `userAgent` also stop the row with a named error.
+There is no endpoint override in the Profile.
 
 ## Cookie credential
 
@@ -236,23 +236,55 @@ block with `status`, `text` and `reason`, prompting the website-specific prompt.
 Requested `thinking` was reported as `MODE_CATEGORY_FLASH_LITE`, and `auto` as
 `MODE_CATEGORY_FAST`. Requested `pro` did not complete within 3 minutes.
 Only `auto` was seen working across the three Accounts. Other modes, including
-Deep Research, wait until `auto` is stable, a research Workflow exists and the
-modes pass qualification. Nothing beyond these observations was measured.
+Deep Research, wait until `auto` is stable and the modes pass qualification.
+Nothing beyond these observations was measured.
 
 ## Known limits
 
 There is no reattach: a Host restart mid-answer sends the step again in a new
 conversation. The operator chose temporary chats over reattach (2026-12-20): a
 temporary ChatGPT turn cannot be read again by its ID. Gemini turns are temporary
-too; whether one can be read again was not checked. There is no Deep
-Research, attachment, browser, WebChannel, quota reading or `research` Workflow
-support. On Gemini, the build label and query signature are refreshed from the
-signed-in page with AGX's pinned fallbacks; these age with website changes. On
-ChatGPT, Turnstile and `so` are not answered, so a turn the website refuses for
-lack of them fails as `signed-out`, and the ChatGPT route has had one live
-observation, not qualification. A changed private protocol or expired cookies may
+too; whether one can be read again was not checked. There is no provider-native
+Deep Research mode, attachment, browser transport, WebChannel, quota reading or
+remote-job recovery in these adapters.
+
+The `research` Workflow does exist and is owned by [`work`](../work/README.md#investigate-and-research).
+A website Account can be configured with `research.investigate` and
+`research.synthesis` capabilities, but capability registration is not a live
+qualification of a provider's search mode or its ability to return independently
+verifiable source quotations. The website turns remain ordinary Chat turns, not
+provider-native Deep Research jobs. See the
+[research operation guide](../../docs/operations/work-and-clients.md#ask-for-research).
+
+On Gemini, the build label and query signature are refreshed from the signed-in
+page with AGX's pinned fallbacks; these age with website changes. On ChatGPT,
+Turnstile and `so` are not answered, so a turn the website refuses for lack of
+them fails as `signed-out`. A changed private protocol or expired cookies may
 stop either Worker. No scheduled live probe or automatic session renewal is
 provided by this package.
+
+## Research provider landscape
+
+The package currently registers only Gemini and ChatGPT website Workers. The
+free-first candidates below are research leads, not Profile rows, integrations,
+or claims that their free tiers can be automated. Claude and Perplexity are
+intentionally outside this inventory.
+
+| Candidate | Free access and research capability | Current assessment |
+| --- | --- | --- |
+| [Kimi](https://www.kimi.ai/) | Deep Research is available on the free plan with a limited monthly allowance; usage is measured by token consumption. | **P0 — test first.** A genuine multi-step research mode with cited reports. |
+| [Qwen](https://qwen.ai/) | The Qwen website describes itself as free and exposes Deep Research for multi-step internet research and analytical reports. | **P0 — test first.** Confirm the actual account allowance and source/quotation output. |
+| [DeepSeek](https://chat.deepseek.com/) | The free chat app offers Web Search and Deep-Think. This is useful research assistance, but is not documented as the same kind of autonomous Deep Research report agent. | **P0 — test as a search Worker.** Do not label it Deep Research without a separate qualification. |
+| [Elicit](https://elicit.com/) and [Consensus](https://consensus.app/) | Both have free tiers with limited Research Agent usage and strong scholarly-paper search. | **P1 — scientific research.** Evaluate for literature and evidence reviews, not general web coverage. |
+| [Grok](https://grok.com/) | The free plan includes real-time web and X search. | **P1 — search Worker.** Deep research availability on Free is not established here. |
+| [Mistral Vibe](https://chat.mistral.ai/) | The Free plan includes limited messages and web searches; long-horizon agents require Pro. | **P1 — search Worker.** Not a free long-running research agent. |
+| [NotebookLM](https://notebooklm.google/) | Free users can use source-grounded notebooks (up to 50 sources); Google documents Fast Research for finding web/Drive sources. | **P1 — research companion.** Not equivalent to an unrestricted autonomous web researcher. |
+| [SciSpace](https://scispace.com/) | Free access is available with limits for research-paper search, literature review and paper chat. | **P2 — specialist candidate.** Verify Research Agent depth and export limits. |
+| [Genspark](https://www.genspark.ai/) | Free accounts receive 100 daily credits subject to a lifetime allowance and have limited agent access. The documented no-cost Free Quota for Deep Research applies to paid plans, not the Free plan. | **Watchlist.** Do not count Deep Research as a reliable free capability. |
+| [Meta Muse](https://muse.ai/) | Free with usage limits; can browse the web, work across connected apps and continue tasks in the background. Availability is regional. | **Future account-dependent candidate.** It is a general personal agent, not a dedicated research product. |
+
+See [RES-0018](../../docs/research/RES-0018-free-research-websites.md) for
+first-party evidence, source dates, watchlist candidates and qualification gates.
 
 ## Direct protocol and browser automation
 
