@@ -456,7 +456,7 @@ provided by this package.
 research websites, open-source clients that reuse website sessions, and OmniRoute
 as a possible external runtime.
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
-allows the four websites of this package's rows and no other.
+allows the websites of this package's rows (Gemini, ChatGPT, DeepSeek, Kimi and Muse) and no other, and a Gateway such as OmniRoute under its [Who chooses the Account](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#who-chooses-the-account) rules.
 
 ## Direct protocol and browser automation
 
