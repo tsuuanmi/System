@@ -13,7 +13,8 @@ related: [ADR-0006, RES-0007, RES-0013, architecture/component-boundaries]
 
 Which web services can add useful research capability to System at no subscription
 or API cost, and which are worth qualifying as additional Workers? The requested
-starting set is Kimi and DeepSeek. Claude and Perplexity are intentionally excluded.
+starting set is Kimi, Qwen and DeepSeek, preferably without signing in. Claude and
+Perplexity are intentionally excluded.
 Meta Muse is a future, account-dependent candidate.
 
 ## Decision this research informs
@@ -35,10 +36,12 @@ This is a provider inventory, not an integration or an entitlement claim.
   interface.
 - The provider must be tested with a real free account before System relies on
   its quota, model identity, citations, concurrency or availability.
-- Prefer a provider-supported API, MCP/connector, or explicitly permitted
-  user-authorized interaction. Do not infer permission to scrape a website's
-  private protocol from the fact that a browser can use it. Do not solve
-  anti-abuse challenges, evade limits or rotate accounts.
+- A website Worker replays the website's own web protocol with an Account the
+  operator signed in to, under [ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers),
+  as the Gemini and ChatGPT rows do. A proof-of-work the web client itself
+  computes is answered; a WAF, JavaScript, Turnstile or attestation challenge is
+  not. Limits are not evaded and Accounts are not rotated. A free supported API or
+  MCP connector, where one exists, is preferred.
 - Claude and Perplexity are omitted from this free-first shortlist by request.
 
 The source review was made on 2026-12-21. Free plans, feature names, quotas and
@@ -49,9 +52,9 @@ qualification.
 
 | Provider | What the free tier documents | Research class | Priority and caveat |
 | --- | --- | --- | --- |
-| [Kimi](https://www.kimi.ai/) | Kimi's official Deep Research page says the feature is available on the free plan with a limited monthly allowance. Its help page says usage is measured by token consumption rather than a fixed query count. | **Autonomous multi-step web research.** The provider describes clarification, autonomous execution, source retrieval and cited reports. | **P0 — first test.** Confirm the free-account allowance in the signed-in UI, then test whether the output contains exact quotations and source URLs suitable for System's citation gate. [Deep Research](https://www.kimi.ai/features/deep-research); [membership overview](https://www.kimi.ai/help/membership/membership-overview). |
-| [Qwen](https://qwen.ai/) | Qwen describes its consumer assistant as free and open to use. Its official homepage lists Deep Research as a product feature and describes multi-step internet searches and analytical reports. It does not publish a precise free Deep Research allowance on the page reviewed. | **Autonomous multi-step web research.** A direct fit for a whole research task if the mode is available on the operator's account. | **P0 — first test.** Verify regional access, quota, source links and whether the free UI can export a complete report. Do not assume unlimited usage. [Qwen](https://qwen.ai/); [Deep Research overview](https://qwen.ai/research/qwen3). |
-| [DeepSeek](https://chat.deepseek.com/) | DeepSeek's official app announcement describes the app as free and lists Web Search and Deep-Think. The current download page still describes the consumer assistant as free. | **Web search plus reasoning, not a verified dedicated Deep Research report agent.** The separate API docs describe a multi-step "deep thinking search" tool, but that API feature does not prove the consumer website exposes the same callable interface. | **P0 — test as a search Worker.** It is a useful free independent research lane, but label it `research.investigate` only after a live test shows it opens sources and returns checkable citations. [App announcement](https://www.deepseek.com/news/deepseek-app/); [official download page](https://www.deepseek.com/en/download/); [API Web Tools](https://api-docs.deepseek.com/guides/web_tools/). |
+| [Kimi](https://www.kimi.ai/) | Kimi's official Deep Research page says the feature is available on the free plan with a limited monthly allowance. Its help page says usage is measured by token consumption rather than a fixed query count. | **Autonomous multi-step web research.** The provider describes clarification, autonomous execution, source retrieval and cited reports. | **Row `kimi-website`** for its Chat models with search (see [the live trial](#live-trial-2026-12-21)); Deep Research is not called. Its allowance and quotations remain to measure. [Deep Research](https://www.kimi.ai/features/deep-research); [membership overview](https://www.kimi.ai/help/membership/membership-overview). |
+| [Qwen](https://qwen.ai/) | Qwen describes its consumer assistant as free and open to use. Its official homepage lists Deep Research as a product feature and describes multi-step internet searches and analytical reports. It does not publish a precise free Deep Research allowance on the page reviewed. | **Autonomous multi-step web research.** A direct fit for a whole research task if the mode is available on the operator's account. | **Blocked.** A signed-in turn met a WAF challenge (see [the live trial](#live-trial-2026-12-21)). The homepage renders in the browser, so its claims were not checked again here. [Qwen](https://qwen.ai/). |
+| [DeepSeek](https://chat.deepseek.com/) | The download page describes the consumer assistant as free. The signed-in web chat offers DeepThink and Search as two switches (seen 2026-12-21). | **Web search plus reasoning, not a verified dedicated Deep Research report agent.** The separate API docs describe a multi-step "deep thinking search" tool, but that API feature does not prove the consumer website exposes the same callable interface. | **Row `deepseek-website`** (see [the live trial](#live-trial-2026-12-21)). With Search on it opened pages and cited them; grant `research.investigate` only after the paired trial. [Official download page](https://www.deepseek.com/en/download/); [API Web Tools](https://api-docs.deepseek.com/guides/web_tools/). |
 | [Elicit](https://elicit.com/) | The Basic plan is free with limited Research Agent and Research Report usage, unlimited search across more than 138 million papers, paper summaries and chat with papers. The Research Agent is available on all plans and can use the paper corpus and the wider web. | **Scientific-literature research.** Strong for papers, evidence tables and literature review; not a general replacement for broad web search. | **P1 — scientific research.** Test for research questions where peer-reviewed literature is the intended evidence base. [Pricing](https://elicit.com/pricing); [Research Agent workflows](https://support.elicit.com/en/articles/14757543-getting-started-with-elicit-which-workflow-should-i-use). |
 | [Consensus](https://consensus.app/) | The Free plan is $0 and includes limited Research Agent, paper search, data extraction and API/MCP usage. Its Research Agent supports multi-step questions and citation-backed answers over scholarly research. | **Scientific-literature research.** Useful for paper discovery, study comparison and evidence-backed answers. | **P1 — scientific research.** Confirm the monthly allowance and whether its output can provide verbatim passages, not only citation metadata. [Plans](https://help.consensus.app/en/articles/10087865-subscription-plans); [Research Agent](https://help.consensus.app/en/articles/12641232-research-agent). |
 | [Grok](https://grok.com/) | xAI's Free plan lists real-time web and X search. | **Live web/social search.** A second source-discovery Worker, not a verified free Deep Research agent. | **P1 — search Worker.** Test source diversity, page opening and citation completeness. Do not assume the paid Expert/DeepSearch capability is included in Free. [xAI pricing](https://x.ai/pricing). |
@@ -59,6 +62,27 @@ qualification.
 | [NotebookLM](https://notebooklm.google/) | Google documents a Free-user limit of up to 50 sources per notebook and a Fast Research flow that discovers web or Drive sources. The help page also describes using Gemini Deep Research inside NotebookLM, but does not establish that every Deep Research use is free. | **Source-grounded research companion.** Best when System or a person has already selected a bounded set of documents and wants answers grounded in those sources. | **P1 — companion, not a general Worker.** Confirm which research modes the account can use at no cost. [Source discovery and limits](https://support.google.com/gemininotebook/answer/16215270?hl=en). |
 | [SciSpace](https://scispace.com/) | SciSpace offers free access with limits and describes research-paper search, literature review, paper chat and multi-paper analysis. | **Scientific-paper discovery and analysis.** | **P2 — specialist candidate.** Verify which agent functions remain available on the free tier and whether outputs expose exact source passages. [Literature review](https://scispace.com/literature-review); [pricing](https://scispace.com/typeset-pricing/). |
 | [Genspark](https://www.genspark.ai/) | Free accounts receive 100 daily credits, subject to a lifetime allowance, and have limited access to agents. Free users may run Super Agent tasks on credits, but the documented no-cost weekly Free Quota for Deep Research applies to paid plans, not the Free plan. | **Credit-limited agent platform.** | **Watchlist, not a core free Deep Research choice.** A free account may be useful for a short trial, but Deep Research should not be counted as a dependable free entitlement. [Membership plans](https://www.genspark.ai/helpcenter/membership-plans); [credits guide](https://www.genspark.ai/helpcenter/credits-guide). |
+
+## Live trial, 2026-12-21
+
+The operator signed in to each website in a browser and stored its token or
+cookies in the Host home's credentials file; a turn was then sent from Node over
+the website's own web protocol, as a website Worker would.
+
+| Website | Without signing in | Signed in | Outcome |
+| --- | --- | --- | --- |
+| DeepSeek | Refused: code 40002, missing token. | The API took the token, set a proof-of-work the web client also computes, and answered in every mode, with cited pages when Search was on. The page itself sits behind a WAF challenge; the API did not challenge. | Row [`deepseek-website`](../../packages/website/README.md#deepseek). |
+| Kimi | Refused: 401, unauthenticated. | A refresh token gave an access token; Chat answered with search and citations. The free Account lists the instant Chat model and agent models that spend monthly credits; Deep Research is a separate assistant. | Row [`kimi-website`](../../packages/website/README.md#kimi), Chat models only. |
+| Qwen | Not tried. | A chat was created, but the turn was answered with an Alibaba Cloud WAF challenge page. | Blocked; watchlist. |
+| Meta's assistant (Muse) | Not tried. | With the browser's cookies and User-Agent, the website answered 403 and a JavaScript challenge. | Blocked. |
+| Google AI Studio | Not tried. | The Google cookies that serve the Gemini row were signed in, but `GenerateContent` answered 403 (`API_KEY_SERVICE_BLOCKED`, then "the caller does not have permission"). The page's client carries a BotGuard attestation; that it is what the call lacks was not verified. | Blocked. |
+
+None of the five answers a turn without an Account, so each Worker needs an
+operator-made Account, free where the website allows it. Each new row was run
+once through its adapter, not through a Host: DeepSeek in 4.2 seconds (`chat`)
+and 11.2 seconds (`think-search`), Kimi in 2.3 seconds (`k28-instant`) and 44
+seconds (`k28-instant:low` with search). Both deleted the chat they created. No
+allowance was measured.
 
 ## Future candidate: Meta Muse
 
@@ -76,6 +100,9 @@ document a third-party task submission, status, cancellation and result-retrieva
 API. Do not create a private-protocol adapter by assumption. When an eligible
 operator Account exists, first test the supported product experience, permissions,
 audit trail, export/readback and whether a user-mediated handoff is practical.
+On 2026-12-21 the web protocol answered a signed-in request with a JavaScript
+challenge (see [the live trial](#live-trial-2026-12-21)), so a website Worker is
+not possible without a browser.
 
 Sources: [Meta Muse overview](https://ai.meta.com/muse/);
 [UK launch](https://about.fb.com/news/2026/11/introducing-muse-in-the-uk-a-personal-ai-agent-you-control/);
@@ -121,7 +148,8 @@ a second scheduler, provider registry, research ledger or orchestration engine.
 
 **M0 — free-account reality check**
 
-For Kimi, Qwen and DeepSeek, use an operator-authorized free account and record
+Done for Kimi, Qwen and DeepSeek on 2026-12-21, apart from the allowance (see
+[the live trial](#live-trial-2026-12-21)). For a later candidate, use an operator-authorized free account and record
 the country/region, visible mode, remaining allowance before and after, and
 whether the result can be retrieved after completion. No credentials or account
 configuration are committed to the repository.
@@ -132,6 +160,7 @@ Use the existing `WorkerPort` and a `produces: text` Attempt. Keep each adapter
 off until an Account is explicitly configured. Test send-once, cancellation,
 timeout, sign-out, quota exhaustion, redaction and source readback against a
 stand-in before any live canary. Do not bypass provider challenges or limits.
+Done for DeepSeek and Kimi in [`packages/website`](../../packages/website/README.md).
 
 **M2 — paired research trial**
 
@@ -150,10 +179,9 @@ eligible account and a supported handoff path exist.
 
 ## What this review does not establish
 
-- No candidate other than the existing Gemini and ChatGPT rows has been integrated
-  into System or run through a System Host.
+- The DeepSeek and Kimi rows have not yet run through a System Host, and no
+  research capability is qualified for them.
 - No free allowance has been measured on the operator's accounts; quotas and
   country access remain account-dependent.
-- No private website protocol, cookie extraction method or browser automation path
-  has been qualified or approved for any new provider.
-- This document does not amend ADR-0006 or grant permission to automate any site.
+- No browser automation path has been qualified for any provider.
+- This document does not amend ADR-0006.

@@ -19,7 +19,7 @@ that enable them; this page does not repeat them.
 | [`runtime`](runtime/README.md) | Attempt execution, cancellation and bounded output, and the CLI Worker adapters, Claude Code and Codex. Work owns Attempt records. | One row per CLI adapter, today `claude-code` and `codex`. It registers a Worker through the port of `work`, not a second registry. |
 | [`schedule`](schedule/README.md) | Declared Schedules: next times, ordered Questions, durable requests and one retry of a failed Question. | `schedule`, which submits through `work`. |
 | [`verification`](verification/README.md) | The Check runner and deterministic citation Verifier Workers. They bind results to the exact subject and criteria; they grant no Approval. | `checks` and `verifiers`, two separate rows. |
-| [`website`](website/README.md) | Text Attempts through a website session and its own web protocol, with no CLI or worktree. | `gemini-website` and `chatgpt-website`, one Worker per listed Account; none without. |
+| [`website`](website/README.md) | Text Attempts through a website session and its own web protocol, with no CLI or worktree. | `gemini-website`, `chatgpt-website`, `deepseek-website` and `kimi-website`, one Worker per listed Account; none without. |
 | [`work`](work/README.md) | Admission, the Work Controller and the Work Ledger, with explicit internal boundaries. | `work`, which provides the controller. An authority: the row is how Cordis wires a service, and no other implementation can be selected. |
 
 The `sandbox` row of the Profile is DSH's own Sandbox plugin, reused; it is not a
@@ -42,7 +42,7 @@ someone else. The last column is the part System writes itself.
 | `runtime` | The Claude Code CLI: the agent, its own sandbox and permission rules, its structured result; the DSH subprocess service for process groups, signals and bounded output; the DSH credentials service for the token of each Account; `git` | The lifecycle of one Attempt and the settings of one run |
 | `schedule` | Cordis lifecycle; the Work service; `yaml`; `systemd-analyze calendar` for the next elapse | Schedule settings, state and Firing rules, including one retry. No planner, queue, ledger or unit generator |
 | `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git`; `undici`, Node `net.BlockList` and `html-to-text` for citations | The containment policy, the record of a run and quotation Verdicts |
-| `website` | [AGX's MIT HTTP protocol](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0) for Gemini and [chat2api's MIT proof-of-work](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30) for ChatGPT, ported to TypeScript; Node's `fetch`; the DSH credentials service; zod | Text-only website Workers and their Account configuration; [source, revision, license and limits](website/README.md#protocol-and-qualification) |
+| `website` | [AGX's MIT HTTP protocol](https://github.com/xsser/agx/tree/51f8b9a823f64e67af7345398c587b745d1f6dc0) for Gemini and [chat2api's MIT proof-of-work](https://github.com/lanqian528/chat2api/tree/a63a90cec90dea3fea3e272d22f8c5799de14e30) for ChatGPT, ported to TypeScript; DeepSeek's and Kimi's web protocols read from their own traffic; Node's `fetch`; the DSH credentials service; zod | Text-only website Workers and their Account configuration; [source, revision, license and limits](website/README.md#protocol-and-qualification) |
 | `work` | The DSH storage domain for durable records; zod for the record's schema; the `yaml` parser, which DSH's boot library also reads the Profile with, for Workflow files; `artifacts` and `git` | Admission, the event record with its fold, and the controller |
 
 The toolchain is reused the same way: Node runs the TypeScript sources, so there is
@@ -81,7 +81,7 @@ stored, as a schema that is checked at run time.
 | `work` | `ctx.work` (`WorkService`) for the Host; `WorkerPort` and `CheckPort` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema |
 | `runtime` | The `claude-code` and `codex` rows and their config; it implements `WorkerPort` | `ClaudeCodeConfig`, `CodexConfig` and the [README](runtime/README.md#the-row) |
 | `verification` | The `checks` row and its config implement `CheckPort`; `verifiers` has no config and registers two citation `WorkerPort`s | `ChecksConfig` and the [README](verification/README.md#checks-config) |
-| `website` | The `gemini-website` and `chatgpt-website` rows and their config; it implements `WorkerPort` | `GeminiConfig`, `ChatgptConfig` and the [README](website/README.md#the-rows) |
+| `website` | The four website rows and their config; it implements `WorkerPort` | `GeminiConfig`, `ChatgptConfig`, `DeepseekConfig`, `KimiConfig` and the [README](website/README.md#the-rows) |
 | `host` | The Profile, the launcher's commands and exit statuses, the readiness report, the install in the Host home | `host/cordis.yml` and the [README](host/README.md#use) |
 | `git` | Its functions | `git/src/index.ts` |
 | `mcp`, `cli` | None of their own: both are generated from the table of `api` | |
