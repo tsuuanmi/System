@@ -109,7 +109,6 @@ with one entry for each row the
    state; `system work publish --work <id>` retries a failed try. The Host never
    merges, and `acceptance` stays `unverified`. See [review and repairs](work-and-clients.md#from-a-work-to-dev).
 
-
 ## Add a Project
 
 Follow this section from top to bottom on an installed Host that already carries
@@ -127,17 +126,29 @@ to that home before starting.
 2. **The row.** Edit `cordis.patch.yml` in the Host home. Add the workspace to the
    existing `workspaces` list under the `work` row's `config`; keep every approved
    workspace and the other settings there. A patch's `config` replaces the whole
-   row config, rather than merging it. For example, a workspace entry is:
+   row config, rather than merging it. For example, the whole `work` entry with
+   an existing workspace and the new `Website` workspace is:
 
    ```yaml
-   - path: /home/me/workspaces/Website
-     name: Website
-     pullRequest: { remote: origin, base: main }
-     check:
-       name: check
-       run: corepack pnpm install --frozen-lockfile && node --run check
-       timeoutSeconds: 600
+   - id: work
+     config:
+       workspaces:
+         - path: /home/me/workspaces/System
+           pullRequest: { remote: origin, base: dev }
+           check:
+             name: check
+             run: corepack pnpm install --frozen-lockfile && node --run check
+             timeoutSeconds: 600
+         - path: /home/me/workspaces/Website
+           name: Website
+           pullRequest: { remote: origin, base: main }
+           check:
+             name: check
+             run: corepack pnpm install --frozen-lockfile && node --run check
+             timeoutSeconds: 600
    ```
+
+   The first workspace of a new Host uses the same entry with one workspace.
 
    | Field | Required | Meaning |
    | --- | --- | --- |
@@ -160,20 +171,18 @@ to that home before starting.
 
 3. **Try the settings before the restart.** Run the installed release's launcher
    directly: the installed `system` launcher fixes its Host home, so overriding
-   its environment is not a boot trial. These commands copy the edited settings
-   and, when present, the credentials into a private temporary home, as the
-   [update's boot trial](../../packages/host/README.md#the-install) does. They
-   neither open the real store nor start a serving Host:
+   its environment is not a boot trial. These commands copy only the edited
+   settings into a private temporary home; the
+   [update's boot trial](../../packages/host/README.md#the-install) also copies
+   credentials. This trial needs no credentials, because a row is read without
+   asking a Worker anything. The commands neither open the real store nor start
+   a serving Host:
 
    ```sh
    project_host=${SYSTEM_HOME:-"$HOME/.system"}
    project_trial=$(mktemp -d)
    chmod 700 "$project_trial"
    cp "$project_host/cordis.patch.yml" "$project_trial/cordis.patch.yml"
-   if [ -f "$project_host/.credentials.yaml" ]; then
-     cp "$project_host/.credentials.yaml" "$project_trial/.credentials.yaml"
-     chmod 600 "$project_trial/.credentials.yaml"
-   fi
    SYSTEM_HOME="$project_trial" node "$project_host/current/packages/host/bin/host.ts" check
    ```
 
@@ -181,7 +190,7 @@ to that home before starting.
    exit 1, `"ready": false`, and `"state": "not mounted"` for `work` and rows
    depending on it; stderr identifies the invalid setting. An unreadable or
    malformed patch can stop boot before any readiness JSON is printed. Fix the
-   settings and repeat the trial until it succeeds. Do not print credentials.
+   settings and repeat the trial until it succeeds.
    After either result, remove the trial home:
 
    ```sh
@@ -213,6 +222,12 @@ to that home before starting.
    goal: Suggest one sentence for a welcome page.
    YAML
    ```
+
+   `refused: the Project Nowhere is not a workspace of this Host` means the
+   supplied Project name is not an approved workspace name on this Host.
+   `refused: no Worker with brainstorm.idea is ready on this Host` means the
+   Project name is known, but no Worker is ready to take the brainstorm idea
+   step; check the Accounts' capabilities and readiness.
 
    Keep the returned Work ID. Reopen it with the command below, replacing the
    example ID with that ID:
