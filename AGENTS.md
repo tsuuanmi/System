@@ -41,7 +41,7 @@ A fact about the repository is not a note. It goes into this file, a skill or a 
 
 ## Reuse before building
 
-Reuse, evaluate, integrate, build, replace, in that order ([Philosophy](docs/requirements/philosophy.md)).
+Reuse, evaluate, integrate, build, replace, in that order ([Philosophy](docs/requirements/philosophy.md)). Before building something new or adding a dependency, package, Workflow, abstraction, Check, Gate, rule or skill, and before replacing or removing a component, run the [`philosophy` skill](.agents/skills/philosophy/SKILL.md) and leave its decision record in the pull request body.
 
 For unfamiliar or complex features, research existing open-source projects on GitHub before implementing. Compare their approaches, architecture, licenses, and trade-offs. Choose the most suitable solution for the current project instead of reinventing the wheel.
 
