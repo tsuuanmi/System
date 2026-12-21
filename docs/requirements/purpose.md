@@ -37,6 +37,6 @@ Two measures decide whether System is worth its cost: **accepted outcomes per op
 
 Use matched tasks, inputs and acceptance criteria. Record time, cost and operator actions from the first run, distinguishing Check results from human acceptance and Verifier judgments. Compare Verifier-qualified outcomes only within the applicable Verifier criteria.
 
-Also report latency, repeat failures, escaped defects and recovery fidelity. State denominators, and report missing observations as unknown. Do not count messages or completed runs as accepted outcomes.
+Also report latency, repeat failures, escaped defects and recovery fidelity, and the operator's review and criteria-writing time beside Operator acts, so work shifted onto the operator does not improve the first measure. The two measures count only when those guardrails are no worse than the baseline: an outcome bought with more escaped defects or more operator time is not cheaper. State denominators, and report missing observations as unknown. Do not count messages or completed runs as accepted outcomes.
 
 [Architecture](../architecture/README.md) explains ownership. [Stable release qualification](stability.md) defines the evidence for a release claim.
