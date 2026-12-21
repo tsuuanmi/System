@@ -16,9 +16,11 @@ const accountSchema = z.object({
   ref: z.string().regex(/^gemini-website\/[1-9][0-9]*$/, 'an Account is named gemini-website/<number>'),
   cookiesRef: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a credential name is a shell identifier'),
   capabilities: z.array(z.string().min(1)).min(1).default(['brainstorm.idea', 'brainstorm.synthesis']),
+  maxConcurrentAttempts: z.number().int().min(1).optional(),
   models: z.object({ economy: mode.optional(), standard: mode.optional(), frontier: mode.optional() }).strict().default({ standard: 'auto' }),
 }).strict()
 const configSchema = z.object({
+  maxConcurrentAttempts: z.number().int().min(1).default(1),
   accounts: z.array(accountSchema).default([]),
   timeoutMinutes: z.number().positive().max(Math.floor((2 ** 31 - 1) / 60_000)).default(15),
 }).strict()
@@ -38,12 +40,14 @@ export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] 
   const twice = refs.find((ref, i) => refs.indexOf(ref) !== i)
   if (twice !== undefined) throw new Error(`the config of the gemini-website row lists the Account ${twice} twice`)
   return config.accounts.map(account => {
-    let running = false
+    const limit = account.maxConcurrentAttempts ?? config.maxConcurrentAttempts
+    let running = 0
     const cookieOf = async () => (await deps.credentials.resolve(credentialRef(account.cookiesRef)))?.value?.trim()
     return {
       ref: account.ref,
       runtime: name,
       login: account.cookiesRef,
+      concurrency: limit,
       capabilities: [...account.capabilities, ...Object.keys(account.models).map(tier => `tier.${tier}`)],
       settle: async () => true,
       secrets: () => accountSecrets(cookieOf),
@@ -51,8 +55,8 @@ export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] 
         if (request.produces !== 'text' || request.base !== undefined)
           return { status: 'failed', reason: 'a website Worker writes text only, without a repository base' }
         if (request.signal.aborted) return { status: 'cancelled', reason: 'cancelled before sending' }
-        if (running) return { status: 'failed', reason: 'this website Account is already running an Attempt' }
-        running = true
+        if (running >= limit) return { status: 'failed', reason: 'this website Account is already running an Attempt' }
+        running++
         const started = performance.now()
         const timeout = AbortSignal.timeout(Math.ceil(config.timeoutMinutes * 60_000))
         const signal = AbortSignal.any([request.signal, timeout])
@@ -75,7 +79,7 @@ export function geminiWorkers(input: unknown, deps: Dependencies): WorkerPort[] 
           return { ...record(), status: 'failed', reason: redact(error instanceof WebsiteError ? error.message : requestFailure(error)),
             ...(error instanceof WebsiteError && error.unavailable ? { unavailable: error.unavailable } : {}) }
         } finally {
-          running = false
+          running--
         }
         function record() {
           const answer = kept.answer
