@@ -105,7 +105,7 @@ test('a first update installs a release and writes a launcher that runs it', asy
     assert.equal(command.status, 0, command.stderr)
     return JSON.parse(command.stdout)
   }
-  assert.deepEqual(system('release-schedule', 'check'), { bin: 'schedule', args: ['check'], root: `${release}/packages/schedule/bin/../../..`, home: s.home })
+  assert.deepEqual(system('release-cli', 'help'), { bin: 'cli', args: ['help'], root: `${release}/packages/cli/bin/../../..`, home: s.home })
 
   const fallbacks: { target: string; run: Run; named: string; text: string }[] = []
   for (const marker of ['missing-launcher-module', 'missing-launcher-export', 'throwing-launcher', 'empty-launcher']) {
@@ -123,7 +123,6 @@ test('a first update installs a release and writes a launcher that runs it', asy
   const expected = (bin: string, args: string[]) => ({ bin, args, root: `${fallbackRelease}/packages/${bin}/bin/../../..`, home: s.home })
   assert.deepEqual(system('host', 'status'), expected('cli', ['host', 'status']))
   assert.deepEqual(system('mcp', 'x'), expected('mcp', ['x']))
-  assert.deepEqual(system('schedule', 'fire', '--file', 'f.yml'), expected('schedule', ['fire', '--file', 'f.yml']))
   assert.deepEqual(system('unit'), { bin: 'host', args: ['unit'], root: fallbackRelease, home: s.home })
 })
 

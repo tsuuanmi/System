@@ -93,6 +93,8 @@ if (!report.ready) {
   await ctx.fiber.dispose()
   process.exit(1)
 }
+// Every Worker is mounted before an overdue Schedule asks admission.
+ctx.schedule.start()
 const path = socketPath(home)
 const served = await serve(path, (name, params) => perform(handlers(ctx, ROOT), name, params))
 process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid })}\n`)
@@ -102,7 +104,9 @@ async function stop(): Promise<void> {
   if (stopping) return
   stopping = true
   setTimeout(() => process.exit(1), STOP_LIMIT_MS).unref()
+  const schedulesStopped = ctx.schedule.stop()
   await served.close()
+  await schedulesStopped
   // The running Attempt is cancelled and its outcome recorded before the rows it uses go away.
   await ctx.work.stop()
   await ctx.fiber.dispose()

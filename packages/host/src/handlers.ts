@@ -3,13 +3,14 @@ import type { Context } from '@deepseek-ai/cordis'
 import { ApiError, type Handlers } from '@system/api'
 import type {} from '@system/artifacts'
 import type {} from '@system/work'
+import type {} from '@system/schedule'
 import { readiness, type LoaderView } from './index.ts'
 
 /** `root` is the directory the Host's code runs from: a checkout, or a release of the install. */
 export function handlers(ctx: Context, root: string): Handlers {
   const { work, artifacts } = ctx
   return {
-    'host.status': () => ({ ...readiness(ctx.get('loader') as LoaderView | undefined), root, pid: process.pid, works: work.counts(), ...work.capacity() }),
+    'host.status': () => ({ ...readiness(ctx.get('loader') as LoaderView | undefined), root, pid: process.pid, works: work.counts(), schedules: ctx.schedule.status(), ...work.capacity() }),
     'work.submit': (params) => work.submit(params),
     'work.publish': ({ work: id }) => work.publish(id),
     'work.show': async ({ work: id }) => {

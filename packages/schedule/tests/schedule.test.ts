@@ -1,217 +1,329 @@
-/** The rules of a firing with a stand-in `call`, and the lost answer through a real Host in a temporary home. */
+/** The schedule row with controlled time, real Question files and durable state. */
 import assert from 'node:assert/strict'
-import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { call, socketPath } from '@system/api/socket'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { ApiError, type OperationName } from '@system/api'
-import { call, request, socketPath } from '@system/api/socket'
-import { run } from '../src/index.ts'
+import { ApiError, type Params, type Receipt, type WorkView } from '@system/api'
+import { createSchedules, parseCalendar } from '../src/index.ts'
 
-const TASKS = ['one', 'two']
-
-/** A Host home with a declaration of two Tasks. */
-function site(t: TestContext, declaration = 'name: nightly\nworkflow: development\nrepository: /repo\ntier: economy\ntasks: [one.yml, two.yml]\n') {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-schedule-')))
-  t.after(() => rmSync(dir, { recursive: true, force: true }))
-  const home = join(dir, 'home')
-  mkdirSync(home)
-  for (const name of TASKS) writeFileSync(join(dir, `${name}.yml`), `title: ${name}\ngoal: do ${name}\n`)
-  writeFileSync(join(dir, 'schedule.yml'), declaration)
-  return { dir, home, file: join(dir, 'schedule.yml'), state: join(home, 'schedules', 'nightly.json') }
+const declaration = { name: 'nightly', project: 'P', workflow: 'research', at: '*-*-* 0/3:00:00', tier: 'standard', round: 66 }
+function site(t: TestContext) {
+  const home = mkdtempSync(join(tmpdir(), 'system-schedule-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const questions = join(home, 'projects', 'P', 'schedules', 'nightly')
+  mkdirSync(questions, { recursive: true })
+  for (const name of ['a', 'c']) writeFileSync(join(questions, `${name}.yml`), `title: ${name}\ngoal: ask ${name}\n`)
+  return { home, questions, state: join(home, 'schedules', 'nightly.json') }
 }
 
-interface Seen { name: string; params: any }
-
-/** Run one command with `answer` for every operation; the calls are recorded. */
-async function go(home: string, argv: string[], answer: (name: OperationName, params: any) => unknown = () => ({})) {
-  const seen: Seen[] = []
-  let stdout = ''
-  let stderr = ''
-  const status = await run(argv, {
-    home,
-    call: async (name, params) => (seen.push({ name, params }), answer(name, params)),
-    stdout: (text) => (stdout += text),
-    stderr: (text) => (stderr += text),
-  })
-  return { status, seen, stdout: stdout ? JSON.parse(stdout) : undefined, stderr }
-}
-
-/** A Host that admits every submission under its key, and shows the previous Work with `status`. */
-const host = (status = 'succeeded') => (name: OperationName, params: any) => name === 'work.submit' ? { work: `w-${params.key.split('/')[2]}`, status: 'running', key: params.key, duplicate: false } : { id: params.work, status }
-
-test('each firing submits the next Task under the key of its position, with pending on disk first, and the list starts again', async (t) => {
-  const { dir, home, file, state } = site(t)
-  const onDisk = () => JSON.parse(readFileSync(state, 'utf8'))
-  const fire = (status?: string) => go(home, ['fire', '--file', file], (name, params) => {
-    if (name === 'work.submit') assert.equal(onDisk().pending.firing, Number(params.key.split('/')[2]), 'pending is written before the request is sent')
-    return host(status)(name, params)
-  })
-  const keys: string[] = []
-  for (const expected of ['one', 'two', 'one']) {
-    const fired = await fire()
-    assert.equal(fired.status, 0, fired.stderr)
-    const submit = fired.seen.find((seen) => seen.name === 'work.submit')!
-    keys.push(submit.params.key)
-    assert.deepEqual(submit.params, { workflow: 'development', repository: '/repo', tier: 'economy', task: { title: expected, goal: `do ${expected}` }, key: submit.params.key })
-    assert.deepEqual(fired.stdout, { outcome: 'submitted', work: `w-${keys.length - 1}`, firing: keys.length - 1, task: join(dir, `${expected}.yml`) })
+test('settings refuse unknown fields, duplicate names, missing required fields and invalid values with the Schedule named', t => {
+  const { home } = site(t)
+  const io = { home, work: { submit: async (): Promise<Receipt> => { throw new Error('not called') }, show: (): WorkView | undefined => undefined }, now: () => 0, calendar: async () => '' }
+  for (const bad of [
+    { ...declaration, budget: 1 },
+    ...['name', 'project', 'workflow', 'at'].map(key => Object.fromEntries(Object.entries(declaration).filter(([field]) => field !== key))),
+    ...[{ name: 'Bad' }, { name: 'a'.repeat(41) }, { name: 'a--b' }, { project: '../P' }, { round: 0 }, { round: 1.5 }, { round: '66' }, { tier: 'other' }].map(patch => ({ ...declaration, ...patch })),
+  ]) {
+    assert.throws(() => createSchedules({ schedules: [bad] }, io), (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `), JSON.stringify(bad))
   }
-  assert.deepEqual(keys, ['schedule/nightly/0', 'schedule/nightly/1', 'schedule/nightly/2'])
-  assert.deepEqual(onDisk(), { next: 3, previous: 'w-2' })
+  assert.throws(() => createSchedules({ schedules: [declaration, declaration] }, io), /Schedule nightly: .*twice/)
+  assert.doesNotThrow(() => createSchedules({ schedules: [declaration] }, io))
 })
 
-test('a firing waits while the previous Work runs and leaves the state as it was', async (t) => {
-  const { home, file, state } = site(t)
-  await go(home, ['fire', '--file', file], host())
-  const before = readFileSync(state)
-  const waited = await go(home, ['fire', '--file', file], host('running'))
-  assert.deepEqual([waited.status, waited.stdout, waited.seen.map((seen) => seen.name)], [0, { outcome: 'waiting', work: 'w-0' }, ['work.show']])
-  assert.deepEqual(readFileSync(state), before)
+// Parsing the UTC line avoids interpreting the machine's local abbreviation.
+test('systemd 245 calendar output uses UTC, including a UTC-only line, and refuses never and parse failure', () => {
+  assert.equal(parseCalendar('    Next elapse: Mon 2026-12-21 11:00:00 CET\n       (in UTC): Mon 2026-12-21 10:00:00 UTC\n'), '2026-12-21T10:00:00.000Z')
+  assert.equal(parseCalendar('    Next elapse: Mon 2026-12-21 10:00:00 UTC\n'), '2026-12-21T10:00:00.000Z')
+  assert.throws(() => parseCalendar('    Next elapse: never\n'), /never/)
+  assert.throws(() => parseCalendar('Failed to parse calendar specification \"wrong\": Invalid argument\n'), /Failed to parse/)
+  assert.throws(() => parseCalendar('    Next elapse: Mon 2026-12-21 11:00:00 CET\n'), /UTC/)
 })
 
-test('the position moves only with a receipt: a refusal drops pending and reads the file again, a missing Host keeps the request', async (t) => {
-  const { dir, home, file, state } = site(t)
-  const refused = await go(home, ['fire', '--file', file], () => { throw new ApiError('refused', 'no') })
-  assert.deepEqual([refused.status, refused.stderr, JSON.parse(readFileSync(state, 'utf8'))], [1, 'refused: no\n', { next: 0 }])
-  writeFileSync(join(dir, 'one.yml'), 'title: corrected\ngoal: g\n')
-  const corrected = await go(home, ['fire', '--file', file], host())
-  assert.equal(corrected.seen[0]!.params.task.title, 'corrected')
-
-  writeFileSync(join(dir, 'two.yml'), 'title: first read\ngoal: g\n')
-  const gone = await go(home, ['fire', '--file', file], (name) => { if (name === 'work.submit') throw new ApiError('not_connected', 'no Host'); return { status: 'succeeded' } })
-  assert.equal(gone.status, 3)
-  const pending = JSON.parse(readFileSync(state, 'utf8'))
-  assert.deepEqual([pending.next, pending.pending.firing, pending.pending.request.task.title], [1, 1, 'first read'])
-  const check = await go(home, ['check', '--file', file], host())
-  assert.equal(check.stdout.action, 'resume')
-  writeFileSync(join(dir, 'two.yml'), 'title: changed\ngoal: g\n')
-  writeFileSync(file, 'name: nightly\nworkflow: development\nrepository: /repo\ntier: standard\ntasks: [one.yml, two.yml]\n')
-  const again = await go(home, ['fire', '--file', file], host())
-  assert.deepEqual(again.seen[0]!.params, gone.seen.find((seen) => seen.name === 'work.submit')!.params)
-  assert.deepEqual([again.seen[0]!.params.tier, again.seen[0]!.params.key, JSON.parse(readFileSync(state, 'utf8')).next], ['economy', 'schedule/nightly/1', 2])
-
-  const other = await go(home, ['fire', '--file', file], (name, params) => name === 'work.submit' ? { work: 'w-x', key: 'schedule/nightly/other', duplicate: false } : { status: 'succeeded' })
-  const kept = JSON.parse(readFileSync(state, 'utf8'))
-  assert.deepEqual([other.status, kept.next, kept.pending.firing], [1, 2, 2], 'a receipt for another key moves nothing')
-  const invalid = await go(home, ['fire', '--file', file], (name) => { if (name === 'work.submit') throw new ApiError('invalid_params', 'bad'); return { status: 'succeeded' } })
-  const dropped = JSON.parse(readFileSync(state, 'utf8'))
-  assert.deepEqual([invalid.status, dropped.next, dropped.pending], [1, 2, undefined], 'invalid_params is a refusal')
-})
-
-test('check says what a firing would do and changes nothing; a bad declaration or Task file is usage, with its path', async (t) => {
-  const { dir, home, file, state } = site(t)
-  const first = await go(home, ['check', '--file', file])
-  assert.deepEqual(first.stdout, { schedule: 'nightly', firing: 0, task: join(dir, 'one.yml'), pending: false, action: 'submit' })
-  assert.deepEqual(first.seen, [])
-  await go(home, ['fire', '--file', file], host())
-  const before = readFileSync(state)
-  const second = await go(home, ['check', '--file', file], host('running'))
-  assert.deepEqual([second.stdout.firing, second.stdout.task, second.stdout.previous, second.stdout.action], [1, join(dir, 'two.yml'), { work: 'w-0', status: 'running' }, 'wait'])
-  assert.deepEqual(readFileSync(state), before)
-  assert.deepEqual(readdirSync(join(home, 'schedules')), ['nightly.json'])
-
-  const bad = [`name: ${'a'.repeat(41)}\nworkflow: development\ntasks: [one.yml]\n`, 'name: nightly\nworkflow: development\ntasks: [one.yml]\nbudget: 1\n', 'name: Night\nworkflow: development\ntasks: [one.yml]\n', 'name: nightly\nworkflow: development\ntasks: []\n', 'name: nightly\nworkflow: development\ntasks: [list.yml]\n']
-  writeFileSync(join(dir, 'list.yml'), '- a\n')
-  for (const text of bad) {
-    writeFileSync(file, text)
-    for (const command of ['check', 'fire']) {
-      const refused = await go(join(dir, 'fresh'), [command, '--file', file], host())
-      assert.equal(refused.status, 2, text)
-      assert.match(refused.stderr, text.includes('list.yml') ? /list\.yml/ : new RegExp(file.replaceAll('/', '\\/')))
-      assert.deepEqual(refused.seen.filter((seen) => seen.name === 'work.submit'), [])
-    }
-  }
-  writeFileSync(file, 'name: nightly\nworkflow: development\ntasks: [one.yml, list.yml]\n')
-  const listed = await go(join(dir, 'fresh'), ['check', '--file', file], host())
-  assert.equal(listed.status, 2)
-  assert.match(listed.stderr, /list\.yml/)
-  const fired = await go(join(dir, 'other'), ['fire', '--file', file], host())
-  assert.deepEqual([fired.status, fired.seen[0]!.params.task.title], [0, 'one'])
-  assert.equal(existsSync(join(dir, 'fresh')), false, 'a refused declaration writes no state')
-})
-
-test('round is written into each Task as a line of digits, kept in a pending request, named by check, and its misuse is usage', async (t) => {
-  const withRound = (round: string) => `name: nightly\nworkflow: development\nproject: P\nround: ${round}\ntasks: [one.yml, two.yml]\n`
-  const { dir, home, file } = site(t, withRound('7'))
-  const submitted = (fired: Awaited<ReturnType<typeof go>>) => fired.seen.find((seen) => seen.name === 'work.submit')!.params
-  assert.equal((await go(home, ['check', '--file', file], host())).stdout.round, '7')
-  const gone = await go(home, ['fire', '--file', file], (name) => { if (name === 'work.submit') throw new ApiError('not_connected', 'no Host'); return {} })
-  assert.deepEqual([gone.status, submitted(gone).task.round, submitted(gone).project], [3, '7', 'P'])
-  writeFileSync(file, withRound('9'))
-  assert.equal((await go(home, ['check', '--file', file], host())).stdout.round, '7', 'check names the round of the pending request')
-  const again = await go(home, ['fire', '--file', file], host())
-  assert.deepEqual(submitted(again), submitted(gone))
-  const next = await go(home, ['fire', '--file', file], host())
-  assert.equal(submitted(next).task.round, '9')
-  assert.equal((await go(home, ['check', '--file', file], host())).stdout.round, '9')
-  writeFileSync(file, 'name: nightly\nworkflow: development\ntasks: [one.yml, two.yml]\n')
-  const plain = await go(home, ['fire', '--file', file], host())
-  assert.deepEqual([submitted(plain).task, (await go(home, ['check', '--file', file], host())).stdout.round], [{ title: 'one', goal: 'do one' }, undefined])
-
-  writeFileSync(join(dir, 'held.yml'), 'title: t\nround: 3\n')
-  const bad = [
-    ['round without project', 'name: nightly\nworkflow: development\nround: 7\ntasks: [one.yml]\n', /project/],
-    ['a Task file that holds round', withRound('7').replace('two.yml', 'held.yml'), /held\.yml.*round/],
-    ...['0', '-1', '1.5', '"7"', 'x'].map((round) => [`round ${round}`, withRound(round), /round/] as const),
-  ] as const
-  for (const [label, text, pattern] of bad) {
-    writeFileSync(file, text)
-    for (const command of ['check', 'fire']) {
-      const fresh = join(dir, 'fresh')
-      const refused = await go(fresh, [command, '--file', file], host())
-      assert.equal(refused.status, 2, `${label} ${command}`)
-      assert.match(refused.stderr, pattern)
-      assert.deepEqual(refused.seen.filter((seen) => seen.name === 'work.submit'), [])
-      assert.equal(existsSync(fresh), false)
-    }
-  }
-})
-
-// The one test with a real Host: a request that arrives and whose answer is lost is not a second Work.
-const launcher = resolve(import.meta.dirname, '..', '..', 'host', 'bin', 'host.ts')
-
-test('a firing whose answer is lost is sent again under the same key and finds its Work', { timeout: 120_000 }, async (t) => {
-  const { dir, home, file, state } = site(t)
-  const repo = join(dir, 'repo')
-  mkdirSync(repo)
-  for (const args of [['init', '--quiet', '--initial-branch=main'], ['add', '--all'], ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', 'commit', '--quiet', '--allow-empty', '-m', 'first']]) assert.equal(spawnSync('git', args, { cwd: repo }).status, 0)
-  writeFileSync(file, `name: nightly\nworkflow: development\nrepository: ${repo}\ntasks: [one.yml]\n`)
-  const fakeClaude = resolve(import.meta.dirname, '..', '..', 'runtime', 'tests', 'fixtures', 'fake-claude.mjs')
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([
-    { id: 'work', config: { slots: 1, workspaces: [{ path: repo, check: { name: 'tests', run: 'node --test', timeoutSeconds: 60 } }] } },
-    { id: 'claude-code', config: { command: fakeClaude, root: join(dir, 'attempts'), accounts: [] } },
-  ]))
-  const { SYSTEM_HOME: _system, DSH_HOME: _dsh, ...rest } = process.env
-  const child: ChildProcess = spawn(process.execPath, [launcher, 'serve'], { env: { ...rest, SYSTEM_HOME: home }, stdio: ['ignore', 'pipe', 'pipe'] })
-  t.after(() => void child.kill('SIGKILL'))
-  let stderr = ''
-  child.stderr!.on('data', (chunk) => (stderr += chunk))
-  await new Promise<void>((ready, fail) => {
-    child.stdout!.once('data', () => ready())
-    child.once('exit', (code) => fail(new Error(`the Host exited with ${code}: ${stderr}`)))
-  })
-  writeFileSync(join(dir, 'one.yml'), 'title: A Task\ngoal: g\nacceptance:\n  - { id: a, requirement: r }\n')
-
-  const send = (lose: boolean) => run(['fire', '--file', file], {
-    home,
-    call: async (name, params) => {
-      const answer = await request(socketPath(home), name, params)
-      if (lose && name === 'work.submit') throw new ApiError('not_answering', 'the answer was thrown away')
-      return answer
+const utc = (hour: string) => `2026-12-21T${hour}:00:00.000Z`
+function harness(t: TestContext, schedules: unknown[] = [declaration]) {
+  const files = site(t)
+  let time = utc('00')
+  let next = utc('03')
+  const submitted: Params<'work.submit'>[] = []
+  const works = new Map<string, WorkView>()
+  let answer: ((params: Params<'work.submit'>) => void) | undefined
+  let calendar: ((at: string) => Promise<string>) | undefined
+  const io = {
+    home: files.home, now: () => Date.parse(time),
+    calendar: async (at: string) => calendar ? calendar(at) : `Next elapse: Mon ${next.slice(0, 10)} ${next.slice(11, 19)} UTC\n`,
+    work: {
+      async submit(params: Params<'work.submit'>): Promise<Receipt> {
+        const disk = JSON.parse(readFileSync(join(files.home, 'schedules', `${params.key!.split('/')[1]}.json`), 'utf8'))
+        assert.deepEqual(disk.pending.request, Object.fromEntries(Object.entries(params).filter(([key]) => key !== 'key')), 'request is durable before admission')
+        submitted.push(params)
+        answer?.(params)
+        const id = `w-${submitted.length}`
+        works.set(id, { id, status: 'running', project: 'P', workflow: { id: params.workflow, version: 1 }, task: 'task', steps: [], integration: { state: 'pending' }, acceptance: 'unverified', events: 1, admittedAt: time, updatedAt: time })
+        return { work: id, status: 'running', key: params.key!, duplicate: false }
+      },
+      show: (id: string) => works.get(id),
     },
-    stdout: (text) => (out += text),
-    stderr: (text) => (err += text),
+  }
+  return { ...files, io, submitted, works,
+    at: (now: string, following: string) => { time = utc(now); next = utc(following) },
+    answer: (fn?: typeof answer) => { answer = fn },
+    calendar: (fn: NonNullable<typeof calendar>) => { calendar = fn },
+  }
+}
+
+test('a Schedule waits, fires in filename order, skips running Work, wraps, rereads Questions and catches up once after restart', async t => {
+  const h = harness(t)
+  let row = createSchedules({ schedules: [declaration] }, h.io)
+  await row.tick()
+  assert.deepEqual(row.status(), [{ name: 'nightly', nextAt: utc('03') }])
+  assert.equal(h.submitted.length, 0, 'a new Schedule waits for its first time')
+  h.at('03', '06')
+  await row.tick()
+  assert.deepEqual(h.submitted, [{ key: 'schedule/nightly/0', project: 'P', workflow: 'research', tier: 'standard', task: { title: 'a', goal: 'ask a', round: '66' } }])
+  assert.deepEqual(row.status(), [{ name: 'nightly', nextAt: utc('06'), last: { work: 'w-1', status: 'running', retry: false } }])
+  h.at('06', '09')
+  await row.tick()
+  assert.equal(h.submitted.length, 1, 'running Work skips the Firing')
+  h.works.get('w-1')!.status = 'succeeded'
+  // A new Question inserted after the last one is asked before c.
+  writeFileSync(join(h.questions, 'b.yml'), 'title: b\ngoal: new question\n')
+  row = createSchedules({ schedules: [declaration] }, h.io)
+  h.at('15', '18')
+  await row.tick()
+  assert.deepEqual(h.submitted.map(p => [p.key, p.task.title]), [['schedule/nightly/0', 'a'], ['schedule/nightly/1', 'b']])
+  await row.tick()
+  assert.equal(h.submitted.length, 2, 'several missed times produce only one Firing')
+  h.works.get('w-2')!.status = 'succeeded'
+  h.at('18', '21')
+  await row.tick()
+  assert.equal(h.submitted[2]!.task.title, 'c')
+  h.works.get('w-3')!.status = 'succeeded'
+  writeFileSync(join(h.questions, 'a.yml'), 'title: corrected\ngoal: changed\n')
+  writeFileSync(join(h.questions, 'ignored.yaml'), '- not a Question\n')
+  h.at('21', '23')
+  await row.tick()
+  assert.equal(h.submitted[3]!.task.title, 'corrected')
+})
+
+test('a failed Firing is asked once more immediately with its pinned Task, including failure while down; a failed retry ends there', async t => {
+  const h = harness(t)
+  let row = createSchedules({ schedules: [declaration] }, h.io)
+  await row.tick()
+  h.at('03', '06')
+  await row.tick()
+  h.works.get('w-1')!.status = 'failed'
+  writeFileSync(join(h.questions, 'a.yml'), 'title: changed\ngoal: later\n')
+  // Restart with changed settings too. The retry must keep the failed request.
+  row = createSchedules({ schedules: [{ ...declaration, round: 77, tier: 'economy' }] }, h.io)
+  await row.tick()
+  assert.equal(h.submitted.length, 2, 'failure is retried before the next calendar time')
+  assert.deepEqual(h.submitted[1], { ...h.submitted[0], key: 'schedule/nightly/0/retry' })
+  assert.deepEqual(row.status(), [{ name: 'nightly', nextAt: utc('06'), last: { work: 'w-2', status: 'running', retry: true } }])
+  h.works.get('w-2')!.status = 'failed'
+  await row.tick()
+  row = createSchedules({ schedules: [declaration] }, h.io)
+  await row.tick()
+  assert.equal(h.submitted.length, 2, 'a retry failure produces no further Work, even after restart')
+  h.at('06', '09')
+  await row.tick()
+  assert.deepEqual([h.submitted[2]!.key, h.submitted[2]!.task.title], ['schedule/nightly/1', 'c'])
+  h.works.get('w-3')!.status = 'failed'
+  await row.tick()
+  assert.equal(h.submitted[3]!.key, 'schedule/nightly/1/retry', 'failure while serving is retried too')
+})
+
+test('each Schedule keeps its reason, isolates trouble and recovers; a refused admission leaves the Question in place', async t => {
+  const cases: { name: string; reason: RegExp; break(h: ReturnType<typeof harness>): void; fix(h: ReturnType<typeof harness>): void }[] = [
+    { name: 'wrong expression', reason: /Failed to parse/, break: h => h.calendar(async at => at === declaration.at ? 'Failed to parse calendar specification' : `Next elapse: Mon 2026-12-21 03:00:00 UTC`), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
+    { name: 'never', reason: /never/, break: h => h.calendar(async at => at === declaration.at ? 'Next elapse: never' : `Next elapse: Mon 2026-12-21 03:00:00 UTC`), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
+    { name: 'cannot run', reason: /ENOENT/, break: h => h.calendar(async at => { if (at === declaration.at) throw new Error('systemd-analyze: ENOENT'); return 'Next elapse: Mon 2026-12-21 03:00:00 UTC' }), fix: h => h.calendar(async () => 'Next elapse: Mon 2026-12-21 06:00:00 UTC') },
+    { name: 'missing directory', reason: /ENOENT.*nightly/, break: h => rmSync(h.questions, { recursive: true }), fix: h => { mkdirSync(h.questions); writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') } },
+    { name: 'empty directory', reason: /empty/, break: h => { for (const file of ['a.yml', 'c.yml']) rmSync(join(h.questions, file)) }, fix: h => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') },
+    { name: 'not a map', reason: /a.yml.*YAML map/, break: h => writeFileSync(join(h.questions, 'a.yml'), '- not a map\n'), fix: h => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') },
+    { name: 'round in both', reason: /a.yml.*round/, break: h => writeFileSync(join(h.questions, 'a.yml'), 'title: a\nround: 8\n'), fix: h => writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') },
+    { name: 'refused', reason: /not admitted/, break: h => h.answer(p => { if (p.key!.includes('/nightly/')) throw new ApiError('refused', 'not admitted') }), fix: h => { h.answer(); writeFileSync(join(h.questions, 'a.yml'), 'title: repaired\n') } },
+  ]
+  for (const scenario of cases) await t.test(scenario.name, async t => {
+    const plans = [declaration, { ...declaration, name: 'healthy', at: 'daily' }]
+    const h = harness(t)
+    const healthy = join(h.home, 'projects', 'P', 'schedules', 'healthy')
+    mkdirSync(healthy)
+    writeFileSync(join(healthy, 'a.yml'), 'title: healthy\n')
+    scenario.break(h)
+    const row = createSchedules({ schedules: plans }, h.io)
+    await row.tick()
+    h.at('03', '06')
+    await row.tick()
+    const [broken, good] = row.status()
+    assert.match(broken!.reason!, scenario.reason)
+    assert.equal(good!.last!.status, 'running', 'another Schedule fires')
+    assert.equal(JSON.parse(readFileSync(h.state, 'utf8')).next, 0, 'trouble never advances the position')
+    scenario.fix(h)
+    await row.tick()
+    if (['wrong expression', 'never', 'cannot run'].includes(scenario.name)) assert.equal(row.status()[0]!.reason, undefined, 'a working calendar clears the reason')
+    h.at('06', '09')
+    await row.tick()
+    assert.equal(row.status()[0]!.reason, undefined)
+    assert.equal(h.submitted.at(-1)!.key, 'schedule/nightly/0')
+    if (scenario.name === 'refused') assert.equal(h.submitted.at(-1)!.task.title, 'repaired', 'the refused Question is read again')
   })
-  let out = ''
-  let err = ''
-  assert.equal(await send(true), 1, err)
-  assert.match(err, /answer was thrown/)
-  const lost = JSON.parse(readFileSync(state, 'utf8'))
-  assert.deepEqual([lost.next, lost.pending.firing], [0, 0])
-  assert.equal(await send(false), 0, err)
-  const found = JSON.parse(out)
-  assert.equal(found.outcome, 'found')
-  assert.equal(JSON.parse(readFileSync(state, 'utf8')).next, 1)
-  assert.deepEqual((await call(socketPath(home), 'work.list', {})).works.map((work) => work.id), [found.work])
+})
+
+test('an uncertain admission resumes its saved request and key after restart; a refused retry is attempted only once', async t => {
+  const h = harness(t)
+  let row = createSchedules({ schedules: [declaration] }, h.io)
+  await row.tick()
+  h.answer(() => { throw new ApiError('internal', 'lost receipt') })
+  h.at('03', '06')
+  await row.tick()
+  assert.match(row.status()[0]!.reason!, /lost receipt/)
+  const pending = JSON.parse(readFileSync(h.state, 'utf8')).pending
+  assert.ok(pending, 'an uncertain admission keeps its pending request')
+  assert.equal(pending.firing, 0)
+  h.answer()
+  writeFileSync(join(h.questions, 'a.yml'), 'title: changed\n')
+  row = createSchedules({ schedules: [{ ...declaration, round: 77 }] }, h.io)
+  await row.tick()
+  assert.deepEqual(h.submitted[1], h.submitted[0])
+  h.works.get('w-2')!.status = 'failed'
+  h.answer(() => { throw new ApiError('invalid_params', 'retry refused') })
+  await row.tick()
+  await row.tick()
+  row = createSchedules({ schedules: [declaration] }, h.io)
+  await row.tick()
+  assert.equal(h.submitted.length, 3)
+  assert.equal(h.submitted[2]!.key, 'schedule/nightly/0/retry')
+  assert.match(row.status()[0]!.reason!, /retry refused/)
+})
+
+
+test('the real Profile fires an overdue Schedule as a Work of its Project, serves its reasons and lists its Work in host.status', { timeout: 60_000 }, async t => {
+  const { home, questions, state } = site(t)
+  const attempts = mkdtempSync(join(tmpdir(), 'system-schedule-attempts-'))
+  t.after(() => rmSync(attempts, { recursive: true, force: true }))
+  // Fix the child Host's clock as well as its calendar output.
+  const clock = join(home, 'clock.mjs')
+  writeFileSync(clock, "Date.now = () => Date.parse('2026-12-21T00:00:00.000Z')\n")
+  const bin = join(home, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'systemd-analyze'), `#!${process.execPath}\nif (process.argv.length !== 4 || process.argv[2] !== 'calendar') process.exit(2)\nif (process.argv[3] === 'wrong') { process.stderr.write('Failed to parse calendar specification'); process.exit(1) }\nconsole.log('Next elapse: Tue 2999-01-01 00:00:00 UTC')\n`, { mode: 0o755 })
+  mkdirSync(join(home, 'schedules'))
+  writeFileSync(state, JSON.stringify({ next: 0, nextAt: '2000-01-01T00:00:00.000Z' }))
+  writeFileSync(join(questions, 'a.yml'), `title: Scheduled proposal\ngoal: 'FAKE {"mode":"text","text":"A proposal."}'\n`)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TEST: stand-in\n', { mode: 0o600 })
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([
+    { id: 'work', config: { workspaces: [{ name: 'P', path: home, check: { name: 'unused', run: 'node --test' } }] } },
+    { id: 'claude-code', config: { command: resolve(import.meta.dirname, '../../runtime/tests/fixtures/fake-claude.mjs'), root: attempts, accounts: [{ ref: 'claude-code/1', tokenRef: 'TEST', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }] } },
+    { id: 'schedule', config: { schedules: [
+      { name: 'nightly', project: 'P', workflow: 'brainstorm', at: 'daily' },
+      { name: 'trouble', project: 'P', workflow: 'brainstorm', at: 'wrong' },
+    ] } },
+  ]))
+  const child = spawn(process.execPath, ['--import', clock, resolve(import.meta.dirname, '../../host/bin/host.ts'), 'serve'], {
+    env: { ...process.env, SYSTEM_HOME: home, DSH_HOME: home, PATH: `${bin}:${process.env.PATH}` }, stdio: ['ignore', 'pipe', 'pipe'],
+  })
+  let stderr = ''
+  child.stderr.on('data', chunk => { stderr += chunk })
+  t.after(async () => {
+    if (child.exitCode !== null || child.signalCode !== null) return
+    const ended = new Promise<void>(done => child.once('exit', () => done()))
+    child.kill('SIGTERM')
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 10_000)
+    try { await ended } finally { clearTimeout(timeout) }
+  })
+  await new Promise<void>((ready, fail) => {
+    child.stdout.once('data', () => ready())
+    child.once('exit', code => fail(new Error(`Host exited ${code}: ${stderr}`)))
+  })
+  let status = await call(socketPath(home), 'host.status', {})
+  assert.ok(status.schedules, 'host.status lists Schedules')
+  while (!status.schedules.find(s => s.name === 'trouble')?.reason || !status.schedules.find(s => s.name === 'nightly')?.last || status.schedules.find(s => s.name === 'nightly')?.nextAt !== '2999-01-01T00:00:00.000Z') {
+    await new Promise<void>(done => setImmediate(done))
+    status = await call(socketPath(home), 'host.status', {})
+  }
+  assert.equal(status.ready, true)
+  assert.match(status.schedules.find(s => s.name === 'trouble')!.reason!, /Failed to parse/)
+  const scheduled = status.schedules.find(s => s.name === 'nightly')!
+  assert.equal(scheduled.nextAt, '2999-01-01T00:00:00.000Z')
+  assert.ok(scheduled.last, JSON.stringify(scheduled))
+  assert.equal(scheduled.last.retry, false)
+  let view = await call(socketPath(home), 'work.show', { work: scheduled.last!.work })
+  while (view.status === 'running') {
+    await new Promise<void>(done => setImmediate(done))
+    view = await call(socketPath(home), 'work.show', { work: view.id })
+  }
+  assert.equal(view.project, 'P')
+  assert.equal(view.workflow.id, 'brainstorm')
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.equal((await call(socketPath(home), 'work.list', {})).works.length, 1)
+  const ended = await call(socketPath(home), 'host.status', {})
+  assert.deepEqual(ended.schedules.find(s => s.name === 'nightly')!.last, { work: view.id, status: 'succeeded', retry: false })
+})
+
+
+test('stopping the row prevents new Firings while the Host shuts down', async t => {
+  const h = harness(t)
+  const row = createSchedules({ schedules: [declaration] }, h.io)
+  await row.tick()
+  await row.stop()
+  h.at('03', '06')
+  await row.tick()
+  assert.equal(h.submitted.length, 0)
+
+  const pending = harness(t)
+  let resumed = createSchedules({ schedules: [declaration] }, pending.io)
+  await resumed.tick()
+  pending.answer(() => { throw new ApiError('internal', 'lost receipt') })
+  pending.at('03', '06')
+  await resumed.tick()
+  pending.answer()
+  const admit = pending.io.work.submit
+  let release!: () => void
+  let arrived!: () => void
+  const held = new Promise<void>(done => { release = done })
+  const entered = new Promise<void>(done => { arrived = done })
+  pending.io.work.submit = async params => {
+    const receipt = await admit(params)
+    if (params.key === 'schedule/nightly/0') {
+      pending.works.get(receipt.work)!.status = 'failed'
+      arrived()
+      await held
+    }
+    return receipt
+  }
+  resumed = createSchedules({ schedules: [declaration] }, pending.io)
+  const turn = resumed.tick()
+  await entered
+  const stopped = resumed.stop()
+  release()
+  await Promise.all([turn, stopped])
+  assert.equal(pending.submitted.length, 2, 'an admission finishing during shutdown starts no retry')
+})
+
+test('a calendar command waiting for one Schedule does not delay another Schedule at its time', async t => {
+  const h = harness(t)
+  const healthy = join(h.home, 'projects', 'P', 'schedules', 'healthy')
+  mkdirSync(healthy)
+  writeFileSync(join(healthy, 'a.yml'), 'title: healthy\n')
+  let release!: (output: string) => void
+  const pending = new Promise<string>(done => { release = done })
+  let next = '03'
+  h.calendar(async at => at === 'stuck' ? pending : `Next elapse: Mon 2026-12-21 ${next}:00:00 UTC`)
+  const row = createSchedules({ schedules: [{ ...declaration, at: 'stuck' }, { ...declaration, name: 'healthy', at: 'daily' }] }, h.io)
+  const first = row.tick()
+  await new Promise<void>(done => setImmediate(done))
+  h.at('03', '06')
+  next = '06'
+  const second = row.tick()
+  try {
+    await new Promise<void>(done => setImmediate(done))
+    assert.equal(h.submitted.length, 1, 'healthy Schedule fires while the other calendar is still waiting')
+    assert.equal(h.submitted[0]!.key, 'schedule/healthy/0')
+  } finally {
+    release('Next elapse: Mon 2026-12-21 06:00:00 UTC')
+    await Promise.all([first, second])
+  }
 })

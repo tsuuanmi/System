@@ -194,12 +194,20 @@ export interface Operation<P extends z.ZodType = z.ZodType, R extends z.ZodType 
 
 const operation = <P extends z.ZodType, R extends z.ZodType>(definition: Operation<P, R>): Operation<P, R> => definition
 
+/** A declared Schedule's next time and last admitted Work, including a retry. */
+const scheduleView = z.object({
+  name: z.string(),
+  nextAt: z.string().optional(),
+  last: z.object({ work: id, status: workStatus, retry: z.boolean() }).strict().optional(),
+  reason: z.string().optional(),
+}).strict()
+
 export const operations = {
   'host.status': operation({
-    summary: 'Report whether the Host is ready, the directory its code runs from, the rows its Profile mounted, and how many Works it holds.',
+    summary: 'Report whether the Host is ready, the directory its code runs from, the rows its Profile mounted, how many Works it holds, and the state of its Schedules.',
     read: true,
     params: z.object({}).strict(),
-    result: z.object({ ready: z.boolean(), root: z.string(), pid: z.number().int().positive(), rows: z.array(rowView), slots: z.number().int().min(1), unconfirmed: z.array(z.string()), works: z.object({ total: count, running: count }).strict() }).strict(),
+    result: z.object({ ready: z.boolean(), root: z.string(), pid: z.number().int().positive(), rows: z.array(rowView), slots: z.number().int().min(1), unconfirmed: z.array(z.string()), schedules: z.array(scheduleView), works: z.object({ total: count, running: count }).strict() }).strict(),
   }),
   'work.submit': operation({
     summary:

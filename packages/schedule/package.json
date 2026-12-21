@@ -8,6 +8,8 @@
   },
   "dependencies": {
     "@system/api": "workspace:*",
-    "yaml": "catalog:"
+    "yaml": "catalog:",
+    "@deepseek-ai/cordis": "catalog:",
+    "@system/work": "workspace:*"
   }
 }

@@ -344,6 +344,9 @@ importers:
       '@system/runtime':
         specifier: workspace:*
         version: link:../runtime
+      '@system/schedule':
+        specifier: workspace:*
+        version: link:../schedule
       '@system/verification':
         specifier: workspace:*
         version: link:../verification
@@ -399,9 +402,15 @@ importers:
 
   packages/schedule:
     dependencies:
+      '@deepseek-ai/cordis':
+        specifier: 'catalog:'
+        version: 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.1)(@deepseek-ai/cordis-plugin-loader@1.2.1)
       '@system/api':
         specifier: workspace:*
         version: link:../api
+      '@system/work':
+        specifier: workspace:*
+        version: link:../work
       yaml:
         specifier: 'catalog:'
         version: 2.9.1
