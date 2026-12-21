@@ -46,7 +46,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
 | Workflow definitions | Versioned YAML files, validated before `work` pins them; five bundled: `development`, `brainstorm`, `review`, `investigate`, `research` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
-| Scheduled submission and test fixtures | [`schedule`](../../packages/schedule/README.md), a client with no row; test-only area | A timer runs the client, which calls `api`; the Host has no scheduler. Fixtures must not enter the production composition. |
+| Scheduled submission | [`schedule`](../../packages/schedule/README.md), the `schedule` row | The Host fires declared Schedules through Work admission, asks systemd for the next calendar elapse, catches up once and retries a failed Question once. No planner, queue or ledger is added. |
 
 ## Composition and lifecycle
 
@@ -118,7 +118,7 @@ Domain contracts do not import client SDKs, providers, storage implementations
 or process layout. Adapters depend on contracts, not on each other's private
 implementation. The composition root is the place that knows which concrete
 implementations to use. An MCP task projection is a view of Work, not another
-ledger. A scheduler remains a Coordinator.
+ledger. A Schedule remains a Coordinator under the operator's declared rules.
 
 Split a package only for a distinct dependency, lifecycle, distribution or trust
 boundary. Compare reuse and small adapters on pinned end-to-end tasks. Document

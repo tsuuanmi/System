@@ -45,6 +45,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
       { id: 'chatgpt-website', name: '@system/website/chatgpt', state: 'mounted' },
       { id: 'checks', name: '@system/verification/checks', state: 'mounted' },
       { id: 'verifiers', name: '@system/verification', state: 'mounted' },
+      { id: 'schedule', name: '@system/schedule', state: 'mounted' },
     ],
   }
   for (const boot of ['first', 'second']) {

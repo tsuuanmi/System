@@ -102,8 +102,7 @@ Changing a definition does not rewrite admitted Work.
 
 Workflows may compose Workers, verifiers and effects; they cannot acquire
 credentials, install a dependency, grant egress or authorize an effect.
-A schedule is a Coordinator under preauthorized rules, not a second planner or
-Work ledger. The Host resumes admitted Work; only the Coordinator selects Items.
+A Schedule is a Coordinator under preauthorized rules: the Host fires a Topic's ordered Questions for one Project, asks systemd when the declared calendar expression next elapses, catches up once after downtime and asks a failed Question once more. It adds no planner, queue or ledger ([ADR-0003](../decisions/ADR-0003-host-and-caller.md#bounded-schedules-and-reflection)). The Host resumes admitted Work; only the Coordinator selects Items.
 
 ## From submission to evidence
 
@@ -206,7 +205,7 @@ qualification.
 | Workers | Claude Code, and Codex since its adapter carried one Work end to end. Antigravity and website Workers require separate qualification: Gemini through its web protocol first, then ChatGPT; a browser transport comes later ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md)). | Runtime adapters and the choice of Worker for each step. |
 | Clients | Claude Code for the first slice; Claude Projects as a target client | Nothing: a Coordinator uses a client to coordinate, the Host owns Work. |
 | Repository work | git worktrees, GitHub pull requests | Exact capture of a change and its merge after the Check. |
-| Timers | systemd | Nothing: a timer starts a client. |
+| Schedule calendar expressions | `systemd-analyze calendar` | The Host waits for the next elapse, submits the next Question, catches up once and retries a failed Question once. |
 | Toolchain | Node.js, pnpm, TypeScript | Nothing. |
 
 System itself builds only:

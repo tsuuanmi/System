@@ -42,7 +42,7 @@ of each row was read from the repository at the
 | A review loop | Review passes with ranked findings. The author cannot approve. Findings feed the instructions. | The Coordinator reviews with signed comments. The Host never merges. | A `review` Workflow on another Account ([Plan](../../PLAN.md), step 13). |
 | Gates | Approval belongs at the release gate, not inside the build. The agent acts up to that gate. | No approval inside a Work. A Coordinator merges into `dev`, and `main` moves at a commit whose Check passed. | Nothing new at the gate. A release is rehearsed first ([evidence map](../../.agents/project.md#evidence-map)). |
 | The way back | Going back is the most rehearsed path. | `system update --to <commit>` goes back, and the host package tests it. | A rehearsal on a scratch home when the update path changed. |
-| Closing the loop | Detection is deterministic. A breach invokes the agent, and what it finds comes back as a new intent. | No schedule and no report. | Statistics first, then a timer that submits a Task ([Plan](../../PLAN.md), steps 14 and 17). |
+| Closing the loop | Detection is deterministic. A breach invokes the agent, and what it finds comes back as a new intent. | No schedule and no report. | Statistics first, then a declared Schedule that submits a Task ([Plan](../../PLAN.md), steps 14 and 17). |
 
 **Not taken.** Managed settings for a fleet of engineers, a responder in a chat
 channel, and the split between product owner, technical lead and release manager

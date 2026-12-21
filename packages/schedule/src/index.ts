@@ -1,179 +1,244 @@
-/**
- * The schedule client: a timer runs `schedule fire --file <declaration>`, and each firing submits at most one Task of the
- * declared list through the client contract. The position and the request in flight are one file in the Host home.
- *
- * Exit status as the command line: 0 done; 1 the Host refused or failed the request; 2 usage; 3 not connected.
- */
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
-import { ApiError, type OperationName } from '@system/api'
+/** Schedules declared in the Host's settings. */
+import { execFile } from 'node:child_process'
+import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
+import { promisify } from 'node:util'
+import type { Context } from '@deepseek-ai/cordis'
 import { parse } from 'yaml'
-
-export interface Io {
-  /** Ask the Host for one operation: the result, or a rejection with an `ApiError`. */
-  call(name: OperationName, params: unknown): Promise<unknown>
-  /** The Host home: the states are in `<home>/schedules`. */
-  home: string
-  stdout(text: string): void
-  stderr(text: string): void
-}
-
-class Usage extends Error {}
+import { ApiError, operations, type Params, type Result } from '@system/api'
+import { hostHome } from '@system/api/socket'
+import type { WorkService } from '@system/work'
 
 interface Declaration {
   name: string
-  workflow: string
-  fields: Record<string, string>
-  /** The research round the declaration names, written into each Task. */
-  round?: string
-  tasks: string[]
+  project: string
+  workflow: Params<'work.submit'>['workflow']
+  at: string
+  tier?: Params<'work.submit'>['tier']
+  round?: number
 }
-
-interface State {
-  next: number
-  previous?: string
-  pending?: { firing: number; file: string; request: Record<string, unknown> }
+interface Io {
+  home: string
+  work: Pick<WorkService, 'submit' | 'show'>
+  now(): number
+  calendar(at: string): Promise<string>
 }
-
-const FIELDS = ['name', 'workflow', 'project', 'repository', 'ref', 'tier', 'round', 'tasks']
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-function readYaml(path: string): unknown {
-  try {
-    return parse(readFileSync(path, 'utf8'))
-  } catch (error) {
-    throw new Usage(`${path}: ${error instanceof Error ? error.message.split('\n')[0] : String(error)}`)
-  }
+function declarations(raw: unknown): Declaration[] {
+  if (!isMap(raw) || Object.keys(raw).some(key => key !== 'schedules') || !Array.isArray(raw.schedules)) throw new Error('the config of the schedule row must hold only schedules, a list')
+  const names = new Set<string>()
+  return raw.schedules.map((value, index) => {
+    const label = isMap(value) && typeof value.name === 'string' ? value.name : `at index ${index + 1} (unnamed)`
+    const refuse = (reason: string): never => { throw new Error(`Schedule ${label}: ${reason}`) }
+    if (!isMap(value)) return refuse('expected a map')
+    for (const key of Object.keys(value)) if (!['name', 'project', 'workflow', 'at', 'tier', 'round'].includes(key)) refuse(`unknown field ${key}`)
+    for (const key of ['name', 'project', 'workflow', 'at']) if (typeof value[key] !== 'string' || !value[key].trim()) refuse(`${key} is required, a non-empty string`)
+    if (typeof value.name !== 'string' || value.name.length > 40 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(value.name)) refuse('name must be 1 to 40 lowercase letters or digits with single hyphens')
+    if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(value.project as string)) refuse('project must be a Project name')
+    if (!operations['work.submit'].params.shape.workflow.safeParse(value.workflow).success) refuse('workflow must name a Workflow')
+    if (!operations['work.submit'].params.shape.tier.safeParse(value.tier).success) refuse('tier must be economy, standard or frontier')
+    if (value.round !== undefined && (typeof value.round !== 'number' || !Number.isSafeInteger(value.round) || value.round < 1)) refuse('round must be a positive whole number')
+    if (names.has(value.name as string)) refuse('name is used twice')
+    names.add(value.name as string)
+    return value as unknown as Declaration
+  })
 }
 
-function declaration(file: string): Declaration {
-  const path = resolve(file)
-  const read = readYaml(path)
-  if (!isMap(read)) throw new Usage(`${path}: the top level must be a map`)
-  for (const key of Object.keys(read)) if (!FIELDS.includes(key)) throw new Usage(`${path}: unknown field ${JSON.stringify(key)}; the fields are ${FIELDS.join(', ')}`)
-  const { name, workflow, tasks } = read
-  if (typeof name !== 'string' || name.length > 40 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(name)) throw new Usage(`${path}: name must be 1 to 40 lowercase letters or digits with single hyphens between them`)
-  if (typeof workflow !== 'string' || workflow === '') throw new Usage(`${path}: workflow must be a non-empty string`)
-  if (!Array.isArray(tasks) || tasks.length === 0 || tasks.some((task) => typeof task !== 'string' || task === '')) throw new Usage(`${path}: tasks must be a list of at least one path to a Task file`)
-  const fields: Record<string, string> = {}
-  for (const key of ['project', 'repository', 'ref', 'tier']) {
-    if (read[key] === undefined) continue
-    if (typeof read[key] !== 'string' || read[key] === '') throw new Usage(`${path}: ${key} must be a non-empty string`)
-    fields[key] = read[key]
-  }
-  let round: string | undefined
-  if (read.round !== undefined) {
-    if (typeof read.round !== 'number' || !Number.isSafeInteger(read.round) || read.round < 1) throw new Usage(`${path}: round must be a positive whole number`)
-    if (fields.project === undefined) throw new Usage(`${path}: round needs project`)
-    round = String(read.round)
-  }
-  return { name, workflow, fields, round, tasks: (tasks as string[]).map((task) => resolve(dirname(path), task)) }
+type Request = Omit<Params<'work.submit'>, 'key'>
+interface Pending { firing: number; file: string; request: Request; retry: boolean }
+interface State {
+  next: number
+  at?: string
+  nextAt?: string
+  lastQuestion?: string
+  last?: Pending & { work: string; retryAsked?: boolean }
+  pending?: Pending
+  reason?: string
 }
-
-const statePath = (io: Io, name: string) => join(io.home, 'schedules', `${name}.json`)
-
-function readState(path: string): State {
-  let text: string
-  try {
-    text = readFileSync(path, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { next: 0 }
-    throw error
-  }
-  try {
-    const state = JSON.parse(text) as State
-    if (Number.isSafeInteger(state.next) && state.next >= 0) return state
-  } catch {}
-  throw new Usage(`${path}: the state is not one this schedule wrote`)
+export interface ScheduleService {
+  start(): void
+  stop(): Promise<void>
+  tick(): Promise<void>
+  status(): Result<'host.status'>['schedules']
 }
+const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 
-function writeState(path: string, state: State): void {
-  mkdirSync(dirname(path), { recursive: true })
-  const temporary = `${path}.${process.pid}.tmp`
-  writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`)
-  renameSync(temporary, path)
-}
-
-/** A Task file as a map; when the declaration names a round, the file must not hold one. */
-function taskAt(path: string, round?: string): Record<string, unknown> {
-  const task = readYaml(path)
-  if (!isMap(task)) throw new Usage(`${path}: the Task file must be a YAML map`)
-  if (round !== undefined && 'round' in task) throw new Usage(`${path}: the Task file holds round, and the declaration names the round`)
-  return task
-}
-
-/** The status of the previous Work, when there is one. */
-async function statusOf(io: Io, state: State): Promise<string | undefined> {
-  if (state.previous === undefined) return undefined
-  return ((await io.call('work.show', { work: state.previous })) as { status: string }).status
-}
-
-const out = (io: Io, body: object) => io.stdout(`${JSON.stringify(body, null, 2)}\n`)
-
-async function fire(file: string, io: Io): Promise<number> {
-  const plan = declaration(file)
-  const path = statePath(io, plan.name)
-  const state = readState(path)
-  if (!state.pending) {
-    if ((await statusOf(io, state)) === 'running') {
-      out(io, { outcome: 'waiting', work: state.previous })
-      return 0
+/** Time and the machine's calendar command can be controlled without replacing the row's rules. */
+export function createSchedules(raw: unknown, io: Io): ScheduleService {
+  const entries = declarations(raw).map(plan => {
+    const path = join(io.home, 'schedules', `${plan.name}.json`)
+    let state: State = { next: 0 }
+    let persisted: string | undefined
+    let unreadable: string | undefined
+    try {
+      const saved = JSON.parse(readFileSync(path, 'utf8'))
+      if (!isMap(saved) || !Number.isSafeInteger(saved.next) || (saved.next as number) < 0) throw new Error('state is not one this Schedule wrote')
+      state = saved as unknown as State
+      persisted = JSON.stringify(state)
+      if (state.at !== plan.at) delete state.nextAt
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') unreadable = `${path}: ${message(error)}`
     }
-    if (plan.round !== undefined) for (const task of plan.tasks) taskAt(task, plan.round)
-    const index = state.next % plan.tasks.length
-    const taskFile = plan.tasks[index]!
-    state.pending = { firing: state.next, file: taskFile, request: { workflow: plan.workflow, ...plan.fields, task: { ...taskAt(taskFile, plan.round), ...(plan.round === undefined ? {} : { round: plan.round }) } } }
-    writeState(path, state)
+    return { plan, path, state, unreadable, persisted, calendarAfter: 0, admissionAfter: 0, turning: undefined as Promise<void> | undefined }
+  })
+  function save(entry: typeof entries[number]): void {
+    const contents = JSON.stringify(entry.state)
+    if (contents === entry.persisted) return
+    mkdirSync(dirname(entry.path), { recursive: true })
+    const temporary = `${entry.path}.${process.pid}.tmp`
+    writeFileSync(temporary, `${JSON.stringify(entry.state, null, 2)}\n`)
+    renameSync(temporary, entry.path)
+    entry.persisted = contents
   }
-  const { firing, file: taskFile, request } = state.pending
-  const key = `schedule/${plan.name}/${firing}`
-  let receipt: { work: string; key: string; duplicate: boolean }
-  try {
-    receipt = (await io.call('work.submit', { ...request, key })) as typeof receipt
-  } catch (error) {
-    if (error instanceof ApiError && (error.code === 'refused' || error.code === 'invalid_params')) {
-      const { pending: _gone, ...rest } = state
-      writeState(path, rest)
+  async function calendar(entry: typeof entries[number]): Promise<void> {
+    try {
+      entry.state.nextAt = parseCalendar(await io.calendar(entry.plan.at))
+      entry.state.at = entry.plan.at
+    } catch (error) {
+      entry.calendarAfter = io.now() + 60_000
+      throw error
     }
-    throw error
   }
-  if (receipt.key !== key) throw new ApiError('internal', `the receipt is for the key ${JSON.stringify(receipt.key)}, not ${JSON.stringify(key)}`)
-  writeState(path, { next: firing + 1, previous: receipt.work })
-  out(io, { outcome: receipt.duplicate ? 'found' : 'submitted', work: receipt.work, firing, task: taskFile })
-  return 0
+  async function submit(entry: typeof entries[number]): Promise<void> {
+    const { plan, state } = entry
+    const pending = state.pending!
+    const key = `schedule/${plan.name}/${pending.firing}${pending.retry ? '/retry' : ''}`
+    try {
+      const receipt = await io.work.submit({ ...pending.request, key })
+      if (receipt.key !== key) throw new Error(`receipt is for ${receipt.key}, expected ${key}`)
+      state.last = { ...pending, work: receipt.work }
+      state.next = pending.firing + 1
+      state.lastQuestion = pending.file
+      delete state.pending
+      delete state.reason
+      save(entry)
+    } catch (error) {
+      if (error instanceof ApiError && (error.code === 'refused' || error.code === 'invalid_params')) delete state.pending
+      else entry.admissionAfter = io.now() + 60_000
+      throw error
+    }
+  }
+  async function turn(entry: typeof entries[number]): Promise<void> {
+    const { plan, state } = entry
+    if (entry.unreadable) { state.reason = entry.unreadable; return }
+    let askedCalendar = false
+    try {
+      // A request with an uncertain receipt keeps the original Task and idempotency key.
+      if (state.pending) {
+        if (io.now() < entry.admissionAfter) return
+        await submit(entry)
+      }
+      if (stopped) return
+      if (state.last && !state.last.retry && !state.last.retryAsked && io.work.show(state.last.work)?.status === 'failed') {
+        state.last.retryAsked = true
+        const { firing, file, request } = state.last
+        state.pending = { firing, file, request, retry: true }
+        save(entry)
+        await submit(entry)
+        if (stopped) return
+      }
+      if (state.nextAt !== undefined && Date.parse(state.nextAt) <= io.now()) {
+        try {
+          if (!state.last || io.work.show(state.last.work)?.status !== 'running') {
+            const directory = join(io.home, 'projects', plan.project, 'schedules', plan.name)
+            const files = readdirSync(directory).filter(file => file.endsWith('.yml')).sort()
+            if (!files.length) throw new Error(`${directory}: Question directory is empty`)
+            const file = files.find(file => state.lastQuestion === undefined || file > state.lastQuestion) ?? files[0]!
+            const path = join(directory, file)
+            const task: unknown = parse(readFileSync(path, 'utf8'))
+            if (!isMap(task)) throw new Error(`${path}: Question must be a YAML map`)
+            if (plan.round !== undefined && 'round' in task) throw new Error(`${path}: Question holds round beside the Schedule's round`)
+            state.pending = { firing: state.next, file, retry: false, request: {
+              workflow: plan.workflow, project: plan.project, ...(plan.tier === undefined ? {} : { tier: plan.tier }),
+              task: { ...task, ...(plan.round === undefined ? {} : { round: String(plan.round) }) },
+            } }
+            save(entry)
+            await submit(entry)
+          }
+        } finally {
+          // Consume this due time even on a skipped or refused Firing. A restart never queues missed times.
+          delete state.nextAt
+          save(entry)
+        }
+      }
+      if (state.nextAt === undefined && io.now() >= entry.calendarAfter) {
+        askedCalendar = true
+        await calendar(entry)
+        delete state.reason
+        save(entry)
+      }
+    } catch (error) {
+      state.reason = message(error)
+      // Still ask for the next time after a Question or admission failure.
+      if (state.nextAt === undefined && !askedCalendar && io.now() >= entry.calendarAfter) {
+        try { await calendar(entry) } catch (error) { state.reason += `; ${message(error)}` }
+      }
+      save(entry)
+    }
+  }
+  let timer: NodeJS.Timeout | undefined
+  let stopped = false
+  const service: ScheduleService = {
+    start() {
+      if (stopped || timer || !entries.length) return
+      timer = setInterval(() => { void service.tick() }, 1_000)
+      timer.unref()
+      void service.tick()
+    },
+    async stop() {
+      stopped = true
+      clearInterval(timer)
+      await Promise.all(entries.map(entry => entry.turning))
+    },
+    async tick() {
+      if (stopped) return
+      await Promise.all(entries.map(entry => entry.turning ??= turn(entry)
+        .catch(error => { entry.state.reason = message(error) })
+        .finally(() => { entry.turning = undefined })))
+    },
+    status() {
+      return entries.map(({ plan, state }) => ({ name: plan.name, ...(state.nextAt === undefined ? {} : { nextAt: state.nextAt }),
+        ...(state.last === undefined ? {} : { last: { work: state.last.work, status: io.work.show(state.last.work)?.status ?? 'failed', retry: state.last.retry } }),
+        ...(state.reason === undefined ? {} : { reason: state.reason }),
+      }))
+    },
+  }
+  return service
 }
 
-async function check(file: string, io: Io): Promise<number> {
-  const plan = declaration(file)
-  const state = readState(statePath(io, plan.name))
-  const previous = state.previous === undefined ? undefined : { work: state.previous, status: await statusOf(io, state) }
-  const taskFile = state.pending?.file ?? plan.tasks[state.next % plan.tasks.length]!
-  for (const task of plan.tasks) taskAt(task, plan.round)
-  const round = plan.round === undefined ? undefined : state.pending ? (state.pending.request.task as { round?: string }).round : plan.round
-  const action = state.pending ? 'resume' : previous?.status === 'running' ? 'wait' : 'submit'
-  out(io, { schedule: plan.name, firing: state.pending?.firing ?? state.next, task: taskFile, pending: state.pending !== undefined, round, previous, action })
-  return 0
+/** Read only systemd's UTC time, never the machine's local abbreviation. */
+export function parseCalendar(output: string): string {
+  if (/Failed to parse calendar specification/.test(output)) throw new Error(output.trim())
+  if (/Next elapse:\s*never/.test(output)) throw new Error('calendar expression never elapses')
+  const found = output.match(/(?:Next elapse:|\(in UTC\):)\s+\w+ (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC(?:\s|$)/)
+  if (!found) throw new Error('systemd-analyze calendar gave no next UTC time')
+  const time = new Date(`${found[1]}T${found[2]}Z`)
+  if (!Number.isFinite(time.getTime())) throw new Error('systemd-analyze calendar gave an invalid UTC time')
+  return time.toISOString()
 }
 
-export async function run(argv: string[], io: Io): Promise<number> {
-  try {
-    const [command, flag, file, ...extra] = argv
-    if ((command !== 'fire' && command !== 'check') || flag !== '--file' || !file || extra.length > 0) {
-      throw new Usage('schedule fire --file <declaration> | schedule check --file <declaration>')
-    }
-    return await (command === 'fire' ? fire(file, io) : check(file, io))
-  } catch (error) {
-    if (error instanceof Usage) {
-      io.stderr(`usage: ${error.message}\n`)
-      return 2
-    }
-    const code = error instanceof ApiError ? error.code : 'internal'
-    const message = (error instanceof Error ? error.message : String(error)).replace(/\s*\n\s*/g, ' ').trim()
-    if (code === 'not_connected') {
-      io.stderr(`${message.startsWith('not connected') ? message : `not connected: ${message}`}\n`)
-      return 3
-    }
-    io.stderr(`${code}: ${message}\n`)
-    return 1
-  }
+export const name = 'schedule'
+export const inject = ['work']
+
+declare module '@deepseek-ai/cordis' {
+  interface Context { schedule: ScheduleService }
+}
+
+export function apply(ctx: Context, config: unknown): void {
+  const execute = promisify(execFile)
+  const service = createSchedules(config ?? { schedules: [] }, {
+    home: hostHome(), work: ctx.work, now: Date.now,
+    async calendar(at) {
+      try {
+        const { stdout } = await execute('systemd-analyze', ['calendar', at], { env: { ...process.env, LC_ALL: 'C', SYSTEMD_LOG_COLOR: '0' }, timeout: 10_000, maxBuffer: 64 * 1024 })
+        return stdout
+      } catch (error) {
+        const failure = error as Error & { stderr?: string }
+        throw new Error(`systemd-analyze calendar: ${failure.stderr?.trim() || failure.message}`)
+      }
+    },
+  })
+  ctx.provide('schedule', service)
+  ctx.effect(() => () => service.stop(), 'Schedules')
 }
