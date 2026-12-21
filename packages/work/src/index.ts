@@ -483,8 +483,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       try {
         if (stopping.signal.aborted || move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
+          const publishes = move.status === 'succeeded' && (work.admitted.destination || work.admitted.review)
+          // The count has no gap: the record is in memory before `append` resolves, `publish` puts its try in `publishing`
+          // before its first `await`, and a status request is answered from an I/O callback, which cannot run between microtasks.
           await append(id, { type: 'terminal', at: now(), status: move.status, ...(move.reason === undefined ? {} : { reason: move.reason }) })
-          if (move.status === 'succeeded' && (work.admitted.destination || work.admitted.review)) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
+          if (publishes) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
           return true
         }
         if (blocked(work, move)) continue
@@ -951,7 +954,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       })
     },
     counts() {
-      return { total: table.size, running: running().length }
+      const counted = new Set(running().map(work => work.view.id))
+      for (const id of publishing.keys()) counted.add(id)
+      return { total: table.size, running: counted.size }
     },
     capacity() {
       return { slots: config.slots, unconfirmed: unconfirmed().map(one => one.attempt.id) }

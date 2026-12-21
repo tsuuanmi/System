@@ -336,7 +336,7 @@ What to know about the unit:
 | A unit for a checkout | `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on a scratch home, not for the Host that carries Works. |
 | Moving or changing | Write the unit again after changing Node or `PATH`, then run `daemon-reload` and restart. |
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
-| Restart | `systemctl --user restart system-host` stops the running Attempt and its Work ends `failed`. Restart when `system host status` shows no Work running; an update waits for that by itself. |
+| Restart | `systemctl --user restart system-host` stops the running Attempt and its Work ends `failed`. Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again after a crash, 5 times in 5 minutes at most. It does not after a usage error (exit 2) or when a Host already serves the home (exit 3). |
 | Remove | `systemctl --user disable --now system-host`, then delete the unit file. The install is `source`, `releases`, `current` and `bin` in the Host home. |
 

@@ -146,8 +146,10 @@ report no criteria. Records pinned before Task declarations remain readable by
 
 `work.publish` (`system work publish --work <id>`) uses the same code as the one
 Host try. No timed retry runs. An interrupted try without an outcome is recovered
-on startup; a recorded failure needs the command. One Work's concurrent calls
-share one try. Before pushing or creating, the Host lists all states of the head
+on startup; a recorded failure needs the command. A restart that stops a try in
+flight leaves such a failure, so `works.running` of `host.status` counts a Work
+whose publication try is in flight, whatever its status. One Work's concurrent
+calls share one try. Before pushing or creating, the Host lists all states of the head
 recorded at integration (the original Work's branch for a repair). It reuses one
 open pull request to the recorded base,
 reports closed or merged ones without replacing them, and stops on multiple matches
