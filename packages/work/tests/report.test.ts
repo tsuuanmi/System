@@ -147,3 +147,26 @@ test('replays are counted apart by label and are in none of the other figures', 
     { label: 'b', works: 1, byStatus: { succeeded: 0, failed: 0, running: 1 }, failed: [], criteria: { declared: 0, met: 0, worksWithoutReport: 1 }, checksPassed: 0, cost: { count: 1, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 1, attemptsWithoutUsage: 1, attemptsWithoutCost: 0 } },
   ])
 })
+
+test('each Worker gets its Attempts by how they ended, the times it was unavailable by kind, and its median duration', () => {
+  const ms = (durationMs: number) => ({ durationMs })
+  const views = [
+    view('A', { workflow: { id: 'research', version: 7 }, integration: { state: 'none' }, steps: [
+      { id: 'a.report', kind: 'worker', state: 'succeeded', attempts: [{ id: '1', status: 'succeeded', worker: 'muse-website/1', usage: ms(30) }] },
+      { id: 'synthesis', kind: 'worker', state: 'succeeded', attempts: [
+        { id: '2', status: 'failed', worker: 'muse-website/1', unavailable: 'quota', usage: ms(10) },
+        { id: '3', status: 'succeeded', worker: 'gemini-website/1', usage: ms(40) },
+      ] },
+    ] }),
+    view('B', { status: 'failed', reason: 'x', integration: { state: 'none' }, steps: [
+      { id: 'synthesis', kind: 'worker', state: 'failed', attempts: [{ id: '4', status: 'failed', worker: 'muse-website/1', usage: ms(20) }, { id: '5', status: 'lost', worker: 'gemini-website/1' }] },
+    ] }),
+    view('R', { replay: 'a', steps: [worker({ worker: 'muse-website/1' })] }),
+  ]
+  const result = report({ views, pullRequests: none })
+  operations['work.report'].result.parse(result)
+  assert.deepEqual(result.workers, [
+    { worker: 'gemini-website/1', attempts: 2, byStatus: { succeeded: 1, lost: 1 }, unavailable: {}, medianDurationMs: 40 },
+    { worker: 'muse-website/1', attempts: 3, byStatus: { succeeded: 1, failed: 2 }, unavailable: { quota: 1 }, medianDurationMs: 20 },
+  ], 'a replay is in no Worker\'s figures, and an Attempt without a duration is in no median')
+})

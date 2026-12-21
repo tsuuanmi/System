@@ -83,6 +83,24 @@ function replaysOf(replays: WorkView[]): Report['replays'] {
   })
 }
 
+/** Each Worker that made an Attempt in the period, by its ref: how its Attempts ended, when it was unavailable, how long it took. */
+function workersOf(views: WorkView[]): Report['workers'] {
+  const by = new Map<string, { byStatus: Record<string, number>; unavailable: Record<string, number>; durations: number[]; attempts: number }>()
+  for (const attempt of views.flatMap(workerAttempts)) {
+    if (attempt.worker === undefined) continue
+    const entry = by.get(attempt.worker) ?? { byStatus: {}, unavailable: {}, durations: [], attempts: 0 }
+    entry.attempts++
+    entry.byStatus[attempt.status] = (entry.byStatus[attempt.status] ?? 0) + 1
+    if (attempt.unavailable !== undefined) entry.unavailable[attempt.unavailable] = (entry.unavailable[attempt.unavailable] ?? 0) + 1
+    if (attempt.usage?.durationMs !== undefined) entry.durations.push(attempt.usage.durationMs)
+    by.set(attempt.worker, entry)
+  }
+  return [...by].sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)).map(([worker, { attempts, byStatus, unavailable, durations }]) => ({
+    worker, attempts, byStatus, unavailable,
+    ...(durations.length === 0 ? {} : { medianDurationMs: median(durations.sort((a, b) => a - b)) }),
+  }))
+}
+
 export function report(input: ReportInput): Report {
   const replays = replaysOf(input.views.filter((view) => view.replay !== undefined))
   const { pullRequests } = input
@@ -144,6 +162,7 @@ export function report(input: ReportInput): Report {
     criteria,
     timeToMerge: { count: times.length, ...(times.length === 0 ? {} : { medianMs: median(times), longestMs: times.at(-1)! }) },
     failures,
+    workers: workersOf(views),
     replays,
   }
 }
