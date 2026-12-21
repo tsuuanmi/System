@@ -60,7 +60,7 @@ const searchStream = (status = 'FINISHED') => [
   'event: close', data({ click_behavior: 'none' }),
 ]
 
-interface Options { mode?: string; completion?: (res: ServerResponse) => void; create?: (res: ServerResponse) => void }
+interface Options { mode?: string; completion?: (res: ServerResponse) => void; create?: (res: ServerResponse) => void; challenge?: object }
 async function setup(t: TestContext, options: Options = {}) {
   const posts: Record<string, any[]> = {}
   const nonce = 37
@@ -71,7 +71,7 @@ async function setup(t: TestContext, options: Options = {}) {
     ;(posts[req.url!] ??= []).push({ headers: req.headers, body: JSON.parse(body || 'null') })
     if (req.headers.authorization !== `Bearer ${TOKEN}`) return json(res, { code: 40002, msg: 'Missing Token', data: null })
     if (req.url === '/api/v0/chat_session/create') return options.create ? options.create(res) : json(res, ok({ chat_session: { id: SESSION } }))
-    if (req.url === '/api/v0/chat/create_pow_challenge') return json(res, ok({ challenge }))
+    if (req.url === '/api/v0/chat/create_pow_challenge') return json(res, ok({ challenge: { ...challenge, ...options.challenge } }))
     if (req.url === '/api/v0/chat_session/delete') return json(res, ok(null))
     if (req.url === '/api/v0/chat/completion') {
       const pow = JSON.parse(Buffer.from(String(req.headers['x-ds-pow-response']), 'base64').toString('utf8'))
@@ -140,6 +140,18 @@ test('a refused or cut turn is classified, never repeated, and its chat is still
     assert.match(result.reason!, new RegExp(reason))
     assert.equal(result.unavailable, unavailable)
     assert.equal(posts['/api/v0/chat/completion']!.length, 1)
+    assert.equal(posts['/api/v0/chat_session/delete']!.length, 1)
+  })
+  await t.test('cancelled while it searches: ends soon, sends no turn, still deletes', async t => {
+    // No nonce hashes to this challenge, so only the Attempt's own signal can end the search early.
+    const { worker, posts } = await setup(t, { challenge: { challenge: '0'.repeat(64), difficulty: LARGEST_DIFFICULTY } })
+    const stop = new AbortController()
+    const started = performance.now()
+    setTimeout(() => stop.abort(), 50)
+    const result = await worker.run(request({ signal: stop.signal }))
+    assert.equal(result.status, 'cancelled')
+    assert.ok(performance.now() - started < 1_000, 'the search ended with the Attempt')
+    assert.equal(posts['/api/v0/chat/completion'], undefined)
     assert.equal(posts['/api/v0/chat_session/delete']!.length, 1)
   })
   for (const [name, create, reason] of [
