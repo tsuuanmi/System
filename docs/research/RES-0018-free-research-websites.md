@@ -3,11 +3,11 @@ id: RES-0018
 type: research
 status: active
 date: 2026-12-21
-summary: Identify free-first web research services for replaceable Workers, while keeping provider features, free access and integration qualification separate.
+summary: Map free consumer website research services and maintained open-source clients that reuse website sessions/quota, with provider, licence, maintenance and policy status.
 related: [ADR-0006, RES-0007, RES-0013, architecture/component-boundaries]
 ---
 
-# Free-first research provider landscape
+# Free-first research websites and open-source website-quota clients
 
 ## Question
 
@@ -36,12 +36,17 @@ This is a provider inventory, not an integration or an entitlement claim.
   interface.
 - The provider must be tested with a real free account before System relies on
   its quota, model identity, citations, concurrency or availability.
-- A website Worker replays the website's own web protocol with an Account the
-  operator signed in to, under [ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers),
-  as the Gemini and ChatGPT rows do. A proof-of-work the web client itself
-  computes is answered; a WAF, JavaScript, Turnstile or attestation challenge is
-  not. Limits are not evaded and Accounts are not rotated. A free supported API or
-  MCP connector, where one exists, is preferred.
+- The target is consumer website access using the operator's own free allowance
+  or an existing website subscription, not a separately billed developer API.
+  A website-session client is not automatically provider-authorized.
+- Current ADR-0006 explicitly names ChatGPT and Gemini as its website-protocol
+  exception. The DeepSeek and Kimi rows in this PR extend that scope and need an
+  explicit ADR-0006 reconciliation before merge; this inventory does not authorize
+  additional private-protocol adapters.
+- Do not solve WAF, JavaScript, Turnstile or attestation challenges, evade limits,
+  farm accounts or rotate Accounts to get around a restriction. Stop and report
+  the provider unavailable. A normal web-client proof-of-work is distinct from
+  defeating an anti-abuse challenge.
 - Claude and Perplexity are omitted from this free-first shortlist by request.
 
 The source review was made on 2026-12-21. Free plans, feature names, quotas and
@@ -123,6 +128,85 @@ For each, verify: a public $0 tier; whether the free tier includes multi-step
 web research rather than only chat/search; exact quota and regional restrictions;
 citation and page-opening behavior; supported API/MCP/connector or permitted
 browser use; and stable result readback.
+
+## Open-source clients that reuse consumer website quota
+
+This is the main project inventory for the operator's requirement: use a logged-in
+consumer website account and its free allowance or existing subscription, rather
+than a separately billed API. A local OpenAI-compatible endpoint is only a
+transport adapter; it does not turn a website session into an official API or
+grant permission to automate that site.
+
+### Multi-provider gateways
+
+| Project | Website-session providers relevant here | Licence and maintenance evidence | Assessment |
+| --- | --- | --- | --- |
+| [OmniRoute](https://github.com/cheaper-inference/OmniRoute) | Current release `v3.8.56` lists web-cookie providers for DeepSeek, Gemini, ChatGPT, Kimi and Meta Muse Spark, plus Doubao, HuggingChat, LMArena, Yuanbao, Z.ai and others. The generated provider reference lists 36 web-cookie providers in total; some are subscription-only and are not part of this free-first shortlist. | MIT; release branch commit `4f140e06`, 2026-12-21. Provider reference generated 2026-12-20. | **P0 — strongest landscape/reference project.** Closest match to a shared website-quota gateway. Study provider-specific adapters, credential boundaries, validation and retirement. It is a full gateway with its own routing and persistence, not a System package to embed wholesale. |
+| [Chat2API](https://github.com/xiaoY233/Chat2API) | DeepSeek, GLM, Kimi, MiniMax, Qwen and Z.ai consumer web clients; its docs also list Perplexity, which is excluded here. | GPL-3.0; latest main-branch commit observed 2026-05-28. Open PR activity continued later, but those changes were not merged to the default branch at this review. | **P1 — broad historical reference.** Useful provider inventory and model mapping. Main branch is stale relative to the current provider protocols; do not copy code into System without a GPL review. |
+| [FreeLLM Gateway](https://github.com/abd84/freellm-gateway) | Gemini, ChatGPT and Kimi web sessions (also Claude, excluded). | MIT; only one public commit, 2026-09-23. | **Watchlist.** Attractive single-endpoint design, but one initial public release is insufficient maintenance evidence for production use. |
+
+### Provider-specific clients
+
+| Provider | Project | Licence / latest commit | What it demonstrates | Assessment |
+| --- | --- | --- | --- | --- |
+| Gemini | [HanaokaYuzu/Gemini-API](https://github.com/HanaokaYuzu/Gemini-API) | AGPL-3.0; 2026-11-10 | Gemini Web session client, streaming, model discovery and a programmatic Deep Research flow. Issue [#359](https://github.com/HanaokaYuzu/Gemini-API/issues/359) records a live free-account Deep Research run using the web-supported Flash model. | **P0 — Deep Research reference.** Strongest evidence found for reusing Gemini website quota for a whole research task. AGPL-3.0 means do not copy or link this code into System without a deliberate licence decision. |
+| Gemini | [Nativu5/Gemini-FastAPI](https://github.com/Nativu5/Gemini-FastAPI) | MIT; 2026-12-10 | Local OpenAI-compatible server over Gemini Web sessions, Google Search, persistent conversations and multimodal input. | **P1 — wrapper reference.** Its `pyproject.toml` depends on `gemini-webapi` (AGPL-3.0); the MIT wrapper does not remove the dependency's licence obligations. |
+| Gemini | [XD06/gemini-free-api](https://github.com/XD06/gemini-free-api) | MIT; 2026-11-19 | Go implementation of Gemini Web chat with streaming and OpenAI/Claude/Gemini-compatible surfaces. README documents simple tool invocation, image and file input. | **P1 — direct protocol reference.** No Deep Research support was established from its current README. Compare against the existing System Gemini Worker before considering code reuse. |
+| DeepSeek | [Tsuev/opencode-deepseek](https://github.com/Tsuev/opencode-deepseek) | MIT; 2026-11-17 | Local OpenAI-compatible bridge to the free DeepSeek web chat for OpenCode agents. | **P1 — reference only.** Its README explicitly warns that automated web-chat traffic can result in account blocks; it does not establish a safe request pattern. |
+| DeepSeek | [ForgetMeAI/FreeDeepseekAPI](https://github.com/ForgetMeAI/FreeDeepseekAPI) | MIT; 2026-10-07 | Local proxy using a separately authenticated Chrome profile, with OpenAI-compatible chat and streaming. | **P2 — browser-session reference.** Experimental and subject to private web-client drift. |
+| Qwen | [SternI/qwen-web-proxy](https://github.com/SternI/qwen-web-proxy) | MIT; 2026-09-13 | Tampermonkey/browser-page bridge plus a local OpenAI-compatible proxy; README lists Qwen Chat, Deep Search/Thinking and Web Search. | **P2 — browser-owned fallback reference.** Maintenance is quiet since September. It does not establish that the operator's WAF-blocked direct route is now usable. |
+| ChatGPT | [WLV-ZEDD/dsh-chatgpt-web](https://github.com/WLV-ZEDD/dsh-chatgpt-web) | MIT; 2026-10-26 | DeepSeek Harness provider using an authenticated local Chrome/Chromium session and browser automation, without OpenAI API credits. | **P1 — browser fallback reference.** Useful if the direct ChatGPT protocol becomes unavailable or a website-only feature requires the real UI; not a Deep Research engine. |
+
+### What the current OmniRoute release actually supports
+
+The [generated provider reference for `release/v3.8.56`](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.56/docs/reference/PROVIDER_REFERENCE.md)
+is the source of truth for its current web-cookie registry:
+
+- **Relevant free/consumer candidates:** `deepseek-web`, `gemini-web`,
+  `chatgpt-web`, `kimi-web`, `muse-spark-web`, `doubao-web`,
+  `huggingchat`, `lmarena`, `yuanbao-web`, `zai-web` and `notrack-web`.
+  Account entitlements, regional access and current free allowances still need
+  to be checked on the actual account.
+- **Subscription-only entries deliberately excluded:** Claude Web, Perplexity
+  Web, Grok Web and other subscription-labelled services.
+- **Qwen Web is retired:** `qwen-web` / `qw` are absent from current dispatch
+  and listed in [providerRetirement.ts](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.56/src/shared/constants/providerRetirement.ts).
+  Older OmniRoute wiki pages and the June 2026 Qwen Web addition are stale.
+- **Muse is present:** `muse-spark-web` is a current provider. Its
+  [2026-12-20 changelog](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.56/changelog.d/fixes/22150-muse-spark-web.md)
+  records fixes for long thinking streams and HTTP 401 classification. This
+  does not guarantee it will pass the operator's earlier 403/JavaScript challenge.
+- **Google AI Studio is not Gemini Web:** no Google AI Studio consumer-session
+  provider was found in this registry. `tencent-aistudio-web` is a different
+  product (Tencent) and is also retired.
+
+OmniRoute's web-cookie adapters are primarily chat transports. Tool calling is
+provider-dependent and often emulated; the registry does not make every provider
+a native Deep Research agent. The Gemini Deep Research capability documented by
+`Gemini-API` is a separate, provider-specific finding.
+
+### Projects not recommended for System
+
+The following were found but should not be adopted as integration templates:
+
+- [Godde3s/deepseek-free-api](https://github.com/Godde3s/deepseek-free-api)
+  explicitly advertises a multi-account pool that bypasses rate limits.
+- [Godde3s/qwen-free-api](https://github.com/Godde3s/qwen-free-api) and
+  [FmcStore/qwen-api](https://github.com/FmcStore/qwen-api) rely on automated
+  WAF/captcha handling or disposable-account token pools.
+- [Chumdararith-LOU/deepseek_API_proxy](https://github.com/Chumdararith-LOU/deepseek_API_proxy)
+  advertises WAF challenge handling and multi-account rotation.
+- The standalone [xiaoY233/Kimi-Free-API](https://github.com/xiaoY233/Kimi-Free-API),
+  [Qwen-Free-API](https://github.com/xiaoY233/Qwen-Free-API) and
+  [DeepSeek-Free-API](https://github.com/xiaoY233/DeepSeek-Free-API) repositories
+  say they are superseded by Chat2API. Their READMEs also warn that the original
+  `LLM-Red-Team` upstreams contained malicious code following a supply-chain
+  attack. Do not use old upstream images or copy unreviewed bundled artifacts.
+
+System's rule remains: use one explicitly configured operator Account, obey its
+actual allowance, never rotate Accounts to evade a restriction, and stop on a
+WAF, JavaScript, Turnstile or attestation challenge. These projects are research
+references, not evidence that a provider permits automated website access.
 
 ## Fit with System
 
