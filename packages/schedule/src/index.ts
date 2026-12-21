@@ -49,6 +49,7 @@ type Request = Omit<Params<'work.submit'>, 'key'>
 interface Pending { firing: number; file: string; request: Request; retry: boolean }
 interface State {
   next: number
+  at?: string
   nextAt?: string
   lastQuestion?: string
   last?: Pending & { work: string; retryAsked?: boolean }
@@ -68,21 +69,36 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   const entries = declarations(raw).map(plan => {
     const path = join(io.home, 'schedules', `${plan.name}.json`)
     let state: State = { next: 0 }
+    let persisted: string | undefined
     let unreadable: string | undefined
     try {
       const saved = JSON.parse(readFileSync(path, 'utf8'))
       if (!isMap(saved) || !Number.isSafeInteger(saved.next) || (saved.next as number) < 0) throw new Error('state is not one this Schedule wrote')
       state = saved as unknown as State
+      persisted = JSON.stringify(state)
+      if (state.at !== plan.at) delete state.nextAt
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== 'ENOENT') unreadable = `${path}: ${message(error)}`
     }
-    return { plan, path, state, unreadable, turning: undefined as Promise<void> | undefined }
+    return { plan, path, state, unreadable, persisted, calendarAfter: 0, admissionAfter: 0, turning: undefined as Promise<void> | undefined }
   })
   function save(entry: typeof entries[number]): void {
+    const contents = JSON.stringify(entry.state)
+    if (contents === entry.persisted) return
     mkdirSync(dirname(entry.path), { recursive: true })
     const temporary = `${entry.path}.${process.pid}.tmp`
     writeFileSync(temporary, `${JSON.stringify(entry.state, null, 2)}\n`)
     renameSync(temporary, entry.path)
+    entry.persisted = contents
+  }
+  async function calendar(entry: typeof entries[number]): Promise<void> {
+    try {
+      entry.state.nextAt = parseCalendar(await io.calendar(entry.plan.at))
+      entry.state.at = entry.plan.at
+    } catch (error) {
+      entry.calendarAfter = io.now() + 60_000
+      throw error
+    }
   }
   async function submit(entry: typeof entries[number]): Promise<void> {
     const { plan, state } = entry
@@ -99,6 +115,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       save(entry)
     } catch (error) {
       if (error instanceof ApiError && (error.code === 'refused' || error.code === 'invalid_params')) delete state.pending
+      else entry.admissionAfter = io.now() + 60_000
       throw error
     }
   }
@@ -108,7 +125,10 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     let askedCalendar = false
     try {
       // A request with an uncertain receipt keeps the original Task and idempotency key.
-      if (state.pending) await submit(entry)
+      if (state.pending) {
+        if (io.now() < entry.admissionAfter) return
+        await submit(entry)
+      }
       if (stopped) return
       if (state.last && !state.last.retry && !state.last.retryAsked && io.work.show(state.last.work)?.status === 'failed') {
         state.last.retryAsked = true
@@ -142,17 +162,17 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
           save(entry)
         }
       }
-      if (state.nextAt === undefined) {
+      if (state.nextAt === undefined && io.now() >= entry.calendarAfter) {
         askedCalendar = true
-        state.nextAt = parseCalendar(await io.calendar(plan.at))
+        await calendar(entry)
         delete state.reason
         save(entry)
       }
     } catch (error) {
       state.reason = message(error)
       // Still ask for the next time after a Question or admission failure.
-      if (state.nextAt === undefined && !askedCalendar) {
-        try { state.nextAt = parseCalendar(await io.calendar(plan.at)) } catch (error) { state.reason += `; ${message(error)}` }
+      if (state.nextAt === undefined && !askedCalendar && io.now() >= entry.calendarAfter) {
+        try { await calendar(entry) } catch (error) { state.reason += `; ${message(error)}` }
       }
       save(entry)
     }
@@ -211,7 +231,7 @@ export function apply(ctx: Context, config: unknown): void {
     home: hostHome(), work: ctx.work, now: Date.now,
     async calendar(at) {
       try {
-        const { stdout } = await execute('systemd-analyze', ['calendar', at], { env: { ...process.env, LC_ALL: 'C' }, timeout: 10_000, maxBuffer: 64 * 1024 })
+        const { stdout } = await execute('systemd-analyze', ['calendar', at], { env: { ...process.env, LC_ALL: 'C', SYSTEMD_LOG_COLOR: '0' }, timeout: 10_000, maxBuffer: 64 * 1024 })
         return stdout
       } catch (error) {
         const failure = error as Error & { stderr?: string }

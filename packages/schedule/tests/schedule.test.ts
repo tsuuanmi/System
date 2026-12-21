@@ -1,8 +1,9 @@
 /** The schedule row with controlled time, real Question files and durable state. */
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { call, socketPath } from '@system/api/socket'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -48,12 +49,16 @@ function harness(t: TestContext, schedules: unknown[] = [declaration]) {
   let time = utc('00')
   let next = utc('03')
   const submitted: Params<'work.submit'>[] = []
+  const lookups: string[] = []
   const works = new Map<string, WorkView>()
   let answer: ((params: Params<'work.submit'>) => void) | undefined
   let calendar: ((at: string) => Promise<string>) | undefined
   const io = {
     home: files.home, now: () => Date.parse(time),
-    calendar: async (at: string) => calendar ? calendar(at) : `Next elapse: Mon ${next.slice(0, 10)} ${next.slice(11, 19)} UTC\n`,
+    calendar: async (at: string) => {
+      lookups.push(at)
+      return calendar ? calendar(at) : `Next elapse: Mon ${next.slice(0, 10)} ${next.slice(11, 19)} UTC\n`
+    },
     work: {
       async submit(params: Params<'work.submit'>): Promise<Receipt> {
         const disk = JSON.parse(readFileSync(join(files.home, 'schedules', `${params.key!.split('/')[1]}.json`), 'utf8'))
@@ -67,8 +72,9 @@ function harness(t: TestContext, schedules: unknown[] = [declaration]) {
       show: (id: string) => works.get(id),
     },
   }
-  return { ...files, io, submitted, works,
+  return { ...files, io, submitted, works, lookups,
     at: (now: string, following: string) => { time = utc(now); next = utc(following) },
+    advance: (ms: number) => { time = new Date(Date.parse(time) + ms).toISOString() },
     answer: (fn?: typeof answer) => { answer = fn },
     calendar: (fn: NonNullable<typeof calendar>) => { calendar = fn },
   }
@@ -106,6 +112,24 @@ test('a Schedule waits, fires in filename order, skips running Work, wraps, rere
   h.at('21', '23')
   await row.tick()
   assert.equal(h.submitted[3]!.task.title, 'corrected')
+  h.works.get('w-4')!.status = 'succeeded'
+  const saved = JSON.parse(readFileSync(h.state, 'utf8'))
+  h.at('23', '23')
+  const changed = { ...declaration, at: '*-*-* *:*:45' }
+  h.calendar(async at => {
+    assert.equal(at, changed.at)
+    return 'Next elapse: Mon 2026-12-21 23:00:45 UTC'
+  })
+  for (const at of [declaration.at, undefined]) {
+    writeFileSync(h.state, JSON.stringify({ ...saved, at }))
+    row = createSchedules({ schedules: [changed] }, h.io)
+    await row.tick()
+    assert.equal(h.submitted.length, 4, 'a changed or unknown expression discards the old due time without a Firing')
+    assert.equal(row.status()[0]!.nextAt, '2026-12-21T23:00:45.000Z')
+    const replanned = JSON.parse(readFileSync(h.state, 'utf8'))
+    assert.equal(replanned.at, changed.at)
+    assert.deepEqual([replanned.next, replanned.lastQuestion, replanned.last], [saved.next, saved.lastQuestion, saved.last], 'a new plan keeps the position and last Work')
+  }
 })
 
 test('a failed Firing is asked once more immediately with its pinned Task, including failure while down; a failed retry ends there', async t => {
@@ -127,11 +151,14 @@ test('a failed Firing is asked once more immediately with its pinned Task, inclu
   row = createSchedules({ schedules: [declaration] }, h.io)
   await row.tick()
   assert.equal(h.submitted.length, 2, 'a retry failure produces no further Work, even after restart')
+  h.calendar(async () => { throw new Error('calendar unavailable') })
   h.at('06', '09')
   await row.tick()
   assert.deepEqual([h.submitted[2]!.key, h.submitted[2]!.task.title], ['schedule/nightly/1', 'c'])
+  const lookups = h.lookups.length
   h.works.get('w-3')!.status = 'failed'
   await row.tick()
+  assert.equal(h.lookups.length, lookups, 'calendar cooldown does not delay a failed Work retry')
   assert.equal(h.submitted[3]!.key, 'schedule/nightly/1/retry', 'failure while serving is retried too')
 })
 
@@ -153,8 +180,26 @@ test('each Schedule keeps its reason, isolates trouble and recovers; a refused a
     mkdirSync(healthy)
     writeFileSync(join(healthy, 'a.yml'), 'title: healthy\n')
     scenario.break(h)
-    const row = createSchedules({ schedules: plans }, h.io)
+    let row = createSchedules({ schedules: plans }, h.io)
     await row.tick()
+    const calendarError = ['wrong expression', 'never', 'cannot run'].includes(scenario.name)
+    if (calendarError) {
+      const inode = statSync(h.state).ino
+      for (let second = 1; second < 60; second++) {
+        h.advance(1_000)
+        await row.tick()
+      }
+      assert.equal(h.lookups.filter(at => at === declaration.at).length, 1, 'calendar trouble rests for a minute')
+      assert.equal(statSync(h.state).ino, inode, 'unchanged state is not rewritten')
+      h.advance(1_000)
+      await row.tick()
+      assert.equal(h.lookups.filter(at => at === declaration.at).length, 2, 'calendar lookup resumes at a minute')
+      assert.equal(statSync(h.state).ino, inode, 'the same reason does not rewrite state')
+      row = createSchedules({ schedules: plans }, h.io)
+      await row.tick()
+      assert.equal(h.lookups.filter(at => at === declaration.at).length, 3, 'restart forgets the calendar cooldown')
+      assert.equal(statSync(h.state).ino, inode)
+    }
     h.at('03', '06')
     await row.tick()
     const [broken, good] = row.status()
@@ -163,7 +208,12 @@ test('each Schedule keeps its reason, isolates trouble and recovers; a refused a
     assert.equal(JSON.parse(readFileSync(h.state, 'utf8')).next, 0, 'trouble never advances the position')
     scenario.fix(h)
     await row.tick()
-    if (['wrong expression', 'never', 'cannot run'].includes(scenario.name)) assert.equal(row.status()[0]!.reason, undefined, 'a working calendar clears the reason')
+    if (calendarError) {
+      assert.match(row.status()[0]!.reason!, scenario.reason, 'repair waits for the cooldown')
+      h.advance(60_000)
+      await row.tick()
+      assert.equal(row.status()[0]!.reason, undefined, 'a working calendar clears the reason')
+    }
     h.at('06', '09')
     await row.tick()
     assert.equal(row.status()[0]!.reason, undefined)
@@ -183,19 +233,31 @@ test('an uncertain admission resumes its saved request and key after restart; a 
   const pending = JSON.parse(readFileSync(h.state, 'utf8')).pending
   assert.ok(pending, 'an uncertain admission keeps its pending request')
   assert.equal(pending.firing, 0)
+  const inode = statSync(h.state).ino
+  for (let second = 1; second < 60; second++) {
+    h.advance(1_000)
+    await row.tick()
+  }
+  assert.equal(h.submitted.length, 1, 'an uncertain admission rests for a minute')
+  assert.equal(statSync(h.state).ino, inode, 'waiting does not rewrite state')
+  h.advance(1_000)
+  await row.tick()
+  assert.equal(h.submitted.length, 2, 'the pending request is sent again at a minute')
+  assert.deepEqual(h.submitted[1], h.submitted[0])
+  assert.equal(statSync(h.state).ino, inode, 'the same uncertain receipt does not rewrite state')
   h.answer()
   writeFileSync(join(h.questions, 'a.yml'), 'title: changed\n')
-  row = createSchedules({ schedules: [{ ...declaration, round: 77 }] }, h.io)
+  row = createSchedules({ schedules: [{ ...declaration, round: 77, at: 'daily' }] }, h.io)
   await row.tick()
-  assert.deepEqual(h.submitted[1], h.submitted[0])
-  h.works.get('w-2')!.status = 'failed'
+  assert.deepEqual(h.submitted[2], h.submitted[0], 'restart tries at once and preserves a pending request across a changed expression')
+  h.works.get('w-3')!.status = 'failed'
   h.answer(() => { throw new ApiError('invalid_params', 'retry refused') })
   await row.tick()
   await row.tick()
-  row = createSchedules({ schedules: [declaration] }, h.io)
+  row = createSchedules({ schedules: [{ ...declaration, at: 'daily' }] }, h.io)
   await row.tick()
-  assert.equal(h.submitted.length, 3)
-  assert.equal(h.submitted[2]!.key, 'schedule/nightly/0/retry')
+  assert.equal(h.submitted.length, 4)
+  assert.equal(h.submitted[3]!.key, 'schedule/nightly/0/retry')
   assert.match(row.status()[0]!.reason!, /retry refused/)
 })
 
@@ -209,9 +271,9 @@ test('the real Profile fires an overdue Schedule as a Work of its Project, serve
   writeFileSync(clock, "Date.now = () => Date.parse('2026-12-21T00:00:00.000Z')\n")
   const bin = join(home, 'bin')
   mkdirSync(bin)
-  writeFileSync(join(bin, 'systemd-analyze'), `#!${process.execPath}\nif (process.argv.length !== 4 || process.argv[2] !== 'calendar') process.exit(2)\nif (process.argv[3] === 'wrong') { process.stderr.write('Failed to parse calendar specification'); process.exit(1) }\nconsole.log('Next elapse: Tue 2999-01-01 00:00:00 UTC')\n`, { mode: 0o755 })
+  writeFileSync(join(bin, 'systemd-analyze'), `#!${process.execPath}\nif (process.argv.length !== 4 || process.argv[2] !== 'calendar') process.exit(2)\nif (process.argv[3] === 'wrong') { process.stderr.write(process.env.SYSTEMD_LOG_COLOR === '0' ? 'Failed to parse calendar specification' : String.fromCharCode(27) + '[0;1;31mFailed to parse calendar specification' + String.fromCharCode(27) + '[0m'); process.exit(1) }\nconsole.log('Next elapse: Tue 2999-01-01 00:00:00 UTC')\n`, { mode: 0o755 })
   mkdirSync(join(home, 'schedules'))
-  writeFileSync(state, JSON.stringify({ next: 0, nextAt: '2000-01-01T00:00:00.000Z' }))
+  writeFileSync(state, JSON.stringify({ next: 0, at: 'daily', nextAt: '2000-01-01T00:00:00.000Z' }))
   writeFileSync(join(questions, 'a.yml'), `title: Scheduled proposal\ngoal: 'FAKE {"mode":"text","text":"A proposal."}'\n`)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TEST: stand-in\n', { mode: 0o600 })
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([
@@ -223,7 +285,7 @@ test('the real Profile fires an overdue Schedule as a Work of its Project, serve
     ] } },
   ]))
   const child = spawn(process.execPath, ['--import', clock, resolve(import.meta.dirname, '../../host/bin/host.ts'), 'serve'], {
-    env: { ...process.env, SYSTEM_HOME: home, DSH_HOME: home, PATH: `${bin}:${process.env.PATH}` }, stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, SYSTEM_HOME: home, DSH_HOME: home, SYSTEMD_LOG_COLOR: '1', PATH: `${bin}:${process.env.PATH}` }, stdio: ['ignore', 'pipe', 'pipe'],
   })
   let stderr = ''
   child.stderr.on('data', chunk => { stderr += chunk })
@@ -234,24 +296,27 @@ test('the real Profile fires an overdue Schedule as a Work of its Project, serve
     const timeout = setTimeout(() => child.kill('SIGKILL'), 10_000)
     try { await ended } finally { clearTimeout(timeout) }
   })
-  await new Promise<void>((ready, fail) => {
-    child.stdout.once('data', () => ready())
-    child.once('exit', code => fail(new Error(`Host exited ${code}: ${stderr}`)))
-  })
+  await Promise.race([
+    once(child.stdout, 'data', { signal: t.signal }),
+    once(child, 'exit', { signal: t.signal }).then(([code]) => { throw new Error(`Host exited ${code}: ${stderr}`) }),
+  ])
   let status = await call(socketPath(home), 'host.status', {})
   assert.ok(status.schedules, 'host.status lists Schedules')
   while (!status.schedules.find(s => s.name === 'trouble')?.reason || !status.schedules.find(s => s.name === 'nightly')?.last || status.schedules.find(s => s.name === 'nightly')?.nextAt !== '2999-01-01T00:00:00.000Z') {
+    t.signal.throwIfAborted()
     await new Promise<void>(done => setImmediate(done))
     status = await call(socketPath(home), 'host.status', {})
   }
   assert.equal(status.ready, true)
   assert.match(status.schedules.find(s => s.name === 'trouble')!.reason!, /Failed to parse/)
+  assert.ok(!status.schedules.find(s => s.name === 'trouble')!.reason!.includes('\x1b'), 'calendar reasons contain no terminal escape character')
   const scheduled = status.schedules.find(s => s.name === 'nightly')!
   assert.equal(scheduled.nextAt, '2999-01-01T00:00:00.000Z')
   assert.ok(scheduled.last, JSON.stringify(scheduled))
   assert.equal(scheduled.last.retry, false)
   let view = await call(socketPath(home), 'work.show', { work: scheduled.last!.work })
   while (view.status === 'running') {
+    t.signal.throwIfAborted()
     await new Promise<void>(done => setImmediate(done))
     view = await call(socketPath(home), 'work.show', { work: view.id })
   }
@@ -264,7 +329,7 @@ test('the real Profile fires an overdue Schedule as a Work of its Project, serve
 })
 
 
-test('stopping the row prevents new Firings while the Host shuts down', async t => {
+test('stopping the row prevents new Firings while the Host shuts down', { timeout: 10_000 }, async t => {
   const h = harness(t)
   const row = createSchedules({ schedules: [declaration] }, h.io)
   await row.tick()
@@ -280,11 +345,16 @@ test('stopping the row prevents new Firings while the Host shuts down', async t 
   pending.at('03', '06')
   await resumed.tick()
   pending.answer()
+  const alreadyStopped = createSchedules({ schedules: [declaration] }, pending.io)
+  await alreadyStopped.stop()
+  await alreadyStopped.tick()
+  assert.equal(pending.submitted.length, 1, 'a stopped row never resumes a pending admission')
   const admit = pending.io.work.submit
   let release!: () => void
   let arrived!: () => void
   const held = new Promise<void>(done => { release = done })
   const entered = new Promise<void>(done => { arrived = done })
+  t.after(() => release())
   pending.io.work.submit = async params => {
     const receipt = await admit(params)
     if (params.key === 'schedule/nightly/0') {

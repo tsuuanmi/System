@@ -29,12 +29,13 @@ for a settings example, a hand trial and recovery for each reason.
 ## Time and state
 
 Only `systemd-analyze calendar <at>` determines the next elapse, in the machine's
-time zone. The command runs with English output, a 10-second limit and bounded
-output. `parseCalendar` reads its UTC time, including systemd 245's separate
+time zone. The command runs with English output, `SYSTEMD_LOG_COLOR=0`, a
+10-second limit and bounded output. `parseCalendar` reads its UTC time, including systemd 245's separate
 `(in UTC)` line. System does no calendar arithmetic and creates no units.
 
 `<Host home>/schedules/<name>.json` is written whole and renamed into place. It
-holds `next` (the firing number, from zero), `nextAt` (UTC), `lastQuestion` (a
+holds `next` (the firing number, from zero), `at` (the expression used for
+`nextAt`), `nextAt` (UTC), `lastQuestion` (a
 filename), `last` (the Work, firing, filename, full request and retry flag),
 `pending` while admission has no receipt, and `reason` when there is trouble.
 A pending request is written before submission under
@@ -45,7 +46,10 @@ Question. An uncertain receipt keeps the request and key for resubmission.
 The row checks time and Work outcomes every second. It asks systemd at first
 start and after a due time, rather than on each check. A new Schedule waits for
 its first time. A stored time in the past fires once at startup, however many
-times were missed, then asks systemd for its next time. A due Firing is skipped
+times were missed, then asks systemd for its next time. A changed `at` takes
+effect at restart: the stored time is discarded without a Firing for the earlier
+expression, and systemd supplies the new time. A stored time without an expression
+is discarded too. The position, last Work and pending request stay. A due Firing is skipped
 while the last Work, a retry included, runs; nothing is queued.
 
 A failed Work's pinned request is submitted once more without waiting for the
@@ -56,8 +60,11 @@ an uncertain retry receipt keeps its pending request and idempotency key.
 
 Trouble is local to a Schedule. `host.status.schedules` gives each `name`,
 `nextAt` when known, `last` (`work`, `status`, `retry`) when admitted, and `reason`
-when present. Calendar errors are checked again; Question and admission errors
-are tried at the next Firing. A successful calendar lookup clears a calendar
+when present. A failed calendar lookup or an admission without a certain receipt
+is tried again no sooner than a minute later, by the row's clock. These waits are
+kept in memory, so a restart tries at once. Unchanged state is not rewritten.
+A failed Work is retried at once and other Schedules still fire when due. Question
+and refused admission errors are tried at the next Firing. A successful calendar lookup clears a calendar
 reason; successful admission clears a Question or admission reason. To start over,
 use a new name: an existing name's firing keys still find its Works.
 

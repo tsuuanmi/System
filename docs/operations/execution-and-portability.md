@@ -89,7 +89,8 @@ that `round` in it.
 time zone. It submits with the Schedule's Project, Workflow and tier under
 `schedule/<name>/<firing>`, storing the whole request before admission. A matching
 receipt moves the position. An uncertain answer keeps the request and key, so
-sending it again finds the same Work. While the last Work, a retry included, is
+sending it again finds the same Work. An uncertain admission is tried again
+after a minute. While the last Work, a retry included, is
 running, a due Firing is skipped with nothing queued. A failed Work's Question is
 asked once more at once under `schedule/<name>/<firing>/retry`, using the same
 pinned Task. A failed retry starts nothing further; the next Firing asks the next
@@ -98,7 +99,13 @@ Question. Work outcomes and times are checked every second.
 The next time is kept in `<Host home>/schedules/<name>.json`. A Host returning
 after that time fires once for what it missed, however many times elapsed, and
 then asks systemd for its next time. A Schedule first seen waits for its first
-time. System writes only in its home and makes no units. Keep a name's state;
+time. A changed `at` takes effect at restart: the stored time is discarded
+without a Firing for the earlier expression, and systemd supplies the new time.
+A stored time without its expression is discarded too; the position, last Work
+and pending request stay. A failed calendar lookup is tried again after a minute.
+The waits after calendar or uncertain admission errors are kept in memory, so a
+restart tries at once. They do not delay a failed Work's retry or other Schedules.
+System writes only changed state in its home and makes no units. Keep a name's state;
 to start over use a new name, since old firing keys still find their Works.
 
 **Read status.** `system host status` gives `schedules`: each name, `nextAt` when
