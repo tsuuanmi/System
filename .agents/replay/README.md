@@ -68,7 +68,12 @@ then keeps the run evidence and comparison together.
    acceptance criteria. Keep the commit, Check output and criterion-by-criterion
    decision as evidence. Record solved or not solved, wall time, total tokens,
    total cost, repairs and operator acts for every run, including failures and
-   budget stops. Include every Worker and Attempt, including repairs, in System's
+   budget stops. For each run, record operator time in minutes: the time the
+   Coordinator counts that the operator spent reading, answering or approving.
+   Count it on both sides, separately from wall time. Record each interruption
+   (Worker or Host stopped, or an Account ran out of quota), or record none; for
+   every interrupted run, say whether it reached its result without a fresh
+   start. Include every Worker and Attempt, including repairs, in System's
    tokens and cost, and the whole session in the other side's totals. Record the
    token breakdown and price basis so cost can be checked. Missing observations
    stay unknown. A solved replay is a comparison result; it is not a merged
@@ -78,10 +83,12 @@ then keeps the run evidence and comparison together.
    repetition numbers before running and pair the same Task and repetition.
    Show each pair's observations, then for each Task show both solved counts
    out of three and their paired difference (System minus the single session).
-   Show wall time, tokens, cost, repairs and operator acts for both sides and
-   their differences in the same direction. Positive solved differences favor
-   System; positive time, token, cost or intervention differences mean System
-   used more. Keep unsuccessful runs visible. Read the result Task by Task;
+   Show wall time, operator time, tokens, cost, repairs and operator acts for
+   both sides and their paired differences in the same direction. Show the
+   interruption and recovery record for each paired run. Positive solved
+   differences favor System; positive time, token, cost or intervention
+   differences mean System used more. Keep unsuccessful runs visible. Read the
+   result Task by Task;
    two aggregate totals alone are not a comparison.
 
 6. **Count interventions consistently.** The Coordinator counts on both sides.
