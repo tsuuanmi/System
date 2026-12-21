@@ -380,12 +380,20 @@ challenges that are not answered either; DeepSeek's API did not challenge on
 stop either Worker. No scheduled live probe or automatic session renewal is
 provided by this package.
 
-## Other research websites
+## Other consumer website-quota clients
 
-[RES-0018](../../docs/research/RES-0018-free-research-websites.md) maps the other
-free-first research websites and what each needs before it could become a row.
-Qwen, Meta's assistant and Google AI Studio were tried on 2026-12-21 and stopped
-at a WAF, JavaScript or attestation challenge this package does not answer.
+[RES-0018](../../docs/research/RES-0018-free-research-websites.md) now maps both
+free research websites and open-source clients that reuse consumer website
+sessions rather than paid API keys. It compares OmniRoute, Chat2API, Gemini Web
+clients, DeepSeek Web bridges, Qwen browser proxies and ChatGPT browser workers,
+including current maintenance and licence evidence. It also records which
+OmniRoute web-cookie providers remain active and which were retired.
+
+This inventory is not an authorization to add a private-protocol adapter. The
+current ADR-0006 website exception names ChatGPT and Gemini; the DeepSeek and
+Kimi rows in this PR need an explicit ADR reconciliation before merge. Qwen,
+Meta's assistant and Google AI Studio were tried on 2026-12-21 and stopped at a
+WAF, JavaScript or attestation challenge this package does not answer.
 
 ## Direct protocol and browser automation
 
