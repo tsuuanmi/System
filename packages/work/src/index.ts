@@ -494,7 +494,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const idle = capable(move.capabilities, barred, passed).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
           await refresh(idle)
           if (stopping.signal.aborted) continue
+          // The login running the fewest Attempts first; the sort is stable, so ties keep the order of the ranking.
           const [worker] = candidates(move.capabilities, move.tried, barred, passed).filter(worker => !busy(worker))
+            .map(worker => ({ worker, running: loginAttempts(worker).length }))
+            .sort((a, b) => a.running - b.running)
+            .map(one => one.worker)
           if (worker) {
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
             launch(work, move, () => runWorker(work, move, worker))

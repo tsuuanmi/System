@@ -199,7 +199,7 @@ uses your own `~/.codex`.
 
 3. **Restart the Host and look**, as above. `worker list` shows a Codex
    Worker's reading, a `five_hour` and a `seven_day` window with the share used
-   and when it resets, and a step goes to the Account with the most headroom.
+   and when it resets, and a step goes to the Account that runs the fewest Attempts, then to the one with the most headroom.
    A signed-out Account shows `signed-out` instead.
 
 Use each login in one place. The refresh token changes when the CLI renews it,
@@ -290,7 +290,7 @@ recommends one course.
 | Topic | Behaviour |
 | --- | --- |
 | Where a step runs | In an empty directory of its own, removed afterwards. Nothing a Worker writes there is kept: its text comes back in its final result. |
-| Who writes which step | Each step goes to the Worker with the most headroom among those that offer its capability. When two providers offer `brainstorm.idea`, the two proposals come from different providers (the part of an Account `ref` before the slash). To put both on one provider, give `brainstorm.idea` to the Account rows of that provider only. |
+| Who writes which step | Each step goes to the Worker whose Account runs the fewest Attempts, then to the one with the most headroom, among those that offer its capability. When two providers offer `brainstorm.idea`, the two proposals come from different providers (the part of an Account `ref` before the slash). To put both on one provider, give `brainstorm.idea` to the Account rows of that provider only. |
 | A step that fails | A missing, blank or over-256-KiB text fails the step and the Work. An Account out of quota hands the step to another. |
 | What such a Work lacks | A base, a candidate, a Check Verdict and a branch: its `integration` is `none`, and its `acceptance` stays `unverified`. |
 

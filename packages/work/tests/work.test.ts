@@ -879,6 +879,31 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.deepEqual(work.workers().map((worker) => worker.state), ['over', 'blind'])
   assert.deepEqual(attempts(await run()), [['fake/2', 'failed', 'signed-out']])
   second()
+
+  // Of two Accounts that each allow two Attempts, the step goes to the one running fewer, then to the one with more headroom.
+  await ctx.fiber.dispose()
+  await start(3)
+  unregister.worker()
+  const held = new Map<string, () => void>()
+  behave.worker = async (request, ref) => {
+    await new Promise<void>((done) => { held.set(request.work, done); request.signal.addEventListener('abort', () => done(), { once: true }) })
+    return succeed(request, ref)
+  }
+  const roomy = (ref: string, percentUsed: number) => work.registerWorker({ ref, runtime: 'fake', capabilities: ['develop.implement'], concurrency: 2, run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })), quota: async () => ({ quota: reading(percentUsed) }) })
+  const removes = [roomy('fake/1', 10), roomy('fake/2', 50)]
+  try {
+    const receipts: string[] = []
+    const chosen: string[] = []
+    for (let n = 1; n <= 3; n++) {
+      receipts.push((await submit()).work)
+      await until(() => held.size === n)
+      chosen.push(work.show(receipts.at(-1)!)!.steps[0]!.attempts[0]!.worker!)
+    }
+    assert.deepEqual(chosen, ['fake/1', 'fake/2', 'fake/1'], 'one running on the first sends the next to the second; one each sends it back to the first')
+  } finally {
+    for (const release of held.values()) release()
+    removes.forEach((remove) => remove())
+  }
 })
 
 test('steps of one Work that ask for the same capability are answered by Workers of different providers, with no fallback to the provider that answered the other', { timeout: 60_000 }, async (t) => {

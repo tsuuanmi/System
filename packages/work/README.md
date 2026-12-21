@@ -272,7 +272,7 @@ an earlier Host.
 The controller's lane visits unfinished Works oldest first and starts every move
 that can start now. It leaves blocked Works waiting and goes on, even with one
 Slot. When two Works wait for the same resource, the older gets it. Steps of one
-Work remain in sequence. Among available capable Workers it chooses the most
+Work remain in sequence. Among available capable Workers it chooses the one whose login runs the fewest Attempts, then the most
 Headroom; it does not wait for a better busy Worker. `WorkerPort.login` names the
 login, defaulting to the Worker's `ref`. `WorkerPort.concurrency` limits its running
 Attempts, defaulting to 1. Workers sharing a login share the smallest of their
@@ -502,7 +502,7 @@ review is no Verdict.
 
 A Worker step asks for its capability, and for `tier.<name>` as well when the Work
 was submitted with a `tier`. Of the registered Workers that offer all of them, the
-step goes to the one with the most **headroom**: 100 minus the share used of its
+step goes to the one whose login runs the fewest Worker Attempts at that moment (a Check is not counted; Workers that share a login count together), and among those to the one with the most **headroom**: 100 minus the share used of its
 fullest window in the last Quota reading, so the worse window decides. Equal
 headroom goes to the one used least recently, then to the one registered first.
 
