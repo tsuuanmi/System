@@ -19,6 +19,7 @@ import { connect } from '../../mcp/tests/support/client.ts'
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
 const commandLine = resolve(import.meta.dirname, '..', '..', 'cli', 'bin', 'system.ts')
 const fakeClaude = resolve(import.meta.dirname, '..', '..', 'runtime', 'tests', 'fixtures', 'fake-claude.mjs')
+const fakeCodex = resolve(import.meta.dirname, '..', '..', 'runtime', 'tests', 'fixtures', 'fake-codex.mjs')
 
 function git(cwd: string, ...args: string[]): string {
   const run = spawnSync('git', ['-c', 'user.name=Test', '-c', 'user.email=test@localhost', ...args], { cwd, encoding: 'utf8' })
@@ -293,8 +294,13 @@ test('a home has one Host: a second one does not start, and SIGTERM stops the fi
 })
 
 test('brainstorm and research Works store their final texts and supply the earlier texts', { timeout: 240_000 }, async (t) => {
-  const { home } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis'] }])
+  const { home, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis'] }])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
+  // A second provider, so the research pool has the two it needs.
+  const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, root: join(dir, 'attempts'), accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }] } }]))
+  mkdirSync(join(home, 'accounts', 'codex', '1'), { recursive: true })
+  writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), '{}')
   await serve(t, home)
   const client = await connect(t, home)
   const texts = { 'idea-a': 'First proposal.', 'idea-b': 'Second proposal.', synthesis: '# Choose the first\nStart small.' }
@@ -320,7 +326,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   t.after(() => { page.closeAllConnections(); page.close() })
   const address = `http://127.0.0.1:${(page.address() as AddressInfo).port}/page`
   const quotation = `> Local supporting words.\nSource: ${address}`
-  const reports = { 'lane-a.report': `First report with sources.\n${quotation}`, 'lane-b.report': `Second report with sources.\n${quotation}`, synthesis: `Combined report.\n${quotation}` }
+  const reports = { 'claude-code.report': `First report with sources.\n${quotation}`, 'codex.report': `Second report with sources.\n${quotation}`, synthesis: `Combined report.\n${quotation}` }
   const question = { title: 'Answer a question.', goal: `What is known?\nFAKE ${JSON.stringify({ mode: 'text', texts: reports })}` }
   const refused = await client.call('work_submit', { workflow: 'research', task: question })
   assert.equal(refused.isError, true)
@@ -329,7 +335,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   const asked = { ...question, decides: 'Whether to adopt the first course.', evidence: 'A quoted page that states the cost.' }
   const research = await client.call('work_submit', { workflow: 'research', task: asked })
   assert.equal(research.isError, undefined, JSON.stringify(research.content))
-  const steps = ['lane-a.report', 'lane-a.citations', 'lane-b.report', 'lane-b.citations', 'synthesis', 'quotations', 'citations']
+  const steps = ['claude-code.report', 'claude-code.citations', 'codex.report', 'codex.citations', 'synthesis', 'quotations', 'citations']
   {
     const done = await finished(home, research.structuredContent.work)
     assert.equal(done.status, 'succeeded', done.reason)
@@ -343,10 +349,10 @@ test('brainstorm and research Works store their final texts and supply the earli
     assert.match(finalText, /words are on the page, not that the report's claim follows from them\.$/)
     assert.equal(done.steps.at(-1)!.attempts[0]!.worker, 'citations/gate')
     const prompt = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'synthesis')!.attempts[0]!.prompt! })).text
-    assert.match(prompt, /Text of step lane-a\.citations:\nFirst report with sources\./)
-    assert.match(prompt, /Text of step lane-b\.citations:\nSecond report with sources\./)
+    assert.match(prompt, /Text of step claude-code\.citations:\nFirst report with sources\./)
+    assert.match(prompt, /Text of step codex\.citations:\nSecond report with sources\./)
     assert.equal(prompt.match(/Citation check \(citations, version 5\)/g)?.length, 2)
-    const lane = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'lane-a.report')!.attempts[0]!.prompt! })).text
+    const lane = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'codex.report')!.attempts[0]!.prompt! })).text
     for (const text of [prompt, lane]) {
       assert.ok(text.includes('decides:\nWhether to adopt the first course.') && text.includes('evidence:\nA quoted page that states the cost.'))
     }

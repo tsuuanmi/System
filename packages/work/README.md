@@ -19,7 +19,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: two web reports, citation notes, a synthesis and a citation gate. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis and a citation gate. |
 | `src/processes.ts` | Process settlement shared by Worker adapters and the Check runner through `@system/work/processes`. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`WorkerPort`) or the Check runner (`CheckPort`). |
 
@@ -363,12 +363,13 @@ steps:
 | --- | --- |
 | `id`, `version` | The name a Coordinator submits, and a number raised with each change of the file. A Work shows both. |
 | `task` | Task fields, in prompt order: each declares `kind` (`line`, `text`, `list`, `criteria`) and optional `required`. A required `title` of kind `line` is mandatory. At most one criteria field, and none for prose. |
-| `steps` | The steps, in the order they run. |
+| `steps` | The steps. In a Workflow of text steps a step starts once the steps it `reads` have succeeded, so steps that read nothing of each other run at once, each in a slot of its own; in any other Workflow each step waits for the one before. A failed step ends the Work once its running steps have ended. |
 | A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. |
 | `produces` on a Worker step | `change` by default, or `text`. |
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
+| A step of `kind: pool` | Its `steps`, Worker steps, once for each provider that offers the capability of its first step when a Work is admitted, in name order. A member's steps are named `<provider>.<step>`, its first step goes to Workers of that provider only, and a `reads` inside the pool names the member's own steps. A later step that reads the pool reads the last step of every member. `min` (one by default) is the fewest providers a Work is admitted with; with fewer the submission is refused, naming the providers there are. The Work pins the expanded steps, so a restart runs the same members. |
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there. JSON is a part of YAML, so the same reader
@@ -408,27 +409,31 @@ and closes with `Findings`: proposals tied to passages, or that no change is sug
 It says what it did not find, answers nothing from memory and changes nothing that lasts.
 No citation Verifier checks its file quotations.
 
-[`research.yml`](workflows/research.yml), version 6, declares the same Task and an
-optional `round`. It holds seven steps itself:
+[`research.yml`](workflows/research.yml), version 7, declares the same Task and an
+optional `round`. Its pool `reports` (at least two providers) gives each provider that
+offers `research.investigate` two steps, and four steps follow:
 
 | Step | Capability | Reads |
 | --- | --- | --- |
-| `lane-a.report` | `research.investigate` | — |
-| `lane-a.citations` | `citations.note` | `lane-a.report` |
-| `lane-b.report` | `research.investigate` | — |
-| `lane-b.citations` | `citations.note` | `lane-b.report` |
-| `synthesis` | `research.synthesis` | `lane-a.citations`, `lane-b.citations` |
-| `quotations` | `citations.quote` | `synthesis`, `lane-a.citations`, `lane-b.citations` |
+| `<provider>.report` | `research.investigate`, of that provider | — |
+| `<provider>.citations` | `citations.note` | `<provider>.report` |
+| `synthesis` | `research.synthesis` | every `<provider>.citations` |
+| `quotations` | `citations.quote` | `synthesis`, every `<provider>.citations` |
 | `citations` | `citations.gate` | `quotations` |
+
+With `gemini-website` and `chatgpt-website` offering `research.investigate`, a Work runs
+`chatgpt-website.report`, `chatgpt-website.citations`, `gemini-website.report`,
+`gemini-website.citations`, then the four. A provider joins or leaves the pool when its
+Accounts gain or lose `research.investigate` ([setup](../../docs/operations/work-and-clients.md)); the Workflow is not changed.
 
 Each report asks for opened web pages, with verbatim quotations and `Source:` addresses
 of the pages holding the words themselves. Passages apart on a page are separated by
-an empty quotation line, never joined into one passage. When two providers offer
-`research.investigate`, the two reports come from different providers ([Routing](#routing)).
+an empty quotation line, never joined into one passage. A provider's several Accounts
+give one report: the step goes to whichever of them [Routing](#routing) picks.
 Synthesis reads the reports with citation result blocks, keeps a passage by writing its label
-(`[lane-a.report:3]`) alone on a quotation line, only for labels a block lists as found, marks unopened
-sources unchecked and adds no claim neither report sources. It never writes the words of a quotation
-or a `Source:` line: `quotations` replaces each label by the passage as its lane wrote it and its
+(`[gemini-website.report:3]`) alone on a quotation line, only for labels a block lists as found, marks unopened
+sources unchecked and adds no claim that no report sources. It never writes the words of a quotation
+or a `Source:` line: `quotations` replaces each label by the passage as its report wrote it and its
 address. Synthesis opens with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
 Words absent from an opened page fail the final gate. The result is its text with
 its citation block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
@@ -546,9 +551,8 @@ ref before the slash: `gemini-website/2` is of `gemini-website`. Two Workers beh
 gateway, such as OmniRoute, that declare two providers count as two, and one provider reached through a
 gateway and through a row of its own counts once. A finished Attempt whose Worker is no
 longer registered counts as the provider its ref names. When a Worker step is routed, the providers
-of the Workers that answered another Worker step of the Work with
-the same capability (its latest Attempt succeeded; no other state is met, because the
-steps of a Work run one at a time) are taken, read from
+of the Workers that answer or answered another Worker step of the Work with
+the same capability (its latest Attempt runs or succeeded) are taken, read from
 the Work's own Attempts each time, so a restart or a step routed again after
 `unavailable` follows the same rule. A Worker of a taken provider is passed over as
 long as a Worker of a provider that is not taken is registered with everything the

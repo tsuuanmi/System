@@ -16,7 +16,7 @@ import { ApiError, operations, workView, type Input, type WorkView } from '@syst
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
 import { inertMentions, publicationBody, rendersMention, repositoryPaths, roundComment } from '../src/publish.ts'
 import { fold } from '../src/record.ts'
-import { workflows } from '../src/workflows.ts'
+import { expandPools, workflows } from '../src/workflows.ts'
 import { readState, updateState, writeState } from './fixtures/ghstate.ts'
 import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService } from '../src/index.ts'
 
@@ -1862,6 +1862,7 @@ test('a research round is asked for with a Project that names a destination, and
   await start(undefined, [], true)
   const again = registerWorker('research/1', ['research.investigate', 'citations.note', 'research.synthesis', 'citations.quote', 'citations.gate'])
   t.after(again)
+  t.after(registerWorker('pages/1', ['research.investigate']))
 
   const text = `Result: GET /v1/messages works.\nRead ${homedir()}/notes/x.txt and /v1/models.\nNever quote the private line of the Memory.\n`
   behave.worker = async request => ({ status: 'succeeded', text, model: 'model-x' })
@@ -1885,7 +1886,7 @@ test('a research round is asked for with a Project that names a destination, and
   assert.ok(body.includes(`- Task: \`${done.task}\``))
   for (const step of done.steps) {
     const attempt = step.attempts.findLast(a => a.output)
-    if (attempt) assert.ok(body.includes(`- ${step.id} (research/1, model-x): \`${attempt.output}\``), step.id)
+    if (attempt) assert.ok(body.includes(`- ${step.id} (${attempt.worker}, model-x): \`${attempt.output}\``), step.id)
   }
   assert.ok(body.includes(`- Result: \`${done.result}\``))
   assert.ok(body.includes(`\`system work show --work ${done.id}\` and \`system artifact read --artifact <Artifact ID>\``))
@@ -2019,7 +2020,7 @@ test('a replay is never published, whatever the workspace names, and a review or
 test('publication renders a summary without criteria as inert text', () => {
   const at = '2026-12-20T00:00:00.000Z'
   const state = fold({ id: 'w-summary', events: [
-    { type: 'admitted', at, key: 'key', request: 'request', workflow: workflows.brainstorm!, task: 'task' },
+    { type: 'admitted', at, key: 'key', request: 'request', workflow: expandPools(workflows.brainstorm!, () => []), task: 'task' },
     { type: 'dispatched', at, step: 'idea-a', attempt: 'attempt', worker: 'fake/1' },
     { type: 'observed', at, step: 'idea-a', attempt: 'attempt', status: 'succeeded', summary: '@someone fixes #12 <b>summary</b>' },
   ] })
@@ -2105,10 +2106,12 @@ test('the report reads each recorded pull request from the git host once, stores
 })
 
 
-test('research owns seven steps and sends its reports to two providers before synthesizing checked texts', async t => {
+test('research asks one report of each provider in its pool at once, each from that provider, before synthesizing checked texts', async t => {
+  await ctx.fiber.dispose()
+  await start(3)
   const capabilities = ['research.investigate', 'research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']
   const dispatched: [string, string[]][] = []
-  const removers = capabilities.flatMap(capability => (capability === 'research.investigate' ? ['pages-a/1', 'pages-b/1'] : [`${capability}/1`]).map(ref => work.registerWorker({
+  const removers = capabilities.flatMap(capability => (capability === 'research.investigate' ? ['pages-c/1', 'pages-a/1', 'pages-a/2', 'pages-b/1'] : [`${capability}/1`]).map(ref => work.registerWorker({
     ref, runtime: 'fake', capabilities: [capability], run: request => {
       dispatched.push([request.step, [capability]])
       seen.worker.push(request)
@@ -2116,23 +2119,39 @@ test('research owns seven steps and sends its reports to two providers before sy
     },
   })))
   t.after(() => removers.forEach(remove => remove()))
-  behave.worker = async request => ({ status: 'succeeded', text: `Text of ${request.step}` })
-  const receipt = await work.submit({ workflow: 'research', task: { title: 'Question', goal: 'Outside sources', decides: 'Choose a course', evidence: 'Opened pages' } })
+  let running = 0
+  let most = 0
+  behave.worker = async request => {
+    if (!request.step.endsWith('.report')) return { status: 'succeeded', text: `Text of ${request.step}` }
+    most = Math.max(most, ++running)
+    await new Promise(resolve => setTimeout(resolve, 100))
+    running--
+    return { status: 'succeeded', text: `Text of ${request.step}` }
+  }
+  const question = { title: 'Question', goal: 'Outside sources', decides: 'Choose a course', evidence: 'Opened pages' }
+  const receipt = await work.submit({ workflow: 'research', task: question })
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
-  assert.equal(done.workflow.version, 6)
-  assert.deepEqual(dispatched, [
-    ['lane-a.report', ['research.investigate']], ['lane-a.citations', ['citations.note']],
-    ['lane-b.report', ['research.investigate']], ['lane-b.citations', ['citations.note']],
-    ['synthesis', ['research.synthesis']], ['quotations', ['citations.quote']], ['citations', ['citations.gate']],
-  ])
-  assert.notEqual(done.steps[0]!.attempts[0]!.worker!.split('/')[0], done.steps[2]!.attempts[0]!.worker!.split('/')[0])
-  assert.deepEqual(seen.worker.find(request => request.step === 'synthesis')!.inputs?.map(({ step, text }) => ({ step, text })), [
-    { step: 'lane-a.citations', text: 'Text of lane-a.citations' },
-    { step: 'lane-b.citations', text: 'Text of lane-b.citations' },
-  ])
-  assert.deepEqual(seen.worker.find(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', 'lane-a.citations', 'lane-b.citations'])
+  assert.equal(done.workflow.version, 7)
+  assert.equal(most, 3, 'the three reports run at once')
+  const members = ['pages-a', 'pages-b', 'pages-c']
+  assert.deepEqual(new Set(dispatched.slice(0, 3).map(([step]) => step)), new Set(members.map(member => `${member}.report`)))
+  assert.deepEqual(dispatched.slice(-3), [['synthesis', ['research.synthesis']], ['quotations', ['citations.quote']], ['citations', ['citations.gate']]])
+  for (const member of members) assert.equal(done.steps.find(step => step.id === `${member}.report`)!.attempts[0]!.worker!.split('/')[0], member)
+  assert.deepEqual(seen.worker.find(request => request.step === 'synthesis')!.inputs?.map(({ step, text }) => ({ step, text })), members.map(member => ({ step: `${member}.citations`, text: `Text of ${member}.citations` })))
+  assert.deepEqual(seen.worker.find(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', ...members.map(member => `${member}.citations`)])
   assert.deepEqual(seen.worker.find(request => request.step === 'citations')!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'quotations', text: 'Text of quotations' }])
+
+  // A report that fails ends the Work only once the reports still running have ended.
+  behave.worker = async request => {
+    if (request.step === 'pages-b.report') return { status: 'failed', reason: 'no page opened' }
+    await new Promise(resolve => setTimeout(resolve, request.step.endsWith('.report') ? 200 : 0))
+    return { status: 'succeeded', text: `Text of ${request.step}` }
+  }
+  const failed = await finished((await work.submit({ workflow: 'research', task: { ...question, title: 'Another question' } })).work)
+  assert.equal(failed.status, 'failed')
+  assert.match(failed.reason!, /step pages-b\.report failed: no page opened/)
+  assert.deepEqual(failed.steps.filter(step => step.id.endsWith('.report')).map(step => step.attempts.map(attempt => attempt.status)), [['succeeded'], ['failed'], ['succeeded']])
 })
 
 

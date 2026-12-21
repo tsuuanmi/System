@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fold, nextMove, recordSchema, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
-import { parseWorkflow, workflows } from '../src/workflows.ts'
+import { expandPools, parseWorkflow, workflows } from '../src/workflows.ts'
 
 const at = '2026-12-19T00:00:00.000Z'
 const BASE = 'a'.repeat(40)
@@ -12,7 +12,7 @@ const base = { repository: '/repo', commit: BASE, tree: 'b'.repeat(40) }
 const change = { repository: '/repo', commit: CANDIDATE, tree: 'd'.repeat(40), parent: BASE }
 const check = { name: 'check', run: 'node --test', timeoutSeconds: 60 }
 
-const admitted: Admitted = { type: 'admitted', at, key: 'k', request: 'r', workflow: workflows.development!, repository: '/repo', base, task: 'sha256:task', check }
+const admitted: Admitted = { type: 'admitted', at, key: 'k', request: 'r', workflow: expandPools(workflows.development!, () => []), repository: '/repo', base, task: 'sha256:task', check }
 const dispatched = (step: string): Extract<Later, { type: 'dispatched' }> => ({ type: 'dispatched', at, step, attempt: `w.${step}.1`, ...(step === 'implement' ? { worker: 'claude-code/1' } : {}) })
 const observed: Later = { type: 'observed', at, step: 'implement', attempt: 'w.implement.1', status: 'succeeded', change }
 const verified = (verdict: 'pass' | 'fail'): Later => ({
@@ -100,11 +100,29 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(text + '  - id: a\n    kind: check\n', '/w/one.yml'), /one\.yml[^]*distinct/)
   assert.throws(() => parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }), '/w/one.yml'), /one\.yml[^]*kind/)
   assert.deepEqual(Object.keys(workflows), ['brainstorm', 'development', 'investigate', 'research', 'review'], 'the Workflows distributed with the Host are the files of the package')
-  assert.deepEqual([workflows.investigate!.version, workflows.research!.version], [3, 6])
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version], [3, 7])
+})
+
+test('a pool becomes one member per provider at admission: its first step goes to that provider, and a read of the pool reads every member', () => {
+  const pool = { id: 'lanes', kind: 'pool', min: 2, steps: [
+    { id: 'report', kind: 'worker', capability: 'x.report', produces: 'text' },
+    { id: 'note', kind: 'worker', capability: 'x.note', produces: 'text', reads: ['report'] },
+  ] }
+  const end = { id: 'end', kind: 'worker', capability: 'x.end', produces: 'text', reads: ['lanes'] }
+  const file = parseWorkflow(fileText('one', [pool, end]), '/w/one.yml')
+  const asked: string[] = []
+  const member = (provider: string) => [
+    { id: `${provider}.report`, kind: 'worker', capability: 'x.report', produces: 'text', provider },
+    { id: `${provider}.note`, kind: 'worker', capability: 'x.note', produces: 'text', reads: [`${provider}.report`] },
+  ]
+  assert.deepEqual(expandPools(file, capability => (asked.push(capability), ['q', 'p'])).steps, [...member('p'), ...member('q'), { ...end, reads: ['p.note', 'q.note'] }])
+  assert.deepEqual(asked, ['x.report'])
+  assert.throws(() => expandPools(file, () => ['p']), /the pool lanes needs 2 providers with x\.report; this Host has 1: p/)
+  assert.throws(() => parseWorkflow(fileText('one', [pool, { ...end, reads: ['report'] }]), '/w/one.yml'), /one\.yml[^]*reads/)
 })
 
 test('a prose record carries outputs and ordered reads, then finishes without integration', () => {
-  const first = { type: 'admitted', at, key: 'p', request: 'p', workflow: workflows.brainstorm, task: 'task' }
+  const first = { type: 'admitted', at, key: 'p', request: 'p', workflow: expandPools(workflows.brainstorm!, () => []), task: 'task' }
   const record = recordSchema.parse({ id: 'w', events: [first] })
   for (const step of ['idea-a', 'idea-b', 'synthesis']) {
     const state = fold(record)

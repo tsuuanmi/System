@@ -78,6 +78,8 @@ repository at a pinned commit. Both take a Task with required `title` (one line)
 
 For `research`, give Accounts the capabilities `research.investigate` and
 `research.synthesis` whose Workers can open pages: today the website Workers.
+Every provider with an Account that offers `research.investigate` writes one report,
+and at least two must: to add a source or take one away, change that capability, not the Workflow.
 System grants no extra tools to an Account ([Runtime tools](../../packages/runtime/README.md)).
 Submit with `system work submit --workflow research --task question.yml`.
 The Host refuses `repository` and `ref`. Optionally give `--project <name>`, an
@@ -98,7 +100,7 @@ Read either kind's last text Artifact through `work.show`'s `result` and `artifa
 Both reports open with what the sources support for `decides`, then an `Evidence:`
 line (`found`, `partly found` or `not found`), and close with `Findings`: proposals
 resting on supporting passages, or that no change is suggested. No program reads these lines.
-For research, the synthesis reads both lanes' reports with their citation blocks and
+For research, the synthesis reads every provider's report with their citation blocks and
 keeps the found passages of the claims it keeps by label; a deterministic `quotations` step writes each
 passage and its address in its place. The deterministic
 [citation Workers](../../packages/verification/README.md#citation-workers) fetch public

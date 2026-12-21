@@ -59,7 +59,7 @@ text from `inputs`, and return it unchanged followed by their result block.
   a block inside the report gives none, and the checked text is what stands before that block. The
   passage and address are read from the checked text by the label's number, not from the block. A
   label that no given block lists as found fails the step and the reason names it. `research` runs
-  it after `synthesis`, reading `synthesis`, `lane-a.citations` and `lane-b.citations`, so the
+  it after `synthesis`, reading `synthesis` and every `<provider>.citations`, so the
   synthesis never writes a quotation, and the gate checks the result.
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white
