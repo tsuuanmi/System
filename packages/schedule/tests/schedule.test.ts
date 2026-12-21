@@ -6,8 +6,10 @@ import { call, socketPath } from '@system/api/socket'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
-import { ApiError, type Params, type Receipt, type WorkView } from '@system/api'
+import { ApiError, type Params, type Receipt, type Result, type WorkView } from '@system/api'
 import { createSchedules, parseCalendar } from '../src/index.ts'
 
 const declaration = { name: 'nightly', project: 'P', workflow: 'research', at: '*-*-* 0/3:00:00', tier: 'standard', round: 66 }
@@ -23,15 +25,18 @@ function site(t: TestContext) {
 test('settings refuse unknown fields, duplicate names, missing required fields and invalid values with the Schedule named', t => {
   const { home } = site(t)
   const io = { home, work: { submit: async (): Promise<Receipt> => { throw new Error('not called') }, show: (): WorkView | undefined => undefined }, now: () => 0, calendar: async () => '' }
+  const service = createSchedules({ schedules: [declaration] }, io)
+  assert.equal(typeof service.validate, 'function', 'the Schedule service offers configuration validation')
   for (const bad of [
     { ...declaration, budget: 1 },
     ...['name', 'project', 'workflow', 'at'].map(key => Object.fromEntries(Object.entries(declaration).filter(([field]) => field !== key))),
     ...[{ name: 'Bad' }, { name: 'a'.repeat(41) }, { name: 'a--b' }, { project: '../P' }, { round: 0 }, { round: 1.5 }, { round: '66' }, { tier: 'other' }].map(patch => ({ ...declaration, ...patch })),
   ]) {
+    assert.throws(() => service.validate({ schedules: [bad] }), (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `), JSON.stringify(bad))
     assert.throws(() => createSchedules({ schedules: [bad] }, io), (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `), JSON.stringify(bad))
   }
   assert.throws(() => createSchedules({ schedules: [declaration, declaration] }, io), /Schedule nightly: .*twice/)
-  assert.doesNotThrow(() => createSchedules({ schedules: [declaration] }, io))
+  assert.doesNotThrow(() => service.validate({ schedules: [declaration] }))
 })
 
 // Parsing the UTC line avoids interpreting the machine's local abbreviation.
@@ -262,19 +267,32 @@ test('an uncertain admission resumes its saved request and key after restart; a 
 })
 
 
-test('the real Profile fires an overdue Schedule as a Work of its Project, serves its reasons and lists its Work in host.status', { timeout: 60_000 }, async t => {
+test('the real Profile fires Schedules, refuses invalid edits before stopping, recovers a failed reload and drains a pending Firing', { timeout: 60_000 }, async t => {
+  let stopHost: (() => Promise<void>) | undefined
+  // Stop the Host before deleting files that its active rows may still use.
+  t.after(() => stopHost?.())
   const { home, questions, state } = site(t)
   const attempts = mkdtempSync(join(tmpdir(), 'system-schedule-attempts-'))
   t.after(() => rmSync(attempts, { recursive: true, force: true }))
   // Fix the child Host's clock as well as its calendar output.
   const clock = join(home, 'clock.mjs')
-  writeFileSync(clock, "Date.now = () => Date.parse('2026-12-21T00:00:00.000Z')\n")
+  writeFileSync(join(home, 'now.json'), JSON.stringify('2026-12-21T00:00:00.000Z'))
+  const settingsFixture = pathToFileURL(resolve(import.meta.dirname, '../../host/tests/fixtures/schedule-settings.ts')).href
+  writeFileSync(clock, `import { readFileSync } from 'node:fs'
+import { registerHooks } from 'node:module'
+Date.now = () => Date.parse(JSON.parse(readFileSync(${JSON.stringify(join(home, 'now.json'))}, 'utf8')))
+registerHooks({ resolve(specifier, context, next) {
+  if (specifier === '../src/settings.ts' && context.parentURL.endsWith('/host/bin/host.ts')) return { url: ${JSON.stringify(settingsFixture)}, shortCircuit: true }
+  return next(specifier, context)
+} })
+`)
   const bin = join(home, 'bin')
   mkdirSync(bin)
-  writeFileSync(join(bin, 'systemd-analyze'), `#!${process.execPath}\nif (process.argv.length !== 4 || process.argv[2] !== 'calendar') process.exit(2)\nif (process.argv[3] === 'wrong') { process.stderr.write(process.env.SYSTEMD_LOG_COLOR === '0' ? 'Failed to parse calendar specification' : String.fromCharCode(27) + '[0;1;31mFailed to parse calendar specification' + String.fromCharCode(27) + '[0m'); process.exit(1) }\nconsole.log('Next elapse: Tue 2999-01-01 00:00:00 UTC')\n`, { mode: 0o755 })
+  writeFileSync(join(bin, 'systemd-analyze'), `#!${process.execPath}\nif (process.argv.length !== 4 || process.argv[2] !== 'calendar') process.exit(2)\nif (process.argv[3] === 'wrong') { process.stderr.write(process.env.SYSTEMD_LOG_COLOR === '0' ? 'Failed to parse calendar specification' : String.fromCharCode(27) + '[0;1;31mFailed to parse calendar specification' + String.fromCharCode(27) + '[0m'); process.exit(1) }\nconst year = Math.max(2999, Number(JSON.parse(require('node:fs').readFileSync(${JSON.stringify(join(home, 'now.json'))}, 'utf8')).slice(0, 4)) + 1)\nconsole.log('Next elapse: Tue ' + year + '-01-01 00:00:00 UTC')\n`, { mode: 0o755 })
   mkdirSync(join(home, 'schedules'))
   writeFileSync(state, JSON.stringify({ next: 0, at: 'daily', nextAt: '2000-01-01T00:00:00.000Z' }))
   writeFileSync(join(questions, 'a.yml'), `title: Scheduled proposal\ngoal: 'FAKE {"mode":"text","text":"A proposal."}'\n`)
+  writeFileSync(join(questions, 'c.yml'), `title: Another proposal\ngoal: 'FAKE {"mode":"text","text":"Another proposal."}'\n`)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TEST: stand-in\n', { mode: 0o600 })
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([
     { id: 'work', config: { workspaces: [{ name: 'P', path: home, check: { name: 'unused', run: 'node --test' } }] } },
@@ -289,13 +307,13 @@ test('the real Profile fires an overdue Schedule as a Work of its Project, serve
   })
   let stderr = ''
   child.stderr.on('data', chunk => { stderr += chunk })
-  t.after(async () => {
+  stopHost = async () => {
     if (child.exitCode !== null || child.signalCode !== null) return
     const ended = new Promise<void>(done => child.once('exit', () => done()))
     child.kill('SIGTERM')
     const timeout = setTimeout(() => child.kill('SIGKILL'), 10_000)
     try { await ended } finally { clearTimeout(timeout) }
-  })
+  }
   await Promise.race([
     once(child.stdout, 'data', { signal: t.signal }),
     once(child, 'exit', { signal: t.signal }).then(([code]) => { throw new Error(`Host exited ${code}: ${stderr}`) }),
@@ -326,6 +344,82 @@ test('the real Profile fires an overdue Schedule as a Work of its Project, serve
   assert.equal((await call(socketPath(home), 'work.list', {})).works.length, 1)
   const ended = await call(socketPath(home), 'host.status', {})
   assert.deepEqual(ended.schedules.find(s => s.name === 'nightly')!.last, { work: view.id, status: 'succeeded', retry: false })
+  const patchPath = join(home, 'cordis.patch.yml')
+  const good = readFileSync(patchPath, 'utf8')
+  const refused = JSON.parse(good)
+  refused.find((row: { id: string }) => row.id === 'schedule').config.schedules[0].unexpected = true
+  async function waitFor(predicate: (s: Result<'host.status'>) => boolean, reason: string) {
+    let s = await call(socketPath(home), 'host.status', {})
+    const deadline = performance.now() + 10_000
+    while (!predicate(s) && performance.now() < deadline) {
+      t.signal.throwIfAborted()
+      await delay(50, undefined, { signal: t.signal })
+      s = await call(socketPath(home), 'host.status', {})
+    }
+    assert.ok(predicate(s), `${reason}: ${JSON.stringify(s)}`)
+    return s
+  }
+  let lastWork = view.id
+  for (const [contents, reason, year] of [[JSON.stringify(refused), /nightly.*unknown field unexpected/, 3000], ['[', /failed to parse/, 4000]] as const) {
+    const before = readFileSync(join(home, 'settings-events.jsonl'), 'utf8')
+    writeFileSync(patchPath, contents)
+    await waitFor(s => reason.test(s.settings?.reason ?? ''), 'refused edit is reported')
+    assert.equal(readFileSync(join(home, 'settings-events.jsonl'), 'utf8'), before, 'invalid settings neither stop nor reconcile the row')
+    writeFileSync(join(home, 'now.json'), JSON.stringify(`${year}-01-01T00:00:00.000Z`))
+    const fired = await waitFor(s => {
+      const last = s.schedules.find(entry => entry.name === 'nightly')?.last
+      return last !== undefined && last.work !== lastWork && last.status === 'succeeded'
+    }, 'Schedules keep firing under a refused edit')
+    assert.match(fired.settings!.reason!, reason)
+    lastWork = fired.schedules.find(entry => entry.name === 'nightly')!.last!.work
+  }
+  writeFileSync(patchPath, good)
+  await waitFor(s => s.settings?.reason === undefined, 'repair clears the refusal')
+
+  const changed = JSON.parse(good)
+  changed.find((row: { id: string }) => row.id === 'schedule').config.schedules[0].at = 'hourly'
+  writeFileSync(join(home, 'fail-reconcile'), '')
+  writeFileSync(patchPath, JSON.stringify(changed))
+  await waitFor(s => /injected pre-apply reconcile failure/.test(s.settings?.reason ?? ''), 'failed reconcile is reported')
+  writeFileSync(join(home, 'now.json'), JSON.stringify('5000-01-01T00:00:00.000Z'))
+  const recovered = await waitFor(s => {
+    const last = s.schedules.find(entry => entry.name === 'nightly')?.last
+    return last !== undefined && last.work !== lastWork && last.status === 'succeeded' && s.schedules.find(entry => entry.name === 'nightly')?.nextAt === '5001-01-01T00:00:00.000Z'
+  }, 'Schedules keep firing after a pre-apply reconcile failure')
+  assert.match(recovered.settings!.reason!, /injected pre-apply reconcile failure/)
+  assert.equal(recovered.ready, true)
+
+  const eventsPath = join(home, 'settings-events.jsonl')
+  const events = (): { event: string; key?: string; work?: string }[] => readFileSync(eventsPath, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  const beforePending = JSON.parse(readFileSync(state, 'utf8'))
+  const count = (await call(socketPath(home), 'work.list', {})).works.length
+  const hold = join(home, 'hold-admission')
+  writeFileSync(hold, '')
+  writeFileSync(join(home, 'now.json'), JSON.stringify('6000-01-01T00:00:00.000Z'))
+  await waitFor(() => {
+    const disk = JSON.parse(readFileSync(state, 'utf8'))
+    return disk.pending?.firing === beforePending.next && events().some(event => event.key === `schedule/nightly/${beforePending.next}`)
+  }, 'Firing is durable and admitted with its receipt held')
+  const beforeReload = events().length
+  changed.find((row: { id: string }) => row.id === 'schedule').config.schedules[0].at = 'weekly'
+  writeFileSync(patchPath, JSON.stringify(changed))
+  try {
+    await waitFor(() => events().slice(beforeReload).some(event => event.event === 'stop'), 'reload waits for the held admission')
+    assert.deepEqual(events().slice(beforeReload).map(event => event.event), ['stop'], 'the row is not reconciled before its pending receipt')
+    assert.equal(JSON.parse(readFileSync(state, 'utf8')).next, beforePending.next, 'an unreceived admission does not advance the position')
+  } finally {
+    rmSync(hold, { force: true })
+  }
+  const reloaded = await waitFor(s => s.settings?.reason === undefined && JSON.parse(readFileSync(state, 'utf8')).at === 'weekly', 'cadence edit completes after the receipt')
+  const saved = JSON.parse(readFileSync(state, 'utf8'))
+  const submissions = events().filter(event => event.key === `schedule/nightly/${beforePending.next}`)
+  assert.equal(submissions.length, 1, 'reload submits the pending Firing exactly once')
+  assert.equal((await call(socketPath(home), 'work.list', {})).works.length, count + 1, 'one Work was admitted for the Firing')
+  assert.equal(saved.next, beforePending.next + 1, 'the position advances once')
+  assert.equal(saved.pending, undefined)
+  assert.equal(saved.last.firing, beforePending.next)
+  assert.equal(saved.last.work, submissions[0]!.work)
+  assert.equal(reloaded.schedules.find(entry => entry.name === 'nightly')!.last!.work, saved.last.work)
 })
 
 
