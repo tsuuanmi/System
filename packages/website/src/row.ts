@@ -86,6 +86,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
         ref: account.ref,
         runtime: spec.name,
         login,
+        ...(typeof account.provider === 'string' ? { provider: account.provider } : {}),
         concurrency: limit,
         capabilities: [...account.capabilities, ...Object.keys(models).map(tier => `tier.${tier}`)],
         settle: async () => true,
