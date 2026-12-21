@@ -534,7 +534,7 @@ stale like any other; a Worker that cannot be asked is taken as signed out for t
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
 (`quota`), its login is refused (`signed-out`), or the service behind it is
 overloaded or down (`overloaded`: a server fault, a timeout or a failed connection,
-as its row reports them). That says nothing about the Task.
+as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
 Out of quota makes the Worker `over` whatever its reading said: the reading of the
 result when it has a window at the ceiling, else one full window that resets in
 5 hours. Overloaded makes it `resting` for 10 minutes and keeps its reading. The step is open again and goes to the next Worker that has not tried it.

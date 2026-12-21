@@ -145,7 +145,10 @@ An Attempt whose login is out of quota, rate limited or refused ends `failed` wi
 `unavailable` set to `quota` or `signed-out`, which tells
 [`work`](../work/README.md#routing) to give the step to another Worker. The HTTP
 status the CLI reports (429, 401) decides it; the CLI's wording is read only where
-it reports none. A `tokenRef` that holds no value is `signed-out` too.
+it reports none. A 5xx status (529 is the Claude API's "overloaded") ends it with
+`unavailable: overloaded`: the step goes to another Worker and this one rests. A
+`tokenRef` that holds no value is `signed-out` too. Codex reports no status, and its
+overload is not told apart yet.
 
 **Quota.** Every run of the CLI prints one `rate_limit_event` line with the share
 used of each of the Account's windows (`five_hour`, `seven_day`) and when each
