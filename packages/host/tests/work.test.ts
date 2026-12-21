@@ -505,3 +505,62 @@ test('a review by another Account reads the pull request of a Work at its head a
   assert.deepEqual([git(repo, 'branch', '--list'), git(repo, 'status', '--porcelain'), git(repo, 'worktree', 'list').split('\n').length], [branches, '', 1], 'the review left the repository as it was')
   assert.equal(existsSync(join(repo, 'discard.txt')), false)
 })
+
+test('settings apply Schedule cadence live without restarting the Host or its Work', { timeout: 90_000 }, async t => {
+  const { home, repo } = site(t)
+  mkdirSync(join(home, 'bin'))
+  writeFileSync(join(home, 'bin', 'systemd-analyze'), `#!${process.execPath}
+if (process.argv.length !== 4 || process.argv[2] !== 'calendar') process.exit(2)
+console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999') + '-01-01 00:00:00 UTC')
+`, { mode: 0o755 })
+  const path = join(home, 'cordis.patch.yml')
+  const patches = JSON.parse(readFileSync(path, 'utf8'))
+  const plan = { name: 'nightly', project: 'repo', workflow: 'brainstorm', at: 'daily' }
+  const save = (plans: object[]) => writeFileSync(path, JSON.stringify([...patches, { id: 'schedule', config: { schedules: plans } }]))
+  save([plan])
+  const child = await serve(t, home)
+  const status = async () => {
+    const value = await call(socketPath(home), 'host.status', {})
+    assert.equal(value.rows.find(row => row.id === 'work')?.state, 'mounted', 'work stays mounted at every observation')
+    assert.equal(value.slots, 1, 'work configuration stays at its boot value')
+    return value
+  }
+  async function until(predicate: (value: Result<'host.status'>) => boolean, reason: string) {
+    let value = await status()
+    const deadline = Date.now() + 10_000
+    while (!predicate(value) && Date.now() < deadline) {
+      await new Promise(done => setTimeout(done, 50))
+      value = await status()
+    }
+    assert.ok(predicate(value), `${reason}: ${JSON.stringify(value)}`)
+    return value
+  }
+  await until(s => s.schedules[0]?.nextAt === '2998-01-01T00:00:00.000Z', 'initial calendar lookup')
+  const marker = join(home, 'worker-started.json')
+  const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Keep working during settings edits.', { ...adds, delayMs: 15_000, out: marker }) })
+  for (let waited = 0; !existsSync(marker) && waited < 10_000; waited += 50) await new Promise(done => setTimeout(done, 50))
+  assert.ok(existsSync(marker), 'the Worker started before editing settings')
+  save([{ ...plan, at: 'weekly' }])
+  const updated = await until(s => s.schedules[0]?.nextAt === '2999-01-01T00:00:00.000Z', 'the new cadence must apply within ten seconds')
+  assert.equal(updated.pid, child.pid)
+  assert.equal(updated.works.total, 1, 'changing cadence never fires the old time')
+  assert.equal((await call(socketPath(home), 'work.show', { work: receipt.work })).status, 'running')
+  save([{ ...plan, at: { __jsExpr: "'daily'" } }])
+  await until(s => s.schedules[0]?.nextAt === '2998-01-01T00:00:00.000Z', 'DSH expressions retain their meaning when applied live')
+  save([{ ...plan, name: 'newcomer', at: 'weekly' }])
+  await until(s => s.schedules.length === 1 && s.schedules[0]?.name === 'newcomer' && s.schedules[0]?.nextAt === '2999-01-01T00:00:00.000Z', 'add and remove Schedules live')
+  assert.ok(existsSync(join(home, 'schedules', 'nightly.json')), 'removed Schedule state remains')
+  patches[0].config.slots = 3
+  save([{ ...plan, name: 'newcomer', at: 'daily' }])
+  await until(s => s.settings?.pendingRestart.includes('work') === true && s.schedules[0]?.nextAt === '2998-01-01T00:00:00.000Z', 'other row settings wait while Schedule config applies')
+  const view = await finished(home, receipt.work)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.equal(view.steps[0]!.attempts.length, 1, 'the Work finishes in its original Attempt')
+  assert.equal((await status()).works.total, 1, 'no duplicate Work was submitted')
+  child.kill('SIGTERM')
+  assert.equal(await exited(child), 0)
+  await serve(t, home)
+  const restarted = await call(socketPath(home), 'host.status', {})
+  assert.equal(restarted.slots, 3)
+  assert.deepEqual(restarted.settings, { pendingRestart: [] })
+})

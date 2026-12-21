@@ -73,7 +73,11 @@ optional; a Round needs the Project's pull request destination. Use one Schedule
 per Topic. A Schedule name is unique, 1 to 40 lowercase letters or digits with
 single hyphens. Unknown keys, duplicate names and missing `name`, `project`,
 `workflow` or `at` refuse the row with the Schedule named. Settings are read at
-Host startup; the Profile's default list is empty.
+Host startup and the running Host applies edits to the `schedule` row's config
+within a few seconds; the Profile's default list is empty. Other rows and row
+lifecycle changes wait for a restart. `host.status.settings.pendingRestart` names
+them. A refused Schedule config or invalid YAML leaves the active Schedules
+running; `host.status.settings.reason` names the refusal until the file is fixed.
 
 **Write Questions.** Put `.yml` Task files of that Workflow in
 `<Host home>/projects/System/schedules/system-dependencies/`. Names determine
@@ -99,12 +103,13 @@ Question. Work outcomes and times are checked every second.
 The next time is kept in `<Host home>/schedules/<name>.json`. A Host returning
 after that time fires once for what it missed, however many times elapsed, and
 then asks systemd for its next time. A Schedule first seen waits for its first
-time. A changed `at` takes effect at restart: the stored time is discarded
+time. A changed `at` takes effect live: the stored time is discarded
 without a Firing for the earlier expression, and systemd supplies the new time.
 A stored time without its expression is discarded too; the position, last Work
 and pending request stay. A failed calendar lookup is tried again after a minute.
 The waits after calendar or uncertain admission errors are kept in memory, so a
 restart tries at once. They do not delay a failed Work's retry or other Schedules.
+Adding or removing a Schedule also takes effect live; removal leaves its state file.
 System writes only changed state in its home and makes no units. Keep a name's state;
 to start over use a new name, since old firing keys still find their Works.
 
@@ -115,7 +120,7 @@ Schedules firing. A Firing is not evidence that its Work finished.
 
 | Reason | What to do |
 | --- | --- |
-| systemd refuses the expression | Correct `at` in settings and restart the Host. Use one systemd calendar expression. |
+| systemd refuses the expression | Correct `at` in settings; the Host applies it live. Use one systemd calendar expression. |
 | The expression never elapses | Choose an expression with a future time in the machine's time zone. |
 | `systemd-analyze` cannot run | Install systemd's analysis tool and make it reachable on the Host's PATH. Calendar lookup is tried again. |
 | The Question directory is missing | Create the named Project's `schedules/<name>/` directory and add its Questions. |

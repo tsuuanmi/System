@@ -169,6 +169,15 @@ to that home before starting.
    preventing startup. The [`work` package](../../packages/work/README.md#config)
    owns the schema.
 
+Only the `schedule` row's config is applied live from `cordis.patch.yml`, within a
+few seconds, including changes to `at`, additions and removals. It does not
+interrupt running Work. Other rows (including `work` and Accounts), and row
+lifecycle changes, require the trial and restart below.
+`system host status` reports their row names in `settings.pendingRestart`; after
+a restart that list is empty. Invalid YAML or a refused Schedule config leaves
+the active Schedules running and reports `settings.reason` until the file is fixed.
+See [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
+
 3. **Try the settings before the restart.** Run the installed release's launcher
    directly: the installed `system` launcher fixes its Host home, so overriding
    its environment is not a boot trial. These commands copy only the edited
