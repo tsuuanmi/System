@@ -276,10 +276,11 @@ Work remain in sequence. Among available capable Workers it chooses the most
 Headroom; it does not wait for a better busy Worker. `WorkerPort.login` names the
 login, defaulting to the Worker's `ref`. `WorkerPort.concurrency` limits its running
 Attempts, defaulting to 1. Workers sharing a login share the smallest of their
-limits. A full login is not asked for quota. The Runtime rows expose this as
-[`maxConcurrentAttempts`](../runtime/README.md#accounts).
+limits. A full login is not asked for quota. The Runtime rows and the website rows
+expose this as `maxConcurrentAttempts`
+([Runtime](../runtime/README.md#accounts), [website](../website/README.md)).
 The controller takes `WorkerPort.concurrency` as given; the row validates it
-(the Runtime rows refuse values below 1 or not whole).
+(these rows refuse values below 1 or not whole).
 
 Works of one repository run side by side, each on its own pinned base and in its
 own worktree, with its own result branch. A path is approved only when listed.

@@ -128,8 +128,12 @@ test('the row is off without Accounts, registers each Account, and refuses inval
   assert.deepEqual(workers.map(w => [w.ref, w.runtime, w.capabilities]), [
     ['chatgpt-website/1', 'chatgpt-website', ['brainstorm.idea', 'tier.standard']],
   ])
+  const limits = chatgptWorkers({ maxConcurrentAttempts: 3, accounts: [accounts[0], { ...accounts[0], ref: 'chatgpt-website/2', maxConcurrentAttempts: 2 }] }, { credentials })
+  assert.deepEqual([workers[0]!.concurrency, ...limits.map(w => w.concurrency)], [1, 3, 2])
   for (const [config, field] of [
     [{ typo: 1 }, 'typo'],
+    [{ maxConcurrentAttempts: 0 }, 'maxConcurrentAttempts'],
+    [{ accounts: [{ ...accounts[0], maxConcurrentAttempts: 1.5 }] }, 'maxConcurrentAttempts'],
     [{ accounts: [{ ...accounts[0], typo: 1 }] }, 'typo'],
     [{ accounts: [{ ...accounts[0], ref: 'chatgpt/1' }] }, 'ref'],
     [{ accounts: [{ ...accounts[0], userAgent: '' }] }, 'User-Agent'],
@@ -248,6 +252,31 @@ test('one Account runs one Attempt at a time', { timeout: 10_000 }, async t => {
   assert.match(second.reason!, /already running/)
   release()
   assert.equal((await running).status, 'succeeded')
+})
+
+test('an Account runs as many Attempts at once as its limit allows, and frees a place however a turn ends', { timeout: 10_000 }, async t => {
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  let began = 0
+  let bothBegan!: () => void
+  const both = new Promise<void>(resolve => { bothBegan = resolve })
+  const { worker } = await setup(t, { config: { maxConcurrentAttempts: 2 }, turn: async res => {
+    if (++began <= 2) { if (began === 2) bothBegan(); await held }
+    defaultStream(res)
+  } })
+  const cancelled = new AbortController()
+  const first = worker.run(request({ signal: cancelled.signal }))
+  const second = worker.run(request({ attempt: 'w-2/idea/1' }))
+  await both
+  const third = await worker.run(request({ attempt: 'w-3/idea/1' }))
+  assert.equal(third.status, 'failed')
+  assert.match(third.reason!, /already running/)
+  cancelled.abort()
+  assert.equal((await first).status, 'cancelled')
+  const fourth = await worker.run(request({ attempt: 'w-4/idea/1' }))
+  assert.equal(fourth.status, 'succeeded', fourth.reason)
+  release()
+  assert.equal((await second).status, 'succeeded')
 })
 
 test('the unavailable classes are read from the website', { timeout: 10_000 }, async t => {

@@ -63,6 +63,8 @@ Its `ref` is `chatgpt-website/<number>`.
 | `accounts[].cookiesRef` | Credential name holding the signed-in browser's complete Cookie header. Required. |
 | `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]`. |
 | `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: auto }`. A mapped tier adds `tier.<tier>` to the capabilities. |
+| `maxConcurrentAttempts` | Whole number of at least 1, default 1: how many Attempts the row's Accounts each run at once. It is the Worker's `WorkerPort.concurrency`; a `run` that starts with that many in flight fails as already running. |
+| `accounts[].maxConcurrentAttempts` | The same for one Account; the row's value when unset. Accounts sharing a `cookiesRef` share the smallest limit. |
 | `timeoutMinutes` | Positive Attempt time limit, default 15; bounded to Node's timer range. |
 
 On `gemini-website` only `auto` is accepted for every tier. On `chatgpt-website` a
@@ -296,8 +298,8 @@ node --test packages/host/tests/boot.test.ts
 [`chatgpt.test.ts`](tests/chatgpt.test.ts) use a localhost website stand-in and
 fixed protocol inputs, without contacting Google or OpenAI. They cover config
 rejection, Account registration, text-only requests, streamed readback and
-reported model, send-once, unavailable classes, redaction, cancellation and one
-active Attempt per Account; `gemini.test.ts` also the sole XSRF retry, and
+reported model, send-once, unavailable classes, redaction, cancellation and the
+Attempts at once an Account allows; `gemini.test.ts` also the sole XSRF retry, and
 `chatgpt.test.ts` that the proof-of-work the stand-in issues is genuinely solved
 and that no Turnstile or `so` token is computed. The Host test boots the Profile
 in a temporary home and checks that both rows mount from their modules. These

@@ -58,7 +58,7 @@ async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, 
       if (req.headers.cookie !== COOKIE || parsed.querySignature !== SIGNATURE ||
           turn?.request?.clientTurnId !== turn?.clientTurnId || !turn?.request?.query?.text ||
           turn?.request?.enableTokenStreaming !== true || turn?.request?.isTemporaryChat !== true ||
-          req.headers['x-framework-xsrf-token'] !== `token-${tokens}`) {
+          !/^token-[1-9]/.test(String(req.headers['x-framework-xsrf-token']))) {
         res.writeHead(400).end('invalid request'); return
       }
       res.setHeader('Content-Type', 'application/json')
@@ -103,12 +103,16 @@ test('the row is off without Accounts, registers each Account, and refuses inval
     ['gemini-website/1', 'gemini-website', ['brainstorm.idea', 'brainstorm.synthesis', 'tier.standard']],
   ])
   assert.equal(workers[0]!.quota, undefined)
+  const limits = geminiWorkers({ maxConcurrentAttempts: 3, accounts: [accounts[0], { ...accounts[0], ref: 'gemini-website/2', maxConcurrentAttempts: 2 }] }, { credentials })
+  assert.deepEqual([workers[0]!.concurrency, ...limits.map(w => w.concurrency)], [1, 3, 2])
   for (const [config, field] of [
     [{ typo: 1 }, 'typo'],
     [{ accounts: [{ ...accounts[0], typo: 1 }] }, 'typo'],
     [{ accounts: [{ ...accounts[0], ref: 'gemini/1' }] }, 'ref'],
     [{ accounts: [{ ...accounts[0], cookiesRef: 'not a ref' }] }, 'cookiesRef'],
     [{ timeoutMinutes: 0 }, 'timeoutMinutes'],
+    [{ maxConcurrentAttempts: 0 }, 'maxConcurrentAttempts'],
+    [{ accounts: [{ ...accounts[0], maxConcurrentAttempts: 1.5 }] }, 'maxConcurrentAttempts'],
     [{ accounts: [...accounts, ...accounts] }, 'twice'],
   ] as const) assert.throws(() => geminiWorkers(config, { credentials }), new RegExp(field))
   for (const tier of ['economy', 'standard', 'frontier']) {
@@ -170,6 +174,35 @@ test('cancellation stops the request, the timeout bounds it, and an Account neve
     if (kind === 'timeout') assert.ok(result.usage!.durationMs! >= 500, 'a 0.01-minute (600 ms) timeout ran well over a constant; a timer may fire a little early')
     assert.equal(sent.length, 1)
   })
+})
+
+test('an Account runs as many Attempts at once as its limit allows, and frees a place however a turn ends', { timeout: 10_000 }, async t => {
+  const controller = new AbortController()
+  t.after(() => controller.abort())
+  let release!: () => void
+  const held = new Promise<void>(resolve => { release = resolve })
+  let began = 0
+  let bothBegan!: () => void
+  const both = new Promise<void>(resolve => { bothBegan = resolve })
+  const { worker } = await setup(t, (res, _seen, n) => {
+    if (n > 2) { res.end(JSON.stringify(frame('COMPLETED', 'Late answer.')) + ']'); return }
+    res.write(")]}'\n[" + JSON.stringify(frame('RUNNING', 'Still answering')) + ',')
+    if (++began === 2) bothBegan()
+    held.then(() => res.end(JSON.stringify(frame('COMPLETED', 'Held answer.')) + ']'))
+  }, COOKIE, { maxConcurrentAttempts: 2 })
+  const cancelled = new AbortController()
+  const first = worker.run(request({ signal: AbortSignal.any([controller.signal, cancelled.signal]) }))
+  const second = worker.run(request({ attempt: 'w-2/idea/1', signal: controller.signal }))
+  await both
+  const third = await worker.run(request({ attempt: 'w-3/idea/1' }))
+  assert.equal(third.status, 'failed')
+  assert.match(third.reason!, /already running/)
+  cancelled.abort()
+  assert.equal((await first).status, 'cancelled')
+  const fourth = await worker.run(request({ attempt: 'w-4/idea/1' }))
+  assert.equal(fourth.status, 'succeeded', fourth.reason)
+  release()
+  assert.equal((await second).status, 'succeeded')
 })
 
 test('a text step reads headers over 16 KiB and returns the streamed answer, reported mode and conversation ID', { timeout: 10_000 }, async t => {
