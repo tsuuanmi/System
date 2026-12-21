@@ -27,6 +27,10 @@ const LOST = '<REF>cite✦tools://web_search:9#0</REF>'
 const frames = (completed = true): unknown[] => [
   { heartbeat: {} },
   { op: 'set', chat: { id: CHAT, name: 'Untitled Chat' } },
+  // The system and user messages arrive completed; only the reply's own status ends the turn.
+  { op: 'set', message: { role: 'system', status: 'MESSAGE_STATUS_COMPLETED' } },
+  { op: 'set', mask: 'message', message: { role: 'user', status: 'MESSAGE_STATUS_COMPLETED' } },
+  { op: 'set', mask: 'message', message: { role: 'assistant', status: 'MESSAGE_STATUS_GENERATING' } },
   { op: 'set', mask: 'chat.lastRequest', chat: { id: CHAT, lastRequest: { options: { model: 'k28-instant' } } } },
   { op: 'set', mask: 'block.think', block: { id: '3', parentId: '2', think: { content: 'Thinking aloud.' } } },
   { op: 'set', mask: 'block.text', block: { id: '10', parentId: '', text: { content: 'It is a security' } } },
@@ -116,6 +120,8 @@ test('a refused or cut turn is classified, never repeated, and its chat is still
     ['rate limit', { chat: res => stream(res, frames(false), { error: { code: 'resource_exhausted', message: 'try later' } }) }, 'usage limit', 'quota', 1],
     ['usage reason', { chat: res => stream(res, frames(false), { error: { code: 'unknown', message: 'TEXT_USAGE_EXCEEDED' } }) }, 'usage limit', 'quota', 1],
     ['other', { chat: res => stream(res, frames(false), { error: { code: 'internal', message: 'LLM_UNAVAILABLE' } }) }, 'internal', undefined, 1],
+    ['reply failed', { chat: res => stream(res, [...frames(false), { op: 'set', mask: 'message.status', message: { status: 'MESSAGE_STATUS_INTERRUPTED' } }]) }, 'MESSAGE_STATUS_INTERRUPTED', undefined, 1],
+    ['block error', { chat: res => stream(res, [...frames(false), { op: 'set', block: { id: '10', error: { code: 'CONTENT_FILTERED' } } }, ...frames().slice(-2)]) }, 'CONTENT_FILTERED', undefined, 1],
   ]
   for (const [name, options, reason, unavailable, deletes] of cases) await t.test(name, async t => {
     const { worker, seen } = await setup(t, options)

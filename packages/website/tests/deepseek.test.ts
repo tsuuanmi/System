@@ -9,7 +9,7 @@ import { createServer, type ServerResponse } from 'node:http'
 import { test, type TestContext } from 'node:test'
 import type { WorkerRequest } from '@system/work'
 import { deepseekWorkers } from '../src/providers/deepseek/index.ts'
-import { sha3, solveChallenge } from '../src/providers/deepseek/protocol.ts'
+import { LARGEST_DIFFICULTY, sha3, solveChallenge } from '../src/providers/deepseek/protocol.ts'
 
 const TOKEN = 'deepseek-user-token-0123456789abcdef'
 const SESSION = 'session-0123'
@@ -22,11 +22,24 @@ const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
 // A challenge the website issued on 2026-12-21, and the nonce the website accepted for its kind.
 const LIVE = { algorithm: 'DeepSeekHashV1', challenge: '4a6b19e47fd2535a1cc30175db168e41a480c0dbd6fd82ec106632051ed9a74b', salt: 'dd3a0e1810abfe072a03', difficulty: 144000, expire_at: 1797832003555, signature: 's', target_path: '/api/v0/chat/completion' }
 
-test('DeepSeekHashV1 is SHA3-256 without its first round, and the answer is the nonce that hashes to the challenge', () => {
+const signal = new AbortController().signal
+
+test('DeepSeekHashV1 is SHA3-256 without its first round, and the answer is the nonce that hashes to the challenge', async () => {
   for (const text of ['', 'abc', 'x'.repeat(300)]) assert.equal(Buffer.from(sha3(Buffer.from(text))).toString('hex'), createHash('sha3-256').update(text).digest('hex'))
   assert.equal(Buffer.from(sha3(Buffer.from(`${LIVE.salt}_${LIVE.expire_at}_138338`), 1)).toString('hex'), LIVE.challenge)
-  assert.equal(solveChallenge({ ...LIVE, algorithm: 'DeepSeekHashV2' }), undefined)
-  assert.equal(solveChallenge({ ...LIVE, difficulty: 10_000_000 }), undefined, 'a difficulty far above the website\'s is not answered')
+  assert.equal(await solveChallenge({ ...LIVE, algorithm: 'DeepSeekHashV2' }, signal), undefined)
+  assert.equal(await solveChallenge({ ...LIVE, difficulty: 3 * LIVE.difficulty }, signal), undefined, 'a difficulty well above the website\'s is not answered')
+})
+
+test('a solve leaves the thread to other work and ends when the turn is stopped', { timeout: 10_000 }, async () => {
+  const stop = new AbortController()
+  const started = performance.now()
+  let fired = Infinity
+  setTimeout(() => { fired = performance.now() - started; stop.abort() }, 50)
+  // No nonce hashes to this challenge, so only the stop ends the search before it has tried them all.
+  await assert.rejects(solveChallenge({ ...LIVE, challenge: '0'.repeat(64), difficulty: LARGEST_DIFFICULTY }, stop.signal), { name: 'AbortError' })
+  assert.ok(fired < 250, `a 50 ms timer fired after ${Math.round(fired)} ms`)
+  assert.ok(performance.now() - started < 500, 'the search ended soon after the stop')
 })
 
 const json = (res: ServerResponse, body: unknown, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
@@ -113,6 +126,9 @@ test('a refused or cut turn is classified, never repeated, and its chat is still
   const cases: [string, Options, string, string | undefined][] = [
     ['cut', { completion: res => sse(res, searchStream('')) }, 'ended with status WIP', undefined],
     ['invalid token', { completion: res => json(res, { code: 40003, msg: 'Invalid Token', data: null }) }, 'signed out', 'signed-out'],
+    ['unauthorized', { completion: res => { res.writeHead(401).end() } }, 'signed out', 'signed-out'],
+    ['forbidden', { completion: res => { res.writeHead(403).end() } }, 'signed out', 'signed-out'],
+    ['no text', { completion: res => sse(res, searchStream().filter(line => !/RESPONSE|"v":"\[reference|" release"/.test(line))) }, 'without text', undefined],
     ['limit', { completion: res => { res.writeHead(429).end() } }, 'usage limit', 'quota'],
     ['WAF', { completion: res => { res.writeHead(202, { 'x-amzn-waf-action': 'challenge' }).end() } }, 'WAF challenge', undefined],
     ['busy', { completion: res => json(res, { code: 0, msg: '', data: { biz_code: 3, biz_msg: 'server busy' } }, 200) }, 'server busy', undefined],
@@ -126,10 +142,14 @@ test('a refused or cut turn is classified, never repeated, and its chat is still
     assert.equal(posts['/api/v0/chat/completion']!.length, 1)
     assert.equal(posts['/api/v0/chat_session/delete']!.length, 1)
   })
-  await t.test('no session, nothing to delete', async t => {
-    const { worker, posts } = await setup(t, { create: res => json(res, { code: 40002, msg: 'Missing Token', data: null }) })
+  for (const [name, create, reason] of [
+    ['signed out', (res: ServerResponse) => json(res, { code: 40002, msg: 'Missing Token', data: null }), 'signed out'],
+    ['no session ID', (res: ServerResponse) => json(res, ok({ chat_session: {} })), 'created no chat session'],
+  ] as const) await t.test(`${name}: no session, nothing to delete`, async t => {
+    const { worker, posts } = await setup(t, { create })
     const result = await worker.run(request())
-    assert.equal(result.unavailable, 'signed-out')
+    assert.match(result.reason!, new RegExp(reason))
+    assert.equal(posts['/api/v0/chat/create_pow_challenge'], undefined)
     assert.equal(posts['/api/v0/chat_session/delete'], undefined)
   })
 })

@@ -124,7 +124,11 @@ take one token each, under names such as `DEEPSEEK_WEBSITE_TOKEN_1` and
 credentials already in this file. For further Accounts use `_2` and `_3`, each named
 by its own Account entry. The DSH
 credentials service resolves the reference anew for every Attempt. No cookie
-scanning, browser login, challenge solving or cookie refresh is performed.
+scanning or browser login is performed, no credential is written back, and no
+Turnstile, `so`, WAF, JavaScript or attestation challenge is answered. Two things
+a web client does are done: the ChatGPT and DeepSeek rows compute the
+proof-of-work their website sets, and the Kimi row exchanges its token for a
+short-lived access token at every turn.
 When an Attempt reports `signed-out`, sign in again in the browser and replace
 that Account’s credential with the fresh complete Cookie header. Keep the same
 Account reference; the credentials service reloads the file for later Attempts.
@@ -265,9 +269,11 @@ signed in.
    Its algorithm, `DeepSeekHashV1`, is SHA3-256 whose Keccak permutation leaves
    out the first of its 24 rounds; the Worker searches for the number below the
    challenge's difficulty whose hash of `<salt>_<expire_at>_<number>` is the
-   challenge, as the web client does (about 2 seconds). A challenge with another
-   algorithm, a malformed hash or a difficulty above 2,000,000 fails before the
-   turn is sent.
+   challenge, as the web client does. The website asked for 144,000 on
+   2026-12-21, a search of about 2 seconds. The search gives the Host's thread
+   back after every thousand numbers and stops when the Attempt is cancelled or
+   times out. A challenge with another algorithm, a malformed hash or a
+   difficulty above 300,000 fails before the turn is sent.
 3. `POST /api/v0/chat/completion` sends the prompt with the answer in the
    `x-ds-pow-response` header. The mode sets the website's two switches:
    `chat` (neither), `think` (DeepThink), `search` (Search) and `think-search`
@@ -336,6 +342,14 @@ Account. DeepSeek answered `chat` in 4.2 seconds and `think-search` in 11.2
 seconds with its citations as addresses, and its session was deleted. Kimi
 answered `k28-instant` in 2.3 seconds and `k28-instant:low` with search in 44
 seconds with its citations as addresses, and its chat was deleted.
+
+The Coordinator then ran one Work per row through a scratch Host. DeepSeek
+answered in `search` in 7.2 seconds. Kimi failed in 0.4 seconds as `quota`
+before any chat was made: the stream ended with `resource_exhausted`, reason
+`REASON_SERVER_OVERLOADED_FOR_FREE_USER`, and the website's paywall named a
+five-hour credit limit (`credit_5h_limit`). A free Kimi Account therefore has a
+limit over five hours, beyond its monthly credits; how much a turn spends of it
+was not measured.
 Nothing beyond these observations was measured.
 
 ## Known limits

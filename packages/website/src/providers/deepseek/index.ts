@@ -55,7 +55,7 @@ async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: s
   kept.conversation = session
   try {
     const challenge = (await data(await call('/api/v0/chat/create_pow_challenge', { target_path: '/api/v0/chat/completion' }, o.signal)))?.challenge as Challenge | undefined
-    const answer = challenge && solveChallenge(challenge)
+    const answer = challenge && await solveChallenge(challenge, o.signal)
     if (answer === undefined) throw new WebsiteError('the website asked for a proof-of-work this Worker does not answer; the turn was not sent')
     const [thinking, search] = MODES[o.mode as keyof typeof MODES]
     // Sent once: a cut stream or a server fault is reported, never repeated.

@@ -73,7 +73,8 @@ function fold(frame: any, answer: KimiAnswer): void {
       .map((item: any) => item?.search?.base?.url).filter((url: unknown): url is string => typeof url === 'string' && /^https?:\/\//.test(url) && URL.canParse(url))
     answer.references.set(reference.matchedText, urls)
   }
-  if (message?.status === 'MESSAGE_STATUS_COMPLETED' && message.role !== 'user' && frame.mask === 'message.status') answer.completed = true
+  // The system and user messages arrive whole and completed (mask `message`); only the reply's status frame ends the turn.
+  if (message?.status === 'MESSAGE_STATUS_COMPLETED' && frame.mask === 'message.status') answer.completed = true
   if (typeof message?.status === 'string' && /FAILED|INTERRUPTED/.test(message.status)) answer.errors.push({ code: message.status, message: '' })
 }
 

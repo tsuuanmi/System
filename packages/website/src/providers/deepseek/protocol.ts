@@ -70,15 +70,25 @@ export function sha3(bytes: Uint8Array, firstRound = 0): Uint8Array {
 
 export interface Challenge { algorithm: string; challenge: string; salt: string; signature: string; difficulty: number; expire_at: number; target_path: string }
 
-/** The largest difficulty answered: the website asks for 144000; a much larger one would hold the Host's thread too long. */
-export const LARGEST_DIFFICULTY = 2_000_000
+/** The largest difficulty answered: the website asked for 144000 on 2026-12-21 (about 2 seconds); this bounds a search to about 4. */
+export const LARGEST_DIFFICULTY = 300_000
 
-/** The nonce below the difficulty whose DeepSeekHashV1 of `<salt>_<expire_at>_<nonce>` is the challenge, or undefined. */
-export function solveChallenge(c: Challenge): number | undefined {
+/** Nonces tried between two turns of the event loop: about 15 milliseconds of hashing. */
+const BATCH = 1_000
+
+/**
+ * The nonce below the difficulty whose DeepSeekHashV1 of `<salt>_<expire_at>_<nonce>` is the challenge, or
+ * undefined. The search gives the thread back to the Host after every batch, and rejects once the signal is aborted.
+ */
+export async function solveChallenge(c: Challenge, signal: AbortSignal): Promise<number | undefined> {
   if (c.algorithm !== 'DeepSeekHashV1' || !/^[0-9a-f]{64}$/.test(c.challenge) || !(c.difficulty > 0 && c.difficulty <= LARGEST_DIFFICULTY)) return undefined
   const target = Buffer.from(c.challenge, 'hex')
   const prefix = `${c.salt}_${c.expire_at}_`
   for (let nonce = 0; nonce < c.difficulty; nonce++) {
+    if (nonce % BATCH === 0) {
+      await new Promise(resolve => setImmediate(resolve))
+      signal.throwIfAborted()
+    }
     if (target.equals(sha3(Buffer.from(prefix + nonce), 1))) return nonce
   }
   return undefined

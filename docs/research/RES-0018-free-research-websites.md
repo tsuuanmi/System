@@ -79,10 +79,12 @@ the website's own web protocol, as a website Worker would.
 
 None of the five answers a turn without an Account, so each Worker needs an
 operator-made Account, free where the website allows it. Each new row was run
-once through its adapter, not through a Host: DeepSeek in 4.2 seconds (`chat`)
-and 11.2 seconds (`think-search`), Kimi in 2.3 seconds (`k28-instant`) and 44
-seconds (`k28-instant:low` with search). Both deleted the chat they created. No
-allowance was measured.
+once through its adapter: DeepSeek in 4.2 seconds (`chat`) and 11.2 seconds
+(`think-search`), Kimi in 2.3 seconds (`k28-instant`) and 44 seconds
+(`k28-instant:low` with search). Both deleted the chat they created. Through a
+scratch Host, a DeepSeek Work answered in 7.2 seconds (`search`); the Kimi Work
+was refused as `quota` before any chat was made, the website naming a five-hour
+credit limit of the free Account (`credit_5h_limit`). No allowance was measured.
 
 ## Future candidate: Meta Muse
 
@@ -179,8 +181,9 @@ eligible account and a supported handoff path exist.
 
 ## What this review does not establish
 
-- The DeepSeek and Kimi rows have not yet run through a System Host, and no
-  research capability is qualified for them.
+- The DeepSeek row has answered one Work through a scratch System Host and the
+  Kimi row none (its free Account was at its five-hour limit); no research
+  capability is qualified for either.
 - No free allowance has been measured on the operator's accounts; quotas and
   country access remain account-dependent.
 - No browser automation path has been qualified for any provider.
