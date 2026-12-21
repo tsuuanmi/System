@@ -4,7 +4,7 @@ Recorded Tasks, each with the commit it started from, that a Coordinator runs ag
 
 - **Rehearse a release**: a Host booted from the commit to release carries an entry, as one way to [rehearse it](../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine).
 - **Compare** when a Worker's instructions or model change: the same entries under two labels, side by side in `replays`.
-- **Matched tasks** of a later checkpoint: the same Tasks on the same commits, before and after.
+- **[Matched tasks](#measure-the-benefit)** for checkpoint 3 of the Plan.
 
 Each file is one Task, as it was submitted. A replay starts from the base commit in the table, not from `HEAD`.
 
@@ -33,3 +33,69 @@ The same entry with the same label is the same Work; a new label runs it again. 
 ## Add an entry
 
 A defect that escaped a review adds its Task to the set, by a pull request: the Task file as it was submitted, and a row of the table. The base commit of an entry is a commit of `dev`: a Task that started from the branch of a pull request cannot be replayed once that branch is squashed.
+
+## Measure the benefit
+
+This is the protocol for [checkpoint 3 of the Plan](../../PLAN.md#checkpoints).
+The Coordinator records the selection and run settings before either side runs,
+then keeps the run evidence and comparison together.
+
+1. **Select the Tasks.** Choose and list ten recorded `development` Tasks from
+   this replay set before any run. Include easy, middling and hard Tasks, and
+   Tasks whose first Work needed a repair. Record each entry, its base commit,
+   difficulty and whether its first Work needed a repair. The set grows to ten
+   through [Add an entry](#add-an-entry); do not substitute unrecorded Tasks.
+   Until it contains ten suitable Tasks, the comparison waits.
+
+2. **Match the two sides.** Give both sides the identical Task text and repository
+   at the identical base commit, with the same model, reasoning level, CLI
+   version and Check command. Record those settings. The single-agent side is
+   one Claude Code session with those inputs and no System Host. Every Worker
+   on System's side uses the matched model, reasoning level and CLI version.
+   Start each repetition afresh from the recorded inputs.
+
+3. **Share the budget.** Before running, record one wall-time limit and one total
+   token limit per Task. Apply those same limits to each side and each repetition.
+   On System's side all Attempts and repair Tasks consume that run's one budget;
+   on the single-agent side the entire session, including corrective instructions,
+   consumes it. Start wall time at submission or delivery of the Task, and stop
+   at the final result and Coordinator decision, or when a limit is reached.
+   Checks and review time are included. Exhausting either limit stops the run
+   and counts as not solved; a repair never resets a budget.
+
+4. **Judge and record each run.** A run is solved only when the Check passes on
+   its final commit and a Coordinator accepts that result against the Task's
+   acceptance criteria. Keep the commit, Check output and criterion-by-criterion
+   decision as evidence. Record solved or not solved, wall time, total tokens,
+   total cost, repairs and operator acts for every run, including failures and
+   budget stops. Include every Worker and Attempt, including repairs, in System's
+   tokens and cost, and the whole session in the other side's totals. Record the
+   token breakdown and price basis so cost can be checked. Missing observations
+   stay unknown. A solved replay is a comparison result; it is not a merged
+   [Accepted outcome](../../GLOSSARY.md).
+
+5. **Repeat and read pairs.** Run each Task three times on each side. Assign
+   repetition numbers before running and pair the same Task and repetition.
+   Show each pair's observations, then for each Task show both solved counts
+   out of three and their paired difference (System minus the single session).
+   Show wall time, tokens, cost, repairs and operator acts for both sides and
+   their differences in the same direction. Positive solved differences favor
+   System; positive time, token, cost or intervention differences mean System
+   used more. Keep unsuccessful runs visible. Read the result Task by Task;
+   two aggregate totals alone are not a comparison.
+
+6. **Count interventions consistently.** The Coordinator counts on both sides.
+   For this comparison, one operator act is one message, command or approval
+   the operator had to give to reach the result. One repair is one further Task
+   on System's side, or one further corrective instruction in the single session,
+   after the first result was read. Keep a list of the counted acts and repairs;
+   an operator's corrective instruction can count as both. Automatic retries
+   remain in the run's time, tokens and cost, without becoming operator acts.
+
+The precedents are the paired comparison and equal optimization budgets in
+[arXiv:2612.28759](https://arxiv.org/html/2612.28759), and the same-model,
+same-Codex-version comparisons in
+[arXiv:2611.33893v1](https://arxiv.org/html/2611.33893v1). System applies pairing,
+a shared budget and matched model settings here to its Claude Code baseline.
+The operator-act and repair counts above are System's own definitions for this
+comparison, not definitions supplied by either paper.
