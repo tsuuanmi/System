@@ -10,12 +10,13 @@ const fileWorkerStep = workerStepSchema.omit({ provider: true })
 /**
  * A pool: its steps once for each provider that offers the capability of its first step when a Work is admitted.
  * A member's steps are named `<provider>.<step>` and its first step goes to that provider only; a later step that
- * reads the pool reads the last step of every member.
+ * reads the pool reads the last step of every member left. A member whose step fails drops out, and the pool goes on
+ * while `min` members are left.
  */
 const poolSchema = z.object({
   id: z.string().min(1),
   kind: z.literal('pool'),
-  /** The fewest providers a Work is admitted with; one by default. */
+  /** The fewest providers a Work is admitted with and goes on with; one by default. */
   min: z.number().int().positive().optional(),
   steps: z.array(fileWorkerStep).min(1),
 }).strict()
@@ -31,6 +32,7 @@ export type WorkflowFile = z.infer<typeof fileSchema>
 /** The Workflow a Work pins: each pool expanded over the providers `providersOf` names for its capability, in name order. */
 export function expandPools(file: WorkflowFile, providersOf: (capability: string) => readonly string[]): Workflow {
   const members = new Map<string, string[]>()
+  const pools: NonNullable<Workflow['pools']> = []
   const steps = file.steps.flatMap((step) => {
     if (step.kind !== 'pool') return [step.kind === 'worker' && step.reads !== undefined ? { ...step, reads: step.reads.flatMap((read) => members.get(read) ?? [read]) } : step]
     const capability = step.steps[0]!.capability
@@ -39,6 +41,7 @@ export function expandPools(file: WorkflowFile, providersOf: (capability: string
     if (providers.length < min) throw new Error(`the pool ${step.id} needs ${min} providers with ${capability}; this Host has ${providers.length}${providers.length ? `: ${providers.join(', ')}` : ''}`)
     const inner = new Set(step.steps.map((one) => one.id))
     members.set(step.id, providers.map((provider) => `${provider}.${step.steps.at(-1)!.id}`))
+    pools.push({ id: step.id, min, members: providers.map((provider) => ({ provider, steps: step.steps.map((one) => `${provider}.${one.id}`) })) })
     return providers.flatMap((provider) => step.steps.map((one, index) => ({
       ...one,
       id: `${provider}.${one.id}`,
@@ -46,7 +49,7 @@ export function expandPools(file: WorkflowFile, providersOf: (capability: string
       ...(index === 0 ? { provider } : {}),
     })))
   })
-  return workflowSchema.parse({ ...file, steps })
+  return workflowSchema.parse({ ...file, steps, ...(pools.length ? { pools } : {}) })
 }
 
 /** The file expanded over stand-in providers, as many as its largest pool needs: the shape of its steps, whichever providers answer. */

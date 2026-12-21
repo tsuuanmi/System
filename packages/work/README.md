@@ -369,7 +369,7 @@ steps:
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
-| A step of `kind: pool` | Its `steps`, Worker steps, once for each provider that offers the capability of its first step when a Work is admitted, in name order. A member's steps are named `<provider>.<step>`, its first step goes to Workers of that provider only, and a `reads` inside the pool names the member's own steps. A later step that reads the pool reads the last step of every member. `min` (one by default) is the fewest providers a Work is admitted with; with fewer the submission is refused, naming the providers there are. The Work pins the expanded steps, so a restart runs the same members. |
+| A step of `kind: pool` | Its `steps`, Worker steps, once for each provider that offers the capability of its first step when a Work is admitted, in name order. A member's steps are named `<provider>.<step>`, its first step goes to Workers of that provider only, and a `reads` inside the pool names the member's own steps. A later step that reads the pool reads the last step of every member left. `min` (one by default) is the fewest providers a Work is admitted with; with fewer the submission is refused, naming the providers there are. A member drops out when one of its steps fails, or when its provider has no Worker left for it (the step records why); the pool goes on while `min` members are left, and the Work's result says which providers it went without. Below `min`, the failed step fails the Work once no other step runs, saying how many are left. The Work pins the expanded steps and its pools, so a restart runs the same members. |
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there. JSON is a part of YAML, so the same reader
@@ -424,7 +424,7 @@ offers `research.investigate` two steps, and four steps follow:
 With `gemini-website` and `chatgpt-website` offering `research.investigate`, a Work runs
 `chatgpt-website.report`, `chatgpt-website.citations`, `gemini-website.report`,
 `gemini-website.citations`, then the four. A provider joins or leaves the pool when its
-Accounts gain or lose `research.investigate` ([setup](../../docs/operations/work-and-clients.md)); the Workflow is not changed.
+Accounts gain or lose `research.investigate` ([setup](../../docs/operations/work-and-clients.md)); the Workflow is not changed. A provider whose report or citation note fails drops out, and the research goes on with the two or more left.
 
 Each report asks for opened web pages, with verbatim quotations and `Source:` addresses
 of the pages holding the words themselves. Passages apart on a page are separated by

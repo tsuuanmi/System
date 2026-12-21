@@ -84,6 +84,8 @@ export const stepView = z
     kind: z.enum(['worker', 'check']),
     state: z.enum(['pending', 'running', 'succeeded', 'failed']),
     attempts: z.array(attemptView),
+    /** Why a step failed without an Attempt of its own failing: a pool member whose provider has no Worker left. */
+    reason: z.string().optional(),
   })
   .strict()
 

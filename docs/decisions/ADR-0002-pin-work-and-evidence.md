@@ -17,7 +17,7 @@ An Attempt or conversation can end while its Work continues. Durable identity al
 
 Give Work a durable identity and Attempts separate identities. A one-step Task needs no graph. When a Workflow exists, validate its capabilities, inputs, dependency cycles, outputs and authority before admission, and pin the resolved spec and criteria. Edits affect new Work, not admitted Work.
 
-Write a Workflow as a YAML file. Validate its worker and check steps against the schema a Work pins ([Workflows](../../packages/work/README.md#workflows)). A pool step is expanded at admission into one member's steps for each provider that offers its capability then, and the Work pins the expanded steps. A step's instructions are prose over several lines, and a file should say in a comment why a step is there; JSON is a part of YAML, so a Coordinator or a tool may hand JSON to the same reader. Pin the definition as JSON. Derive any JSON Schema from the schema of the shape it describes. What a Workflow says of a step travels with the definition, not inside a Worker adapter.
+Write a Workflow as a YAML file. Validate its worker and check steps against the schema a Work pins ([Workflows](../../packages/work/README.md#workflows)). A pool step is expanded at admission into one member's steps for each provider that offers its capability then, and the Work pins the expanded steps and its members. A member that fails drops out, and the pool goes on while its `min` members are left. A step's instructions are prose over several lines, and a file should say in a comment why a step is there; JSON is a part of YAML, so a Coordinator or a tool may hand JSON to the same reader. Pin the definition as JSON. Derive any JSON Schema from the schema of the shape it describes. What a Workflow says of a step travels with the definition, not inside a Worker adapter.
 
 Use typed immutable Artifact references with producer, inputs and data classification. An Artifact ID is not read or export permission; derived data remains subject to its inputs' restrictions. Reconstruct execution from recorded observations, without repeating model calls or completed effects.
 
@@ -38,3 +38,4 @@ Research and software share the evidence contract, not a universal verifier. A q
   worker and check steps, and each Work pins its definition.
 - 2026-12-21: a Workflow file may hold a pool, expanded at admission over the providers
   that offer its capability; `research` asks every such provider instead of a fixed set of lanes.
+- 2026-12-21: a pool goes on without a member that fails while its `min` members are left, on the operator's word.
