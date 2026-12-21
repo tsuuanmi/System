@@ -133,7 +133,9 @@ test('the row is off without Accounts, registers each Account, and refuses inval
   for (const [config, field] of [
     [{ typo: 1 }, 'typo'],
     [{ maxConcurrentAttempts: 0 }, 'maxConcurrentAttempts'],
+    [{ maxConcurrentAttempts: 1.5 }, 'maxConcurrentAttempts'],
     [{ accounts: [{ ...accounts[0], maxConcurrentAttempts: 1.5 }] }, 'maxConcurrentAttempts'],
+    [{ accounts: [{ ...accounts[0], maxConcurrentAttempts: 0 }] }, 'maxConcurrentAttempts'],
     [{ accounts: [{ ...accounts[0], typo: 1 }] }, 'typo'],
     [{ accounts: [{ ...accounts[0], ref: 'chatgpt/1' }] }, 'ref'],
     [{ accounts: [{ ...accounts[0], userAgent: '' }] }, 'User-Agent'],

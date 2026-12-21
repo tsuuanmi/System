@@ -112,7 +112,9 @@ test('the row is off without Accounts, registers each Account, and refuses inval
     [{ accounts: [{ ...accounts[0], cookiesRef: 'not a ref' }] }, 'cookiesRef'],
     [{ timeoutMinutes: 0 }, 'timeoutMinutes'],
     [{ maxConcurrentAttempts: 0 }, 'maxConcurrentAttempts'],
+    [{ maxConcurrentAttempts: 1.5 }, 'maxConcurrentAttempts'],
     [{ accounts: [{ ...accounts[0], maxConcurrentAttempts: 1.5 }] }, 'maxConcurrentAttempts'],
+    [{ accounts: [{ ...accounts[0], maxConcurrentAttempts: 0 }] }, 'maxConcurrentAttempts'],
     [{ accounts: [...accounts, ...accounts] }, 'twice'],
   ] as const) assert.throws(() => geminiWorkers(config, { credentials }), new RegExp(field))
   for (const tier of ['economy', 'standard', 'frontier']) {
