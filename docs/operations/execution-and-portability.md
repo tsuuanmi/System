@@ -57,7 +57,10 @@ admits at most one Work, and a firing does nothing while the Work of the firing
 before is running. A timer firing is not evidence that Work finished.
 
 **Declare.** Write a declaration (its fields are in the package README) and the
-Task files it lists. It is read at every firing, so a correction takes effect at
+Task files it lists. Put the times in `at`: one systemd calendar expression, such as
+`at: daily`, or a non-empty list such as `at: [daily, weekly]`; each expression must
+be a non-empty single line. The field is optional for checking and firing, required
+for installing the units. It is read at every firing, so a correction takes effect at
 the next one. To make the Tasks report to a research round, add
 `round: <pull request number>` (a positive whole number) and `project`: the client writes
 the round into each Task, so a new round is one changed line. When the questions of one list belong to
@@ -71,26 +74,30 @@ name still find its old Works.
 **Check, then fire.** `system schedule check --file <declaration>` changes nothing
 and reads every Task file of the list, so a file that is not a Task is found before the
 timer runs. It says which firing comes next, its Task file, whether a submission is pending,
-the previous Work with its status, and what a firing would do. `system schedule
+the previous Work with its status, and what a firing would do. With `at`, it also
+prints the declared times and whether the units are `declared`, `different` or
+`missing`, by reading the files without asking systemd. `system schedule
 fire --file <declaration>` makes one firing.
 
-**Units.** The operator installs these two as user units; System generates none.
-The timer holds the cadence:
+**Units.** Run `system schedule install --file <declaration>`. It checks each
+expression with `systemd-analyze calendar`, then writes the service and timer in
+`$XDG_CONFIG_HOME/systemd/user` (default `~/.config/systemd/user`). A refused
+expression writes nothing. The service runs one firing; the timer uses the declared
+times, in order, and persists missed firings. Host home and declaration paths must
+not contain whitespace, `%`, `$`, quotes or backslashes.
 
-```ini
-# ~/.config/systemd/user/system-schedule-NAME.service
-[Service]
-Type=oneshot
-ExecStart=%h/.system/bin/system schedule fire --file /path/to/declaration.yml
+Install reloads systemd and try-restarts the timer, so an active timer takes the
+change. It never enables or starts an inactive timer. First activation is the
+operator's act: `systemctl --user enable --now system-schedule-<name>.timer`.
+Install's JSON reports the two paths, whether they were written and whether the
+timer is active; it gives this enable command when inactive. Change `at` in the
+declaration and run install again. An unchanged install writes nothing, only checks
+whether the timer is active, and says the units are unchanged. Systemd decides when
+the timer elapses; the Host has no scheduler.
 
-# ~/.config/systemd/user/system-schedule-NAME.timer
-[Timer]
-OnCalendar=daily
-Persistent=true
-
-[Install]
-WantedBy=timers.target
-```
+To remove a schedule, run `systemctl --user disable --now system-schedule-<name>.timer`,
+delete `system-schedule-<name>.service` and `system-schedule-<name>.timer` from the
+user unit directory, then run `systemctl --user daemon-reload`.
 
 **Outcomes** (one JSON object on standard output):
 

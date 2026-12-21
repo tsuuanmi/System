@@ -1,7 +1,7 @@
 /** The rules of a firing with a stand-in `call`, and the lost answer through a real Host in a temporary home. */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -43,13 +43,15 @@ const host = (status = 'succeeded') => (name: OperationName, params: any) => nam
 
 test('each firing submits the next Task under the key of its position, with pending on disk first, and the list starts again', async (t) => {
   const { dir, home, file, state } = site(t)
+  const plain = readFileSync(file, 'utf8')
   const onDisk = () => JSON.parse(readFileSync(state, 'utf8'))
   const fire = (status?: string) => go(home, ['fire', '--file', file], (name, params) => {
     if (name === 'work.submit') assert.equal(onDisk().pending.firing, Number(params.key.split('/')[2]), 'pending is written before the request is sent')
     return host(status)(name, params)
   })
   const keys: string[] = []
-  for (const expected of ['one', 'two', 'one']) {
+  for (const [index, expected] of ['one', 'two', 'one'].entries()) {
+    writeFileSync(file, plain + ['at: daily\n', 'at: [daily, weekly]\n', ''][index])
     const fired = await fire()
     assert.equal(fired.status, 0, fired.stderr)
     const submit = fired.seen.find((seen) => seen.name === 'work.submit')!
@@ -111,6 +113,58 @@ test('check says what a firing would do and changes nothing; a bad declaration o
   assert.deepEqual(readFileSync(state), before)
   assert.deepEqual(readdirSync(join(home, 'schedules')), ['nightly.json'])
 
+  const plain = readFileSync(file, 'utf8')
+  const config = join(dir, 'config')
+  const priorConfig = process.env.XDG_CONFIG_HOME
+  const priorPath = process.env.PATH
+  const bin = join(dir, 'bin')
+  const systemdCalled = join(dir, 'systemd-called')
+  mkdirSync(bin)
+  for (const command of ['systemctl', 'systemd-analyze']) {
+    writeFileSync(join(bin, command), `#!${process.execPath}\nimport { writeFileSync } from 'node:fs'; writeFileSync(${JSON.stringify(systemdCalled)}, 'called'); process.exit(99);\n`, { mode: 0o755 })
+  }
+  process.env.PATH = `${bin}:${priorPath}`
+  process.env.XDG_CONFIG_HOME = config
+  t.after(() => {
+    if (priorConfig === undefined) delete process.env.XDG_CONFIG_HOME; else process.env.XDG_CONFIG_HOME = priorConfig
+    if (priorPath === undefined) delete process.env.PATH; else process.env.PATH = priorPath
+  })
+  const service = join(config, 'systemd', 'user', 'system-schedule-nightly.service')
+  const timer = join(config, 'systemd', 'user', 'system-schedule-nightly.timer')
+  for (const at of ['daily', ['daily', 'weekly']]) {
+    writeFileSync(file, plain + `at: ${JSON.stringify(at)}\n`)
+    const checked = await go(home, ['check', '--file', file], host('running'))
+    assert.equal(checked.status, 0, checked.stderr)
+    assert.deepEqual([checked.stdout.at, checked.stdout.units], [at, 'missing'])
+    assert.deepEqual(checked.seen.map(({ name }) => name), ['work.show'])
+    assert.equal(existsSync(config), false)
+  }
+  mkdirSync(join(config, 'systemd', 'user'), { recursive: true })
+  writeFileSync(service, `[Unit]\nDescription=System schedule nightly: one firing\n\n[Service]\nType=oneshot\nExecStart=${home}/bin/system schedule fire --file ${file}\n`)
+  writeFileSync(timer, '[Unit]\nDescription=System schedule nightly\n\n[Timer]\nOnCalendar=daily\nOnCalendar=weekly\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n')
+  assert.equal((await go(home, ['check', '--file', file], host())).stdout.units, 'declared')
+  const serviceBefore = readFileSync(service)
+  writeFileSync(service, 'different')
+  assert.equal((await go(home, ['check', '--file', file], host())).stdout.units, 'different')
+  writeFileSync(service, serviceBefore)
+  writeFileSync(timer, 'different')
+  assert.equal((await go(home, ['check', '--file', file], host())).stdout.units, 'different')
+  assert.deepEqual(readFileSync(service), serviceBefore)
+  assert.equal(readFileSync(timer, 'utf8'), 'different')
+  rmSync(timer)
+  assert.equal((await go(home, ['check', '--file', file], host())).stdout.units, 'missing')
+  assert.deepEqual(readFileSync(state), before)
+  for (const at of ['', '   ', [], 1, null, {}, ['daily', 1], [''], 'daily\nweekly', 'daily\rweekly']) {
+    writeFileSync(file, plain + `at: ${JSON.stringify(at)}\n`)
+    for (const command of ['check', 'fire', 'install']) {
+      const refused = await go(home, [command, '--file', file], host())
+      assert.equal(refused.status, 2, `${command} ${JSON.stringify(at)}`)
+      assert.ok(refused.stderr.includes(file), refused.stderr)
+      assert.deepEqual(refused.seen, [])
+    }
+  }
+
+  assert.equal(existsSync(systemdCalled), false, 'check never asks systemd')
   const bad = [`name: ${'a'.repeat(41)}\nworkflow: development\ntasks: [one.yml]\n`, 'name: nightly\nworkflow: development\ntasks: [one.yml]\nbudget: 1\n', 'name: Night\nworkflow: development\ntasks: [one.yml]\n', 'name: nightly\nworkflow: development\ntasks: []\n', 'name: nightly\nworkflow: development\ntasks: [list.yml]\n']
   writeFileSync(join(dir, 'list.yml'), '- a\n')
   for (const text of bad) {
@@ -129,6 +183,88 @@ test('check says what a firing would do and changes nothing; a bad declaration o
   const fired = await go(join(dir, 'other'), ['fire', '--file', file], host())
   assert.deepEqual([fired.status, fired.seen[0]!.params.task.title], [0, 'one'])
   assert.equal(existsSync(join(dir, 'fresh')), false, 'a refused declaration writes no state')
+})
+
+test('install writes the declared units, reloads and try-restarts, and an unchanged install only checks activity', async (t) => {
+  const { dir, home, file, state } = site(t)
+  const plain = readFileSync(file, 'utf8')
+  const config = join(dir, 'config')
+  const bin = join(dir, 'bin')
+  const log = join(dir, 'commands.jsonl')
+  const active = join(dir, 'active')
+  mkdirSync(bin)
+  const saved = { PATH: process.env.PATH, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME, HOME: process.env.HOME }
+  Object.assign(process.env, { PATH: `${bin}:${process.env.PATH}`, XDG_CONFIG_HOME: config, HOME: dir })
+  t.after(() => { for (const [key, value] of Object.entries(saved)) { if (value === undefined) delete process.env[key]; else process.env[key] = value } })
+  for (const command of ['systemctl', 'systemd-analyze']) {
+    writeFileSync(join(bin, command), `#!${process.execPath}
+import { appendFileSync, existsSync } from 'node:fs';
+const args = process.argv.slice(2);
+appendFileSync(${JSON.stringify(log)}, JSON.stringify([${JSON.stringify(command)}, ...args]) + '\\n');
+if (${JSON.stringify(command)} === 'systemd-analyze') {
+  if (args.length !== 2 || args[0] !== 'calendar') process.exit(99);
+  process.exit(args[1] === 'invalid-calendar' ? 1 : 0);
+}
+if (args[0] !== '--user') process.exit(99);
+if (args[1] === 'is-active') process.exit(existsSync(${JSON.stringify(active)}) ? 0 : 3);
+if (!['daemon-reload', 'try-restart'].includes(args[1])) process.exit(99);
+`, { mode: 0o755 })
+  }
+  const commands = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').filter(Boolean).map((line) => JSON.parse(line)) : []
+  const install = () => go(home, ['install', '--file', file])
+  const service = join(config, 'systemd', 'user', 'system-schedule-nightly.service')
+  const timer = join(config, 'systemd', 'user', 'system-schedule-nightly.timer')
+  writeFileSync(file, plain + 'at: [daily, weekly]\n')
+  const first = await install()
+  assert.equal(first.status, 0, first.stderr)
+  assert.deepEqual(first.seen, [], 'install does not contact the Host')
+  assert.deepEqual(first.stdout, { schedule: 'nightly', service, timer, written: true, active: false, message: 'Enable the timer with systemctl --user enable --now system-schedule-nightly.timer' })
+  assert.equal(readFileSync(service, 'utf8'), `[Unit]\nDescription=System schedule nightly: one firing\n\n[Service]\nType=oneshot\nExecStart=${home}/bin/system schedule fire --file ${file}\n`)
+  assert.equal(readFileSync(timer, 'utf8'), '[Unit]\nDescription=System schedule nightly\n\n[Timer]\nOnCalendar=daily\nOnCalendar=weekly\nPersistent=true\n\n[Install]\nWantedBy=timers.target\n')
+  assert.deepEqual(commands(), [['systemd-analyze', 'calendar', 'daily'], ['systemd-analyze', 'calendar', 'weekly'], ['systemctl', '--user', 'daemon-reload'], ['systemctl', '--user', 'try-restart', 'system-schedule-nightly.timer'], ['systemctl', '--user', 'is-active', 'system-schedule-nightly.timer']])
+  const original = [statSync(service).ino, statSync(timer).ino]
+  writeFileSync(active, '')
+  writeFileSync(log, '')
+  const unchanged = await install()
+  assert.deepEqual(unchanged.stdout, { schedule: 'nightly', service, timer, written: false, active: true, message: 'Units are unchanged' })
+  assert.deepEqual([statSync(service).ino, statSync(timer).ino], original)
+  assert.deepEqual(commands(), [['systemctl', '--user', 'is-active', 'system-schedule-nightly.timer']])
+  rmSync(active)
+  const inactive = await install()
+  assert.deepEqual([inactive.stdout.written, inactive.stdout.active], [false, false])
+  assert.match(inactive.stdout.message, /unchanged.*enable --now/)
+  writeFileSync(file, plain + 'at: monthly\n')
+  assert.equal((await install()).status, 0)
+  assert.match(readFileSync(timer, 'utf8'), /OnCalendar=monthly\nPersistent=true/)
+  assert.notEqual(statSync(service).ino, original[0], 'the service is replaced by rename')
+  assert.notEqual(statSync(timer).ino, original[1], 'the timer is replaced by rename')
+  const texts = [readFileSync(service, 'utf8'), readFileSync(timer, 'utf8')]
+  for (const at of ['', 'at: [daily, invalid-calendar]\n']) {
+    writeFileSync(file, plain + at)
+    writeFileSync(log, '')
+    const refused = await install()
+    assert.equal(refused.status, 2)
+    assert.ok(refused.stderr.includes(file), refused.stderr)
+    if (at) assert.match(refused.stderr, /invalid-calendar/)
+    assert.deepEqual([readFileSync(service, 'utf8'), readFileSync(timer, 'utf8')], texts)
+    assert.ok(commands().every(([command]) => command === 'systemd-analyze'))
+  }
+  writeFileSync(file, plain + 'at: daily\n')
+  for (const special of [' ', '%', '$', '"', "'", '\\', '\t', '\n']) {
+    const badFile = join(dir, `bad${special}.yml`)
+    writeFileSync(badFile, readFileSync(file))
+    for (const [hostHome, declaration] of [[home + special, file], [home, badFile]]) {
+      writeFileSync(log, '')
+      const refused = await go(hostHome!, ['install', '--file', declaration!])
+      assert.equal(refused.status, 2, JSON.stringify(special))
+      assert.ok(refused.stderr.includes(declaration!), refused.stderr)
+      assert.deepEqual(commands(), [])
+    }
+  }
+  delete process.env.XDG_CONFIG_HOME
+  assert.equal((await install()).stdout.service, join(dir, '.config/systemd/user/system-schedule-nightly.service'))
+  assert.equal(existsSync(state), false)
+  assert.deepEqual(readdirSync(join(config, 'systemd/user')).sort(), ['system-schedule-nightly.service', 'system-schedule-nightly.timer'])
 })
 
 test('round is written into each Task as a line of digits, kept in a pending request, named by check, and its misuse is usage', async (t) => {

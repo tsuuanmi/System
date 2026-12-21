@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-/** The schedule client: `schedule fire|check --file <declaration>`. It reaches the Host through the socket in `SYSTEM_HOME` (default `~/.system`). */
+/** The schedule client: `schedule fire|check|install --file <declaration>`. It reaches the Host through the socket in `SYSTEM_HOME` (default `~/.system`). */
 import { hostHome, request, socketPath } from '@system/api/socket'
 import { run } from '../src/index.ts'
 
