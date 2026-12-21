@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { test, type TestContext } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
-import type { WorkerPort, WorkerRequest } from '@system/work'
+import type { Worker, WorkerRequest } from '@system/work'
 import { apply, chatgptWorkers, type ChatgptConfig } from '../src/providers/chatgpt/index.ts'
 
 // Short values are settings, not secrets: like the Host, the Worker redacts only values of 20 characters or more.
@@ -148,10 +148,10 @@ test('the row is off without Accounts, registers each Account, and refuses inval
     [{ accounts: [...accounts, ...accounts] }, 'twice'],
   ] as const) assert.throws(() => chatgptWorkers(config, { credentials }), new RegExp(field))
   const ctx = new Context()
-  const registered: WorkerPort[] = []
+  const registered: Worker[] = []
   try {
     ctx.provide('credentials', credentials)
-    ctx.provide('work', { registerWorker(w: WorkerPort) { registered.push(w); return () => { registered.splice(registered.indexOf(w), 1) } } })
+    ctx.provide('work', { registerWorker(w: Worker) { registered.push(w); return () => { registered.splice(registered.indexOf(w), 1) } } })
     apply(ctx, {})
     assert.equal(registered.length, 0)
     apply(ctx, { accounts })

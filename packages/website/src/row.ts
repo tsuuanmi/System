@@ -1,7 +1,7 @@
 /** What every website row shares: its config, and one text Worker per listed Account that answers a step with one website turn. */
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
-import type { WorkerPort, WorkerResult } from '@system/work'
+import type { Worker, WorkerResult } from '@system/work'
 import { websitePrompt } from './prompt.ts'
 import { WebsiteError } from './errors.ts'
 import { accountSecrets, cookieSecrets, redact as redactSecrets } from './secrets.ts'
@@ -69,7 +69,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
     timeoutMinutes: z.number().positive().max(Math.floor((2 ** 31 - 1) / 60_000)).default(15),
   }).strict()
 
-  function workers(input: unknown, deps: Dependencies): WorkerPort[] {
+  function workers(input: unknown, deps: Dependencies): Worker[] {
     const parsed = schema.safeParse(input ?? {})
     if (!parsed.success) throw new Error(`the config of the ${spec.name} row is not valid: ${z.prettifyError(parsed.error)}`)
     const config = parsed.data as Config

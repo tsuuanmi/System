@@ -4,7 +4,7 @@ import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import type { WorkerPort } from '@system/work'
+import type { Worker } from '@system/work'
 import { runAttempt } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { bootTree, fakeClaude, git, makeRepo, makeRequest, scratch } from './support/index.ts'
@@ -160,7 +160,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
       ['claude-code/2', ['research.answer']],
     ],
   )
-  const run = async (worker: WorkerPort, plan: Record<string, unknown> = {}, tier?: 'economy') =>
+  const run = async (worker: Worker, plan: Record<string, unknown> = {}, tier?: 'economy') =>
     worker.run(await makeRequest(repo, { instructions: `Change the README.\nFAKE ${JSON.stringify({ out, mode: 'noop', ...plan })}`, ...(tier ? { tier } : {}) }))
   const seen = (): Seen => JSON.parse(readFileSync(out, 'utf8'))
   const model = () => seen().argv[seen().argv.indexOf('--model') + 1]
@@ -195,7 +195,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
 
   // `quota()` is one small run at the economy model with the Account's token and config directory, and reads the same line.
   const plan = join(dir, 'fake-plan.json')
-  const ask = async (worker: WorkerPort, body: Record<string, unknown>) => {
+  const ask = async (worker: Worker, body: Record<string, unknown>) => {
     writeFileSync(plan, JSON.stringify({ out, mode: 'noop', ...body }))
     return worker.quota!(new AbortController().signal)
   }

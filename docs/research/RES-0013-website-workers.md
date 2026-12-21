@@ -121,7 +121,7 @@ there is no Python at run time. Website drift and credential lifetime remain ris
   the operator's Account; establish how cookies are obtained and refreshed on
   the Host machine.
 - **M1a — one Work:** add the package and one Gemini website row behind the existing
-  [`WorkerPort`](../../packages/work/src/ports.ts), off by default, tested against
+  [`Worker`](../../packages/work/src/ports.ts), off by default, tested against
   a stand-in of the website. Carry it first through `brainstorm`, since `research`
   does not exist yet. Change nothing in `packages/work`. A Host restart mid-answer
   sends the step again in a new conversation. Exercise ADR-0006's send, session

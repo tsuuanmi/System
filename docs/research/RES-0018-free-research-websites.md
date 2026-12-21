@@ -271,7 +271,7 @@ System's control plane.** OmniRoute exposes an OpenAI-compatible
 POST /v1/chat/completions API with SSE streaming and an Anthropic-compatible
 surface. Its public contract documents client cancellation propagation,
 sanitized errors, a per-request connection pin and request correlation headers.
-That gives System a possible thin WorkerPort adapter instead of a new
+That gives System a possible thin Worker adapter instead of a new
 provider-specific HTTP protocol implementation for every website.
 
 The intended boundary would be:
@@ -360,7 +360,7 @@ enable that fallback behavior.
 | Citation verification and verdict | System |
 | Research planning and synthesis | Existing System Research Workflow |
 
-A thin adapter should use the existing WorkerPort contract. It must not expose
+A thin adapter should use the existing Worker contract. It must not expose
 OmniRoute management credentials to a Worker prompt or Artifact. The gateway API
 key belongs in the Host credential store; connection IDs and model identifiers
 are configuration, not secrets. The provider's website credentials remain in
@@ -461,7 +461,7 @@ Sources: [OpenAI Compatibility](https://github.com/cheaper-inference/OmniRoute/b
 - Confirm provider credentials are encrypted at rest and request bodies are not
   retained in gateway logs.
 
-**O1 — thin WorkerPort adapter**
+**O1 — thin Worker adapter**
 
 - Implement only the generic OpenAI-compatible client boundary, not new
   provider-specific web protocols.
@@ -545,7 +545,7 @@ configuration are committed to the repository.
 
 **M1 — one text Worker per qualified provider**
 
-Use the existing `WorkerPort` and a `produces: text` Attempt. Keep each adapter
+Use the existing `Worker` and a `produces: text` Attempt. Keep each adapter
 off until an Account is explicitly configured. Test send-once, cancellation,
 timeout, sign-out, quota exhaustion, redaction and source readback against a
 stand-in before any live canary. Do not bypass provider challenges or limits.

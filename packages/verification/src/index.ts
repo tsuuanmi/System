@@ -1,10 +1,10 @@
 /** The verifiers row contributes deterministic citation Workers through the Work registry. */
 import type { Context } from '@deepseek-ai/cordis'
-import type { WorkerPort } from '@system/work'
+import type { Worker } from '@system/work'
 import { checkCitations, writeQuotations, type ResolveAddress } from './citations.ts'
 
 /** The resolver seam is for tests; the Profile always uses the public-address resolver. */
-export function citationWorkers(resolve?: ResolveAddress): WorkerPort[] {
+export function citationWorkers(resolve?: ResolveAddress): Worker[] {
   return ['note', 'gate', 'quote'].map(mode => ({
     ref: `citations/${mode}`, runtime: 'citations', capabilities: [`citations.${mode}`, 'tier.economy', 'tier.standard', 'tier.frontier'],
     async run(request) {
