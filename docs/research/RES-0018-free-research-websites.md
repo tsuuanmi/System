@@ -209,6 +209,250 @@ actual allowance, never rotate Accounts to evade a restriction, and stop on a
 WAF, JavaScript, Turnstile or attestation challenge. These projects are research
 references, not evidence that a provider permits automated website access.
 
+
+## OmniRoute as a replaceable external runtime
+
+### Why evaluate it
+
+[OmniRoute](https://github.com/cheaper-inference/OmniRoute) is the strongest
+multi-provider candidate found for the operator's exact requirement: reuse
+consumer website sessions and their existing free allowance or subscription,
+rather than call separately billed developer APIs.
+
+The review pins source to
+[release/v3.8.56](https://github.com/cheaper-inference/OmniRoute/tree/release/v3.8.56),
+commit 4f140e06286efb7f484da297c689d408fefa5ebd (2026-12-21). It is MIT
+licensed. Its generated [Provider Reference](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.56/docs/reference/PROVIDER_REFERENCE.md)
+lists 541 providers overall, including 36 in the Web Cookie category. The 541
+count includes paid API, OAuth, local, search, media and other providers; it is
+not a count of free website accounts.
+
+Current Web Cookie entries relevant to free/consumer research include:
+
+- deepseek-web, gemini-web, chatgpt-web, kimi-web, muse-spark-web.
+- doubao-web, huggingchat, lmarena, yuanbao-web, notrack-web, t3-web and zai-web.
+
+This is a candidate inventory, not a promise that every provider is free,
+available in Vietnam, usable on every account, or permitted for unattended
+automation. Some Web Cookie entries are explicitly subscription products
+(Claude, Perplexity, Grok, Poe, Blackbox and others) and are not part of the
+free-first shortlist. The provider source also marks a number of adapters with
+subscriptionRisk; treat that as a warning, not an entitlement or permission.
+
+**Current retirement correction:** qwen-web / qw and
+tencent-aistudio-web / tasw are in
+[providerRetirement.ts](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.56/src/shared/constants/providerRetirement.ts).
+The current registry does not dispatch Qwen Web or Tencent AI Studio Web.
+Older provider tables, wiki entries or tutorials that show Qwen Web are stale.
+Gemini Web is not Google AI Studio.
+
+### Could System use OmniRoute instead of implementing each website protocol?
+
+**Yes, as a candidate external execution runtime; not as a replacement for
+System's control plane.** OmniRoute exposes an OpenAI-compatible
+POST /v1/chat/completions API with SSE streaming and an Anthropic-compatible
+surface. Its public contract documents client cancellation propagation,
+sanitized errors, a per-request connection pin and request correlation headers.
+That gives System a possible thin WorkerPort adapter instead of a new
+provider-specific HTTP protocol implementation for every website.
+
+The intended boundary would be:
+
+1. The operator deploys and maintains a local/private OmniRoute instance and
+   signs in the allowed website Accounts there.
+2. The Host Profile maps a System Account reference to an OmniRoute endpoint,
+   one exact provider/model ID and one OmniRoute connection ID.
+3. System's Worker sends the existing Work prompt through the OpenAI-compatible
+   endpoint, parses the stream, and returns one text Attempt.
+4. System continues to own Work admission, Attempt state, send-once policy,
+   Artifacts, provenance, citation reconstruction, verification, recovery and
+   provider selection.
+5. OmniRoute owns only the upstream website transport and its local session
+   storage. It must not become a second System scheduler, research ledger or
+   workflow engine.
+
+This could allow one generic adapter to reach several OmniRoute Web Cookie
+providers. It could also replace the current direct DeepSeek/Kimi/Gemini/ChatGPT
+protocol code over time if paired tests show equal or better outcomes. Do not
+vendor or copy OmniRoute's full router into System merely to obtain this benefit.
+
+### Account isolation: a critical caveat
+
+OmniRoute documents x-omniroute-connection as a strict pin for a
+single-model request on /v1/chat/completions, /v1/messages and
+/v1/responses. Combos ignore this header. More importantly, the pin is
+released for **subsequent requests** when the connection is cooling down,
+quota-exhausted or quota-policy blocked; those later requests can fall back to
+other connections for that provider.
+
+That default behavior does not by itself satisfy System's rule that a Worker
+must not move to another Account to get around a usage limit.
+
+For an initial qualification, use all of these constraints:
+
+- Do not use OmniRoute combos, auto-routing, model fallback chains or cross-provider
+  fallback for System Attempts.
+- Address one explicit provider/model and pass the exact
+  x-omniroute-connection for that request.
+- Keep only **one connection for that provider in the OmniRoute instance's
+  eligible pool**. If multiple Accounts are required, evaluate isolated
+  per-Account OmniRoute instances rather than putting sibling Accounts in one
+  pool. This is a conservative containment choice, not a claim that per-request
+  pinning alone prevents later fallback.
+- Treat quota, cooldown, sign-out, challenge and blocked responses as
+  terminal for that System Account. Do not re-submit the same Work through a
+  different OmniRoute connection.
+- A combo or a gateway configuration that silently falls back is disqualified
+  unless a future qualification proves a provider/account allowlist is enforced
+  for the entire request and all retries.
+
+The [API Reference — Account pinning](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.56/docs/reference/API_REFERENCE.md#account-pinning-per-request)
+documents these semantics. The [Session Sync Extension guide](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.56/docs/guides/SESSION-SYNC-EXTENSION.md)
+also demonstrates priority fallback across website models; System should not
+enable that fallback behavior.
+
+### What remains System-owned
+
+| Concern | Owner in the proposed arrangement |
+| --- | --- |
+| Intent, Work, Attempt and workflow | System |
+| Account reference and which Worker may run | System |
+| Provider session cookie/token storage | OmniRoute, isolated local data directory |
+| Exact connection mapping | System Profile, resolved to OmniRoute connection ID |
+| Provider protocol, streaming and session renewal | OmniRoute |
+| Retry after unknown send | System policy; never blindly retry |
+| Durable recovery and Artifact provenance | System |
+| Citation verification and verdict | System |
+| Research planning and synthesis | Existing System Research Workflow |
+
+A thin adapter should use the existing WorkerPort contract. It must not expose
+OmniRoute management credentials to a Worker prompt or Artifact. The gateway API
+key belongs in the Host credential store; connection IDs and model identifiers
+are configuration, not secrets. The provider's website credentials remain in
+OmniRoute's private data directory, so this introduces a second credential
+boundary that must be explicit and operator-managed.
+
+### Privacy, persistence and observability
+
+OmniRoute stores provider connections and operational state in SQLite (WAL).
+Its database guide documents field-level AES-256-GCM encryption for sensitive
+credential fields, but explicitly says this is **not whole-database, request-log
+or backup encryption**. The call_logs payload artifacts may persist request
+and response bodies when logging is enabled. Its STORAGE_ENCRYPTION_KEY
+must be managed and backed up with the data directory; losing the key can make
+stored credentials unreadable.
+
+For a System integration trial:
+
+- Bind the API and dashboard to loopback/private interfaces; never expose the
+  management dashboard or unauthenticated database/Redis sidecars to the LAN.
+- Use a dedicated, least-privilege OmniRoute API key. Keep it in System's
+  credential service, not in Profile YAML or prompts.
+- Set x-omniroute-no-log: true so request/response payloads are omitted from
+  OmniRoute call logs; operational metadata still exists.
+- Set X-OmniRoute-No-Cache: true so a research Attempt is not silently served
+  from semantic cache.
+- Set x-omniroute-no-memory: true so OmniRoute does not inject a second
+  memory/skills context into a prompt already assembled by System.
+- Protect the SQLite data directory, server.env, encryption key and backups.
+  Field encryption does not protect logs or backup files.
+
+Sources: [Database Guide](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.56/docs/ops/DATABASE_GUIDE.md),
+[API Reference](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.56/docs/reference/API_REFERENCE.md),
+[Authorization Guide](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.56/docs/architecture/AUTHZ_GUIDE.md).
+
+### Limits that prevent an immediate replacement decision
+
+- OmniRoute's OpenAI-compatible API is a transport contract, not a guarantee
+  that each web provider supports every parameter, tool call, reasoning mode or
+  citation format. The provider reference labels tool calling as native,
+  emulated or absent.
+- A provider appearing in the 36-entry Web Cookie registry does not make it a
+  native Deep Research agent. Treat most entries as chat transports unless the
+  provider-specific implementation and live behavior prove otherwise.
+- OmniRoute's usage guide says some Web Cookie providers do not return token
+  usage; OmniRoute estimates tokens using approximately four characters per
+  token. This is not the provider's real subscription quota. System must leave
+  quota/cost unknown unless the provider reports an authoritative value.
+- The generic API's five-second idempotency window is in-memory and is not a
+  durable receipt for a Host restart. System's Work ledger, send-once behavior
+  and recovery remain authoritative.
+- Cancellation is documented at the client stream boundary. Qualification must
+  verify what happens upstream when System aborts; do not assume closing the
+  local stream proves the website stopped generating.
+- Citation URLs, source titles, exact quotations and search provenance must be
+  tested separately for each provider. An OpenAI-compatible response alone is
+  not enough for System's citation gate.
+- The gateway's private web protocols can break when websites change. Its
+  maintenance burden is smaller for System only if OmniRoute itself remains
+  maintained and its adapters stay qualified.
+
+Sources: [OpenAI Compatibility](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.56/docs/reference/OPENAI_COMPATIBILITY.md),
+[Usage Quota Guide](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.56/docs/guides/USAGE_QUOTA_GUIDE.md),
+[Provider Reference](https://github.com/cheaper-inference/OmniRoute/blob/release/v3.8.56/docs/reference/PROVIDER_REFERENCE.md).
+
+### Qualification plan before adoption
+
+**O0 — local runtime and account boundary**
+
+- Pin the OmniRoute release/commit and run it as a separate local service.
+- Configure one operator-authorized Account per provider pool; use no combos.
+- Verify one exact connection ID can be pinned and a quota/429 response does not
+  route a later Attempt to another Account.
+- Verify the API and management surfaces are reachable only from the Host.
+- Confirm provider credentials are encrypted at rest and request bodies are not
+  retained in gateway logs.
+
+**O1 — thin WorkerPort adapter**
+
+- Implement only the generic OpenAI-compatible client boundary, not new
+  provider-specific web protocols.
+- Map System Account ref → OmniRoute base URL + connection ID + explicit
+  provider/model.
+- Parse SSE to one text result; retain reported provider/model and duration.
+- Propagate AbortSignal; never automatically replay an uncertain send.
+- Map only proven quota/sign-out states to Worker unavailability. Unknown
+  gateway errors remain failed Attempts.
+- Keep System prompt, Memory, Workflow, Artifacts and Verifiers unchanged.
+
+**O2 — paired live comparison**
+
+Run the same prompts through the existing direct DeepSeek/Kimi Workers and
+OmniRoute for the same provider Account. Compare:
+
+- success/failure and accepted result per Attempt;
+- time to first token and total duration;
+- citation URL retention, source diversity and exact-quotation gate pass rate;
+- requested vs reported model/mode;
+- account identity and whether any fallback occurred;
+- cancellation behavior and unknown-send behavior;
+- provider-reported quota vs estimated/unknown usage;
+- Host restart behavior and operator maintenance time.
+
+**O3 — replace, retain or reject**
+
+If OmniRoute is materially better and passes every System invariant, replace
+the corresponding direct adapter with the generic external-runtime Worker and
+retire duplicate protocol code after a migration window. If it fails a provider
+or invariant, keep that provider's direct Worker only where its separate
+qualification and ADR authorization permit it. Do not keep both implementations
+indefinitely without a measured reason.
+
+### Current recommendation
+
+**P0 — qualify OmniRoute as an external runtime before adding more direct website
+protocol adapters.** Do not yet replace the four current System rows or merge a
+new generic adapter based only on documentation. The DeepSeek/Kimi direct rows
+remain the current experimental baseline in this PR; no research.investigate
+capability is granted until O2 passes.
+
+This is consistent with System's philosophy: reuse a maintained tool when it
+does the job better, but preserve System's control, evidence and verification.
+It does not change ADR-0006. The current ADR website-protocol exception names
+ChatGPT and Gemini; the DeepSeek/Kimi private-protocol rows and any future
+OmniRoute-backed website provider still need explicit scope reconciliation
+before they become authorized production Workers.
+
 ## Fit with System
 
 The existing architecture is sufficient for the first qualification. Do not add
