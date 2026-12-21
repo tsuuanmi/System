@@ -1,0 +1,59 @@
+---
+name: development
+description: Use in this repository when implementing, fixing or refactoring code, from the first read to the pull request to dev. Orders the steps and names the skill or document that owns each one.
+---
+
+# Development
+
+The loop for one change, from a Task to a pull request to `dev`. Each step names
+where its rule lives: read that home, do not work from memory of it.
+[AGENTS.md](../../../AGENTS.md) wins where this skill disagrees.
+
+## 1. Start from `origin/dev`
+
+`git fetch origin dev`, then branch from `origin/dev`: a local checkout lags it.
+Name the branch and the worktree as [AGENTS.md](../../../AGENTS.md#boundaries) says.
+
+## 2. Read
+
+Read the governing document of what you change and its neighbours:
+`python3 scripts/docs.py trace <path-or-ID>`. Then the package's README, its source
+and its tests. Done when you can name every file the change touches and the test
+that will catch a mistake in each.
+
+Before building something, look for what to reuse
+([Reuse before building](../../../AGENTS.md#reuse-before-building)); an outside
+project is researched with the [`research`](../research/SKILL.md) skill. A fact
+about DSH or Cordis comes from [`dsh-doc`](../dsh-doc/SKILL.md).
+
+## 3. Red, then green
+
+For a change of behaviour or a fix, [`lean`](../lean/SKILL.md) decides which test
+the change needs and [`test`](../test/SKILL.md) writes it and sees it red for the
+predicted reason. Then the smallest change that turns it green, in the style of the
+code around it. A document-only or configuration change goes to step 4.
+
+## 4. Fast checks, then the Check
+
+Fastest first, each green before the next: the changed package's tests, then
+`pnpm typecheck` ([commands](../../project.md#commands)). Repeat steps 3 and 4
+until the Task's acceptance holds, then run the whole Check, `pnpm check`, once on
+the final tree.
+
+A change at a boundary with the outside (an agent CLI, the git host, the update
+path) also needs one real run on a Host booted on its own `SYSTEM_HOME`
+([evidence map](../../project.md#evidence-map)). Never update or restart the
+installed Host to try it.
+
+## 5. Documents
+
+Update the canonical home of every fact the change moves, in the same change, and
+run the [documentation checks](../../../docs/governance/bootstrap.md#check-a-change).
+
+## 6. Push and report
+
+Run [`verify`](../verify/SKILL.md) on each claim you are about to make, then push
+and open one pull request to `dev`. The body and the report say which behaviours
+you saw fail first, which you did not, and whether the whole Check ran
+([Your report](../../../AGENTS.md#work-in-the-workspace)). Merging is the
+Coordinator's ([From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev)).

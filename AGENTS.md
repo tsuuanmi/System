@@ -16,6 +16,7 @@ own Work ([Plan](PLAN.md)).
 
 - Reach a Host through its MCP tools. The command line offers the same operations: use it when the MCP server is not connected ([mcp](packages/mcp/README.md)).
 - Commands, where tests live and what proves a claim: [.agents/project.md](.agents/project.md). A new machine: the [setup guide](docs/operations/setup.md). Which skill fits a task: [.agents/README.md](.agents/README.md).
+- Development, test and research each follow a skill in `.agents/skills`: [`development`](.agents/skills/development/SKILL.md) for a change from the first read to its pull request, [`test`](.agents/skills/test/SKILL.md) for each test, [`research`](.agents/skills/research/SKILL.md) for a question answered from sources.
 - **The Check** is `pnpm check`: typecheck, then every test. It is the one gate on a pull request to `dev`, so run it before every push.
 - A change of behaviour starts with a test seen red for the predicted reason. A test of the Host boots a real one in a temporary home, with `SYSTEM_HOME` set by the test.
 - **Lean.** Write only the tests a change needs: each is the one test that goes red for some way the behaviour can break, right and enough. Extend an existing test before adding one. Delete, in the same change, a test that repeats another and any file or logic nothing uses. The method is the [`lean` skill](.agents/skills/lean/SKILL.md).
@@ -36,6 +37,8 @@ A session that coordinates (writes Tasks, submits Works, reads their results, me
 | `memory.md` | The Memory, which the Host gives every Worker with its Task ([setup guide](docs/operations/setup.md#give-a-project-its-memory)). | When every Worker needs a fact about this machine or this Host. |
 
 Write at those moments: a session ends without warning when its quota runs out, and what it had not written is lost. Replace a stale line instead of adding beside it. The notes are current when a new session could continue from them alone.
+
+What a Coordinator makes for the operator to read, compare or use (a plan, a review, a research summary, a comparison, a release note, a view of the Works) is published first as a Claude Artifact: a page made with the Artifact tool, which the reply links. A change to it is a new version of the same page, not a second page. A Claude Artifact is not a System Artifact ([glossary](GLOSSARY.md)): it records nothing for a Work, and the three notes above stay files. Without the Artifact tool, answer in the reply.
 
 A fact about the repository is not a note. It goes into this file, a skill or a document by a pull request, and so does a correction a Worker needed twice ([Philosophy](docs/requirements/philosophy.md#add-on-evidence)).
 
