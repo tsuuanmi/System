@@ -1,0 +1,25 @@
+/** The gemini-website Profile row: one text Worker per explicitly listed website Account. */
+import { emptyAnswer } from './protocol.ts'
+import { chatHttp } from './http.ts'
+import { websiteRow } from '../../row.ts'
+import { z } from 'zod'
+
+export const name = 'gemini-website'
+export const inject = ['work', 'credentials']
+
+const row = websiteRow({
+  name, provider: 'Gemini', credential: 'cookiesRef', reports: 'mode',
+  mode: z.literal('auto'), defaultMode: 'auto',
+  defaultCapabilities: ['brainstorm.idea', 'brainstorm.synthesis'],
+  async turn(o, kept) {
+    const transcript = { answer: emptyAnswer(), raw: '' }
+    try {
+      await chatHttp({ http: o.http, cookie: o.credential, text: o.text, mode: 'auto', signal: o.signal }, transcript)
+    } finally {
+      Object.assign(kept, { model: transcript.answer.model, conversation: transcript.answer.conversationId, text: transcript.answer.text, raw: transcript.raw })
+    }
+  },
+})
+export type GeminiConfig = z.input<typeof row.schema>
+export const geminiWorkers = row.workers
+export const apply = row.apply

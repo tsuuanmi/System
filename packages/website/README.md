@@ -1,22 +1,28 @@
 # Website Workers
 
-This package gives the Profile two text Worker rows, one per provider:
-[`@system/website/gemini`](src/gemini.ts) (`gemini-website`) and
-[`@system/website/chatgpt`](src/chatgpt.ts) (`chatgpt-website`). Each registers one
+This package gives the Profile four text Worker rows, one per provider:
+[`@system/website/gemini`](src/providers/gemini/index.ts) (`gemini-website`),
+[`@system/website/chatgpt`](src/providers/chatgpt/index.ts) (`chatgpt-website`),
+[`@system/website/deepseek`](src/providers/deepseek/index.ts) (`deepseek-website`) and
+[`@system/website/kimi`](src/providers/kimi/index.ts) (`kimi-website`). Each registers one
 text Worker per explicitly listed Account, which spends that signed-in website's
-subscription quota using Node's `fetch`. The package owns website session requests
+subscription or free quota using Node's `fetch`. The package owns website session requests
 and text readback. It owns no repository, CLI, browser, paid API or sign-in; it
 creates no worktree. Work owns routing and Attempt records.
 
 ## Boundaries and entry points
 
-[`@system/website/gemini`](src/gemini.ts) exports the `gemini-website` row and its
-`GeminiConfig`; [`@system/website/chatgpt`](src/chatgpt.ts) exports the
-`chatgpt-website` row and its `ChatgptConfig`. Each exports the config parser used
-when the row mounts, and each Account implements [`WorkerPort`](../work/src/ports.ts),
-including its `secrets()` (the Cookie header and each cookie value of 20 characters or more, so the Host can
-withhold them from anything it publishes; an unreadable credential gives none,
-and the call never throws).
+Each provider has its folder under [`src/providers`](src/providers): `index.ts` is the
+row, `protocol.ts` the parts of its web protocol that need no network, and Gemini and
+ChatGPT keep their HTTP calls in `http.ts`. The rows export `GeminiConfig`,
+`ChatgptConfig`, `DeepseekConfig` and `KimiConfig`. Every row is made by one factory,
+[`websiteRow`](src/row.ts), which owns the Account schema, the config parser used
+when the row mounts, the limit on Attempts at once, redaction and the Attempt
+record; a provider supplies only its turn. Each Account implements
+[`WorkerPort`](../work/src/ports.ts), including its `secrets()` (the credential and
+each cookie value of 20 characters or more, so the Host can withhold them from
+anything it publishes; an unreadable credential gives none, and the call never
+throws).
 This is layer 2: it imports `work` for that port and the pure shared
 [`runtime/prompt`](../runtime/src/prompt.ts) for text-step content. The Host loads
 the rows through its Profile; this package imports no Host code.
@@ -49,7 +55,23 @@ operator's `cordis.patch.yml` replaces a row's whole config:
         userAgent: 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/155.0.0.0 Safari/537.36'
         capabilities: [brainstorm.idea]
         models: { standard: auto }
+- id: deepseek-website
+  config:
+    accounts:
+      - ref: deepseek-website/1
+        tokenRef: DEEPSEEK_WEBSITE_TOKEN_1
+        models: { standard: search, frontier: think-search }
+- id: kimi-website
+  config:
+    accounts:
+      - ref: kimi-website/1
+        tokenRef: KIMI_WEBSITE_TOKEN_1
+        models: { standard: k28-instant, frontier: 'k28-instant:low' }
 ```
+
+The `deepseek-website` and `kimi-website` Accounts name a `tokenRef` instead of a
+`cookiesRef`: the credential is one token, described under
+[DeepSeek](#deepseek) and [Kimi](#kimi).
 
 The `chatgpt-website` Account adds one required field, `userAgent`: the browser
 User-Agent its `cf_clearance` cookie is bound to. Copy the same User-Agent the
@@ -59,12 +81,13 @@ Its `ref` is `chatgpt-website/<number>`.
 | Field | Meaning and default |
 | --- | --- |
 | `accounts` | Accounts to register; default `[]`. References must be unique. |
-| `accounts[].ref` | Stable `gemini-website/<number>`, starting at 1. Never give a number to a different Account. |
-| `accounts[].cookiesRef` | Credential name holding the signed-in browser's complete Cookie header. Required. |
-| `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]`. |
-| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: auto }`. A mapped tier adds `tier.<tier>` to the capabilities. |
+| `accounts[].ref` | Stable `<row id>/<number>`, starting at 1. Never give a number to a different Account. |
+| `accounts[].cookiesRef` | Gemini and ChatGPT: credential name holding the signed-in browser's complete Cookie header. Required. |
+| `accounts[].tokenRef` | DeepSeek and Kimi: credential name holding the website's token. Required. |
+| `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]` on Gemini, `[brainstorm.idea]` on the other rows. |
+| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto`, `auto`, `chat`, `k28-instant`. A mapped tier adds `tier.<tier>` to the capabilities. |
 | `maxConcurrentAttempts` | Whole number of at least 1, default 1: how many Attempts the row's Accounts each run at once. It is the Worker's `WorkerPort.concurrency`; a `run` that starts with that many in flight fails as already running. |
-| `accounts[].maxConcurrentAttempts` | The same for one Account; the row's value when unset. Accounts sharing a `cookiesRef` share the smallest limit. |
+| `accounts[].maxConcurrentAttempts` | The same for one Account; the row's value when unset. Accounts sharing a `cookiesRef` or `tokenRef` share the smallest limit. |
 | `timeoutMinutes` | Positive Attempt time limit, default 15; bounded to Node's timer range. |
 
 On `gemini-website` only `auto` is accepted for every tier. On `chatgpt-website` a
@@ -74,13 +97,14 @@ picker calls `gpt-6-thinking:extended` High and `gpt-6-thinking:standard` Medium
 (2026-12-20). The picker pairs no effort with `auto`, so `auto:<effort>` is refused.
 A Work-mode slug (ending in `-wm`) is refused: a Work turn spends the
 Account's Codex quota, and a website Worker sends Chat turns only. Another value
-is refused when the config is read, with an error naming `models`. `auto` asks the
+is refused when the config is read, with an error naming `models`. The DeepSeek
+and Kimi modes are under their own sections. `auto` asks the
 website to select a mode; the returned category or model slug is recorded without
-requiring a match. Unknown fields, a duplicate Account reference, and (for `chatgpt-website`) a
-missing `userAgent` also stop the row with a named error. There is no endpoint
-override in the Profile.
+requiring a match. Unknown fields, a duplicate Account reference, and (for
+`chatgpt-website`) a missing `userAgent` also stop the row with a named error.
+There is no endpoint override in the Profile.
 
-## Cookie credential
+## Website credential
 
 Sign in to the website in a browser yourself. Copy the **value** of the Cookie
 request header from a signed-in website request, without the `Cookie:` prefix. Put
@@ -94,11 +118,17 @@ refs:
 ```
 
 For ChatGPT, copy the User-Agent the same browser sent and set it as the Account's
-`userAgent`; Cloudflare's `cf_clearance` cookie is bound to it. Keep any other
+`userAgent`; Cloudflare's `cf_clearance` cookie is bound to it. DeepSeek and Kimi
+take one token each, under names such as `DEEPSEEK_WEBSITE_TOKEN_1` and
+`KIMI_WEBSITE_TOKEN_1`; their sections say which value to copy. Keep any other
 credentials already in this file. For further Accounts use `_2` and `_3`, each named
 by its own Account entry. The DSH
 credentials service resolves the reference anew for every Attempt. No cookie
-scanning, browser login, challenge solving or cookie refresh is performed.
+scanning or browser login is performed, no credential is written back, and no
+Turnstile, `so`, WAF, JavaScript or attestation challenge is answered. Two things
+a web client does are done: the ChatGPT and DeepSeek rows compute the
+proof-of-work their website sets, and the Kimi row exchanges its token for a
+short-lived access token at every turn.
 When an Attempt reports `signed-out`, sign in again in the browser and replace
 that Account’s credential with the fresh complete Cookie header. Keep the same
 Account reference; the credentials service reloads the file for later Attempts.
@@ -138,7 +168,7 @@ and none is guessed. Quota readings are unknown and omitted; there is no
 `quota()` operation. `settle()` returns
 true because no local process outlives an Attempt.
 
-Both rows keep [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
+Every row keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
 Accounts are explicit, each has at most one active request, and an uncertain
 send is never repeated. A 5xx, broken stream, timeout or network failure fails
 the Attempt. Non-website errors include the error class, message and cause code
@@ -151,11 +181,11 @@ report `signed-out`; a person must sign in again. HTTP 429 and a usage-limit
 error report `quota`. The Worker neither solves a challenge nor selects another
 Account; the controller owns routing.
 
-The paragraph above is common to both rows. The Gemini row additionally retries
+The paragraph above is common to every row. The Gemini row additionally retries
 once on an explicit HTTP 400 XSRF rejection, after refreshing the XSRF token,
-using the same rejected request body; the ChatGPT row has no retry. The ChatGPT
-row's route and its unanswered challenges are described under
-[ChatGPT](#chatgpt).
+using the same rejected request body; no other row retries. The other rows'
+routes are described under [ChatGPT](#chatgpt), [DeepSeek](#deepseek) and
+[Kimi](#kimi).
 
 ## Protocol and qualification
 
@@ -226,9 +256,78 @@ reported as `signed-out`, not worked around. Answering those challenges would ne
 the hybrid browser route [RES-0013](../../docs/research/RES-0013-website-workers.md#chatgpt)
 describes and an ADR-0006 amendment, both out of scope here.
 
+## DeepSeek
+
+The `deepseek-website` row replays the web client of `chat.deepseek.com`. The
+credential is the value of the `userToken` entry the signed-in page keeps in its
+local storage (the `value` inside its JSON), sent as `Authorization: Bearer`. A
+turn without it is refused by the website (code 40002), so an Account must be
+signed in.
+
+1. `POST /api/v0/chat_session/create` opens a chat session for this turn alone.
+2. `POST /api/v0/chat/create_pow_challenge` returns a proof-of-work challenge.
+   Its algorithm, `DeepSeekHashV1`, is SHA3-256 whose Keccak permutation leaves
+   out the first of its 24 rounds; the Worker searches for the number below the
+   challenge's difficulty whose hash of `<salt>_<expire_at>_<number>` is the
+   challenge, as the web client does. The website asked for 144,000 on
+   2026-12-21, a search of about 2 seconds. The search gives the Host's thread
+   back after every thousand numbers and stops when the Attempt is cancelled or
+   times out. A challenge with another algorithm, a malformed hash or a
+   difficulty above 300,000 fails before the turn is sent.
+3. `POST /api/v0/chat/completion` sends the prompt with the answer in the
+   `x-ds-pow-response` header. The mode sets the website's two switches:
+   `chat` (neither), `think` (DeepThink), `search` (Search) and `think-search`
+   (both). The model's thinking and search steps are not part of the answer.
+   Search results arrive as pages the model opened; each `[reference:N]` in the
+   answer is written as the address of the Nth opened page in parentheses, and
+   a marker without a page is dropped.
+4. After every turn, whatever its end, `POST /api/v0/chat_session/delete` removes
+   the session; the log records the result. Only the session this turn created is
+   ever deleted.
+
+The stream must end with the status `FINISHED`. A WAF challenge
+(`x-amzn-waf-action`) fails the Attempt without solving it, 401, 403 and the
+codes 40002 and 40003 report `signed-out`, and 429 reports `quota`. The model the
+stream reports is recorded (`default` in every mode on 2026-12-21). The web
+client's `expert` model is not a mode here: a turn that asked for it was answered
+as `default` on 2026-12-21.
+
+The Keccak permutation is written for this package from its specification;
+a test proves the full 24-round variant equals Node's `sha3-256`, and another
+solves a challenge the website issued.
+
+## Kimi
+
+The `kimi-website` row replays the web client of `www.kimi.ai` (or `www.kimi.com`,
+chosen from the audience of the token). The credential is the `refresh_token` the
+signed-in page keeps in its local storage: a JWT, valid for 90 days on
+2026-12-21. Every turn exchanges it at the website's `RefreshToken` call for an
+access token of about 15 minutes; the new refresh token returned is not stored,
+since the old one stayed valid after use. A turn without a token is refused
+(401): an Account must be signed in. Both tokens are redacted like the
+credential.
+
+The turn is a Connect stream (`application/connect+json`) to
+`ChatService/Chat` with the website's search tool on. A mode is a Chat model's ID
+with an optional reasoning effort after a colon (`none`, `low`, `high`, `max`):
+`k28-instant`, the default, and `k28-instant:low`, which thinks before it
+answers, were run on a free Account on 2026-12-21. An agent model (an ID that
+contains `agent`) spends the Account's monthly credits and is refused. Kimi's
+Deep Research is a separate assistant, not a model, and this row does not call it. The answer is the text blocks of
+the reply, without the thinking blocks; each `<REF>…</REF>` citation is written
+as the addresses of its search results in parentheses, or dropped when the
+stream gave none. The turn is complete when the message reports
+`MESSAGE_STATUS_COMPLETED`; a stream that ends otherwise fails. After the turn
+the Worker deletes the chat it created (`DeleteChat`), whatever the end.
+
+`unauthenticated` reports `signed-out`; `resource_exhausted` and a usage or rate
+limit reason report `quota`; another error fails the Attempt with its message.
+The message and envelope shapes agree with
+[kimi-chat's protocol notes](https://github.com/paceyw/kimi-chat) (MIT); no code was taken from it.
+
 ## Seen on the live website
 
-On 2026-12-20 the Coordinator ran the Worker on three operator Accounts. All
+On Gemini, on 2026-12-20 the Coordinator ran the Worker on three operator Accounts. All
 three answered and returned a conversation ID. Node's default response-header
 limit rejected the first request with `UND_ERR_HEADERS_OVERFLOW`; allowing
 128 KiB passed. The coding CLI prompt produced an answer wrapped in a JSON
@@ -236,23 +335,58 @@ block with `status`, `text` and `reason`, prompting the website-specific prompt.
 Requested `thinking` was reported as `MODE_CATEGORY_FLASH_LITE`, and `auto` as
 `MODE_CATEGORY_FAST`. Requested `pro` did not complete within 3 minutes.
 Only `auto` was seen working across the three Accounts. Other modes, including
-Deep Research, wait until `auto` is stable, a research Workflow exists and the
-modes pass qualification. Nothing beyond these observations was measured.
+Deep Research, wait until `auto` is stable and the modes pass qualification.
+
+On 2026-12-21 each new row was run once through its adapter on an operator
+Account. DeepSeek answered `chat` in 4.2 seconds and `think-search` in 11.2
+seconds with its citations as addresses, and its session was deleted. Kimi
+answered `k28-instant` in 2.3 seconds and `k28-instant:low` with search in 44
+seconds with its citations as addresses, and its chat was deleted.
+
+The Coordinator then ran one Work per row through a scratch Host. DeepSeek
+answered in `search` in 7.2 seconds. Kimi failed in 0.4 seconds as `quota`
+before any chat was made: the stream ended with `resource_exhausted`, reason
+`REASON_SERVER_OVERLOADED_FOR_FREE_USER`, and the website's paywall named a
+five-hour credit limit (`credit_5h_limit`). A free Kimi Account therefore has a
+limit over five hours, beyond its monthly credits; how much a turn spends of it
+was not measured.
+Nothing beyond these observations was measured.
 
 ## Known limits
 
 There is no reattach: a Host restart mid-answer sends the step again in a new
 conversation. The operator chose temporary chats over reattach (2026-12-20): a
 temporary ChatGPT turn cannot be read again by its ID. Gemini turns are temporary
-too; whether one can be read again was not checked. There is no Deep
-Research, attachment, browser, WebChannel, quota reading or `research` Workflow
-support. On Gemini, the build label and query signature are refreshed from the
-signed-in page with AGX's pinned fallbacks; these age with website changes. On
-ChatGPT, Turnstile and `so` are not answered, so a turn the website refuses for
-lack of them fails as `signed-out`, and the ChatGPT route has had one live
-observation, not qualification. A changed private protocol or expired cookies may
+too; whether one can be read again was not checked. DeepSeek and Kimi have no
+temporary chat: their Workers delete the chat after the turn, so a turn cut before
+the deletion leaves its chat on the Account. There is no provider-native
+Deep Research mode, attachment, browser transport, WebChannel, quota reading or
+remote-job recovery in these adapters.
+
+The `research` Workflow does exist and is owned by [`work`](../work/README.md#investigate-and-research).
+A website Account can be configured with `research.investigate` and
+`research.synthesis` capabilities, but capability registration is not a live
+qualification of a provider's search mode or its ability to return independently
+verifiable source quotations. The website turns remain ordinary Chat turns, not
+provider-native Deep Research jobs. See the
+[research operation guide](../../docs/operations/work-and-clients.md#ask-for-research).
+
+On Gemini, the build label and query signature are refreshed from the signed-in
+page with AGX's pinned fallbacks; these age with website changes. On ChatGPT,
+Turnstile and `so` are not answered, so a turn the website refuses for lack of
+them fails as `signed-out`. DeepSeek's page and Qwen's API sit behind WAF
+challenges that are not answered either; DeepSeek's API did not challenge on
+2026-12-21. A changed private protocol or expired cookies may
 stop either Worker. No scheduled live probe or automatic session renewal is
 provided by this package.
+
+## Other research websites and clients
+
+[RES-0018](../../docs/research/RES-0018-free-research-websites.md) maps other free
+research websites, open-source clients that reuse website sessions, and OmniRoute
+as a possible external runtime.
+[ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
+allows the four websites of this package's rows and no other.
 
 ## Direct protocol and browser automation
 
@@ -289,18 +423,22 @@ records when a hybrid would be considered and the required ADR-0006 amendment.
 ## Tests
 
 ```sh
-node --test packages/website/tests/gemini.test.ts
-node --test packages/website/tests/chatgpt.test.ts
+node --test packages/website/tests/*.test.ts
 node --test packages/host/tests/boot.test.ts
 ```
 
-[`gemini.test.ts`](tests/gemini.test.ts) and
-[`chatgpt.test.ts`](tests/chatgpt.test.ts) use a localhost website stand-in and
-fixed protocol inputs, without contacting Google or OpenAI. They cover config
+[`gemini.test.ts`](tests/gemini.test.ts),
+[`chatgpt.test.ts`](tests/chatgpt.test.ts),
+[`deepseek.test.ts`](tests/deepseek.test.ts) and [`kimi.test.ts`](tests/kimi.test.ts)
+use a localhost website stand-in and fixed protocol inputs, without contacting
+any website. They cover config
 rejection, Account registration, text-only requests, streamed readback and
 reported model, send-once, unavailable classes, redaction, cancellation and the
 Attempts at once an Account allows; `gemini.test.ts` also the sole XSRF retry, and
 `chatgpt.test.ts` that the proof-of-work the stand-in issues is genuinely solved
-and that no Turnstile or `so` token is computed. The Host test boots the Profile
-in a temporary home and checks that both rows mount from their modules. These
+and that no Turnstile or `so` token is computed; `deepseek.test.ts` that the
+hash matches SHA3-256 and solves a challenge the website issued, and both new
+tests that the chat is deleted after a turn however it ended. The Host test
+boots the Profile in a temporary home and checks that every row mounts from its
+module. These
 tests do not qualify live website behavior.

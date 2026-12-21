@@ -5,7 +5,7 @@
  * The proof-of-work is ported from chat2api (MIT), commit
  * a63a90cec90dea3fea3e272d22f8c5799de14e30, file chatgpt/proofofWork.py lines
  * 460-491 (generate_answer, get_answer_token, get_requirements_token). License:
- * ../LICENSE.chat2api. This is the same token the official web client sends on
+ * ../../../LICENSE.chat2api. This is the same token the official web client sends on
  * every turn; it is not a Turnstile or an `so` token, neither of which this
  * package computes. The preimage config here is a small, honest array, not
  * chat2api's browser-fingerprint tables: the server checks only the hash of the

@@ -8,8 +8,8 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { test, type TestContext } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import type { WorkerPort, WorkerRequest } from '@system/work'
-import { GraphQLStream, sessionFromPage, payload, extension, errorCode, unavailableForCode, isXsrf400, emptyAnswer, summarize } from '../src/protocol.ts'
-import { apply, geminiWorkers, type GeminiConfig } from '../src/gemini.ts'
+import { GraphQLStream, sessionFromPage, payload, extension, errorCode, unavailableForCode, isXsrf400, emptyAnswer, summarize } from '../src/providers/gemini/protocol.ts'
+import { apply, geminiWorkers, type GeminiConfig } from '../src/providers/gemini/index.ts'
 
 const accounts = [{ ref: 'gemini-website/1', cookiesRef: 'GEMINI_WEBSITE_COOKIES_1' }]
 const credentials = { async resolve() { return undefined } }

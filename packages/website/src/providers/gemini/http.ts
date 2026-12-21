@@ -1,21 +1,15 @@
 /**
  * Ported from AGX (MIT), commit 51f8b9a823f64e67af7345398c587b745d1f6dc0.
  * Source: src/agx_cli.py lines 2891–2923, 3325–3446 and 5366–5672.
- * License: ../LICENSE.agx. Node fetch replaces curl; only the HTTP text route is carried.
+ * License: ../../../LICENSE.agx. Node fetch replaces curl; only the HTTP text route is carried.
  */
 import { Agent } from 'undici'
+import { WebsiteError } from '../../errors.ts'
 import { ORIGIN, endpoints, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isXsrf400, type Answer } from './protocol.ts'
 
 // Google returns response headers larger than Node fetch's default limit.
 const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
 
-export class WebsiteError extends Error {
-  unavailable?: 'signed-out' | 'quota'
-  constructor(reason: string, unavailable?: 'signed-out' | 'quota') {
-    super(reason)
-    this.unavailable = unavailable
-  }
-}
 const challenge = () => new WebsiteError('the website requires a person to sign in again', 'signed-out')
 function checkStatus(status: number): void {
   if (status >= 200 && status < 300) return

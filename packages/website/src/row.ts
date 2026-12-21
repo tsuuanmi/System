@@ -1,0 +1,148 @@
+/** What every website row shares: its config, and one text Worker per listed Account that answers a step with one website turn. */
+import type { Context } from '@deepseek-ai/cordis'
+import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
+import type { WorkerPort, WorkerResult } from '@system/work'
+import { websitePrompt } from './prompt.ts'
+import { WebsiteError } from './errors.ts'
+import { accountSecrets, cookieSecrets, redact as redactSecrets } from './secrets.ts'
+import { z } from 'zod'
+
+export interface Dependencies {
+  credentials: { resolve(ref: CredentialRef): Promise<{ value: string } | undefined> }
+  /** A transport seam for a localhost stand-in, never a Profile setting. */
+  fetch?: typeof fetch
+}
+
+/** What a turn has left when it ends, however it ends: the Worker records it on every outcome. */
+export interface Kept {
+  model: string
+  conversation: string
+  text: string
+  raw: string
+  /** Values the turn learned that must never be recorded, such as an access token. */
+  secrets: string[]
+}
+
+export interface Turn<Account> {
+  http: typeof fetch
+  /** The Account's credential: a Cookie header or a token, as the row names it. */
+  credential: string
+  account: Account
+  mode: string
+  text: string
+  signal: AbortSignal
+}
+
+export interface RowSpec<Shape extends z.ZodRawShape> {
+  name: string
+  /** The website's name in a recorded summary, such as `DeepSeek conversation <id>`. */
+  provider: string
+  /** The Account field naming its credential. */
+  credential: 'cookiesRef' | 'tokenRef'
+  mode: z.ZodType<string>
+  defaultMode: string
+  defaultCapabilities: string[]
+  /** What the website reports back: a mode category or a model. */
+  reports: 'mode' | 'model'
+  /** Account fields beyond those every row has. */
+  account?: Shape
+  turn(turn: Turn<z.infer<z.ZodObject<Shape>>>, kept: Kept): Promise<void>
+}
+
+type Tier = 'economy' | 'standard' | 'frontier'
+interface Account { ref: string; capabilities: string[]; maxConcurrentAttempts?: number; models: Partial<Record<Tier, string>>; [field: string]: unknown }
+interface Config { maxConcurrentAttempts: number; accounts: Account[]; timeoutMinutes: number }
+
+export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
+  const credentialKind = spec.credential === 'cookiesRef' ? 'Cookie' : 'token'
+  const accountSchema = z.object({
+    ref: z.string().regex(new RegExp(`^${spec.name}/[1-9][0-9]*$`), `an Account is named ${spec.name}/<number>`),
+    [spec.credential]: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a credential name is a shell identifier'),
+    capabilities: z.array(z.string().min(1)).min(1).default(spec.defaultCapabilities),
+    maxConcurrentAttempts: z.number().int().min(1).optional(),
+    models: z.object({ economy: spec.mode.optional(), standard: spec.mode.optional(), frontier: spec.mode.optional() }).strict().default({ standard: spec.defaultMode }),
+    ...spec.account,
+  }).strict()
+  const schema = z.object({
+    maxConcurrentAttempts: z.number().int().min(1).default(1),
+    accounts: z.array(accountSchema).default([]),
+    timeoutMinutes: z.number().positive().max(Math.floor((2 ** 31 - 1) / 60_000)).default(15),
+  }).strict()
+
+  function workers(input: unknown, deps: Dependencies): WorkerPort[] {
+    const parsed = schema.safeParse(input ?? {})
+    if (!parsed.success) throw new Error(`the config of the ${spec.name} row is not valid: ${z.prettifyError(parsed.error)}`)
+    const config = parsed.data as Config
+    const refs = config.accounts.map(a => a.ref)
+    const twice = refs.find((ref, i) => refs.indexOf(ref) !== i)
+    if (twice !== undefined) throw new Error(`the config of the ${spec.name} row lists the Account ${twice} twice`)
+    return config.accounts.map(account => {
+      const limit = account.maxConcurrentAttempts ?? config.maxConcurrentAttempts
+      const login = account[spec.credential] as string
+      const models = account.models
+      let running = 0
+      const read = async () => (await deps.credentials.resolve(credentialRef(login)))?.value?.trim()
+      return {
+        ref: account.ref,
+        runtime: spec.name,
+        login,
+        concurrency: limit,
+        capabilities: [...account.capabilities, ...Object.keys(models).map(tier => `tier.${tier}`)],
+        settle: async () => true,
+        secrets: () => accountSecrets(read),
+        async run(request): Promise<WorkerResult> {
+          if (request.produces !== 'text' || request.base !== undefined)
+            return { status: 'failed', reason: 'a website Worker writes text only, without a repository base' }
+          if (request.signal.aborted) return { status: 'cancelled', reason: 'cancelled before sending' }
+          if (running >= limit) return { status: 'failed', reason: 'this website Account is already running an Attempt' }
+          running++
+          const started = performance.now()
+          const timeout = AbortSignal.timeout(Math.ceil(config.timeoutMinutes * 60_000))
+          const signal = AbortSignal.any([request.signal, timeout])
+          const mode = models[request.tier ?? 'standard'] ?? spec.defaultMode
+          let text = websitePrompt(request)
+          let credential = ''
+          const kept: Kept = { model: '', conversation: '', text: '', raw: '', secrets: [] }
+          const redact = (value: string) => redactSecrets(value, credential ? cookieSecrets(credential, ...kept.secrets) : kept.secrets)
+          try {
+            const value = await read()
+            if (!value) return { status: 'failed', reason: `the Account has no website ${credentialKind} credential; a person must sign in again`, unavailable: 'signed-out' }
+            credential = value
+            text = redact(text)
+            await spec.turn({ http: deps.fetch ?? fetch, credential, account: account as never, mode, text, signal }, kept)
+            return { ...record(), status: 'succeeded', text: redact(kept.text) }
+          } catch (error) {
+            if (request.signal.aborted) return { ...record(), status: 'cancelled', reason: 'cancelled; the website request was stopped' }
+            if (timeout.aborted) return { ...record(), status: 'failed', reason: 'the website request timed out; the request was not repeated' }
+            return { ...record(), status: 'failed', reason: redact(error instanceof WebsiteError ? error.message : requestFailure(error)),
+              ...(error instanceof WebsiteError && error.unavailable ? { unavailable: error.unavailable } : {}) }
+          } finally {
+            running--
+          }
+          function record() {
+            return { model: redact(kept.model || mode),
+              usage: { durationMs: Math.round(performance.now() - started) },
+              ...(kept.conversation ? { summary: redact(`${spec.provider} conversation ${kept.conversation}`) } : {}),
+              log: redact(`requested mode: ${mode}\nreported ${spec.reports}: ${kept.model || 'unknown'}\nconversation: ${kept.conversation}\n${kept.raw}`),
+              prompt: text }
+          }
+        },
+      }
+    })
+  }
+
+  return {
+    schema,
+    workers,
+    apply(ctx: Context, config: unknown): void {
+      for (const worker of workers(config, { credentials: ctx.credentials })) ctx.effect(() => ctx.work.registerWorker(worker))
+    },
+  }
+}
+
+function requestFailure(error: unknown): string {
+  const cause = error instanceof Error ? error.cause : undefined
+  const code = cause && typeof cause === 'object' && 'code' in cause ? ` (${String(cause.code)})` : ''
+  const detail = error instanceof Error ? `${error.name}: ${error.message}` : String(error)
+  return `the website request failed: ${detail}${code}; the request was not repeated`
+}
