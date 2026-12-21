@@ -47,6 +47,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
       { id: 'kimi-website', name: '@system/website/kimi', state: 'mounted' },
       { id: 'checks', name: '@system/verification/checks', state: 'mounted' },
       { id: 'verifiers', name: '@system/verification', state: 'mounted' },
+      { id: 'schedule', name: '@system/schedule', state: 'mounted' },
     ],
   }
   for (const boot of ['first', 'second']) {

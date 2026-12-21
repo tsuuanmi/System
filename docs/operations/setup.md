@@ -60,34 +60,10 @@ with one entry for each row the
 
 ## Run a Work
 
-1. **Approve a workspace.** A Host works only in the repositories its operator
-   lists, each with its one Check. Write `cordis.patch.yml` in the Host home:
-
-   ```yaml
-   - id: work
-     config:
-       workspaces:
-         - path: /home/me/workspaces/System
-           pullRequest: { remote: origin, base: dev }
-           check:
-             name: check
-             run: corepack pnpm install --frozen-lockfile && node --run check
-   ```
-
-   `pullRequest` is optional; when present, both `remote` and `base` are required.
-   Nothing is inferred. The named git remote must have a GitHub URL, and the Host's
-   environment must let `git` fetch and push its branches and a signed-in `gh`
-   list, view, create draft pull requests and post comments in that repository.
-   The Host passes the repository explicitly to `gh`. Install `gh` on the Host's
-   `PATH` and sign in with `gh auth login`; missing or signed-out `gh` fails a
-   publishing try, without preventing the Host from starting. Without a destination,
-   the Work keeps a local branch and says why no pull request was opened.
-
-   List only workspaces that hold no sensitive data
-   ([ADR-0009](../decisions/ADR-0009-development-phase.md)). The
-   [`work`](../../packages/work/README.md#config),
-   [`verification`](../../packages/verification/README.md) and
-   [`runtime`](../../packages/runtime/README.md#the-row) packages own the fields.
+1. **Approve a workspace.** Follow [Add a Project](#add-a-project) for the
+   workspace row and its fields. For this first Host from a checkout, write the
+   settings before serving; the trial, restart and proof below are for adding a
+   Project to a Host that already carries Works.
 
 2. **Serve.** `pnpm host serve` runs until it gets SIGTERM or SIGINT. One Host
    runs per home; a second one exits 3. For a Host that outlives the shell, see
@@ -132,6 +108,151 @@ with one entry for each row the
    opens a draft pull request. `work show` reports publishing attempts and live
    state; `system work publish --work <id>` retries a failed try. The Host never
    merges, and `acceptance` stays `unverified`. See [review and repairs](work-and-clients.md#from-a-work-to-dev).
+
+## Add a Project
+
+Follow this section from top to bottom on an installed Host that already carries
+Works. Use the Host's user and Node 24. For a custom Host home, set `SYSTEM_HOME`
+to that home before starting.
+
+1. **Before approving.** Approving a workspace lets Workers run commands in its
+   worktrees with the sandbox off, with the operator's disk, home and network
+   access. The Host opens draft pull requests to the destination its row names.
+   Approve only a workspace holding nothing sensitive
+   ([ADR-0009](../decisions/ADR-0009-development-phase.md)). The Task and the
+   Project's Memory reach every Worker of the Work, including a website Worker:
+   keep secrets out of both.
+
+2. **The row.** Edit `cordis.patch.yml` in the Host home. Add the workspace to the
+   existing `workspaces` list under the `work` row's `config`; keep every approved
+   workspace and the other settings there. A patch's `config` replaces the whole
+   row config, rather than merging it. For example, the whole `work` entry with
+   an existing workspace and the new `Website` workspace is:
+
+   ```yaml
+   - id: work
+     config:
+       workspaces:
+         - path: /home/me/workspaces/System
+           pullRequest: { remote: origin, base: dev }
+           check:
+             name: check
+             run: corepack pnpm install --frozen-lockfile && node --run check
+             timeoutSeconds: 600
+         - path: /home/me/workspaces/Website
+           name: Website
+           pullRequest: { remote: origin, base: main }
+           check:
+             name: check
+             run: corepack pnpm install --frozen-lockfile && node --run check
+             timeoutSeconds: 600
+   ```
+
+   The first workspace of a new Host uses the same entry with one workspace.
+
+   | Field | Required | Meaning |
+   | --- | --- | --- |
+   | `path` | Yes | Absolute path to the repository the operator approves. |
+   | `name` | No | Project name; defaults to the last segment of `path`. Use letters, digits, `.`, `_` and `-`, without a leading dot. Names must be unique on the Host; duplicate names refuse boot. It also names the Project's directory under `projects/` in the Host home. |
+   | `pullRequest` | No | Explicit destination for draft pull requests. Without it, a passed Work keeps a local branch and reports why no pull request was opened. |
+   | `pullRequest.remote` | Yes, with `pullRequest` | Named git remote with a GitHub URL. Nothing is inferred. |
+   | `pullRequest.base` | Yes, with `pullRequest` | Destination branch for the pull request. Nothing is inferred. |
+   | `check` | Yes | The repository's one Check. |
+   | `check.name` | Yes | Nonempty name recorded with the Check Verdict. |
+   | `check.run` | Yes | Nonempty shell command run on the exact candidate. Choose the repository's own Check; the example is System's. |
+   | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out; default 600. |
+
+   Publishing needs the Host's environment to let `git` fetch and push branches,
+   and a signed-in `gh` on its `PATH` to list, view and create draft pull requests
+   and post comments in the destination repository. The Host passes the repository
+   explicitly to `gh`. Missing or signed-out `gh` fails publishing, without
+   preventing startup. The [`work` package](../../packages/work/README.md#config)
+   owns the schema.
+
+3. **Try the settings before the restart.** Run the installed release's launcher
+   directly: the installed `system` launcher fixes its Host home, so overriding
+   its environment is not a boot trial. These commands copy only the edited
+   settings into a private temporary home; the
+   [update's boot trial](../../packages/host/README.md#the-install) also copies
+   credentials. This trial needs no credentials, because a row is read without
+   asking a Worker anything. The commands neither open the real store nor start
+   a serving Host:
+
+   ```sh
+   project_host=${SYSTEM_HOME:-"$HOME/.system"}
+   project_trial=$(mktemp -d)
+   chmod 700 "$project_trial"
+   cp "$project_host/cordis.patch.yml" "$project_trial/cordis.patch.yml"
+   SYSTEM_HOME="$project_trial" node "$project_host/current/packages/host/bin/host.ts" check
+   ```
+
+   Success is exit 0 and JSON with `"ready": true`. A refused workspace row gives
+   exit 1, `"ready": false`, and `"state": "not mounted"` for `work` and rows
+   depending on it; stderr identifies the invalid setting. An unreadable or
+   malformed patch can stop boot before any readiness JSON is printed. Fix the
+   settings and repeat the trial until it succeeds.
+   After either result, remove the trial home:
+
+   ```sh
+   rm -rf "$project_trial"
+   ```
+
+4. **Restart when nothing runs.** Ask the serving Host:
+
+   ```sh
+   system host status
+   ```
+
+   Wait for `works.running` to be 0, including any publication try still in flight,
+   then restart the `system-host` user unit with the command in the
+   [unit table](#install-the-host). Stop submitting Works while doing this. A
+   restart interrupts a running Attempt, so do not use it to try the settings.
+   Ask for status again: it must report `ready: true` from the installed release.
+
+5. **The Memory.** [Give the Project its Memory](#give-a-project-its-memory) before
+   submitting its first Work.
+
+6. **See that it works.** With Accounts offering the brainstorm capabilities as
+   in [Ask for a brainstorm](#ask-for-a-brainstorm), ask one small question. Here
+   `Website` is the row's Project name; substitute yours:
+
+   ```sh
+   system work submit --workflow brainstorm --project Website --task - <<'YAML'
+   title: Check the Project
+   goal: Suggest one sentence for a welcome page.
+   YAML
+   ```
+
+   `refused: the Project Nowhere is not a workspace of this Host` means the
+   supplied Project name is not an approved workspace name on this Host.
+   `refused: no Worker with brainstorm.idea is ready on this Host` means the
+   Project name is known, but no Worker is ready to take the brainstorm idea
+   step; check the Accounts' capabilities and readiness.
+
+   Keep the returned Work ID. Reopen it with the command below, replacing the
+   example ID with that ID:
+
+   ```sh
+   system work show --work <work id>
+   ```
+
+   `project` must match the row's name. `memory` names the pinned Memory Artifact
+   when the file is nonempty. Read the Work's status, reason, step Attempts and
+   `result` Artifact as in [Ask for a brainstorm](#ask-for-a-brainstorm); the
+   [Memory section](#give-a-project-its-memory) explains how to read what each
+   Worker received. Admission with the expected `project` proves the name is
+   known; a succeeded result also proves the Workers answered. This text Work
+   does not exercise the repository Check or publishing. To prove those, carry a
+   small [development Work](#run-a-work) on the approved workspace and read its
+   Check Verdict and publication in `work show`.
+
+7. **Two Projects on one Host.** They share the Host's Slots, the limit of Checks
+   at once (`checks` on the `work` row), and Accounts. These are Host-wide pools,
+   not allocations per Project. Each Project has its own workspace, Check,
+   Memory and optional pull request destination.
+
+8. **Questions on a schedule.** Continue with
+   [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
 
 ## Add an Account
 
@@ -209,9 +330,9 @@ package owns the fields and what was seen with the real CLI.
 
 ## Give a Project its Memory
 
-Each approved workspace is a Project, named by the last segment of its path unless
-its row in `cordis.patch.yml` gives a `name`. What every Worker of that Project
-should know and the repository does not say goes into one file in the Host home:
+For the name chosen in [Add a Project](#add-a-project), put what every Worker
+should know and the repository does not say into one file in the Host home
+(`System` in this example):
 
 ```sh
 mkdir -p ~/.system/projects/System

@@ -18,7 +18,11 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Work | One durable run of a Task. A retry can create another Attempt without replacing the Work. |
 | Pull request | The record of a Work that changed a repository: where its Task and its evidence are read, where it is reviewed, and what a Coordinator merges. A Work that changes no repository has none. |
 | Research | Asking sources for a decision. `research` asks outside sources opened on the web; `investigate` asks the project's own repository at a pinned commit. Both return a text with evidence and Findings. |
-| Research round | One pull request, opened by a Coordinator, that the research Works on one topic report to. A topic holds several questions, each asked again when its turn comes: the Host posts the stored result of each Work as a comment, and the pull request is read for findings, not merged for them. A `research` Task names it by `round`. A round is closed when its topic is decided. |
+| Topic | A set of Questions that serve one decision or watch one thing a Project depends on. |
+| Round | The pull request a Topic's research results are posted on. |
+| Schedule | A Topic's Questions asked in order at a declared cadence, for one Project. |
+| Firing | One turn of a Schedule. |
+| Question | One Task file of a Schedule. |
 | Attempt | One execution of a step by a Worker or Verifier. |
 | Artifact | A stored, immutable input, output or evidence record, with provenance. It is not a permission or a verdict. |
 | Check | A command a repository defines that a change must pass before it is merged, such as a build or a test run. |
@@ -31,7 +35,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Effect | An authorized external change, such as publishing a result. A successful Attempt does not authorize it. |
 | Operator | The person who delegates work and makes decisions reserved for human approval. |
 | Operator act | A decision asked of the Operator, or a command the Operator has to type, so that a Work can go on. |
-| Coordinator | Whoever acts for an Operator towards the Host: writes Tasks, submits Works, reads their results, reviews and merges. A coding-agent session, a schedule under rules the Operator approved beforehand, or the Operator at the command line. A chat thread is not the Work record. The program it reaches the Host with is a client, a plain word and not a term. Earlier called Caller; do not use that word for the role. |
+| Coordinator | Whoever acts for an Operator towards the Host: writes Tasks, submits Works, reads their results, reviews and merges. A coding-agent session, a Schedule under rules the Operator approved beforehand, or the Operator at the command line. A chat thread is not the Work record. A Coordinator outside the Host reaches it through a client, a plain word and not a term. Earlier called Caller; do not use that word for the role. |
 | Host | The System service responsible for durable Work, policy and evidence. Distinct from the machine it runs on. |
 | Worker | An eligible executor; it may use an account, model, deterministic tool or runtime. |
 | Runtime | The tool that executes an Attempt, such as a coding-agent CLI or a browser session. |

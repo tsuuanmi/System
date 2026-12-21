@@ -20,6 +20,7 @@
     "@system/artifacts": "workspace:*",
     "@system/git": "workspace:*",
     "@system/runtime": "workspace:*",
+    "@system/schedule": "workspace:*",
     "@system/verification": "workspace:*",
     "@system/website": "workspace:*",
     "@system/work": "workspace:*"

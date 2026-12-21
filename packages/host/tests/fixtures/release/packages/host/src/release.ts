@@ -9,7 +9,7 @@ export function launcherText(home: string, node: string): string {
 # Fixture release ${version}
 export SYSTEM_HOME=${quote(home)}
 case "\${1-}" in
-  release-schedule) shift; exec ${quote(node)} "$SYSTEM_HOME/current/packages/schedule/bin/schedule.ts" "$@" ;;
+  release-cli) shift; exec ${quote(node)} "$SYSTEM_HOME/current/packages/cli/bin/system.ts" "$@" ;;
 esac
 `
 }

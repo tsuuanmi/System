@@ -50,67 +50,79 @@ fixture or do not run the Work.
 
 ## Schedule as a Coordinator
 
-A schedule is a Coordinator under rules the operator wrote down beforehand: the
-[`schedule` client](../../packages/schedule/README.md) submits the next Task of a
-declared list through `work.submit`, and the Host has no scheduler. One firing
-admits at most one Work, and a firing does nothing while the Work of the firing
-before is running. A timer firing is not evidence that Work finished.
+A Schedule is a Coordinator under rules the operator approved beforehand. The
+Host's [`schedule` row](../../packages/schedule/README.md) asks one Topic's Questions
+in order, for one Project, through the same admission as `work.submit`.
 
-**Declare.** Write a declaration (its fields are in the package README) and the
-Task files it lists. It is read at every firing, so a correction takes effect at
-the next one. To make the Tasks report to a research round, add
-`round: <pull request number>` (a positive whole number) and `project`: the client writes
-the round into each Task, so a new round is one changed line. When the questions of one list belong to
-several rounds, one a topic, leave `round` out of the declaration and write it in each Task file: the client
-passes a Task file's own fields unchanged. It is usage, for `check` and
-`fire`, when `round` has no `project`, when a Task file of the list holds `round`, or when
-`round` is not a positive whole number. A request in flight keeps its round; the change
-reaches the next new firing, and `check` prints the round of the next firing. To start a schedule over, give it a new name: the keys of an old
-name still find its old Works.
+**Declare.** In `<Host home>/cordis.patch.yml`, set the row's whole configuration:
 
-**Check, then fire.** `system schedule check --file <declaration>` changes nothing
-and reads every Task file of the list, so a file that is not a Task is found before the
-timer runs. It says which firing comes next, its Task file, whether a submission is pending,
-the previous Work with its status, and what a firing would do. `system schedule
-fire --file <declaration>` makes one firing.
-
-**Units.** The operator installs these two as user units; System generates none.
-The timer holds the cadence:
-
-```ini
-# ~/.config/systemd/user/system-schedule-NAME.service
-[Service]
-Type=oneshot
-ExecStart=%h/.system/bin/system schedule fire --file /path/to/declaration.yml
-
-# ~/.config/systemd/user/system-schedule-NAME.timer
-[Timer]
-OnCalendar=daily
-Persistent=true
-
-[Install]
-WantedBy=timers.target
+```yaml
+- id: schedule
+  config:
+    schedules:
+      - name: system-dependencies
+        project: System
+        workflow: research
+        round: 66
+        at: "*-*-* 0/3:00:00"
+        tier: standard
 ```
 
-**Outcomes** (one JSON object on standard output):
+The Project must be an approved workspace of this Host. `round` and `tier` are
+optional; a Round needs the Project's pull request destination. Use one Schedule
+per Topic. A Schedule name is unique, 1 to 40 lowercase letters or digits with
+single hyphens. Unknown keys, duplicate names and missing `name`, `project`,
+`workflow` or `at` refuse the row with the Schedule named. Settings are read at
+Host startup; the Profile's default list is empty.
 
-| Outcome | Meaning | What to do |
-| --- | --- | --- |
-| `submitted` | The Host admitted a Work for the firing; the position moved. | Nothing. |
-| `found` | An earlier request of this firing had reached the Host and its answer was lost; the Host returned that Work. The position moved. | Nothing. |
-| `waiting` | The previous Work is still running; nothing was sent. | Nothing; the next firing tries again. |
+**Write Questions.** Put `.yml` Task files of that Workflow in
+`<Host home>/projects/System/schedules/system-dependencies/`. Names determine
+order. At each Firing the Host rereads the files and asks the first name after the
+last admitted Question, starting again after the last. New or changed files need
+no restart. A Schedule's `round` is written into each Task: its Question files
+must not hold `round` themselves. To try a Question by hand, use
+`system work submit --workflow research --project System --task <file>`.
+For a hand trial that should post on a Round, submit a separate Task file with
+that `round` in it.
 
-**When a firing fails** (standard error says why; the exit status is 1, 2 usage or
-3 not connected):
+**A Firing.** The Host waits for the time systemd reports for `at` in the machine's
+time zone. It submits with the Schedule's Project, Workflow and tier under
+`schedule/<name>/<firing>`, storing the whole request before admission. A matching
+receipt moves the position. An uncertain answer keeps the request and key, so
+sending it again finds the same Work. An uncertain admission is tried again
+after a minute. While the last Work, a retry included, is
+running, a due Firing is skipped with nothing queued. A failed Work's Question is
+asked once more at once under `schedule/<name>/<firing>/retry`, using the same
+pinned Task. A failed retry starts nothing further; the next Firing asks the next
+Question. Work outcomes and times are checked every second.
 
-- Status 1 with `refused` or `invalid_params`: the Host did not admit the request.
-  The position stays and the next firing reads the declaration and the Task file
-  again: correct the file or the declaration.
-- Status 3, no answer or an internal error: the request may or may not have
-  reached the Host. The position stays and the whole request is kept; the next firing
-  sends it again under the same key, even if its Task file or the declaration has changed since, so
-  it is never a second Work. Start the Host if it is down.
-- Status 2: the declaration or a Task file is wrong; `check` names the path.
+The next time is kept in `<Host home>/schedules/<name>.json`. A Host returning
+after that time fires once for what it missed, however many times elapsed, and
+then asks systemd for its next time. A Schedule first seen waits for its first
+time. A changed `at` takes effect at restart: the stored time is discarded
+without a Firing for the earlier expression, and systemd supplies the new time.
+A stored time without its expression is discarded too; the position, last Work
+and pending request stay. A failed calendar lookup is tried again after a minute.
+The waits after calendar or uncertain admission errors are kept in memory, so a
+restart tries at once. They do not delay a failed Work's retry or other Schedules.
+System writes only changed state in its home and makes no units. Keep a name's state;
+to start over use a new name, since old firing keys still find their Works.
+
+**Read status.** `system host status` gives `schedules`: each name, `nextAt` when
+known, `last` with the Work ID, its current status and whether it was a retry, and
+a reason when there is one. A reason never stops the Host serving or the other
+Schedules firing. A Firing is not evidence that its Work finished.
+
+| Reason | What to do |
+| --- | --- |
+| systemd refuses the expression | Correct `at` in settings and restart the Host. Use one systemd calendar expression. |
+| The expression never elapses | Choose an expression with a future time in the machine's time zone. |
+| `systemd-analyze` cannot run | Install systemd's analysis tool and make it reachable on the Host's PATH. Calendar lookup is tried again. |
+| The Question directory is missing | Create the named Project's `schedules/<name>/` directory and add its Questions. |
+| The Question directory is empty | Add `.yml` Task files; other extensions are ignored. |
+| A Question is not a YAML map, or holds `round` beside the Schedule's | Correct the named file; remove its `round` when the Schedule supplies one. |
+| Admission is refused | Correct the Task, Project, Workflow or Worker availability named in the reason. The position stays, and the next Firing reads the file again. A refused retry is not asked again. |
+| An admission has no certain receipt | Keep the state file: the pinned request is sent again under its original key. |
 
 See the [module boundaries](../architecture/component-boundaries.md) and
 [recovery runbook](recovery-and-releases.md).

@@ -53,3 +53,8 @@
   name: '@system/verification/checks'
 - id: verifiers
   name: '@system/verification'
+
+- id: schedule
+  name: '@system/schedule'
+  config:
+    schedules: []

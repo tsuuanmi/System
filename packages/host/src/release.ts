@@ -49,7 +49,6 @@ node=${quote(node)}
 current="$SYSTEM_HOME/current"
 case "\${1-}" in
   mcp) shift; exec "$node" "$current/packages/mcp/bin/mcp.ts" "$@" ;;
-  schedule) shift; exec "$node" "$current/packages/schedule/bin/schedule.ts" "$@" ;;
   update|unit) exec "$node" "$current/packages/host/bin/host.ts" "$@" ;;
   *) exec "$node" "$current/packages/cli/bin/system.ts" "$@" ;;
 esac

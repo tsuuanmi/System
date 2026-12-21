@@ -42,6 +42,7 @@ removed, and a new one arrives with the package that needs it.
 | `gemini-website` | [`@system/website/gemini`](../website/README.md) | Text steps through the Gemini website, one Worker per listed Account; none without. |
 | `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
 | `verifiers` | `@system/verification` | Enabled: registers the two [citation Workers](../verification/README.md#citation-workers). |
+| `schedule` | [`@system/schedule`](../schedule/README.md) | Fires the Schedules declared in settings, with `schedules: []` by default. |
 
 Which rows are enabled in the Development phase, and what enables the rest, is
 decided in [Component Boundaries](../../docs/architecture/component-boundaries.md#profile-and-the-development-phase).
@@ -76,13 +77,13 @@ banner unless called as `pnpm --silent host check`.
 `serve` listens on `host.sock` in the Host home and prints one line,
 `{"listening": "<socket>", "pid": <pid>}`, when it does. Clients reach it through
 the [MCP server](../mcp/README.md) or the [command line](../cli/README.md). On a
-signal it stops listening, cancels every running Attempt, waits for its outcome,
+signal it stops listening and Schedules, cancels every running Attempt, waits for its outcome,
 disposes the rows and exits 0. After a killed Host, the controller
 [settles running Attempts](../work/README.md#slots-ownership-and-restart) before
 recording them lost. A lost or cancelled Attempt reopens its step once: after restart
 the same Work goes on with another Worker, or repeats its Check on the same candidate.
 A second such interruption of that step fails the Work. A stopping Host records
-outcomes and starts nothing. `host.status` reports `slots` and names `unconfirmed` Attempts.
+outcomes and starts nothing. `host.status` reports `slots`, names `unconfirmed` Attempts and lists `schedules`: their next times, last Works with status and retry flag, and reasons. The Host starts Schedules after all rows are ready; it asks systemd for the next calendar elapse, catches up once after downtime and asks a failed Question once more ([operation](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)).
 
 ## The Host home
 
@@ -90,13 +91,13 @@ outcomes and starts nothing. `host.status` reports `slots` and names `unconfirme
 place their files through `DSH_HOME`, and the launcher always sets that to the Host
 home: a `DSH_HOME` already in the environment, or DSH's default `~/.dsh`, may
 belong to a DSH installation and is never used. A Host writes `state.sqlite`, the
-attachments, `host.sock` and a directory for each Account under `accounts/`. It
+attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/`. It
 reads `.credentials.yaml`, which the operator writes, and leaves anything else in
 the home alone. `projects/<name>/` is where the people and sessions that work on a
 project keep its `memory.md` (facts that stay true), which the Host reads at
 admission and gives to every Worker of a Work on that Project. What a coordinator
 keeps beside it, `HANDOFF.md` (the work in progress) and `coordinator.md` (facts for
-whoever coordinates), the Host does not read. A Host never writes under
+whoever coordinates), the Host does not read. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. A Host never writes under
 `projects/`.
 
 An operator's own settings go in `cordis.patch.yml` in the Host home, a list of
