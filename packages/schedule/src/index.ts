@@ -25,7 +25,7 @@ interface Io {
 }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
-export function validateSchedules(raw: unknown): Declaration[] {
+function validateSchedules(raw: unknown): Declaration[] {
   if (!isMap(raw) || Object.keys(raw).some(key => key !== 'schedules') || !Array.isArray(raw.schedules)) throw new Error('the config of the schedule row must hold only schedules, a list')
   const names = new Set<string>()
   return raw.schedules.map((value, index) => {
@@ -57,6 +57,7 @@ interface State {
   reason?: string
 }
 export interface ScheduleService {
+  validate(config: unknown): void
   start(): void
   stop(): Promise<void>
   tick(): Promise<void>
@@ -180,6 +181,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   let timer: NodeJS.Timeout | undefined
   let stopped = false
   const service: ScheduleService = {
+    validate(config) { validateSchedules(config) },
     start() {
       if (timer || !entries.length) return
       stopped = false

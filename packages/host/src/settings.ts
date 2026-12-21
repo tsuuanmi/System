@@ -6,7 +6,7 @@ import { interpolate } from '@deepseek-ai/cordis-plugin-loader'
 import { loadOptionalPatches, reconcileProfilePatches, renderConfigDump } from '@deepseek-ai/dsh-app-boot'
 import { parse } from 'yaml'
 import type { Result } from '@system/api'
-import { validateSchedules } from '@system/schedule'
+import type {} from '@system/schedule'
 
 type Patches = NonNullable<ReturnType<typeof loadOptionalPatches>>
 type Settings = NonNullable<Result<'host.status'>['settings']>
@@ -55,7 +55,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       const row = desired.get('schedule')
       // Plugin identity and lifecycle settings always wait for a restart, including those of schedule.
       if (!row || pendingRestart.includes('schedule') || isDeepStrictEqual(active, row.config)) return
-      validateSchedules(interpolate(ctx, row.config))
+      ctx.schedule.validate(interpolate(ctx, row.config))
       const patches = (config: unknown): Patches => [...bootPatches, { id: 'schedule', config }]
       await ctx.schedule.stop()
       try {

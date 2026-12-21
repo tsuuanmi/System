@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync }
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Params, type Receipt, type Result, type WorkView } from '@system/api'
 import { createSchedules, parseCalendar } from '../src/index.ts'
@@ -24,15 +25,18 @@ function site(t: TestContext) {
 test('settings refuse unknown fields, duplicate names, missing required fields and invalid values with the Schedule named', t => {
   const { home } = site(t)
   const io = { home, work: { submit: async (): Promise<Receipt> => { throw new Error('not called') }, show: (): WorkView | undefined => undefined }, now: () => 0, calendar: async () => '' }
+  const service = createSchedules({ schedules: [declaration] }, io)
+  assert.equal(typeof service.validate, 'function', 'the Schedule service offers configuration validation')
   for (const bad of [
     { ...declaration, budget: 1 },
     ...['name', 'project', 'workflow', 'at'].map(key => Object.fromEntries(Object.entries(declaration).filter(([field]) => field !== key))),
     ...[{ name: 'Bad' }, { name: 'a'.repeat(41) }, { name: 'a--b' }, { project: '../P' }, { round: 0 }, { round: 1.5 }, { round: '66' }, { tier: 'other' }].map(patch => ({ ...declaration, ...patch })),
   ]) {
+    assert.throws(() => service.validate({ schedules: [bad] }), (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `), JSON.stringify(bad))
     assert.throws(() => createSchedules({ schedules: [bad] }, io), (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `), JSON.stringify(bad))
   }
   assert.throws(() => createSchedules({ schedules: [declaration, declaration] }, io), /Schedule nightly: .*twice/)
-  assert.doesNotThrow(() => createSchedules({ schedules: [declaration] }, io))
+  assert.doesNotThrow(() => service.validate({ schedules: [declaration] }))
 })
 
 // Parsing the UTC line avoids interpreting the machine's local abbreviation.
@@ -264,6 +268,9 @@ test('an uncertain admission resumes its saved request and key after restart; a 
 
 
 test('the real Profile fires Schedules, refuses invalid edits before stopping, recovers a failed reload and drains a pending Firing', { timeout: 60_000 }, async t => {
+  let stopHost: (() => Promise<void>) | undefined
+  // Stop the Host before deleting files that its active rows may still use.
+  t.after(() => stopHost?.())
   const { home, questions, state } = site(t)
   const attempts = mkdtempSync(join(tmpdir(), 'system-schedule-attempts-'))
   t.after(() => rmSync(attempts, { recursive: true, force: true }))
@@ -300,13 +307,13 @@ registerHooks({ resolve(specifier, context, next) {
   })
   let stderr = ''
   child.stderr.on('data', chunk => { stderr += chunk })
-  t.after(async () => {
+  stopHost = async () => {
     if (child.exitCode !== null || child.signalCode !== null) return
     const ended = new Promise<void>(done => child.once('exit', () => done()))
     child.kill('SIGTERM')
     const timeout = setTimeout(() => child.kill('SIGKILL'), 10_000)
     try { await ended } finally { clearTimeout(timeout) }
-  })
+  }
   await Promise.race([
     once(child.stdout, 'data', { signal: t.signal }),
     once(child, 'exit', { signal: t.signal }).then(([code]) => { throw new Error(`Host exited ${code}: ${stderr}`) }),
@@ -345,7 +352,8 @@ registerHooks({ resolve(specifier, context, next) {
     let s = await call(socketPath(home), 'host.status', {})
     const deadline = performance.now() + 10_000
     while (!predicate(s) && performance.now() < deadline) {
-      await new Promise(done => setTimeout(done, 50))
+      t.signal.throwIfAborted()
+      await delay(50, undefined, { signal: t.signal })
       s = await call(socketPath(home), 'host.status', {})
     }
     assert.ok(predicate(s), `${reason}: ${JSON.stringify(s)}`)
