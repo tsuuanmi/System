@@ -380,35 +380,13 @@ challenges that are not answered either; DeepSeek's API did not challenge on
 stop either Worker. No scheduled live probe or automatic session renewal is
 provided by this package.
 
-## Replaceable external runtime candidate
+## Other research websites and clients
 
-[OmniRoute](https://github.com/cheaper-inference/OmniRoute) is now the leading
-candidate to replace duplicate provider-specific website protocol clients with
-one thin OpenAI-compatible WorkerPort adapter. It currently documents 36 Web
-Cookie providers, including DeepSeek, Gemini, ChatGPT, Kimi and Meta Muse Spark.
-
-This is an evaluation target, not an adopted dependency. OmniRoute owns its own
-session database and account routing. Its x-omniroute-connection pin is strict
-for a single request, but later requests can fall back to sibling connections
-after quota/cooldown. A safe System trial therefore uses one eligible connection
-per provider pool, no combos or fallback, and keeps Work/Attempt, send-once,
-Artifacts, citations and verification in System. See the detailed
-[OmniRoute adoption assessment in RES-0018](../../docs/research/RES-0018-free-research-websites.md#omniroute-as-a-replaceable-external-runtime).
-
-## Other consumer website-quota clients
-
-[RES-0018](../../docs/research/RES-0018-free-research-websites.md) now maps both
-free research websites and open-source clients that reuse consumer website
-sessions rather than paid API keys. It compares OmniRoute, Chat2API, Gemini Web
-clients, DeepSeek Web bridges, Qwen browser proxies and ChatGPT browser workers,
-including current maintenance and licence evidence. It also records which
-OmniRoute web-cookie providers remain active and which were retired.
-
-This inventory is not an authorization to add a private-protocol adapter:
+[RES-0018](../../docs/research/RES-0018-free-research-websites.md) maps other free
+research websites, open-source clients that reuse website sessions, and OmniRoute
+as a possible external runtime.
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
-allows the four websites of this package's rows and no other. Qwen,
-Meta's assistant and Google AI Studio were tried on 2026-12-21 and stopped at a
-WAF, JavaScript or attestation challenge this package does not answer.
+allows the four websites of this package's rows and no other.
 
 ## Direct protocol and browser automation
 
