@@ -143,7 +143,7 @@ grant permission to automate that site.
 | --- | --- | --- | --- |
 | [OmniRoute](https://github.com/cheaper-inference/OmniRoute) | Current release `v3.8.56` lists web-cookie providers for DeepSeek, Gemini, ChatGPT, Kimi and Meta Muse Spark, plus Doubao, HuggingChat, LMArena, Yuanbao, Z.ai and others. The generated provider reference lists 36 web-cookie providers in total; some are subscription-only and are not part of this free-first shortlist. | MIT; release branch commit `4f140e06`, 2026-12-21. Provider reference generated 2026-12-20. | **P0 — strongest landscape/reference project.** Closest match to a shared website-quota gateway. Study provider-specific adapters, credential boundaries, validation and retirement. It is a full gateway with its own routing and persistence, not a System package to embed wholesale. |
 | [Chat2API](https://github.com/xiaoY233/Chat2API) | DeepSeek, GLM, Kimi, MiniMax, Qwen and Z.ai consumer web clients; its docs also list Perplexity, which is excluded here. | GPL-3.0; latest main-branch commit observed 2026-05-28. Open PR activity continued later, but those changes were not merged to the default branch at this review. | **P1 — broad historical reference.** Useful provider inventory and model mapping. Main branch is stale relative to the current provider protocols; do not copy code into System without a GPL review. |
-| [FreeLLM Gateway](https://github.com/abd84/freellm-gateway) | Gemini, ChatGPT and Kimi web sessions (also Claude, excluded). | MIT; only one public commit, 2026-09-23. | **Watchlist.** Attractive single-endpoint design, but one initial public release is insufficient maintenance evidence for production use. |
+| [FreeLLM Gateway](https://github.com/abd84/freellm-gateway) | Gemini, ChatGPT and Kimi web sessions (also Claude, excluded). | MIT; only one public commit, 2026-09-23. | **Watchlist.** Attractive single-endpoint design, but one initial public release is insufficient maintenance evidence. Its README advertises automatic multi-account pooling and rotation on quota/error; do not use that behavior to evade an account limit. |
 
 ### Provider-specific clients
 
@@ -180,9 +180,10 @@ is the source of truth for its current web-cookie registry:
   provider was found in this registry. `tencent-aistudio-web` is a different
   product (Tencent) and is also retired.
 
-OmniRoute's web-cookie adapters are primarily chat transports. Tool calling is
-provider-dependent and often emulated; the registry does not make every provider
-a native Deep Research agent. The Gemini Deep Research capability documented by
+OmniRoute's web-cookie adapters are primarily chat transports. Its quota-aware
+fallback is useful for selecting another eligible provider, but must not be used
+to rotate accounts to evade one provider's limit. Tool calling is provider-dependent
+and often emulated; the registry does not make every provider a native Deep Research agent. The Gemini Deep Research capability documented by
 `Gemini-API` is a separate, provider-specific finding.
 
 ### Projects not recommended for System
