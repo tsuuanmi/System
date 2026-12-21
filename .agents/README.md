@@ -11,7 +11,7 @@ tool finds the same files:
 Its tables describe a session. What a Worker started by the Host is offered is in the [runtime README](../packages/runtime/README.md#confinement).
 
 - [`project.md`](project.md) is the profile the `test` and `verify` skills read first: this repository's commands, where its tests live and its evidence map.
-- `skills/` holds the skills of this repository, which a Worker of either adapter is offered: [`test`](skills/test/SKILL.md) (test first, each test seen red), [`verify`](skills/verify/SKILL.md) (a claim needs fresh evidence), [`lean`](skills/lean/SKILL.md) and [`dsh-doc`](skills/dsh-doc/SKILL.md) (where a fact about DSH or Cordis is found in the installed packages). A skill written here is a directory `skills/<name>` plus a link of the same name in `.claude/skills/`. No package is installed for a skill.
+- `skills/` holds the skills of this repository, which a Worker of either adapter is offered: [`test`](skills/test/SKILL.md) (test first, each test seen red), [`verify`](skills/verify/SKILL.md) (a claim needs fresh evidence), [`lean`](skills/lean/SKILL.md) and [`dsh-doc`](skills/dsh-doc/SKILL.md) (where a fact about DSH or Cordis is found in the installed packages). [`schedule-questions`](skills/schedule-questions/SKILL.md) guides writing, timing and retiring Schedules and Questions. A skill written here is a directory `skills/<name>` plus a link of the same name in `.claude/skills/`. No package is installed for a skill.
 - [`replay/`](replay/README.md) holds the replay set: recorded Tasks with their base commits, run again as replays.
 - A rule stays in its own home (`AGENTS.md`, a README, an ADR). Where a skill or `project.md` disagrees with `AGENTS.md`, `AGENTS.md` wins and the other is fixed.
 
@@ -40,6 +40,7 @@ repository without a profile, with its offer of `/craft:setup`, and the section
 | Adding or changing a test; before calling a change done | [`lean`](skills/lean/SKILL.md): which tests are needed, and what to delete |
 | About to claim done, passing, merged or booted; trusting a subagent's report | [`verify`](skills/verify/SKILL.md) |
 | A fact about DSH, Cordis, a plugin's shape or a Profile row | [`dsh-doc`](skills/dsh-doc/SKILL.md) |
+| Adding, changing or retiring a Schedule or a Question; changing a cadence | [`schedule-questions`](skills/schedule-questions/SKILL.md) |
 | Something is broken, failing or slow | `mattpocock-skills:diagnosing-bugs`, then [`test`](skills/test/SKILL.md) |
 | A question to answer from primary sources | `mattpocock-skills:research` |
 | Stress-test a plan before building | `mattpocock-skills:grilling` |
