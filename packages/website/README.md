@@ -380,6 +380,21 @@ challenges that are not answered either; DeepSeek's API did not challenge on
 stop either Worker. No scheduled live probe or automatic session renewal is
 provided by this package.
 
+## Replaceable external runtime candidate
+
+[OmniRoute](https://github.com/cheaper-inference/OmniRoute) is now the leading
+candidate to replace duplicate provider-specific website protocol clients with
+one thin OpenAI-compatible WorkerPort adapter. It currently documents 36 Web
+Cookie providers, including DeepSeek, Gemini, ChatGPT, Kimi and Meta Muse Spark.
+
+This is an evaluation target, not an adopted dependency. OmniRoute owns its own
+session database and account routing. Its x-omniroute-connection pin is strict
+for a single request, but later requests can fall back to sibling connections
+after quota/cooldown. A safe System trial therefore uses one eligible connection
+per provider pool, no combos or fallback, and keeps Work/Attempt, send-once,
+Artifacts, citations and verification in System. See the detailed
+[OmniRoute adoption assessment in RES-0018](../../docs/research/RES-0018-free-research-websites.md#omniroute-as-a-replaceable-external-runtime).
+
 ## Other consumer website-quota clients
 
 [RES-0018](../../docs/research/RES-0018-free-research-websites.md) now maps both
