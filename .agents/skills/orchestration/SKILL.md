@@ -11,7 +11,7 @@ disagrees.
 
 ## 1. Take over
 
-Read the [Coordinator notes](../../../AGENTS.md#coordinator-notes), then
+Read the [project's notes](../../../docs/operations/coordinator-notes.md), then
 the live state, which wins over the notes: `system host status`, `system work list`,
 the open pull requests. The list of Works
 [comes in pages](../../../packages/api/README.md#lists-in-pages). The [MCP tools](../../../packages/mcp/README.md) offer the
@@ -127,11 +127,15 @@ A large change, a release and every step on the installed Host are always asked 
 In doubt, ask. Without a recorded standing yes, every merge is asked. Ask once for
 the batch. When the batch goes to the Host, use [`release`](../release/SKILL.md)
 from its first step, so that the operator is asked once.
+[Record the answer](../../../docs/operations/work-and-clients.md#record-an-operators-answer)
+when it is given, and read there what a refusal holds.
 
 ## 7. Hand over
 
-Write the [Coordinator notes](../../../AGENTS.md#coordinator-notes) at the moments
-they name. Tell the operator what changed for them and what needs their decision,
+Write the [project's notes](../../../docs/operations/coordinator-notes.md) at the
+moments they name, and each answer of the operator
+[where it is recorded](../../../docs/operations/work-and-clients.md#record-an-operators-answer).
+Tell the operator what changed for them and what needs their decision,
 each decision once, with your recommendation. A correction that was needed twice goes
 into the repository by a pull request.
 

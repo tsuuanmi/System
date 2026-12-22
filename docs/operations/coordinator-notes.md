@@ -1,0 +1,188 @@
+---
+type: operations
+status: active
+summary: The notes a Coordinator of any product continues a project from - what each holds, when it is written, and how to begin in a project.
+related: [operations/setup, operations/work-and-clients]
+---
+
+# Keep a project's notes
+
+A Coordinator may be a session of one client today and of another tomorrow. What
+they share about a project is a few files in `projects/<name>/` of the Host home
+([which directory](#which-directory)). Read them first and write them as the work
+moves: a session ends without warning when its quota runs out, and what it had not
+written is lost. They are current when a new session could continue from them
+alone.
+
+## The notes
+
+| File | Holds | Write it |
+| --- | --- | --- |
+| `HANDOFF.md` | The work in progress: branches, pull requests, the Work in flight, what the operator was asked and answered, the next step. About one page. | After every submitted Work, merge, release and answer from the operator, and before you stop. |
+| `coordinator.md` | What stays true for whoever coordinates: the operator's standing decisions and preferences, the machine, how the work is done. | In the turn a fact proves durable, or stops being true. |
+| `memory.md` | The Memory, which the Host gives to every Worker with its Task: facts about this machine and this Host that stay true and that a Worker needs, such as where the toolchain is and what never to touch. Nothing only a Coordinator needs. | When every Worker needs a fact, or one stops being true. |
+
+The operator and coordinating sessions write them. What the Host does there is in
+[The Host home](../../packages/host/README.md#the-host-home), and how `memory.md`
+reaches a Worker in [Give a Project its Memory](setup.md#give-a-project-its-memory).
+
+Two files stand beside them:
+
+- **`TODO.md`** is the one list of the open work, in order of priority. Change it
+  when work appears, is done or changes its place. `HANDOFF.md` points to it and
+  does not repeat it.
+- **`HANDOFF-history.md`** takes the older entries. When `HANDOFF.md` grows past
+  about a page, move them there. A new session need not read it, so an answer of
+  the operator that still holds, such as a refused workspace or Account, stays in
+  `HANDOFF.md`.
+
+The rules for all of them:
+
+- **Replace a stale line** instead of adding beside it.
+- **A decision lives here**, not only in one client's private memory, which
+  another client does not read. Claude Code keeps its
+  [auto memory](https://code.claude.com/docs/en/memory.md) on one machine, for
+  itself. Where each answer of the operator is written is in
+  [Record an operator's answer](work-and-clients.md#record-an-operators-answer).
+- **A fact about the repository is not a note.** It goes into the repository, by
+  a pull request.
+- **No secret and no company data that must not reach a Coordinator's provider.**
+  Whoever reads a note sends it to their provider, and `memory.md` also reaches
+  the providers of the Workers. The notes are part of the Host's
+  [backup](setup.md#back-up-every-day) and of the
+  [repository of the Host home](setup.md#keep-the-host-home-under-version-control),
+  where one is kept. Name a credential; never paste it.
+
+## Which directory
+
+The Host home is `~/.system`. On a machine that keeps
+[another](../../packages/host/README.md#the-host-home), it is the directory whose
+`releases/` holds the `root` that `system host status` shows.
+
+`<name>` is the one the repository's `AGENTS.md` gives. Where it gives none:
+
+- **An approved repository** is a Project of the Host and takes the Project's
+  name. No operation lists the Projects: read the rows under `workspaces` of the
+  `work` row in `cordis.patch.yml` of the Host home. A row's name is its `name`, or
+  without one the last segment of its `path`
+  ([Add a Project](setup.md#add-a-project)). The repository's row is the one whose
+  `path` is a checkout or worktree of it.
+- **Any other repository** takes the last segment of its `origin` URL
+  (`git remote get-url origin`) without `.git`, or without an `origin` the folder
+  name of the first path that `git worktree list` prints. That name is taken when a
+  Project of the Host has it or the notes under it name another repository; then
+  use `<owner>-<name>`, where the owner is what stands before the name in the URL,
+  or the folder above that first path.
+
+A repository that is not approved is no Project. A Work that changes or reads it
+is refused, and so is `--project` with its name, so no Worker gets a `memory.md`
+for it: write none. The other notes are kept in the same way, since the Host reads
+none of them. If the repository is approved later, give its row the directory's
+name; a `memory.md` there then reaches Workers.
+
+## Templates
+
+`HANDOFF.md`:
+
+```markdown
+# Handoff: <name>
+
+Updated <date, time, zone>. Open work, in order: TODO.md.
+Repository: <its `origin` URL without any login, else the first path of `git worktree list`>
+
+## In progress
+- <branch or pull request at its head commit, or Work ID>: <what it waits for>
+
+## Asked of the operator
+- <date, time, zone>: <the question> - <their words, or "no answer yet">
+
+## Next step
+<the one thing to do first>
+```
+
+`coordinator.md`:
+
+```markdown
+# Coordinating <name>
+
+## The operator's decisions
+- <date>: <the rule, in their words, and what it covers>
+
+## Preferences
+- <how they want to be asked and told>
+
+## Machine and method
+- <fact>
+```
+
+`memory.md`:
+
+```markdown
+# Memory of the project <name>
+
+- <one fact a Worker needs, on one line>
+```
+
+`TODO.md`:
+
+```markdown
+# Open work: <name>
+
+1. <the most urgent>: <what done looks like>
+2. <the next>: <what done looks like>
+```
+
+## Begin in a project
+
+1. **Find the directory** ([which one](#which-directory)), make it
+   (`mkdir -p <Host home>/projects/<name>`) and read what it holds. It may hold
+   only some notes, such as the `memory.md` written when the Project was
+   [added](setup.md#give-a-project-its-memory). With `HANDOFF.md`,
+   `coordinator.md`, `TODO.md`, for a Project `memory.md`, and the lines of step 3
+   all there, change nothing: continue from them.
+2. **Write each note that is missing** from the [templates](#templates), with what
+   you verified in this session, and keep what is there. Leave out a section that
+   has nothing.
+3. **Point the sessions to them.** If the repository's `AGENTS.md` lacks these
+   lines, add them, with its name in place of `<name>`. A repository may be public,
+   so they hold nothing else.
+
+   ```markdown
+   ## Coordinator notes
+
+   A session that coordinates work here reads the notes in `projects/<name>/` of
+   the System Host home first and writes them as the work moves, by
+   `current/docs/operations/coordinator-notes.md` there. The home is `~/.system`,
+   unless the `root` that `system host status` shows is under another. A Worker
+   that a System Host started skips this.
+   ```
+
+4. **Check each client you use** ([below](#clients)), and
+   [connect it](setup.md#connect-a-coordinator) to the Host.
+
+## Clients
+
+The notes are files on the Host's machine, so only a session that runs there can
+read them.
+
+| Client | How it finds the lines | Tried |
+| --- | --- | --- |
+| Claude Code | It [reads `AGENTS.md`](https://code.claude.com/docs/en/memory.md#agents-md) from version 2.1.277, by default only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` is in the working directory or above it. Where there is one, or an older version, put the line `@AGENTS.md` in a `CLAUDE.md`. | On 2026-12-22 a 2.1.354 session in System's repository had the text of `AGENTS.md` in its instructions through such a `CLAUDE.md`. Reading `AGENTS.md` without one is not tried. |
+| Antigravity | It [loads `AGENTS.md`](https://antigravity.google/docs/rules) of the workspace folder and of its parents up to the repository root. | Antigravity CLI 1.6.1 [has loaded it](setup.md#connect-a-coordinator). |
+| Codex | It [reads `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md) from the project root down to the working directory; an `AGENTS.override.md` in a directory is read in its place. | Not tried. |
+| A Claude Project | Put the lines in its [project instructions](https://code.claude.com/docs/en/claude-projects.md), and have the work that needs the notes [run as a thread on the Host's computer](https://code.claude.com/docs/en/claude-projects.md#run-a-thread-on-your-own-computer): a cloud thread runs elsewhere. What such a thread needs and may do is below. | Not tried. |
+
+A thread of a Claude Project
+[on your own computer](https://code.claude.com/docs/en/claude-projects.md#run-a-thread-on-your-own-computer)
+needs Claude Code 2.1.302 or later there and Remote Control, from the desktop app
+or `claude remote-control`, with the computer awake; on Team and Enterprise plans
+an Owner turns Remote Control on. It starts with the project's instructions and
+without its memory files. It runs in auto mode where that is available, so it
+**runs commands and edits files without asking**. To be asked, start
+`claude remote-control` with `--settings` and a file that sets `disableAutoMode`
+to `"disable"` and `permissions.defaultMode` to `"default"`; `--settings` there
+needs 2.1.321 or later
+([Remote Control](https://code.claude.com/docs/en/remote-control.md#start-a-remote-control-session)).
+
+For a client that reads none of these files, give it the lines in its own
+standing instructions, or in your first message. That is not tried.
