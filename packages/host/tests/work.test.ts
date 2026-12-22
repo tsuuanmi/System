@@ -12,7 +12,7 @@ import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempS
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { ApiError, type Result } from '@system/api'
+import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, socketPath } from '@system/api/socket'
 import { acquireLock } from '../src/lock.ts'
@@ -145,7 +145,7 @@ test('a client submits a Task through MCP: a Worker changes a worktree, the Chec
   assert.deepEqual((await later.call('work_submit', { repository: repo, task: instructions })).structuredContent, { ...receipt, status: 'succeeded', duplicate: true }, 'the same request finds its Work')
   // The command line offers the same operations on the same Host.
   assert.deepEqual(JSON.parse(system(home, 'work', 'show', '--work', receipt.work).stdout), view)
-  const listed = { works: [{ id: view.id, status: 'succeeded', workflow: 'development', project: 'repo', repository: repo, admittedAt: view.admittedAt }] }
+  const listed = { works: [{ id: view.id, status: 'succeeded', title: instructions.title, workflow: 'development', project: 'repo', repository: repo, admittedAt: view.admittedAt }] }
   assert.deepEqual(JSON.parse(system(home, 'work', 'list').stdout), listed)
   assert.deepEqual((await later.call('work_list', {})).structuredContent, listed)
   assert.deepEqual(JSON.parse(JSON.parse(system(home, 'artifact.read', '--artifact', view.task).stdout).text), instructions)
@@ -848,11 +848,11 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   cpSync(join(dir, 'cold', readdirSync(join(dir, 'cold'))[0]!), restored, { recursive: true })
   const second = JSON.parse(cold.stdout) as { works: number; artifacts: number }
   await serve(t, restored)
-  const listed = (await call(socketPath(restored), 'work.list', {})).works
+  const listed = await everyWork(params => call(socketPath(restored), 'work.list', params))
   assert.deepEqual([listed.length, second.works], [1, 1])
   const first = listed[0]!.id
   assert.notEqual(first, done.id)
-  assert.deepEqual(listed, (await call(socketPath(home), 'work.list', {})).works.filter((work) => work.id === first))
+  assert.deepEqual(listed, (await everyWork(params => call(socketPath(home), 'work.list', params))).filter((work) => work.id === first))
   const view = await call(socketPath(restored), 'work.show', { work: first })
   assert.deepEqual(JSON.parse((await call(socketPath(restored), 'artifact.read', { artifact: view.task })).text).title, 'Add sum first.')
 })

@@ -85,11 +85,12 @@ names no Work ID and says which of two steps gives it:
   repaired branch that has moved since would start a second Work. Find the Work
   as below.
 
-To find the Work, use `work.list`: among those admitted since the time the error
-gives, or earlier if the request was also sent before that, it is the one whose
-Task, named by `work.show` and read with `artifact.read`, is the one sent. A busy
-Host can take a while to admit it, so if none is there yet, look again; if it
-stays absent, ask the operator.
+To find the Work, use `work.list`, which gives the newest first,
+[in pages](../../packages/api/README.md#lists-in-pages): among those admitted since
+the time the error gives, or earlier if the request was also sent before that, it
+has the title sent, and its Task, named by `work.show` and read with
+`artifact.read`, is the one sent. A busy Host can take a while to admit it, so if
+none is there yet, look again; if it stays absent, ask the operator.
 
 A `key` of your own on every submission makes the first step the right one.
 

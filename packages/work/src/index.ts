@@ -62,7 +62,8 @@ export interface WorkService extends Registry {
   show(id: string): WorkView | undefined
   inspect(id: string): Promise<WorkView | undefined>
   publish(id: string): Promise<WorkView>
-  list(): Result<'work.list'>['works']
+  /** A page of the Works, newest first, each with the title of its Task. */
+  list(params: Params<'work.list'>): Promise<Result<'work.list'>>
   /** The report over the Works of a period; the git host is read once for each recorded pull request. */
   report(params: Params<'work.report'>): Promise<Result<'work.report'>>
   /**
@@ -929,6 +930,20 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     })
   }
 
+  /**
+   * The title of a Work's Task, read from its Artifact and absent when that cannot be read. A Workflow pinned without a
+   * Task declaration took one text, whose first line stands for the title.
+   */
+  const titleOf = async ({ admitted }: WorkState): Promise<string | undefined> => {
+    try {
+      const task = await artifacts.readText(admitted.task)
+      if (!task) return undefined
+      return admitted.workflow.task ? String((JSON.parse(task.text) as Task).title) : task.text.trim().split(/\r?\n/)[0]!.slice(0, 200)
+    } catch {
+      return undefined
+    }
+  }
+
   const publishing = new Map<string, Promise<WorkView>>()
   const inspect = async (id: string): Promise<WorkView | undefined> => {
     const view = service.show(id)
@@ -1082,11 +1097,20 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const wait = waiting(work)
       return wait === undefined ? work.view : { ...work.view, waiting: wait }
     },
-    list() {
-      return [...table.entries()]
-        .map(([, record]) => fold(record).view)
-        .sort((a, b) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : 1))
-        .map((view) => ({ id: view.id, status: view.status, workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.repository === undefined ? {} : { repository: view.repository }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }))
+    async list({ after, limit }) {
+      // The order is read before anything is awaited. A Work admitted later is newer than every `after` handed out.
+      const all = [...table.entries()]
+        .map(([, record]) => fold(record))
+        .sort(({ view: a }, { view: b }) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : 1))
+      const from = after === undefined ? 0 : all.findIndex(({ view }) => view.id === after) + 1
+      if (after !== undefined && from === 0) throw new ApiError('not_found', `this Host holds no Work ${after}`)
+      const page = all.slice(from, from + limit)
+      const works = await Promise.all(page.map(async (work) => {
+        const { view } = work
+        const title = await titleOf(work)
+        return { id: view.id, status: view.status, ...(title === undefined ? {} : { title }), workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.repository === undefined ? {} : { repository: view.repository }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }
+      }))
+      return { works, ...(from + limit < all.length ? { next: page.at(-1)!.view.id } : {}) }
     },
     async report({ since, until }) {
       const from = since === undefined ? -Infinity : Date.parse(since)

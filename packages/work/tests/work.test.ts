@@ -12,7 +12,8 @@ import { join, resolve as resolvePath } from 'node:path'
 import { after, before, beforeEach, test, type TestContext } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
-import { ApiError, operations, workView, type Input, type WorkView } from '@system/api'
+import { ApiError, everyWork, operations, workView, type Input, type WorkView } from '@system/api'
+import { canonicalJson } from '@system/artifacts'
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
 import { inertMentions, publicationBody, rendersMention, repositoryPaths, roundComment } from '../src/publish.ts'
 import { fold } from '../src/record.ts'
@@ -122,6 +123,9 @@ const report = { status: 'done' as const, reason: 'done', criteria: [{ id: 'add-
 let serial = 0
 const submit = (over: Partial<Input<'work.submit'>> = {}) => work.submit({ repository: repo, task: taskObject(`Task ${++serial}: add a file.`), workflow: 'development', ref: 'HEAD', ...over })
 
+const listPage = (params: Input<'work.list'> = {}) => work.list(operations['work.list'].params.parse(params))
+const every = () => everyWork(listPage)
+
 async function finished(id: string): Promise<WorkView> {
   for (let waited = 0; waited < 20_000; waited += 10) {
     const view = work.show(id)
@@ -185,7 +189,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(await read(attempt.log), 'worker output\n')
   assert.equal(await read(attempt.prompt), `prompt for ${view.id}.implement.1\n`)
   assert.equal(await read(view.check?.stdout), 'ok\n')
-  assert.deepEqual(work.list()[0], { id: view.id, status: 'succeeded', workflow: 'development', project: view.project, repository: repo, admittedAt: view.admittedAt })
+  assert.deepEqual((await listPage()).works[0], { id: view.id, status: 'succeeded', title: 'Test Task', workflow: 'development', project: view.project, repository: repo, admittedAt: view.admittedAt })
   assert.ok(view.project)
 })
 
@@ -432,10 +436,10 @@ test('Works take their turn one at a time, and each says what it is waiting for'
 })
 
 /** Wait for observable controller progress; the stand-ins stay open until explicitly released. */
-async function until(predicate: () => boolean): Promise<void> {
+async function until(predicate: () => boolean | Promise<boolean>): Promise<void> {
   const deadline = Date.now() + 5_000
-  while (!predicate() && Date.now() < deadline) await new Promise<void>(done => setImmediate(done))
-  assert.ok(predicate(), JSON.stringify(work.list()))
+  while (!(await predicate()) && Date.now() < deadline) await new Promise<void>(done => setImmediate(done))
+  assert.ok(await predicate(), JSON.stringify(await every()))
 }
 
 test('three slots run same-repository worktrees on pinned bases and Checks obey their configured count', { timeout: 30_000 }, async () => {
@@ -661,7 +665,7 @@ test('stopping the Host records cancellation without finishing, and the same Wor
   const done = await finished((await submit({ task: taskObject('Finished before the restart.') })).work)
   seen = { worker: [], check: [] }
   const at = '2026-12-18T00:00:00.000Z'
-  const artifact = await ctx.artifacts.putText({ kind: 'task', text: 'A pinned text Task.' })
+  const artifact = await ctx.artifacts.putText({ kind: 'task', text: 'A pinned text Task.\nWith more to do.' })
   const earlier = { id: 'earlier-work', events: [
     { type: 'admitted', at, key: 'earlier', request: 'earlier', task: artifact.id, workflow: { id: 'development', version: 2, steps: [{ id: 'implement', kind: 'worker', capability: 'develop.implement' }, { id: 'check', kind: 'check' }] }, repository: repo, base: done.base, check: CHECK },
     { type: 'terminal', at, status: 'failed', reason: 'Stopped.' },
@@ -693,9 +697,9 @@ test('stopping the Host records cancellation without finishing, and the same Wor
   behave.worker = async (request) => ({ status: 'succeeded', change: await change(request.base!, 'after-restart.txt') })
   await start(1, [], false, undefined, 'fake/2')
 
-  assert.ok(work.list().some(w => w.id === earlier.id))
+  assert.equal((await every()).find(w => w.id === earlier.id)?.title, 'A pinned text Task.', 'a Work admitted before Task declarations is listed by the first line of its text')
   assert.equal(work.show(earlier.id)?.task, artifact.id)
-  assert.equal(await read(work.show(earlier.id)?.task), 'A pinned text Task.')
+  assert.equal(await read(work.show(earlier.id)?.task), 'A pinned text Task.\nWith more to do.')
   assert.deepEqual(work.show(done.id), done, 'a finished Work reads the same after a restart')
   const stopped = await finished(interrupted.work)
   assert.equal(stopped.status, 'succeeded', stopped.reason)
@@ -1333,7 +1337,7 @@ test('brainstorm stores three texts, supplies ordered inputs and pinned Project 
   assert.equal(duplicate.work, receipt.work)
   assert.equal(duplicate.duplicate, true)
   assert.equal('base' in duplicate, false)
-  assert.ok(work.list().some((w) => w.id === receipt.work && !('repository' in w)))
+  assert.ok((await every()).some((w) => w.id === receipt.work && !('repository' in w)))
   assert.equal(seen.check.length, 0)
   await assert.rejects(work.submit({ ...params, repository: repo }), refused(/the Workflow brainstorm changes no repository/))
   await assert.rejects(work.submit({ ...params, ref: 'HEAD' }), refused(/the Workflow brainstorm changes no repository/))
@@ -2345,7 +2349,9 @@ test('the report reads each recorded pull request from the git host once, stores
   const read = ctx.artifacts.readText
   ctx.artifacts.readText = (...input: Parameters<typeof read>) => { reads.push(input); return read(...input) }
   t.after(() => { ctx.artifacts.putText = put; ctx.artifacts.readText = read })
-  const events = () => work.list().map(one => [one.id, work.show(one.id)!.events])
+  const listed = (await every()).map(one => one.id)
+  reads.length = 0
+  const events = () => listed.map(id => [id, work.show(id)!.events])
   const before = events()
   const calls = () => github().calls.filter((c: any) => c.args[1] === 'view').length
   const viewed = calls()
@@ -2519,7 +2525,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     const run = research(['a/1', 'a/2', { ref: 'b/1', login: 'b' }], undefined, async () => {
       held = (await work.submit({ workflow: 'brainstorm', task: { title: 'Hold b', goal: 'Hold it.' } })).work
       await until(() => work.show(held)!.steps[0]!.state === 'running')
-      void until(() => work.list().some(one => one.status === 'running' && one.id !== held && /b runs 1 of 1/.test(work.show(one.id)!.waiting ?? ''))).finally(release)
+      void until(async () => (await every()).some(one => one.status === 'running' && one.id !== held && /b runs 1 of 1/.test(work.show(one.id)!.waiting ?? ''))).finally(release)
     })
     succeeded(await run, ['a/1', 'b/1'])
     await finished(held)
@@ -2684,4 +2690,36 @@ test('investigate requires an approved repository and decision evidence, while o
     assert.equal(done.base, undefined)
     assert.equal(seen.worker.at(-1)!.base!.commit, await head())
   })
+})
+
+test('work.list gives the newest 50 Works and what to pass for the next ones, and following it gives each Work once though one is admitted in between', async () => {
+  await ctx.fiber.dispose()
+  await start()
+  const ledger = ctx.storageDomain.get('system_work')!.table('work')
+  const task = await ctx.artifacts.putText({ kind: 'task', text: canonicalJson({ title: 'Listed', goal: 'List it.' }) })
+  const workflow = { id: 'brainstorm', version: 1, task: { title: { kind: 'line', required: true }, goal: { kind: 'text', required: true } }, steps: [{ id: 'idea', kind: 'worker', capability: 'brainstorm.idea', produces: 'text' }] }
+  // Sixty Works, many admitted at one time; the Task of the first is not in the store.
+  for (let n = 0; n < 60; n++) {
+    const at = `2001-01-01T00:00:0${n % 3}.000Z`
+    const id = `listed-${n}`
+    await ledger.put(id, { id, events: [{ type: 'admitted', at, key: id, request: id, task: n === 0 ? `sha256:${'0'.repeat(64)}` : task.id, workflow }, { type: 'terminal', at, status: 'failed', reason: 'Stopped.' }] })
+  }
+  const held = work.counts().total
+  const first = await listPage()
+  assert.equal(first.works.length, 50)
+  const between = (await submit()).work
+  const rows = [...first.works]
+  for (let after = first.next; after !== undefined;) {
+    const page = await listPage({ after, limit: 7 })
+    assert.ok(page.works.length <= 7)
+    rows.push(...page.works)
+    after = page.next
+  }
+  const ids = rows.map(row => row.id)
+  assert.deepEqual([ids.length, new Set(ids).size, ids.includes(between)], [held, held, false])
+  assert.deepEqual(rows.map(row => row.admittedAt), rows.map(row => row.admittedAt).toSorted().reverse(), 'newest first')
+  assert.equal(rows.find(row => row.id === 'listed-1')?.title, 'Listed')
+  assert.equal(rows.find(row => row.id === 'listed-0')?.title, undefined, 'a Task that cannot be read leaves its row without a title')
+  await assert.rejects(listPage({ after: 'w-none' }), (error: unknown) => error instanceof ApiError && error.code === 'not_found')
+  await finished(between)
 })

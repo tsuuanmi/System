@@ -6,7 +6,7 @@
  * No tool asks for a confirmation: the Development phase lets a client run each operation directly.
  */
 import { McpServer } from '@modelcontextprotocol/server'
-import { ApiError, operationNames, operations, type Operation, type OperationName } from '@system/api'
+import { errorLine, operationNames, operations, type Operation, type OperationName } from '@system/api'
 import type { z } from 'zod'
 
 /** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. */
@@ -39,14 +39,19 @@ Every tool is also a command: system <operation>, for example system work show -
 /** The name an MCP client sees: `work.submit` is `work_submit`. */
 const toolName = (name: string): string => name.replaceAll('.', '_')
 
+/** The command line's line for the same failure, and its code at `_meta['system/errorCode']`. */
 function failure(error: unknown) {
-  const code = error instanceof ApiError ? error.code : 'internal'
-  const message = error instanceof Error ? error.message : String(error)
-  const text =
-    code === 'not_connected'
-      ? `${message.startsWith('not connected') ? message : `not connected: ${message}`}\nThe Host is not running or cannot be reached. Submit no new Work to recover an old one; tell the operator the Host is not connected.`
-      : message
-  return { isError: true as const, content: [{ type: 'text' as const, text }] }
+  const { code, line } = errorLine(error)
+  const text = code === 'not_connected' ? `${line}\nThe Host is not running or cannot be reached. Submit no new Work to recover an old one; tell the operator the Host is not connected.` : line
+  return { isError: true as const, content: [{ type: 'text' as const, text }], _meta: { 'system/errorCode': code } }
+}
+
+/**
+ * The schema a tool advertises, which lets every value through: the Host is the one that validates, so parameters that do
+ * not fit are refused as `invalid_params` in the words the command line gets, not in the SDK's own.
+ */
+function advertised(params: z.ZodObject) {
+  return { '~standard': { ...params['~standard'], validate: (value: unknown) => ({ value }) } }
 }
 
 export function createServer(callHost: CallHost): McpServer {
@@ -58,7 +63,7 @@ export function createServer(callHost: CallHost): McpServer {
       {
         title: name,
         description: operation.summary,
-        inputSchema: operation.params as z.ZodObject,
+        inputSchema: advertised(operation.params as z.ZodObject),
         outputSchema: operation.result as z.ZodObject,
         annotations: { readOnlyHint: operation.read, openWorldHint: false },
       },

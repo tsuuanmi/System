@@ -9,7 +9,7 @@ session, for example) uses it to submit a Work and to reopen it by ID.
 
 | File | What it does |
 | --- | --- |
-| `src/index.ts` | `createServer(callHost)`: loops over the operation table and registers a tool per operation. The tool name is the operation's with `.` shown as `_` (`work.submit` is `work_submit`); the description is the `summary`; the input and output schemas are the table's `params` and `result`; `readOnlyHint` is its `read`. A result is returned as pretty JSON text and as `structuredContent`. A failure is an in-band error (`isError`) with the Host's message. When the Host cannot be reached the text starts `not connected` and says that no new Work should be submitted to recover an old one. The server `instructions` tell the calling agent when to use System, which kind of work goes to which Workflow, how to submit once, keep the Work ID, reopen with `work_show` and read the result. They are the home of the choice of a Workflow, which comes first because Claude Code [cuts them after 4,096 characters](https://code.claude.com/docs/en/mcp.md). |
+| `src/index.ts` | `createServer(callHost)`: loops over the operation table and registers a tool per operation. The tool name is the operation's with `.` shown as `_` (`work.submit` is `work_submit`); the description is the `summary`; the input and output schemas are the table's `params` and `result`; `readOnlyHint` is its `read`. The server advertises the input schema and leaves validating to the Host. Answers and errors are those of the [client contract](../api/README.md#the-contract); when the Host cannot be reached the text adds that no new Work should be submitted to recover an old one. The server `instructions` tell the calling agent when to use System, which kind of work goes to which Workflow, how to submit once, keep the Work ID, reopen with `work_show` and read the result. They are the home of the choice of a Workflow, which comes first because Claude Code [cuts them after 4,096 characters](https://code.claude.com/docs/en/mcp.md). |
 | `bin/mcp.ts` | The stdio entry. It reaches the Host through the socket in the Host home (`SYSTEM_HOME`, default `~/.system`). |
 | `skills/system/SKILL.md` | The skill `system`, for a Coordinator session of any repository on the machine of the Host: whether System can take the work, writing a Task, proving a result, a failure, when to ask the operator. It refers to the `instructions` for the choice of a Workflow. It ships with each release and is [linked once for each client](../../docs/operations/setup.md#connect-a-coordinator); it is not in `.agents/skills`, so a Worker in this repository is not offered it. |
 
@@ -84,7 +84,8 @@ misses it.
 stand-in Host on a real socket in a temporary `SYSTEM_HOME`, and speaks JSON-RPC to
 it (`tests/support/client.ts`). Against a real Host it runs in
 [`packages/host/tests/work.test.ts`](../host/tests/work.test.ts). The comparison
-with the command line is `packages/cli/tests/sync.test.ts`.
+with the command line, of operations, answers and errors, is
+`packages/cli/tests/sync.test.ts`.
 
 Only the 2025 `initialize` handshake is driven by the tests, not the newer
 stateless form.

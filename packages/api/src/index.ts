@@ -253,10 +253,21 @@ export const operations = {
     result: workView,
   }),
   'work.list': operation({
-    summary: 'List the Works the Host holds, newest first, each with its Workflow and its Project.',
+    summary: 'List the Works the Host holds, newest first, each with the title of its Task, its Workflow and its Project. It gives 50 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow.',
     read: true,
-    params: z.object({}).strict(),
-    result: z.object({ works: z.array(z.object({ id, status: workStatus, workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()) }).strict(),
+    params: z
+      .object({
+        after: id.optional().describe('The next of the answer before: list the Works that follow it.'),
+        limit: z.number().int().min(1).max(200).default(50).describe('The most Works to give.'),
+      })
+      .strict(),
+    result: z
+      .object({
+        works: z.array(z.object({ id, status: workStatus, title: z.string().optional(), workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()),
+        /** Set when there are more Works: what to pass as `after`. */
+        next: id.optional(),
+      })
+      .strict(),
   }),
   'work.report': operation({
     summary:
@@ -390,6 +401,29 @@ export class ApiError extends Error {
     this.name = 'ApiError'
     this.code = code
   }
+}
+
+/**
+ * A failed operation as both client routes give it: its code, and one line that starts with it. `not_connected` is
+ * written in words, `not connected`.
+ */
+export function errorLine(error: unknown): { code: ErrorCode; line: string } {
+  const code = error instanceof ApiError ? error.code : 'internal'
+  const message = (error instanceof Error ? error.message : String(error)).replace(/\s*\n\s*/g, ' ').trim()
+  if (code !== 'not_connected') return { code, line: `${code}: ${message}` }
+  return { code, line: message.startsWith('not connected') ? message : `not connected: ${message}` }
+}
+
+/** Every Work of a Host, newest first: the pages of `work.list` followed to the end. */
+export async function everyWork(list: (params: Input<'work.list'>) => Promise<Result<'work.list'>>): Promise<Result<'work.list'>['works']> {
+  const works: Result<'work.list'>['works'] = []
+  let after: string | undefined
+  do {
+    const page = await list({ limit: 200, ...(after === undefined ? {} : { after }) })
+    works.push(...page.works)
+    after = page.next
+  } while (after !== undefined)
+  return works
 }
 
 /** What a Host supplies: one function per operation. */

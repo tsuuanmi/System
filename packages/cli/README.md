@@ -20,41 +20,31 @@ system work submit --repository /path/to/repo --task task.yml
 cat task.yml | system work submit --repository /path/to/repo --task -
 system work show --work w-0123456789abcdef
 system work list
+system work list --after w-0123456789abcdef --limit 20
 system work report --since 2026-12-01T00:00:00Z
 system artifact read --artifact <id> --offset 0 --maxBytes 4096
 ```
 
-An operation is written `work.submit` or `work submit`. Each parameter is a flag of
-the same name (`--maxBytes`, not `--max-bytes`); a value is converted to a number
-when the schema says so. Every object parameter reads a YAML file (for example
-`--task task.yml`), or YAML from standard input with `--task -`. The top level must
-be a map. The operation help explains this object parameter convention. Invalid YAML, a non-map or an unreadable file is refused by name before
-calling the Host. Task fields and reports follow the
-[Workflow declaration](../work/README.md#the-task-and-criterion-report). `--<parameter> -` reads that one value from standard input. Only
-the result is printed on stdout; messages go to stderr.
+How names, values, answers, errors, exit statuses and lists in pages work is the
+[client contract](../api/README.md#the-contract), shared with the MCP server. An
+object parameter reads a YAML file (for example `--task task.yml`), or YAML from
+standard input with `--task -`; the top level must be a map. Invalid YAML, a non-map
+or an unreadable file is refused by name before calling the Host. Task fields and
+reports follow the [Workflow declaration](../work/README.md#the-task-and-criterion-report).
+Only the result is printed on stdout; messages go to stderr. The CLI checks nothing
+but what it cannot send: validating the parameters is the Host's job, so a missing
+`--task` is `invalid_params`.
 
 Submit a Work once and keep the Work ID. Reopen it with `work show`; do not submit
 again to recover it. When `work submit` ends with `not_answering`, do what the error
 says ([after a late answer](../../docs/operations/work-and-clients.md#after-a-late-answer)).
 
-## Exit status
-
-| Status | Meaning |
-| --- | --- |
-| 0 | Done. |
-| 1 | The Host refused or failed the operation. One stderr line, prefixed with the error code (`not_found`, `invalid_params`, `refused`, `internal`, `not_answering`). |
-| 2 | Usage: unknown operation or flag, missing or unusable value. The message names the valid operations or flags. |
-| 3 | Not connected: no Host is listening. The message starts `not connected`. Do not submit a new Work to recover an old one. |
-
-The CLI checks nothing but what it cannot send. Validating the parameters is the
-Host's job, so a missing `--task` is exit 1 with `invalid_params`.
-
 ## Generated from `packages/api`
 
 This route and the MCP server (`packages/mcp`) are both generated from the operation
 table in `packages/api/src/index.ts`, so the two always offer the same operations.
-`tests/sync.test.ts` starts both as child processes and compares their operations
-with the table.
+`tests/sync.test.ts` starts both as child processes, compares their operations with
+the table and sends the same calls through both.
 
 ## Tests
 
