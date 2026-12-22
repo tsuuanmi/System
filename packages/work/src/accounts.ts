@@ -15,14 +15,14 @@ function sameEmail(a: string, b: string): boolean {
 /** Lists the Workers that spend an Account with an email of its own; a login that cannot be asked, or does not answer, is `unknown`. */
 export async function listAccounts(workers: readonly Worker[], signal: AbortSignal): Promise<AccountView[]> {
   const accounts = await Promise.all(
-    workers.flatMap(({ ref, login, provider, account }) => {
+    workers.flatMap(({ ref, login, account }) => {
       if (account === undefined) return []
       return [(async () => {
         const said = (await account.ask?.(signal).catch(() => undefined)) ?? {}
         return {
           ref,
           login: login ?? ref,
-          provider: provider ?? ref.split('/')[0]!,
+          provider: ref.split('/')[0]!,
           state: said.signedOut ? ('signed-out' as const) : said.email === undefined ? ('unknown' as const) : ('signed-in' as const),
           declared: account.email,
           reported: said.email,

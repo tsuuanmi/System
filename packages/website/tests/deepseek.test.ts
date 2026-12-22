@@ -139,6 +139,8 @@ test('a refused or cut turn is classified, never repeated, and its chat is still
     ['forbidden', { completion: res => { res.writeHead(403).end() } }, 'signed out', 'signed-out'],
     ['no text', { completion: res => sse(res, searchStream().filter(line => !/RESPONSE|"v":"\[reference|" release"/.test(line))) }, 'without text', undefined],
     ['limit', { completion: res => { res.writeHead(429).end() } }, 'usage limit', 'quota'],
+    // The website answers a turn sent too soon with a stream that holds only this hint.
+    ['too frequent', { completion: res => sse(res, ['event: ready', data({ request_message_id: 1, response_message_id: 2, model_type: 'default' }), '', 'event: hint', data({ type: 'error', content: 'Messages too frequent. Try again later.', clear_response: true, finish_reason: 'rate_limit_reached' }), '', 'event: close', data({ click_behavior: 'retry' })]) }, 'Messages too frequent', 'overloaded'],
     ['WAF', { completion: res => { res.writeHead(202, { 'x-amzn-waf-action': 'challenge' }).end() } }, 'WAF challenge', undefined],
     ['busy', { completion: res => json(res, { code: 0, msg: '', data: { biz_code: 3, biz_msg: 'server busy' } }, 200) }, 'server busy', undefined],
   ]

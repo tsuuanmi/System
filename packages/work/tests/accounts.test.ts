@@ -20,12 +20,10 @@ test('an Account shows its provider, the declared email, the one the website rep
     worker('gemini-website/1', 'a@example.org', { email: 'A@example.org' }),
     worker('muse-website/1', 'm@example.org'),
     worker('chatgpt-website/1', undefined, new Error('no network')),
-    worker('openai-compatible/1', undefined, undefined, { provider: 'deepseek-website' }),
   ), [
     { ref: 'gemini-website/1', provider: 'gemini-website', state: 'signed-in', email: 'a@example.org', reportedEmail: 'A@example.org', warnings: [] },
     { ref: 'muse-website/1', provider: 'muse-website', state: 'unknown', email: 'm@example.org', warnings: [] },
     { ref: 'chatgpt-website/1', provider: 'chatgpt-website', state: 'unknown', warnings: [] },
-    { ref: 'openai-compatible/1', provider: 'deepseek-website', state: 'unknown', warnings: [] },
   ])
 })
 
@@ -34,9 +32,9 @@ test('two Accounts of one provider on the same login are both warned of; the sam
   // What the website reports counts over what was declared, whatever its case.
   assert.deepEqual(await warnings(worker('g/1', undefined, { email: 'a@example.org' }), worker('g/2', undefined, { email: 'A@example.org' }), worker('c/1', undefined, { email: 'a@example.org' })),
     { 'g/1': same('g/2'), 'g/2': same('g/1'), 'c/1': [] })
-  // Behind a gateway, the provider is the declared one; a masked email matches the whole one.
-  assert.deepEqual(await warnings(worker('d/1', undefined, { email: 'ab****yz@example.org' }), worker('gateway/1', 'abcdwxyz@example.org', undefined, { provider: 'd' }), worker('d/2', 'abcdwxyq@example.org')),
-    { 'd/1': same('gateway/1'), 'gateway/1': same('d/1'), 'd/2': [] })
+  // A masked email matches the whole one.
+  assert.deepEqual(await warnings(worker('d/1', undefined, { email: 'ab****yz@example.org' }), worker('d/2', 'abcdwxyz@example.org'), worker('d/3', 'abcdwxyq@example.org')),
+    { 'd/1': same('d/2'), 'd/2': same('d/1'), 'd/3': [] })
   // One credential is one login, even when no email is known.
   assert.deepEqual(await warnings(worker('m/1', undefined, undefined, { login: 'COOKIES' }), worker('m/2', undefined, undefined, { login: 'COOKIES' })),
     { 'm/1': same('m/2'), 'm/2': same('m/1') })

@@ -78,11 +78,10 @@ async function start(slots?: number, listed: string[] = [], publishing = false, 
   unregister = { worker: registerWorker(workerRef), check: registerCheck() }
 }
 
-const registerWorker = (ref = 'fake/1', capabilities = ['develop.implement'], provider?: string) =>
+const registerWorker = (ref = 'fake/1', capabilities = ['develop.implement']) =>
   work.registerWorker({
     ref,
     runtime: 'fake',
-    ...(provider === undefined ? {} : { provider }),
     capabilities,
     run: (request) => {
       seen.worker.push(request)
@@ -987,14 +986,6 @@ test('steps of one Work that ask for the same capability are answered by Workers
   assert.equal(tiered.status, 'succeeded', tiered.reason)
   assert.deepEqual([provider(tiered, 0), provider(tiered, 1)], ['k', 'k'])
   tiers.forEach((remove) => remove())
-
-  // The provider a Worker declares, not its ref, decides: one provider reached two ways counts once, and two behind one prefix count twice.
-  const declared = [registerWorker('g/1', both, 'd'), registerWorker('d/1', both), registerWorker('g/2', both, 'e')]
-  used = { 'g/1': 0, 'd/1': 0, 'g/2': 50 }
-  const gateway = await brainstorm('Declared providers.')
-  assert.equal(gateway.status, 'succeeded', gateway.reason)
-  assert.deepEqual([gateway.steps[0]!.attempts.at(-1)!.worker, gateway.steps[1]!.attempts.at(-1)!.worker].sort().slice(1), ['g/2'], 'one idea comes from provider e, whatever ref answers provider d')
-  declared.forEach((remove) => remove())
 
   // One provider alone offers the capability: both ideas are answered by it.
   const alone = fleet(['r/1', 'r/2'])

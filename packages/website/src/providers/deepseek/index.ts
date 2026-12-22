@@ -89,6 +89,8 @@ async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: s
     fold(decoder.decode())
     stream.end()
     kept.text = stream.answer
+    // A turn sent too soon after others is refused for a short while: the Account rests, its quota is not used up.
+    if (stream.refused) throw new WebsiteError(`the website refused the turn: ${stream.refused.message}`, stream.refused.reason === 'rate_limit_reached' ? 'overloaded' : undefined)
     if (!stream.finished) throw new WebsiteError(`the answer stream ended with status ${stream.response.status ?? 'none'}; the request was not repeated`)
     if (!kept.text.trim()) throw new WebsiteError('the website completed the turn without text')
   } finally {

@@ -511,6 +511,27 @@ It does not change ADR-0006, which allows website Workers for ChatGPT and Gemini
 and, since 2026-12-21, for DeepSeek and Kimi. A website beyond those four,
 OmniRoute-backed or not, needs an ADR-0006 decision before it becomes a Worker.
 
+### Outcome, 2026-12-22
+
+DeepSeek ran behind OmniRoute (`deepseek-v4-pro-search`) from 2026-12-21. The operator
+dropped OmniRoute on 2026-12-22 because it showed no practical gain, and System
+reaches DeepSeek through its own row again
+([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md)). Before that, the
+prompts of five recent `research` reports were sent through the `deepseek-website`
+row on the same website, and System's citation check read every answer the same day:
+
+| Route | Turns | Reports | Quotations found on their page | Duration |
+| --- | --- | --- | --- | --- |
+| OmniRoute, the stored answers | 5 | 5 | 13 of 32 | 9 to 16 s |
+| Own row, `search` | 5 | 5 | 14 of 37 | 9 to 15 s |
+| Own row, `think-search` | 13 | 8 | 79 of 105 | 65 to 131 s |
+
+Of the 13 `think-search` turns, 3 were refused as too frequent and 2 ended after one
+sentence that only announced the search. The turns ran one after another while the
+Host's own Schedules used the website, so the refusals measure that load, not the
+website's limit, which it does not state. One report of 15 quotations gave no
+address for any of them. Five questions are a small sample.
+
 ## Fit with System
 
 The existing architecture is sufficient for the first qualification. Do not add
