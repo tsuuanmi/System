@@ -12,10 +12,11 @@ Workflow, planner, queue or ledger
 ## Settings and Questions
 
 Each Schedule names one Topic and one Project. Its fields are `name`, `project`,
-`workflow`, `at`, optional `tier` and optional `round`. Unknown fields, duplicate
+`workflow`, `at`, and optional `tier`, `round` and `reports`. Unknown fields, duplicate
 names and missing required fields refuse the row with the Schedule named. Names
 are 1 to 40 lowercase letters or digits with single hyphens; `round` is a positive
-whole number. Project names and Workflows must fit the Host's admission.
+whole number, and `reports` is the number of reports each Work of a `research` Schedule asks for, with the
+limits of [`work.submit`](../work/README.md#investigate-and-research). Project names and Workflows must fit the Host's admission.
 
 The Questions are the `.yml` Task files in
 `<Host home>/projects/<project>/schedules/<name>/`. At each Firing they are listed
@@ -26,7 +27,7 @@ a file that holds `round` beside the Schedule's is refused for that Firing.
 Without a Schedule round, the Task's own round passes through.
 
 The running Host applies changes to the `schedule` row's config from
-`cordis.patch.yml`: cadence changes, additions and removals need
+`cordis.patch.yml`: changes of cadence or of `reports`, additions and removals need
 no restart or command and do not interrupt a running Work. A removed Schedule's
 state file stays in place. The [host package](../host/README.md#edits-while-the-host-serves)
 says which other edits apply live; `host.status.settings.reason` names a refused edit. Invalid YAML or an invalid Schedule

@@ -52,7 +52,7 @@ test('initialize tells the client when to use System, which Workflow takes which
     assert.ok(tool.outputSchema, name)
   }
   const submit = tools.find((tool: any) => tool.name === 'work_submit')
-  assert.deepEqual(Object.keys(submit.inputSchema.properties).sort(), ['key', 'project', 'ref', 'replay', 'repository', 'task', 'tier', 'workflow'])
+  assert.deepEqual(Object.keys(submit.inputSchema.properties).sort(), ['key', 'project', 'ref', 'replay', 'reports', 'repository', 'task', 'tier', 'workflow'])
   assert.deepEqual(submit.inputSchema.required.sort(), ['task'])
   for (const line of c.lines) assert.equal(JSON.parse(line).jsonrpc, '2.0', 'nothing but the protocol is written to stdout')
 })

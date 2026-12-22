@@ -124,7 +124,8 @@ Owner: `docs/operations/work-and-clients.md`, "Read a failed Worker's change".
 
 ## 7. When to ask the operator
 
-**Ask first**, once, with your recommendation: approving a workspace, adding an Account, a merge, a release or
+**Ask first**, once, with your recommendation: approving a workspace, adding an Account, a merge (unless
+`.agents/skills/orchestration/SKILL.md`, "Merge", lets you merge without asking), a release or
 an update or restart of the Host, and anything that cannot be undone. The Host never merges. Record the answer
 when it is given. A recorded answer stands for exactly its subject, also for the next Coordinator; when the head
 of a pull request moves or a release would take a commit the answer does not cover, ask again unless a standing

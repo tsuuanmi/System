@@ -1,5 +1,5 @@
 id: research
-version: 7
+version: 8
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -9,7 +9,9 @@ task:
   constraints: { kind: list }
   round: { kind: line }
 steps:
-  # One report and its citation note from each provider that offers research.investigate when the Work is admitted.
+  # As many reports as the Work asks for, each with its citation note and of another Account; by default one for each
+  # provider that offers research.investigate when the Work is admitted, and at least two. The synthesis needs two
+  # reports: of different providers when they can be had, else also of one.
   - id: reports
     kind: pool
     min: 2
