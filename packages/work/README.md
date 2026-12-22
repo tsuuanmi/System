@@ -274,7 +274,7 @@ Its view and receipt have no repository or base, and it has no candidate or Chec
 Verdict. An investigate or engineering Work pins the tree in `source` in its admitted record
 and shows it in `work show`. It receives the workspace's Project Memory, integrates
 nothing and publishes nothing. A replay is admitted as for other text Workflows.
-A failed step ends the Work with its reason.
+A failed step ends the Work with its reason, except the first failure of a `citations.quote` step ([Routing](#routing)).
 
 ### Slots, ownership and restart
 
@@ -284,11 +284,17 @@ room for one Worker's Attempt, taken at dispatch and held until its outcome is
 recorded. `host.status` reports `slots` and the IDs of `unconfirmed` Attempts from
 an earlier Host.
 
-The controller's lane visits unfinished Works oldest first and starts every move
-that can start now. It leaves blocked Works waiting and goes on, even with one
-Slot. When two Works wait for the same resource, the older gets it. Steps of one
-Work remain in sequence. Among available capable Workers it chooses the one whose login runs the fewest Attempts, then by
-[Routing](#routing)'s order; it does not wait for a better busy Worker. `Worker.login` names the
+The controller's lane starts every move that can start now; a blocked Work waits and
+the lane goes on. Direct Works come before Works of Schedules, oldest first in each
+group. This decides who takes the next free Slot, Check or Account; it interrupts no
+running Attempt. A Schedule's Works can wait as long as direct Works fill every Slot.
+The admission key `schedule/<name>/<firing>`, with or without `/retry`, marks a
+Schedule's Work; a replay counts as direct. The key proves nothing about who
+submitted it.
+
+Steps of one Work remain in sequence. Among available capable Workers the controller
+chooses the one whose login runs the fewest Attempts, then by [Routing](#routing)'s
+order; it does not wait for a better busy Worker. `Worker.login` names the
 login, defaulting to the Worker's `ref`. `Worker.concurrency` limits its running
 Attempts, defaulting to 1. Workers sharing a login share the smallest of their
 limits. A full login is not asked for quota. The Runtime rows and the website rows
@@ -397,7 +403,7 @@ steps:
 | --- | --- |
 | `id`, `version` | The name a Coordinator submits, and a number raised with each change of the file. A Work shows both. |
 | `task` | Task fields, in prompt order: each declares `kind` (`line`, `text`, `list`, `criteria`) and optional `required`. A required `title` of kind `line` is mandatory. At most one criteria field, and none for prose. |
-| `steps` | The steps. In a Workflow of text steps a step starts once the steps it `reads` have succeeded, so steps that read nothing of each other run at once, each in a slot of its own; in any other Workflow each step waits for the one before. A failed step ends the Work once its running steps have ended. |
+| `steps` | The steps. In a Workflow of text steps a step starts once the steps it `reads` have succeeded, so steps that read nothing of each other run at once, each in a slot of its own; in any other Workflow each step waits for the one before. A failed step ends the Work once its running steps have ended, except the first failure of a `citations.quote` step ([Routing](#routing)). |
 | A step of `kind: worker` | `capability` is what the Worker must offer ([Routing](#routing)). `instructions`, up to 8 KiB, is what the Workflow says of the step whatever the Task; the Worker reads it before the Task. |
 | `produces` on a Worker step | `change` by default, or `text`. |
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
@@ -479,7 +485,8 @@ Synthesis reads the reports with citation result blocks, keeps a passage by writ
 (`[gemini-website/2.report:3]`) alone on a quotation line, only for labels a block lists as found, marks unopened
 sources unchecked and adds no claim that no report sources. It never writes the words of a quotation
 or a `Source:` line: `quotations` replaces each label by the passage as its report wrote it and its
-address, and fails a synthesis that keeps no passage while the checks found some. Synthesis opens with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
+address, and fails a synthesis that keeps no passage while the checks found some, which asks the synthesis
+[once more](#routing). Synthesis opens with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
 Words absent from an opened page fail the final gate. The result is its text with
 its citation block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
 for Account capabilities and submission of either kind.
@@ -643,7 +650,11 @@ result when it has a window at the ceiling, else one full window that resets in
 changes nothing about the Worker: it takes the next step whose text fits. The step is open again and goes to the next Worker that has not tried it;
 after `too-long`, to no Worker of the same [provider](#routing), because every Account of a provider has the same limit.
 The Work is not submitted again, and each Attempt stays in the record with its
-Worker. Any other failure of a Worker ends the Work.
+Worker. Any other failure of a Worker ends the Work, with one exception: the first time a
+`citations.quote` step that reads a text fails, the step it reads first (the synthesis of `research`) is asked once
+more, of any able Worker, the one that wrote it included, and the step then runs on the new text. A
+second failure of the step ends the Work with that reason; no third text is asked for. A Work
+that has already ended stays as it ended.
 
 When registered Workers are exhausted and none is busy, the Work fails and
 its reason names each Worker and why, for example
