@@ -11,7 +11,7 @@
  * the table declares additional outcome statuses for repeated reads.
  */
 import { readFile } from 'node:fs/promises'
-import { ApiError, operationNames, operations, type OperationName, type Operation } from '@system/api'
+import { ApiError, errorLine, operationNames, operations, type Operation, type OperationName } from '@system/api'
 import { z } from 'zod'
 import { parse } from 'yaml'
 
@@ -161,13 +161,9 @@ export async function run(argv: string[], io: Io): Promise<number> {
       io.stderr(`usage: ${error.message}\n`)
       return 2
     }
-    const code = error instanceof ApiError ? error.code : 'internal'
-    const message = (error instanceof Error ? error.message : String(error)).replace(/\s*\n\s*/g, ' ').trim()
-    if (code === 'not_connected') {
-      io.stderr(`${message.startsWith('not connected') ? message : `not connected: ${message}`}\n`)
-      return 3
-    }
-    io.stderr(`${code}: ${message}\n`)
+    const { code, line } = errorLine(error)
+    io.stderr(`${line}\n`)
+    if (code === 'not_connected') return 3
     return 1
   }
 }

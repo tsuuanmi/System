@@ -85,11 +85,13 @@ names no Work ID and says which of two steps gives it:
   repaired branch that has moved since would start a second Work. Find the Work
   as below.
 
-To find the Work, use `work.list`: among those admitted since the time the error
-gives, or earlier if the request was also sent before that, it is the one whose
-Task, named by `work.show` and read with `artifact.read`, is the one sent. A busy
-Host can take a while to admit it, so if none is there yet, look again; if it
-stays absent, ask the operator.
+To find the Work, use `work.list`, which gives the newest first,
+[in pages](../../packages/api/README.md#lists-in-pages): among those admitted since
+the time the error gives, or earlier if the request was also sent before that, it
+has the title sent (a row holds
+[at most its first 200 characters](../../packages/api/README.md#lists-in-pages)), and its Task, named by `work.show` and read with
+`artifact.read`, is the one sent. A busy Host can take a while to admit it, so if
+none is there yet, look again; if it stays absent, ask the operator.
 
 A `key` of your own on every submission makes the first step the right one.
 
@@ -255,18 +257,13 @@ time and zone) and the operator's words as they were said.
 
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
-| A merge, outside a batch recorded as below | A signed comment on the pull request: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit the answer covers |
-| A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged |
+| A merge, also of a batch approved at once | A signed comment on each pull request the answer covers: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit of that pull request |
+| A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged. This line does not replace the comment on each pull request |
 | A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
 | Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
 
-The `HANDOFF.md` line of a batch asked about before its merges also records the
-answer to those merges: none of its pull requests needs a comment of its own.
-
-The files are the [Coordinator notes](../../AGENTS.md#coordinator-notes). Each
-Project has its own, in `projects/<name>/` of the
-[Host home](../../packages/host/README.md#the-host-home), under the name the
-Project has on the Host. A pull request may be public: quote in the comment only
+The files are a [project's notes](coordinator-notes.md), and each project has
+its own. A pull request may be public: quote in the comment only
 what answers the question and may be published. Rely only on a comment posted from
 the account the Coordinator posts with.
 
@@ -276,7 +273,9 @@ commit or that batch, a standing rule for what it says until the operator change
 it. A yes is not a yes to the next pull request, a later commit or a step it did
 not name, and a no holds the same way. When the head has moved, from a repair or any other push, the
 merge answer no longer covers the pull request: read the new head, then ask again
-and record the new answer, unless a standing rule covers it. A release of a commit
+and record the new answer, unless a standing rule covers it. A pull request the
+operator refused is asked again before any merge, whatever a standing rule
+allows, also after its head has moved. A release of a commit
 the answer does not cover is asked again in the same way. An answer that is not
 recorded as above is asked again.
 
@@ -439,6 +438,13 @@ not its own commit reached the pull request: a repair that failed is still a rep
 - `scheduleDuration`: the same duration statistics pooled over all Schedule Works in the period,
   rather than a percentile of per-Schedule percentiles. The [Schedule case](../../packages/schedule/README.md#the-schedule-case)
   uses this part of the report for its measurements.
+- `dueTimes`: one entry for each Schedule the Host has or had, from its state file and systemd's
+  calendar: `due`, the due times in the period up to now; `unreported`, those with neither a Work nor a record,
+  with the first twenty in `unreportedAt`; and `gaps`, the due times that were missed or skipped, each with
+  its `kind`, `since`, `until`, a `message` and, for an overrun, its `count` and `work`. `unknown` stands in place of the counts
+  when they cannot be told and says why, for example for a period that starts before the record.
+  State files that cannot be listed give one entry named `(removed Schedules)` that is unknown.
+  The record goes back at least 31 days, or as far as the last 1,000 gaps reach: older gaps are dropped only when a new one is recorded ([what is recorded](../../packages/schedule/README.md#the-record-of-due-times)).
 
 - `replays`: one entry for each label of the period, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works` and `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and `cost` as `acceptedOutcomes` gives it over every Worker Attempt of those Works. A replay is never published and is in none of the other figures; two labels side by side are the comparison.
 

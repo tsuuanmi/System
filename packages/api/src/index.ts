@@ -269,14 +269,25 @@ export const operations = {
     result: workView,
   }),
   'work.list': operation({
-    summary: 'List the Works the Host holds, newest first, each with its Workflow and its Project.',
+    summary: 'List the Works the Host holds, newest first, each with the title of its Task, its Workflow and its Project. It gives 50 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow.',
     read: true,
-    params: z.object({}).strict(),
-    result: z.object({ works: z.array(z.object({ id, status: workStatus, workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()) }).strict(),
+    params: z
+      .object({
+        after: id.optional().describe('The next of the answer before: list the Works that follow it.'),
+        limit: z.number().int().min(1).max(200).default(50).describe('The most Works to give.'),
+      })
+      .strict(),
+    result: z
+      .object({
+        works: z.array(z.object({ id, status: workStatus, title: z.string().optional(), workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()),
+        /** Set when there are more Works: what to pass as `after`. */
+        next: id.optional(),
+      })
+      .strict(),
   }),
   'work.report': operation({
     summary:
-      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, and why Works failed; replays are counted apart, by label. ' +
+      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, why Works failed, and which due times of each Schedule were missed or skipped; replays are counted apart, by label. ' +
       'Computed from the Work records and the git host when asked; nothing is stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
     read: true,
     params: z.object({ since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'), until: time.optional().describe('Include Works admitted before this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).') }).strict(),
@@ -287,6 +298,24 @@ export const operations = {
           retries: count, running: count,
           duration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
         }).strict()),
+        /**
+         * What became of the due times of the period, one entry for each Schedule the Host has or had, and one named
+         * `(removed Schedules)` when their state files cannot be listed. `due` and `unreported` are absent
+         * when they cannot be told, and `unknown` says why. A gap covers every due time from `since` through `until`.
+         */
+        dueTimes: z.array(z.object({
+          name: z.string(),
+          due: count.optional(),
+          /** Due times with neither a Work nor a gap, and the first twenty of them. */
+          unreported: count.optional(), unreportedAt: z.array(z.string()).optional(),
+          unknown: z.string().optional(),
+          gaps: z.array(z.object({
+            kind: z.enum(['missed', 'overrun', 'refused', 'uncertain', 'calendar', 'delayed', 'idle', 'dropped']),
+            since: z.iso.datetime(), until: z.iso.datetime(), count: z.number().int().positive().optional(), work: id.optional(), message: z.string(),
+          }).strict()),
+          /** Older gaps of the period that are left out of `gaps`. */
+          gapsOmitted: count.optional(),
+        }).strict()).optional(),
         scheduleDuration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
         works: z.object({ total: count, byWorkflow: z.record(z.string(), count), byStatus: z.object({ succeeded: count, failed: count, running: count }).strict() }).strict(),
         pullRequests: z
@@ -406,6 +435,29 @@ export class ApiError extends Error {
     this.name = 'ApiError'
     this.code = code
   }
+}
+
+/**
+ * A failed operation as both client routes give it: its code, and one line that starts with it. `not_connected` is
+ * written in words, `not connected`.
+ */
+export function errorLine(error: unknown): { code: ErrorCode; line: string } {
+  const code = error instanceof ApiError ? error.code : 'internal'
+  const message = (error instanceof Error ? error.message : String(error)).replace(/\s*\n\s*/g, ' ').trim()
+  if (code !== 'not_connected') return { code, line: `${code}: ${message}` }
+  return { code, line: message.startsWith('not connected') ? message : `not connected: ${message}` }
+}
+
+/** Every Work of a Host, newest first: the pages of `work.list` followed to the end. */
+export async function everyWork(list: (params: Input<'work.list'>) => Promise<Result<'work.list'>>): Promise<Result<'work.list'>['works']> {
+  const works: Result<'work.list'>['works'] = []
+  let after: string | undefined
+  do {
+    const page = await list({ limit: 200, ...(after === undefined ? {} : { after }) })
+    works.push(...page.works)
+    after = page.next
+  } while (after !== undefined)
+  return works
 }
 
 /** What a Host supplies: one function per operation. */

@@ -11,10 +11,10 @@ export interface Client {
   lines: string[]
   /** The result of the `initialize` handshake. */
   initialized: any
-  /** Send one request and wait for its reply. */
-  rpc(method: string, params?: unknown): Promise<{ result?: any; error?: any }>
+  /** Send one request and wait for its reply, 10 seconds unless told otherwise. */
+  rpc(method: string, params?: unknown, timeoutMs?: number): Promise<{ result?: any; error?: any }>
   /** Call a tool and return its result. */
-  call(name: string, args: unknown): Promise<any>
+  call(name: string, args: unknown, timeoutMs?: number): Promise<any>
   /** Close the server, as a client that goes away does. */
   close(): void
 }
@@ -35,14 +35,14 @@ export async function connect(t: TestContext, home: string): Promise<Client> {
   const close = () => void child.kill()
   t.after(close)
   let next = 0
-  const rpc = (method: string, params?: unknown) =>
+  const rpc = (method: string, params?: unknown, timeoutMs = 10_000) =>
     new Promise<any>((resolve, reject) => {
       const id = ++next
-      const timer = setTimeout(() => reject(new Error(`no reply to ${method}`)), 30_000)
+      const timer = setTimeout(() => reject(new Error(`no reply to ${method}`)), timeoutMs)
       waiting.set(id, (message) => (clearTimeout(timer), resolve(message)))
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
     })
   const initialized = (await rpc('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'test', version: '0' } })).result
   child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' })}\n`)
-  return { lines, initialized, rpc, call: async (name, args) => (await rpc('tools/call', { name, arguments: args })).result, close }
+  return { lines, initialized, rpc, call: async (name, args, timeoutMs) => (await rpc('tools/call', { name, arguments: args }, timeoutMs)).result, close }
 }

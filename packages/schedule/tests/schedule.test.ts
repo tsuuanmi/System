@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
-import { ApiError, type Params, type Receipt, type Result, type WorkView } from '@system/api'
+import { ApiError, everyWork, type Params, type Receipt, type Result, type WorkView } from '@system/api'
 import { workIdOf } from '@system/work'
 import { createSchedules, parseCalendar } from '../src/index.ts'
 
@@ -58,13 +58,14 @@ function harness(t: TestContext, schedules: unknown[] = [declaration]) {
   const submitted: Params<'work.submit'>[] = []
   const lookups: string[] = []
   const works = new Map<string, WorkView>()
+  const byKey = new Map<string, string>()
   let answer: ((params: Params<'work.submit'>) => void) | undefined
-  let calendar: ((at: string) => Promise<string>) | undefined
+  let calendar: ((at: string, list?: { after: string; count: number }) => Promise<string>) | undefined
   const io = {
     home: files.home, now: () => Date.parse(time),
-    calendar: async (at: string) => {
+    calendar: async (at: string, list?: { after: string; count: number }) => {
       lookups.push(at)
-      return calendar ? calendar(at) : `Next elapse: Mon ${next.slice(0, 10)} ${next.slice(11, 19)} UTC\n`
+      return calendar ? calendar(at, list) : `Next elapse: Mon ${next.slice(0, 10)} ${next.slice(11, 19)} UTC\n`
     },
     work: {
       async submit(params: Params<'work.submit'>): Promise<Receipt> {
@@ -74,9 +75,10 @@ function harness(t: TestContext, schedules: unknown[] = [declaration]) {
         answer?.(params)
         const id = `w-${submitted.length}`
         works.set(id, { id, status: 'running', project: 'P', workflow: { id: params.workflow, version: 1 }, task: 'task', steps: [], integration: { state: 'pending' }, acceptance: 'unverified', events: 1, admittedAt: time, updatedAt: time })
+        byKey.set(workIdOf(params.key!), id)
         return { work: id, status: 'running', key: params.key!, duplicate: false }
       },
-      show: (id: string) => works.get(id),
+      show: (id: string) => works.get(id) ?? works.get(byKey.get(id) ?? ''),
     },
   }
   return { ...files, io, submitted, works, lookups,
@@ -456,6 +458,354 @@ test('a Schedule moved to another Project sends nothing more to the old one, and
   assert.equal(row.status()[0]!.trouble, undefined, 'a retry dropped because the operator moved the Schedule is not failing trouble')
 })
 
+/** A calendar whose expression is its period in minutes, answering as systemd does: whole seconds, strictly after the time asked. */
+function periodic(h: ReturnType<typeof harness>) {
+  h.calendar(async (at, list) => {
+    const step = Number(at) * 60_000
+    if (!Number.isFinite(step)) throw new Error(`Failed to parse calendar specification '${at}'`)
+    const after = list ? Date.parse(list.after) : h.io.now()
+    return Array.from({ length: list?.count ?? 1 }, (_, i) => {
+      const time = new Date((Math.floor(after / step) + 1 + i) * step).toISOString()
+      return `${i ? `Iter. #${i + 1}` : 'Next elapse'}: Mon ${time.slice(0, 10)} ${time.slice(11, 19)} UTC\n`
+    }).join('')
+  })
+}
+const day = { since: utc('00'), until: '2026-12-22T00:00:00.000Z' }
+const threeHourly = { ...declaration, at: '180' }
+
+test('each due time missed while the Host was down or skipped behind a running Work is recorded with its reason, and one with neither a Work nor a record is unreported', async t => {
+  const h = harness(t)
+  periodic(h)
+  let row = createSchedules({ schedules: [threeHourly] }, h.io)
+  await row.tick()
+  h.at('03', '03')
+  await row.tick()
+  h.works.get('w-1')!.status = 'succeeded'
+  // The Host is down from 03 to 10: 06 is asked late and 09 is not asked.
+  h.at('10', '10')
+  row = createSchedules({ schedules: [threeHourly] }, h.io)
+  await row.tick()
+  for (const hour of ['12', '15']) { h.at(hour, hour); await row.tick() }
+  h.works.get('w-2')!.status = 'succeeded'
+  h.at('18', '18')
+  await row.tick()
+  assert.equal(row.status()[0]!.trouble, undefined, 'a good Firing clears the trouble')
+  h.at('21', '21')
+  const early = (await row.history(day))[0]!
+  assert.deepEqual([early.due, early.unreported], [6, 0], 'a due time that is not settled yet is not counted')
+  await row.tick()
+  row = createSchedules({ schedules: [threeHourly] }, h.io)
+  const expected = [
+    { kind: 'missed', since: utc('06'), until: utc('10') },
+    { kind: 'overrun', since: utc('12'), until: utc('15'), count: 2, work: 'w-2' },
+    { kind: 'overrun', since: utc('21'), until: utc('21'), count: 1, work: 'w-3' },
+  ]
+  const [entry] = await row.history(day)
+  assert.deepEqual(entry?.gaps.map(({ message, ...gap }) => gap), expected, 'the record survives a good Firing and a restart')
+  assert.ok(entry!.gaps.every(gap => gap.message))
+  assert.deepEqual([entry!.name, entry!.due, entry!.unreported, entry!.unknown], ['nightly', 7, 0, undefined])
+  assert.deepEqual((await row.history({ since: utc('11'), until: utc('14') }))[0]!.gaps.map(gap => gap.kind), ['overrun'], 'only the records of the period are shown')
+  assert.deepEqual((await row.history({ since: utc('11'), until: utc('12') }))[0]!.due, 0, 'the end of the period is not in it')
+
+  const saved = JSON.parse(readFileSync(h.state, 'utf8'))
+  writeFileSync(h.state, JSON.stringify({ ...saved, gaps: saved.gaps.filter((gap: { work?: string }) => gap.work !== 'w-2') }))
+  row = createSchedules({ schedules: [threeHourly] }, h.io)
+  const [lost] = await row.history(day)
+  assert.deepEqual([lost!.due, lost!.unreported, lost!.unreportedAt], [7, 2, [utc('12'), utc('15')]])
+  assert.deepEqual((await row.history({ since: utc('11'), until: utc('17') }))[0]!.unreportedAt, [utc('12'), utc('15')], 'a Work of the first due time after the period does not stand for the last one in it')
+  const [start] = await row.history({ since: utc('03'), until: utc('12') })
+  assert.deepEqual([start!.due, start!.unreported], [3, 0], 'a due time at the start of the period is in it, and one with a Work or a record is not unreported')
+})
+
+test('a due time that fired nothing for another reason is recorded too', async t => {
+  const kinds = async (h: ReturnType<typeof harness>, row: ReturnType<typeof createSchedules>) => {
+    const [entry] = await row.history(day)
+    assert.deepEqual([entry!.unknown, entry!.unreported], [undefined, 0])
+    return entry!.gaps.map(gap => [gap.kind, gap.since, gap.until])
+  }
+  const started = async () => {
+    const h = harness(t)
+    periodic(h)
+    const row = createSchedules({ schedules: [threeHourly] }, h.io)
+    await row.tick()
+    h.at('03', '03')
+    return { h, row }
+  }
+  /** The row looks at the time while it waits, as it does every second. */
+  const serve = async ({ h, row }: Awaited<ReturnType<typeof started>>, minutes: number) => {
+    for (let half = 0; half < minutes * 2; half++) { h.advance(30_000); await row.tick() }
+  }
+  const question = await started()
+  writeFileSync(join(question.h.questions, 'a.yml'), '- not a map\n')
+  await question.row.tick()
+  assert.deepEqual(await kinds(question.h, question.row), [['refused', utc('03'), utc('03')]])
+  assert.match((await question.row.history(day))[0]!.gaps[0]!.message, /YAML map/)
+
+  const refused = await started()
+  refused.h.answer(() => { throw new ApiError('refused', 'not admitted') })
+  await refused.row.tick()
+  assert.deepEqual(await kinds(refused.h, refused.row), [['refused', utc('03'), utc('03')]])
+
+  const uncertain = await started()
+  uncertain.h.answer(() => { throw new ApiError('internal', 'lost receipt') })
+  await uncertain.row.tick()
+  await serve(uncertain, 1)
+  assert.deepEqual(await kinds(uncertain.h, uncertain.row), [['uncertain', utc('03'), utc('03')]], 'each wait for a receipt is recorded once')
+  await serve(uncertain, 239)
+  assert.match((await uncertain.row.history(day))[0]!.unknown!, /2026-12-21T06:00:00.000Z/, 'a due time that still waits is neither counted nor left out')
+  uncertain.h.answer()
+  await serve(uncertain, 1)
+  assert.deepEqual((await kinds(uncertain.h, uncertain.row)).slice(1), [['overrun', utc('06'), utc('06')], ['delayed', utc('06'), '2026-12-21T07:01:00.000Z']])
+
+  const calendar = await started()
+  const broken = async () => { throw new Error('cannot run') }
+  calendar.h.calendar(broken)
+  await calendar.row.tick()
+  periodic(calendar.h)
+  assert.equal((await calendar.row.history(day))[0]!.due, 1, 'the due time that fired is settled while the next one is not known')
+  calendar.h.calendar(broken)
+  await serve(calendar, 239)
+  periodic(calendar.h)
+  await serve(calendar, 1)
+  assert.deepEqual(await kinds(calendar.h, calendar.row), [['calendar', utc('03'), utc('07')]])
+
+  // The machine sleeps, or its clock is set forward: nothing runs from 03 to 07, and then the admission takes until 10.
+  const asleep = await started()
+  asleep.h.at('07', '07')
+  asleep.h.answer(() => asleep.h.at('10', '10'))
+  await asleep.row.tick()
+  assert.deepEqual(await kinds(asleep.h, asleep.row), [['idle', utc('03'), utc('07')], ['delayed', utc('07'), utc('10')]])
+  assert.match((await asleep.row.history(day))[0]!.gaps[0]!.message, /no turn of the Schedule ran/)
+
+  const waiting = await started()
+  waiting.h.answer(() => { throw new ApiError('internal', 'lost receipt') })
+  await waiting.row.tick()
+  waiting.h.answer()
+  waiting.h.at('07', '07')
+  await waiting.row.tick()
+  assert.deepEqual((await kinds(waiting.h, waiting.row)).at(-1), ['idle', utc('06'), utc('07')], 'a request that waits is no running turn')
+
+  const down = await started()
+  down.h.at('07', '07')
+  down.h.answer(() => down.h.at('10', '10'))
+  await createSchedules({ schedules: [threeHourly] }, down.h.io).tick()
+  assert.deepEqual(await kinds(down.h, createSchedules({ schedules: [threeHourly] }, down.h.io)), [['missed', utc('03'), utc('07')], ['delayed', utc('07'), utc('10')]], 'what passed after the start was not missed')
+})
+
+test('a new Schedule, a changed cadence and a removed Schedule give no false count, also when they change while the Host is down', async t => {
+  const h = harness(t)
+  periodic(h)
+  const told = async (row: ReturnType<typeof createSchedules>, name = 'nightly') => {
+    const entry = (await row.history(day)).find(entry => entry.name === name)!
+    return [entry.unknown, entry.due, entry.unreported, entry.gaps.map(gap => gap.kind)]
+  }
+  h.at('03', '03')
+  h.advance(-100)
+  let row = createSchedules({ schedules: [threeHourly] }, h.io)
+  h.advance(200)
+  await row.tick()
+  assert.deepEqual(await told(row), [undefined, 0, 0, []], 'a time that passed before systemd was first asked is not a due time of a new Schedule')
+  h.at('06', '06')
+  await row.tick()
+  h.works.get('w-1')!.status = 'succeeded'
+  assert.deepEqual(await told(row), [undefined, 1, 0, []], 'the due times before a Schedule existed do not count')
+  h.at('07', '07')
+  const hourly = { ...declaration, at: '60' }
+  row = createSchedules({ schedules: [hourly] }, h.io)
+  await row.tick()
+  h.at('08', '08')
+  await row.tick()
+  h.works.get('w-2')!.status = 'succeeded'
+  assert.deepEqual(await told(row), [undefined, 2, 0, []], 'each due time counts under the cadence of its time')
+  const first = h.works.get('w-1')!
+  h.works.delete('w-1')
+  assert.deepEqual(await told(row), [undefined, 2, 1, []], 'a Work of the next cadence does not stand for the last due time of this one')
+  h.works.set('w-1', first)
+  // Down from 08 to 11, and the cadence is another one at the start.
+  h.at('11', '11')
+  row = createSchedules({ schedules: [threeHourly] }, h.io)
+  await row.tick()
+  assert.deepEqual(await told(row), [undefined, 4, 0, ['dropped']], 'due times of the earlier cadence that were never asked are recorded')
+  h.at('13', '13')
+  row = createSchedules({ schedules: [] }, h.io)
+  assert.match((await row.history(day))[0]!.unknown!, /not in the settings/, 'nothing is counted while its removal is not recorded')
+  row.start()
+  await row.stop()
+  const removed = await told(row)
+  assert.deepEqual(removed, [undefined, 5, 0, ['dropped', 'dropped']], 'a removed Schedule is still in the report, up to its removal')
+  h.at('20', '20')
+  assert.deepEqual(await told(createSchedules({ schedules: [] }, h.io)), removed)
+
+  // Added again with the same expression, its stored time 15 still fires once, whatever becomes of that Firing.
+  const file = readFileSync(h.state, 'utf8')
+  const added: { name: string; status: WorkView['status']; answer?: () => void; submits: number; gaps: string[] }[] = [
+    { name: 'refused', status: 'succeeded', answer: () => { throw new ApiError('refused', 'not admitted') }, submits: 1, gaps: [] },
+    { name: 'uncertain', status: 'succeeded', answer: () => { throw new ApiError('internal', 'lost receipt') }, submits: 1, gaps: [] },
+    { name: 'skipped', status: 'running', submits: 0, gaps: [] },
+    { name: 'admitted', status: 'succeeded', submits: 1, gaps: ['overrun'] },
+  ]
+  const last = h.works.get(JSON.parse(file).last.work)!
+  for (const { name, status, answer, submits, gaps } of added) {
+    writeFileSync(h.state, file)
+    h.at('20', '20')
+    last.status = status
+    h.answer(answer)
+    const before = h.submitted.length
+    row = createSchedules({ schedules: [threeHourly] }, h.io)
+    await row.tick()
+    assert.equal(h.submitted.length - before, submits, name)
+    assert.equal(row.status()[0]!.nextAt, utc('21'), name)
+    assert.deepEqual(await told(row), removed, `${name}: the time without the Schedule is in no gap and no count`)
+    if (name !== 'admitted') continue
+    assert.equal(row.status()[0]!.trouble![0]!.kind, 'missed')
+    h.at('21', '21')
+    await row.tick()
+    assert.deepEqual(await told(row), [undefined, 6, 0, ['dropped', 'dropped', ...gaps]], 'a Schedule added again counts from then')
+  }
+
+  for (const change of ['removed', 'cadence changed']) await t.test(change, async t => {
+    const h = harness(t)
+    periodic(h)
+    let row = createSchedules({ schedules: [threeHourly] }, h.io)
+    await row.tick()
+    for (const hour of ['03', '06']) { h.at(hour, hour); await row.tick() }
+    h.at('07', '07')
+    const schedules = change === 'removed' ? [] : [{ ...declaration, at: '360' }]
+    row = createSchedules({ schedules }, h.io)
+    await row.tick()
+    if (change === 'removed') {
+      h.at('10', '10')
+      row = createSchedules({ schedules: [threeHourly] }, h.io)
+      await row.tick()
+    }
+    h.at('12', '12')
+    await row.tick()
+    const [entry] = await row.history(day)
+    assert.deepEqual(entry!.gaps.map(({ kind, since, until, count, work }) => ({ kind, since, until, count, work })), [
+      { kind: 'overrun', since: utc('06'), until: utc('06'), count: 1, work: 'w-1' },
+      { kind: 'overrun', since: utc('12'), until: utc('12'), count: 1, work: 'w-1' },
+    ], 'skips behind the same Work stay separate across cadences')
+    assert.deepEqual((await row.history({ since: utc('08'), until: utc('10') }))[0]!.gaps, [], 'no gap covers time without that cadence')
+  })
+})
+
+test('the due times are unknown with the reason, never 0, where the state, its start or the calendar cannot be read', async t => {
+  const unknown = async (row: ReturnType<typeof createSchedules>, reason: RegExp, period: { since?: string; until?: string } = day) => {
+    const [entry] = await row.history(period)
+    assert.match(entry!.unknown!, reason)
+    assert.deepEqual([entry!.due, entry!.unreported], [undefined, undefined])
+  }
+  const h = harness(t)
+  periodic(h)
+  let row = createSchedules({ schedules: [threeHourly] }, h.io)
+  await row.tick()
+  h.at('03', '03')
+  await row.tick()
+  h.works.get('w-1')!.status = 'succeeded'
+  h.calendar(async () => { throw new Error('systemd-analyze cannot run') })
+  await unknown(row, /cannot run/)
+  h.calendar(async () => 'something else')
+  await unknown(row, /no next UTC time/)
+  periodic(h)
+  h.at('05', '05')
+  assert.equal((await row.history(day))[0]!.unreported, 0)
+
+  // A file without the fields of the record is read without an error.
+  const { next, at, nextAt, lastQuestion, last } = JSON.parse(readFileSync(h.state, 'utf8'))
+  writeFileSync(h.state, JSON.stringify({ next, at, nextAt, lastQuestion, last, settledFiring: 0 }))
+  row = createSchedules({ schedules: [threeHourly] }, h.io)
+  await row.tick()
+  assert.equal(row.status()[0]!.reason, undefined)
+  await unknown(row, /recorded only since 2026-12-21T05/)
+  h.at('06', '06')
+  row = createSchedules({ schedules: [threeHourly] }, h.io)
+  await row.tick()
+  const after = { since: '2026-12-21T05:30:00.000Z', until: day.until }
+  assert.deepEqual((await row.history(after)).map(entry => [entry.due, entry.unreported]), [[1, 0]], 'the start of the record survives a restart')
+  h.works.get('w-2')!.status = 'succeeded'
+
+  // The fields of the record are there, but the others were changed without them: the time was moved on, or taken and none stored.
+  const saved = JSON.parse(readFileSync(h.state, 'utf8'))
+  for (const nextAt of [utc('15'), undefined]) {
+    h.at('14', '14')
+    for (const schedules of [[threeHourly], []]) {
+      writeFileSync(h.state, JSON.stringify({ ...saved, nextAt }))
+      row = createSchedules({ schedules }, h.io)
+      row.start()
+      await row.stop()
+      await unknown(row, /recorded only since 2026-12-21T14/, after)
+      assert.deepEqual((await row.history(after))[0]!.gaps, [], 'no reason is made up for that time')
+    }
+  }
+
+  rmSync(h.state)
+  await unknown(createSchedules({ schedules: [threeHourly] }, h.io), /recorded only since/)
+  writeFileSync(h.state, '{')
+  for (const schedules of [[threeHourly], []]) await unknown(createSchedules({ schedules }, h.io), /nightly.json/)
+  rmSync(join(h.home, 'schedules'), { recursive: true })
+  writeFileSync(join(h.home, 'schedules'), '')
+  await unknown(createSchedules({ schedules: [] }, h.io), /ENOTDIR.*schedules/)
+
+  for (const record of ['missing', 'seal does not fit']) await t.test(record, async t => {
+    const h = harness(t)
+    periodic(h)
+    await createSchedules({ schedules: [threeHourly] }, h.io).tick()
+    h.at('01', '01')
+    await createSchedules({ schedules: [] }, h.io).tick()
+    const saved = JSON.parse(readFileSync(h.state, 'utf8'))
+    writeFileSync(h.state, JSON.stringify(record === 'missing' ? { next: 0, at: '180' } : { ...saved, next: 1 }))
+    // Refuse the atomic write even when the tests run as a user who can write the directory.
+    mkdirSync(`${h.state}.${process.pid}.tmp`)
+    h.at('05', '05')
+    const row = createSchedules({ schedules: [] }, h.io)
+    await row.tick()
+    await unknown(row, /record|seal/)
+    await unknown(createSchedules({ schedules: [] }, h.io), /record|seal/)
+  })
+})
+
+test('a period with more due times than one answer of systemd holds is counted whole, or is unknown', async t => {
+  const h = harness(t)
+  periodic(h)
+  const row = createSchedules({ schedules: [{ ...declaration, at: '15' }] }, h.io)
+  await row.tick()
+  h.advance(14 * 86_400_000)
+  await row.tick()
+  const [entry] = await row.history({ since: utc('00') })
+  assert.deepEqual([entry!.due, entry!.unreported], [1344, 0])
+  h.advance(1100 * 86_400_000)
+  await row.tick()
+  const [endless] = await row.history({ since: '2027-01-05T00:00:00.000Z' })
+  assert.match(endless!.unknown!, /more than 100000 due times/)
+})
+
+test('the record is kept for 31 days and at most 1000 entries, and a period before what is left is unknown', async t => {
+  const h = harness(t)
+  periodic(h)
+  let row = createSchedules({ schedules: [threeHourly] }, h.io)
+  await row.tick()
+  const saved = JSON.parse(readFileSync(h.state, 'utf8'))
+  const gap = (ms: number) => ({ kind: 'refused', since: new Date(ms).toISOString(), until: new Date(ms).toISOString() })
+  const now = Date.parse(utc('03'))
+  const old = now - 32 * 86_400_000
+  const kept = now - 30 * 86_400_000
+  const fire = async (gaps: object[]) => {
+    writeFileSync(h.state, JSON.stringify({ ...saved, cadences: [{ at: '180', since: new Date(old - 1).toISOString() }], gaps }))
+    writeFileSync(join(h.questions, 'a.yml'), '- not a map\n')
+    h.at('03', '03')
+    row = createSchedules({ schedules: [threeHourly] }, h.io)
+    await row.tick()
+    return JSON.parse(readFileSync(h.state, 'utf8')).gaps as { since: string }[]
+  }
+  assert.deepEqual((await fire([gap(old), gap(kept)])).map(entry => entry.since), [new Date(kept).toISOString(), utc('03')])
+  assert.match((await row.history({ since: new Date(old).toISOString() }))[0]!.unknown!, /recorded only since/)
+  assert.equal((await row.history({ since: new Date(kept).toISOString() }))[0]!.unknown, undefined)
+  const many = await fire(Array.from({ length: 1000 }, (_, i) => gap(kept + i * 60_000)))
+  assert.deepEqual([many.length, many[0]!.since], [1000, new Date(kept + 60_000).toISOString()])
+  const [entry] = await row.history({ since: new Date(kept + 30_000).toISOString() })
+  assert.deepEqual([entry!.unknown, entry!.gaps.length, entry!.gapsOmitted], [undefined, 100, 900], 'the newest are shown')
+})
+
 test('the real Profile fires Schedules, refuses invalid edits before stopping, recovers a failed reload and drains a pending Firing', { timeout: 60_000 }, async t => {
   let stopHost: (() => Promise<void>) | undefined
   // Stop the Host before deleting files that its active rows may still use.
@@ -523,6 +873,10 @@ registerHooks({ resolve(specifier, context, next) {
   const scheduled = status.schedules.find(s => s.name === 'nightly')!
   assert.equal(scheduled.nextAt, '2999-01-01T00:00:00.000Z')
   assert.deepEqual(scheduled.trouble, [{ kind: 'missed', since: '2000-01-01T00:00:00.000Z', work: scheduled.last!.work, message: 'Firing due 2000-01-01T00:00:00.000Z was made more than one minute late.' }])
+  const { dueTimes } = await call(socketPath(home), 'work.report', { since: '1999-12-31', until: '2000-01-02' })
+  const reported = dueTimes!.find(entry => entry.name === 'nightly')!
+  assert.deepEqual(reported.gaps.map(gap => [gap.kind, gap.since]), [['missed', '2000-01-01T00:00:00.000Z']], 'the report shows the record of a period')
+  assert.match(reported.unknown!, /recorded only since/, 'the state file named no start')
   assert.ok(scheduled.last, JSON.stringify(scheduled))
   assert.equal(scheduled.last.retry, false)
   let view = await call(socketPath(home), 'work.show', { work: scheduled.last!.work })
@@ -534,7 +888,7 @@ registerHooks({ resolve(specifier, context, next) {
   assert.equal(view.project, 'P')
   assert.equal(view.workflow.id, 'brainstorm')
   assert.equal(view.status, 'succeeded', view.reason)
-  assert.equal((await call(socketPath(home), 'work.list', {})).works.length, 1)
+  assert.equal((await everyWork(params => call(socketPath(home), 'work.list', params))).length, 1)
   const ended = await call(socketPath(home), 'host.status', {})
   assert.deepEqual(ended.schedules.find(s => s.name === 'nightly')!.last, { work: view.id, status: 'succeeded', retry: false })
   const patchPath = join(home, 'cordis.patch.yml')
@@ -595,7 +949,7 @@ registerHooks({ resolve(specifier, context, next) {
   await waitFor(s => s.settings?.reason === undefined, 'the config of before is accepted')
   assert.equal(reconciles(), failed + 3, 'the row is reconciled to the config of before')
   const beforePending = JSON.parse(readFileSync(state, 'utf8'))
-  const count = (await call(socketPath(home), 'work.list', {})).works.length
+  const count = (await everyWork(params => call(socketPath(home), 'work.list', params))).length
   const hold = join(home, 'hold-admission')
   writeFileSync(hold, '')
   writeFileSync(join(home, 'now.json'), JSON.stringify('6000-01-01T00:00:00.000Z'))
@@ -617,7 +971,7 @@ registerHooks({ resolve(specifier, context, next) {
   const saved = JSON.parse(readFileSync(state, 'utf8'))
   const submissions = events().filter(event => event.key === `schedule/nightly/${beforePending.next}`)
   assert.equal(submissions.length, 1, 'reload submits the pending Firing exactly once')
-  assert.equal((await call(socketPath(home), 'work.list', {})).works.length, count + 1, 'one Work was admitted for the Firing')
+  assert.equal((await everyWork(params => call(socketPath(home), 'work.list', params))).length, count + 1, 'one Work was admitted for the Firing')
   assert.equal(saved.next, beforePending.next + 1, 'the position advances once')
   assert.equal(saved.pending, undefined)
   assert.equal(saved.last.firing, beforePending.next)

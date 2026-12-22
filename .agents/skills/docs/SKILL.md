@@ -24,7 +24,7 @@ under `docs/`. For the rest, `grep` the fact's own words across `docs/`,
 | The meaning of a term | [GLOSSARY.md](../../../GLOSSARY.md) |
 | The order of steps an agent follows | A skill, which links to the homes above and repeats none of them |
 | A rule every session needs before it starts | [AGENTS.md](../../../AGENTS.md) |
-| Something true of one machine only | The [Memory or the Coordinator notes](../../../AGENTS.md#coordinator-notes), never the repository |
+| Something true of one machine only | The [project's notes](../../../docs/operations/coordinator-notes.md), the Memory among them, never the repository |
 
 Done when you can name one home. Two that state the same fact is a finding: keep
 one and link to it from the other.

@@ -12,7 +12,7 @@ import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempS
 import { tmpdir } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { ApiError, type Result } from '@system/api'
+import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, request, socketPath } from '@system/api/socket'
 import { acquireLock } from '../src/lock.ts'
@@ -148,7 +148,7 @@ test('a client submits a Task through MCP: a Worker changes a worktree, the Chec
   assert.deepEqual((await later.call('work_submit', { repository: repo, task: instructions })).structuredContent, { ...receipt, status: 'succeeded', duplicate: true }, 'the same request finds its Work')
   // The command line offers the same operations on the same Host.
   assert.deepEqual(JSON.parse(system(home, 'work', 'show', '--work', receipt.work).stdout), view)
-  const listed = { works: [{ id: view.id, status: 'succeeded', workflow: 'development', project: 'repo', repository: repo, admittedAt: view.admittedAt }] }
+  const listed = { works: [{ id: view.id, status: 'succeeded', title: instructions.title, workflow: 'development', project: 'repo', repository: repo, admittedAt: view.admittedAt }] }
   assert.deepEqual(JSON.parse(system(home, 'work', 'list').stdout), listed)
   assert.deepEqual((await later.call('work_list', {})).structuredContent, listed)
   assert.deepEqual(JSON.parse(JSON.parse(system(home, 'artifact.read', '--artifact', view.task).stdout).text), instructions)
@@ -438,7 +438,18 @@ test('brainstorm and research Works store their final texts and supply the earli
   assert.equal(measured['duration-p95'].value, cohort.scheduleDuration.p95Ms! / 60_000, 'duration is measured in minutes')
   assert.match(measured['duration-p95'].source, /7 ended Works; 0 Schedule Works still running/)
   assert.match(measured['duration-p95'].source, /work.report/)
-  assert.ok(measured.unreported.unknown && measured.growth.unknown)
+  assert.match(measured.unreported.unknown, /case.*no state file/)
+  assert.ok(measured.growth.value > 0 && measured.growth.source)
+  rmSync(join(home, 'schedules'), { recursive: true, force: true })
+  writeFileSync(join(home, 'schedules'), '')
+  const { dueTimes, ...figures } = await call(socketPath(home), 'work.report', {})
+  const { dueTimes: _, ...before } = cohort
+  assert.deepEqual(figures, before, 'state files that cannot be listed leave the other figures')
+  assert.match(dueTimes![0]!.unknown!, /ENOTDIR.*schedules/)
+  const unreadable = measure()
+  for (const id of ['unanswered', 'first-failure', 'duration-p95']) assert.deepEqual(unreadable[id], measured[id])
+  assert.match(unreadable.unreported.unknown, /ENOTDIR.*schedules/)
+  rmSync(join(home, 'schedules'))
   const outside = measure('1900-01-01T00:00:00Z', '1901-01-01T00:00:00Z')
   assert.ok(outside.unanswered.unknown && outside['duration-p95'].unknown)
   await assert.rejects(call(socketPath(home), 'work.publish', { work: view.id }), /candidate.*passed/)
@@ -909,11 +920,11 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   cpSync(join(dir, 'cold', readdirSync(join(dir, 'cold'))[0]!), restored, { recursive: true })
   const second = JSON.parse(cold.stdout) as { works: number; artifacts: number }
   await serve(t, restored)
-  const listed = (await call(socketPath(restored), 'work.list', {})).works
+  const listed = await everyWork(params => call(socketPath(restored), 'work.list', params))
   assert.deepEqual([listed.length, second.works], [1, 1])
   const first = listed[0]!.id
   assert.notEqual(first, done.id)
-  assert.deepEqual(listed, (await call(socketPath(home), 'work.list', {})).works.filter((work) => work.id === first))
+  assert.deepEqual(listed, (await everyWork(params => call(socketPath(home), 'work.list', params))).filter((work) => work.id === first))
   const view = await call(socketPath(restored), 'work.show', { work: first })
   assert.deepEqual(JSON.parse((await call(socketPath(restored), 'artifact.read', { artifact: view.task })).text).title, 'Add sum first.')
 })
@@ -1087,7 +1098,7 @@ test('work wait follows a running Work through repeated calls, returns only its 
   const { tools } = (await client.rpc('tools/list')).result
   assert.match(tools.find((tool: any) => tool.name === 'work_wait')?.description ?? '', /call.*again/i)
   const started = performance.now()
-  const running = await client.call('work_wait', { work: receipt.work })
+  const running = await client.call('work_wait', { work: receipt.work }, 30_000)
   assert.equal(running.isError, undefined, JSON.stringify(running))
   assert.deepEqual(running.structuredContent, { id: receipt.work, status: 'running' })
   const waited = performance.now() - started
@@ -1113,7 +1124,7 @@ test('work wait follows a running Work through repeated calls, returns only its 
   child.stderr.on('data', chunk => { stderr += chunk })
   t.after(() => { if (child.exitCode === null) child.kill('SIGKILL') })
   // Keep it running for more than one Host call, then let the Worker end.
-  await client.call('work_wait', { work: receipt.work })
+  await client.call('work_wait', { work: receipt.work }, 30_000)
   await client.call('work_wait', { work: receipt.work, limit: 5 })
   assert.equal(child.exitCode, null)
   assert.equal(stdout, '', 'intermediate responses stay off stdout')
