@@ -1,11 +1,12 @@
 /** The Claude Code Worker against a fake CLI (fixtures/fake-claude.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { Worker } from '@system/work'
-import { runAttempt } from '../src/index.ts'
+import { runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { bootTree, fakeClaude, git, makeRepo, makeRequest, scratch } from './support/index.ts'
 
@@ -34,14 +35,8 @@ async function setup(t: TestContext, config: ClaudeCodeConfig = {}) {
   return { repo, root, worker: worker!, instructions, seen, out }
 }
 
-const alive = (pid: number) => {
-  try {
-    process.kill(pid, 0)
-    return true
-  } catch {
-    return false
-  }
-}
+/** Whether a command line of the machine holds `text`; a process of an Attempt knows itself by another ID. */
+const runs = (text: string) => spawnSync('pgrep', ['-f', '--', text]).status === 0
 const worktrees = (repo: string) => git(repo, 'worktree', 'list', '--porcelain').split('worktree ').length - 1
 
 test("a successful Attempt returns one commit by System on the base with the CLI's edits, what it used, and leaves nothing behind", BOUND, async (t) => {
@@ -93,7 +88,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   const at = (part: string) => prompt.indexOf(part)
   assert.ok(at('Follow the rules of this step.') < at('The Check needs Node 24.') && at('The Check needs Node 24.') < at('Change the README.'), 'the Memory follows the step and comes before the Task')
 
-  const allowed = ['SYSTEM_ATTEMPT', 'PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS']
+  const allowed = ['SYSTEM_ATTEMPT', 'PWD', 'PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS']
   assert.deepEqual(Object.keys(env).filter((key) => !allowed.includes(key)), [], 'nothing of the Host environment but the names a Worker keeps')
   assert.deepEqual([env.PATH, env.GIT_AUTHOR_NAME], [process.env.PATH, 'System'])
   assert.match(env.GIT_SSH_COMMAND!, /no push access/)
@@ -296,7 +291,7 @@ process.exit(child.status ?? 1)
   assert.match(refused.reason!, /exited with status 1: Error: --json-schema is not a valid JSON Schema: no schema with key or ref "https:\/\/json-schema.org\/draft\/2020-12\/schema"/)
   const absent = await claudeCodeWorkers({ command: '/nonexistent/claude', root }, { subprocess })[0]!.run(await makeRequest(repo))
   assert.deepEqual([absent.status, absent.change], ['failed', undefined])
-  assert.match(absent.reason!, /could not (start|run) \/nonexistent\/claude/)
+  assert.match(absent.reason!, /exited with status 127: .*\/nonexistent\/claude: not found/)
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'nothing is left of any of them')
 })
 
@@ -306,14 +301,13 @@ test('aborting the request while the CLI runs is cancelled promptly, kills its w
   const controller = new AbortController()
   const running = worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'hang', pids }), signal: controller.signal }))
   for (let i = 0; i < 200 && !existsSync(pids); i++) await new Promise((r) => setTimeout(r, 50))
-  const [cli, grandchild] = JSON.parse(readFileSync(pids, 'utf8')) as number[]
+  assert.deepEqual([runs(root), runs(pids)], [true, true], 'the CLI, with its settings file, and the process it started')
   const aborted = Date.now()
   controller.abort()
   const result = await running
   assert.deepEqual([result.status, result.change], ['cancelled', undefined])
   assert.ok(Date.now() - aborted < 15_000, 'stops within the grace period')
-  for (let i = 0; i < 50 && (alive(cli!) || alive(grandchild!)); i++) await new Promise((r) => setTimeout(r, 100))
-  assert.deepEqual([alive(cli!), alive(grandchild!)], [false, false])
+  assert.deepEqual([runs(root), runs(pids)], [false, false])
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
 })
 
@@ -323,10 +317,30 @@ test('the time limit fails the Attempt with a reason that says it timed out, and
   const result = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'hang', pids }) }))
   assert.deepEqual([result.status, result.change], ['failed', undefined])
   assert.match(result.reason!, /timed out/)
-  const [cli] = JSON.parse(readFileSync(pids, 'utf8')) as number[]
-  for (let i = 0; i < 50 && alive(cli!); i++) await new Promise((r) => setTimeout(r, 100))
-  assert.equal(alive(cli!), false)
+  assert.ok(existsSync(pids), 'the CLI hung')
+  assert.deepEqual([runs(root), runs(pids)], [false, false])
   assert.deepEqual(readdirSync(root), [])
+})
+
+test('what outlives a command of an Attempt has the whole grace of its group to end before it is terminated', BOUND, async (t) => {
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  let terminated = false
+  /**
+   * The subprocess service, with a group that takes all of its grace to empty after the command ended. The installed one
+   * reports a command ended only when its output is closed, so a real command does not show how long `spawn` waits.
+   */
+  const slow = {
+    spawn: (spec: Parameters<typeof subprocess.spawn>[0]) => ({
+      ...subprocess.spawn(spec),
+      waitForExit: (signal?: AbortSignal) => new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(true), spec.graceMs)
+        signal?.addEventListener('abort', () => (clearTimeout(timer), resolve(false)))
+      }),
+      terminate: () => void (terminated = true),
+    }),
+  } as unknown as typeof subprocess
+  await spawn(slow, { argv: ['true'], cwd: scratch(t), env: { PATH: process.env.PATH! }, stdin: '', signal: new AbortController().signal }).done
+  assert.equal(terminated, false)
 })
 
 test('a mistake in the config of the row is refused with the name of the field', BOUND, async (t) => {

@@ -8,6 +8,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
+import { inNamespace } from '@system/work/processes'
 import { WebsiteError } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 
@@ -68,7 +69,9 @@ async function museTurn(o: { credential: string; account: { command: string; wai
     const env: Record<string, string> = { HOME: home, PATH: process.env.PATH ?? '/usr/bin:/bin', LANG: process.env.LANG ?? 'C.UTF-8', MUSE_NO_UPDATE_CHECK: '1' }
     for (const [key, value] of Object.entries(process.env)) if (key.startsWith('MUSE_') && value !== undefined) env[key] = value
     const run = (args: string[], signal: AbortSignal) => new Promise<Ran>(resolve => {
-      execFile(o.account.command, args, { env, signal, maxBuffer: 32 * 1024 * 1024, killSignal: 'SIGTERM' }, (error, stdout, stderr) => {
+      // An abort signals only the process started here, so the end of that one ends the command.
+      const [file, ...argv] = inNamespace([o.account.command, ...args], '--die-with-parent')
+      execFile(file!, argv, { env, signal, maxBuffer: 32 * 1024 * 1024, killSignal: 'SIGTERM' }, (error, stdout, stderr) => {
         const code = error ? (typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : null) : 0
         resolve({ code, stdout: String(stdout), stderr: String(stderr) })
       })

@@ -52,6 +52,9 @@ test('each point of a development Work has exactly one next move', () => {
   assert.deepEqual(move(...checked), { kind: 'integrate', candidate: change })
   assert.deepEqual(move(...checked, integrated), { kind: 'finish', status: 'succeeded' })
   assert.deepEqual(move(...checked, integrated, { type: 'terminal', at, status: 'succeeded' }), { kind: 'none' })
+  // A Check that a signal ended has an exit status only, which the reason of its Attempt says in words.
+  const failedWith = (exitCode: number) => fold(work(dispatched('implement'), observed, dispatched('check'), { ...verified('fail'), exitCode } as Later)).view.steps.at(-1)!.attempts[0]!.reason
+  assert.deepEqual([1, 137, 143].map(failedWith), ['exit status 1', 'exit status 137, as of a command ended by SIGKILL', 'exit status 143, as of a command ended by SIGTERM'])
 })
 
 test('a stop of the Host opens each step once, keeps the Check subject, and leaves no Verdict', async (t) => {

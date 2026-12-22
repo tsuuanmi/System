@@ -4,6 +4,7 @@
  * the side chat deleted whatever the end, the login in a private home that is removed, and the error classes.
  */
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -30,7 +31,7 @@ function setup(t: TestContext, behave: string, account: { waitSeconds?: number }
   return { worker: worker!, calls }
 }
 
-test('a turn sends once in a side chat of its own, deletes it, and keeps the login in a private home that is removed', async t => {
+test('a turn sends once in a side chat of its own, deletes it, sees no process of the machine, and keeps the login in a private home that is removed', async t => {
   const { worker, calls } = setup(t, 'ok')
   const result = await worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)
@@ -45,7 +46,8 @@ test('a turn sends once in a side chat of its own, deletes it, and keeps the log
   assert.deepEqual(remove.rest, ['side-7'])
   assert.equal(send.cookie.text.trim(), COOKIES)
   assert.equal(send.cookie.mode, '600')
-  assert.deepEqual(send.env.filter((name: string) => !['HOME', 'PATH', 'LANG'].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
+  assert.deepEqual(send.env.filter((name: string) => !['HOME', 'PATH', 'LANG', 'PWD'].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
+  assert.deepEqual(seen.map(call => call.processes), [2, 2, 2, 2], 'muse-cli sees itself and the first process of its namespace')
   assert.equal(existsSync(send.home), false, 'the private home is removed after the turn')
 })
 
@@ -118,11 +120,15 @@ test('a text is sent up to the limit and refused beyond it before muse-cli is st
 test('cancelling the Attempt stops muse-cli and still deletes the side chat', { timeout: 20_000 }, async t => {
   const { worker, calls } = setup(t, 'slow')
   const controller = new AbortController()
-  const running = worker.run(request({ signal: controller.signal }))
+  const instructions = `Name one idea ${process.pid}-${Date.now()}.`
+  const sending = () => spawnSync('pgrep', ['-f', '--', instructions]).status === 0
+  const running = worker.run(request({ instructions, signal: controller.signal }))
   while (!calls().some(call => call.command === 'send')) await new Promise(resolve => setTimeout(resolve, 50))
+  assert.equal(sending(), true)
   controller.abort()
   const result = await running
   assert.equal(result.status, 'cancelled')
+  assert.equal(sending(), false, 'no process of the send is left')
   assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'session-delete'])
 })
 
