@@ -8,26 +8,28 @@ import { parse } from 'yaml'
 import type { Result } from '@system/api'
 import type {} from '@system/schedule'
 
-type Patches = NonNullable<ReturnType<typeof loadOptionalPatches>>
+export type Patches = NonNullable<ReturnType<typeof loadOptionalPatches>>
 type Settings = NonNullable<Result<'host.status'>['settings']>
 interface Row { id: string; config?: unknown; group?: boolean; [key: string]: unknown }
 
+/** The rows the Profile and these patches make, by id, with `!!js` expressions left unevaluated. */
+export function composition(profile: string, patches: Patches): Map<string, Row> {
+  const yaml = renderConfigDump('host', profile, [{ label: 'settings', patches }])
+  const rows = parse(yaml, { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => ({ __jsExpr: value }) }] }) as Row[]
+  const result = new Map<string, Row>()
+  function visit(rows: Row[]) {
+    for (const row of rows) {
+      result.set(row.id, row.group ? { ...row, config: undefined } : row)
+      if (row.group && Array.isArray(row.config)) visit(row.config)
+    }
+  }
+  visit(rows)
+  return result
+}
+
 /** Poll file contents so atomic replacements and a removed settings file are observed too. */
 export function followSettings(ctx: Context, profile: string, path: string, bootPatches: Patches, reconcile = reconcileProfilePatches) {
-  function composition(patches: Patches): Map<string, Row> {
-    const yaml = renderConfigDump('host', profile, [{ label: 'settings', patches }])
-    const rows = parse(yaml, { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => ({ __jsExpr: value }) }] }) as Row[]
-    const result = new Map<string, Row>()
-    function visit(rows: Row[]) {
-      for (const row of rows) {
-        result.set(row.id, row.group ? { ...row, config: undefined } : row)
-        if (row.group && Array.isArray(row.config)) visit(row.config)
-      }
-    }
-    visit(rows)
-    return result
-  }
-  const initial = composition(bootPatches)
+  const initial = composition(profile, bootPatches)
   let active = initial.get('schedule')?.config
   let state: Settings = { pendingRestart: [] }
   let seen: string | undefined
@@ -43,7 +45,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       if (inspected && contents === seen) return
       inspected = true
       seen = contents
-      const desired = composition(loadOptionalPatches('host', path) ?? [])
+      const desired = composition(profile, loadOptionalPatches('host', path) ?? [])
       const pendingRestart: string[] = []
       for (const id of new Set([...initial.keys(), ...desired.keys()])) {
         const before = initial.get(id)

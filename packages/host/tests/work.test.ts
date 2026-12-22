@@ -67,9 +67,9 @@ const host = (home: string, command: string) => spawnSync(process.execPath, [lau
 const system = (home: string, ...args: string[]) => spawnSync(process.execPath, [commandLine, ...args], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
 const exited = (child: ChildProcess) => new Promise<number | null>((done) => (child.exitCode !== null || child.signalCode !== null ? done(child.exitCode) : child.once('exit', (code) => done(code))))
 
-/** Start `host serve` and wait until it listens. */
-async function serve(t: TestContext, home: string): Promise<ChildProcess> {
-  const child = spawn(process.execPath, [launcher, 'serve'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+/** Start `host serve`, or the serving command given, and wait until it listens. */
+async function serve(t: TestContext, home: string, command = ['serve'], heard: (line: string) => void = () => {}): Promise<ChildProcess> {
+  const child = spawn(process.execPath, [launcher, ...command], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
   let stderr = ''
   child.stderr.on('data', (chunk) => (stderr += chunk))
   t.after(async () => {
@@ -80,7 +80,7 @@ async function serve(t: TestContext, home: string): Promise<ChildProcess> {
   })
   await new Promise<void>((ready, fail) => {
     const timer = setTimeout(() => fail(new Error(`the Host did not start: ${stderr}`)), 60_000)
-    child.stdout.once('data', () => (clearTimeout(timer), ready()))
+    child.stdout.once('data', (chunk) => (clearTimeout(timer), heard(String(chunk)), ready()))
     child.once('exit', (code) => (clearTimeout(timer), fail(new Error(`the Host exited with ${code}: ${stderr}`))))
   })
   return child
@@ -291,6 +291,45 @@ test('a home has one Host: a second one does not start, and SIGTERM stops the fi
   assert.equal(await exited(first), 0)
   await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
   assert.equal(host(home, 'check').status, 0)
+})
+
+test('host scratch serves only the Accounts named, on a home and a repository of its own, admits the Works allowed and leaves nothing behind', { timeout: 120_000 }, async (t) => {
+  const account = (n: number) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })
+  const { home, repo } = site(t, [account(2), account(3)])
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_2: stand-in\n', { mode: 0o600 })
+  mkdirSync(join(home, 'accounts', 'claude-code', '2'), { recursive: true })
+  writeFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'kept')
+  const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
+  const schedules = [{ name: 'watch', project: 'repo', workflow: 'research', at: '*-*-* *:*:00' }]
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'schedule', config: { schedules } }]))
+
+  const unknown = spawnSync(process.execPath, [launcher, 'scratch', '--accounts', 'claude-code/9'], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+  assert.deepEqual([unknown.status, unknown.stderr], [1, 'host scratch: the settings list no Account claude-code/9; they list claude-code/2, claude-code/3, codex/1\n'])
+
+  let line = ''
+  const child = await serve(t, home, ['scratch', '--accounts', 'claude-code/2', '--works', '1'], (heard) => (line = heard))
+  const scratch = JSON.parse(line) as { home: string; repository: string }
+  const socket = socketPath(scratch.home)
+  const { workers } = await call(socket, 'worker.list', {})
+  assert.deepEqual(workers.map((worker) => worker.ref).filter((ref) => /^(claude-code|codex)/.test(ref)), ['claude-code/2'])
+  assert.deepEqual((await call(socket, 'host.status', {})).schedules, [])
+
+  const first = { repository: scratch.repository, task: task('Add sum with a test.', adds) }
+  const { work } = await call(socket, 'work.submit', first)
+  const view = await finished(scratch.home, work)
+  assert.deepEqual([view.status, view.steps[0]!.attempts[0]!.worker, view.check?.verdict], ['succeeded', 'claude-code/2', 'pass'], view.reason)
+  await assert.rejects(call(socket, 'work.submit', { ...first, task: task('Add another.', adds) }), /this scratch Host admits 1 Work/)
+
+  child.kill('SIGTERM')
+  assert.equal(await exited(child), 0)
+  assert.deepEqual([existsSync(scratch.home), existsSync(scratch.repository)], [false, false])
+
+  await serve(t, home, ['scratch', '--accounts', 'codex/1'], (heard) => (line = heard))
+  const other = await call(socketPath(JSON.parse(line).home), 'worker.list', {})
+  assert.deepEqual(other.workers.map((worker) => worker.ref).filter((ref) => /^(claude-code|codex)/.test(ref)), ['codex/1'], "a Runtime with no Account named is off: Claude Code would run on the operator's own login")
+
+  assert.equal(readFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'utf8'), 'kept', 'the logins are used in place')
+  assert.deepEqual([existsSync(join(home, 'state.sqlite')), git(repo, 'branch', '--list', 'system/*')], [false, ''], 'the installed home and its workspace are untouched')
 })
 
 test('brainstorm and research Works store their final texts and supply the earlier texts', { timeout: 240_000 }, async (t) => {
