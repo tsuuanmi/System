@@ -1,7 +1,7 @@
-/** A website turn that failed for a reason the Worker can state, and the Account or service state it shows, if any. */
+/** A website turn that failed for a reason the Worker can state, and why another Worker may take the step, if one may. */
 export class WebsiteError extends Error {
-  unavailable?: 'signed-out' | 'quota' | 'overloaded'
-  constructor(reason: string, unavailable?: 'signed-out' | 'quota' | 'overloaded') {
+  unavailable?: 'signed-out' | 'quota' | 'overloaded' | 'too-long'
+  constructor(reason: string, unavailable?: 'signed-out' | 'quota' | 'overloaded' | 'too-long') {
     super(reason)
     this.unavailable = unavailable
   }

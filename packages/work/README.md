@@ -557,12 +557,14 @@ stale like any other; a Worker that cannot be asked is taken as signed out for t
 10 minutes and is then tried again. A Worker that cannot say gives no reading and stays blind.
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
-(`quota`), its login is refused (`signed-out`), or the service behind it is
+(`quota`), its login is refused (`signed-out`), the step's text is longer than it can
+send (`too-long`, as the [Muse row](../website/README.md#muse) reports), or the service behind it is
 overloaded or down (`overloaded`: a server fault, a timeout, a failed connection or a client
 command that got no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
 Out of quota makes the Worker `over` whatever its reading said: the reading of the
 result when it has a window at the ceiling, else one full window that resets in
-5 hours. Overloaded makes it `resting` for 10 minutes and keeps its reading. The step is open again and goes to the next Worker that has not tried it.
+5 hours. Overloaded makes it `resting` for 10 minutes and keeps its reading. Too long
+changes nothing about the Worker: it takes the next step whose text fits. The step is open again and goes to the next Worker that has not tried it.
 The Work is not submitted again, and each Attempt stays in the record with its
 Worker. Any other failure of a Worker ends the Work.
 
@@ -570,6 +572,8 @@ When registered Workers are exhausted and none is busy, the Work fails and
 its reason names each Worker and why, for example
 `step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`;
 an Attempt that ended overloaded is `(overloaded)`, and a Worker still resting is `(resting after an overloaded answer until <time>)`.
+An Attempt that ended `too-long` is the Worker's own reason in the parentheses, for example
+`muse-website/1 (the text is too long for Muse: 70102 bytes as muse-cli sends it (68626 bytes of UTF-8), at most 64511; nothing was sent)`.
 Nothing waits for a reset. With no capable Worker registered the step waits for one.
 A `review` step passes over any Worker whose login wrote the change under review.
 
