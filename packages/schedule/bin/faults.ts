@@ -4,6 +4,7 @@
  * Host is the real launcher on a temporary home, with the stand-in Worker of the tests: no Account and no network.
  */
 import { spawn, type ChildProcess } from 'node:child_process'
+import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -13,6 +14,7 @@ import { pathToFileURL } from 'node:url'
 import type { Result, WorkView } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
 import { workIdOf } from '@system/work'
+import { ATTEMPT_ENV } from '@system/work/processes'
 
 const packages = resolve(import.meta.dirname, '..', '..')
 const launcher = join(packages, 'host', 'bin', 'host.ts')
@@ -24,10 +26,9 @@ registerHooks({ resolve(specifier, context, next) {
   return next(specifier, context)
 } })`)}`
 
-const SCHEDULE = 'drill'
 const ACCOUNTS = [1, 2]
 const KILLS = 3
-/** How long one condition may take before its fault counts as not measured. */
+/** How long one condition may take. A Host not ready by then gives this wait as its recovery, a Work not ended by then is lost, and any other fault counts as not measured. */
 const WAIT_MS = 120_000
 /** How long the Accounts stay out of quota: enough for a Work to try each of them. */
 const QUOTA_RESET_MS = 20_000
@@ -36,41 +37,94 @@ type Measurement = { value: number; source: string } | { unknown: string }
 type Plan = Record<string, unknown>
 /** The part of a Schedule's state file the exercise reads. */
 interface State { next: number; last?: { firing: number; work: string }; pending?: { firing: number } }
-/** What a fault left on its Host: the Firings the Schedule began, and every Work the Host holds. */
-export interface Observed { firings: readonly number[]; works: readonly WorkView[] }
-interface Kills extends Observed { seconds: number[] }
+/** A Firing whose Work was running when its Host was killed. `work` is what that Host said of it before the signal. */
+interface Struck {
+  firing: number
+  work: WorkView
+  /** A Worker of the killed Host was seen running after the next Host had started another in its place. */
+  beside: boolean
+}
+/** What a fault left on its Host: the Firings the Schedule began, every Work the Host holds, and the Firings its kills struck. */
+export interface Observed { schedule: string; firings: readonly number[]; works: readonly WorkView[]; struck?: readonly Struck[] }
+/** What the kills showed, filled in as they go, so that a kill that could not be carried out hides nothing seen before it. */
+interface Kills { seconds: number[]; notReady?: string; seen?: Observed }
 
 const ANSWERS: Plan = { mode: 'text', text: 'An answer.' }
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 const say = (line: string) => void process.stderr.write(`faults: ${line}\n`)
-const workOf = (firing: number, retry = false) => workIdOf(`schedule/${SCHEDULE}/${firing}${retry ? '/retry' : ''}`)
+const workOf = (schedule: string, firing: number, retry = false) => workIdOf(`schedule/${schedule}/${firing}${retry ? '/retry' : ''}`)
+/** The waiting for a condition ended, on a Host that still ran. */
+class NotSeen extends Error {}
 
-/** The processes started for a scratch Host, a Worker that outlived it included: each has the path of its directory in its environment. */
-function processesOf(directory: string): number[] {
-  return readdirSync('/proc').filter((name) => /^\d+$/.test(name)).flatMap((name) => {
-    try {
-      return readFileSync(`/proc/${name}/environ`, 'utf8').includes(directory) ? [Number(name)] : []
-    } catch {
-      return [] // Another user's, or gone.
-    }
-  })
+/** The environment of a process; empty for another user's, or one that is gone. */
+function environmentOf(pid: number): string {
+  try {
+    return readFileSync(`/proc/${pid}/environ`, 'utf8')
+  } catch {
+    return ''
+  }
 }
+const processes = (match: (environment: string) => boolean) => readdirSync('/proc').filter((name) => /^\d+$/.test(name)).map(Number).filter((pid) => match(environmentOf(pid)))
+const isOf = (attempt: string) => (environment: string) => environment.split('\0').includes(`${ATTEMPT_ENV}=${attempt}`)
+
+/**
+ * End every process started for a scratch Host, a Worker that outlived it included, and delete its directory: each has
+ * the path of the directory in its environment. `quietMs` is how long none may be seen before the directory goes.
+ */
+async function clear(directory: string, quietMs = 0): Promise<void> {
+  const from = performance.now()
+  for (let seen = from; performance.now() - from < 10_000; await delay(25)) {
+    const left = processes((environment) => environment.includes(directory))
+    if (left.length > 0) seen = performance.now()
+    else if (performance.now() - seen >= quietMs) break
+    for (const pid of left) try { process.kill(pid, 'SIGKILL') } catch { /* It ended by itself. */ }
+  }
+  rmSync(directory, { recursive: true, force: true })
+}
+
+/** What the guard of a scratch Host does: wait until the command is gone, however it ended, then clear what it left. */
+async function guard(directory: string): Promise<void> {
+  // Whoever stops the command by its Attempt mark or its terminal signals the guard too, and it is still needed then.
+  for (const signal of STOPS) process.on(signal, () => {})
+  await new Promise<void>((gone) => process.stdin.on('error', () => {}).on('close', gone).resume())
+  // A Host the command was just starting shows the directory only once it runs.
+  await clear(directory, 1_000)
+}
+const STOPS = ['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT'] as const
 
 /** A home with one Schedule that fires every two seconds, and the Host on it. */
 class ScratchHost {
   readonly directory: string
   readonly home: string
   readonly pids: string
+  /** Its own, so its Work IDs, and the Attempt marks by which a starting Host stops old processes, are no other Host's. */
+  readonly schedule = `drill-${randomBytes(8).toString('hex')}`
   readonly #signal: AbortSignal
+  readonly #stopped: Promise<never>
+  readonly #guard: ChildProcess
   #child: ChildProcess | undefined
   #begun = new Set<number>()
 
   constructor(under: string, signal: AbortSignal) {
     this.#signal = signal
-    this.directory = realpathSync(mkdtempSync(join(under, 'system-faults-')))
+    this.#stopped = new Promise((_, stop) => signal.addEventListener('abort', () => stop(signal.reason), { once: true }))
+    this.#stopped.catch(() => {})
+    const base = realpathSync(under)
+    try {
+      socketPath(join(base, 'system-faults-XXXXXX', 'home'))
+    } catch (error) {
+      throw new Error(`TMPDIR is too long: ${message(error)}`)
+    }
+    this.directory = mkdtempSync(join(base, 'system-faults-'))
+    // It holds the read end of a pipe that closes with this process, even by SIGKILL. In a session of its own, no terminal ends it.
+    this.#guard = spawn(process.execPath, [import.meta.filename, 'guard', this.directory], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] })
     this.home = join(this.directory, 'home')
     this.pids = join(this.directory, 'pids')
-    const questions = join(this.home, 'projects', 'P', 'schedules', SCHEDULE)
+  }
+
+  /** Write the home: its Questions, its Accounts and its settings. */
+  prepare(): void {
+    const questions = join(this.home, 'projects', 'P', 'schedules', this.schedule)
     mkdirSync(questions, { recursive: true })
     for (const name of ['a', 'b', 'c']) writeFileSync(join(questions, `${name}.yml`), `title: Question ${name}\ngoal: Answer ${name}.\n`)
     writeFileSync(join(this.home, '.credentials.yaml'), `version: 1\nrefs:\n${ACCOUNTS.map((n) => `  TOKEN_${n}: stand-in-${n}\n`).join('')}`, { mode: 0o600 })
@@ -79,9 +133,10 @@ class ScratchHost {
 
   #settings(firing: boolean): void {
     writeFileSync(join(this.home, 'cordis.patch.yml'), JSON.stringify([
-      { id: 'work', config: { workspaces: [{ name: 'P', path: this.home, check: { name: 'unused', run: 'true' } }] } },
+      // A slot for each Account, so the first two steps of a Work run at once.
+      { id: 'work', config: { slots: ACCOUNTS.length, workspaces: [{ name: 'P', path: this.home, check: { name: 'unused', run: 'true' } }] } },
       { id: 'claude-code', config: { command: fakeClaude, root: join(this.directory, 'attempts'), accounts: ACCOUNTS.map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}`, capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] })) } },
-      { id: 'schedule', config: { schedules: firing ? [{ name: SCHEDULE, project: 'P', workflow: 'brainstorm', at: '*-*-* *:*:0/2' }] : [] } },
+      { id: 'schedule', config: { schedules: firing ? [{ name: this.schedule, project: 'P', workflow: 'brainstorm', at: '*-*-* *:*:0/2' }] : [] } },
     ]))
   }
 
@@ -95,8 +150,8 @@ class ScratchHost {
   }
 
   /** Wait for a condition of the running Host; what it could not read yet is not there yet. */
-  async until<T>(what: string, read: () => Promise<T | undefined>): Promise<T> {
-    const deadline = performance.now() + WAIT_MS
+  async until<T>(what: string, read: () => Promise<T | undefined>, waitMs = WAIT_MS): Promise<T> {
+    const deadline = performance.now() + waitMs
     let last = ''
     while (performance.now() < deadline) {
       this.#signal.throwIfAborted()
@@ -110,10 +165,10 @@ class ScratchHost {
       }
       await delay(50)
     }
-    throw new Error(`not seen within ${WAIT_MS / 1000} s: ${what}${last}`)
+    throw new NotSeen(`not seen within ${(waitMs / 1000).toFixed(0)} s: ${what}${last}`)
   }
 
-  async start(...options: string[]): Promise<void> {
+  async start(options: readonly string[] = [], waitMs = WAIT_MS): Promise<void> {
     this.#signal.throwIfAborted()
     const { DSH_HOME: _, ...env } = process.env
     // A killed Host leaves its temporary files, so they go in the directory that is deleted.
@@ -124,7 +179,22 @@ class ScratchHost {
     await this.until('a ready answer of host.status', async () => {
       const status = await this.ask('host.status', {})
       return (status.ready && status.pid === child.pid) || undefined
-    })
+    }, waitMs)
+  }
+
+  /** Start the Host until one is ready, as a service manager does with one that ends by itself. Gives why none was when the waiting ended. */
+  async recover(options: readonly string[], waitMs: number): Promise<string | undefined> {
+    const deadline = performance.now() + waitMs
+    for (;;) {
+      try {
+        await this.start(options, deadline - performance.now())
+        return undefined
+      } catch (error) {
+        this.#signal.throwIfAborted()
+        if (performance.now() >= deadline) return message(error)
+        await delay(Math.min(500, deadline - performance.now()))
+      }
+    }
   }
 
   /** SIGKILL the Host and wait until it is gone. */
@@ -136,11 +206,11 @@ class ScratchHost {
     await gone
   }
 
-  readonly ask = <N extends 'host.status' | 'work.list' | 'worker.list' | 'work.show' | 'artifact.read'>(name: N, params: Parameters<typeof call<N>>[2]): Promise<Result<N>> => call(socketPath(this.home), name, params)
+  readonly ask = <N extends 'host.status' | 'work.list' | 'worker.list' | 'work.show' | 'artifact.read'>(name: N, params: Parameters<typeof call<N>>[2]): Promise<Result<N>> => Promise.race([call(socketPath(this.home), name, params), this.#stopped])
 
   /** The Schedule's state on disk; each Firing it names has begun, whatever a later state says. */
   state(): State {
-    const state = JSON.parse(readFileSync(join(this.home, 'schedules', `${SCHEDULE}.json`), 'utf8')) as State
+    const state = JSON.parse(readFileSync(join(this.home, 'schedules', `${this.schedule}.json`), 'utf8')) as State
     for (let firing = 0; firing < state.next; firing++) this.#begun.add(firing)
     for (const one of [state.last, state.pending]) if (one) this.#begun.add(one.firing)
     return state
@@ -168,62 +238,90 @@ class ScratchHost {
   async observed(): Promise<Observed> {
     await this.pause()
     const { works } = await this.ask('work.list', {})
-    return { firings: [...this.#begun].sort((a, b) => a - b), works: await Promise.all(works.map(({ id }) => this.ask('work.show', { work: id }))) }
+    return { schedule: this.schedule, firings: [...this.#begun].sort((a, b) => a - b), works: await Promise.all(works.map(({ id }) => this.ask('work.show', { work: id }))) }
   }
 
-  /** End every process of the Host and delete its directory. */
+  /** End every process of the Host, delete its directory and dismiss the guard. */
   async remove(): Promise<void> {
     await this.kill()
-    const deadline = performance.now() + 10_000
-    for (let left = processesOf(this.directory); left.length > 0 && performance.now() < deadline; left = processesOf(this.directory)) {
-      for (const pid of left) try { process.kill(pid, 'SIGKILL') } catch { /* It ended by itself. */ }
-      await delay(25)
-    }
-    rmSync(this.directory, { recursive: true, force: true })
+    await clear(this.directory)
+    this.#guard.kill('SIGKILL')
   }
 }
 
-/** Fault 1: the Host dies while a Work of its Schedule runs; the first time with the receipt of its admission pending. */
-async function killed(host: ScratchHost, running: Plan): Promise<Kills> {
+/**
+ * Fault 1: the Host dies while a Work of its Schedule runs; the first time with the receipt of its admission pending, the
+ * last time after a step of the Work succeeded. What ran is read before the signal: the next Host's record is what is tested.
+ */
+async function killed(host: ScratchHost, kills: Kills, { running, first, next, readyMs }: Options): Promise<void> {
+  const struck: Struck[] = []
+  const works: WorkView[] = []
   host.provider(ANSWERS)
-  await host.start('--import', holdAdmission)
+  await host.start(first)
   await host.answered()
-  const seconds: number[] = []
   for (let kill = 1; kill <= KILLS; kill++) {
-    const held = kill === 1
+    const [held, later] = [kill === 1, kill === KILLS]
     const before = await host.pause()
     rmSync(host.pids, { force: true })
-    host.provider({ ...running, pids: host.pids })
+    // Two steps start at once, each on an Account of its own: with one Account hanging, the other step succeeds.
+    host.provider({ ...(later ? { ...ANSWERS, hangTokens: [`stand-in-${ACCOUNTS.at(-1)}`] } : running), pids: host.pids })
     const hold = join(host.home, 'hold-admission')
     if (held) writeFileSync(hold, '')
     host.resume()
-    const firing = await host.until('a Work of the Schedule in the hands of a Worker', async () => {
+    const { firing, work, workers } = await host.until('a Work of the Schedule in the hands of a Worker', async () => {
       const { last, pending } = host.state()
       const current = pending ?? last
       if (!current || current.firing <= before) return undefined
-      const { status } = await host.ask('work.show', { work: workOf(current.firing) })
-      return existsSync(host.pids) || status !== 'running' ? current.firing : undefined
+      const work = await host.ask('work.show', { work: workOf(host.schedule, current.firing) })
+      const workers = work.steps.filter((step) => step.state === 'running').flatMap((step) => {
+        const attempt = step.attempts.at(-1)!.id
+        return processes(isOf(attempt)).map((pid) => ({ pid, step: step.id, attempt }))
+      })
+      const hangs = existsSync(host.pids) && workers.length > 0 && (!later || work.steps.some((step) => step.state === 'succeeded'))
+      return hangs || work.status !== 'running' ? { firing: current.firing, work, workers } : undefined
     })
+    if (work.status !== 'running') throw new Error(`Work ${work.id} was not running when the Host was to be killed`)
+    // Read last: a receipt that is not held can come while the Worker is looked for.
+    const pending = host.state().pending?.firing === firing
+    if (held && !pending) throw new Error(`the admission of Work ${work.id} was not pending when the Host was to be killed`)
     const from = performance.now()
     await host.kill()
-    const pending = host.state().pending?.firing === firing
     rmSync(hold, { force: true })
     host.provider(ANSWERS)
-    await host.start()
+    const why = await host.recover(next, readyMs)
     const took = (performance.now() - from) / 1000
-    const work = workOf(firing)
-    const view = await host.until(`the end of Work ${work}`, async () => {
-      const shown = await host.ask('work.show', { work })
-      return shown.status === 'running' ? undefined : shown
-    })
-    const attempts = view.steps.flatMap((step) => step.attempts).map((attempt) => attempt.status)
-    // The record of the next Host is the proof: only an Attempt that was running when the Host died is lost.
-    if (!attempts.includes('lost')) throw new Error(`Work ${work} was not running when the Host was killed`)
-    if (held && !pending) throw new Error(`the admission of Work ${work} was not pending when the Host was killed`)
-    seconds.push(took)
-    say(`kill ${kill} of ${KILLS}: Work ${work} of Firing ${firing} was running${pending ? ' and its admission pending' : ''}; ready again after ${took.toFixed(1)} s; the Work ${view.status} after Attempts ${attempts.join(', ')}`)
+    kills.seconds.push(took)
+    if (why !== undefined) {
+      kills.notReady = `the Host was not ready when the waiting ended, ${took.toFixed(1)} s after kill ${kill} of ${KILLS}: ${why}`
+      throw new Error(kills.notReady)
+    }
+    const one: Struck = { firing, work, beside: false }
+    let after: WorkView | undefined
+    let late: unknown
+    try {
+      await host.until(`the end of Work ${work.id}`, async () => {
+        after = undefined
+        if (!(await host.ask('work.list', {})).works.some(({ id }) => id === work.id)) return true
+        const shown = after = await host.ask('work.show', { work: work.id })
+        one.beside ||= workers.some(({ pid, step, attempt }) =>
+          shown.steps.some(({ id, attempts }) => id === step && attempts.some((other) => other.id === attempt) && attempts.at(-1)!.id !== attempt) && isOf(attempt)(environmentOf(pid)))
+        return shown.status !== 'running' || undefined
+      })
+    } catch (error) {
+      if (!(error instanceof NotSeen)) throw error
+      late = error
+    }
+    struck.push(one)
+    if (after) works.push(after)
+    kills.seen = { schedule: host.schedule, firings: struck.map((one) => one.firing), works, struck }
+    const done = work.steps.filter((step) => step.state === 'succeeded').map((step) => step.id)
+    say(`kill ${kill} of ${KILLS}: Work ${work.id} of Firing ${firing} was running${done.length > 0 ? ` after its step ${done.join(', ')} succeeded` : ''}${pending ? ' and its admission pending' : ''}; ready again after ${took.toFixed(1)} s; ${after
+      ? `the Work ${after.status} after Attempts ${after.steps.flatMap((step) => step.attempts).map((attempt) => attempt.status).join(', ')}` : 'the next Host does not hold the Work'}${one.beside ? '; a Worker of the killed Host ran on beside its replacement' : ''}`)
+    if (late) throw late
+    // A Host asks each Account for its quota before its first Work, and the stand-in would hang there too.
+    if (after?.status !== 'succeeded') await host.answered(firing)
   }
-  return { ...await host.observed(), seconds }
+  kills.seen = { ...await host.observed(), struck }
 }
 
 /** Fault 2: every run of the provider fails. */
@@ -241,7 +339,7 @@ async function failing(host: ScratchHost): Promise<Observed> {
     const { text } = await host.ask('artifact.read', { artifact: view.task })
     return `"${(JSON.parse(text) as { title: string }).title}", ${view.status}`
   }
-  say(`failing provider: Firing 0 asked ${await asked(workOf(0))}; its retry asked ${await asked(workOf(0, true))}; the Schedule showed ${trouble.kind} ("${trouble.message}"); Firing 1 asked ${await asked(workOf(1))}`)
+  say(`failing provider: Firing 0 asked ${await asked(workOf(host.schedule, 0))}; its retry asked ${await asked(workOf(host.schedule, 0, true))}; the Schedule showed ${trouble.kind} ("${trouble.message}"); Firing 1 asked ${await asked(workOf(host.schedule, 1))}`)
   return observed
 }
 
@@ -267,40 +365,60 @@ async function starved(host: ScratchHost): Promise<Observed> {
   return observed
 }
 
+const succeeded = (work: WorkView | undefined, step: string) => work?.steps.find((one) => one.id === step)?.attempts.filter((attempt) => attempt.status === 'succeeded').map((attempt) => attempt.id) ?? []
+
 /**
- * What was lost or done twice over the faults: the Firings with no Work, and those whose Work was admitted twice or had
- * a step succeed twice. A retry belongs to its Firing only when the first Work failed; a Work of no Firing counts too.
+ * What was lost or done twice over the faults: the Firings with no Work or one that never ended, and those whose Work was
+ * admitted twice, had a step succeed twice, the time before a kill included, or had a Worker of the killed Host beside its
+ * replacement. A retry belongs to its Firing only when the first Work failed; a Work of no Firing counts too.
  */
-export function lostOrTwice(observed: readonly Observed[]): Measurement {
+export function lostOrTwice(observed: readonly Observed[]): { value: number; source: string } {
   let firings = 0
   let lost = 0
+  let unended = 0
   let twice = 0
   let unanswered = 0
   for (const one of observed) {
     const works = new Map(one.works.map((work) => [work.id, work]))
     for (const firing of one.firings) {
       firings++
-      const [first, retry] = [works.get(workOf(firing)), works.get(workOf(firing, true))]
-      works.delete(workOf(firing))
-      works.delete(workOf(firing, true))
-      const repeated = [first, retry].some((work) => work?.steps.some((step) => step.attempts.filter((attempt) => attempt.status === 'succeeded').length > 1))
+      const [id, retryId] = [workOf(one.schedule, firing), workOf(one.schedule, firing, true)]
+      const [first, retry] = [works.get(id), works.get(retryId)]
+      works.delete(id)
+      works.delete(retryId)
+      const kill = one.struck?.find((struck) => struck.firing === firing)
+      const again = kill !== undefined && (kill.beside || first?.admittedAt !== kill.work.admittedAt)
+      const repeated = first?.steps.some(({ id }) => new Set([...succeeded(kill?.work, id), ...succeeded(first, id)]).size > 1)
+        || retry?.steps.some(({ id }) => succeeded(retry, id).length > 1)
       if (!first) lost++
-      else if (repeated || (retry && first.status !== 'failed')) twice++
+      else if (again || repeated || (retry && first.status !== 'failed')) twice++
+      else if (first.status === 'running') unended++
       else if (first.status === 'failed' && retry?.status !== 'succeeded') unanswered++
     }
     twice += works.size
   }
-  return { value: lost + twice, source: `work.list and work.show of ${observed.length} scratch Hosts after their faults, ${firings} Firings: ${lost} with no Work, ${twice} admitted or carried out twice; not counted: ${unanswered} whose Work was admitted once and failed, its retry too` }
+  return { value: lost + unended + twice, source: `work.list and work.show of ${observed.length} scratch Hosts after their faults, and the Workers of each killed Host, ${firings} Firings: ${lost} with no Work, ${unended} whose Work did not end, ${twice} admitted or carried out twice; not counted: ${unanswered} whose Work was admitted once and failed, its retry too; not seen: a due time whose admission was refused, which leaves no Work, a due time passed over while no Host ran, a run of a step that the Host did not record, and an old Worker that ended between two looks` }
 }
 
-/** Carry out the faults on scratch Hosts under a directory. `running` is what the Worker does when its Host is killed. */
-export async function exercise({ under = tmpdir(), signal = new AbortController().signal, running = { mode: 'hang' } as Plan } = {}): Promise<Record<'recovery' | 'lost-or-twice', Measurement>> {
+interface Options {
+  /** What the Worker does when its Host is killed, before the last kill. */
+  running: Plan
+  /** Node options of the first Host that is killed, and of every Host started after a kill. */
+  first: readonly string[]
+  next: readonly string[]
+  /** How long a Host started after a kill may take to be ready. */
+  readyMs: number
+}
+
+/** Carry out the faults on scratch Hosts under a directory. */
+export async function exercise({ under = tmpdir(), signal = new AbortController().signal, running = { mode: 'hang' }, first = ['--import', holdAdmission], next = [], readyMs = WAIT_MS }: { under?: string; signal?: AbortSignal } & Partial<Options> = {}): Promise<Record<'recovery' | 'lost-or-twice', Measurement>> {
   const reasons: string[] = []
   async function on<T>(name: string, fault: (host: ScratchHost) => Promise<T>): Promise<T | undefined> {
     let host: ScratchHost | undefined
     try {
       signal.throwIfAborted()
       host = new ScratchHost(under, signal)
+      host.prepare()
       return await fault(host)
     } catch (error) {
       reasons.push(`${name}: ${message(error)}`)
@@ -310,16 +428,22 @@ export async function exercise({ under = tmpdir(), signal = new AbortController(
       await host?.remove()
     }
   }
-  const kills = await on('the Host kill', (host) => killed(host, running))
-  const recovery: Measurement = kills
-    ? { value: Number(Math.max(...kills.seconds).toFixed(3)), source: `SIGKILL of a scratch Host while a Work of its Schedule ran, until host.status answered ready: the longest of ${kills.seconds.length} kills (${kills.seconds.map((one) => one.toFixed(1)).join(', ')} s), the first with an admission pending` }
-    : { unknown: reasons[0]! }
-  // Without the kills the count stays unknown whatever the other faults show, so they are not tried.
-  const [failed, waited] = kills ? await Promise.all([on('the failing provider', failing), on('the Accounts out of quota', starved)]) : []
-  return { recovery, 'lost-or-twice': kills && failed && waited ? lostOrTwice([kills, failed, waited]) : { unknown: reasons.join('; ') } }
+  const kills: Kills = { seconds: [] }
+  await on('the Host kill', (host) => killed(host, kills, { running, first, next, readyMs }))
+  const longest = () => Number(Math.max(...kills.seconds).toFixed(3))
+  const recovery: Measurement = kills.notReady !== undefined ? { value: longest(), source: `the time waited: ${kills.notReady}` }
+    : reasons.length > 0 ? { unknown: reasons[0]! }
+    : { value: longest(), source: `SIGKILL of a scratch Host while a Work of its Schedule ran, until host.status answered ready: the longest of ${kills.seconds.length} kills (${kills.seconds.map((one) => one.toFixed(1)).join(', ')} s), the first with an admission pending` }
+  // Without every kill the count is at best a part, whatever the other faults show, so they are not tried.
+  const others = reasons.length === 0 ? await Promise.all([on('the failing provider', failing), on('the Accounts out of quota', starved)]) : []
+  const count = lostOrTwice([kills.seen, ...others].filter((one) => one !== undefined))
+  // A part of the count is no value when it is 0; above 0 the losses it holds took place.
+  return { recovery, 'lost-or-twice': reasons.length === 0 ? count : count.value > 0 ? { ...count, source: `at least, because a fault was not measured (${reasons.join('; ')}): ${count.source}` } : { unknown: reasons.join('; ') } }
 }
 
-if (import.meta.main) {
+if (import.meta.main && process.argv[2] === 'guard') {
+  await guard(process.argv[3]!)
+} else if (import.meta.main) {
   if (process.env.SYSTEM_HOME) {
     const unknown = 'SYSTEM_HOME is set: the faults command boots and kills Hosts of its own, and refuses to run beside a named Host home'
     say(unknown)
@@ -327,7 +451,7 @@ if (import.meta.main) {
     process.exitCode = 2
   } else {
     const stopper = new AbortController()
-    for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
+    for (const signal of STOPS) process.on(signal, () => {
       process.exitCode = 1
       stopper.abort(new Error(`stopped by ${signal}`))
     })

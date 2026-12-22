@@ -141,30 +141,55 @@ Ordinary Works and replays enter none of these figures.
 `node packages/schedule/bin/faults.ts` measures `recovery` and `lost-or-twice`. It
 boots the real launcher on scratch homes under its `TMPDIR`, with the tests'
 stand-in for the `claude` CLI on two Accounts, and uses no real Account and no
-network. It refuses to run, with exit status 2, when `SYSTEM_HOME` is set. It ends
-its processes and deletes its directories however it ends, SIGINT and SIGTERM
-included. Each home has one Schedule that fires every two seconds.
+network. It refuses to run, with exit status 2, when `SYSTEM_HOME` is set, and says so
+when `TMPDIR` is too long for the Host's socket. Each home has one Schedule that fires
+every two seconds. Its name is random, so its Works and their Attempt marks are its
+own: runs side by side, or beside a serving Host, stop none of each other's processes.
+
+However the command ends, its Hosts and Workers are stopped. It ends them and deletes its
+directories itself, on SIGINT, SIGTERM, SIGHUP and SIGQUIT too. After SIGKILL a guard
+process, one beside each scratch Host, does so within 10 seconds; only then may a
+directory stay under `TMPDIR`.
 
 | Fault | What happens | What is written on stderr |
 | --- | --- | --- |
-| The Host is killed | Three times, a Worker hangs on a Work of the Schedule, the Host gets SIGKILL and is started again at once. The first kill also finds the admission pending: its receipt is held by the fixture `packages/host/tests/fixtures/schedule-settings.ts`. | Each recovery time, and how the Work ended. |
+| The Host is killed | Three times, a Worker hangs on a Work of the Schedule, the Host gets SIGKILL and is started again at once. The first kill also finds the admission pending: its receipt is held by the fixture `packages/host/tests/fixtures/schedule-settings.ts`. The last comes after one step of the Work succeeded. | Each recovery time, and how the Work ended. |
 | The provider keeps failing | Every run of the CLI exits with an error. | What Firing 0, its one retry and Firing 1 asked, and the `failing` trouble. |
 | Every Account is out of quota | Both Accounts report a full window that resets after 20 seconds, then answer again. | Whether the Works waited or failed, and the first Firing answered afterwards. |
 
 `recovery` starts at the signal and includes the boot. It does not include the wait
 of a service manager before it restarts the Host, nor the size of a serving home:
-a scratch home holds a few Works.
+a scratch home holds a few Works. A Host that ends by itself is started again. When
+none is ready after 120 seconds, the value is the time waited and the source says
+the Host was not ready.
 
-`lost-or-twice` adds the Firings with no Work to those admitted twice or with a step
-that succeeded twice, read through `work.list` and `work.show`. A retry of a Work
-that did not fail, and a Work of no Firing, count as admitted twice. A Firing whose
-Work and retry both failed is not lost: the source gives their number beside the
-count. An outage of quota makes such Firings, because a Work with
+`lost-or-twice` adds three counts, read through `work.list`, `work.show` and the
+processes of the Workers:
+
+- Firings with no Work.
+- Firings whose Work had not ended 120 seconds after the restart.
+- Firings carried out twice: the Work was admitted again, a step succeeded twice, the
+  time before the kill included, or a Worker of the killed Host still ran once its
+  replacement had started. A retry of a Work that did not fail, and a Work of no
+  Firing, count here too.
+
+A Firing whose Work and retry both failed is not lost: the source gives their number
+beside the count. An outage of quota makes such Firings, because a Work with
 [no Worker left](../work/README.md) fails instead of waiting.
 
-A limit is unknown, with the reason, when a fault did not take place. A kill counts
-only when the next Host records the running Attempt as `lost`. When a kill was not
-measured the other two faults are not tried, because `lost-or-twice` covers all three.
+The count does not see:
+
+- a due time whose admission was refused: it leaves no Work, and the next Firing takes
+  its number;
+- a due time passed over while no Host ran;
+- a run of a step that the Host did not record;
+- a Worker of the killed Host that ended between two looks, 50 milliseconds or more apart.
+
+What a kill struck is read before the signal: the Schedule's state, the Work and its
+Worker's processes. A limit is unknown, with the reason, when a fault did not take
+place: no Work was running, or the first admission was not pending. When a kill was
+not measured the other two faults are not tried, because `lost-or-twice` covers all
+three. A count above 0 is still given then, and its source says it is a lower bound.
 
 ## Tests
 
@@ -176,7 +201,8 @@ serving another Schedule's reason. Its settings fixture injects a pre-apply
 reconcile failure, observes that invalid edits stop and reconcile nothing, and
 holds an admission receipt across a cadence edit to check the Work and position.
 
-`tests/faults.test.ts` runs the faults command whole, once with a Worker that ends
-before the kill and once stopped by a signal, and checks what it counts.
+`tests/faults.test.ts` runs the faults command whole, stops it with each signal, and
+runs the exercise on Hosts made wrong as they load: they lose running Works, leave a
+Worker running, repeat a step or are never ready.
 `tests/measure.test.ts` checks the case and absent-Host output. The real Host
 measurement is exercised in `packages/host/tests/work.test.ts` alongside prose Works.
