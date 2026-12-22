@@ -301,7 +301,9 @@ that changed nothing has no commit.
    those files. This submits a separate Work; it does not resume the failed one.
    For a failed repair, submit a new repair instead, with
    `repairs: <original work id>` and no `ref`: a plain Task from the kept commit
-   would open a second pull request.
+   would open a second pull request. The new repair starts from the pull
+   request's head, without the kept change, so its Task asks for the whole
+   change and may name the kept commit to read.
 
 ## From a Work to `dev`
 
