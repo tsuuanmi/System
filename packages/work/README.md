@@ -118,6 +118,11 @@ Workflow and, when it has one, its Project, and the title of its Task, read from
 Task Artifact; for a record pinned before Task declarations that is the first line of
 its text.
 
+`ctx.work.wait` returns only ID, status and optional reason, listening for the
+controller's existing terminal append rather than polling the store. Its listeners
+and timer are removed on completion, expiry, disconnect or stop; publication is
+outside the wait. See [waiting through a client](../../docs/operations/work-and-clients.md#wait-for-a-work).
+
 ## How a Work moves
 
 1. **Admission of a repository change.** The repository must be an approved workspace, and a Worker that

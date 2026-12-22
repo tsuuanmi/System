@@ -110,6 +110,8 @@ it back. The list of `work_list` comes in pages (`packages/api/README.md`, "List
 answered too late says in its error how to get the ID. The Host itself reopens a step it interrupted, once
 (`packages/work/README.md`).
 
+Wait with `work_wait`, calling again if `running`, or with `system work wait --work <id>` for a longer command (`docs/operations/work-and-clients.md`, "Wait for a Work").
+
 ## 5. Prove the result
 
 The Worker's report is its own statement, and a passing Check covers only what the Check runs. Neither is

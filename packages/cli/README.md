@@ -7,7 +7,7 @@ operation of the client contract in `packages/api` and prints the result as JSON
 
 | File | What it does |
 | --- | --- |
-| `src/index.ts` | `run(argv, io)`: finds the operation in the table, turns flags into its parameters, calls the Host through `io.call` and returns the exit status. Flags, types, defaults and help are all read from the schema of the operation's parameters. |
+| `src/index.ts` | `run(argv, io)`: finds the operation in the table, turns flags into its parameters, calls the Host through `io.call` and returns the exit status; the table’s optional `cliWait` declares repeated reads and outcome exit statuses; one `work wait` call to the Host waits at most 20 seconds, and a late one is sent again. Flags, types, defaults and help are all read from the schema of the operation's parameters. |
 | `bin/system.ts` | The entry. It reaches the Host through the socket in the Host home (`SYSTEM_HOME`, default `~/.system`). In the repository, `pnpm system ...` runs it. |
 
 ## Use
@@ -19,6 +19,7 @@ system host status
 system work submit --repository /path/to/repo --task task.yml
 cat task.yml | system work submit --repository /path/to/repo --task -
 system work show --work w-0123456789abcdef
+system work wait --work w-0123456789abcdef --limit 7200
 system work list
 system work list --after w-0123456789abcdef --limit 20
 system work report --since 2026-12-01T00:00:00Z
@@ -33,7 +34,10 @@ or an unreadable file is refused by name before calling the Host. Task fields an
 reports follow the [Workflow declaration](../work/README.md#the-task-and-criterion-report).
 Only the result is printed on stdout; messages go to stderr. The CLI checks nothing
 but what it cannot send: validating the parameters is the Host's job, so a missing
-`--task` is `invalid_params`.
+`--task` is `invalid_params`. A repeated read is the exception: the CLI validates its
+parameters too, to fill in defaults and bound the whole wait.
+
+For waiting through either route and its limits, see [Wait for a Work](../../docs/operations/work-and-clients.md#wait-for-a-work).
 
 Submit a Work once and keep the Work ID. Reopen it with `work show`; do not submit
 again to recover it. When `work submit` ends with `not_answering`, do what the error

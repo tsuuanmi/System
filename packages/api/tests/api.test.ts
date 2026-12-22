@@ -38,6 +38,7 @@ function handlers(seen: unknown[] = []): Handlers {
       if (work !== 'work:1') throw new ApiError('not_found', `no Work ${work}`)
       return view
     },
+    'work.wait': ({ work }) => ({ id: work, status: 'running' }),
     'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
     'work.list': () => ({ works: [] }),
     'work.report': (params) => {
@@ -114,6 +115,7 @@ test('parameters that do not fit the contract never reach the handler', async (t
   for (const bound of ['2026-12-01T00:00:00', '2026-12-01 00:00', '5', 'yesterday']) {
     for (const key of ['since', 'until']) await assert.rejects(request(path, 'work.report', { [key]: bound }), (error: unknown) => code('invalid_params')(error) && /zone|Z or an offset/.test((error as Error).message))
   }
+  for (const limit of [0, -1, 'long']) await assert.rejects(request(path, 'work.wait', { work: 'work:1', limit }), code('invalid_params'))
   assert.deepEqual(seen, [])
   const bounds = ['2026-12-01', '2026-12-01T00:00:00Z', '2026-12-01T08:30:00+07:00', '2026-12-01T00:00:00.000Z']
   for (const bound of bounds) for (const key of ['since', 'until']) await call(path, 'work.report', { [key]: bound })
@@ -222,9 +224,29 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
-  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.publish', 'work.list', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
+  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.wait', 'work.publish', 'work.list', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)
   }
+})
+
+test('a disconnected caller releases its in-flight handler', { timeout: 5000 }, async t => {
+  const home = mkdtempSync(join(tmpdir(), 'system-api-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  let released!: () => void
+  const gone = new Promise<void>(resolve => { released = resolve })
+  let entered!: () => void
+  const started = new Promise<void>(resolve => { entered = resolve })
+  const served = await serve(socketPath(home), async (_name, _params, signal) => {
+    entered()
+    await new Promise<void>(resolve => signal.addEventListener('abort', () => { released(); resolve() }, { once: true }))
+    return null
+  })
+  t.after(() => served.close())
+  const socket = connect(socketPath(home))
+  socket.write(JSON.stringify({ id: 1, method: 'work.wait', params: { work: 'w-1' } }) + '\n')
+  await started
+  socket.destroy()
+  assert.equal(await Promise.race([gone.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 500))]), true, 'disconnect aborts the handler promptly')
 })
