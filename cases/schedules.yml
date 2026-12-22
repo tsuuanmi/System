@@ -1,0 +1,33 @@
+id: schedules
+system: System Host running unattended Schedules over an admission window.
+limits:
+  - id: unanswered
+    statement: Questions with no result after their one retry, among Questions that ended.
+    unit: percent
+    max: 2
+  - id: first-failure
+    statement: Questions whose first Work failed, among Questions that ended.
+    unit: percent
+    max: 5
+  - id: unreported
+    statement: Missed or overrun Firings that nothing reported.
+    unit: firings
+    max: 0
+  - id: duration-p95
+    statement: The 95th percentile of Schedule Work admission-to-end duration.
+    unit: minutes
+    max: 30
+  - id: growth
+    statement: Host home growth per day.
+    unit: GB/day
+    max: 1
+  - id: recovery
+    statement: Time until a Host killed without warning is ready again.
+    unit: seconds
+    max: 60
+  - id: lost-or-twice
+    statement: Schedule Works lost or run twice after the Host kill.
+    unit: works
+    max: 0
+measure: node packages/schedule/bin/measure.ts
+faults: node packages/schedule/bin/faults.ts

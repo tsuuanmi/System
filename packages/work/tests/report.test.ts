@@ -170,3 +170,36 @@ test('each Worker gets its Attempts by how they ended, the times it was unavaila
     { worker: 'muse-website/1', attempts: 3, byStatus: { succeeded: 1, failed: 2 }, unavailable: { quota: 1 }, medianDurationMs: 20 },
   ], 'a replay is in no Worker\'s figures, and an Attempt without a duration is in no median')
 })
+
+test('Schedules group Firings with their retry, count running Works apart and time only ended Works', () => {
+  const scheduled = (id: string, key: string, status: WorkView['status'], minutes: number) => ({
+    ...view(id, { status }), key,
+    ...(status === 'running' ? {} : { endedAt: new Date(Date.parse('2026-12-01T00:00:00Z') + minutes * 60_000).toISOString() }),
+  })
+  const views = [
+    scheduled('a', 'schedule/daily/0', 'failed', 1),
+    scheduled('ar', 'schedule/daily/0/retry', 'succeeded', 2),
+    scheduled('b', 'schedule/daily/1', 'failed', 3),
+    scheduled('br', 'schedule/daily/1/retry', 'failed', 4),
+    scheduled('c', 'schedule/daily/2', 'failed', 5),
+    scheduled('cr', 'schedule/daily/2/retry', 'running', 0),
+    scheduled('d', 'schedule/daily/3', 'succeeded', 6),
+    scheduled('e', 'schedule/weekly/0', 'running', 0),
+    scheduled('bad', 'schedule/daily/4/extra', 'succeeded', 90),
+    view('ordinary'),
+    { ...scheduled('replay', 'schedule/daily/9', 'succeeded', 90), replay: 'trial' },
+  ]
+  const result = report({ views, pullRequests: none })
+  assert.deepEqual(result.schedules, [
+    { name: 'daily', questionsEnded: 3, firstFailures: 2, unanswered: 1, pendingQuestions: 1, retries: 3, running: 1, duration: { count: 6, medianMs: 210_000, p95Ms: 360_000, longestMs: 360_000 } },
+    { name: 'weekly', questionsEnded: 0, firstFailures: 0, unanswered: 0, pendingQuestions: 1, retries: 0, running: 1, duration: { count: 0 } },
+  ])
+  // A retry admitted outside the window still settles the Question of its first Work.
+  const cross = report({ views: [views[0]!], all: views, pullRequests: none })
+  assert.equal(cross.schedules[0]?.questionsEnded, 1)
+  assert.equal(cross.schedules[0]?.unanswered, 0)
+  const many = Array.from({ length: 21 }, (_, i) => scheduled(`n${i}`, `schedule/${i % 2 ? 'odd' : 'even'}/${i}`, 'succeeded', i + 1))
+  const pooled = report({ views: many, pullRequests: none })
+  assert.deepEqual(pooled.scheduleDuration, { count: 21, medianMs: 660_000, p95Ms: 1_200_000, longestMs: 1_260_000 })
+  operations['work.report'].result.parse(result)
+})

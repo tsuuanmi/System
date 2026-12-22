@@ -283,11 +283,28 @@ not its own commit reached the pull request: a repair that failed is still a rep
   Attempts that reported a duration. It shows which Accounts carry the work and which fail, for example a
   provider to keep or take out of a research pool; it says nothing of the quality of a text.
 
+- `schedules`: one entry per Schedule name found in admission keys `schedule/<name>/<firing>`
+  or `schedule/<name>/<firing>/retry`. Ordinary keys and replays are excluded. `questionsEnded`
+  counts first Works admitted in the period that succeeded, or failed and have a terminal retry
+  (even if the retry was admitted outside the period). Among those Questions, `firstFailures`
+  counts failed first Works and `unanswered` counts failed retries. A failed first Work with
+  no recorded retry or a running retry stays in `pendingQuestions`, as does a running first Work.
+  A refused retry is not a Work record, so this report cannot determine that Question's end.
+  `retries` counts retry Works admitted in the period; `running` counts running Works separately.
+  `duration` gives `count`, `medianMs`, `p95Ms` and `longestMs` for terminal Works admitted in
+  the period, first Works and retries separately, from admission to the recorded terminal event.
+  Later publication does not extend that duration. Empty samples have only `count: 0`.
+  The median averages the middle pair for even samples; p95 uses nearest rank, the sorted
+  value at position `ceil(0.95 * count)` starting at one.
+- `scheduleDuration`: the same duration statistics pooled over all Schedule Works in the period,
+  rather than a percentile of per-Schedule percentiles. The [Schedule case](../../packages/schedule/README.md#the-schedule-case)
+  uses this part of the report for its measurements.
+
 - `replays`: one entry for each label of the period, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works` and `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and `cost` as `acceptedOutcomes` gives it over every Worker Attempt of those Works. A replay is never published and is in none of the other figures; two labels side by side are the comparison.
 
 A `review` Work and a research Work that posted to a round are counted in `works` and in no group, and their cost is not a group's. What the report cannot know:
 a Work without a pull request (a prose Work, or a workspace without a destination) is counted as a Work and
-nowhere else, because the Host does not know whether its result was used; and Operator acts are not in it,
+in no accepted-outcome group, because the Host does not know whether its result was used; and Operator acts are not in it,
 because no record holds them yet: a Coordinator counts them at each release. A group is in the period by the Work that opened its pull
 request and holds every repair that names that Work, whenever it was admitted; `works` counts each Work by its own
 admission, so a repair in the period whose first Work is before it is in `works` and in no group.
