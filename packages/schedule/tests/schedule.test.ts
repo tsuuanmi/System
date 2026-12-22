@@ -661,6 +661,31 @@ test('a new Schedule, a changed cadence and a removed Schedule give no false cou
     await row.tick()
     assert.deepEqual(await told(row), [undefined, 6, 0, ['dropped', 'dropped', ...gaps]], 'a Schedule added again counts from then')
   }
+
+  for (const change of ['removed', 'cadence changed']) await t.test(change, async t => {
+    const h = harness(t)
+    periodic(h)
+    let row = createSchedules({ schedules: [threeHourly] }, h.io)
+    await row.tick()
+    for (const hour of ['03', '06']) { h.at(hour, hour); await row.tick() }
+    h.at('07', '07')
+    const schedules = change === 'removed' ? [] : [{ ...declaration, at: '360' }]
+    row = createSchedules({ schedules }, h.io)
+    await row.tick()
+    if (change === 'removed') {
+      h.at('10', '10')
+      row = createSchedules({ schedules: [threeHourly] }, h.io)
+      await row.tick()
+    }
+    h.at('12', '12')
+    await row.tick()
+    const [entry] = await row.history(day)
+    assert.deepEqual(entry!.gaps.map(({ kind, since, until, count, work }) => ({ kind, since, until, count, work })), [
+      { kind: 'overrun', since: utc('06'), until: utc('06'), count: 1, work: 'w-1' },
+      { kind: 'overrun', since: utc('12'), until: utc('12'), count: 1, work: 'w-1' },
+    ], 'skips behind the same Work stay separate across cadences')
+    assert.deepEqual((await row.history({ since: utc('08'), until: utc('10') }))[0]!.gaps, [], 'no gap covers time without that cadence')
+  })
 })
 
 test('the due times are unknown with the reason, never 0, where the state, its start or the calendar cannot be read', async t => {
@@ -719,6 +744,23 @@ test('the due times are unknown with the reason, never 0, where the state, its s
   rmSync(join(h.home, 'schedules'), { recursive: true })
   writeFileSync(join(h.home, 'schedules'), '')
   await unknown(createSchedules({ schedules: [] }, h.io), /ENOTDIR.*schedules/)
+
+  for (const record of ['missing', 'seal does not fit']) await t.test(record, async t => {
+    const h = harness(t)
+    periodic(h)
+    await createSchedules({ schedules: [threeHourly] }, h.io).tick()
+    h.at('01', '01')
+    await createSchedules({ schedules: [] }, h.io).tick()
+    const saved = JSON.parse(readFileSync(h.state, 'utf8'))
+    writeFileSync(h.state, JSON.stringify(record === 'missing' ? { next: 0, at: '180' } : { ...saved, next: 1 }))
+    // Refuse the atomic write even when the tests run as a user who can write the directory.
+    mkdirSync(`${h.state}.${process.pid}.tmp`)
+    h.at('05', '05')
+    const row = createSchedules({ schedules: [] }, h.io)
+    await row.tick()
+    await unknown(row, /record|seal/)
+    await unknown(createSchedules({ schedules: [] }, h.io), /record|seal/)
+  })
 })
 
 test('a period with more due times than one answer of systemd holds is counted whole, or is unknown', async t => {

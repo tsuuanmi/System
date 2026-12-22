@@ -121,8 +121,9 @@ function writeState(path: string, contents: string): void {
 function record(state: State, gap: Gap, now: number): void {
   const gaps = state.gaps ?? []
   const previous = gaps.at(-1)
-  // Every due time between two skips behind one Work was skipped behind it too.
-  if (gap.kind === 'overrun' && previous?.kind === 'overrun' && previous.work === gap.work) {
+  // Only skips under the same cadence can cover every due time between them.
+  const cadence = state.cadences?.at(-1)
+  if (gap.kind === 'overrun' && previous?.kind === 'overrun' && previous.work === gap.work && cadence && previous.since >= cadence.since) {
     previous.until = gap.until
     previous.count = (previous.count ?? 1) + 1
   } else gaps.push(gap)
@@ -450,6 +451,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   }
   /** Count the due times of one Schedule in a period, or throw why they cannot be told. */
   async function count(name: string, state: State, active: boolean, from: number, to: number): Promise<Pick<DueTimes, 'due' | 'unreported' | 'unreportedAt'>> {
+    if (!active && unrecorded(state)) throw new Error('its due times have no record or the seal does not fit')
     if (state.recordedSince !== undefined && from <= Date.parse(state.recordedSince)) throw new Error(`its due times are recorded only since ${state.recordedSince}`)
     const { cadences = [], gaps = [] } = state
     const settled = Date.parse(state.dueFrom ?? '')
