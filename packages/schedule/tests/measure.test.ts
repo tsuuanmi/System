@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile, spawnSync } from 'node:child_process'
-import { appendFileSync, linkSync, mkdirSync, mkdtempSync, rmSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -34,7 +34,8 @@ test('measurement without an answering Host gives reasons, never zero; the case 
 
 test('growth is the bytes of the files made or changed in the window, per day, and says which way it errs', async t => {
   const home = mkdtempSync(join(tmpdir(), 'system-growth-'))
-  t.after(() => rmSync(home, { force: true, recursive: true }))
+  const elsewhere = mkdtempSync(join(tmpdir(), 'system-growth-elsewhere-'))
+  t.after(() => { for (const path of [home, elsewhere]) rmSync(path, { force: true, recursive: true }) })
   const growth = (since: number, until: number) => {
     const run = spawnSync(process.execPath, [join(bin, 'measure.ts')], { env: { ...process.env, SYSTEM_HOME: home, SYSTEM_SINCE: new Date(since).toISOString(), SYSTEM_UNTIL: new Date(until).toISOString() }, encoding: 'utf8', timeout: 10_000 })
     assert.equal(run.status, 0, run.stderr)
@@ -46,6 +47,8 @@ test('growth is the bytes of the files made or changed in the window, per day, a
   }
   writeFileSync(join(home, 'before'), Buffer.alloc(5_000_000))
   writeFileSync(join(home, 'log'), Buffer.alloc(300))
+  mkdirSync(join(elsewhere, 'moved'))
+  writeFileSync(join(elsewhere, 'moved', 'old'), Buffer.alloc(900_000))
   await delay(50)
   const since = Date.now()
   await delay(50)
@@ -53,6 +56,7 @@ test('growth is the bytes of the files made or changed in the window, per day, a
   writeFileSync(join(home, 'artifacts', 'deep', 'one'), Buffer.alloc(1_000_000))
   writeFileSync(join(home, 'two'), Buffer.alloc(500_000))
   linkSync(join(home, 'two'), join(home, 'two-again'))
+  renameSync(join(elsewhere, 'moved'), join(home, 'moved'))
   symlinkSync('/', join(home, 'elsewhere'))
   await delay(50)
   const middle = Date.now()
@@ -66,6 +70,7 @@ test('growth is the bytes of the files made or changed in the window, per day, a
   const all = growth(since, until)
   assert.equal(bytes(all, since, until), written + 70_000 + 500, 'a file that grew counts whole, never less than its growth')
   assert.match(all.source, /500 bytes in 1 file.*made before the window.*counted whole.*too much.*deleted after the window ended.*too little/)
+  assert.match(all.source, /older files in a directory moved into the home from elsewhere.*too little/, 'the source names what it cannot see')
   assert.equal(bytes(growth(since, middle), since, middle), written + 500, 'a file made after the window does not count')
   assert.match(growth(until + 3_600_000, until + 7_200_000).unknown!, /not begun/)
 })

@@ -1,5 +1,6 @@
 /** Schedules declared in the Host's settings. */
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
@@ -56,10 +57,12 @@ interface State {
   /** The expressions the Schedule ran under, each from the time it was adopted until it was replaced or the Schedule removed. */
   cadences?: { at: string; since: string; until?: string }[]
   gaps?: Gap[]
-  /** Set when the time before it cannot be told: older records were dropped, or a release that keeps none wrote the file. */
+  /** Set when the time before it cannot be told: older records were dropped, or the file was written without a record. */
   recordedSince?: string
   /** The first due time not settled yet: `nextAt`, or while that is not known the last due time that was. */
   dueFrom?: string
+  /** The digest of the fields that are not the record. A release that keeps no record changes them and leaves this. */
+  seal?: string
   settledFiring?: number
   trouble?: Trouble[]
   skipped?: { since: string; count: number }
@@ -97,10 +100,20 @@ function readState(path: string): State {
   return saved as unknown as State
 }
 
-function writeState(path: string, state: State): void {
+function digest({ cadences: _, gaps: __, recordedSince: ___, dueFrom: ____, seal: _____, ...rest }: State): string {
+  return createHash('sha256').update(JSON.stringify(rest)).digest('hex')
+}
+
+/** What is written for a state, sealed. */
+function contentsOf(state: State): string {
+  state.seal = digest(state)
+  return `${JSON.stringify(state, null, 2)}\n`
+}
+
+function writeState(path: string, contents: string): void {
   mkdirSync(dirname(path), { recursive: true })
   const temporary = `${path}.${process.pid}.tmp`
-  writeFileSync(temporary, `${JSON.stringify(state, null, 2)}\n`)
+  writeFileSync(temporary, contents)
   renameSync(temporary, path)
 }
 
@@ -135,8 +148,8 @@ function closeCadence(state: State, now: number): void {
   if (state.dueFrom !== undefined && state.dueFrom <= open.until) record(state, { kind: 'dropped', since: state.dueFrom, until: open.until }, now)
 }
 
-/** Whether due times passed unrecorded: a release that keeps no record moves `nextAt` and leaves `dueFrom`. */
-const unrecorded = (state: State) => !state.cadences || (state.nextAt !== undefined && state.nextAt !== state.dueFrom)
+/** Whether the file was last written without keeping the record, so due times may have passed unrecorded. */
+const unrecorded = (state: State) => !state.cadences || state.seal !== digest(state)
 
 function gapMessage({ kind, since, until, count, work, detail }: Gap): string {
   const span = since === until ? `The due time ${since}` : `The due times from ${since} through ${until}`
@@ -147,6 +160,7 @@ function gapMessage({ kind, since, until, count, work, detail }: Gap): string {
     case 'uncertain': return `${span} got no receipt at once, and the request was kept to be sent again: ${detail}`
     case 'calendar': return `${span} passed while the calendar could not be read: ${detail}`
     case 'delayed': return `${span} passed while an earlier turn of the Schedule was not finished; one late Firing at most stands for them.`
+    case 'idle': return `${span} passed while no turn of the Schedule ran: the machine slept, the Host stood still or the clock was set forward; one late Firing at most stands for them.`
     case 'dropped': return `${span} fired nothing: the cadence was changed or the Schedule removed first.`
   }
 }
@@ -159,10 +173,12 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     let persisted: string | undefined
     let unreadable: string | undefined
     const now = io.now()
+    let served = false
     try {
       state = readState(path)
-      persisted = JSON.stringify(state)
+      persisted = `${JSON.stringify(state, null, 2)}\n`
       if (unrecorded(state)) {
+        served = true
         state.recordedSince = iso(now)
         state.cadences = []
       }
@@ -177,15 +193,43 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     if (state.at !== plan.at) delete state.nextAt
     if (adopted) {
       state.cadences = [...(state.cadences ?? []), { at: plan.at, since: iso(now) }]
-      state.dueFrom = state.nextAt ?? iso(now)
+      // The stored time of a Schedule added again still fires, but was due when the Schedule did not exist.
+      state.dueFrom = state.nextAt !== undefined && (served || Date.parse(state.nextAt) > now) ? state.nextAt : iso(now)
     }
-    return { plan, path, state, unreadable, persisted, adopted, calendarError: undefined as string | undefined, calendarAfter: 0, admissionAfter: 0, turning: undefined as Promise<void> | undefined }
+    return { plan, path, state, unreadable, persisted, adopted, created: now,
+      /** When the last turn ended, and since the last settled time the waits of a minute or more until the next one began. */
+      ended: now, idle: [] as { from: number; until: number }[],
+      calendarError: undefined as { at: number; reason: string } | undefined, calendarAfter: 0, admissionAfter: 0, turning: undefined as Promise<void> | undefined }
   })
   function save(entry: typeof entries[number]): void {
-    const contents = JSON.stringify(entry.state)
+    const contents = contentsOf(entry.state)
     if (contents === entry.persisted) return
-    writeState(entry.path, entry.state)
+    writeState(entry.path, contents)
     entry.persisted = contents
+  }
+  /** Why nothing settled the due times from `since` until now, a gap for each reason. A part under a minute joins its neighbour. */
+  function passed(entry: typeof entries[number], since: number, now: number): Gap[] {
+    const found: Gap[] = []
+    const failed = entry.calendarError
+    let start = since
+    const part = (gap: Pick<Gap, 'kind' | 'detail'>, until: number, least = MINUTE) => {
+      if (until - start < least) return
+      found.push({ ...gap, since: iso(start), until: iso(until) })
+      start = until
+    }
+    const awake = (until: number) => {
+      part({ kind: 'delayed' }, Math.min(until, failed?.at ?? until))
+      if (failed) part({ kind: 'calendar', detail: failed.reason.slice(0, 300) }, until)
+    }
+    // A cadence adopted now began just before the row served.
+    if (since < entry.created) part({ kind: 'missed' }, Math.min(servingSince, now), 1)
+    for (const { from, until } of entry.idle) {
+      awake(from)
+      part({ kind: 'idle' }, until)
+    }
+    awake(now)
+    found.at(-1)!.until = iso(now)
+    return found
   }
   async function calendar(entry: typeof entries[number]): Promise<void> {
     const { state, plan } = entry
@@ -193,7 +237,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       state.nextAt = parseCalendar(await io.calendar(plan.at))
       state.at = plan.at
     } catch (error) {
-      entry.calendarError = message(error)
+      entry.calendarError = { at: entry.calendarError?.at ?? io.now(), reason: message(error) }
       entry.calendarAfter = io.now() + 60_000
       throw error
     }
@@ -202,13 +246,11 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     const since = state.dueFrom!
     const cadence = state.cadences!.at(-1)!
     if (now - Date.parse(since) >= MINUTE) {
-      record(state, {
-        since, until: iso(now),
-        ...(Date.parse(since) < servingSince ? { kind: 'missed' } : entry.calendarError === undefined ? { kind: 'delayed' } : { kind: 'calendar', detail: entry.calendarError.slice(0, 300) }),
-      }, now)
+      for (const gap of passed(entry, Date.parse(since), now)) record(state, gap, now)
     } else if (since === cadence.since) cadence.since = iso(now)
     state.dueFrom = state.nextAt
     entry.calendarError = undefined
+    entry.idle = []
   }
   function outcome(entry: typeof entries[number]): void {
     const { plan, state } = entry
@@ -296,6 +338,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     if (entry.unreadable) { state.reason = entry.unreadable; return }
     // The start of a cadence is on disk before anything else can end this Host.
     if (entry.adopted) { save(entry); entry.adopted = false }
+    if (io.now() - entry.ended >= MINUTE) entry.idle.push({ from: entry.ended, until: io.now() })
     let askedCalendar = false
     try {
       // A request with an uncertain receipt keeps the original Task and idempotency key.
@@ -316,19 +359,21 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         outcome(entry)
       }
       if (state.nextAt !== undefined && Date.parse(state.nextAt) <= io.now()) {
+        // One from before the Schedule was added again fires, and is in no gap.
+        const due = Date.parse(state.nextAt) < Date.parse(state.dueFrom!) ? undefined : state.nextAt
         try {
           if (!state.last || io.work.show(state.last.work)?.status !== 'running') {
-            const due = state.nextAt
+            const at = state.nextAt
             let asked: ReturnType<typeof question>
             try { asked = question(entry) } catch (error) {
               refused(entry, due, error)
               throw error
             }
-            state.pending = { firing: state.next, retry: false, due, ...(Date.parse(due) < servingSince && io.now() - Date.parse(due) > 60_000 ? { missedAt: due } : {}), ...asked }
+            state.pending = { firing: state.next, retry: false, ...(due === undefined ? {} : { due }), ...(Date.parse(at) < servingSince && io.now() - Date.parse(at) > 60_000 ? { missedAt: at } : {}), ...asked }
             save(entry)
             await submit(entry)
           } else {
-            record(state, { kind: 'overrun', since: state.nextAt, until: state.nextAt, count: 1, work: state.last.work }, io.now())
+            if (due !== undefined) record(state, { kind: 'overrun', since: due, until: due, count: 1, work: state.last.work }, io.now())
             state.skipped ??= { since: state.nextAt, count: 0 }
             state.skipped.count++
             if (state.skipped.count >= 2) {
@@ -359,7 +404,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       save(entry)
     }
   }
-  /** The state files of Schedules that are not in the settings. */
+  /** The state files of Schedules that are not in the settings. Throws when they cannot be listed. */
   const others = () => {
     const directory = join(io.home, 'schedules')
     let files: string[] = []
@@ -382,10 +427,9 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         if (unrecorded(state)) {
           state.recordedSince = iso(io.now())
           state.cadences = []
-          state.dueFrom = state.nextAt
         } else if (open && open.until === undefined) closeCadence(state, io.now())
         else continue
-        writeState(path, state)
+        writeState(path, contentsOf(state))
       } catch { /* history reads the file again and gives the reason */ }
     }
   }
@@ -466,23 +510,28 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       retire()
       await Promise.all(entries.map(entry => entry.turning ??= turn(entry)
         .catch(error => { entry.state.reason = message(error) })
-        .finally(() => { entry.turning = undefined })))
+        .finally(() => { entry.turning = undefined; entry.ended = io.now() })))
     },
     async history({ since, until }) {
       const from = since === undefined ? -Infinity : Date.parse(since)
       // The end is not in the period, but this moment is.
       const to = Math.min(until === undefined ? Infinity : Date.parse(until), io.now() + 1)
+      let removed: string[] = []
+      let unlisted: DueTimes[] = []
+      try { removed = others() } catch (error) {
+        unlisted = [{ name: '(removed Schedules)', unknown: `the state files cannot be listed: ${message(error)}`, gaps: [] }]
+      }
       // Each state is read as it is now: a turn may change it while systemd answers.
       const known = [
         ...entries.map(entry => ({ name: entry.plan.name, active: true, read: () => {
           if (entry.unreadable) throw new Error(entry.unreadable)
           return structuredClone(entry.state)
         } })),
-        ...others().map(path => ({ name: basename(path, '.json'), active: false, read: () => {
+        ...removed.map(path => ({ name: basename(path, '.json'), active: false, read: () => {
           try { return readState(path) } catch (error) { throw new Error(`${path}: ${message(error)}`) }
         } })),
       ]
-      return Promise.all(known.map(async ({ name, active, read }): Promise<DueTimes> => {
+      return unlisted.concat(await Promise.all(known.map(async ({ name, active, read }): Promise<DueTimes> => {
         let gaps: Gap[] = []
         const shown = () => ({
           gaps: gaps.slice(-GAPS_SHOWN).map(gap => {
@@ -498,7 +547,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         } catch (error) {
           return { name, unknown: message(error), ...shown() }
         }
-      }))
+      })))
     },
     status() {
       return entries.map(({ plan, state }) => ({ name: plan.name, ...(state.nextAt === undefined ? {} : { nextAt: state.nextAt }),

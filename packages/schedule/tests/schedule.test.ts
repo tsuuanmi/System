@@ -489,24 +489,31 @@ test('each due time missed while the Host was down or skipped behind a running W
   h.at('18', '18')
   await row.tick()
   assert.equal(row.status()[0]!.trouble, undefined, 'a good Firing clears the trouble')
+  h.at('21', '21')
+  const early = (await row.history(day))[0]!
+  assert.deepEqual([early.due, early.unreported], [6, 0], 'a due time that is not settled yet is not counted')
+  await row.tick()
   row = createSchedules({ schedules: [threeHourly] }, h.io)
   const expected = [
     { kind: 'missed', since: utc('06'), until: utc('10') },
     { kind: 'overrun', since: utc('12'), until: utc('15'), count: 2, work: 'w-2' },
+    { kind: 'overrun', since: utc('21'), until: utc('21'), count: 1, work: 'w-3' },
   ]
   const [entry] = await row.history(day)
   assert.deepEqual(entry?.gaps.map(({ message, ...gap }) => gap), expected, 'the record survives a good Firing and a restart')
   assert.ok(entry!.gaps.every(gap => gap.message))
-  assert.deepEqual([entry!.name, entry!.due, entry!.unreported, entry!.unknown], ['nightly', 6, 0, undefined])
+  assert.deepEqual([entry!.name, entry!.due, entry!.unreported, entry!.unknown], ['nightly', 7, 0, undefined])
   assert.deepEqual((await row.history({ since: utc('11'), until: utc('14') }))[0]!.gaps.map(gap => gap.kind), ['overrun'], 'only the records of the period are shown')
   assert.deepEqual((await row.history({ since: utc('11'), until: utc('12') }))[0]!.due, 0, 'the end of the period is not in it')
 
   const saved = JSON.parse(readFileSync(h.state, 'utf8'))
-  writeFileSync(h.state, JSON.stringify({ ...saved, gaps: saved.gaps.slice(0, 1) }))
+  writeFileSync(h.state, JSON.stringify({ ...saved, gaps: saved.gaps.filter((gap: { work?: string }) => gap.work !== 'w-2') }))
   row = createSchedules({ schedules: [threeHourly] }, h.io)
   const [lost] = await row.history(day)
-  assert.deepEqual([lost!.due, lost!.unreported, lost!.unreportedAt], [6, 2, [utc('12'), utc('15')]])
-  assert.equal((await row.history({ since: utc('03'), until: utc('12') }))[0]!.unreported, 0, 'a due time with a Work or a record is not counted')
+  assert.deepEqual([lost!.due, lost!.unreported, lost!.unreportedAt], [7, 2, [utc('12'), utc('15')]])
+  assert.deepEqual((await row.history({ since: utc('11'), until: utc('17') }))[0]!.unreportedAt, [utc('12'), utc('15')], 'a Work of the first due time after the period does not stand for the last one in it')
+  const [start] = await row.history({ since: utc('03'), until: utc('12') })
+  assert.deepEqual([start!.due, start!.unreported], [3, 0], 'a due time at the start of the period is in it, and one with a Work or a record is not unreported')
 })
 
 test('a due time that fired nothing for another reason is recorded too', async t => {
@@ -523,6 +530,10 @@ test('a due time that fired nothing for another reason is recorded too', async t
     h.at('03', '03')
     return { h, row }
   }
+  /** The row looks at the time while it waits, as it does every second. */
+  const serve = async ({ h, row }: Awaited<ReturnType<typeof started>>, minutes: number) => {
+    for (let half = 0; half < minutes * 2; half++) { h.advance(30_000); await row.tick() }
+  }
   const question = await started()
   writeFileSync(join(question.h.questions, 'a.yml'), '- not a map\n')
   await question.row.tick()
@@ -537,23 +548,47 @@ test('a due time that fired nothing for another reason is recorded too', async t
   const uncertain = await started()
   uncertain.h.answer(() => { throw new ApiError('internal', 'lost receipt') })
   await uncertain.row.tick()
-  uncertain.h.advance(60_000)
-  await uncertain.row.tick()
+  await serve(uncertain, 1)
   assert.deepEqual(await kinds(uncertain.h, uncertain.row), [['uncertain', utc('03'), utc('03')]], 'each wait for a receipt is recorded once')
-  uncertain.h.at('07', '07')
+  await serve(uncertain, 239)
   assert.match((await uncertain.row.history(day))[0]!.unknown!, /2026-12-21T06:00:00.000Z/, 'a due time that still waits is neither counted nor left out')
   uncertain.h.answer()
-  await uncertain.row.tick()
-  uncertain.h.works.get('w-3')!.status = 'succeeded'
-  assert.deepEqual((await kinds(uncertain.h, uncertain.row)).slice(1), [['overrun', utc('06'), utc('06')], ['delayed', utc('06'), utc('07')]])
+  await serve(uncertain, 1)
+  assert.deepEqual((await kinds(uncertain.h, uncertain.row)).slice(1), [['overrun', utc('06'), utc('06')], ['delayed', utc('06'), '2026-12-21T07:01:00.000Z']])
 
   const calendar = await started()
-  calendar.h.calendar(async () => { throw new Error('cannot run') })
+  const broken = async () => { throw new Error('cannot run') }
+  calendar.h.calendar(broken)
   await calendar.row.tick()
-  calendar.h.at('07', '07')
   periodic(calendar.h)
-  await calendar.row.tick()
+  assert.equal((await calendar.row.history(day))[0]!.due, 1, 'the due time that fired is settled while the next one is not known')
+  calendar.h.calendar(broken)
+  await serve(calendar, 239)
+  periodic(calendar.h)
+  await serve(calendar, 1)
   assert.deepEqual(await kinds(calendar.h, calendar.row), [['calendar', utc('03'), utc('07')]])
+
+  // The machine sleeps, or its clock is set forward: nothing runs from 03 to 07, and then the admission takes until 10.
+  const asleep = await started()
+  asleep.h.at('07', '07')
+  asleep.h.answer(() => asleep.h.at('10', '10'))
+  await asleep.row.tick()
+  assert.deepEqual(await kinds(asleep.h, asleep.row), [['idle', utc('03'), utc('07')], ['delayed', utc('07'), utc('10')]])
+  assert.match((await asleep.row.history(day))[0]!.gaps[0]!.message, /no turn of the Schedule ran/)
+
+  const waiting = await started()
+  waiting.h.answer(() => { throw new ApiError('internal', 'lost receipt') })
+  await waiting.row.tick()
+  waiting.h.answer()
+  waiting.h.at('07', '07')
+  await waiting.row.tick()
+  assert.deepEqual((await kinds(waiting.h, waiting.row)).at(-1), ['idle', utc('06'), utc('07')], 'a request that waits is no running turn')
+
+  const down = await started()
+  down.h.at('07', '07')
+  down.h.answer(() => down.h.at('10', '10'))
+  await createSchedules({ schedules: [threeHourly] }, down.h.io).tick()
+  assert.deepEqual(await kinds(down.h, createSchedules({ schedules: [threeHourly] }, down.h.io)), [['missed', utc('03'), utc('07')], ['delayed', utc('07'), utc('10')]], 'what passed after the start was not missed')
 })
 
 test('a new Schedule, a changed cadence and a removed Schedule give no false count, also when they change while the Host is down', async t => {
@@ -581,6 +616,10 @@ test('a new Schedule, a changed cadence and a removed Schedule give no false cou
   await row.tick()
   h.works.get('w-2')!.status = 'succeeded'
   assert.deepEqual(await told(row), [undefined, 2, 0, []], 'each due time counts under the cadence of its time')
+  const first = h.works.get('w-1')!
+  h.works.delete('w-1')
+  assert.deepEqual(await told(row), [undefined, 2, 1, []], 'a Work of the next cadence does not stand for the last due time of this one')
+  h.works.set('w-1', first)
   // Down from 08 to 11, and the cadence is another one at the start.
   h.at('11', '11')
   row = createSchedules({ schedules: [threeHourly] }, h.io)
@@ -588,17 +627,40 @@ test('a new Schedule, a changed cadence and a removed Schedule give no false cou
   assert.deepEqual(await told(row), [undefined, 4, 0, ['dropped']], 'due times of the earlier cadence that were never asked are recorded')
   h.at('13', '13')
   row = createSchedules({ schedules: [] }, h.io)
+  assert.match((await row.history(day))[0]!.unknown!, /not in the settings/, 'nothing is counted while its removal is not recorded')
   row.start()
   await row.stop()
   const removed = await told(row)
   assert.deepEqual(removed, [undefined, 5, 0, ['dropped', 'dropped']], 'a removed Schedule is still in the report, up to its removal')
   h.at('20', '20')
   assert.deepEqual(await told(createSchedules({ schedules: [] }, h.io)), removed)
-  row = createSchedules({ schedules: [threeHourly] }, h.io)
-  await row.tick()
-  h.at('21', '21')
-  await row.tick()
-  assert.deepEqual(await told(row), [undefined, 6, 0, ['dropped', 'dropped', 'missed', 'overrun']], 'a Schedule added again counts from then')
+
+  // Added again with the same expression, its stored time 15 still fires once, whatever becomes of that Firing.
+  const file = readFileSync(h.state, 'utf8')
+  const added: { name: string; status: WorkView['status']; answer?: () => void; submits: number; gaps: string[] }[] = [
+    { name: 'refused', status: 'succeeded', answer: () => { throw new ApiError('refused', 'not admitted') }, submits: 1, gaps: [] },
+    { name: 'uncertain', status: 'succeeded', answer: () => { throw new ApiError('internal', 'lost receipt') }, submits: 1, gaps: [] },
+    { name: 'skipped', status: 'running', submits: 0, gaps: [] },
+    { name: 'admitted', status: 'succeeded', submits: 1, gaps: ['overrun'] },
+  ]
+  const last = h.works.get(JSON.parse(file).last.work)!
+  for (const { name, status, answer, submits, gaps } of added) {
+    writeFileSync(h.state, file)
+    h.at('20', '20')
+    last.status = status
+    h.answer(answer)
+    const before = h.submitted.length
+    row = createSchedules({ schedules: [threeHourly] }, h.io)
+    await row.tick()
+    assert.equal(h.submitted.length - before, submits, name)
+    assert.equal(row.status()[0]!.nextAt, utc('21'), name)
+    assert.deepEqual(await told(row), removed, `${name}: the time without the Schedule is in no gap and no count`)
+    if (name !== 'admitted') continue
+    assert.equal(row.status()[0]!.trouble![0]!.kind, 'missed')
+    h.at('21', '21')
+    await row.tick()
+    assert.deepEqual(await told(row), [undefined, 6, 0, ['dropped', 'dropped', ...gaps]], 'a Schedule added again counts from then')
+  }
 })
 
 test('the due times are unknown with the reason, never 0, where the state, its start or the calendar cannot be read', async t => {
@@ -622,7 +684,7 @@ test('the due times are unknown with the reason, never 0, where the state, its s
   h.at('05', '05')
   assert.equal((await row.history(day))[0]!.unreported, 0)
 
-  // As the release before the record leaves the file: read without an error, and no fields are needed.
+  // A file without the fields of the record is read without an error.
   const { next, at, nextAt, lastQuestion, last } = JSON.parse(readFileSync(h.state, 'utf8'))
   writeFileSync(h.state, JSON.stringify({ next, at, nextAt, lastQuestion, last, settledFiring: 0 }))
   row = createSchedules({ schedules: [threeHourly] }, h.io)
@@ -636,17 +698,42 @@ test('the due times are unknown with the reason, never 0, where the state, its s
   assert.deepEqual((await row.history(after)).map(entry => [entry.due, entry.unreported]), [[1, 0]], 'the start of the record survives a restart')
   h.works.get('w-2')!.status = 'succeeded'
 
-  // That release also keeps the new fields and moves the time on without recording.
+  // The fields of the record are there, but the others were changed without them: the time was moved on, or taken and none stored.
   const saved = JSON.parse(readFileSync(h.state, 'utf8'))
-  writeFileSync(h.state, JSON.stringify({ ...saved, nextAt: utc('15') }))
-  h.at('14', '14')
-  row = createSchedules({ schedules: [threeHourly] }, h.io)
-  await unknown(row, /recorded only since 2026-12-21T14/, after)
+  for (const nextAt of [utc('15'), undefined]) {
+    h.at('14', '14')
+    for (const schedules of [[threeHourly], []]) {
+      writeFileSync(h.state, JSON.stringify({ ...saved, nextAt }))
+      row = createSchedules({ schedules }, h.io)
+      row.start()
+      await row.stop()
+      await unknown(row, /recorded only since 2026-12-21T14/, after)
+      assert.deepEqual((await row.history(after))[0]!.gaps, [], 'no reason is made up for that time')
+    }
+  }
 
   rmSync(h.state)
   await unknown(createSchedules({ schedules: [threeHourly] }, h.io), /recorded only since/)
   writeFileSync(h.state, '{')
   for (const schedules of [[threeHourly], []]) await unknown(createSchedules({ schedules }, h.io), /nightly.json/)
+  rmSync(join(h.home, 'schedules'), { recursive: true })
+  writeFileSync(join(h.home, 'schedules'), '')
+  await unknown(createSchedules({ schedules: [] }, h.io), /ENOTDIR.*schedules/)
+})
+
+test('a period with more due times than one answer of systemd holds is counted whole, or is unknown', async t => {
+  const h = harness(t)
+  periodic(h)
+  const row = createSchedules({ schedules: [{ ...declaration, at: '15' }] }, h.io)
+  await row.tick()
+  h.advance(14 * 86_400_000)
+  await row.tick()
+  const [entry] = await row.history({ since: utc('00') })
+  assert.deepEqual([entry!.due, entry!.unreported], [1344, 0])
+  h.advance(1100 * 86_400_000)
+  await row.tick()
+  const [endless] = await row.history({ since: '2027-01-05T00:00:00.000Z' })
+  assert.match(endless!.unknown!, /more than 100000 due times/)
 })
 
 test('the record is kept for 31 days and at most 1000 entries, and a period before what is left is unknown', async t => {

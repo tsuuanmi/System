@@ -308,7 +308,8 @@ not its own commit reached the pull request: a repair that failed is still a rep
   with the first twenty in `unreportedAt`; and `gaps`, the due times that were missed or skipped, each with
   its `kind`, `since`, `until`, a `message` and, for an overrun, its `count` and `work`. `unknown` stands in place of the counts
   when they cannot be told and says why, for example for a period that starts before the record.
-  The record goes back at most 31 days ([what is recorded](../../packages/schedule/README.md#the-record-of-due-times)).
+  State files that cannot be listed give one entry named `(removed Schedules)` that is unknown.
+  The record goes back at least 31 days, or as far as the last 1,000 gaps reach: older gaps are dropped only when a new one is recorded ([what is recorded](../../packages/schedule/README.md#the-record-of-due-times)).
 
 - `replays`: one entry for each label of the period, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works` and `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and `cost` as `acceptedOutcomes` gives it over every Worker Attempt of those Works. A replay is never published and is in none of the other figures; two labels side by side are the comparison.
 

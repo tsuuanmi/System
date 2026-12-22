@@ -269,7 +269,8 @@ export const operations = {
           duration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
         }).strict()),
         /**
-         * What became of the due times of the period, one entry for each Schedule the Host has or had. `due` and `unreported` are absent
+         * What became of the due times of the period, one entry for each Schedule the Host has or had, and one named
+         * `(removed Schedules)` when their state files cannot be listed. `due` and `unreported` are absent
          * when they cannot be told, and `unknown` says why. A gap covers every due time from `since` through `until`.
          */
         dueTimes: z.array(z.object({
@@ -279,7 +280,7 @@ export const operations = {
           unreported: count.optional(), unreportedAt: z.array(z.string()).optional(),
           unknown: z.string().optional(),
           gaps: z.array(z.object({
-            kind: z.enum(['missed', 'overrun', 'refused', 'uncertain', 'calendar', 'delayed', 'dropped']),
+            kind: z.enum(['missed', 'overrun', 'refused', 'uncertain', 'calendar', 'delayed', 'idle', 'dropped']),
             since: z.iso.datetime(), until: z.iso.datetime(), count: z.number().int().positive().optional(), work: id.optional(), message: z.string(),
           }).strict()),
           /** Older gaps of the period that are left out of `gaps`. */

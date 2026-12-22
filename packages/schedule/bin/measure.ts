@@ -27,7 +27,8 @@ function unreportedOf(report: Result<'work.report'>, source: string): Measuremen
 
 /**
  * A file that was not made, linked or written since the window began has an older status-change time, so the whole size
- * of every other file is never less than what the files still there grew.
+ * of every other file is never less than what the files still there grew. Moving a directory changes no time of the files
+ * in it, so those that were made elsewhere before the window are not seen.
  */
 function growthOf(home: string, since: number, end: number): Measurement {
   const until = Math.min(end, Date.now())
@@ -68,7 +69,7 @@ function growthOf(home: string, since: number, end: number): Measurement {
   const size = (group: typeof made) => `${group.bytes} bytes in ${group.files} ${group.files === 1 ? 'file' : 'files'}`
   return {
     value: (made.bytes + changed.bytes) / 1e9 / days,
-    source: `sizes of the files in ${home}, over ${days.toFixed(3)} days (GB/day): ${size(made)} made in the window, and ${size(changed)} made before the window and changed since, counted whole, which is up to that much too much; what was deleted in the window is not subtracted, which is too much; files deleted after the window ended, directories and the rounding to disk blocks are not counted, which is too little`,
+    source: `sizes of the files in ${home}, over ${days.toFixed(3)} days (GB/day): ${size(made)} made in the window, and ${size(changed)} made before the window and changed since, counted whole, which is up to that much too much; what was deleted in the window is not subtracted, which is too much; files deleted after the window ended, older files in a directory moved into the home from elsewhere, directories and the rounding to disk blocks are not counted, which is too little`,
   }
 }
 

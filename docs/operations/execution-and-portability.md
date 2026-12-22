@@ -135,7 +135,7 @@ applies only to overruns and failing Questions.
 | `failing` | A Question's Work and retry failed, or its retry was refused. `count` counts consecutive Questions ending so; `since` is when the streak was first observed. A running retry adds no failure, and neither a successful retry nor a failure in a Project the Schedule no longer names is counted. It clears when a Question's Work succeeds, including its retry. | Inspect `work` and any `reason`; correct the Question or its Project, Workflow or Worker setup. |
 
 Trouble clears, so it does not tell how a past period went. The state file also
-records each due time that was missed or skipped and why, for 31 days and at most
+records each due time that was missed or skipped and why, for at least 31 days unless there are more than
 1,000 entries. `system work report --since <time> --until <time>` shows those of a
 period under [`dueTimes`](work-and-clients.md#read-the-report): the `gaps`, and
 `unreported`, the due times that have neither a Work nor a record. An `unreported` above 0

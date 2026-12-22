@@ -102,6 +102,8 @@ of the due times that made no Firing on time, so a period can be judged afterwar
   `until` it was replaced or the Schedule removed.
 - `dueFrom`: the first due time not settled yet.
 - `recordedSince`: set when what came before it cannot be told.
+- `seal`: a digest of the fields that are not the record. It no longer fits when a release
+  that keeps no record wrote the file last.
 
 | Kind | The due times it covers |
 | --- | --- |
@@ -110,16 +112,18 @@ of the due times that made no Firing on time, so a period can be judged afterwar
 | `refused` | Admitted no Work: the Question could not be read or admission refused it. |
 | `uncertain` | The admission gave no receipt at once. The request is sent again, so a Work may exist. |
 | `calendar` | Passed while systemd could not be asked. |
-| `delayed` | Passed while the row served and an earlier turn was not finished, as behind an uncertain admission. |
+| `delayed` | Passed while the row served and an earlier turn was not finished, as during a long admission or behind an uncertain one. |
+| `idle` | Passed while the row served and no turn of the Schedule ran for a minute or more: the machine slept, the Host's process stood still or the clock was set forward. |
 | `dropped` | Were due under a cadence that was changed, or in a Schedule that was removed, before they were asked. |
 
 A span is recorded when systemd next gives a time a minute or more after the last
-settled due time. A cadence of less than a minute can lose a due time without a
+settled due time. A span with several reasons is one gap for each, in order; a part of
+less than a minute joins its neighbour. A cadence of less than a minute can lose a due time without a
 record, and it is then counted as unreported.
 
-A gap is kept for 31 days, and at most 1,000 are kept; the oldest go first and
-`recordedSince` moves past them. The record of a Schedule whose state file has no
-`cadences`, or whose `nextAt` was moved by a release that keeps no record, starts
+When a gap is added, those that ended more than 31 days before are dropped, and the oldest
+beyond 1,000; `recordedSince` moves past them. Until the next gap comes, older ones stay. The
+record of a Schedule whose state file has no `cadences`, or a `seal` that does not fit, starts
 when this Host first reads it. So does one whose file is lost while its first Work
 exists. A release without the record reads the file, ignores these fields and
 keeps them.
@@ -131,9 +135,12 @@ asks `systemd-analyze calendar` with `--base-time` and `--iterations` for the du
 times, and counts those with neither a first Work admitted from that due time to
 the next nor a gap. The newest 100 gaps are shown and `gapsOmitted` counts the rest.
 Due times before a Schedule existed, after its removal or under another cadence are
-not counted. It gives `unknown` with the reason, never 0, when the period starts at or
+not counted. A Schedule added again under its name starts a new cadence: its stored time
+still fires once when it is past, but the time without the Schedule is in no gap. It gives `unknown` with the reason, never 0, when the period starts at or
 before `recordedSince`, the state file or the calendar cannot be read, a due time has
 waited a minute or more to be settled, or the period holds more than 100,000 due times.
+When the `schedules` directory cannot be listed, one entry named `(removed Schedules)` is
+unknown with the reason, and the rest of the report stands.
 
 ### Waits
 
@@ -187,17 +194,19 @@ placeholder; it performs no fault and returns unknown for both fault limits.
 ### Growth
 
 `growth` needs no record: a file made, linked or written since the window began has a
-status-change time in or after it, and any other file cannot have grown. It
+status-change time in or after it, and any other file has not grown. The home can still
+have grown by such a file: moving a directory into it changes no time of the files inside. It
 counts the whole size of each such file, except one made after the window ended, once
 for each inode, without following links. A release installed in the window is growth.
 
 - **Too much:** the store, a log or any file made before the window and changed since
   counts whole, not by what was added. Its `source` gives those bytes apart, which is
   the most this adds. What was deleted in the window is not subtracted.
-- **Too little:** files deleted after the window ended, directories and the
+- **Too little:** files deleted after the window ended, files made before the window in a
+  directory that was moved into the home from elsewhere, directories and the
   rounding of files to disk blocks are not counted. Measure soon after the window ends.
 
-A value clearly within the limit therefore holds when the window has just ended. For one above
+A value clearly within the limit therefore holds when the window has just ended and no such directory was moved in. For one above
 it, compare the two parts in the `source` first. A window that ends in the future is
 measured up to now; a home that cannot be read or holds no files is unknown.
 
