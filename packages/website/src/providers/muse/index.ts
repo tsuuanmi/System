@@ -26,6 +26,8 @@ const row = websiteRow({
     command: z.string().min(1).default('muse-cli'),
     // How long `send` waits for the reply; the row's timeout still bounds the whole Attempt.
     waitSeconds: z.number().int().min(10).max(3600).default(900),
+    // How long the side chat must stay quiet, its last reply finished, before that reply is taken as the answer.
+    settleSeconds: z.number().int().min(0).max(300).default(30),
   },
   turn: museTurn,
 })
@@ -35,7 +37,16 @@ export const apply = row.apply
 
 interface Ran { code: number | null; stdout: string; stderr: string }
 
-async function museTurn(o: { credential: string; account: { command: string; waitSeconds: number }; text: string; signal: AbortSignal }, kept: Kept): Promise<void> {
+/** An assistant message of the side chat, as `history --raw` prints it; a message still being written has no status. */
+interface Event { seq?: number; event_name?: string; message_id?: string; reply_to_message_id?: string; payload?: { status?: string; display_text?: string; content?: string; message_id?: string; reply_to_message_id?: string } }
+const replyText = (event: Event) => event.payload?.display_text || event.payload?.content || ''
+/** A message that names itself as the one it answers is a push of the agent's own, not a reply (as muse-cli tells them apart). */
+const pushed = (event: Event) => {
+  const target = event.reply_to_message_id || event.payload?.reply_to_message_id
+  return Boolean(target) && target === (event.payload?.message_id || event.message_id)
+}
+
+async function museTurn(o: { credential: string; account: { command: string; waitSeconds: number; settleSeconds: number }; text: string; signal: AbortSignal }, kept: Kept): Promise<void> {
   if (Buffer.byteLength(o.text) > ARGUMENT_LIMIT) throw new WebsiteError('the prompt is longer than one command-line argument can carry; nothing was sent')
   // The login lives only in a home of this turn, readable by the Host's user alone, and goes with it.
   const home = await mkdtemp(join(tmpdir(), 'system-muse-'))
@@ -66,13 +77,39 @@ async function museTurn(o: { credential: string; account: { command: string; wai
     kept.conversation = session
     try {
       // Sent once: a reply that does not come in time, or a fault after the send, is reported, never repeated.
+      const deadline = Date.now() + o.account.waitSeconds * 1000
       const ran = await run(['send', o.text, '--thread', session, '--wait', String(o.account.waitSeconds)], o.signal)
       if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
       const sent = json('send', ran)
-      const text = sent?.reply?.text
-      if (typeof text !== 'string' || !text.trim()) throw new WebsiteError(`no reply came within ${o.account.waitSeconds} s; the message was not sent again`)
-      kept.text = text
-      kept.raw += `reply message: ${String(sent.reply.message_id ?? '')}\n`
+      const first = sent?.reply?.text
+      if (typeof first !== 'string' || !first.trim()) throw new WebsiteError(`no reply came within ${o.account.waitSeconds} s; the message was not sent again`)
+      // `send` returns the first finished reply, and Muse, an agent, may first only announce its work
+      // ("Synthesizing the three reports…") and answer in a later message. The answer is the last reply
+      // once the side chat has stayed quiet for settleSeconds with every reply finished.
+      const from = Number(sent.reply.seq ?? 0)
+      const pause = Math.min(5, o.account.settleSeconds) * 1000 || 1000
+      let answer: Event = { seq: from, message_id: String(sent.reply.message_id ?? ''), payload: { status: 'completed', display_text: first } }
+      let newest = -1
+      let quietSince = Date.now()
+      for (;;) {
+        const events: Event[] = json('history', await run(['history', '--thread', session, '--limit', '20', '--raw'], o.signal))?.chat_events ?? []
+        if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
+        const latest = Math.max(-1, ...events.map(event => event.seq ?? 0))
+        if (latest !== newest) { newest = latest; quietSince = Date.now() }
+        const replies = events.filter(event => event.event_name === 'message.assistant' && (event.seq ?? 0) >= from && !pushed(event) && replyText(event))
+          .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+        const writing = replies.some(event => !event.payload?.status)
+        const last = replies.filter(event => event.payload?.status).at(-1)
+        if (last && !writing) answer = last
+        if (!writing && Date.now() - quietSince >= o.account.settleSeconds * 1000) break
+        if (Date.now() + pause > deadline) {
+          if (writing) throw new WebsiteError(`the reply was still being written after ${o.account.waitSeconds} s; the message was not sent again`)
+          break
+        }
+        await new Promise(resolve => setTimeout(resolve, pause))
+      }
+      kept.text = replyText(answer)
+      kept.raw += `reply message: ${String(answer.payload?.message_id ?? answer.message_id ?? '')}\n`
     } finally {
       // Delete the side chat this turn made, and only that one, whatever the end.
       // muse.ai refuses to delete a chat while its reply is still being finished (409 conflict): try again for a minute.
