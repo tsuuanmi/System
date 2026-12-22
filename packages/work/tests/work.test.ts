@@ -838,7 +838,21 @@ test('stopping the Host records cancellation without finishing, and the same Wor
   await ctx.fiber.dispose()
   await start(1, [], false, undefined, 'fake/2')
   await until(() => seen.worker.some(request => request.attempt === `${twice.work}.implement.2`))
-  await work.stop()
+  // A waiting caller is answered in the turn that aborts its wait, before the event loop reaches any timer.
+  const turn = () => new Promise<void>(done => setImmediate(done))
+  const answered: string[] = []
+  const gone = new AbortController()
+  void work.wait(twice.work, 20, gone.signal).then(({ status }) => answered.push(`gone: ${status}`))
+  void work.wait(twice.work, 20).then(({ status }) => answered.push(`held: ${status}`))
+  await turn()
+  assert.deepEqual(answered, [], 'both callers wait')
+  gone.abort()
+  await turn()
+  assert.deepEqual(answered, ['gone: running'], 'a caller that left releases its own wait at once')
+  const stop = work.stop()
+  await turn()
+  assert.deepEqual(answered, ['gone: running', 'held: running'], 'a stop answers the caller that still waits at once')
+  await stop
   const stoppedTwice = ctx.storageDomain.get('system_work')!.table('work').get(twice.work)! as import('../src/record.ts').WorkRecord
   assert.equal(fold(stoppedTwice).view.status, 'running', 'a stopping Host must not finish even after the second cancellation')
   assert.equal(stoppedTwice.events.some(event => event.type === 'terminal'), false)

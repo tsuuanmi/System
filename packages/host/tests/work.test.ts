@@ -302,6 +302,7 @@ test('a command of an Attempt and of a Check that kills by name reaches no proce
   settings[0].config.workspaces[0].check.run = `sh ${check}`
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
   const hostProcess = await serve(t, home, ['serve'], undefined, [`--title=${name}`])
+  t.after(() => { for (const pid of matching(name)) process.kill(Number(pid), 'SIGKILL') })
   const submit = async (words: string, plan: object) => (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, ...plan }) })).work
   const written = async (file: string) => {
     for (let waited = 0; waited < 120_000; waited += 50) {
@@ -326,7 +327,6 @@ test('a command of an Attempt and of a Check that kills by name reaches no proce
   hostProcess.kill('SIGKILL')
   await exited(hostProcess)
   const left = matching(name)
-  t.after(() => { for (const pid of matching(name)) if (left.includes(pid)) process.kill(Number(pid), 'SIGKILL') })
   assert.equal(left.length, 2, 'the Check and the Attempt outlived the killed Host')
   await serve(t, home)
   for (const deadline = Date.now() + 120_000; matching(name).some((pid) => left.includes(pid)) && Date.now() < deadline;) await new Promise((wake) => setTimeout(wake, 50))
