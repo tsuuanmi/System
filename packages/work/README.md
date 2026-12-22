@@ -277,8 +277,8 @@ an earlier Host.
 The controller's lane visits unfinished Works oldest first and starts every move
 that can start now. It leaves blocked Works waiting and goes on, even with one
 Slot. When two Works wait for the same resource, the older gets it. Steps of one
-Work remain in sequence. Among available capable Workers it chooses the one whose login runs the fewest Attempts, then the most
-Headroom; it does not wait for a better busy Worker. `Worker.login` names the
+Work remain in sequence. Among available capable Workers it chooses the one whose login runs the fewest Attempts, then by
+[Routing](#routing)'s order; it does not wait for a better busy Worker. `Worker.login` names the
 login, defaulting to the Worker's `ref`. `Worker.concurrency` limits its running
 Attempts, defaulting to 1. Workers sharing a login share the smallest of their
 limits. A full login is not asked for quota. The Runtime rows and the website rows
@@ -522,9 +522,16 @@ review is no Verdict.
 
 A Worker step asks for its capability, and for `tier.<name>` as well when the Work
 was submitted with a `tier`. Of the registered Workers that offer all of them, the
-step goes to the one whose login runs the fewest Worker Attempts at that moment (a Check is not counted; Workers that share a login count together), and among those to the one with the most **headroom**: 100 minus the share used of its
-fullest window in the last Quota reading, so the worse window decides. Equal
-headroom goes to the one used least recently, then to the one registered first.
+step goes to the one whose login runs the fewest Worker Attempts at that moment (a Check is not counted; Workers that share a login count together).
+
+Among those, a Worker under the ceiling whose weekly window (`seven_day` in the last
+Quota reading) resets within the next 48 hours comes first, the soonest reset first:
+what is left of a week is lost when it resets, and choosing by what is left alone
+would prefer a week that has just begun. The others, and equal resets, go by the most
+**headroom**: 100 minus the share used of the fullest window in the reading, so the
+worse window decides. Equal headroom goes to the one used least recently, then to the
+one registered first. A reading with no `seven_day` window, or whose `seven_day`
+window has no reset time or one that has passed, gives no preference for its week.
 
 A Worker may offer a capability only as a **stand-by** (`standby` on the Worker port, beside
 `capabilities`; the [website rows](../website/README.md#the-rows) have the setting). A
