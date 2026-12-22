@@ -171,11 +171,11 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   }
   const account = { ref: 'codex/1', home }
   assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
-  const { run, seen } = await setup(t, { sandbox: true, allowWrite: ['/store'], commandHome: '/srv/worker' })
+  const { run, seen } = await setup(t, { sandbox: true, allowWrite: ['/store'], commandHome: alias })
   await run({ mode: 'noop' })
   assert.equal(seen().argv[seen().argv.indexOf('-s') + 1], 'workspace-write')
   // Without network access the CLI refuses a command every connection, a Unix socket's too, whatever the repository's own config says.
-  assert.deepEqual(overrides(seen().argv), ['sandbox_workspace_write.network_access=false', 'sandbox_workspace_write.writable_roots=["/store","/srv/worker"]', 'shell_environment_policy.set={HOME="/srv/worker"}'])
+  assert.deepEqual(overrides(seen().argv), ['sandbox_workspace_write.network_access=false', `sandbox_workspace_write.writable_roots=["/store","${home}"]`, `shell_environment_policy.set={HOME="${home}"}`])
 })
 
 test("with the sandbox on, allowLocalSockets runs commands under a permission profile that hides the machine's sockets", BOUND, async (t) => {
@@ -183,15 +183,16 @@ test("with the sandbox on, allowLocalSockets runs commands under a permission pr
   const opened = await listening(t)
   const store = join(scratch(t), 'store')
   symlinkSync(opened, store)
-  const { home, run, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowWrite: [store, '/absent'] })
+  const commandHome = scratch(t)
+  const { home, run, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowWrite: [store, '/absent'], commandHome })
   await run({ mode: 'noop' })
   const { argv, cwd, env } = seen()
   assert.equal(argv.includes('-s'), false, 'a sandbox mode would win over the profile')
   const tmp = cwd.replace(/work$/, 'tmp')
   assert.equal(env.TMPDIR, tmp, 'a temporary directory of the Attempt, because /tmp is hidden')
   const [selected, proxy, profile, ...rest] = overrides(argv)
-  assert.deepEqual([selected, proxy, rest], ['default_permissions="system"', 'features.network_proxy=true', []])
-  for (const part of ['extends=":workspace"', '"/run"="deny"', '":slash_tmp"="deny"', `"${join(homedir(), '.system')}"="deny"`, `"${home}"="deny"`, `"${program}"="deny"`, `"${store}"="write"`, '"/absent"="write"', 'network={enabled=true,dangerously_allow_all_unix_sockets=true}']) assert.ok(profile!.includes(part), part)
+  assert.deepEqual([selected, proxy, rest], ['default_permissions="system"', 'features.network_proxy=true', [`shell_environment_policy.set={HOME="${commandHome}"}`]])
+  for (const part of ['extends=":workspace"', '"/run"="deny"', '":slash_tmp"="deny"', `"${join(homedir(), '.system')}"="deny"`, `"${home}"="deny"`, `"${program}"="deny"`, `"${opened}"="write"`, `"${commandHome}"="write"`, '"/absent"="write"', 'network={enabled=true,dangerously_allow_all_unix_sockets=true}']) assert.ok(profile!.includes(part), part)
   assert.equal(profile!.includes(`"${opened}"="deny"`), false, 'a socket in a directory that commands may write, here named through a symlink, does not hide it from them')
 })
 

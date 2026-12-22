@@ -4,7 +4,7 @@ import { ATTEMPT_ENV, inNamespace } from '@system/work/processes'
  * the change captured as one exact commit or the text returned, and the cleanup. Also the process helper, over DSH's
  * subprocess service, and the environment every Worker is started with.
  */
-import { accessSync, constants, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
+import { accessSync, constants, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -203,14 +203,25 @@ function resolved(path: string): string {
 }
 
 /**
+ * The config with the paths its sandboxed commands may write resolved: Claude Code's sandbox skips, without a word, one that is
+ * a symlink or does not exist. A `commandHome` that is not there throws, because its commands would have no home.
+ */
+export function resolveWritable<C extends { sandbox: boolean; allowWrite: string[]; commandHome?: string | undefined }>(config: C): C {
+  const { sandbox, allowWrite, commandHome } = config
+  if (!sandbox) return config
+  if (commandHome !== undefined && !statSync(commandHome, { throwIfNoEntry: false })?.isDirectory()) throw new Error(`the commandHome ${commandHome} is not a directory: make it, or change the row`)
+  return { ...config, allowWrite: allowWrite.map(resolved), ...(commandHome === undefined ? {} : { commandHome: resolved(commandHome) }) }
+}
+
+/**
  * The directories of the sockets that programs hold now, that this user may connect to and that lie neither in `hidden` nor in
  * `writable`: an editor or a daemon keeps one anywhere in the home. A datagram socket counts too: it never listens, yet takes
  * messages. A socket whose directory holds the home itself cannot be hidden, so it throws. A socket's path is compared
- * resolved, so a writable directory is resolved too. A hidden one is not: where it is a symlink, the directory it leads to is
- * returned and hidden by its own name.
+ * resolved, so `writable` holds resolved paths (`resolveWritable`). A hidden one need not be: where it is a symlink, the
+ * directory it leads to is returned and hidden by its own name.
  */
 export function listeningDirectories(hidden: readonly string[], writable: readonly string[]): string[] {
-  const covered = [...hidden, ...writable.map(resolved)]
+  const covered = [...hidden, ...writable]
   const found = new Set<string>()
   for (const line of readFileSync('/proc/net/unix', 'utf8').split('\n').slice(1)) {
     // Num RefCount Protocol Flags Type St Inode Path
@@ -224,7 +235,7 @@ export function listeningDirectories(hidden: readonly string[], writable: readon
       continue
     }
     if (covered.some((directory) => within(path, directory))) continue
-    if (within(homedir(), dirname(path))) throw new Error(`the socket ${path} cannot be hidden from a sandboxed command without hiding the home: move it, or turn allowLocalSockets off`)
+    if (within(resolved(homedir()), dirname(path))) throw new Error(`the socket ${path} cannot be hidden from a sandboxed command without hiding the home: move it, or turn allowLocalSockets off`)
     found.add(dirname(path))
   }
   return [...found]
