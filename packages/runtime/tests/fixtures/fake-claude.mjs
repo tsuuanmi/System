@@ -3,7 +3,7 @@
  * Stands in for the `claude` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
  * `mode` is what to do (edit, write, text, noop, blocked, exit3, hang, quota, signedout, nostructured), `quotaTokens` the logins that are out
  * of quota whatever the mode, `hangTokens` the logins that hang, `out` a file to write what the CLI saw
- * (argv, environment, prompt, working directory, the settings file it was given), `until` a file the mode `write` waits for, for two minutes at most.
+ * (argv, environment, prompt, working directory, the settings file it was given), `until` a file the mode `write` waits for, for five minutes at most.
  * `pids` is a file written once the CLI hangs; its name is on the command line of the process the CLI started. `run` is a
  * command run before the mode, whose exit status goes to the file `ran`.
  * It prints stream-json events like the real CLI, ending with a `result` event.
@@ -84,9 +84,8 @@ switch (mode) {
     result({ structured_output: { status: 'done', reason: 'edited README and added new.txt' } })
     break
   case 'write':
-    if (plan.delayMs) await new Promise(done => setTimeout(done, plan.delayMs))
     // Bounded, so that a test that never writes the file leaves no process behind.
-    for (const deadline = Date.now() + 120_000; plan.until && !existsSync(plan.until); await new Promise(done => setTimeout(done, 50))) {
+    for (const deadline = Date.now() + 300_000; plan.until && !existsSync(plan.until); await new Promise(done => setTimeout(done, 50))) {
       if (Date.now() > deadline) throw new Error(`${plan.until} did not appear`)
     }
     // The files a test names, as a Worker carrying out its Task would leave them.

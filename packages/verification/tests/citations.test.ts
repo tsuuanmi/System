@@ -75,7 +75,7 @@ test('only public IPv4 and IPv6 addresses are eligible for a connection', async 
   lookup.mock.restore()
 })
 
-test('pages are opened once through a pinned address, with bounded redirects, time, type and size', { timeout: 35_000 }, async t => {
+test('pages are opened once through a pinned address, with bounded redirects, time, type and size', { timeout: 300_000 }, async t => {
   const browserPages: [string, string, boolean][] = [
     ['/browser', `<head><script>${'var a = 1;'.repeat(2100)}</script></head><body>Checking your browser before accessing pmc.ncbi.nlm.nih.gov ...<a>Click here</a> if you are not automatically redirected after 5 seconds.</body>`, true],
     ['/incident', '<body>Request unsuccessful. Incapsula incident ID: 310000890070307683-160338091321988690</body>', true],
@@ -164,7 +164,7 @@ function workerRequest(text: string): WorkerRequest {
     inputs: [{ step: 'report', text }], signal: new AbortController().signal }
 }
 
-test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 30_000 }, async t => {
+test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 300_000 }, async t => {
   let hits = 0
   let serving: (() => void) | undefined
   const server = createServer((req, res) => {

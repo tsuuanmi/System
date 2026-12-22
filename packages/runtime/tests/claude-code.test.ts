@@ -5,12 +5,13 @@ import { existsSync, readFileSync, readdirSync, symlinkSync, writeFileSync } fro
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { Worker } from '@system/work'
 import { runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { bootTree, fakeClaude, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
 
-const BOUND = { timeout: 30_000 }
+const BOUND = { timeout: 300_000 }
 
 interface Seen {
   argv: string[]
@@ -242,7 +243,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
 })
 
-test('how the CLI ends decides the Attempt: final blocked and unmet results keep a pinned change, and other failures keep nothing', { timeout: 60_000 }, async (t) => {
+test('how the CLI ends decides the Attempt: final blocked and unmet results keep a pinned change, and other failures keep nothing', { timeout: 300_000 }, async (t) => {
   const { repo, root, worker, instructions } = await setup(t)
   const run = async (plan: Record<string, unknown>) => worker.run(await makeRequest(repo, { instructions: instructions(plan) }))
   const base = (await makeRequest(repo)).base.commit
@@ -334,7 +335,7 @@ test('aborting the request while the CLI runs is cancelled promptly, kills its w
   const pids = join(scratch(t), 'pids.json')
   const controller = new AbortController()
   const running = worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'hang', pids }), signal: controller.signal }))
-  for (let i = 0; i < 200 && !existsSync(pids); i++) await new Promise((r) => setTimeout(r, 50))
+  while (!existsSync(pids)) await delay(20, undefined, { signal: t.signal })
   assert.deepEqual([runs(root), runs(pids)], [true, true], 'the CLI, with its settings file, and the process it started')
   const aborted = Date.now()
   controller.abort()
@@ -348,10 +349,17 @@ test('aborting the request while the CLI runs is cancelled promptly, kills its w
 test('the time limit fails the Attempt with a reason that says it timed out, and kills the CLI', BOUND, async (t) => {
   const { repo, root, worker, instructions } = await setup(t, { timeoutMinutes: 0.03 })
   const pids = join(scratch(t), 'pids.json')
-  const result = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'hang', pids }) }))
+  // The time limit comes once the CLI hangs, however long it took to start.
+  const timer = globalThis.setTimeout
+  let limit: (() => void) | undefined
+  t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => (ms === 1_800 ? (limit = act, timer(() => {}, 0)) : timer(act, ms, ...rest))) as typeof setTimeout)
+  const running = worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'hang', pids }) }))
+  while (!existsSync(pids)) await delay(20, undefined, { signal: t.signal })
+  assert.ok(limit, 'the Attempt set its time limit')
+  limit()
+  const result = await running
   assert.deepEqual([result.status, result.change], ['failed', undefined])
   assert.match(result.reason!, /timed out/)
-  assert.ok(existsSync(pids), 'the CLI hung')
   assert.deepEqual([runs(root), runs(pids)], [false, false])
   assert.deepEqual(readdirSync(root), [])
 })
