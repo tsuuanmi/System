@@ -23,8 +23,12 @@ Put the whole batch to the operator as one question, before the first merge:
 
 A yes covers the merges, `main` and `system update` for exactly that batch, and
 going back when the new release fails. Ask again only when the batch changes: a
-pull request joins or a trial gives a result the question did not foresee. Without
-a yes to the release, merge what was approved and stop at step 2.
+pull request joins, the head of one moves or a trial gives a result the question did
+not foresee.
+[Record the answer](../../../docs/operations/work-and-clients.md#record-an-operators-answer)
+in `HANDOFF.md`, naming each pull request with its head commit. That line covers the
+merges too: no pull request of the batch needs its own comment.
+Without a yes to the release, merge what was approved and stop at step 2.
 
 ## 2. Merge into `dev`
 

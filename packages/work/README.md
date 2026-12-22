@@ -113,7 +113,8 @@ A Coordinator can read or reuse the commit through the
 [recovery procedure](../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
 System checks presence and IDs, never the truth of evidence. Text steps
 report no criteria. Records pinned before Task declarations remain readable by
-`work.list` and `work.show`; they need not run.
+`work.list` and `work.show`; they need not run. A row of `work.list` names the Work's
+Workflow and, when it has one, its Project.
 
 ## How a Work moves
 
@@ -299,6 +300,9 @@ Checks of Works on the same repository. Branch creation stays inside the
 controller's lane, serializing writes to shared refs. Only that lane appends
 events: it reads the record, chooses, records dispatch, and awaits Worker, Check
 and publishing execution outside the lane. Their outcomes return to the lane.
+An admission creates its record itself, so it does not wait for the lane, which
+may be asking a Worker for its quota. Admissions read repositories and the git
+host side by side and record one at a time, so one key makes one Work.
 Ownership comes from records and active execution in this process, with no second
 ledger. What a record folds to is kept until the record is replaced, and the list of
 running Attempts until a record or the Workers change, so a pass of the lane costs

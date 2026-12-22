@@ -67,6 +67,32 @@ which inherits the original Work's branch.
 3. Keep the Work ID and admission receipt. If the call drops before the response,
    resolve the original request or look up the existing Work before resubmitting.
 
+### After a late answer
+
+A client waits 30 seconds for the Host. A `work.submit` answered later than that
+fails with `not_answering`, and the Host may still admit the Work. The error
+names no Work ID and says which of two steps gives it:
+
+- **Send exactly the same request again** when it has a `key`, when it names no
+  repository and no pull request (`research`, `attest`, `brainstorm`), or when
+  its `ref` is a full commit ID. The answer is that Work's ID, and it stays one
+  Work. If the request sent again is refused or late too, find the Work as
+  below. A keyed review or repair is one that can be refused: it is checked
+  against its pull request before the key is looked up, so a pull request merged
+  or closed since refuses it.
+- **Otherwise do not send it again.** Without a `key` the Host derives one from
+  the commit it reads, so a `HEAD`, a branch, a reviewed pull request or a
+  repaired branch that has moved since would start a second Work. Find the Work
+  as below.
+
+To find the Work, use `work.list`: among those admitted since the time the error
+gives, or earlier if the request was also sent before that, it is the one whose
+Task, named by `work.show` and read with `artifact.read`, is the one sent. A busy
+Host can take a while to admit it, so if none is there yet, look again; if it
+stays absent, ask the operator.
+
+A `key` of your own on every submission makes the first step the right one.
+
 ## Ask for research
 
 Research has two kinds. Use `research` to ask sources outside the project: pages
@@ -127,6 +153,13 @@ submit `attest` with the report as `report`:
 each claim with the passage of its source, says which claims did not hold, and carries the
 citation block; absent words fail it as they fail `research`.
 
+### Read results in a repository of your own
+
+To read the results of many Topics as files, on one pull request a Topic in a private repository that is no
+workspace of the Host, list the repository in `reports.yml` in the Host home, name the Questions
+`<topic>--<question>.yml` and run the [`reports` command](../../packages/reports/README.md) from a timer.
+Read the pull request, edit it outside the markers if you like, and merge or close it yourself.
+
 ### Follow research on a round
 
 Research on one Topic, asked by a Schedule one Question a Work, is followed on one pull request: a Round. A Topic that serves a decision is closed when the decision is taken; one that watches something System depends on stays open. A
@@ -176,7 +209,41 @@ another `--key`.
 Handoff: give the next Coordinator the repository, Work ID, last observed event
 sequence and current Artifact/Verdict references when known. An earlier pass
 does not establish the verdict on another subject or policy. A Coordinator taking over
-must inspect current state. A handoff does not transfer authorization.
+must inspect current state. A handoff does not by itself transfer authorization:
+only a [recorded answer](#record-an-operators-answer) holds for the next
+Coordinator, for its subject alone.
+
+## Record an operator's answer
+
+A Coordinator writes an operator's answer down when it is given, with the time (date,
+time and zone) and the operator's words as they were said.
+
+| Answer to | Recorded in | It names |
+| --- | --- | --- |
+| A merge, outside a batch recorded as below | A signed comment on the pull request: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit the answer covers |
+| A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged |
+| A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
+| Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
+
+The `HANDOFF.md` line of a batch asked about before its merges also records the
+answer to those merges: none of its pull requests needs a comment of its own.
+
+The files are the [Coordinator notes](../../AGENTS.md#coordinator-notes). Each
+Project has its own, in `projects/<name>/` of the
+[Host home](../../packages/host/README.md#the-host-home), under the name the
+Project has on the Host. A pull request may be public: quote in the comment only
+what answers the question and may be published. Rely only on a comment posted from
+the account the Coordinator posts with.
+
+A recorded answer holds for the next Coordinator for exactly its subject and no
+wider: a merge answer for that pull request at that head, a release answer for that
+commit or that batch, a standing rule for what it says until the operator changes
+it. A yes is not a yes to the next pull request, a later commit or a step it did
+not name, and a no holds the same way. When the head has moved, from a repair or any other push, the
+merge answer no longer covers the pull request: read the new head, then ask again
+and record the new answer, unless a standing rule covers it. A release of a commit
+the answer does not cover is asked again in the same way. An answer that is not
+recorded as above is asked again.
 
 ## Read a failed Worker's change
 

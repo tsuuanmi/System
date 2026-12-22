@@ -87,7 +87,7 @@ Owner: `docs/operations/work-and-clients.md`, "Write a Task" and "Ask for resear
 Call `work_submit` and keep the Work ID where a later session finds it. Follow the Work with `work_show`:
 `running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
-it back. The Host itself reopens a step it interrupted, once (`packages/work/README.md`).
+it back. A `work_submit` answered too late says in its error how to get the ID. The Host itself reopens a step it interrupted, once (`packages/work/README.md`).
 
 ## 5. Prove the result
 
@@ -126,8 +126,16 @@ Owner: `docs/operations/work-and-clients.md`, "Read a failed Worker's change".
 
 **Ask first**, once, with your recommendation: approving a workspace, adding an Account, a merge (unless
 `.agents/skills/orchestration/SKILL.md`, "Merge", lets you merge without asking), a release or
-an update or restart of the Host, and anything that cannot be undone. The Host never merges. An answer the
-operator already gave for such a case stands.
+an update or restart of the Host, and anything that cannot be undone. The Host never merges. Record the answer
+when it is given. A recorded answer stands for exactly its subject, also for the next Coordinator; when the head
+of a pull request moves or a release would take a commit the answer does not cover, ask again unless a standing
+rule covers it.
+
+Your notes for a Project are in `projects/<name>/` of the Host home (`~/.system/projects/<name>/` by default),
+under the name the Project has on the Host: `HANDOFF.md` for the work in progress, `coordinator.md` for what
+stays true for whoever coordinates.
+
+Owner: `docs/operations/work-and-clients.md`, "Record an operator's answer".
 
 **Do not ask** whether to submit a Work in an approved repository, which Workflow to use, or whether to read,
 review, repair or publish again: no operation of System waits for an approval. Decide, and say in your reply
