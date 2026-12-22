@@ -329,6 +329,15 @@ test('a Work whose Worker fails, changes nothing, or returns something that is n
   assert.equal(await read(failed.steps[0]!.attempts[0]!.log), 'boom\n')
   assert.deepEqual(failed.integration, { state: 'pending' })
 
+  // A log over 256 KiB, such as a website stream that repeats its answer in every event, keeps its start and its end.
+  const stream = `start\n${'data: snapshot\n'.repeat(80_000)}final event\n`
+  behave.worker = async () => ({ status: 'failed', reason: 'the stream ended', log: stream })
+  const long = (await read((await finished((await submit()).work)).steps[0]!.attempts[0]!.log))!
+  assert.ok(Buffer.byteLength(long) <= 256 * 1024, `${Buffer.byteLength(long)} bytes kept`)
+  assert.ok(long.startsWith('start\n') && long.endsWith('final event\n'))
+  const marker = long.match(/\n\[(\d+) bytes of the log left out\]\n/)!
+  assert.equal(Buffer.byteLength(long) - Buffer.byteLength(marker[0]) + Number(marker[1]), Buffer.byteLength(stream), 'the marker counts exactly what was left out')
+
   behave.worker = async (request) => ({ status: 'succeeded', change: request.base })
   const unchanged = await finished((await submit()).work)
   assert.equal(unchanged.reason, 'step implement failed: the Worker finished without changing anything')

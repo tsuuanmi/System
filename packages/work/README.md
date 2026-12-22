@@ -254,7 +254,9 @@ Each prose Worker gets the Task, the step's instructions, any pinned Memory,
 `produces: text` and `inputs`: the full texts of the steps in `reads`, in that
 order. It returns `text`. Missing or blank text fails the step; text over 256 KiB
 of UTF-8 fails it too. The text is stored as an Artifact named by `output` on the
-Attempt, beside its log, prompt and usage. An unavailable Worker opens the step
+Attempt, beside its log, prompt and usage. A log over 256 KiB of UTF-8, of any Worker, is stored as
+its first 64 KiB, a line `[<n> bytes of the log left out]` and its end, so a stream that repeats its
+answer in every event does not fill the Host home. An unavailable Worker opens the step
 for another, as for a change. After the last step succeeds, the Work succeeds
 with `result` naming that step's output Artifact and `integration: { state: none }`.
 Its view and receipt have no repository or base, and it has no candidate or Check
