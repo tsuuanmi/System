@@ -395,10 +395,11 @@ Muse is an agent: its first reply may only announce the work ("Synthesizing the 
 investigation reports…") and the answer come in a later message, which `send` does not wait
 for. The answer is the side chat's last finished reply after the send, leaving out a message
 the agent pushes of its own (one that names itself as the message it answers). A reply still
-being written, with or without text so far, when `waitSeconds` ends fails the Attempt as `overloaded`.
+being written when `waitSeconds` ends fails the Attempt as `overloaded`. An assistant event without
+text is not a reply: it is never the answer, and it does not hold the turn, whether it has a status or not.
 
-Each new event of the side chat restarts the quiet, and so does a change of a reply's status, such as
-its end; more text in a reply still being written does not.
+Each new event of the side chat restarts the quiet, and so do the first text of a reply and a change
+of its status, such as its end; more text in a reply still being written does not.
 
 In a step that asks for quotations the answer is the last finished reply that is a report, so a
 closing message after it ("That is the full report.") does not replace it. While every reply is

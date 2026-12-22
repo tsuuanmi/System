@@ -121,7 +121,7 @@ async function museTurn(o: { credential: string; account: { command: string; wai
       for (;;) {
         const events: Event[] = json('history', await run(['history', '--thread', session, '--limit', '20', '--raw'], o.signal))?.chat_events ?? []
         if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
-        const replies = events.filter(event => event.event_name === 'message.assistant' && (event.seq ?? 0) >= from && !pushed(event) && (replyText(event) || !event.payload?.status))
+        const replies = events.filter(event => event.event_name === 'message.assistant' && (event.seq ?? 0) >= from && !pushed(event) && replyText(event))
           .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
         // A new event of any kind and a change of a reply's status, such as its end, restart the quiet.
         const now = [Math.max(-1, ...events.map(event => event.seq ?? 0)), ...replies.map(event => event.payload?.status)].join()

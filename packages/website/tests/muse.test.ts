@@ -85,18 +85,18 @@ test('a reply that only announces the work is followed to the answer the side ch
 test('a reply that is no report is waited on, read less often after settleSeconds, until a report comes, the side chat was quiet for five minutes or waitSeconds ends', { timeout: 90_000 }, async t => {
   const announcement = 'Next I check the late/duplicate/no-answer cases.'
   const report = 'The limit is 20.\n\n> at most 20 events\n\nSource: https://example.org/limits'
-  await t.test('two reports come, and a closing message after them', async t => {
+  await t.test('two reports come, then a closing message and an event with neither text nor status', async t => {
     const pauses = clock(t)
-    const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds: 60 }, { text: announcement, later: ['A first report, https://example.org/draft', report, 'That is the full report. Tell me if you want more detail.'] })
+    const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds: 60 }, { text: announcement, later: ['A first report, https://example.org/draft', report, 'That is the full report. Tell me if you want more detail.', { writing: '' }] })
     const result = await worker.run(request(quoting))
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(result.text, report)
-    assert.deepEqual(pauses, [5, 30, 5, 5, 5], 'each message restarts the quiet')
+    assert.deepEqual(pauses, [5, 30, 5, 5, 5, 5], 'each event restarts the quiet, and the one without text does not hold the turn')
     assert.equal(calls().filter(call => call.command === 'send').length, 1)
   })
-  await t.test('a message is written for over five minutes, first without text, and a report comes after it', async t => {
+  await t.test('a message is written for over five minutes, and a report comes after it', async t => {
     const pauses = clock(t, 60)
-    const { worker } = setup(t, 'says', { waitSeconds: 600 }, { text: announcement, later: [...Array(11).fill({ writing: '' }), { writing: 'I am' }, 'I am still checking.', report] })
+    const { worker } = setup(t, 'says', { waitSeconds: 600 }, { text: announcement, later: [...Array(12).fill({ writing: 'I am' }), 'I am still checking.', report] })
     const result = await worker.run(request(quoting))
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(result.text, report)
