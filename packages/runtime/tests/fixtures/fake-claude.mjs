@@ -3,11 +3,13 @@
  * Stands in for the `claude` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
  * `mode` is what to do (edit, write, text, noop, blocked, exit3, hang, quota, signedout, nostructured), `quotaTokens` the logins that are out
  * of quota whatever the mode, `hangTokens` the logins that hang, `out` a file to write what the CLI saw
- * (argv, environment, prompt, working directory, the settings file it was given). It prints stream-json events like the
- * real CLI, ending with a `result` event.
+ * (argv, environment, prompt, working directory, the settings file it was given), `until` a file the mode `write` waits for, for two minutes at most.
+ * `pids` is a file written once the CLI hangs; its name is on the command line of the process the CLI started. `run` is a
+ * command run before the mode, whose exit status goes to the file `ran`.
+ * It prints stream-json events like the real CLI, ending with a `result` event.
  */
 import { spawn, spawnSync } from 'node:child_process'
-import { copyFileSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
 
 const argv = process.argv.slice(2)
 const schemaIndex = argv.indexOf('--json-schema')
@@ -64,6 +66,10 @@ const result = (extra) => {
 
 const mode = (plan.quotaTokens ?? []).includes(process.env.CLAUDE_CODE_OAUTH_TOKEN) ? 'quota'
   : (plan.hangTokens ?? []).includes(process.env.CLAUDE_CODE_OAUTH_TOKEN) ? 'hang' : plan.mode
+if (plan.run) {
+  const { status } = spawnSync(plan.run[0], plan.run.slice(1), { stdio: 'ignore' })
+  writeFileSync(plan.ran, String(status))
+}
 switch (mode) {
   case 'text': {
     const step = prompt.match(/^Step: (.+)$/m)?.[1]
@@ -79,6 +85,10 @@ switch (mode) {
     break
   case 'write':
     if (plan.delayMs) await new Promise(done => setTimeout(done, plan.delayMs))
+    // Bounded, so that a test that never writes the file leaves no process behind.
+    for (const deadline = Date.now() + 120_000; plan.until && !existsSync(plan.until); await new Promise(done => setTimeout(done, 50))) {
+      if (Date.now() > deadline) throw new Error(`${plan.until} did not appear`)
+    }
     // The files a test names, as a Worker carrying out its Task would leave them.
     for (const [path, content] of Object.entries(plan.files)) writeFileSync(path, content)
     result({ structured_output: { status: 'done', reason: `wrote ${Object.keys(plan.files).join(', ')}` } })
@@ -114,9 +124,10 @@ switch (mode) {
     break
   case 'hang': {
     writeFileSync('half.txt', 'interrupted edit\n')
-    // A grandchild in the same process group, so the test can see the whole group die.
-    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
-    writeFileSync(plan.pids, JSON.stringify([process.pid, child.pid]))
+    // A process of the CLI's own, so the test can see it die too.
+    const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)', plan.pids], { stdio: 'ignore' })
+    await new Promise((started) => child.once('spawn', started))
+    writeFileSync(plan.pids, '')
     setInterval(() => {}, 1000)
     break
   }

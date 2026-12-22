@@ -2,9 +2,10 @@
 /**
  * The Host launcher. It boots the Profile, the Cordis configuration file beside this package, in this process: DSH's boot
  * library starts Cordis, mounts the Loader on the file and waits for the rows. `check` reports the rows and exits;
- * `serve` keeps the Host running and answers clients on a socket in the Host home. `unit` and `update` boot nothing in
- * this process: `unit` prints the systemd unit that runs `serve`, and `update` installs a release into the Host home and
- * switches the Host to it. `scratch` serves like `serve`, on a temporary home and repository it removes when it stops.
+ * `serve` keeps the Host running and answers clients on a socket in the Host home. `unit`, `update` and `backup` boot
+ * nothing in this process: `unit` prints the systemd unit that runs `serve`, `update` installs a release into the Host
+ * home and switches the Host to it, and `backup` copies what the Host knows out of the home. `scratch` serves like
+ * `serve`, on a temporary home and repository it removes when it stops.
  */
 import { mkdirSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
@@ -12,6 +13,8 @@ import { parseArgs } from 'node:util'
 import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { perform } from '@system/api'
 import { hostHome, serve, socketPath } from '@system/api/socket'
+import { probeNamespace } from '@system/work/processes'
+import { backupHome, BackupFailed } from '../src/backup.ts'
 import { handlers } from '../src/handlers.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
 import { acquireLock, LockHeld } from '../src/lock.ts'
@@ -26,6 +29,9 @@ const USAGE = `usage: host check    boot the Profile, print the state of every r
        host unit     print the systemd user unit that runs serve from this checkout or install, and exit
        host update [--to <rev>]
                      install a release (origin/main, or <rev>) in the Host home and switch the Host to it
+       host backup [--to <directory>] [--keep <n>]
+                     copy the store, attachments and settings, never a login, into a new directory of <directory>
+                     (<home>-backups), open the copy, and keep the newest <n> (7)
        host scratch --accounts <ref>[,<ref>...] [--works <n>]
                      serve this code on a temporary home and repository, with only these Accounts of the Host home and
                      at most <n> Works, and remove both when stopped
@@ -50,8 +56,16 @@ const trial = (() => {
     return { accounts, works: values.works === undefined ? Infinity : Number(values.works) }
   } catch { return undefined }
 })()
-const shaped = command === 'scratch' ? trial !== undefined : command === 'update' ? args.length === 1 || (args.length === 3 && to !== undefined) : args.length === 1
-if (!shaped || (command !== 'check' && command !== 'serve' && command !== 'unit' && command !== 'update' && command !== 'scratch')) {
+/** What `backup` was asked for; undefined when it was asked wrongly. */
+const copying = (() => {
+  if (command !== 'backup') return undefined
+  try {
+    const { values } = parseArgs({ args: args.slice(1), options: { to: { type: 'string' }, keep: { type: 'string', default: '7' } } })
+    return values.to === '' || !/^[1-9]\d*$/.test(values.keep) ? undefined : { ...(values.to === undefined ? {} : { to: values.to }), keep: Number(values.keep) }
+  } catch { return undefined }
+})()
+const shaped = command === 'backup' ? copying !== undefined : command === 'scratch' ? trial !== undefined : command === 'update' ? args.length === 1 || (args.length === 3 && to !== undefined) : args.length === 1
+if (!shaped || (command !== 'check' && command !== 'serve' && command !== 'unit' && command !== 'update' && command !== 'scratch' && command !== 'backup')) {
   process.stderr.write(USAGE)
   process.exit(2)
 }
@@ -78,6 +92,28 @@ if (command === 'update') {
     process.stderr.write(`host update: ${error instanceof UpdateFailed ? error.message : (error as Error).stack ?? String(error)}\n`)
     process.exit(1)
   }
+}
+
+if (copying) {
+  try {
+    process.stdout.write(`${JSON.stringify(await backupHome({ home: hostHome(), ...copying }))}\n`)
+    process.exit(0)
+  } catch (error) {
+    if (error instanceof LockHeld) {
+      process.stderr.write(`host backup: ${error.message}\n`)
+      process.exit(3)
+    }
+    process.stderr.write(`host backup: ${error instanceof BackupFailed ? error.message : (error as Error).stack ?? String(error)}\n`)
+    process.exit(1)
+  }
+}
+
+// Every command of an Attempt and of a Check runs in a process namespace of its own, so a Host that cannot make one does not start.
+try {
+  await probeNamespace()
+} catch (error) {
+  process.stderr.write(`host: ${(error as Error).message}. Attempts and Checks run in one of their own, so the Host does not start: install bubblewrap and allow unprivileged user namespaces (docs/operations/setup.md)\n`)
+  process.exit(1)
 }
 
 let scratch: Scratch | undefined

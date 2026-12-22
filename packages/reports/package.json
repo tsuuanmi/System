@@ -1,0 +1,11 @@
+{
+  "name": "@system/reports",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@system/api": "workspace:*",
+    "yaml": "catalog:",
+    "zod": "catalog:"
+  }
+}

@@ -378,6 +378,18 @@ importers:
         specifier: 'catalog:'
         version: 4.6.6
 
+  packages/reports:
+    dependencies:
+      '@system/api':
+        specifier: workspace:*
+        version: link:../api
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.6
+
   packages/runtime:
     dependencies:
       '@deepseek-ai/cordis':
@@ -444,6 +456,12 @@ importers:
       undici:
         specifier: 'catalog:'
         version: 7.30.5
+      yaml:
+        specifier: 'catalog:'
+        version: 2.9.1
+      zod:
+        specifier: 'catalog:'
+        version: 4.6.6
     devDependencies:
       '@deepseek-ai/dsh-app-boot':
         specifier: 'catalog:'

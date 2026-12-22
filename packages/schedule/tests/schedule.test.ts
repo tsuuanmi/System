@@ -31,11 +31,12 @@ test('settings refuse unknown fields, duplicate names, missing required fields a
   for (const bad of [
     { ...declaration, budget: 1 },
     ...['name', 'project', 'workflow', 'at'].map(key => Object.fromEntries(Object.entries(declaration).filter(([field]) => field !== key))),
-    ...[{ name: 'Bad' }, { name: 'a'.repeat(41) }, { name: 'a--b' }, { project: '../P' }, { round: 0 }, { round: 1.5 }, { round: '66' }, { tier: 'other' }].map(patch => ({ ...declaration, ...patch })),
+    ...[{ name: 'Bad' }, { name: 'a'.repeat(41) }, { name: 'a--b' }, { project: '../P' }, { round: 0 }, { round: 1.5 }, { round: '66' }, { tier: 'other' }, { workflow: 'brainstorm', reports: 3 }].map(patch => ({ ...declaration, ...patch })),
   ]) {
     assert.throws(() => service.validate({ schedules: [bad] }), (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `), JSON.stringify(bad))
     assert.throws(() => createSchedules({ schedules: [bad] }, io), (error: unknown) => error instanceof Error && error.message.startsWith(`Schedule ${bad.name ?? 'at index 1 (unnamed)'}: `), JSON.stringify(bad))
   }
+  for (const reports of [1, 2.5, '3']) assert.throws(() => service.validate({ schedules: [{ ...declaration, reports }] }), /^Error: Schedule nightly: reports: expected a whole number from 2 to 100/)
   assert.throws(() => createSchedules({ schedules: [declaration, declaration] }, io), /Schedule nightly: .*twice/)
   assert.doesNotThrow(() => service.validate({ schedules: [declaration] }))
 })
@@ -832,9 +833,12 @@ registerHooks({ resolve(specifier, context, next) {
   writeFileSync(join(questions, 'a.yml'), `title: Scheduled proposal\ngoal: 'FAKE {"mode":"text","text":"A proposal."}'\n`)
   writeFileSync(join(questions, 'c.yml'), `title: Another proposal\ngoal: 'FAKE {"mode":"text","text":"Another proposal."}'\n`)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TEST: stand-in\n', { mode: 0o600 })
+  mkdirSync(join(home, 'accounts', 'codex', '1'), { recursive: true })
+  writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), '{}')
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([
     { id: 'work', config: { workspaces: [{ name: 'P', path: home, check: { name: 'unused', run: 'node --test' } }] } },
-    { id: 'claude-code', config: { command: resolve(import.meta.dirname, '../../runtime/tests/fixtures/fake-claude.mjs'), root: attempts, accounts: [{ ref: 'claude-code/1', tokenRef: 'TEST', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }] } },
+    { id: 'claude-code', config: { command: resolve(import.meta.dirname, '../../runtime/tests/fixtures/fake-claude.mjs'), root: attempts, accounts: [{ ref: 'claude-code/1', tokenRef: 'TEST', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis'] }] } },
+    { id: 'codex', config: { command: resolve(import.meta.dirname, '../../runtime/tests/fixtures/fake-codex.mjs'), root: attempts, accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }] } },
     { id: 'schedule', config: { schedules: [
       { name: 'nightly', project: 'P', workflow: 'brainstorm', at: 'daily' },
       { name: 'trouble', project: 'P', workflow: 'brainstorm', at: 'wrong' },
@@ -934,6 +938,16 @@ registerHooks({ resolve(specifier, context, next) {
 
   const eventsPath = join(home, 'settings-events.jsonl')
   const events = (): { event: string; key?: string; work?: string }[] => readFileSync(eventsPath, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  // When the put-back fails too, what the row runs is not known: the config of before is reconciled when the file has it again.
+  const reconciles = () => events().filter(event => event.event === 'reconcile').length
+  const failed = reconciles()
+  writeFileSync(join(home, 'fail-reconcile'), 'twice')
+  changed.find((row: { id: string }) => row.id === 'schedule').config.schedules[0].at = 'monthly'
+  writeFileSync(patchPath, JSON.stringify(changed))
+  await waitFor(() => reconciles() === failed + 2, 'the edit and the put-back are both tried')
+  writeFileSync(patchPath, good)
+  await waitFor(s => s.settings?.reason === undefined, 'the config of before is accepted')
+  assert.equal(reconciles(), failed + 3, 'the row is reconciled to the config of before')
   const beforePending = JSON.parse(readFileSync(state, 'utf8'))
   const count = (await call(socketPath(home), 'work.list', {})).works.length
   const hold = join(home, 'hold-admission')
@@ -963,6 +977,29 @@ registerHooks({ resolve(specifier, context, next) {
   assert.equal(saved.last.firing, beforePending.next)
   assert.equal(saved.last.work, submissions[0]!.work)
   assert.equal(reloaded.schedules.find(entry => entry.name === 'nightly')!.last!.work, saved.last.work)
+
+  // The number of reports is a setting like the cadence: the next Firing after an edit asks for the new one.
+  const asks = join(home, 'projects', 'P', 'schedules', 'numbers')
+  mkdirSync(asks)
+  writeFileSync(join(asks, 'a.yml'), `title: Scheduled research\ndecides: A course\nevidence: Pages\ngoal: 'FAKE {"mode":"text","text":"A report."}'\n`)
+  const lanes: number[] = []
+  let asked: string | undefined
+  for (const [reports, year] of [[2, 7000], [4, 7001]] as const) {
+    const edit = JSON.parse(good)
+    edit.find((row: { id: string }) => row.id === 'schedule').config.schedules = [{ name: 'numbers', project: 'P', workflow: 'research', at: 'daily', reports }]
+    if (reports === 2) writeFileSync(join(home, 'now.json'), JSON.stringify('6999-01-01T00:00:00.000Z'))
+    const before = events().length
+    writeFileSync(patchPath, JSON.stringify(edit))
+    await waitFor(s => events().slice(before).some(event => event.event === 'reconcile') && s.schedules.length === 1 && s.schedules[0]!.nextAt === `${year}-01-01T00:00:00.000Z`, 'the number is applied live')
+    writeFileSync(join(home, 'now.json'), JSON.stringify(`${year}-01-01T00:00:00.000Z`))
+    const fired = await waitFor(s => s.schedules[0]?.last !== undefined && s.schedules[0].last.work !== asked && s.schedules[0].last.status !== 'running', 'the Schedule fires with its number')
+    asked = fired.schedules[0]!.last!.work
+    const ended = await call(socketPath(home), 'work.show', { work: asked })
+    assert.equal(ended.status, 'succeeded', ended.reason)
+    lanes.push(ended.steps.filter(step => step.id.endsWith('.report')).length)
+    assert.equal(fired.pid, child.pid)
+  }
+  assert.deepEqual(lanes, [2, 4])
 })
 
 

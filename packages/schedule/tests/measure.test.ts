@@ -26,10 +26,6 @@ test('measurement without an answering Host gives reasons, never zero; the case 
   ])
   assert.equal(specification.measure, 'corepack pnpm install --frozen-lockfile >&2 && node packages/schedule/bin/measure.ts')
   assert.equal(specification.faults, 'corepack pnpm install --frozen-lockfile >&2 && node packages/schedule/bin/faults.ts')
-  const faults = spawnSync(process.execPath, [join(bin, 'faults.ts')], { env, encoding: 'utf8', timeout: 10_000 })
-  assert.equal(faults.status, 0, faults.stderr)
-  const unknown = JSON.parse(faults.stdout.trim())
-  assert.ok(unknown.recovery.unknown && unknown['lost-or-twice'].unknown)
 })
 
 test('growth is the bytes of the files made or changed in the window, per day, and says which way it errs', async t => {

@@ -21,10 +21,10 @@ Host home other than `~/.system` has its own `current`. Each tool is also a comm
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
   as a cloud session, cannot call it. If the tools are missing, try `system host status`. If a call says
   `not connected`, tell the operator and stop.
-- **The repository is approved.** `development` and `investigate` run only in a repository the operator listed
-  on the Host; any other is refused by name. Commands of a Worker run without a sandbox, with the operator's
-  own access, so an approved repository holds no sensitive data. If this one does, do not ask for its
-  approval: do the work without System.
+- **The repository is approved.** `development`, `investigate` and `engineering` run only in a repository the
+  operator listed on the Host; any other is refused by name. Commands of a Worker run without a sandbox, with
+  the operator's own access, so an approved repository holds no sensitive data. If this one does, do not ask
+  for its approval: do the work without System.
 - **The work is committed.** A Worker starts from a commit (`ref`, by default `HEAD` of the repository path
   you give), so it sees nothing uncommitted.
 
@@ -32,7 +32,7 @@ Owner: `docs/decisions/ADR-0009-development-phase.md`.
 
 ## 2. What may a Task say?
 
-- A `research`, `attest` or `brainstorm` Task can go to outside websites. Put nothing private or sensitive in
+- A `research`, `attest`, `sort` or `brainstorm` Task can go to outside websites. Put nothing private or sensitive in
   it: no internal names, customer data or unpublished code. With `project`, its Memory goes along.
 - A `development` Task is shown whole on its pull request, which may be public.
 - No Task holds a secret. Name a credential; never paste it.
@@ -42,7 +42,7 @@ Owner: `docs/decisions/ADR-0010-task-and-pull-request.md`.
 ## 3. Write the Task
 
 The Worker does not see this conversation. It has the Task, the Project's Memory and, for `development`,
-`investigate` and `review`, a checkout. Write down what you know that it needs.
+`investigate`, `engineering` and `review`, a checkout. Write down what you know that it needs.
 
 | Workflow | Required fields | Optional fields | Submit with |
 | --- | --- | --- | --- |
@@ -50,12 +50,17 @@ The Worker does not see this conversation. It has the Task, the Project's Memory
 | `investigate` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints` | `repository`, maybe `ref` |
 | `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` | `project` required with `round`, otherwise optional |
 | `attest` | `title`, `report` | `decides`, `context`, `constraints` | maybe `project` |
+| `sort` | `title`, `goal`, `known`, `results` | `context`, `constraints` | maybe `project` |
 | `brainstorm` | `title`, `goal` | `context`, `constraints` | maybe `project` |
+| `engineering` | `title`, `case`, `since`, `until` | `context` | `repository`, maybe `ref` |
 | `review` | `title`, `reviews` (a Work ID) | `context` | neither `repository` nor `ref` |
 
 `decides` is what the answer would change; `evidence` is what counts as an answer and what does not.
+`sort` merges `results` into findings against `known` (one a line with ID and state) and reads no repository;
+`goal` says how to sort and the exact form of the answer.
 `round` is a pull request number; it needs a `project` whose workspace has a pull request destination.
 When the Work succeeds, the Host posts its result on that pull request, which may be public.
+`engineering` fits the question whether a running system keeps the limits of `cases/<case>.yml`, from `since` to `until`.
 
 - **One whole Task.** Split work only for a reason, such as parts that are independent.
 - **Each criterion is one the Worker can show by itself:** a test, a file and line, a command and what it
@@ -85,7 +90,7 @@ Owner: `docs/operations/work-and-clients.md`, "Write a Task" and "Ask for resear
 Call `work_submit` and keep the Work ID where a later session finds it. Follow the Work with `work_show`:
 `running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
-it back. The Host itself reopens a step it interrupted, once (`packages/work/README.md`).
+it back. A `work_submit` answered too late says in its error how to get the ID. The Host itself reopens a step it interrupted, once (`packages/work/README.md`).
 
 ## 5. Prove the result
 
@@ -122,9 +127,18 @@ Owner: `docs/operations/work-and-clients.md`, "Read a failed Worker's change".
 
 ## 7. When to ask the operator
 
-**Ask first**, once, with your recommendation: approving a workspace, adding an Account, a merge, a release or
-an update or restart of the Host, and anything that cannot be undone. The Host never merges. An answer the
-operator already gave for such a case stands.
+**Ask first**, once, with your recommendation: approving a workspace, adding an Account, a merge (unless
+`.agents/skills/orchestration/SKILL.md`, "Merge", lets you merge without asking), a release or
+an update or restart of the Host, and anything that cannot be undone. The Host never merges. Record the answer
+when it is given. A recorded answer stands for exactly its subject, also for the next Coordinator; when the head
+of a pull request moves or a release would take a commit the answer does not cover, ask again unless a standing
+rule covers it.
+
+Your notes for a Project are in `projects/<name>/` of the Host home (`~/.system/projects/<name>/` by default),
+under the name the Project has on the Host: `HANDOFF.md` for the work in progress, `coordinator.md` for what
+stays true for whoever coordinates.
+
+Owner: `docs/operations/work-and-clients.md`, "Record an operator's answer".
 
 **Do not ask** whether to submit a Work in an approved repository, which Workflow to use, or whether to read,
 review, repair or publish again: no operation of System waits for an approval. Decide, and say in your reply

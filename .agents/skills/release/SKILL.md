@@ -15,14 +15,20 @@ Put the whole batch to the operator as one question, before the first merge:
 
 - the pull requests, in merge order, each with what it changes for the operator
   and what is not proven yet;
-- the pull requests on `dev` since the last release that would go out with them;
+- every pull request on `dev` since the last release that would go out with them,
+  including those merged without asking under the [merge rule](../orchestration/SKILL.md#6-merge),
+  which spares only the question about the merge;
 - the trials still to run, with the limit of each (which Account, how many Works);
 - when you stop: a red Check, a failed trial, an update that went back.
 
 A yes covers the merges, `main` and `system update` for exactly that batch, and
 going back when the new release fails. Ask again only when the batch changes: a
-pull request joins or a trial gives a result the question did not foresee. Without
-a yes to the release, merge what was approved and stop at step 2.
+pull request joins, the head of one moves or a trial gives a result the question did
+not foresee.
+[Record the answer](../../../docs/operations/work-and-clients.md#record-an-operators-answer)
+in `HANDOFF.md`, naming each pull request with its head commit. That line covers the
+merges too: no pull request of the batch needs its own comment.
+Without a yes to the release, merge what was approved and stop at step 2.
 
 ## 2. Merge into `dev`
 

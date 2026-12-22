@@ -67,6 +67,32 @@ which inherits the original Work's branch.
 3. Keep the Work ID and admission receipt. If the call drops before the response,
    resolve the original request or look up the existing Work before resubmitting.
 
+### After a late answer
+
+A client waits 30 seconds for the Host. A `work.submit` answered later than that
+fails with `not_answering`, and the Host may still admit the Work. The error
+names no Work ID and says which of two steps gives it:
+
+- **Send exactly the same request again** when it has a `key`, when it names no
+  repository and no pull request (`research`, `attest`, `brainstorm`), or when
+  its `ref` is a full commit ID. The answer is that Work's ID, and it stays one
+  Work. If the request sent again is refused or late too, find the Work as
+  below. A keyed review or repair is one that can be refused: it is checked
+  against its pull request before the key is looked up, so a pull request merged
+  or closed since refuses it.
+- **Otherwise do not send it again.** Without a `key` the Host derives one from
+  the commit it reads, so a `HEAD`, a branch, a reviewed pull request or a
+  repaired branch that has moved since would start a second Work. Find the Work
+  as below.
+
+To find the Work, use `work.list`: among those admitted since the time the error
+gives, or earlier if the request was also sent before that, it is the one whose
+Task, named by `work.show` and read with `artifact.read`, is the one sent. A busy
+Host can take a while to admit it, so if none is there yet, look again; if it
+stays absent, ask the operator.
+
+A `key` of your own on every submission makes the first step the right one.
+
 ## Ask for research
 
 Research has two kinds. Use `research` to ask sources outside the project: pages
@@ -78,8 +104,15 @@ repository at a pinned commit. Both take a Task with required `title` (one line)
 
 For `research`, give Accounts the capabilities `research.investigate` and
 `research.synthesis` whose Workers can open pages: today the website Workers.
-Every provider with an Account that offers `research.investigate` writes one report,
-and at least two must: to add a source or take one away, change that capability, not the Workflow.
+By default every provider with an Account that offers `research.investigate` is asked for one report, and at least two reports are asked for:
+to add a source or take one away, change that capability, not the Workflow. To choose how many reports a research asks
+for, add `--reports <number>`, from 2, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
+Each report comes from another Account, of a provider not used yet as long as one can work, then of one already used; an
+Account that is out of quota, signed out or overloaded is replaced by the next ([how lanes are filled](../../packages/work/README.md#lanes)).
+Asking for more than there are able Accounts does not fail the Work: its `reason` says how many are missing.
+At least two reports by different Accounts are needed: with fewer Accounts the Host refuses the Work, and with fewer
+reports the Work fails and says how many there were. Different providers are preferred, not required: when all reports
+are by one provider, the Work's `reason` and its comment on a [round](#follow-research-on-a-round) say so and name it.
 To keep one Account writing the synthesis and have another step in when it cannot, name `research.synthesis`
 under `standby` on the second website Account ([settings](../../packages/website/README.md#the-rows)).
 System grants no extra tools to an Account ([Runtime tools](../../packages/runtime/README.md)).
@@ -102,7 +135,7 @@ Read either kind's last text Artifact through `work.show`'s `result` and `artifa
 Both reports open with what the sources support for `decides`, then an `Evidence:`
 line (`found`, `partly found` or `not found`), and close with `Findings`: proposals
 resting on supporting passages, or that no change is suggested. No program reads these lines.
-For research, the synthesis reads every provider's report with their citation blocks and
+For research, the synthesis reads every report, named by the Account that wrote it, with its citation block and
 keeps the found passages of the claims it keeps by label; a deterministic `quotations` step writes each
 passage and its address in its place. The deterministic
 [citation Workers](../../packages/verification/README.md#citation-workers) fetch public
@@ -120,17 +153,57 @@ submit `attest` with the report as `report`:
 each claim with the passage of its source, says which claims did not hold, and carries the
 citation block; absent words fail it as they fail `research`.
 
+To sort research results into findings without reading a repository, submit `sort`:
+`system work submit --workflow sort --task sort.yml`. The Task has `title`, `goal` (how to sort and the exact form of
+the answer), `known` (the findings already listed, one a line with ID and state, or that there are none), `results` (each
+under its Question and Work ID), and optionally `context` and `constraints`. It goes to an Account that offers
+[`findings.sort`](setup.md#let-an-account-sort-research-results), which can be a website Account: the Task, and with
+`--project` the Project's Memory, can go to outside websites, so put nothing private or sensitive in it. The result is
+the sorted text. It settles nothing that only the code can: the Worker is asked to mark such a finding as one to check, for `investigate`.
+
+### Read results in a repository of your own
+
+To read the results of many Topics as files, on one pull request a Topic in a private repository that is no
+workspace of the Host, list the repository in `reports.yml` in the Host home, name the Questions
+`<topic>--<question>.yml` and run the [`reports` command](../../packages/reports/README.md) from a timer.
+Read the pull request, edit it outside the markers if you like, and merge or close it yourself.
+
 ### Follow research on a round
 
 Research on one Topic, asked by a Schedule one Question a Work, is followed on one pull request: a Round. A Topic that serves a decision is closed when the decision is taken; one that watches something System depends on stays open. A
 Coordinator opens the round as any pull request to the workspace's base (for example one that holds the topic and its
 Questions) and gives its number as `round` in the Topic's [Schedule settings](execution-and-portability.md#schedule-as-a-coordinator), with `project` naming a workspace that has a
 `pullRequest` destination. Its Questions go in `<Host home>/projects/<project>/schedules/<name>/`; the Host writes the Round into each Task. For a hand submission, put `round` in the submitted Task. The Host refuses a round without either, and a `round` that is not the number of a pull request, written as digits or as a number. When a Work succeeds, the Host posts its stored result as one comment on that pull request: the first
-line names the Work and the research version, the list gives the Artifact IDs of the Task, each step's output and the
+line names the Work and the research version, the list gives the Artifact IDs of the Task, each step's output with who wrote it (a citation note also says whose report it is for) and the
 result, which `system artifact read --artifact <id>` opens on the Host that ran the Work. The comment refers to no issue, pull request or discussion of any project, so it adds nothing to their pages: an address is shown as code, and a short form such as `owner/name#12` makes the Host post the result as written in a fence. A result too long for a comment is cut at a line end after a note that names its Artifact. `work show` gives the
 comment's address; if the pull request was closed, reopen it and run `system work publish --work <id>`. The Host
 opens no pull request, commits nothing and never merges it: read it for its findings. Its Works are counted under
 `research` in the report and in no pull-request figure.
+
+## Judge a running system
+
+`engineering` answers whether a running system keeps the limits written for it, also when faults are injected.
+
+1. **Write the case and merge it** before the window it will judge, as `cases/<id>.yml`
+   ([format](../../packages/verification/README.md#engineering-workers)). Review its two commands as code that runs
+   as the operator: `measure` may only read the serving Host, and `faults` works on a scratch Host it starts itself.
+2. **Submit** with `system work submit --workflow engineering --repository <workspace> --ref <commit> --task judge.yml`,
+   naming the commit the system runs:
+
+   ```yaml
+   title: Does the system keep its limits
+   case: small
+   since: 2026-01-01T00:00:00Z
+   until: 2026-01-08T00:00:00Z
+   ```
+
+   One Account needs [`engineering.report`](setup.md#let-an-account-explain-an-engineering-result).
+3. **Read the table** at the start of `result`, not the report's words, for what holds. A Work that succeeded can say that
+   the case does not hold. For a limit `not measured`, the table gives the reason; the outputs of `measure` and `faults`
+   hold the end of what each command printed. The report's proposals are for you to turn into Tasks.
+
+A Work whose Host stops during a program step fails, because no second Worker offers that step: submit it again with
+another `--key`.
 
 ## Reopen and decide
 
@@ -144,7 +217,41 @@ opens no pull request, commits nothing and never merges it: read it for its find
 Handoff: give the next Coordinator the repository, Work ID, last observed event
 sequence and current Artifact/Verdict references when known. An earlier pass
 does not establish the verdict on another subject or policy. A Coordinator taking over
-must inspect current state. A handoff does not transfer authorization.
+must inspect current state. A handoff does not by itself transfer authorization:
+only a [recorded answer](#record-an-operators-answer) holds for the next
+Coordinator, for its subject alone.
+
+## Record an operator's answer
+
+A Coordinator writes an operator's answer down when it is given, with the time (date,
+time and zone) and the operator's words as they were said.
+
+| Answer to | Recorded in | It names |
+| --- | --- | --- |
+| A merge, outside a batch recorded as below | A signed comment on the pull request: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit the answer covers |
+| A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged |
+| A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
+| Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
+
+The `HANDOFF.md` line of a batch asked about before its merges also records the
+answer to those merges: none of its pull requests needs a comment of its own.
+
+The files are the [Coordinator notes](../../AGENTS.md#coordinator-notes). Each
+Project has its own, in `projects/<name>/` of the
+[Host home](../../packages/host/README.md#the-host-home), under the name the
+Project has on the Host. A pull request may be public: quote in the comment only
+what answers the question and may be published. Rely only on a comment posted from
+the account the Coordinator posts with.
+
+A recorded answer holds for the next Coordinator for exactly its subject and no
+wider: a merge answer for that pull request at that head, a release answer for that
+commit or that batch, a standing rule for what it says until the operator changes
+it. A yes is not a yes to the next pull request, a later commit or a step it did
+not name, and a no holds the same way. When the head has moved, from a repair or any other push, the
+merge answer no longer covers the pull request: read the new head, then ask again
+and record the new answer, unless a standing rule covers it. A release of a commit
+the answer does not cover is asked again in the same way. An answer that is not
+recorded as above is asked again.
 
 ## Read a failed Worker's change
 
@@ -202,9 +309,11 @@ minutes and cost when supplied.
    its remote head, including human commits. A passed repair pushes to that branch
    and posts one comment with its own Task and evidence. If the branch moved after
    admission, a plain push is refused; submit a new repair. Nothing is forced.
-5. When the check named `check` has passed and no conversation is open, the
-   Coordinator marks the pull request ready and squash-merges it. The Host never
-   merges, deletes a remote branch, or edits or closes a pull request.
+5. When the check named `check` has passed and no conversation is open, and either
+   the [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows the
+   merge or the operator said yes to it, the Coordinator marks the pull request
+   ready and squash-merges it. The Host never merges, deletes a remote branch,
+   or edits or closes a pull request.
 
 A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft

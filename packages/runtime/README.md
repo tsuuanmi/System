@@ -15,7 +15,7 @@ service, which holds the token of each Account; and on
 
 | Path | What it is |
 | --- | --- |
-| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change or for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
+| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change or for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure shared prompt, exported as `@system/runtime/prompt` and re-exported by `index.ts`; the CLI and website Workers use it without sharing their execution code. |
@@ -191,6 +191,67 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and System's commit identity. Nothing else of the Host's. |
 | An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get neither: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets the token before each command, and the Read and Edit tools are refused the directory. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` stays the operator's, so a command finds the same toolchain on every Account. |
 
+### The process namespace
+
+The CLI of an Attempt, and so every command its Worker runs, is in a process
+namespace of its own, whatever the `sandbox` setting. bubblewrap makes it
+(`inNamespace` in `work/src/processes.ts`), and the [Check](../verification/README.md#what-a-run-does),
+the commands of a case and `muse-cli` get theirs the same way. A command in it sees and signals only the processes of its own
+Attempt: `ps`, `pkill` and `kill` find none of another Attempt, of a Check or of the
+Host.
+
+- It separates processes and nothing else. **It is no file or network containment**:
+  the files, the network, the environment and the user are the same, and so are the
+  sockets under `/run`. A command can still reach the serving Host, or a service that
+  acts for it, through a socket.
+- What a command leaves running ends with it: the kernel kills the namespace when its
+  first process, a shell that waits for the command, ends.
+- The machine sees every process inside, with its Attempt mark, so a cancel, the time
+  limit and the [settlement](#settlement-after-a-restart) work from outside. On a
+  cancel the command gets TERM and its grace. Inside, a process has another ID than
+  outside.
+- Process IDs start again in each namespace, so they repeat across Attempts and Checks:
+  two commands can both see 2 as `$$`. A tool that names a file or a socket in a shared
+  `/tmp` by its process ID can meet that of another Attempt or Check that runs at the
+  same time. `mktemp` and `mkdtemp` make names that do not repeat.
+- No new privileges can be gained inside: `sudo` and other setuid programs do not
+  work, and files of other users show the owner `nobody`.
+- A CLI that is missing ends the Attempt with exit status 127 and `not found`; one
+  ended by a signal has the exit status 128 and the signal's number. How a Check and a
+  command of a case say it: [verification](../verification/README.md#what-a-run-does).
+- `systemd-run --user --scope` fails inside: the service manager reads the process
+  ID as one of the machine ("Process 2 is a kernel thread, refusing") and could take
+  another process for it. The DSH subprocess service of a Host started inside then
+  falls back to process groups, as the tests do in a Check. Neither a Worker nor a
+  Check is given `XDG_RUNTIME_DIR`, without which the user's service manager is not
+  found.
+- Where the namespace cannot be made, the Host does not start and says why
+  ([setup guide](../../docs/operations/setup.md#when-something-fails)). If it stops
+  working later, the Attempt fails; nothing runs without it. A Check and a command of a
+  case try a namespace first, because the exit status of bubblewrap itself would read as
+  theirs ([verification](../verification/README.md#what-a-run-does)).
+
+What the serving Host starts outside a namespace:
+
+- bubblewrap itself, which stays the parent of each namespace.
+- Its own `git` calls, and whatever the configuration of the repository or of the
+  operator makes them run. Hooks, signing and `fsmonitor` are turned off. **Filter
+  drivers are not**: a `filter.<name>.clean`, `smudge` or `process` runs when the Host
+  checks a commit out or captures what a Worker left. A fetch or push also runs the
+  credential helper and ssh command configured for it. So a program that a command in
+  an Attempt names in the repository's configuration, which it can write with the
+  sandbox off, runs outside the namespace.
+- `gh`, for pull requests.
+- `systemd-analyze`, which reads the calendar of a Schedule.
+- `chmod`, before a checkout is removed.
+- The `systemd-run` and `systemctl` calls of the DSH subprocess service.
+- The Codex quota reading (`codex app-server`), which runs no command of a Worker.
+
+The commands an operator runs, such as `system update` with its `git`, `pnpm` and
+`systemctl`, are outside too.
+
+Each start costs about 60 ms (bubblewrap 0.4.0, Linux 5.4).
+
 ### Seen with the real CLI
 
 Claude Code 2.1.353, `--model haiku`, throwaway repositories, 2026-12-19, with the
@@ -250,7 +311,8 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 
 ### Known limits
 
-- A process that clears its environment is invisible to the Attempt mark. Settlement
+- A process that clears its environment is invisible to the Attempt mark; it ends with
+  the [process namespace](#the-process-namespace) it is in. Settlement
   requires Linux `/proc`; without it the answer is false. A process that hides its
   environment from its own user is not seen. The mark is cleanup identity, not
   containment against a hostile process.

@@ -1,4 +1,4 @@
-import { ATTEMPT_ENV } from '@system/work/processes'
+import { ATTEMPT_ENV, inNamespace } from '@system/work/processes'
 /**
  * One Attempt of a Worker, whatever the Runtime: one turn in a worktree or an empty directory,
  * the change captured as one exact commit or the text returned, and the cleanup. Also the process helper, over DSH's
@@ -183,7 +183,8 @@ const MAX_STDOUT_BYTES = 64 * 1024 * 1024
 const MAX_STDERR_BYTES = 64 * 1024
 /** Appended to a stdout that was cut at the limit, so a reader never mistakes the tail for the whole. */
 const CAPTURE_CUT_MARKER = '[... truncated at 64 MiB capture limit ...]'
-const DRAIN_MS = 5_000
+/** Longer than the grace: on an abort bubblewrap ends first, and the command may use all of its grace before the worktree goes. */
+const DRAIN_MS = 6_000
 
 export interface SpawnSpec {
   argv: string[]
@@ -207,16 +208,16 @@ export interface Spawned {
 }
 
 /**
- * A process over the DSH subprocess service, which owns its process group: abort or exit ends the whole group. Output is
- * bounded (64 MiB of stdout, 64 KiB of stderr). After the child exits its group gets a bounded time to empty, and what a
- * leaked process still holds is terminated, never waited for.
+ * A process in a process namespace of its own, over the DSH subprocess service, which owns its process group: abort or
+ * exit ends the whole group. Output is bounded (64 MiB of stdout, 64 KiB of stderr). After the child exits its group gets
+ * a bounded time to empty, and what a leaked process still holds is terminated, never waited for.
  */
 export function spawn(subprocess: SubprocessRuntime, spec: SpawnSpec): Spawned {
   // The service passes on the parent environment minus sensitive names, and a key set to undefined removes one.
   const env: NodeJS.ProcessEnv = { ...spec.env }
   for (const key of Object.keys(process.env)) if (!(key in spec.env)) env[key] = undefined
   const handle = subprocess.spawn({
-    argv: spec.argv,
+    argv: inNamespace(spec.argv),
     cwd: spec.cwd,
     env,
     signal: spec.signal,

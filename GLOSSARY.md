@@ -10,7 +10,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Task | The unit of work: the request a Work carries, pinned when it is submitted. It states a goal and its Acceptance criteria, in the form its Workflow asks for. A plan that was not submitted is not a Task. |
 | Acceptance criterion | One requirement of a Task, under an ID that stays the same. A Worker reports each as met, unmet or blocked, with its evidence. That report is the Worker's statement, not a Verdict. |
 | Repair | A Task that names an earlier Work and continues from its result, to fix what a review or a run found. |
-| Finding | One thing a review, a run or either kind of research saw that would change something: what was seen, where, and what it would change. It is a statement, not a Verdict. A Finding on a pull request is answered by a Repair or set aside by the Coordinator; a Finding about System waits for the evidence that [admits a change](docs/requirements/philosophy.md#add-on-evidence). |
+| Finding | One thing a review, a run or either kind of research saw that would change something: what was seen, where, and what it would change. It is a statement, not a Verdict. An important Finding on a pull request is answered by a Repair and a new review, or by the operator when it is disputed; the Coordinator may set aside a minor one; a Finding about System waits for the evidence that [admits a change](docs/requirements/philosophy.md#add-on-evidence). |
 | Replay | A recorded Task run again on its base commit, as a Work that is never published. It carries a label, and the report counts it apart by that label. |
 | Workflow | A versioned configuration of steps, dependencies and checks. It says what a Task for it must hold. A Task need not be split into multiple steps. |
 | Project | An approved workspace under a name, with its Check and its Memory. |
@@ -20,7 +20,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Research | Asking sources for a decision. `research` asks outside sources opened on the web; `investigate` asks the project's own repository at a pinned commit. Both return a text with evidence and Findings. |
 | Topic | A set of Questions that serve one decision or watch one thing a Project depends on. |
 | Round | The pull request a Topic's research results are posted on. |
-| Schedule | A Topic's Questions asked in order at a declared cadence, for one Project. |
+| Schedule | A Topic's Questions, or those of several Topics, asked in order at a declared cadence, for one Project. |
 | Firing | One turn of a Schedule. |
 | Question | One Task file of a Schedule. |
 | Attempt | One execution of a step by a Worker or Verifier. |
@@ -29,6 +29,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Preflight | Feedback from a check run during an Attempt. It does not replace evidence on the integration candidate. |
 | Gate | Policy that prevents a protected transition until its required evidence or Approval exists. |
 | Guardrail | A bound on behavior, such as a protective check or enforced permission. Record which one missed a defect rather than treating it as an operator Approval. |
+| Case | A file of a repository that names one running system, the limits it must keep and the commands that measure it and inject faults. The `engineering` Workflow judges it. |
 | Verifier | A component that evaluates an Artifact against stated criteria. Judging a report's citations is one example; a Verifier is not a Check. |
 | Verdict | The recorded result of a Check or a Verifier for the exact subject, criteria and version. A Check Verdict covers its Check only; a result without an applicable Verdict is unverified, not passed. |
 | Approval | An Operator's recorded decision on a pending action, bound to the exact subject it covers. |
@@ -40,7 +41,8 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Worker | An eligible executor; it may use an account, model, deterministic tool or runtime. |
 | Runtime | The tool that executes an Attempt, such as a coding-agent CLI or a browser session. |
 | Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It is observed at a time and goes stale. |
-| Provider | Who answers a Worker's steps, such as Google, OpenAI or DeepSeek: the part of the Worker's ref before the slash, as in `gemini-website/2`. Steps of one Work that ask for the same capability are answered by different Providers. |
+| Provider | Who answers a Worker's steps, such as Google, OpenAI or DeepSeek: the part of the Worker's ref before the slash, as in `gemini-website/2`. Steps of one Work that ask for the same capability are answered by different Providers; a pool's [lanes](packages/work/README.md#lanes) prefer that. |
+| Lane | One of the parallel members of a Workflow's pool, such as one report of a `research` with its citation note. Any able Account takes it, and no two lanes of a pool have the same Account. |
 | Headroom | How much of an Account's quota is left: what the fullest window of its Quota reading leaves. A step goes to the Account whose login runs the fewest Attempts, and among those first to one whose week is about to reset, then to the one with the most ([routing](packages/work/README.md#routing)). |
 | Slot | Room on a Host for one Attempt of a Worker to run. The `work` row sets any positive whole number of Slots, default 1; a Check takes none. |
 | Machine | A computer that supplies execution resources to Workers. |

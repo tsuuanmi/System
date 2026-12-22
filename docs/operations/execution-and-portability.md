@@ -71,22 +71,26 @@ in order, for one Project, through the same admission as `work.submit`.
         round: 66
         at: "*-*-* 0/3:00:00"
         tier: standard
+        reports: 4
 ```
 
-The Project must be an approved workspace of this Host. `round` and `tier` are
-optional; a Round needs the Project's pull request destination. Use one Schedule
+The Project must be an approved workspace of this Host. `round`, `tier` and `reports` are
+optional; a Round needs the Project's pull request destination, and `reports` is [how many reports](work-and-clients.md#ask-for-research)
+each research asks for. An edited number holds from the next Firing; a retry keeps the number of its first try. Use one Schedule
 per Topic. A Schedule name is unique, 1 to 40 lowercase letters or digits with
 single hyphens. Unknown keys, duplicate names and missing `name`, `project`,
 `workflow` or `at` refuse the row with the Schedule named. Settings are read at
 Host startup and the running Host applies edits to the `schedule` row's config
-within a few seconds; the Profile's default list is empty. Other rows and row
-lifecycle changes wait for a restart. `host.status.settings.pendingRestart` names
+within a few seconds; the Profile's default list is empty. The
+[host package](../../packages/host/README.md#edits-while-the-host-serves) says which
+edits of other rows wait for a restart; `host.status.settings.pendingRestart` names
 them. A refused Schedule config or invalid YAML leaves the active Schedules
 running; `host.status.settings.reason` names the refusal until the file is fixed.
 
 **Write Questions.** Put `.yml` Task files of that Workflow in
 `<Host home>/projects/System/schedules/system-dependencies/`. Names determine
-order. At each Firing the Host rereads the files and asks the first name after the
+order. Names of the form `<topic>--<question>.yml` let one Schedule carry many Topics
+whose results go to files ([reports](../../packages/reports/README.md)). At each Firing the Host rereads the files and asks the first name after the
 last admitted Question, starting again after the last. New or changed files need
 no restart. A Schedule's `round` is written into each Task: its Question files
 must not hold `round` themselves. To try a Question by hand, use
@@ -95,7 +99,7 @@ For a hand trial that should post on a Round, submit a separate Task file with
 that `round` in it.
 
 **A Firing.** The Host waits for the time systemd reports for `at` in the machine's
-time zone. It submits with the Schedule's Project, Workflow and tier under
+time zone. It submits with the Schedule's Project, Workflow, tier and number of reports under
 `schedule/<name>/<firing>`, storing the whole request before admission. A matching
 receipt moves the position. An uncertain answer keeps the request and key, so
 sending it again finds the same Work. An uncertain admission is tried again

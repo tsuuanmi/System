@@ -8,7 +8,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { parse } from 'yaml'
 import { ApiError, operations, type Params, type Result } from '@system/api'
 import { hostHome } from '@system/api/socket'
-import { workIdOf, type WorkService } from '@system/work'
+import { reportsRefusal, workIdOf, type WorkService } from '@system/work'
 
 interface Declaration {
   name: string
@@ -17,6 +17,7 @@ interface Declaration {
   at: string
   tier?: Params<'work.submit'>['tier']
   round?: number
+  reports?: number
 }
 interface Io {
   home: string
@@ -34,13 +35,15 @@ function validateSchedules(raw: unknown): Declaration[] {
     const label = isMap(value) && typeof value.name === 'string' ? value.name : `at index ${index + 1} (unnamed)`
     const refuse = (reason: string): never => { throw new Error(`Schedule ${label}: ${reason}`) }
     if (!isMap(value)) return refuse('expected a map')
-    for (const key of Object.keys(value)) if (!['name', 'project', 'workflow', 'at', 'tier', 'round'].includes(key)) refuse(`unknown field ${key}`)
+    for (const key of Object.keys(value)) if (!['name', 'project', 'workflow', 'at', 'tier', 'round', 'reports'].includes(key)) refuse(`unknown field ${key}`)
     for (const key of ['name', 'project', 'workflow', 'at']) if (typeof value[key] !== 'string' || !value[key].trim()) refuse(`${key} is required, a non-empty string`)
     if (typeof value.name !== 'string' || value.name.length > 40 || !/^[a-z0-9]+(-[a-z0-9]+)*$/.test(value.name)) refuse('name must be 1 to 40 lowercase letters or digits with single hyphens')
     if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(value.project as string)) refuse('project must be a Project name')
     if (!operations['work.submit'].params.shape.workflow.safeParse(value.workflow).success) refuse('workflow must name a Workflow')
     if (!operations['work.submit'].params.shape.tier.safeParse(value.tier).success) refuse('tier must be economy, standard or frontier')
     if (value.round !== undefined && (typeof value.round !== 'number' || !Number.isSafeInteger(value.round) || value.round < 1)) refuse('round must be a positive whole number')
+    const wrong = value.reports === undefined ? undefined : reportsRefusal(value.workflow as string, value.reports)
+    if (wrong !== undefined) refuse(wrong)
     if (names.has(value.name as string)) refuse('name is used twice')
     names.add(value.name as string)
     return value as unknown as Declaration
@@ -285,7 +288,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     if (!isMap(task)) throw new Error(`${path}: Question must be a YAML map`)
     if (plan.round !== undefined && 'round' in task) throw new Error(`${path}: Question holds round beside the Schedule's round`)
     return { file, request: {
-      workflow: plan.workflow, project: plan.project, ...(plan.tier === undefined ? {} : { tier: plan.tier }),
+      workflow: plan.workflow, project: plan.project, ...(plan.tier === undefined ? {} : { tier: plan.tier }), ...(plan.reports === undefined ? {} : { reports: plan.reports }),
       task: { ...task, ...(plan.round === undefined ? {} : { round: String(plan.round) }) },
     } }
   }

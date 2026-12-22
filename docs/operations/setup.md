@@ -21,7 +21,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | Linux | | The only platform exercised so far. |
 | Node.js | 24.22.3 or a later 24 release | The floor DSH declares. `.nvmrc` names the line. |
 | Corepack | the one shipped with Node | Provides the pnpm version named in `package.json`. |
-| bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Only for the sandbox, which is off in the Development phase, and for the tests of it that `pnpm check` runs. `bwrap --ro-bind / / true` must exit 0. |
+| bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Every Attempt and Check runs in a [process namespace](../../packages/runtime/README.md#the-process-namespace) it makes, so a Host does not start without it; the sandbox uses it too. `bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0. |
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
@@ -70,7 +70,7 @@ with one entry for each row the
    runs per home; a second one exits 3. For a Host that outlives the shell, see
    [Install the Host](#install-the-host).
 
-3. **Call it**, from the command line or from a Claude Code session. Write `task.yml`:
+3. **Call it**, from the command line or from a [Coordinator](#connect-a-coordinator) session. Write `task.yml`:
 
    ```yaml
    title: Add the parser
@@ -170,14 +170,17 @@ to that home before starting.
    preventing startup. The [`work` package](../../packages/work/README.md#config)
    owns the schema.
 
-Only the `schedule` row's config is applied live from `cordis.patch.yml`, within a
-few seconds, including changes to `at`, additions and removals. It does not
-interrupt running Work. Other rows (including `work` and Accounts), and row
-lifecycle changes, require the trial and restart below.
-`system host status` reports their row names in `settings.pendingRestart`; after
-a restart that list is empty. Invalid YAML or a refused Schedule config leaves
-the active Schedules running and reports `settings.reason` until the file is fixed.
-See [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
+The `work` row, which holds the workspaces, needs the trial and restart below. So
+does every edit that [does not apply live](../../packages/host/README.md#edits-while-the-host-serves).
+The config of the `schedule` row and of the Worker rows (`claude-code`, `codex` and
+the website rows, with their Accounts) applies within a few seconds and interrupts
+no running Work.
+`system host status` names the rows that wait for a restart in
+`settings.pendingRestart`; after a restart that list is empty. Invalid YAML changes
+nothing, a refused row goes on as it was, and `settings.reason` says why until the
+file is fixed.
+See [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator)
+and [Add an Account](#add-an-account).
 
 3. **Try the settings before the restart.** Run the installed release's launcher
    directly: the installed `system` launcher fixes its Host home, so overriding
@@ -294,7 +297,11 @@ an Account is out of quota.
            models: { economy: haiku, standard: sonnet, frontier: opus }
    ```
 
-4. **Restart the Host and look.** `pnpm --silent system worker list` names each
+4. **Look.** The running Host applies the edit within a few seconds, without a
+   restart and without interrupting an Attempt; a change or a removal of an Account
+   applies the same way. When it does not show, `system host status` says why in
+   `settings.reason`. Removing the last Account of the `claude-code` row puts its
+   Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
    asked, `over` the quota ceiling until a time, or `signed-out`) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
@@ -328,7 +335,7 @@ uses your own `~/.codex`.
            models: { economy: <model>, standard: <model>, frontier: <model> }
    ```
 
-3. **Restart the Host and look**, as above. `worker list` shows a Codex
+3. **Look**, as above. `worker list` shows a Codex
    Worker's reading, a `five_hour` and a `seven_day` window with the share used
    and when it resets, and a step goes to the Account that runs the fewest Attempts, then to one whose week resets within 48 hours, then to the one with the most headroom
    ([routing](../../packages/work/README.md#routing)).
@@ -376,11 +383,29 @@ one ([the row](../../packages/website/README.md#muse)).
            capabilities: [brainstorm.idea]
    ```
 
-4. **Restart the Host and look**, as above.
+4. **Look**, as above.
 
 Muse is a personal agent: whatever apps the Account has connected (mail,
 calendars, payments) it can act on, and a Task's text reaches it. Use an Account
 with no connected apps.
+
+### Renew a login
+
+Store the new token or cookie under the same credential name, or sign in again into
+the same directory. An Account that carries no mark uses it from its next Attempt.
+An Account already marked stays marked: `signed-out` for 10 minutes, `over` (out of
+quota) for 30 minutes or until its window resets if that is sooner, and for a
+Worker that cannot say its quota, such as a website one, until the reset, 5 hours
+when the service gave none. Meanwhile a step goes to another capable Account or
+waits while one is busy; with none left the step fails, and a failed step ends its
+Work unless a pool can go on without it.
+
+To use the login sooner, remove the Account from its row in `cordis.patch.yml` and
+add it back, as two edits: save the removal, see that `system worker list` no
+longer names the Account, then save it again. Editing another Account keeps the
+mark. While the `claude-code` row lists no Account, its steps can go to your own
+login. The [host README](../../packages/host/README.md#edits-while-the-host-serves)
+states what an edit keeps.
 
 ## Give a Project its Memory
 
@@ -425,8 +450,8 @@ recommends one course.
            capabilities: [develop.implement, brainstorm.idea, brainstorm.synthesis]
    ```
 
-   A Codex Account takes the same field. Restart the Host; `worker list` shows
-   what each Worker offers. For a [review](work-and-clients.md#ask-for-a-review), give
+   A Codex Account takes the same field. The edit applies without a restart;
+   `worker list` shows what each Worker offers. For a [review](work-and-clients.md#ask-for-a-review), give
    the capability `review.finding` to at least two Accounts, or to one that never
    writes: every Account of a Host may write, and a review goes only to a login that
    wrote no Attempt of the change it reads.
@@ -473,6 +498,44 @@ The [`work`](../../packages/work/README.md#workflows) package owns the Workflow,
 and [`runtime`](../../packages/runtime/README.md#the-attempt) what an Attempt of a
 text step is.
 
+## Let an Account explain an engineering result
+
+The program steps of the `engineering` Workflow need no setting. Its `report` step goes only to an Account that offers
+`engineering.report`, and until one does the Host refuses the Workflow. Add the capability in `cordis.patch.yml` to a
+Claude Code or Codex Account, whose Worker reads a checkout:
+
+```yaml
+- id: claude-code
+  config:
+    accounts:
+      - ref: claude-code/2
+        tokenRef: CLAUDE_CODE_OAUTH_TOKEN_2
+        capabilities: [develop.implement, engineering.report]
+```
+
+Restart the Host; `worker list` shows the capability. Then [submit a Work](work-and-clients.md#judge-a-running-system).
+
+## Let an Account sort research results
+
+The `sort` Workflow merges research results given in its Task into findings and says which are new. Its step reads no
+repository, so any Account whose Worker writes a text can take it, and no Account offers `findings.sort` by default:
+until one does the Host refuses the Workflow. The input is text from outside, so give it to website Accounts and not to a
+coding agent. Add it in `cordis.patch.yml`, keeping what an Account already offers, here a Muse
+Account, which must be one [with no connected apps](#a-muse-account):
+
+```yaml
+- id: muse-website
+  config:
+    accounts:
+      - ref: muse-website/1
+        cookiesRef: MUSE_WEBSITE_COOKIES_1
+        command: /home/<you>/.local/bin/muse-cli
+        capabilities: [brainstorm.idea, findings.sort]
+```
+
+The edit applies without a restart; `worker list` shows the capability. A `sort` Task given to a website Account goes to
+that website. Then [submit a Work](work-and-clients.md#ask-for-research).
+
 ## Install the Host
 
 A Host that carries Works runs from an **install** in the Host home, not from a
@@ -489,12 +552,8 @@ branch without changing what the Host runs. Linux with systemd only.
    the unit keeps that `PATH`, and a Worker's commands and the Check run with it.
    Reload systemd, enable and start the unit, and let it run without a login.
 4. **Look.** `root` in the Host's status is the release it runs from.
-5. **Link the skill `system`** for Claude Code, so that a session of any repository
-   learns [how to use System](../../packages/mcp/README.md#what-is-here). The link goes
-   through `current`, so it follows each update and each way back. Do not link it in
-   `~/.agents/skills`: a Codex Worker is offered the personal skills there
-   ([runtime](../../packages/runtime/README.md#known-limits)), and this one is
-   for a Coordinator. A Claude Code Worker is offered no personal skill.
+5. **[Connect a Coordinator](#connect-a-coordinator)**, so that a session of any
+   repository can use the Host.
 
 ```sh
 pnpm --silent host update
@@ -505,9 +564,6 @@ systemctl --user daemon-reload
 systemctl --user enable --now system-host    # `restart` when a unit of that name already runs
 loginctl enable-linger "$USER"
 system host status
-claude mcp add --scope user system -- ~/.local/bin/system mcp
-mkdir -p ~/.claude/skills
-ln -sfn ~/.system/current/packages/mcp/skills/system ~/.claude/skills/system
 journalctl --user -u system-host
 ```
 
@@ -522,6 +578,96 @@ What to know about the unit:
 | Restart | `systemctl --user restart system-host` stops the running Attempt and its Work ends `failed`. Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again after a crash, 5 times in 5 minutes at most. It does not after a usage error (exit 2) or when a Host already serves the home (exit 3). |
 | Remove | `systemctl --user disable --now system-host`, then delete the unit file. The install is `source`, `releases`, `current` and `bin` in the Host home. |
+
+### Connect a Coordinator
+
+A Coordinator is a session of a client on the Host's machine. It needs the MCP
+server, the skill `system` ([what it holds](../../packages/mcp/README.md#what-is-here))
+and a setting that makes the client ask before it runs a command. Do this for each
+client you use. The skill is reached through `current`, so it follows each update
+and each way back.
+
+**Claude Code.** Register the server and link the skill:
+
+```sh
+claude mcp add --scope user system -- ~/.local/bin/system mcp
+mkdir -p ~/.claude/skills
+ln -sfn ~/.system/current/packages/mcp/skills/system ~/.claude/skills/system
+```
+
+To be asked, start in Manual mode, with this in `~/.claude/settings.json`
+([permission modes](https://code.claude.com/docs/en/permission-modes)):
+
+```json
+{ "permissions": { "defaultMode": "default" } }
+```
+
+**Antigravity CLI.** Register the server, which writes
+`~/.gemini/config/mcp_config.json`, and link the skill into its
+[personal skills](https://antigravity.google/docs/skills/):
+
+```sh
+agy mcp add system ~/.local/bin/system mcp
+mkdir -p ~/.gemini/config/skills
+ln -sfn ~/.system/current/packages/mcp/skills/system ~/.gemini/config/skills/system
+```
+
+With Antigravity CLI 1.6.1, a session has loaded a repository's `AGENTS.md` and
+`.agents/skills`, called the server and read its instructions. With 1.6.x, a
+session in print mode has loaded the skill `system` from the personal skills folder
+and followed it.
+
+Without settings the CLI can start in the mode `auto`, which can run commands
+outside its sandbox without asking. With these in
+`~/.gemini/antigravity-cli/settings.json` a command asks first, and each allow rule
+lets one reading tool run without asking
+([settings](https://antigravity.google/docs/cli/settings/)):
+
+```json
+{
+  "agentMode": "",
+  "toolPermission": "request-review",
+  "enableTerminalSandbox": true,
+  "permissions": { "allow": ["mcp(system/work_show)", "mcp(system/work_list)"] }
+}
+```
+
+In a session of Antigravity CLI 1.6.x on 2026-12-22 with these settings, the
+command `date` and the server's `work_submit` both asked before they ran. In print
+mode, where nobody can answer, both were refused.
+
+**Codex CLI.** No Codex session has coordinated a Work. Registering the server has
+been tried, and `codex mcp get` reads the approval mode below back; a session that
+calls the server, reads the skill or asks before a command or a tool has not.
+
+```sh
+codex mcp add system -- ~/.local/bin/system mcp
+```
+
+The skill is for a Coordinator. A Claude Code Worker is offered no personal skill,
+but a Codex Worker is offered those in `~/.agents/skills`
+([runtime](../../packages/runtime/README.md#known-limits)), so do not link the skill
+there. Instead, tell the Coordinator to read
+`~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to
+System, in your first message or in `~/.codex/AGENTS.md`, which Codex reads from
+its own home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)).
+The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
+
+To be asked before a command, mark the project untrusted in `~/.codex/config.toml`
+and set no `approval_policy`, which would override it. Commands then ask unless an
+execution-policy rule allows them, and the project's own `.codex/` configuration is
+not loaded ([approvals](https://learn.chatgpt.com/docs/agent-approvals-security)).
+The setting is one entry for each directory, so add one for each directory you
+coordinate in:
+
+```toml
+[projects."/path/to/project"]
+trust_level = "untrusted"
+```
+
+For the server's tools, add `default_tools_approval_mode = "writes"` to the
+`[mcp_servers.system]` table that `codex mcp add` wrote: it asks for the tools that
+are not marked read-only ([MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)).
 
 ## Update and go back
 
@@ -556,7 +702,9 @@ It prints `{ "release", "previous", "restarted" }` and keeps two releases: the
 one `current` names and the one before it, which is what `--to` goes back to
 without a new install. An update switches code only. It never reads or rewrites
 the store, so going back to a release that cannot read what a newer one wrote is
-not made safe by it ([Recovery and releases](recovery-and-releases.md)). Add a
+not made safe by it ([Recovery and releases](recovery-and-releases.md)). A store with a
+`research` version 8 Work, finished or unfinished, cannot be opened by an older
+release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,
 `codex`) reject unknown config keys: a row that rejects its config does not mount,
@@ -597,6 +745,57 @@ release that reads the value.
 The [host package](../../packages/host/README.md#the-host-home) owns the layout
 of the install and the exit statuses.
 
+## Back up every day
+
+`system backup` copies what the Host knows into a new directory of
+`~/.system-backups` and keeps the newest 7; the Host goes on serving.
+[What the copy holds](../../packages/host/README.md#backup) and
+[how to restore one](recovery-and-releases.md#back-up-and-restore) have their own
+places. A copy on the same disk does not survive the loss of that disk: add
+`--to <directory>` on another one. It holds no login.
+
+A systemd user timer runs it every day. Write
+`~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`
+on the `ExecStart` line when you want others than the defaults:
+
+```ini
+[Unit]
+Description=Back up the System Host home
+
+[Service]
+Type=oneshot
+ExecStart=%h/.system/bin/system backup
+```
+
+and `~/.config/systemd/user/system-backup.timer`:
+
+```ini
+[Unit]
+Description=Back up the System Host home every day
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+`Persistent=true` makes up a day the machine was off. Enable the timer, run one
+backup now and read its line of JSON:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now system-backup.timer
+systemctl --user start system-backup.service
+journalctl --user -u system-backup -n 20
+systemctl --user list-timers system-backup.timer
+```
+
+`loginctl enable-linger`, as for the [Host's unit](#install-the-host), lets it
+run without a login. A failed backup leaves the unit `failed`
+(`systemctl --user status system-backup`) and every older copy in place.
+
 ## Where a Host keeps its state
 
 In the Host home: `SYSTEM_HOME`, or `~/.system`. A Host creates `state.sqlite`,
@@ -635,7 +834,7 @@ git diff --cached
 git commit -m "Track Host settings and Project files"
 ```
 
-Keep `cordis.patch.yml` and `projects/`, including the Questions under each
+Keep `cordis.patch.yml`, `reports.yml` when there is one, and `projects/`, including the Questions under each
 Project. The ignored top-level `schedules/` holds runtime state. A value from
 `.credentials.yaml` must never appear in a tracked file: keep credential
 references in settings and inspect the staged diff before committing.
@@ -661,7 +860,7 @@ uses in this repository and the one plugin to install.
 | A Host test fails with status `null` | The Host did not exit within the test's bound. Run `SYSTEM_HOME=$(mktemp -d) pnpm host check` to see why. |
 | The boot stops on `cordis.patch.yml` | Your settings in the Host home cannot be applied. The message names the file; fix or remove it. |
 | After a run with `sandbox: true`, a new login shell has lost its `PATH` (an older `tmux`, no `claude`) | The CLI's sandbox leaves an empty file in the home for each path it protects and that did not exist, among them `~/.bash_profile`, and bash then skips `~/.profile`. Seen with bubblewrap 0.4.0. Delete the empty `~/.bash_profile`; the other empty files (`~/.zshrc`, `~/.npmrc`, `~/.netrc` and the like) do no harm and can go too. |
-| With `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
+| The Host does not start, a Check is not run or a step of a case fails, with "no process namespace can be made"; with `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
 | `not connected` from the command line or an MCP tool | No Host is serving this home. Start the service or `pnpm host serve`; do not submit a new Work to recover an old one. |
 | `system update` exits 1 with "does not boot" | The new release fails its boot trial with your settings; the message ends with why. `current` is untouched and the Host kept serving. Fix `cordis.patch.yml`, or update to another commit. |
 | `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before. `journalctl --user -u system-host` has the reason. |

@@ -3,7 +3,7 @@ type: architecture
 status: draft
 summary: Distinguish logical components, runtime composition, packages and plugins, map responsibilities to candidate owners, and define the Profile and the Development phase.
 related: [architecture/system-architecture, ADR-0001, ADR-0004, ADR-0006, ADR-0008]
-covers: [packages/verification/src/index.ts, packages/verification/src/citations.ts]
+covers: [packages/verification/src/index.ts, packages/verification/src/citations.ts, packages/verification/src/engineering.ts]
 decided-by: [ADR-0001, ADR-0009]
 ---
 
@@ -37,15 +37,16 @@ holds the target package layout; rows marked deferred are not part of it.
 | --- | --- | --- |
 | Client operation contracts | `api` | Typed requests, results, errors and receipts. Contract library, not a plugin, Host or transport requirement. |
 | MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Client adapters that offer the same operations; clients cannot grant Approval. The command line still works when MCP is unavailable. |
+| Results of research Topics in private repositories | [`reports`](../../packages/reports/README.md) | A client for a timer. It writes with the operator's own `gh` login to the repositories the operator lists, never to a public one, and merges nothing. |
 | Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown, and the install in the Host home with its update. Composition root initially lives here; no second Work controller. |
 | Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |
 | Attempt execution and Runtime Adapters | `runtime`: neutral execution port plus the CLI Worker adapters; `website`: website session and private protocol | Runtime manages execution and cancellation; Work owns Attempt records and retries. The `gemini-website` row carries text through the website protocol, with no Worker without an Account. The live `auto` observations are in the package README; broader qualification, ChatGPT and a browser transport remain separate ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md), [package](../../packages/website/README.md)). |
-| Check runner and Verifier implementations | `verification`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration. The enabled `verifiers` row registers deterministic citation Workers through `Worker`; their output Artifacts contain the text-bound Verdict for citation criteria version 5 ([matching rules](../../packages/verification/README.md#citation-workers)). The controller binds the Check Verdict. Neither grants Approval or publishes. |
+| Check runner and Verifier implementations | `verification`, as two plugin entries: `checks` and `verifiers` | `checks` runs the required repository Check on the exact candidate before integration. The enabled `verifiers` row registers deterministic citation Workers through `Worker`; their output Artifacts contain the text-bound Verdict for citation criteria version 5 ([matching rules](../../packages/verification/README.md#citation-workers)). It also registers the [engineering Workers](../../packages/verification/README.md#engineering-workers), which run the commands of a case and judge its limits. The controller binds the Check Verdict. Neither grants Approval or publishes. |
 | Attempt isolation | DSH's own Sandbox plugin, the `sandbox` row; not a System package | Reused, not built. A worktree is not a Sandbox. |
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
-| Workflow definitions | Versioned YAML files, validated before `work` pins them; six bundled: `development`, `brainstorm`, `review`, `investigate`, `research`, `attest` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
+| Workflow definitions | Versioned YAML files, validated before `work` pins them; eight bundled: `development`, `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
 | Scheduled submission | [`schedule`](../../packages/schedule/README.md), the `schedule` row | The Host fires declared Schedules through Work admission, asks systemd for the next calendar elapse, catches up once and retries a failed Question once. No planner, queue or ledger is added. |
 
 ## Composition and lifecycle
@@ -77,13 +78,14 @@ Drain and reconcile in-flight Attempts before removing or switching their implem
 The Profile is the configuration that lists the Host's Plugins and says which are
 enabled, as DSH config does. The Development phase is the period while System
 itself is still being built; [ADR-0009](../decisions/ADR-0009-development-phase.md)
-gives the rationale. Three separate rows decide how much is checked and isolated:
+gives the rationale. Three separate rows, and one separation no row turns off, decide how much is checked and isolated:
 
 | Row | Development phase | Enabled when |
 | --- | --- | --- |
 | `checks` | Enabled with one Check: build and tests of the changed part, a few minutes long, blocking the merge | The full set of Checks: before concurrent Workers can submit candidates for the same integration branch; branch updates remain serialized |
-| `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`; no configuration | The first Verifier is built in [Plan step 15](../../PLAN.md); entailment is not judged |
+| `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | The first Verifier is built in [Plan step 15](../../PLAN.md); entailment is not judged |
 | `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | Last in this sequence; qualify isolation in the target environment before admitting sensitive Work |
+| No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt, each Check and each command of a case | Always on, with no setting: a command sees and signals only the processes of its own. It is no file or network containment | From the start; a Host that cannot make one does not start |
 
 "Disabled" is a Profile setting, as in DSH config: the row stays and its plugin is
 not loaded. Nothing is deleted.
@@ -96,7 +98,7 @@ not loaded. Nothing is deleted.
   workspaces with no sensitive data. The sandbox of a Worker's commands and the
   containment of the Check are off; `sandbox: true` on the `claude-code`, `codex`
   and `checks` rows turns each on. With them off both run with the operator's own
-  access, so nothing sensitive may be within reach of a workspace's Work. An
+  access to files and network, so nothing sensitive may be within reach of a workspace's Work. An
   enabled Sandbox row is not evidence that sensitive-data isolation works.
 - **No operator Approval yet.** Every operation of the client contract runs when
   it is called, through MCP or the command line, without a confirmation, a hold

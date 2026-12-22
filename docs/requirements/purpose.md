@@ -17,7 +17,7 @@ System lets one operator delegate bounded work that stays reviewable across sess
 | Development | An application, service, tool or change meets the requested behavior on the exact version delivered. |
 | Scientific Research | A scoped claim or analysis has traceable sources or reproducible methods, with counterevidence, uncertainty and limitations stated. Confirming citations is not proof of the claim. |
 
-System plans three bundled Workflows, `engineering`, `development` and `research`, on one control plane: one Work ledger, one Artifact store, one set of contracts. They differ in method and acceptance criteria, not in engine. One Intent can combine them. The first slice in the [Plan](../../PLAN.md) implements only `development`: one Worker carries the whole task, and the merge Check is separate. The bundled text Workflows compose Worker steps; `research` also uses citation Verifiers. No use case is qualified until the relevant checks pass.
+System plans three bundled Workflows, `engineering`, `development` and `research`, on one control plane: one Work ledger, one Artifact store, one set of contracts. They differ in method and acceptance criteria, not in engine. One Intent can combine them. The first slice in the [Plan](../../PLAN.md) implements only `development`: one Worker carries the whole task, and the merge Check is separate. The bundled text Workflows compose Worker steps; `research` also uses citation Verifiers, and in `engineering` a program, not a Worker's judgement, says whether each limit is kept. No use case is qualified until the relevant checks pass.
 
 ## Requirements
 

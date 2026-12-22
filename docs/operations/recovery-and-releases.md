@@ -27,6 +27,62 @@ Read records back, verify referenced content and lineage, and report anything
 missing. An integrity check is not repair. A release rollback is not a state
 restore, and an older release needs proven read/write compatibility.
 
+## Back up and restore
+
+`system backup` (from a checkout, `pnpm host backup`) makes one directory for one
+moment, opened and checked before it gets its name
+([what it does](../../packages/host/README.md#backup); [run it every
+day](setup.md#back-up-every-day)). A copy on the same disk does not survive the
+loss of that disk: `--to <directory>` names another one.
+
+The copy holds **no login**: neither `.credentials.yaml` nor `accounts/`. It
+does not hold the repositories either, so a branch the Host never pushed lives
+only in its repository.
+
+To restore one:
+
+1. **A Host to restore.** On a new machine, [install the
+   Host](setup.md#install-the-host) first, with the repositories of the approved
+   workspaces at the paths the settings name. Stop it:
+   `systemctl --user stop system-host`. Stop the backup timer too
+   (`systemctl --user stop system-backup.timer`), so that the backups you choose
+   from are not pruned meanwhile.
+2. **Move aside and copy.** Never leave an old `state.sqlite-wal` or
+   `state.sqlite-shm` beside a restored store. Run this whole block: it sets the
+   old files aside in a directory of its own, named by the time, then copies one
+   backup into the home. If making the directory or moving any file fails, it
+   stops before copying. The backup stays whole:
+
+   ```sh
+   (
+     old=~/.system-replaced/$(date -u +%Y-%m-%dT%H-%M-%SZ)
+     cd ~/.system && mkdir -p -m 700 ~/.system-replaced && mkdir -m 700 "$old" &&
+     for f in state.sqlite state.sqlite-wal state.sqlite-shm attachments cordis.patch.yml projects schedules; do
+       if [ -e "$f" ] || [ -L "$f" ]; then
+         mv "$f" "$old"/ || exit 1
+       fi
+     done &&
+     cp -a ~/.system-backups/<time>/. ~/.system/ &&
+     rm ~/.system/backup.json
+   )
+   ```
+
+3. **Sign in again**, for every Account the settings list and whose login is not
+   in the home any more: each Claude Code token (`claude setup-token`) and each
+   website token or cookie into `.credentials.yaml`, and each Codex login into its
+   directory under `accounts/` ([Add an Account](setup.md#add-an-account)). On a
+   new machine also sign in `gh`, and `claude` when the Host runs on your own
+   login.
+4. **Before the first start**, know that a Host continues the unfinished Works of
+   its store, and that the store does not know what happened after the backup was
+   taken. A branch or pull request made since then exists outside: reconcile it
+   before anything is repeated. To read the records first with no Worker able to
+   run, follow [Open a copy of the store](#open-a-copy-of-the-store) on a second
+   copy.
+5. **Start and look.** `systemctl --user start system-host`, then
+   `system host status` is `ready` and `system work list` names the Works. Start
+   the timer again.
+
 ## Release or rollback
 
 In the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase) the one Check is

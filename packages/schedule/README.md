@@ -12,10 +12,11 @@ Workflow, planner, queue or ledger
 ## Settings and Questions
 
 Each Schedule names one Topic and one Project. Its fields are `name`, `project`,
-`workflow`, `at`, optional `tier` and optional `round`. Unknown fields, duplicate
+`workflow`, `at`, and optional `tier`, `round` and `reports`. Unknown fields, duplicate
 names and missing required fields refuse the row with the Schedule named. Names
 are 1 to 40 lowercase letters or digits with single hyphens; `round` is a positive
-whole number. Project names and Workflows must fit the Host's admission.
+whole number, and `reports` is the number of reports each Work of a `research` Schedule asks for, with the
+limits of [`work.submit`](../work/README.md#investigate-and-research). Project names and Workflows must fit the Host's admission.
 
 The Questions are the `.yml` Task files in
 `<Host home>/projects/<project>/schedules/<name>/`. At each Firing they are listed
@@ -25,12 +26,11 @@ The Task must be a YAML map. A Schedule's `round` is written into its Task as di
 a file that holds `round` beside the Schedule's is refused for that Firing.
 Without a Schedule round, the Task's own round passes through.
 
-The running Host reads `cordis.patch.yml` every half second and applies changes
-only to the `schedule` row's config: cadence changes, additions and removals need
+The running Host applies changes to the `schedule` row's config from
+`cordis.patch.yml`: changes of cadence or of `reports`, additions and removals need
 no restart or command and do not interrupt a running Work. A removed Schedule's
-state file stays in place, with the end of its cadence written into it. Other rows, and changes to a row's identity or lifecycle
-settings, wait for a restart. `host.status.settings.pendingRestart` names those
-rows; `settings.reason` names a refused edit. Invalid YAML or an invalid Schedule
+state file stays in place, with the end of its cadence written into it. The [host package](../host/README.md#edits-while-the-host-serves)
+says which other edits apply live; `host.status.settings.reason` names a refused edit. Invalid YAML or an invalid Schedule
 config leaves the active Schedules running; fixing the file clears the reason.
 If reconciliation fails, the Host restores the active config and restarts its
 Schedules, including when the same service remains mounted.
@@ -108,7 +108,7 @@ of the due times that made no Firing on time, so a period can be judged afterwar
 | Kind | The due times it covers |
 | --- | --- |
 | `missed` | Passed while no Host served the Schedule. The one late Firing made for them is inside the span. |
-| `overrun` | Skipped while `work` ran; `count` says how many. Skips behind one Work are one gap. One skip is recorded, though it is not trouble. |
+| `overrun` | Skipped while `work` ran; `count` says how many. Skips behind one Work under one cadence are one gap. One skip is recorded, though it is not trouble. |
 | `refused` | Admitted no Work: the Question could not be read or admission refused it. |
 | `uncertain` | The admission gave no receipt at once. The request is sent again, so a Work may exist. |
 | `calendar` | Passed while systemd could not be asked. |
@@ -137,7 +137,8 @@ the next nor a gap. The newest 100 gaps are shown and `gapsOmitted` counts the r
 Due times before a Schedule existed, after its removal or under another cadence are
 not counted. A Schedule added again under its name starts a new cadence: its stored time
 still fires once when it is past, but the time without the Schedule is in no gap. It gives `unknown` with the reason, never 0, when the period starts at or
-before `recordedSince`, the state file or the calendar cannot be read, a due time has
+before `recordedSince`, the state file or the calendar cannot be read, the file of a removed Schedule has no
+usable record and could not be written, a due time has
 waited a minute or more to be settled, or the period holds more than 100,000 due times.
 When the `schedules` directory cannot be listed, one entry named `(removed Schedules)` is
 unknown with the reason, and the rest of the report stands.
@@ -172,8 +173,8 @@ that Host, never opens the database and creates no measurement storage.
 | `unreported` | Due times of the window with neither a Work nor a [record](#the-record-of-due-times), summed over the Schedules; at most 0. A recorded miss is not in it: read `gaps` for those. Unknown when one Schedule cannot tell, or when nothing was due. |
 | `duration-p95` | Pooled nearest-rank p95 of Schedule Work admission-to-terminal duration, in minutes; at most 30. Running Works are excluded. |
 | `growth` | Sizes of the files in the Host home that were made or changed in the window, in GB (10^9 bytes) per day of it; at most 1. See [what it counts](#growth). |
-| `recovery` | Seconds from an unexpected Host kill until ready; at most 60. The faults command returns unknown until the fault exercise exists. |
-| `lost-or-twice` | Schedule Works lost or run twice after that kill; at most 0. The faults command returns unknown until the fault exercise exists. |
+| `recovery` | The longest time, in seconds, from a SIGKILL of the Host until `host.status` answers ready; at most 60. |
+| `lost-or-twice` | Firings lost or carried out twice over the three faults below; at most 0. |
 
 The window is an admission cohort, not a historical snapshot: a later call may
 observe a retry settling a Question. The
@@ -188,8 +189,72 @@ of the same Schedule exists, even outside the window; until then it stays pendin
 This includes a retry refused admission, a changed Project or a removed Schedule.
 The duration source states how many ended Works it covers and how many Schedule
 Works still run. With no Host answering every measurement but `growth` is unknown.
-Ordinary Works and replays enter none of these figures, `growth` excepted. `node packages/schedule/bin/faults.ts` is the case's
-placeholder; it performs no fault and returns unknown for both fault limits.
+Ordinary Works and replays enter none of these figures, `growth` excepted.
+
+### The faults
+
+`node packages/schedule/bin/faults.ts` measures `recovery` and `lost-or-twice`. It
+boots the real launcher on scratch homes under its `TMPDIR`, with the tests'
+stand-in for the `claude` CLI on two Accounts, and uses no real Account and no
+network. It refuses to run, with exit status 2, when `SYSTEM_HOME` is set, and says so
+when `TMPDIR` is too long for the Host's socket. Each home has one Schedule that fires
+every two seconds. Its name is random, so its Works and their Attempt marks are its
+own: runs side by side, or beside a serving Host, stop none of each other's processes.
+
+However the command ends, its Hosts and Workers are stopped. It ends them and deletes its
+directories itself, on SIGINT, SIGTERM, SIGHUP and SIGQUIT too. After SIGKILL a guard
+process, one beside each scratch Host, does so within 10 seconds; only then may a
+directory stay under `TMPDIR`.
+
+| Fault | What happens | What is written on stderr |
+| --- | --- | --- |
+| The Host is killed | Three times, a Worker hangs on a Work of the Schedule, the Host gets SIGKILL and is started again at once. The first kill also finds the admission pending: its receipt is held by the fixture `packages/host/tests/fixtures/schedule-settings.ts`. The last comes after one step of the Work succeeded. | Each recovery time, and how the Work ended. |
+| The provider keeps failing | Every run of the CLI exits with an error. | What Firing 0, its one retry and Firing 1 asked, and the `failing` trouble. |
+| Every Account is out of quota | Both Accounts report a full window that resets after 20 seconds, then answer again. | Whether the Works waited or failed, and the first Firing answered afterwards. |
+
+`recovery` starts at the signal and includes the boot. It does not include the wait
+of a service manager before it restarts the Host, nor the size of a serving home:
+a scratch home holds a few Works. A Host that ends by itself is started again. When
+none is ready after 120 seconds, the value is the time waited and the source says
+the Host was not ready. When anything fails after a restart was measured, the value
+is the longest one seen, and the source says it is a lower bound and why.
+
+`lost-or-twice` adds four counts, read through `work.list`, `work.show` and the
+processes of the Workers:
+
+- Firings with no Work.
+- Firings whose Work had not ended 120 seconds after the restart.
+- Firings carried out twice: the Work was admitted again, a step succeeded twice, the
+  time before the kill included, a Worker of the killed Host still ran once its
+  replacement or the retry of its Work had started, or the Firing after the struck one
+  asked the same Question. A retry of a Work that did not fail, and a Work of no
+  Firing, count here too.
+- Firings a kill struck with no succeeded Work in the end: the Work failed, and its
+  retry did not succeed or was not made. The stand-in answers again after each kill,
+  so the kill lost the Question.
+
+A Firing that no kill struck whose Work failed is not lost: the source gives the number
+with a failed retry and the number with none beside the count. An outage of quota
+makes such Firings, because a Work with [no Worker left](../work/README.md) fails
+instead of waiting.
+
+The count does not see:
+
+- a due time whose admission was refused: it leaves no Work, and the next Firing takes
+  its number;
+- a due time passed over while no Host ran;
+- a run of a step that the Host did not record;
+- a Question asked again later than by the Firing after the struck one;
+- a Worker of the killed Host that ended between two looks, 50 milliseconds or more
+  apart, or that was not looked for: one is looked for from the restart until the next
+  Firing is answered.
+
+What a kill struck is read before the signal: the Schedule's state, the Work and its
+Worker's processes. A limit is unknown, with the reason, when a fault did not take
+place: no Work was running, or the first admission was not pending. `recovery` is
+unknown only when no restart was measured. When a kill was
+not measured the other two faults are not tried, because `lost-or-twice` covers all
+three. A count above 0 is still given then, and its source says it is a lower bound.
 
 ### Growth
 
@@ -220,6 +285,10 @@ serving another Schedule's reason. Its settings fixture injects a pre-apply
 reconcile failure, observes that invalid edits stop and reconcile nothing, and
 holds an admission receipt across a cadence edit to check the Work and position.
 
+`tests/faults.test.ts` runs the faults command whole, stops it with each signal, and
+runs the exercise on Hosts made wrong as they load: they lose running Works, leave a
+Worker running, repeat a step, ask a Question again, never end a Work or are never
+ready.
 `tests/measure.test.ts` checks the case, the absent-Host output, `growth` on a home with
 known files and `unreported` against a stand-in for the Host's answer. The real Host
 measurement is exercised in `packages/host/tests/work.test.ts` alongside prose Works.
