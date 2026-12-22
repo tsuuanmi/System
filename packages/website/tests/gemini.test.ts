@@ -214,13 +214,19 @@ test('an Account runs as many Attempts at once as its limit allows, and frees a 
 })
 
 test('a text step reads headers over 16 KiB and returns the streamed answer, reported mode and conversation ID', { timeout: 10_000 }, async t => {
-  const { worker, sent } = await setup(t)
+  const { worker, sent } = await setup(t, res => {
+    // The second chunk starts with `<`, inside the answer's text: only the first text tells a page.
+    const answer = JSON.stringify(frame('COMPLETED', 'A <small> improvement.'))
+    const at = answer.indexOf('<')
+    res.write(")]}'\n[" + JSON.stringify(frame('RUNNING', 'A')) + ',' + answer.slice(0, at))
+    setTimeout(() => res.end(answer.slice(at) + ']'), 20)
+  })
   const step = request()
   const before = performance.now()
   const result = await worker.run(step)
   const measured = Math.ceil(performance.now() - before)
   assert.equal(result.status, 'succeeded', result.reason)
-  assert.equal(result.text, 'A small improvement.')
+  assert.equal(result.text, 'A <small> improvement.')
   assert.equal(result.model, 'MODE_CATEGORY_THINKING')
   assert.deepEqual(Object.keys(result.usage ?? {}), ['durationMs'], 'the Attempt reports how long the website took, and no token count or cost it was not told')
   assert.ok(Number.isInteger(result.usage!.durationMs) && result.usage!.durationMs! >= 0 && result.usage!.durationMs! <= measured)
@@ -305,6 +311,17 @@ test('sign-out, challenges and usage limits make the Account unavailable without
     assert.equal(result.unavailable, unavailable)
     assert.equal(result.status, 'failed')
     if (label === 'challenge') assert.match(result.reason!, /person.*sign in again/)
+    assert.equal(sent.length, 1)
+  })
+  await t.test('a page that follows blank chunks and is not declared as HTML', async t => {
+    const { worker, sent } = await setup(t, res => {
+      res.write('\n  ')
+      setTimeout(() => res.write('  \n'), 20)
+      setTimeout(() => res.end('<html>A person must sign in</html>'), 40)
+    })
+    const result = await worker.run(request())
+    assert.equal(result.unavailable, 'signed-out')
+    assert.match(result.reason!, /person.*sign in again/)
     assert.equal(sent.length, 1)
   })
 })
