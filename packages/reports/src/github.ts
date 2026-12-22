@@ -1,4 +1,4 @@
-/** One repository on GitHub through `gh api`: reads by path and commit, and writes that ask first whether it is private. */
+/** One repository on GitHub through `gh api`: reads by path, commit and query, and writes that ask first whether it is private. */
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { z } from 'zod'
@@ -19,8 +19,22 @@ export class Repository {
   readonly name: string
   constructor(name: string) { this.name = name }
 
-  async #call(method: string, path: string, body?: unknown): Promise<unknown> {
-    const address = `repos/${this.name}${path && `/${path}`}`
+  /** What GitHub answers to a GET of `path` under the repository. */
+  read(path: string): Promise<unknown> {
+    return this.#call('GET', path)
+  }
+
+  /** What GitHub's GraphQL API answers to a query, which changes nothing: a mutation is refused. */
+  query(query: string, variables: Record<string, unknown>): Promise<unknown> {
+    if (!/^\s*query\b/.test(query)) throw new Error('not a GraphQL query')
+    return this.#api('POST', 'graphql', { query, variables })
+  }
+
+  #call(method: string, path: string, body?: unknown): Promise<unknown> {
+    return this.#api(method, `repos/${this.name}${path && `/${path}`}`, body)
+  }
+
+  async #api(method: string, address: string, body?: unknown): Promise<unknown> {
     const call = run('gh', ['api', '--method', method, address, ...(body === undefined ? [] : ['--input', '-'])], { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: 60_000, maxBuffer: 256 * 1024 * 1024 })
     // A `gh` that exits before it reads closes the pipe: its exit status is the answer.
     call.child.stdin?.on('error', () => {})

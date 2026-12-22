@@ -13,6 +13,7 @@ that enable them; this page does not repeat them.
 | [`api`](api/README.md) | The client contract: one table of typed operations, their errors and receipts, with no fixed transport. A client's identity claim is not proof of authority. | None; a contract library. |
 | [`artifacts`](artifacts/README.md) | Immutable Artifact identity, content and provenance. An ID grants no read or export permission. | `artifacts`, which provides the store. Fixed wiring, not a choice. |
 | [`cli`](cli/README.md) | The command-line route to a Host, generated from the table of `api`. | None; a client. |
+| [`gate`](gate/README.md) | Saying whether a pull request into `dev` meets the merge rule. One command for a Coordinator, which merges nothing. | None; a client. |
 | [`git`](git/README.md) | Exact Git identity, snapshots and isolated worktrees. A worktree is not a Sandbox and grants no merge or publication authority. | None; a library. |
 | [`host`](host/README.md) | Host lifecycle (readiness, serving, shutdown), the composition root, the readiness report, and the install and its update. It keeps no second Work ledger. | None; it loads the Profile. |
 | [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a client. |
@@ -37,6 +38,7 @@ someone else. The last column is the part System writes itself.
 | `api` | [zod](https://zod.dev) for schemas, validation and JSON Schema; JSON-RPC 2.0 over a Unix socket of `node:net` | The operation table and its error codes |
 | `artifacts` | DSH attachments for content-addressed bytes and the DSH storage domain for records, both on SQLite; SHA-256 of `node:crypto` | The identity of an Artifact and its occurrences |
 | `cli` | The operation table of `api`; zod's JSON Schema for flags and help | A flag reader. No command-line framework |
+| `gate` | The operations of `api`; `git` and its `merge-tree`; the `gh` reader of `reports`; `yaml`; zod | What of the merge rule is read from the change, the reviews and the checks |
 | `git` | The `git` executable | A safe way to call it, and five operations |
 | `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses, credentials and the Sandbox | The Profile, the launcher, the readiness report, the locks and the install with its update |
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk), for the protocol and the stdio transport; the operation table of `api` | A loop that registers one tool per operation |
@@ -65,7 +67,7 @@ packages of a lower layer. The general rule of dependency direction is in
 | 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement, and layer 0; `website` also imports the pure shared `runtime/prompt` |
 | 2. Declared submission | `schedule` | `work` for admission and status, and layer 0 |
 | 3. The composition root | `host` | Any layer below; it names the rows of layer 2 in the Profile and imports none of their code |
-| Clients, outside the Host | `mcp`, `cli`, `reports` | `api` only; they reach a Host through its socket |
+| Clients, outside the Host | `mcp`, `cli`, `reports`, `gate` | `api`, and for `gate` also `git` and the GitHub reader of `reports`; they reach a Host through its socket |
 
 So a new Worker adapter or Check runner changes layer 2 alone, and a new client
 route needs nothing but `api`. No test enforces the layers yet: package-layer tests
@@ -86,6 +88,7 @@ stored, as a schema that is checked at run time.
 | `website` | The four website rows and their config; it implements `Worker` | `GeminiConfig`, `ChatgptConfig`, `DeepseekConfig`, `KimiConfig` and the [README](website/README.md#the-rows) |
 | `host` | The Profile, the launcher's commands and exit statuses, the readiness report, the install in the Host home | `host/cordis.yml` and the [README](host/README.md#use) |
 | `git` | Its functions | `git/src/index.ts` |
+| `gate` | The command's answers, its exit statuses and the lines it prints | The [README](gate/README.md#run-it) |
 | `mcp`, `cli` | None of their own: both are generated from the table of `api` | |
 | `reports` | `reports.yml` in the Host home, the Question file names, the markers | The [README](reports/README.md#settings); the settings are a zod schema |
 
