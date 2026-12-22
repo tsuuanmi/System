@@ -284,11 +284,17 @@ room for one Worker's Attempt, taken at dispatch and held until its outcome is
 recorded. `host.status` reports `slots` and the IDs of `unconfirmed` Attempts from
 an earlier Host.
 
-The controller's lane visits unfinished Works oldest first and starts every move
-that can start now. It leaves blocked Works waiting and goes on, even with one
-Slot. When two Works wait for the same resource, the older gets it. Steps of one
-Work remain in sequence. Among available capable Workers it chooses the one whose login runs the fewest Attempts, then by
-[Routing](#routing)'s order; it does not wait for a better busy Worker. `Worker.login` names the
+The controller's lane starts every move that can start now; a blocked Work waits and
+the lane goes on. Direct Works come before Works of Schedules, oldest first in each
+group. This decides who takes the next free Slot, Check or Account; it interrupts no
+running Attempt. A Schedule's Works can wait as long as direct Works fill every Slot.
+The admission key `schedule/<name>/<firing>`, with or without `/retry`, marks a
+Schedule's Work; a replay counts as direct. The key proves nothing about who
+submitted it.
+
+Steps of one Work remain in sequence. Among available capable Workers the controller
+chooses the one whose login runs the fewest Attempts, then by [Routing](#routing)'s
+order; it does not wait for a better busy Worker. `Worker.login` names the
 login, defaulting to the Worker's `ref`. `Worker.concurrency` limits its running
 Attempts, defaulting to 1. Workers sharing a login share the smallest of their
 limits. A full login is not asked for quota. The Runtime rows and the website rows
