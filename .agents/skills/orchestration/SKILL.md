@@ -91,9 +91,24 @@ repaired or answered on the pull request.
 ## 6. Merge
 
 Follow [From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev).
-Where `coordinator.md` says the operator approves merges, ask once for the batch.
-When the batch goes to the Host, use [`release`](../release/SKILL.md) from its first
-step, so that the operator is asked once.
+Where `coordinator.md` records the operator's standing yes, merge without asking a
+pull request for which all of this holds, and tell the operator afterwards, with the
+link:
+
+- it is small: at most 200 changed lines outside tests and documents;
+- the required checks pass on its exact head;
+- an [independent review](#5-prove-the-result) of that head leaves no important
+  finding open;
+- it touches nothing that is always asked.
+
+Always asked, whatever the size: a large change, and anything that touches logins or
+credentials, permissions (this rule included), CI or the Check, a new dependency, or a
+test deleted, skipped or loosened. A release and every step on the installed Host are
+always asked too.
+
+In doubt, ask. Without a recorded standing yes, every merge is asked. Ask once for
+the batch. When the batch goes to the Host, use [`release`](../release/SKILL.md)
+from its first step, so that the operator is asked once.
 
 ## 7. Hand over
 
