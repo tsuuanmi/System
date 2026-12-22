@@ -92,17 +92,21 @@ function section(text: string, heading: string): string | undefined {
 }
 
 const DECLARES = /^( *)(?:export )?(?:default )?(?:async )?(?:function|const|let|var|class|interface|type|enum)\b\*?\s*([\w$]*)/
-const COMMENT = /^\s*(?:$|\/\/|\/\*|\*(?:\s|\/|$))/
+/** The blank lines and whole comments at the end of a text. A line with anything behind the end of a comment is code, and stays with what is before it. */
+const TRAILING = /(?:\n[^\S\n]*(?:\/\/.*\r?|\/\*(?:(?!\*\/)[\s\S])*\*\/[^\S\n]*)?)+$/
 
 /**
  * Every declaration of a name in a source, each up to the next declaration that is not deeper, so that a statement between
- * them counts with the first. The comment above a declaration is not part of it, nor of the one before.
+ * them counts with the first. The comment above a declaration is not part of it, nor of the one before, and a line inside a
+ * comment declares nothing.
  */
 function declaration(text: string, name: string): string | undefined {
   const found: string[][] = []
   let depth: number | undefined
+  let inside = false
   for (const line of text.split('\n')) {
-    const [opens, indent, declared] = DECLARES.exec(line) ?? []
+    const [opens, indent, declared] = (inside ? undefined : DECLARES.exec(line)) ?? []
+    inside = inside ? !line.includes('*/') : /^\s*\/\*(?!.*\*\/)/.test(line)
     if (opens !== undefined && depth !== undefined && indent!.length <= depth) depth = undefined
     if (depth === undefined && declared === name) {
       depth = indent!.length
@@ -110,8 +114,7 @@ function declaration(text: string, name: string): string | undefined {
     }
     if (depth !== undefined) found.at(-1)!.push(line)
   }
-  for (const lines of found) while (COMMENT.test(lines.at(-1)!)) lines.pop()
-  return found.length ? found.map(lines => lines.join('\n')).join('\n') : undefined
+  return found.length ? found.map(lines => lines.join('\n').replace(TRAILING, '')).join('\n') : undefined
 }
 
 /** The named parts of a file whose text the change alters. One that only one side has was removed, renamed or added. */

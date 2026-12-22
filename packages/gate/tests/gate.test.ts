@@ -284,6 +284,26 @@ describe('what the change itself asks', () => {
     })), { [CHECK]: [`${code} (runCheck, ${gone})`], [RULE]: [`${skill} (6. Merge, ${gone})`, `${guide} (Boundaries, ${gone})`].sort() })
   })
 
+  test('code behind or between comments counts with the declaration before it, and a whole comment does not', () => {
+    const [path, name] = ['packages/runtime/src/index.ts', 'SOCKET_DIRECTORIES']
+    const text = source(path)
+    /** The source with these lines after the declaration. */
+    const followed = (more: string) => text.replace(new RegExp(`^export const ${name} = .*\n`, 'm'), found => `${found}${more}`)
+    const code = [
+      `/* Keep only per-user socket paths. */ ${name}.splice(0, 1)\n`,
+      "/* Sockets handled separately. */.filter(path => path !== '/run')\n",
+      `/*\n * Keep only per-user socket paths.\n */ ${name}.splice(0, 1)\n`,
+      '  * 2\n',
+      `/* Before. */ ${name}.splice(0, 1) /* Behind. */\n`,
+      // A line of the comment looks like the next declaration.
+      `/*\ntype of the paths\n*/ ${name}.splice(0, 1)\n`,
+    ]
+    for (const more of code) assert.deepEqual(touched(asksOf({ [path]: text }, { [path]: followed(more) })), { [PERMISSIONS]: [`${path} (${name})`] }, more)
+
+    const comments = ['', '// One line.\n', '\n/* One line. */  \n', '/**\n * Several lines,\n * and `code`.\n */\n', '/*\ntype of the paths\n/* and more\n*/\n\n// One line.\n']
+    for (const was of comments) for (const is of comments) assert.deepEqual(asksOf({ [path]: followed(was) }, { [path]: followed(is) }), [], `${was} to ${is}`)
+  })
+
   const whole = "test('a', async context => {\n  assert.equal(1, 1)\n  assert(2)\n})\ntest('b', () => {})\n"
   const weakened: [string, string | undefined, RegExp][] = [
     ['a test file that is removed', undefined, /is removed/],
@@ -461,15 +481,15 @@ describe('the command', () => {
     await answers(here, 'not-yet', unread)
   })
 
-  test('a change read from git is `ask`: a listed file moved elsewhere, a part, a skipped test and a binary file, whatever colour git writes', { timeout: LIMIT }, async t => {
-    const [listed, moved, guide, tests] = ['packages/git/src/index.ts', 'packages/api/src/git.ts', 'AGENTS.md', 'packages/api/tests/a.test.ts'] as const
+  test('a change read from git is `ask`: a listed file moved elsewhere, a part, code behind a comment, a skipped test and a binary file, whatever colour git writes', { timeout: LIMIT }, async t => {
+    const [listed, moved, guide, runtime, tests] = ['packages/git/src/index.ts', 'packages/api/src/git.ts', 'AGENTS.md', 'packages/runtime/src/index.ts', 'packages/api/tests/a.test.ts'] as const
     const here = await site(t, {
-      base: { [listed]: source(listed), [guide]: source(guide) },
-      change: { [listed]: undefined, [moved]: source(listed), [guide]: edited(source(guide), 'Boundaries'), [tests]: `${BASE[tests]}test.skip('b', () => {})\n`, 'packages/api/logo.png': Buffer.from([0, 1, 2]) },
+      base: { [listed]: source(listed), [guide]: source(guide), [runtime]: source(runtime) },
+      change: { [listed]: undefined, [moved]: source(listed), [guide]: edited(source(guide), 'Boundaries'), [runtime]: source(runtime).replace(/^export const SOCKET_DIRECTORIES = .*\n/m, '$&/* Keep only per-user socket paths. */ SOCKET_DIRECTORIES.splice(0, 1)\n'), [tests]: `${BASE[tests]}test.skip('b', () => {})\n`, 'packages/api/logo.png': Buffer.from([0, 1, 2]) },
       reviews: [{ worker: 'codex/1' }, { worker: 'claude-code/1' }],
     })
     here.local('config', 'color.ui', 'always')
-    await answers(here, 'ask', /ask: .*the merge rule: AGENTS\.md \(Boundaries\)$/, /ask: .*CI, the Check .*: packages\/git\/src\/index\.ts$/, /ask: .*logo\.png is binary/, /ask: .*skipped or isolated: packages\/api\/tests\/a\.test\.ts/)
+    await answers(here, 'ask', /ask: .*the merge rule: AGENTS\.md \(Boundaries\)$/, /ask: .*CI, the Check .*: packages\/git\/src\/index\.ts$/, /ask: .*permissions: packages\/runtime\/src\/index\.ts \(SOCKET_DIRECTORIES\)$/, /ask: .*logo\.png is binary/, /ask: .*skipped or isolated: packages\/api\/tests\/a\.test\.ts/)
   })
 
   test('what a review names, one without the fixed line beside it, and a base that is not dev are `ask`', { timeout: LIMIT }, async t => {

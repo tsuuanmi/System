@@ -88,7 +88,8 @@ The lists are `FILES` and `PARTS` in [`rule.ts`](src/rule.ts). A part is a secti
 document, named by its heading and with the sections under it, or a declaration of a source,
 named by what it declares. Its text before and after the change is compared, so a change
 elsewhere in the file gives no reason. A part that only one side has, because it was removed,
-renamed or added, asks. The comment above a declaration is not compared.
+renamed or added, asks. The comment above a declaration is not compared, and code behind
+or between comments counts with the declaration before it.
 
 | Holds | Whole files | Parts |
 | --- | --- | --- |
