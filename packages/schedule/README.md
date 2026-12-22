@@ -11,7 +11,7 @@ Workflow, planner, queue or ledger
 
 ## Settings and Questions
 
-Each Schedule names one Topic and one Project. Its fields are `name`, `project`,
+Each Schedule asks the Questions of one Topic or several, for one Project. Its fields are `name`, `project`,
 `workflow`, `at`, and optional `tier`, `round` and `reports`. Unknown fields, duplicate
 names and missing required fields refuse the row with the Schedule named. Names
 are 1 to 40 lowercase letters or digits with single hyphens; `round` is a positive
