@@ -91,6 +91,25 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     ['/long-real', `<body>Checking your browser before accessing is a sign.${' Readers of research articles meet it.'.repeat(8)}</body>`, false],
     ['/unclosed-scripts', `<body><!--${'<script '.repeat(32 * 1024)}--></body>`, false],
   ]
+  // Path, content type, bytes of the page, the head before the sentence, and whether the sentence is read.
+  const header = 'text/html; charset=windows-1252'
+  const meta = '<meta charset="windows-1252">'
+  const encodedPages: [string, string, 'latin1' | 'utf8', string, boolean][] = [
+    ['/header', header, 'latin1', '', true],
+    ['/quoted-header', 'text/plain; Charset="ISO-8859-1"', 'latin1', '', true],
+    ['/meta', 'text/html', 'latin1', meta, true],
+    ['/meta-equiv', 'text/html', 'latin1', `<meta http-equiv="Content-Type" content="${header}">`, true],
+    ['/late-meta', 'text/html', 'latin1', `<!--${'x'.repeat(1024)}-->${meta}`, false],
+    ['/comment-meta', 'text/html', 'utf8', `<!-- ${meta} -->`, true],
+    // Only `http-equiv="Content-Type"` makes the words of a `content` attribute a declaration.
+    ['/description-meta', 'text/html', 'utf8', '<meta name="description" content="How to set charset=windows-1252">', true],
+    ['/header-before-meta', 'text/html; charset=utf-8', 'utf8', meta, true],
+    ['/undeclared', 'text/html', 'utf8', '', true],
+    ['/unknown-header', 'text/html; charset=nobody-knows', 'utf8', meta, true],
+    ['/unknown-meta', 'text/html', 'utf8', '<meta charset="nobody-knows">', true],
+    // A page whose meta element can be read byte by byte is not in UTF-16, whatever it says.
+    ['/utf16-meta', 'text/html', 'utf8', '<meta charset="utf-16">', true],
+  ]
   const hits: string[] = []
   const server = createServer((req, res) => {
     hits.push(req.url!)
@@ -100,6 +119,11 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     assert.equal(req.headers.authorization, undefined)
     const browserPage = browserPages.find(([path]) => path === req.url)
     if (browserPage) { res.setHeader('content-type', 'text/html'); res.end(browserPage[1]); return }
+    const encodedPage = encodedPages.find(([path]) => path === req.url)
+    if (encodedPage) {
+      const [, type, bytes, head] = encodedPage
+      res.setHeader('content-type', type); res.end(Buffer.from(`${head}The café is open on Sundays.`, bytes)); return
+    }
     if (req.url === '/slow') return
     if (req.url === '/error') { res.writeHead(503); res.end(); return }
     if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.end('words'); return }
@@ -138,6 +162,12 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     assert.match(result.text!, wall ? /0 found, 0 not found, 1 not opened/ : /0 found, 1 not found, 0 not opened/)
     assert.equal(hits.filter(hit => hit === path).length, 2, 'one request per open, with no browser-check retry')
   }
+  for (const [path, , , , read] of encodedPages) {
+    const result = await gate.run(workerRequest(`> The café is open on Sundays.\nSource: ${base}${path}`))
+    assert.match(result.text!, read ? /1 found, 0 not found, 0 not opened/ : /0 found, 1 not found, 0 not opened/, path)
+  }
+  const absent = await gate.run(workerRequest(`> The café is closed on Sundays.\nSource: ${base}/header`))
+  assert.match(absent.text!, /0 found, 1 not found, 0 not opened/)
   const page = await openPage(`${base}/page`, signal, resolve)
   assert.ok('body' in page, JSON.stringify(page))
   if (!('body' in page)) return

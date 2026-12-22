@@ -103,6 +103,30 @@ function pageText(body: string): string {
     limits: { maxInputLength: pageSizeLimit },
   }).replace(/\s+/g, ' ').trim()
 }
+/** What the first `meta` element that declares an encoding names, comments aside. */
+function metaCharset(head: string): string | undefined {
+  for (const [, element] of head.matchAll(/<!--[\s\S]*?(?:-->|$)|<meta(?=[\s/])((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi)) {
+    const attributes = new Map<string, string>()
+    for (const [, name, double, single, bare] of element?.matchAll(/([^\s"'/=>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g) ?? [])
+      attributes.set(name!.toLowerCase(), double ?? single ?? bare ?? '')
+    const label = attributes.get('charset') ?? (attributes.get('http-equiv')?.toLowerCase() === 'content-type'
+      ? attributes.get('content')?.match(/charset\s*=\s*["']?([^"';\s]+)/i)?.[1] : undefined)
+    if (label) return label.trim()
+  }
+  return undefined
+}
+/** The header's encoding, else the one a `meta` element of an HTML page declares in its first 1024 bytes, else UTF-8. */
+function decodePage(bytes: Buffer, contentType: string, html: boolean): string {
+  let label = contentType.match(/;\s*charset\s*=\s*["']?([^"';\s]+)/i)?.[1]
+  if (!label && html) {
+    label = metaCharset(bytes.subarray(0, 1024).toString('latin1'))
+    // Bytes that spell out a `meta` element are not UTF-16.
+    if (/^utf-16/i.test(label ?? '')) label = undefined
+  }
+  let decoder: TextDecoder | undefined
+  try { if (label) decoder = new TextDecoder(label, { ignoreBOM: true }) } catch { /* A label nobody knows. */ }
+  return decoder ? decoder.decode(bytes) : bytes.toString('utf8')
+}
 function normalize(text: string): string {
   return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[\s`*|[\]]/g, '')
 }
@@ -154,7 +178,7 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           if (size > pageSizeLimit) { response.body.destroy(); return { reason: 'page too large' } }
           chunks.push(Buffer.from(chunk))
         }
-        const body = Buffer.concat(chunks).toString('utf8')
+        const body = decodePage(Buffer.concat(chunks), String(response.headers['content-type'] ?? ''), type === 'text/html')
         const text = type === 'text/html' ? pageText(body) : body.replace(/\s+/g, ' ').trim()
         // The length is tested first: a pattern never runs on a long string.
         if (type === 'text/html' && text.length <= 300 && (

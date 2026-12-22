@@ -98,6 +98,9 @@ unspecified and special-purpose ranges are refused in IPv4 and IPv6. The checked
 in the connection while the URL's Host and TLS name are preserved. The resolver replacement used
 by package tests is a function argument, never Profile configuration.
 
+A page is read in the encoding its `content-type` header names, else, for HTML, in the one a `meta` element within its
+first 1024 bytes declares, and as UTF-8 when neither names one or the label is unknown.
+
 HTML tags and entities are handled by the page-text parser. Before matching, `‘` and `’` are
 read as `'`, and `“` and `”` as `"`, and then every white space character, backtick, asterisk, pipe
 and square bracket is removed, in the quotation, page text and body as served.
