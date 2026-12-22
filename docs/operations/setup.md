@@ -330,7 +330,8 @@ uses your own `~/.codex`.
 
 3. **Restart the Host and look**, as above. `worker list` shows a Codex
    Worker's reading, a `five_hour` and a `seven_day` window with the share used
-   and when it resets, and a step goes to the Account that runs the fewest Attempts, then to the one with the most headroom.
+   and when it resets, and a step goes to the Account that runs the fewest Attempts, then to one whose week resets within 48 hours, then to the one with the most headroom
+   ([routing](../../packages/work/README.md#routing)).
    A signed-out Account shows `signed-out` instead.
 
 Use each login in one place. The refresh token changes when the CLI renews it,
@@ -464,7 +465,7 @@ recommends one course.
 | Topic | Behaviour |
 | --- | --- |
 | Where a step runs | In an empty directory of its own, removed afterwards. Nothing a Worker writes there is kept: its text comes back in its final result. |
-| Who writes which step | Each step goes to the Worker whose Account runs the fewest Attempts, then to the one with the most headroom, among those that offer its capability. When two providers offer `brainstorm.idea`, the two proposals come from different providers (the part of an Account `ref` before the slash). To put both on one provider, give `brainstorm.idea` to the Account rows of that provider only. |
+| Who writes which step | Each step goes to the Worker whose Account runs the fewest Attempts, then by [routing](../../packages/work/README.md#routing)'s order (a week about to reset, then the most headroom), among those that offer its capability. When two providers offer `brainstorm.idea`, the two proposals come from different providers (the part of an Account `ref` before the slash). To put both on one provider, give `brainstorm.idea` to the Account rows of that provider only. |
 | A step that fails | A missing, blank or over-256-KiB text fails the step and the Work. An Account out of quota hands the step to another. |
 | What such a Work lacks | A base, a candidate, a Check Verdict and a branch: its `integration` is `none`, and its `acceptance` stays `unverified`. |
 
@@ -488,6 +489,12 @@ branch without changing what the Host runs. Linux with systemd only.
    the unit keeps that `PATH`, and a Worker's commands and the Check run with it.
    Reload systemd, enable and start the unit, and let it run without a login.
 4. **Look.** `root` in the Host's status is the release it runs from.
+5. **Link the skill `system`** for Claude Code, so that a session of any repository
+   learns [how to use System](../../packages/mcp/README.md#what-is-here). The link goes
+   through `current`, so it follows each update and each way back. Do not link it in
+   `~/.agents/skills`: a Codex Worker is offered the personal skills there
+   ([runtime](../../packages/runtime/README.md#known-limits)), and this one is
+   for a Coordinator. A Claude Code Worker is offered no personal skill.
 
 ```sh
 pnpm --silent host update
@@ -499,6 +506,8 @@ systemctl --user enable --now system-host    # `restart` when a unit of that nam
 loginctl enable-linger "$USER"
 system host status
 claude mcp add --scope user system -- ~/.local/bin/system mcp
+mkdir -p ~/.claude/skills
+ln -sfn ~/.system/current/packages/mcp/skills/system ~/.claude/skills/system
 journalctl --user -u system-host
 ```
 

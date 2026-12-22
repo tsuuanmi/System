@@ -1,5 +1,6 @@
 /**
- * Which Account has the most quota left. Pure: a reading, a ceiling and the clock in, an order and a state of each Worker out.
+ * Which Account a step goes to first: one whose week is about to reset, then the one with the most quota left.
+ * Pure: a reading, a ceiling and the clock in, an order and a state of each Worker out.
  */
 import type { Quota, WorkerState } from '@system/api'
 
@@ -26,9 +27,12 @@ export function countingWindows(reading: Quota | undefined, now: number): { name
     .map(([name, window]) => ({ name, ...window }))
 }
 
+/** A week that resets this soon is used first: what is left of it is lost at the reset. */
+const EXPIRING_MS = 48 * 60 * 60 * 1000
+
 export function rankByHeadroom(candidates: readonly Candidate[], ceiling: number, now: number): Ranking {
   const states: Ranking['states'] = {}
-  const withRoom: { ref: string; headroom: number; used: number; index: number }[] = []
+  const withRoom: { ref: string; expires: number; headroom: number; used: number; index: number }[] = []
   const blind: { ref: string; used: number; index: number }[] = []
   candidates.forEach((candidate, index) => {
     if (candidate.signedOut) {
@@ -53,9 +57,12 @@ export function rankByHeadroom(candidates: readonly Candidate[], ceiling: number
       return
     }
     states[candidate.ref] = { state: 'headroom' }
-    withRoom.push({ ref: candidate.ref, headroom: 100 - Math.max(...windows.map((window) => window.percentUsed)), used: candidate.used, index })
+    const weekReset = Date.parse(windows.find((window) => window.name === 'seven_day')?.resetsAt ?? '')
+    // Every week that is not about to reset compares equal, so the order below decides among them.
+    const expires = weekReset - now <= EXPIRING_MS ? weekReset : Number.MAX_SAFE_INTEGER
+    withRoom.push({ ref: candidate.ref, expires, headroom: 100 - Math.max(...windows.map((window) => window.percentUsed)), used: candidate.used, index })
   })
-  withRoom.sort((a, b) => b.headroom - a.headroom || a.used - b.used || a.index - b.index)
+  withRoom.sort((a, b) => a.expires - b.expires || b.headroom - a.headroom || a.used - b.used || a.index - b.index)
   blind.sort((a, b) => a.used - b.used || a.index - b.index)
   return { order: [...withRoom, ...blind].map((entry) => entry.ref), states }
 }

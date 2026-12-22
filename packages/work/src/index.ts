@@ -247,7 +247,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       Date.now(),
     )
   /**
-   * The Workers that can take a step, best first: the most headroom, then blind ones; never one over, signed out, or that already tried.
+   * The Workers that can take a step, best first: a week about to reset, then the most headroom, then blind ones; never one over, signed out, or that already tried.
    * Stand-by Workers only when no regular one, idle or busy, is among them.
    */
   const candidates = (required: readonly string[], tried: readonly string[] = [], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): Worker[] => {
