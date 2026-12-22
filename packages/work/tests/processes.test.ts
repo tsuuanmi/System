@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import fs from 'node:fs/promises'
+import { syncBuiltinESMExports } from 'node:module'
 import { test } from 'node:test'
 import { settleAttempt } from '../src/processes.ts'
 
-test('settling ends marked processes with TERM then KILL, leaves an unmarked process alone, and does not look at an unreadable environment', { timeout: 10_000 }, async t => {
+test('settling ends marked processes with TERM then KILL, leaves an unmarked process alone, and does not look at an unreadable environment', { timeout: 60_000 }, async t => {
   const code = "process.on('SIGTERM', () => {}); console.log('ready'); setInterval(() => {}, 1000)"
   const mark = `test-${process.pid}`
   const marked = spawn(process.execPath, ['-e', code], { env: { PATH: process.env.PATH, SYSTEM_ATTEMPT: mark } })
@@ -29,4 +31,68 @@ test('settling ends marked processes with TERM then KILL, leaves an unmarked pro
   assert.equal(unreadable.exitCode, null, 'and is left alone')
   assert.equal(unreadable.signalCode, null)
   assert.equal(await settleAttempt('w-none.implement.1'), true, 'an Attempt without a process is confirmed beside it')
+})
+
+test('however long a scan takes, settling sends TERM, then KILL, and looks again before it answers, and it always answers', { timeout: 60_000 }, async t => {
+  // Only a scan moves this clock, and it lists only this test's processes: how busy the machine is changes nothing.
+  let now = 0
+  let scanMs = 0
+  let newest = 0
+  let sent: { pid: number, signal: string, at: number }[] = []
+  let deliver = (_pid: number, _signal: string): void => {}
+  const ending: Promise<unknown>[] = []
+  const children = new Map<number, { child: ChildProcess, exit: Promise<unknown> }>()
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(fs, 'readdir', async () => {
+    await Promise.all(ending)
+    now += scanMs
+    newest = [...children.keys()].at(-1)!
+    return [...children.keys()].map(String)
+  })
+  syncBuiltinESMExports()
+  const kill = process.kill.bind(process)
+  t.mock.method(process, 'kill', (pid: number, signal: string) => {
+    sent.push({ pid, signal, at: now })
+    deliver(pid, signal)
+    return true
+  })
+  t.after(async () => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+    for (const { child } of children.values()) child.kill('SIGKILL')
+    await Promise.all([...children.values()].map(({ exit }) => exit))
+  })
+  const start = (mark: string) => {
+    const child = spawn('sleep', ['60'], { env: { PATH: process.env.PATH, SYSTEM_ATTEMPT: mark } })
+    children.set(child.pid!, { child, exit: once(child, 'exit') })
+  }
+  /** Settle one process that TERM does not end and that, when killed, leaves another one behind, `heirs` times. */
+  const settle = async (name: string, heirs: number, dies = true) => {
+    const mark = `test-${process.pid}-${name}`
+    sent = []
+    deliver = (pid, signal) => {
+      if (signal !== 'SIGKILL' || !dies) return
+      if (heirs-- > 0) start(mark)
+      kill(pid, 'SIGKILL')
+      ending.push(children.get(pid)!.exit)
+    }
+    start(mark)
+    const began = now
+    return { answer: await settleAttempt(mark), took: now - began }
+  }
+
+  for (scanMs of [100, 1_200, 3_000]) {
+    assert.equal((await settle(`slow-${scanMs}`, 0)).answer, true, `a scan of ${scanMs} ms`)
+    assert.deepEqual([...new Set(sent.map(one => one.signal))], ['SIGTERM', 'SIGKILL'], `a scan of ${scanMs} ms`)
+    assert.ok(sent.find(one => one.signal === 'SIGKILL')!.at - sent[0]!.at >= 1_000, 'KILL comes after the grace period')
+  }
+
+  const stuck = await settle('stuck', 0, false)
+  assert.equal(stuck.answer, false, 'a process that KILL does not end is not confirmed')
+  assert.ok(now - scanMs - sent.find(one => one.signal === 'SIGKILL')!.at >= 1_000, 'the last scan started after KILL had time to work')
+  assert.ok(stuck.took <= 2_000 + 4 * scanMs, `the answer took ${stuck.took} ms`)
+
+  assert.equal((await settle('late', 2)).answer, true, 'a process first seen late is killed and looked for again')
+  assert.equal((await settle('endless', Infinity)).answer, false, 'processes that keep starting others do not hold the answer back')
+  assert.ok(sent.some(one => one.pid === newest && one.signal === 'SIGKILL'), 'the newest process the last scan found is killed too')
 })

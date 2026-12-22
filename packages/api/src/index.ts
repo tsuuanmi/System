@@ -27,7 +27,7 @@ export const workStatus = z.enum(['running', 'succeeded', 'failed'])
 export const tier = z.enum(['economy', 'standard', 'frontier'])
 export type Tier = z.infer<typeof tier>
 /** Why a Worker could not take an Attempt although nothing is wrong with the Task: another Worker may. */
-export const unavailable = z.enum(['quota', 'signed-out', 'overloaded'])
+export const unavailable = z.enum(['quota', 'signed-out', 'overloaded', 'too-long'])
 export type Unavailable = z.infer<typeof unavailable>
 export type WorkStatus = z.infer<typeof workStatus>
 
@@ -263,6 +263,12 @@ export const operations = {
     params: z.object({ since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'), until: time.optional().describe('Include Works admitted before this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).') }).strict(),
     result: z
       .object({
+        schedules: z.array(z.object({
+          name: z.string(), questionsEnded: count, firstFailures: count, unanswered: count, pendingQuestions: count, failedPendingQuestions: count,
+          retries: count, running: count,
+          duration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
+        }).strict()),
+        scheduleDuration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
         works: z.object({ total: count, byWorkflow: z.record(z.string(), count), byStatus: z.object({ succeeded: count, failed: count, running: count }).strict() }).strict(),
         pullRequests: z
           .object({

@@ -346,10 +346,47 @@ test('brainstorm and research Works store their final texts and supply the earli
   await serve(t, home)
   const client = await connect(t, home)
   const texts = { 'idea-a': 'First proposal.', 'idea-b': 'Second proposal.', synthesis: '# Choose the first\nStart small.' }
-  const submitted = await client.call('work_submit', { workflow: 'brainstorm', task: { title: 'Choose a course.', goal: `Choose a course.\nFAKE ${JSON.stringify({ mode: 'text', texts })}`, context: 'Evaluate costs.', constraints: ['Choose one.'] } })
+  const measure = (since = '2000-01-01T00:00:00Z', until = '2100-01-01T00:00:00Z') => {
+    const run = spawnSync(process.execPath, [resolve('packages/schedule/bin/measure.ts')], {
+      env: { ...environment(home), SYSTEM_SINCE: since, SYSTEM_UNTIL: until }, encoding: 'utf8', timeout: 10_000,
+    })
+    assert.equal(run.status, 0, run.stderr)
+    return JSON.parse(run.stdout.trim().split('\n').at(-1)!)
+  }
+  const empty = measure()
+  for (const id of ['unanswered', 'first-failure', 'duration-p95']) assert.ok(empty[id]?.unknown, id)
+  const submitted = await client.call('work_submit', { key: 'schedule/case/0', workflow: 'brainstorm', task: { title: 'Choose a course.', goal: `Choose a course.\nFAKE ${JSON.stringify({ mode: 'text', texts })}`, context: 'Evaluate costs.', constraints: ['Choose one.'] } })
   assert.equal(submitted.isError, undefined, JSON.stringify(submitted.content))
   const view = await finished(home, submitted.structuredContent.work)
   assert.equal(view.status, 'succeeded', view.reason)
+  for (const [key, mode] of [
+    ['schedule/case/1', 'exit3'], ['schedule/case/1/retry', 'text'],
+    ['schedule/case/2', 'exit3'], ['schedule/case/2/retry', 'exit3'],
+    ['schedule/case/3', 'exit3'], // no retry is recorded: the Question stays pending
+  ]) {
+    const receipt = await call(socketPath(home), 'work.submit', {
+      key, workflow: 'brainstorm', task: { title: key, goal: `FAKE ${JSON.stringify({ mode, texts })}` },
+    })
+    const ended = await finished(home, receipt.work)
+    assert.equal(ended.status, mode === 'text' ? 'succeeded' : 'failed', ended.reason)
+  }
+  const otherSchedule = await call(socketPath(home), 'work.submit', {
+    key: 'schedule/daily-watch/0', workflow: 'brainstorm', task: { title: 'Another Schedule', goal: `FAKE ${JSON.stringify({ mode: 'text', texts })}` },
+  })
+  await finished(home, otherSchedule.work)
+  const measured = measure()
+  for (const id of ['unanswered', 'first-failure']) {
+    assert.equal(measured[id].value, id === 'unanswered' ? 25 : 50, 'percentages use ended Questions summed across Schedules')
+    assert.match(measured[id].source, /work.report/)
+    assert.match(measured[id].source, /4 Questions ended and 1 still pending in the window; 1 failed first Works still pending/)
+  }
+  const cohort = await call(socketPath(home), 'work.report', {})
+  assert.equal(measured['duration-p95'].value, cohort.scheduleDuration.p95Ms! / 60_000, 'duration is measured in minutes')
+  assert.match(measured['duration-p95'].source, /7 ended Works; 0 Schedule Works still running/)
+  assert.match(measured['duration-p95'].source, /work.report/)
+  assert.ok(measured.unreported.unknown && measured.growth.unknown)
+  const outside = measure('1900-01-01T00:00:00Z', '1901-01-01T00:00:00Z')
+  assert.ok(outside.unanswered.unknown && outside['duration-p95'].unknown)
   await assert.rejects(call(socketPath(home), 'work.publish', { work: view.id }), /candidate.*passed/)
   assert.deepEqual([view.candidate, view.check, view.integration], [undefined, undefined, { state: 'none' }])
   assert.ok(view.result)

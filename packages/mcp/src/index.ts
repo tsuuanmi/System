@@ -12,9 +12,22 @@ import type { z } from 'zod'
 /** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. */
 export type CallHost = (name: OperationName, params: unknown) => Promise<unknown>
 
-export const instructions = `System holds durable Works. For a Workflow that changes a repository, a Worker runs in a worktree and the Check runs on the exact result.
+/**
+ * What a session of any repository knows of System before it looks for a tool. Claude Code shows only the first 4096
+ * characters, so the choice of a Workflow comes first; the longer guidance is the skill in `skills/system`.
+ */
+export const instructions = `Use System to have a Worker carry a whole task on this machine's Host and keep the record: a change to a repository, a question to answer from sources, a report to check, a choice to prepare. Choose the Workflow by the kind of work:
+- development: a change to a repository the operator approved.
+- investigate: a question that the files of an approved repository answer.
+- research: a question for sources on the web.
+- attest: a report written elsewhere, to be checked against the sources it cites.
+- brainstorm: ideas, or a choice between candidates.
+- review: a second reading of the open pull request of an earlier Work.
+A Task of research, attest or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker started by the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
+
+System holds durable Works. For a Workflow that changes a repository, a Worker runs in a worktree and the Check runs on the exact result.
 Give work_submit a task object matching its Workflow: development requires title (one line), goal (text), acceptance (a list of unique lower-case slug id and requirement); context (text) and constraints (a list of texts) are optional. Brainstorm requires title and goal, allows context and constraints, and declares no acceptance. A refusal names every wrong path and the declared fields. The tier, Workflow, repository, ref and Project are submission parameters, not Task fields. Memory stays separate.
-Submit a Work once with work_submit and keep the Work ID. The same request returns the same Work (duplicate: true), so repeating it is safe, but a new key starts a new run.
+Submit a Work once with work_submit and keep the Work ID. Without an explicit key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch starts a new Work, as does a new key.
 To see a Work again, use work_show with its ID; never submit again to recover one. If a call says "not connected", the Host is not running: say so and stop.
 Read a Work this way: candidate is the commit the Worker produced and integration.branch is where it sits; check.verdict is the Check Verdict for that exact commit (pass or fail); acceptance "unverified" means no Verifier judged the outcome, so a pass is not a verified result; integration "blocked" means the Check failed and nothing was integrated.
 Each change Attempt has a report with status, reason and criteria: id, status (met, unmet, blocked) and evidence. Any criterion not met blocks the step; an invalid report fails it. The report is the Worker’s statement, not a Verdict; the Host matches IDs and presence without judging evidence. A Task Artifact holds canonical JSON text.
