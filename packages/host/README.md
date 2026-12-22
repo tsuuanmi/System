@@ -15,14 +15,15 @@ only the plugins the Profile names are installed.
 | Path | What it is |
 | --- | --- |
 | `cordis.yml` | The Profile: the rows a Host mounts and which are enabled. A plain Cordis configuration file, read as it is. |
-| `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit`, `update` and `scratch`. |
+| `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit`, `update`, `backup` and `scratch`. |
 | `src/index.ts` | The readiness report: the state of every row the Loader mounted. |
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
 | `src/unit.ts` | The systemd user unit that `host unit` prints. |
-| `src/lock.ts` | The locks of a home, `Host` (one Host per home) and `Host update` (one update per home), held by the kernel and released when the process dies. Linux only. |
+| `src/lock.ts` | The locks of a home, `Host` (one Host per home), `Host update` (one update per home) and `Host backup` (one backup of a home, and into a destination), held by the kernel and released when the process dies. Linux only. |
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
+| `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
 | `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
-| `tests/` | `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `readiness.test.ts` covers the report alone; `work.test.ts` is the whole path of a Work through a real `host serve`. |
+| `tests/` | `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `readiness.test.ts` covers the report alone; `work.test.ts` is the whole path of a Work through a real `host serve`, and `host backup` on its home. |
 
 ## Rows
 
@@ -55,15 +56,16 @@ pnpm host check    # boot, print every row's state as JSON, exit
 pnpm host serve    # boot and serve clients until SIGTERM or SIGINT
 pnpm host unit    # print the systemd user unit that runs serve from this checkout or install
 pnpm host update [--to <rev>]    # install origin/main (or <rev>) in the Host home and switch to it
+pnpm host backup [--to <directory>] [--keep <n>]    # copy what the Host knows out of its home
 pnpm host scratch --accounts <ref>[,<ref>...] [--works <n>]    # serve this code on a temporary home and repository
 ```
 
 | Exit status | Meaning |
 | --- | --- |
-| 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `update`: done. |
-| 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. |
+| 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `update` and `backup`: done. |
+| 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. |
 | 2 | Usage. |
-| 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. |
+| 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. `backup`: another backup of this home, or into this destination, is running. |
 
 `unit` prints a systemd user unit that runs `host serve`, with the Node it was run
 with and the `PATH` of the shell that asked, and boots nothing. Run from a release
@@ -86,6 +88,30 @@ recording them lost. A lost or cancelled Attempt reopens its step once: after re
 the same Work goes on with another Worker, or repeats its Check on the same candidate.
 A second such interruption of that step fails the Work. A stopping Host records
 outcomes and starts nothing. `host.status` reports `slots`, names `unconfirmed` Attempts and lists `schedules`: their next times, last Works with status and retry flag, and reasons. The Host starts Schedules after all rows are ready; it asks systemd for the next calendar elapse, catches up once after downtime and asks a failed Question once more ([operation](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)).
+
+### Backup
+
+`host backup [--to <directory>] [--keep <n>]`, which the installed launcher runs
+as `system backup`, boots nothing and asks the Host nothing, so it runs whether or
+not one serves. It writes nothing to the Host home; `--to` inside the home is
+refused.
+
+| Part | Behaviour |
+| --- | --- |
+| Destination | `--to`, or the home's path with `-backups` (`~/.system-backups`). One directory a backup, named by its UTC time, such as `2026-12-22T03-00-00.000Z`. Directories are made readable by their owner only (0700). |
+| Holds | `state.sqlite`, `attachments/` (without its staging directory), `cordis.patch.yml`, `projects/` and the Schedule state in `schedules/`, and `backup.json`, which marks the directory as this command's. A symlink is followed and copied as what it names. |
+| Never holds | A login: `.credentials.yaml` and `accounts/`, also when reached through a symlink. After a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore), sign in to every Account again. |
+| Order | The store first, with SQLite's online backup, then the files. An attachment is written before the record that names it, so the copy holds each file its records name. |
+| Attachments | An attachment whose bytes equal those of the newest complete backup is a hard link to that copy. Nothing is linked to the live home. A run reads both to compare them. |
+| Check | The copy of the store passes SQLite's integrity check, and every Artifact record's file is in the copy with the recorded size and SHA-256. A failure names the Artifacts. |
+| Complete or nothing | The copy is made under a name that starts with `.system-backup-partial-` and renamed after the check. A failed run removes it; the next run removes what a killed one left. |
+| Kept | The newest `--keep` complete backups, 7 by default. Older ones are removed only after a new one passed. Anything else in the destination stays. |
+
+It prints `{"path", "works", "artifacts", "bytes", "notIncluded"}`: `bytes` is
+the size of the files in that backup, shared ones included, and `notIncluded`
+says what to sign in to after a restore. A copy on the same disk as the home does
+not survive the loss of that disk: `--to` names another one. The setup guide has
+the [daily timer](../../docs/operations/setup.md#back-up-every-day).
 
 ### A scratch Host
 
@@ -160,7 +186,7 @@ repository the running code is in, and only `host update` changes them.
 | `source/` | A clone of that repository, cloned at the first update and fetched at every one. |
 | `releases/<commit>/` | One release: a detached worktree of `source/` at that commit (the full 40-character id), with its production dependencies installed. |
 | `current` | A relative symlink to `releases/<commit>`: the release a Host start runs. `host unit` run from a release names `current`, so a restart runs whatever `current` names. |
-| `bin/system` | The launcher, a small `sh` script that an update takes from the release `current` names: `system mcp` runs the MCP server, `system update` and `system unit` run `host`, and any other command runs the command line, each from that release, with `SYSTEM_HOME` set to this home. |
+| `bin/system` | The launcher, a small `sh` script that an update takes from the release `current` names: `system mcp` runs the MCP server, `system update`, `system unit` and `system backup` run `host`, and any other command runs the command line, each from that release, with `SYSTEM_HOME` set to this home. |
 
 `host update [--to <rev>]` does these in order, and writes to the Host home nothing
 else (the store, the attachments and `accounts/` are never read or changed):

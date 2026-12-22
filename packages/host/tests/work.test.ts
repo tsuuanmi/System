@@ -4,16 +4,18 @@
  * real git repository.
  */
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, socketPath } from '@system/api/socket'
+import { acquireLock } from '../src/lock.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
@@ -608,4 +610,140 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
   const restarted = await call(socketPath(home), 'host.status', {})
   assert.equal(restarted.slots, 3)
   assert.deepEqual(restarted.settings, { pendingRestart: [] })
+})
+
+/** Every entry below `dir`, with what a change to it would move. SQLite's `-wal` and `-shm` belong to whoever reads the store. */
+function tree(dir: string, under = ''): string[] {
+  return readdirSync(join(dir, under)).sort().flatMap((name) => {
+    const path = join(under, name)
+    const stat = lstatSync(join(dir, path))
+    if (/-(wal|shm)$/.test(name)) return []
+    if (stat.isDirectory()) return [`${path}/`, ...tree(dir, path)]
+    return [`${path} ${stat.mode} ${stat.nlink} ${stat.isFile() ? createHash('sha256').update(readFileSync(join(dir, path))).digest('hex') : ''}`]
+  })
+}
+const backup = (home: string, ...args: string[]) => spawnSync(process.execPath, [launcher, 'backup', ...args], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+/** The attachment that holds the bytes of an Artifact of `text`, below a home. */
+function attachment(text: string): string {
+  const hex = createHash('sha256').update(text).digest('hex')
+  return join('attachments', 'v1', 'files', hex.slice(0, 2), hex, 'artifact')
+}
+
+test('a backup taken while the Host serves and admits a Work holds no login, leaves the home as it was, and a Host opens the restored copy', { timeout: 240_000 }, async (t) => {
+  const { dir, home, repo } = site(t)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_ONE: token-one\n', { mode: 0o600 })
+  mkdirSync(join(home, 'accounts', 'codex', '1'), { recursive: true })
+  writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'a login')
+  mkdirSync(join(home, 'projects', 'repo', 'schedules', 'watch'), { recursive: true })
+  writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'The Check needs Node 24.\n')
+  writeFileSync(join(home, 'projects', 'repo', 'schedules', 'watch', '1.yml'), 'title: Watch\n')
+  // A link to a login is as much the login as the file is.
+  symlinkSync(join(home, '.credentials.yaml'), join(home, 'projects', 'repo', 'token'))
+  symlinkSync(join(home, 'accounts'), join(home, 'projects', 'repo', 'logins'))
+  mkdirSync(join(home, 'schedules'))
+  writeFileSync(join(home, 'schedules', 'watch.json'), '{"next":3}\n')
+
+  // With no Host on the home, a backup writes nothing to it at all.
+  const host = await serve(t, home)
+  assert.equal((await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum first.', adds) })).work)).status, 'succeeded')
+  host.kill('SIGTERM')
+  await exited(host)
+  const stopped = [tree(home), readdirSync(home).sort()]
+  const cold = backup(home, '--to', join(dir, 'cold'))
+  assert.equal(cold.status, 0, cold.stderr)
+  assert.deepEqual([tree(home), readdirSync(home).sort()], stopped)
+
+  await serve(t, home)
+  const before = tree(home).filter((entry) => !entry.startsWith('state.sqlite'))
+  const child = spawn(process.execPath, [launcher, 'backup'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+  let stdout = ''
+  let stderr = ''
+  child.stdout.on('data', (chunk) => (stdout += chunk))
+  child.stderr.on('data', (chunk) => (stderr += chunk))
+  const ended = new Promise<number | null>((done) => child.once('close', done))
+  const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum second.', adds) })
+  assert.equal(child.exitCode, null, 'the Work was admitted while the backup ran')
+  assert.equal(await ended, 0, stderr)
+  const report = JSON.parse(stdout) as { path: string; works: number; artifacts: number; bytes: number; notIncluded: string }
+  assert.equal(join(report.path, '..'), `${home}-backups`, 'the default destination is beside the home')
+  assert.match(report.path, /\/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z$/)
+  assert.ok(report.works >= 1 && report.artifacts > 0 && report.bytes > 0, stdout)
+  assert.match(report.notIncluded, /\.credentials\.yaml.*accounts\/.*sign in/)
+  for (const made of [`${home}-backups`, report.path, join(report.path, 'attachments')]) assert.equal(statSync(made).mode & 0o777, 0o700, made)
+  const done = await finished(home, receipt.work)
+  // The second Work adds to the home; what was there before is as it was, with no new hard link to it.
+  const after = tree(home)
+  assert.deepEqual(before.filter((entry) => !after.includes(entry)), [])
+
+  const copied = tree(report.path)
+  assert.deepEqual(copied.filter((entry) => /credentials|accounts|auth\.json|token|logins/.test(entry)), [])
+  for (const file of ['cordis.patch.yml', 'projects/repo/memory.md', 'projects/repo/schedules/watch/1.yml', 'schedules/watch.json']) {
+    assert.equal(readFileSync(join(report.path, file), 'utf8'), readFileSync(join(home, file), 'utf8'), file)
+  }
+
+  // Restored by the documented steps: the content of one backup, copied into an empty home.
+  const restored = join(dir, 'restored')
+  mkdirSync(restored, { mode: 0o700 })
+  cpSync(join(dir, 'cold', readdirSync(join(dir, 'cold'))[0]!), restored, { recursive: true })
+  const second = JSON.parse(cold.stdout) as { works: number; artifacts: number }
+  await serve(t, restored)
+  const listed = (await call(socketPath(restored), 'work.list', {})).works
+  assert.deepEqual([listed.length, second.works], [1, 1])
+  const first = listed[0]!.id
+  assert.notEqual(first, done.id)
+  assert.deepEqual(listed, (await call(socketPath(home), 'work.list', {})).works.filter((work) => work.id === first))
+  const view = await call(socketPath(restored), 'work.show', { work: first })
+  assert.deepEqual(JSON.parse((await call(socketPath(restored), 'artifact.read', { artifact: view.task })).text).title, 'Add sum first.')
+})
+
+test('a backup refuses a damaged attachment and a second run, keeps the newest n, and removes only what it made', { timeout: 240_000 }, async (t) => {
+  const { dir, home, repo } = site(t)
+  const host = await serve(t, home)
+  const view = await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })).work)
+  const { text } = await call(socketPath(home), 'artifact.read', { artifact: view.task })
+  host.kill('SIGTERM')
+  await exited(host)
+  const to = join(dir, 'copies')
+  mkdirSync(join(to, '2000-01-01T00-00-00.000Z'), { recursive: true })
+  // What a killed run leaves.
+  mkdirSync(join(to, '.system-backup-partial-2000-01-02T00-00-00.000Z'))
+  const run = (keep: number) => {
+    const result = backup(home, '--to', to, '--keep', String(keep))
+    assert.equal(result.status, 0, result.stderr)
+    return (JSON.parse(result.stdout) as { path: string }).path.slice(to.length + 1)
+  }
+  const first = run(2)
+  const second = run(2)
+  const inode = (name: string) => statSync(join(to, name, attachment(text))).ino
+  assert.equal(inode(second), inode(first), 'an unchanged attachment is shared with the previous backup')
+  assert.notEqual(inode(second), statSync(join(home, attachment(text))).ino, 'and never with the live home')
+  // A copy that went bad is not shared: the next one takes the bytes of the live home.
+  chmodSync(join(to, second, attachment(text)), 0o600)
+  writeFileSync(join(to, second, attachment(text)), 'rot')
+  const third = run(2)
+  const inside = backup(home, '--to', join(home, 'copies'))
+  assert.deepEqual([inside.status, existsSync(join(home, 'copies'))], [1, false], inside.stderr)
+  assert.deepEqual(readdirSync(to).sort(), ['2000-01-01T00-00-00.000Z', second, third], 'the oldest one only is removed, and a directory the command did not make stays')
+
+  const lock = await acquireLock(home, 'Host backup')
+  const refused = backup(home, '--to', join(dir, 'elsewhere'))
+  await lock.release()
+  assert.equal(refused.status, 3, refused.stderr)
+  assert.match(refused.stderr, /a Host backup is already running on /)
+  assert.equal(existsSync(join(dir, 'elsewhere')), false)
+
+  const kept = tree(to)
+  const file = join(home, attachment(text))
+  const damage = [
+    () => (chmodSync(file, 0o600), writeFileSync(file, text.replace('Add', 'add'))),
+    () => rmSync(file),
+  ]
+  for (const harm of damage) {
+    harm()
+    const failed = backup(home, '--to', to, '--keep', '1')
+    assert.equal(failed.status, 1, failed.stderr)
+    assert.ok(failed.stderr.includes(view.task), failed.stderr)
+    assert.equal(failed.stdout, '')
+    assert.deepEqual(tree(to), kept, 'nothing is added, and every older backup stays')
+  }
 })

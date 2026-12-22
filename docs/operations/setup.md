@@ -568,6 +568,57 @@ before an update that failed after switching, the automatic rollback would put
 The [host package](../../packages/host/README.md#the-host-home) owns the layout
 of the install and the exit statuses.
 
+## Back up every day
+
+`system backup` copies what the Host knows into a new directory of
+`~/.system-backups` and keeps the newest 7; the Host goes on serving.
+[What the copy holds](../../packages/host/README.md#backup) and
+[how to restore one](recovery-and-releases.md#back-up-and-restore) have their own
+places. A copy on the same disk does not survive the loss of that disk: add
+`--to <directory>` on another one. It holds no login.
+
+A systemd user timer runs it every day. Write
+`~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`
+on the `ExecStart` line when you want others than the defaults:
+
+```ini
+[Unit]
+Description=Back up the System Host home
+
+[Service]
+Type=oneshot
+ExecStart=%h/.system/bin/system backup
+```
+
+and `~/.config/systemd/user/system-backup.timer`:
+
+```ini
+[Unit]
+Description=Back up the System Host home every day
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+`Persistent=true` makes up a day the machine was off. Enable the timer, run one
+backup now and read its line of JSON:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now system-backup.timer
+systemctl --user start system-backup.service
+journalctl --user -u system-backup -n 20
+systemctl --user list-timers system-backup.timer
+```
+
+`loginctl enable-linger`, as for the [Host's unit](#install-the-host), lets it
+run without a login. A failed backup leaves the unit `failed`
+(`systemctl --user status system-backup`) and every older copy in place.
+
 ## Where a Host keeps its state
 
 In the Host home: `SYSTEM_HOME`, or `~/.system`. A Host creates `state.sqlite`,

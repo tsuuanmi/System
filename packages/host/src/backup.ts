@@ -1,0 +1,249 @@
+/**
+ * `host backup`: a copy of what a Host knows, taken while it serves and opened before it counts. The store is copied with
+ * SQLite's online backup and the files after it, so every file a record names is in the copy. The copy is made under a
+ * temporary name and renamed once its records and attachments were read back. Logins are never copied, and nothing is
+ * written to the Host home.
+ */
+import { createHash } from 'node:crypto'
+import {
+  closeSync, copyFileSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
+  readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, chmodSync, type Stats,
+} from 'node:fs'
+import { dirname, join, relative, resolve, sep } from 'node:path'
+import { backup, DatabaseSync } from 'node:sqlite'
+import { pathToFileURL } from 'node:url'
+import { acquireLock } from './lock.ts'
+
+/** No backup was made and every older one is as it was; the message says why. */
+export class BackupFailed extends Error {}
+
+export const NOT_INCLUDED =
+  'no login is in the copy: not .credentials.yaml and not accounts/. After a restore, sign in to every Account again: store each token and website login in .credentials.yaml, and sign in to each Account directory under accounts/'
+
+/** What is copied from the Host home beside the store. `schedules` is the Schedule state. */
+const ENTRIES = ['attachments', 'cordis.patch.yml', 'projects', 'schedules']
+/** Where the attachment store stages a file before it publishes it: no record names one. */
+const STAGING = join('attachments', 'v1', 'tmp')
+const STORE = 'state.sqlite'
+/** A complete backup is a directory named by its UTC time that holds this file, written by this command. */
+const MANIFEST = 'backup.json'
+const MADE_BY = 'system backup'
+const NAMED = /^\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z$/
+const PARTIAL = '.system-backup-partial-'
+
+export interface Report {
+  path: string
+  works: number
+  artifacts: number
+  bytes: number
+  notIncluded: string
+}
+
+/** Whether `path` is `directory` or lies below it. */
+const within = (directory: string, path: string) => path === directory || path.startsWith(`${directory}${sep}`)
+
+/** The real path of `path`, of which the end may not exist yet. */
+function realPath(path: string): string {
+  if (existsSync(path)) return realpathSync(path)
+  return join(realPath(dirname(path)), relative(dirname(path), path))
+}
+
+/** The SHA-256 of a file, in hex. */
+function digest(path: string): string {
+  const hash = createHash('sha256')
+  const chunk = Buffer.alloc(1 << 16)
+  const file = openSync(path, 'r')
+  try {
+    for (let read = readSync(file, chunk); read > 0; read = readSync(file, chunk)) hash.update(chunk.subarray(0, read))
+  } finally {
+    closeSync(file)
+  }
+  return hash.digest('hex')
+}
+
+function flush(path: string): void {
+  const file = openSync(path, 'r')
+  try {
+    fsyncSync(file)
+  } finally {
+    closeSync(file)
+  }
+}
+
+async function online(from: string | URL, to: string): Promise<void> {
+  const store = new DatabaseSync(from, { readOnly: true })
+  try {
+    // Every page in one step: a step between writes of the Host would start the copy over.
+    await backup(store, to, { rate: 2 ** 31 - 1 })
+  } finally {
+    store.close()
+  }
+}
+
+/** Copy the store with SQLite's online backup. */
+async function copyStore(from: string, to: string): Promise<void> {
+  // Without a write-ahead log no Host has the store open, and reading it the usual way would create one in the home.
+  if (!existsSync(`${from}-wal`)) {
+    const before = statSync(from)
+    const still = pathToFileURL(from)
+    still.searchParams.set('immutable', '1')
+    await online(still, to)
+    const after = statSync(from)
+    if (!existsSync(`${from}-wal`) && after.mtimeMs === before.mtimeMs && after.size === before.size) return
+    // A Host started meanwhile: copy again, as from any serving Host.
+    rmSync(to)
+  }
+  await online(from, to)
+}
+
+interface Copy {
+  home: string
+  into: string
+  /** The newest complete backup, whose unchanged attachments the new one shares. */
+  previous: string | undefined
+  /** Real paths that are never copied, however they are reached. */
+  excluded: string[]
+  /** The copy of each file of the home already made, so that two names of one file stay one. */
+  copied: Map<string, string>
+  bytes: number
+}
+
+/** Copy `path` of the home, following symlinks. What vanishes meanwhile is left out: the check finds what was needed. */
+function copy(state: Copy, path: string, above: string[] = []): void {
+  if (path === STAGING) return
+  const source = join(state.home, path)
+  const target = join(state.into, path)
+  let real: string
+  let stat: Stats
+  try {
+    real = realpathSync(source)
+    stat = statSync(real)
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
+    throw error
+  }
+  if (state.excluded.some((excluded) => within(excluded, real))) return
+  if (stat.isDirectory()) {
+    if (above.includes(real)) return
+    mkdirSync(target, { mode: 0o700 })
+    for (const name of readdirSync(real)) copy(state, join(path, name), [...above, real])
+    flush(target)
+    return
+  }
+  if (!stat.isFile()) return
+  const file = `${stat.dev}:${stat.ino}`
+  const twin = state.copied.get(file)
+  if (twin !== undefined) return linkSync(twin, target)
+  const earlier = state.previous !== undefined && within('attachments', path) ? join(state.previous, path) : undefined
+  // Shared with the previous backup only, and only once both hold the same bytes. Never with the live home.
+  if (earlier !== undefined && existsSync(earlier) && lstatSync(earlier).isFile() && digest(earlier) === digest(real)) {
+    linkSync(earlier, target)
+  } else {
+    copyFileSync(real, target)
+    flush(target)
+  }
+  state.copied.set(file, target)
+  state.bytes += stat.size
+}
+
+/** Open the copy: its integrity, and the bytes of every Artifact it has a record of. */
+function check(directory: string): { works: number; artifacts: number } {
+  const store = new DatabaseSync(join(directory, STORE))
+  try {
+    const found = store.prepare('PRAGMA integrity_check').all().map((row) => String(row.integrity_check))
+    if (found.join() !== 'ok') throw new BackupFailed(`the copy of the store fails SQLite's integrity check: ${found.join('; ')}`)
+    // One file, with no write-ahead log beside it.
+    store.exec('PRAGMA journal_mode = DELETE')
+    // The records of a domain are in the table `u_<domain>_<table>`; a store that never opened the domain has none.
+    const records = (table: string) =>
+      store.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+        ? store.prepare(`SELECT value FROM "${table}"`).all().map((row) => JSON.parse(String(row.value)) as unknown)
+        : []
+    const artifacts = records('u_system_artifacts_artifacts') as { id: string; content: string; bytes: number }[]
+    const damaged = artifacts.flatMap(({ id, content, bytes }) => {
+      const hex = content.slice('sha256:'.length)
+      const file = join(directory, 'attachments', 'v1', 'files', hex.slice(0, 2), hex, 'artifact')
+      if (!existsSync(file)) return [`Artifact ${id}: its attachment is missing`]
+      return statSync(file).size === bytes && digest(file) === hex ? [] : [`Artifact ${id}: its attachment does not have the recorded size and SHA-256`]
+    })
+    if (damaged.length > 0) throw new BackupFailed(`the copy does not hold what its records name:\n${damaged.join('\n')}`)
+    return { works: records('u_system_work_work').length, artifacts: artifacts.length }
+  } finally {
+    store.close()
+  }
+}
+
+/** The complete backups this command made in `to`, oldest first. */
+function complete(to: string): string[] {
+  return readdirSync(to, { withFileTypes: true })
+    .filter((entry) => {
+      if (!entry.isDirectory() || !NAMED.test(entry.name)) return false
+      try {
+        return (JSON.parse(readFileSync(join(to, entry.name, MANIFEST), 'utf8')) as { made?: unknown }).made === MADE_BY
+      } catch {
+        return false
+      }
+    })
+    .map((entry) => entry.name)
+    .sort()
+}
+
+/**
+ * Back up the Host home `home` into a new directory of `to`, and keep the newest `keep` complete backups there.
+ * Rejects with LockHeld when a backup of this home, or into this destination, is running.
+ */
+export async function backupHome({ home, to = `${home}-backups`, keep }: { home: string; to?: string; keep: number }): Promise<Report> {
+  if (!existsSync(join(home, STORE))) throw new BackupFailed(`there is no ${STORE} in ${home}: no Host has served this home`)
+  const source = realpathSync(home)
+  const destination = resolve(to)
+  if (within(source, realPath(destination))) throw new BackupFailed(`${destination} is inside the Host home, and a backup writes nothing there`)
+  const locks = [await acquireLock(source, 'Host backup')]
+  try {
+    mkdirSync(destination, { recursive: true, mode: 0o700 })
+    // Another home's backup into this destination must not take this one's partial copy for a leftover.
+    locks.push(await acquireLock(destination, 'Host backup'))
+    // What a killed run left.
+    for (const name of readdirSync(destination)) if (name.startsWith(PARTIAL)) rmSync(join(destination, name), { recursive: true, force: true })
+
+    const at = new Date().toISOString()
+    const name = at.replaceAll(':', '-')
+    const partial = join(destination, `${PARTIAL}${name}`)
+    const path = join(destination, name)
+    const previous = complete(destination).at(-1)
+    let report: Report
+    mkdirSync(partial, { mode: 0o700 })
+    try {
+      // The store first: an attachment is written before the record that names it.
+      await copyStore(join(source, STORE), join(partial, STORE))
+      chmodSync(join(partial, STORE), 0o600)
+      const excluded = ['.credentials.yaml', 'accounts'].map((login) => realPath(join(source, login)))
+      const state: Copy = {
+        home: source, into: partial, previous: previous === undefined ? undefined : join(destination, previous),
+        excluded: [...excluded, realpathSync(destination)], copied: new Map(), bytes: 0,
+      }
+      for (const entry of ENTRIES) copy(state, entry)
+      const counted = check(partial)
+      flush(join(partial, STORE))
+      report = { path, ...counted, bytes: state.bytes + statSync(join(partial, STORE)).size, notIncluded: NOT_INCLUDED }
+      writeFileSync(join(partial, MANIFEST), `${JSON.stringify({ made: MADE_BY, at, ...counted, bytes: report.bytes }, null, 2)}\n`, { mode: 0o600 })
+      flush(join(partial, MANIFEST))
+      flush(partial)
+      renameSync(partial, path)
+      flush(destination)
+    } catch (error) {
+      rmSync(partial, { recursive: true, force: true })
+      throw error
+    }
+
+    const older = complete(destination).filter((other) => other !== name)
+    for (const old of older.slice(0, Math.max(0, older.length - (keep - 1)))) {
+      // Renamed first: a removal that is killed halfway leaves nothing that looks complete.
+      const doomed = join(destination, `${PARTIAL}${old}`)
+      renameSync(join(destination, old), doomed)
+      rmSync(doomed, { recursive: true, force: true })
+    }
+    return report
+  } finally {
+    for (const lock of locks) await lock.release()
+  }
+}
