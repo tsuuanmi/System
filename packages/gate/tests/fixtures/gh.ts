@@ -10,7 +10,7 @@ const body = args.includes('--input') ? JSON.parse(readFileSync(0, 'utf8')) : un
 appendFileSync(`${process.env.GH_STATE}.calls`, `${method} ${address}\n`)
 
 const answer = (value: unknown): never => { process.stdout.write(JSON.stringify(value)); process.exit(0) }
-const missing = (): never => { process.stderr.write('gh: Not Found (HTTP 404)\n'); process.exit(1) }
+const missing = (): never => { process.stderr.write('gh: \u001b[31mNot Found (HTTP 404)\n'); process.exit(1) }
 /** One page of 100, as GitHub cuts a list. */
 const page = <T>(all: T[], query: string): T[] => {
   const at = Number(new URLSearchParams(query).get('page') ?? 1)

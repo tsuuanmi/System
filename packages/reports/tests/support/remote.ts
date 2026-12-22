@@ -9,11 +9,16 @@ export function git(remote: string, args: string[], input: string | Buffer = '',
   return execFileSync('git', ['--git-dir', remote, ...args], { input, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: 'pipe', env: { ...process.env, ...identity, ...env } })
 }
 
-/** The tree `base` with these files written over it. */
-export function treeOn(remote: string, base: string | undefined, files: Record<string, string | Buffer>): string {
+/** The tree `base` with these files written over it, less those that are `undefined`. */
+export function treeOn(remote: string, base: string | undefined, files: Record<string, string | Buffer | undefined>): string {
   const env = { GIT_INDEX_FILE: join(remote, `index-${randomUUID()}`) }
   if (base) git(remote, ['read-tree', base], '', env)
   for (const [path, text] of Object.entries(files)) {
+    if (text === undefined) {
+      // Mode 0 takes a path out, and needs no work tree.
+      git(remote, ['update-index', '--index-info'], `0 ${'0'.repeat(40)}\t${path}\n`, env)
+      continue
+    }
     const blob = git(remote, ['hash-object', '-w', '--stdin'], text).trim()
     git(remote, ['update-index', '--add', '--cacheinfo', `100644,${blob},${path}`], '', env)
   }

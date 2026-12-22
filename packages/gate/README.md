@@ -38,8 +38,8 @@ head that was read. Each further line is one reason.
 **From GitHub**, with `gh api`: the pull request, the tip of `dev`, the check runs and
 commit statuses of the head, and its review threads. **From git**: it fetches the head and
 `dev` from `origin` into a temporary directory and reads the change from the merge base.
-**From the Host**: the succeeded `review` Works of the pull request, each with the head it
-read, its Worker and its text. A comment on the pull request is not read.
+**From the Host**: the `review` Works of the pull request that succeeded or still run, each
+with the head it reads, its Worker and its text. A comment on the pull request is not read.
 
 `not-yet` is answered when any of these lacks:
 
@@ -48,8 +48,10 @@ read, its Worker and its text. A comment on the pull request is not read.
   there and every commit status. A check other than `check` that was skipped did not run.
 - The head holds the newest `dev`.
 - No review thread is open.
+- No `review` Work of the head is still running.
 - A `review` Work read the head and its text ends with the fixed line that the
-  [Workflow](../work/README.md#review) asks for, naming no important finding. No review of
+  [Workflow](../work/README.md#review) asks for, bare or in one pair of backticks, naming
+  no important finding. No review of
   the head names one. With more than 200 lines added or deleted outside tests
   (`packages/*/tests/` and `*.test.ts`) and documents (`*.md`), two such reviews by Workers
   of two providers.
@@ -57,32 +59,59 @@ read, its Worker and its text. A comment on the pull request is not read.
 A review of an earlier commit counts as one of the head when every later commit is a merge
 of `dev` whose tree is exactly what `git merge-tree` gives for its two parents. A merge
 that needed a conflict solved or was changed by hand, and any other commit, ends that.
+Step 6 of the skill names a review of the exact head, which such a review is not: the `met:`
+line names the review Work, and `system work show` gives the head it read.
 
 `ask` is answered when the evidence is there and any of these holds:
 
 - The pull request goes into another branch than `dev`.
-- A file of CI or the Check, of logins, of permissions, of this rule or of how packages are
-  installed changed. The list is `PATHS` in [`rule.ts`](src/rule.ts).
+- A file or a part of a file [listed below](#files-and-parts-always-asked-about) changed.
 - `pnpm-workspace.yaml` adds or raises a catalog entry or changes anything else, such as an
   `allowBuilds` answer. `pnpm-lock.yaml` holds a package or a content it did not, or moves a
   package's dependency to another version. A workspace package that takes a version already
   in the lock file asks for nothing. A package's `scripts` changed.
-- A line of a test was deleted, or an added line of a test skips or isolates one.
+- A `*.test.ts` file was removed, or a file under `packages/*/tests/` or named `*.test.ts`
+  has fewer tests or fewer calls of `assert` than before, or a line it did not have that
+  skips or isolates a test: `test.skip`, `context.skip()`, `{ skip }`, `{ skip: ... }`, and
+  the same with `only` and `todo`. An edited line of a test gives no reason by itself.
 - A review of the head names a deleted, skipped, loosened or isolated test, or a kind that
   is always asked, or does not end with the fixed line beside one that does.
 - A file is binary, or one of the files above cannot be read.
 
+### Files and parts always asked about
+
+The lists are `FILES` and `PARTS` in [`rule.ts`](src/rule.ts). A part is a section of a
+document, named by its heading and with the sections under it, or a declaration of a source,
+named by what it declares. Its text before and after the change is compared, so a change
+elsewhere in the file gives no reason. A part that only one side has, because it was removed,
+renamed or added, asks. The comment above a declaration is not compared.
+
+| Holds | Whole files | Parts |
+| --- | --- | --- |
+| CI, the Check or the code that runs or contains it | `.github/`, `scripts/`, `package.json`, `tsconfig.json`, `.nvmrc`, `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts` and `src/contain.ts`, `packages/work/src/processes.ts`, `packages/work/workflows/development.yml` | `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance` |
+| Logins or credentials | `packages/runtime/src/claude-code.ts` and `codex.ts`; in `packages/website/src/`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts`; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/runtime/src/index.ts`: `spawn`, `KEEP`, `workerEnv`. `packages/work/src/publish.ts`: `publicationGuard` |
+| Permissions | `.claude/`, `packages/host/cordis.yml` | `docs/decisions/ADR-0009-development-phase.md`: Decision. `packages/runtime/src/index.ts`: `GIT_SSH_REFUSAL` |
+| The merge rule, and what keeps a reviewer independent | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1, 2 and 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: sections 5 and 7. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `admitReview` |
+| How packages are installed | `.npmrc` and `.pnpmfile.cjs`, `.mjs` or `.js`, in any directory | |
+
 ## What it cannot tell
 
-- What the Host publishes or sends out, stored data that an older release can no longer
-  read, and a document that steers people or Workers other than those in `PATHS`. Nor
-  whether a release or the installed Host is concerned.
-- Logins, permissions or the Check handled in a file that `PATHS` does not name: it relies
-  on the reviewer's line for those.
+- Whether the operator gave a standing yes, or refused this pull request. Without a
+  recorded yes every merge is asked, whatever the answer here.
+- Whether a release or a step on the installed Host goes with the merge. Those are always
+  asked.
+- Logins, permissions, the merge rule or the Check in a file or part that the table does not
+  name, such as a rule written into a new section: it relies on the reviewer's line for those.
+- A test that was loosened with as many tests and assertions as before, a removed row of a
+  table that makes tests, a test that returns early, or one isolated so that it hides the
+  machine. It relies on the reviewer's line for those too. A line that already skipped a test
+  and was edited counts as new, because it may now skip another.
 - Whether a review is right. It takes the numbers of the fixed line and reads no other text.
-  Independence of the reviewer is the Host's rule.
-- Whether an important finding is disputed: only a new head or review closes it here.
-- A check that GitHub does not list yet, and who reported a check or status.
+  That the reviewer is another Account than the writer is the Host's rule.
+- Whether an important finding is disputed, which goes to the operator: only a new head or
+  review closes it here.
+- A check that GitHub does not list yet, and who reported a check or status. It takes the
+  success of `check` on a head that holds the newest `dev` as the Check of the two joined.
 - A comment outside a review thread, and whether the pull request is a draft.
 - Anything that changes after it answers: it is about the head and the `dev` it read.
 
@@ -90,4 +119,5 @@ that needed a conflict solved or was changed by hand, and any other commit, ends
 
 `tests/gate.test.ts` runs the real entry as a child process in a checkout of a bare git
 repository, with a stand-in Host on a real socket and a stand-in `gh` that refuses a write.
-No test calls GitHub.
+No test calls GitHub. The files and parts of the table are
+read from the repository, so a part that is renamed there fails the test until the list follows.

@@ -6,7 +6,7 @@ import { z } from 'zod'
 import { everyWork, type Input, type OperationName, type Result } from '@system/api'
 import { git, GitError, toplevel } from '@system/git'
 import { Repository } from '@system/reports/github'
-import { asks, evidenceOf, isRead, isTest, size, type Change, type Evidence } from './rule.ts'
+import { asks, evidenceOf, isRead, size, type Change, type Evidence } from './rule.ts'
 
 export interface Io {
   /** A directory of the checkout whose `origin` is the repository on GitHub. */
@@ -69,19 +69,19 @@ async function open(repository: Repository, number: number): Promise<string[]> {
   }
 }
 
-interface Review { work: string; head: string; provider?: string; evidence?: Evidence }
+interface Review { work: string; head: string; running: boolean; provider?: string; evidence?: Evidence }
 
-/** The succeeded `review` Works of one pull request. The line of one that read none of `heads` is not read. */
+/** The `review` Works of one pull request that succeeded or still run. The line of one that read none of `heads` is not read. */
 async function reviewsOf(call: Io['call'], url: string, heads: string[]): Promise<Review[]> {
   const found: Review[] = []
   for (const { id, workflow } of await everyWork(params => call('work.list', params))) {
     if (workflow === undefined) throw new Error(`the Host does not say the Workflow of ${id}, so its reviews are not known`)
     if (workflow !== 'review') continue
     const work = await call('work.show', { work: id })
-    if (work.status !== 'succeeded' || work.reviews?.url.toLowerCase() !== url.toLowerCase()) continue
-    const review: Review = { work: id, head: work.reviews.head }
+    if (!['succeeded', 'running'].includes(work.status) || work.reviews?.url.toLowerCase() !== url.toLowerCase()) continue
+    const review: Review = { work: id, head: work.reviews.head, running: work.status === 'running' }
     found.push(review)
-    if (!heads.includes(review.head)) continue
+    if (review.running || !heads.includes(review.head)) continue
     if (work.result === undefined) throw new Error(`the review Work ${id} has no result`)
     let text = ''
     for (let offset: number | undefined = 0; offset !== undefined;) {
@@ -111,7 +111,7 @@ async function fetched<T>(checkout: string, commits: string[], read: (git: (...a
   const objects = absolute(checkout, (await git(checkout, ['rev-parse', '--git-path', 'objects'])).trim())
   const scratch = mkdtempSync(join(tmpdir(), 'system-gate-objects-'))
   try {
-    const transport = Object.fromEntries(['GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'GIT_SSL_CAINFO'].flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]))
+    const transport = Object.fromEntries(['SSH_AUTH_SOCK', 'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'GIT_SSL_CAINFO'].flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]))
     const env = { ...transport, GIT_OBJECT_DIRECTORY: scratch, GIT_ALTERNATE_OBJECT_DIRECTORIES: objects }
     const inside = (...args: string[]) => git(checkout, args, env)
     await inside('fetch', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', '--refmap=', 'origin', ...commits)
@@ -140,15 +140,13 @@ async function sameWork(run: Run, head: string, dev: string): Promise<string[]> 
 }
 
 async function changesOf(run: Run, from: string, to: string): Promise<Change[]> {
-  const diff = ['diff', '--no-renames', '--no-ext-diff', '--no-textconv']
   const text = async (commit: string, path: string) => (await run('ls-tree', commit, '--', `:(literal)${path}`)) ? run('cat-file', 'blob', `${commit}:${path}`) : undefined
   const changes: Change[] = []
   // One file at a time: a large change must not start a `git` for each of its files at once.
-  for (const entry of (await run(...diff, '--numstat', '-z', from, to)).split('\0').filter(Boolean)) {
+  for (const entry of (await run('diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--numstat', '-z', from, to)).split('\0').filter(Boolean)) {
     const [added, deleted, ...rest] = entry.split('\t')
     const path = rest.join('\t')
-    const lines = isTest(path) ? (await run(...diff, '-U0', from, to, '--', `:(literal)${path}`)).split('\n').filter(line => line.startsWith('+') && !line.startsWith('+++')) : []
-    changes.push({ path, lines, ...(added === '-' ? {} : { added: Number(added), deleted: Number(deleted) }), ...(isRead(path) ? { before: await text(from, path), after: await text(to, path) } : {}) })
+    changes.push({ path, ...(added === '-' ? {} : { added: Number(added), deleted: Number(deleted) }), ...(isRead(path) ? { before: await text(from, path), after: await text(to, path) } : {}) })
   }
   return changes
 }
@@ -182,7 +180,9 @@ async function judge(number: number, { directory, call }: Io): Promise<Answer> {
   need(holds ? [] : [`the head does not hold the newest ${BASE}, ${dev}`], `the head holds the newest ${BASE}, ${dev}`)
   need(await open(repository, number), 'no conversation is open')
 
-  const reviews = await reviewsOf(call, pull.html_url, heads)
+  const found = await reviewsOf(call, pull.html_url, heads)
+  for (const { work, head: other, running } of found) if (running && heads.includes(other)) missing.push(`the review Work ${work} of this head is still running`)
+  const reviews = found.filter(review => !review.running)
   const read = reviews.filter(review => heads.includes(review.head))
   if (!read.length) {
     if (!reviews.length) missing.push('no review Work that succeeded has read this pull request')
@@ -206,6 +206,9 @@ async function judge(number: number, { directory, call }: Io): Promise<Answer> {
   return { head, met, missing, ask }
 }
 
+/** A name from GitHub, git or the Host on one line, with nothing in it that a terminal acts on. */
+const plain = (text: string, joint: string): string => text.trim().replace(/\s*\n\s*/g, joint).replace(/\p{C}/gu, '\uFFFD')
+
 /** One answer on standard output, its first line the answer itself. The exit status says which, or 1 for no answer. */
 export async function run(args: string[], io: Io): Promise<number> {
   if (args.length !== 1 || !/^[1-9]\d*$/.test(args[0]!)) {
@@ -218,10 +221,10 @@ export async function run(args: string[], io: Io): Promise<number> {
     io.stdout(answer)
     io.stdout(`pull request #${args[0]} at ${head}`)
     const reasons = answer === 'merge' ? met.map(one => `met: ${one}`) : [...missing.map(one => `missing: ${one}`), ...ask.map(one => `ask: ${one}`)]
-    for (const reason of reasons) io.stdout(reason.replace(/\s*\n\s*/g, ' '))
+    for (const reason of reasons) io.stdout(plain(reason, ' '))
     return STATUS[answer]
   } catch (error) {
-    io.stderr(`gate: ${(error as Error).message.trim().replace(/\s*\n\s*/g, '; ')}`)
+    io.stderr(`gate: ${plain((error as Error).message, '; ')}`)
     return 1
   }
 }
