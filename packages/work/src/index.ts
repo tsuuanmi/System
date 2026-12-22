@@ -226,7 +226,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     open.add(record.id)
     active = undefined
   }
-  /** The Works that are not finished, oldest first: the order they take their turn in. */
+  // Match the Schedule key dialect used by reports; a prefix alone does not identify a Firing.
+  const scheduled = (work: WorkState): boolean => work.admitted.replay === undefined && /^schedule\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(0|[1-9][0-9]*)(\/retry)?$/.test(work.admitted.key)
+  /** Unfinished Works: direct first, then Schedules, oldest first within each group. */
   const running = (): WorkState[] =>
     [...open]
       .flatMap((id) => {
@@ -235,7 +237,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         open.delete(id)
         return []
       })
-      .sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : a.view.admittedAt > b.view.admittedAt ? 1 : a.view.id < b.view.id ? -1 : 1))
+      .sort((a, b) => Number(scheduled(a)) - Number(scheduled(b)) || (a.view.admittedAt < b.view.admittedAt ? -1 : a.view.admittedAt > b.view.admittedAt ? 1 : a.view.id < b.view.id ? -1 : 1))
 
   /** What routing last learned of each Worker, by its ref, and when. In memory: a restart asks every Worker afresh. */
   const known = new Map<string, { reading?: Quota; signedOut: boolean; at: number }>()
@@ -621,7 +623,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
-  /** Inspect every unfinished Work oldest first, dispatching each move that can start. */
+  /** Inspect unfinished Works in their turn order, dispatching each move that can start. */
   const advance = async (): Promise<boolean> => {
     for (const work of running()) for (const move of nextMoves(work)) {
       const { id } = work.view

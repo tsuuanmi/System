@@ -298,6 +298,17 @@ export function fold(record: WorkRecord): WorkState {
         break
     }
   }
+  // A text that `quotations` could not complete is asked for once more: its first failure opens that step again, with the
+  // step it reads until that one is dispatched again. An ended Work reads as it ended.
+  if (view.status === 'running') first.workflow.steps.forEach((definition, index) => {
+    if (definition.kind !== 'worker' || definition.capability !== 'citations.quote') return
+    const quotations = steps[index]!
+    const failures = quotations.attempts.filter((attempt) => attempt.status === 'failed' && attempt.unavailable === undefined)
+    const text = steps.find((step) => step.id === definition.reads?.[0])
+    if (text === undefined || quotations.attempts.at(-1)?.status !== 'failed' || failures.length !== 1) return
+    quotations.state = 'pending'
+    if (text.state === 'succeeded' && text.attempts.filter((attempt) => attempt.status === 'succeeded').length === 1) text.state = 'pending'
+  })
   for (const { member } of lanesOf(first.workflow)) {
     const writer = steps.find((step) => step.id === member.steps[0])?.attempts.find((attempt) => attempt.status === 'succeeded')?.worker
     if (writer !== undefined) for (const step of steps) if (member.steps.includes(step.id)) step.writer = writer
@@ -327,7 +338,7 @@ export type Move =
   | { kind: 'none' }
   /** An Attempt of this step is running in this Host. */
   | { kind: 'wait'; step: string }
-  /** `tried` are the Workers that already had an Attempt of this step; none of them is asked again. */
+  /** `tried` are the Workers whose Attempt of this step was unavailable, lost or cancelled; none of them is asked again. */
   | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; tier?: Tier; instructions?: string; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
@@ -405,7 +416,7 @@ export function nextMoves(state: WorkState): Move[] {
     const definition = admitted.workflow.steps[index]!
     const reads = definition.kind === 'worker' ? (definition.reads ?? []).filter((read) => !pools.steps.has(read)) : []
     if (prose && !reads.every((read) => view.steps.find((one) => one.id === read)!.state === 'succeeded')) continue
-    // A reopened step retains every Attempt, including the stopped Worker in `tried`.
+    // A reopened step retains every Attempt; `tried` names the Workers that were unavailable or stopped.
     const attempt = `${view.id}.${step.id}.${step.attempts.length + 1}`
     if (definition.kind === 'worker') {
       const { tier: asked } = admitted
@@ -422,7 +433,8 @@ export function nextMoves(state: WorkState): Move[] {
           inputs: reads.map((step) => ({ step: textName(admitted.workflow, view, step), output: view.steps.find((one) => one.id === step)!.attempts.at(-1)!.output! })),
         }),
         attempt,
-        tried: step.attempts.flatMap((earlier) => earlier.worker ?? []),
+        // A Worker that answered may be asked again, as the one `citations/quote` Worker is.
+        tried: step.attempts.flatMap((earlier) => (earlier.unavailable !== undefined || stoppedByHost(earlier) ? (earlier.worker ?? []) : [])),
       })
       if (prose) continue
       return moves

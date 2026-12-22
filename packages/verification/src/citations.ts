@@ -155,7 +155,13 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           chunks.push(Buffer.from(chunk))
         }
         const body = Buffer.concat(chunks).toString('utf8')
-        return { body, text: type === 'text/html' ? pageText(body) : body.replace(/\s+/g, ' ').trim() }
+        const text = type === 'text/html' ? pageText(body) : body.replace(/\s+/g, ' ').trim()
+        // The length is tested first: a pattern never runs on a long string.
+        if (type === 'text/html' && text.length <= 300 && (
+          /^(?:Checking your browser before accessing|Request unsuccessful\.\s*Incapsula incident ID:)/i.test(text) ||
+          (!text && body.length <= 1000 && /<script\b[^>]*\ssrc\s*=\s*["']\/_Incapsula_Resource\?/i.test(body.replace(/<!--[\s\S]*?(?:-->|$)/g, '')))
+        )) return { reason: 'browser check' }
+        return { body, text }
       } finally { await agent.destroy() }
     }
   } catch (error) {

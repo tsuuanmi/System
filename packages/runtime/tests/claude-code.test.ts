@@ -1,14 +1,14 @@
 /** The Claude Code Worker against a fake CLI (fixtures/fake-claude.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { Worker } from '@system/work'
 import { runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
-import { bootTree, fakeClaude, git, makeRepo, makeRequest, scratch } from './support/index.ts'
+import { bootTree, fakeClaude, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 30_000 }
 
@@ -82,13 +82,14 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   const flag = (name: string) => argv[argv.indexOf(name) + 1]
 
   assert.equal(env.SYSTEM_ATTEMPT, request.attempt)
+  assert.equal(env.CLAUDE_CODE_TMPDIR, join(cwd, '..', 'tmp'), 'the CLI gives commands temporary files belonging to this Attempt')
   assert.equal(result.prompt, prompt, 'the prompt is what the CLI read on stdin')
   for (const part of ['Change the README.', cwd, request.base.commit, '`pnpm check`', 'Follow the rules of this step.']) assert.ok(prompt.includes(part), part)
   assert.ok(!prompt.includes('Write the test first'), 'how a step is done is said by its Workflow, not by the adapter')
   const at = (part: string) => prompt.indexOf(part)
   assert.ok(at('Follow the rules of this step.') < at('The Check needs Node 24.') && at('The Check needs Node 24.') < at('Change the README.'), 'the Memory follows the step and comes before the Task')
 
-  const allowed = ['SYSTEM_ATTEMPT', 'PWD', 'PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS']
+  const allowed = ['SYSTEM_ATTEMPT', 'PWD', 'PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_TMPDIR']
   assert.deepEqual(Object.keys(env).filter((key) => !allowed.includes(key)), [], 'nothing of the Host environment but the names a Worker keeps')
   assert.deepEqual([env.PATH, env.GIT_AUTHOR_NAME], [process.env.PATH, 'System'])
   assert.match(env.GIT_SSH_COMMAND!, /no push access/)
@@ -99,6 +100,10 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
     assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
     assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
   }
+  // No socket of the machine: the CLI refuses every Unix socket whatever the repository's own settings say, and the directories
+  // of the Docker socket and of the operator's session are hidden as well. The Host's socket is in the Host home.
+  assert.equal(settings.sandbox.network.allowAllUnixSockets, false)
+  for (const path of ['/run', join(homedir(), '.docker', 'run'), join(homedir(), '.docker', 'desktop')]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
   assert.deepEqual(settings.sandbox.filesystem.allowWrite, [cwd, store])
   // The CLI lets a Worker write the repository's git directory so that a worktree can commit; refs, HEAD, config and hooks are taken back.
   assert.deepEqual(settings.sandbox.filesystem.denyWrite, ['refs', 'HEAD', 'config', 'hooks', 'info'].map((part) => join(repo, '.git', part)))
@@ -121,6 +126,34 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
 })
 
+test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the sockets of /tmp and those that listen elsewhere", BOUND, async (t) => {
+  const program = await listening(t)
+  const opened = await listening(t)
+  const store = join(scratch(t), 'store')
+  symlinkSync(opened, store)
+  const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowNestedNamespaces: true, allowWrite: [store], commandHome: "/srv/a worker's" })
+  await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
+  const { cwd, env, envFile, settings } = seen()
+  assert.equal(env.CLAUDE_CODE_TMPDIR, join(cwd, '..', 'tmp'), 'the CLI must not reopen the shared /tmp/claude-<uid> inside hidden /tmp')
+  assert.deepEqual([settings.sandbox.network.allowAllUnixSockets, settings.sandbox.allowNestedUserNamespaces], [true, true])
+  // Unix sockets are open or closed as a whole, so what may not be reached is hidden: those of an editor, tmux or ssh are in /tmp.
+  for (const path of ['/run', '/tmp', join(homedir(), '.system'), program]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
+  assert.equal(settings.sandbox.filesystem.denyRead.includes(opened), false, 'a socket in a directory that commands may write, here named through a symlink, does not hide it from them')
+  // The sandbox reaches its own network proxy through a socket in /tmp, and the worktree stays open to it and to the Read tool.
+  assert.deepEqual(settings.sandbox.filesystem.allowRead, ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock'])
+  assert.deepEqual(settings.sandbox.filesystem.allowWrite, [cwd, store, "/srv/a worker's"])
+  assert.deepEqual([env.HOME, envFile], [process.env.HOME, "export HOME='/srv/a worker'\\''s'\n"], 'the home is that of the commands, not of the CLI')
+  assert.equal(settings.permissions.deny.includes('Read(//tmp/**)'), false)
+
+  // A socket directly in the home could only be hidden with the home, so the Worker does not start.
+  const saved = process.env.HOME
+  t.after(() => (process.env.HOME = saved))
+  process.env.HOME = program
+  const exposed = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
+  assert.equal(exposed.status, 'failed')
+  assert.match(exposed.reason!, /a program\.sock cannot be hidden/)
+})
+
 test("an Account signs the CLI in with its own token and config directory, keeps both from the Worker's commands, and runs the model of the tier", BOUND, async (t) => {
   const home = scratch(t, 'host-home-')
   const saved = process.env.DSH_HOME
@@ -139,7 +172,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
     { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE', models: { economy: 'haiku', standard: 'sonnet' } },
     { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO', capabilities: ['research.answer'] },
   ]
-  const [one, two] = claudeCodeWorkers({ command: fakeClaude, root: scratch(t), model: 'fallback', accounts }, { subprocess, credentials })
+  const [one, two] = claudeCodeWorkers({ command: fakeClaude, root: scratch(t), model: 'fallback', accounts, allowLocalSockets: true, allowNestedNamespaces: true, commandHome: '/srv/worker' }, { subprocess, credentials })
   assert.equal(typeof one!.secrets, 'function', 'an Account supplies its login values')
   assert.ok(JSON.stringify(await one!.secrets!()) === JSON.stringify(['token-one']), 'the credential is resolved now')
   assert.deepEqual(await two!.secrets!(), [], 'a missing credential is omitted')
@@ -165,9 +198,10 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   const { env, envFile, settings } = seen()
   const dir = join(home, 'accounts', 'claude-code', '1')
   assert.deepEqual([env.CLAUDE_CONFIG_DIR, env.CLAUDE_CODE_OAUTH_TOKEN, env.HOME, model()], [dir, 'token-one', process.env.HOME, 'haiku'])
+  assert.equal(env.CLAUDE_CODE_TMPDIR, undefined, 'sandbox off keeps the CLI temporary-directory default')
   assert.equal(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', 'the CLI takes the token out of the environment of each command it runs')
   for (const path of [home, dir]) assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
-  assert.deepEqual(settings.sandbox, { enabled: false }, "the CLI's sandbox is off unless the row turns it on")
+  assert.deepEqual(settings.sandbox, { enabled: false }, "the CLI's sandbox is off unless the row turns it on, whatever it would open")
   await run(one!)
   assert.equal(model(), 'sonnet', 'without a tier, the standard model of the Account')
 
@@ -349,6 +383,9 @@ test('a mistake in the config of the row is refused with the name of the field',
   assert.throws(make({ timeoutMinutes: 0 }), /timeoutMinutes/)
   assert.throws(make({ denyRead: ['relative/path'] }), /absolute path[^]*denyRead/)
   assert.throws(make({ allowWrite: 'nope' }), /allowWrite/)
+  assert.throws(make({ allowLocalSockets: 'yes' }), /boolean[^]*allowLocalSockets/)
+  assert.throws(make({ allowNestedNamespaces: 1 }), /boolean[^]*allowNestedNamespaces/)
+  assert.throws(make({ commandHome: 'relative' }), /absolute path[^]*commandHome/)
   assert.throws(make({ command: '' }), /command/)
   assert.throws(make({ root: 'relative' }), /absolute path[^]*root/)
   assert.throws(make({ colour: 'red' }), /colour/)
