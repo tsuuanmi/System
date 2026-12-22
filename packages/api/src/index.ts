@@ -27,7 +27,7 @@ export const workStatus = z.enum(['running', 'succeeded', 'failed'])
 export const tier = z.enum(['economy', 'standard', 'frontier'])
 export type Tier = z.infer<typeof tier>
 /** Why a Worker could not take an Attempt although nothing is wrong with the Task: another Worker may. */
-export const unavailable = z.enum(['quota', 'signed-out'])
+export const unavailable = z.enum(['quota', 'signed-out', 'overloaded'])
 export type Unavailable = z.infer<typeof unavailable>
 export type WorkStatus = z.infer<typeof workStatus>
 
@@ -39,7 +39,7 @@ export const quota = z
   })
   .strict()
 export type Quota = z.infer<typeof quota>
-export const workerState = z.enum(['headroom', 'blind', 'over', 'signed-out'])
+export const workerState = z.enum(['headroom', 'blind', 'over', 'signed-out', 'resting'])
 export type WorkerState = z.infer<typeof workerState>
 
 /** What a Runtime reported an Attempt used. Each figure is absent when the Runtime did not report it. */
@@ -291,7 +291,7 @@ export const operations = {
   }),
   'worker.list': operation({
     summary:
-      'List the Workers ready on this Host, each with what it can do, its state (headroom, blind, over the quota ceiling, or signed out), the last quota reading and, when over, until when.',
+      'List the Workers ready on this Host, each with what it can do, its state (headroom, blind, over the quota ceiling, signed out, or resting after an overloaded answer), the last quota reading and, when over or resting, until when.',
     read: true,
     params: z.object({}).strict(),
     result: z

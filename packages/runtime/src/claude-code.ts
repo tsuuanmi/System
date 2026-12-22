@@ -433,6 +433,8 @@ async function turnOf(
     if (parsed.message.startsWith('invalid structured final result:')) return { ...kept, failure: parsed.message }
     if (parsed.report?.status === 'blocked') return { ...kept, completed: !exited, failure: clip(parsed.message) }
     // The HTTP status the CLI reports says it first; its words are read only where it gives none.
+    // A 5xx (529 is Anthropic's "overloaded") is the service's: the Account and the Task are not at fault.
+    if (parsed.apiStatus !== undefined && parsed.apiStatus >= 500) return { ...kept, unavailable: 'overloaded', failure: clip(`the Claude API is overloaded or down: ${parsed.message}`) }
     const kind = parsed.apiStatus === 401 ? 'signed-out' : parsed.apiStatus === 429 ? 'quota' : vendorFailure(parsed.message)
     // Out of quota or signed out is about the login, not the Task: the controller may ask another Worker.
     const unavailable = kind === 'quota' || kind === 'signed-out' ? { unavailable: kind } : {}

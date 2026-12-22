@@ -99,6 +99,10 @@ switch (mode) {
     say({ type: 'result', subtype: 'success', is_error: true, result: 'You have hit your usage limit', api_error_status: 429, usage: {}, total_cost_usd: 0 })
     process.exit(1)
     break
+  case 'overloaded':
+    say({ type: 'result', subtype: 'success', is_error: true, result: 'API Error: 529 {"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}', api_error_status: 529, usage: {}, total_cost_usd: 0 })
+    process.exit(1)
+    break
   case 'signedout':
     // What CLI 2.1.353 printed for a token the API refuses (run 2026-12-19).
     say({ type: 'result', subtype: 'success', is_error: true, result: 'Failed to authenticate. API Error: 401 Invalid bearer token', api_error_status: 401, usage: {}, total_cost_usd: 0 })

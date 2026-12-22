@@ -4,7 +4,7 @@
  * License: ../../../LICENSE.agx. Node fetch replaces curl; only the HTTP text route is carried.
  */
 import { Agent } from 'undici'
-import { WebsiteError } from '../../errors.ts'
+import { WebsiteError, serverFault } from '../../errors.ts'
 import { ORIGIN, endpoints, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isXsrf400, type Answer } from './protocol.ts'
 
 // Google returns response headers larger than Node fetch's default limit.
@@ -14,7 +14,7 @@ const challenge = () => new WebsiteError('the website requires a person to sign 
 function checkStatus(status: number): void {
   if (status >= 200 && status < 300) return
   const unavailable = unavailableForCode(String(status))
-  throw new WebsiteError(unavailable === 'signed-out' ? 'the Account is signed out; a person must sign in again' : unavailable === 'quota' ? 'the Account has reached a website usage limit' : `the website returned HTTP ${status}`, unavailable)
+  throw new WebsiteError(unavailable === 'signed-out' ? 'the Account is signed out; a person must sign in again' : unavailable === 'quota' ? 'the Account has reached a website usage limit' : `the website returned HTTP ${status}`, unavailable ?? serverFault(status))
 }
 
 export interface Transcript { answer: Answer; raw: string }

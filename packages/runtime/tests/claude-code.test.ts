@@ -220,12 +220,13 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results keep
 
   const unchanged = await run({ mode: 'noop' })
   assert.deepEqual([unchanged.status, unchanged.change?.commit], ['succeeded', base], 'an unchanged worktree is the base itself')
-  // The last column: a login that is out of quota or refused says nothing about the Task, so another Worker may take the step.
+  // The last column: a login that is out of quota or refused, or a service overloaded, says nothing about the Task, so another Worker may take the step.
   const ends: [string, RegExp, string?][] = [
     ['exit3', /exited with status 3: boom: the fake CLI crashed/],
     ['nostructured', /missing structured final result/],
     ['quota', /usage limit/, 'quota'],
     ['signedout', /signed out.*401 Invalid bearer token/, 'signed-out'],
+    ['overloaded', /overloaded.*529/, 'overloaded'],
   ]
   for (const [mode, reason, unavailable] of ends) {
     const result = await run({ mode, criteria: [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }] })

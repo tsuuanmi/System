@@ -7,6 +7,8 @@ export interface Candidate {
   ref: string
   reading?: Quota
   signedOut: boolean
+  /** Until when the Worker rests after an overloaded answer, in milliseconds since the epoch. */
+  restsUntil?: number
   /** The use counter: higher is more recent. */
   used: number
 }
@@ -31,6 +33,10 @@ export function rankByHeadroom(candidates: readonly Candidate[], ceiling: number
   candidates.forEach((candidate, index) => {
     if (candidate.signedOut) {
       states[candidate.ref] = { state: 'signed-out' }
+      return
+    }
+    if (candidate.restsUntil !== undefined && candidate.restsUntil > now) {
+      states[candidate.ref] = { state: 'resting', until: new Date(candidate.restsUntil).toISOString() }
       return
     }
     const windows = countingWindows(candidate.reading, now)

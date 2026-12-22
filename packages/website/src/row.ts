@@ -114,9 +114,10 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
             return { ...record(), status: 'succeeded', text: redact(kept.text) }
           } catch (error) {
             if (request.signal.aborted) return { ...record(), status: 'cancelled', reason: 'cancelled; the website request was stopped' }
-            if (timeout.aborted) return { ...record(), status: 'failed', reason: 'the website request timed out; the request was not repeated' }
-            return { ...record(), status: 'failed', reason: redact(error instanceof WebsiteError ? error.message : requestFailure(error)),
-              ...(error instanceof WebsiteError && error.unavailable ? { unavailable: error.unavailable } : {}) }
+            // A timeout or a connection that failed is the service's, not the Task's: another Worker may take the step.
+            if (timeout.aborted) return { ...record(), status: 'failed', reason: 'the website request timed out; the request was not repeated', unavailable: 'overloaded' }
+            if (!(error instanceof WebsiteError)) return { ...record(), status: 'failed', reason: redact(requestFailure(error)), ...(connectionFailed(error) ? { unavailable: 'overloaded' as const } : {}) }
+            return { ...record(), status: 'failed', reason: redact(error.message), ...(error.unavailable ? { unavailable: error.unavailable } : {}) }
           } finally {
             running--
           }
@@ -139,6 +140,11 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
       for (const worker of workers(config, { credentials: ctx.credentials })) ctx.effect(() => ctx.work.registerWorker(worker))
     },
   }
+}
+
+/** Node's fetch reports a connection that failed (refused, reset, DNS, TLS) as a TypeError whose cause names it. */
+function connectionFailed(error: unknown): boolean {
+  return error instanceof TypeError && /^fetch failed\b/.test(error.message)
 }
 
 function requestFailure(error: unknown): string {

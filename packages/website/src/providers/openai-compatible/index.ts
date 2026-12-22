@@ -4,7 +4,7 @@
  * its endpoint, its key, its exact models and the provider that really answers it.
  */
 import { z } from 'zod'
-import { WebsiteError } from '../../errors.ts'
+import { WebsiteError, serverFault } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 
 export const name = 'openai-compatible'
@@ -56,7 +56,7 @@ async function chatTurn(o: { http: typeof fetch; credential: string; account: { 
     let error: any
     try { error = JSON.parse(body)?.error } catch {}
     if (response.status === 429 && quotaCode.test(`${error?.code ?? ''} ${error?.type ?? ''}`)) throw new WebsiteError('the endpoint reports the Account out of quota', 'quota')
-    throw new WebsiteError(`the endpoint refused the turn with HTTP ${response.status}`)
+    throw new WebsiteError(`the endpoint refused the turn with HTTP ${response.status}`, serverFault(response.status))
   }
   if (!response.body) throw new WebsiteError('the endpoint returned no answer stream')
   const decoder = new TextDecoder()

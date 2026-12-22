@@ -864,6 +864,17 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.equal(asked, 2, 'stale knowledge is asked again')
   third()
 
+  // An overloaded answer opens the step for the next Worker, and the Worker rests for ten minutes, keeping its reading.
+  behave.worker = async (request, ref) => (ref === 'fake/2' ? { status: 'failed', reason: 'the website returned HTTP 503', unavailable: 'overloaded' } : succeed(request, ref))
+  const rested = await run()
+  assert.deepEqual([rested.status, attempts(rested)], ['succeeded', [['fake/2', 'failed', 'overloaded'], ['fake/1', 'succeeded', undefined]]])
+  const resting = work.workers()[1]!
+  assert.deepEqual([resting.state, resting.until, resting.quota?.windows.five_hour?.percentUsed], ['resting', new Date(Date.now() + 10 * 60_000).toISOString(), 20])
+  behave.worker = async () => ({ status: 'failed', reason: 'the website returned HTTP 502', unavailable: 'overloaded' })
+  assert.match((await run()).reason ?? '', /no Worker is left for develop.implement: fake\/1 \(overloaded\), fake\/2 \(resting after an overloaded answer until 2026-12-21T[0-9:.]+Z\)$/)
+  t.mock.timers.tick(10 * 60_000 + 1)
+  assert.deepEqual(work.workers().map((worker) => worker.state), ['headroom', 'headroom'], 'after their rest the Workers are ranked by their readings again')
+
   // Out of quota makes the Worker over for the next Work, whatever its reading said.
   behave.worker = async (request, ref) => (ref === 'fake/2' ? { status: 'failed', reason: 'the Account is out of quota', unavailable: 'quota', quota: reading(10) } : { ...(await succeed(request, ref)), quota: reading(60) })
   const moved = await run()

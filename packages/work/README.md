@@ -518,10 +518,11 @@ headroom goes to the one used least recently, then to the one registered first.
 
 Each Worker is in one state. `headroom`: a reading under the ceiling. `over`: a
 window at or over the ceiling (exactly at it is over), until the latest of those
-windows resets. `signed-out`: its login was refused. `blind`: no reading. A window
+windows resets. `signed-out`: its login was refused. `resting`: its service answered
+overloaded less than 10 minutes ago, until then. `blind`: no reading. A window
 whose reset has passed no longer counts, and a reading with no window left is no
 reading. Blind Workers come after every Worker with headroom, the one used least
-recently first. A Worker that is `over` or `signed-out` is never chosen. The ceiling
+recently first. A Worker that is `over`, `signed-out` or `resting` is never chosen. The ceiling
 is `quotaCeilingPercent` on the `work` row: 1 to 100, default 80.
 
 Routing keeps what it last learned of each Worker: from every Attempt's result
@@ -533,16 +534,19 @@ stale like any other; a Worker that cannot be asked is taken as signed out for t
 10 minutes and is then tried again. A Worker that cannot say gives no reading and stays blind.
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
-(`quota`) or its login is refused (`signed-out`). That says nothing about the Task.
+(`quota`), its login is refused (`signed-out`), or the service behind it is
+overloaded or down (`overloaded`: a server fault, a timeout or a failed connection,
+as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
 Out of quota makes the Worker `over` whatever its reading said: the reading of the
 result when it has a window at the ceiling, else one full window that resets in
-5 hours. The step is open again and goes to the next Worker that has not tried it.
+5 hours. Overloaded makes it `resting` for 10 minutes and keeps its reading. The step is open again and goes to the next Worker that has not tried it.
 The Work is not submitted again, and each Attempt stays in the record with its
 Worker. Any other failure of a Worker ends the Work.
 
 When registered Workers are exhausted and none is busy, the Work fails and
 its reason names each Worker and why, for example
-`step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`.
+`step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`;
+an Attempt that ended overloaded is `(overloaded)`, and a Worker still resting is `(resting after an overloaded answer until <time>)`.
 Nothing waits for a reset. With no capable Worker registered the step waits for one.
 A `review` step passes over any Worker whose login wrote the change under review.
 

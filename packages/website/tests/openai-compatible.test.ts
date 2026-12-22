@@ -65,13 +65,13 @@ test('a turn is one streamed chat request to the Account endpoint, pinned to its
   for (const header of ['x-omniroute-no-log', 'x-omniroute-no-cache', 'x-omniroute-no-memory']) assert.equal(sent!.headers[header], 'true', header)
 })
 
-test('a stream cut before it finished, a refused key, a reported quota and a server fault each end the Attempt after one send', async t => {
+test('a stream cut before it finished, a refused key, a reported quota and a server fault each end the Attempt after one send, a fault as overloaded', async t => {
   const cases: [string, (res: ServerResponse) => void, Record<string, unknown>, Partial<{ reason: RegExp; unavailable: string }>][] = [
     ['cut', res => answer(res, false), {}, { reason: /ended before the answer finished; the request was not repeated/ }],
     ['key', res => res.writeHead(401).end(), {}, { unavailable: 'signed-out' }],
     ['quota', res => res.writeHead(429, { 'Content-Type': 'application/json' }).end('{"error":{"code":"insufficient_quota","message":"quota"}}'), {}, { unavailable: 'quota' }],
     ['rate', res => res.writeHead(429, { 'Content-Type': 'application/json' }).end('{"error":{"code":"rate_limit_exceeded"}}'), {}, { reason: /HTTP 429/ }],
-    ['fault', res => res.writeHead(502).end('upstream'), {}, { reason: /HTTP 502/ }],
+    ['fault', res => res.writeHead(502).end('upstream'), {}, { reason: /HTTP 502/, unavailable: 'overloaded' }],
   ]
   for (const [name, reply, account, expected] of cases) {
     const { worker, seen } = await setup(t, reply, account)

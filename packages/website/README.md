@@ -203,7 +203,10 @@ Cancellation aborts the in-flight HTTP request and returns `cancelled`; the
 Attempt time limit aborts it and returns `failed`. Neither repeats the turn.
 Missing cookies, 401/403 and an HTML or Cloudflare (`cf-mitigated`) challenge
 report `signed-out`; a person must sign in again. HTTP 429 and a usage-limit
-error report `quota`. The Worker neither solves a challenge nor selects another
+error report `quota`. A 5xx from the website (Gemini, ChatGPT, Kimi, an OpenAI-compatible
+endpoint), the Attempt time limit and a connection that failed (Node's `fetch failed`)
+report `overloaded`: the Worker does not repeat the turn, and the controller may give the
+step to another Worker while this one rests. A broken stream does not. The Worker neither solves a challenge nor selects another
 Account; the controller owns routing.
 
 The paragraph above is common to every row. The Gemini row additionally retries
