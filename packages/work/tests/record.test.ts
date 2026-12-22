@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { fold, nextMove, recordSchema, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { expandPools, parseWorkflow, workflows } from '../src/workflows.ts'
+import { failureClass } from '../src/report.ts'
 
 const at = '2026-12-19T00:00:00.000Z'
 const BASE = 'a'.repeat(40)
@@ -168,6 +169,53 @@ test('a stored research version 4 keeps its expanded steps, instructions and res
   assert.deepEqual(state.admitted.workflow, pinned)
   assert.equal(state.view.result, 'output-citations')
   assert.deepEqual(nextMove(state), { kind: 'finish', status: 'succeeded' })
+})
+
+test('a synthesis whose quotations step fails is asked once more, and only once', () => {
+  const first: Admitted = { type: 'admitted', at, key: 'q', request: 'q', workflow: expandPools(workflows.research!, () => ['a/1', 'b/1'].map(account => ({ account, provider: account.split('/')[0]! }))), task: 'task' }
+  const ran = (step: string, number: number, worker: string, status: 'succeeded' | 'failed' = 'succeeded'): Later[] => [
+    { type: 'dispatched', at, step, attempt: `w.${step}.${number}`, worker },
+    { type: 'observed', at, step, attempt: `w.${step}.${number}`, status, ...(status === 'succeeded' ? { output: `${step}-${number}` } : { reason: `${step} ${number} failed` }) },
+  ]
+  const state = (...events: Later[]) => fold(recordSchema.parse({ id: 'w', events: [first, ...events] }))
+  const asked = (...events: Later[]) => {
+    const move = nextMove(state(...events))
+    return move.kind === 'worker' ? { step: move.step, attempt: move.attempt, tried: move.tried, inputs: move.inputs?.[0]?.output } : move
+  }
+  const failedWith = (step: string, number: number) => ({ kind: 'finish', status: 'failed', reason: `step ${step} failed: ${step} ${number} failed` })
+  const reports = ['reports-1.report', 'reports-1.citations', 'reports-2.report', 'reports-2.citations'].flatMap((step) => ran(step, 1, `${step}/1`))
+  const once = [...reports, ...ran('synthesis', 1, 'claude-code/1'), ...ran('quotations', 1, 'citations/quote', 'failed')]
+
+  // The same Workers may answer again: there is one `citations/quote` Worker.
+  assert.deepEqual(asked(...once), { step: 'synthesis', attempt: 'w.synthesis.2', tried: [], inputs: 'reports-1.citations-1' })
+  assert.deepEqual(asked(...once, { type: 'dispatched', at, step: 'synthesis', attempt: 'w.synthesis.2' }), { kind: 'wait', step: 'synthesis' })
+  const again = [...once, ...ran('synthesis', 2, 'claude-code/1')]
+  assert.deepEqual(asked(...again), { step: 'quotations', attempt: 'w.quotations.2', tried: [], inputs: 'synthesis-2' })
+  const done = [...again, ...ran('quotations', 2, 'citations/quote')]
+  assert.deepEqual(asked(...done, ...ran('citations', 1, 'citations/gate')), { kind: 'finish', status: 'succeeded' })
+
+  assert.deepEqual(asked(...again, ...ran('quotations', 2, 'citations/quote', 'failed')), failedWith('quotations', 2))
+  assert.deepEqual(asked(...once, ...ran('synthesis', 2, 'claude-code/1', 'failed')), failedWith('synthesis', 2))
+  assert.deepEqual(asked(...done, ...ran('citations', 1, 'citations/gate', 'failed')), failedWith('citations', 1))
+
+  // A Worker that was out of quota says nothing about the text: the failure after it is the first one.
+  const away: Later[] = [{ type: 'dispatched', at, step: 'quotations', attempt: 'w.quotations.1', worker: 'citations/quote' }, { type: 'observed', at, step: 'quotations', attempt: 'w.quotations.1', status: 'failed', reason: 'out of quota', unavailable: 'quota' }]
+  assert.deepEqual(asked(...reports, ...ran('synthesis', 1, 'claude-code/1'), ...away, ...ran('quotations', 2, 'citations/quote', 'failed')), { step: 'synthesis', attempt: 'w.synthesis.2', tried: [], inputs: 'reports-1.citations-1' })
+  // Attempts lost to stops of the Host after the second text end the Work under the bound for stops.
+  const lost = [2, 3].flatMap((number): Later[] => [
+    { type: 'dispatched', at, step: 'quotations', attempt: `w.quotations.${number}`, worker: 'citations/quote' },
+    { type: 'attempt-lost', at, step: 'quotations', attempt: `w.quotations.${number}` },
+  ])
+  assert.deepEqual(asked(...again, ...lost), { kind: 'finish', status: 'failed', reason: 'the Host stopped while the Attempt was running' })
+
+  // A step that reads nothing has no text to ask for again.
+  const alone = workflowSchema.parse({ id: 'quote', version: 1, steps: [{ id: 'quotations', kind: 'worker', capability: 'citations.quote', produces: 'text' }] })
+  assert.deepEqual(nextMove(fold({ id: 'w', events: [{ ...first, workflow: alone }, ...ran('quotations', 1, 'citations/quote', 'failed')] })), failedWith('quotations', 1))
+
+  // A Work that ended on the first failure reads as it did.
+  const ended = state(...once, { type: 'terminal', at, status: 'failed', reason: 'recorded failure' }).view
+  assert.deepEqual(ended.steps.slice(-3).map((step) => step.state), ['succeeded', 'failed', 'pending'])
+  assert.equal(failureClass(ended), 'other')
 })
 
 test('admission records require repository, base and Check together', () => {

@@ -2,43 +2,46 @@
  * The containment of a Check: the bubblewrap command line for a policy, and a trial run of it. The argument list is
  * built directly, so the policy is one function and can be shown and tested alone.
  *
- * The filesystem is read-only everywhere, `/tmp` is private, each hidden root is an empty tmpfs, and what must stay
- * visible is bound back after the hiding (bubblewrap applies its options in order, so a later bind goes over an earlier
- * mount). Written for bubblewrap 0.4.0: only options its `--help` lists are used.
+ * The filesystem is read-only everywhere, `/tmp` and `/var/tmp` are private, each hidden root is an empty tmpfs, and what
+ * must stay visible is bound back after the hiding (bubblewrap applies its options in order, so a later bind goes over an
+ * earlier mount). A read-only bind does not stop a connection to a Unix socket, so only the system directories are left in
+ * view, and a directory in view that holds a listening socket is put together again without it, or refused. Written for
+ * bubblewrap 0.4.0: only options its `--help` lists are used.
  */
+import { isUtf8 } from 'node:buffer'
 import { execFile } from 'node:child_process'
-import { accessSync, constants, existsSync, realpathSync } from 'node:fs'
-import { basename, delimiter, dirname, isAbsolute, join, sep } from 'node:path'
+import { accessSync, constants, existsSync, lstatSync, readdirSync, readFileSync, readlinkSync, realpathSync } from 'node:fs'
+import { basename, delimiter, dirname, isAbsolute, join, relative, sep } from 'node:path'
+
+/** The directories of the root that hold the installed system. They stay in view. */
+const SYSTEM = ['/bin', '/etc', '/lib', '/lib32', '/lib64', '/libx32', '/sbin', '/sys', '/usr']
+/** Mounted fresh by `containArgs`. */
+const FRESH = ['/dev', '/proc', '/tmp']
+
+const rootDirectories = (): string[] => readdirSync('/', { withFileTypes: true }).filter((entry) => entry.isDirectory()).map((entry) => `/${entry.name}`)
+
+/** Every other directory of the root, to be hidden: services keep their sockets in them, and the machine's users their data. */
+export const dataRoots = (): string[] => rootDirectories().filter((path) => !SYSTEM.includes(path) && !FRESH.includes(path))
+
+/** A failure to establish the containment: the command was not run. */
+export class ContainmentError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = 'ContainmentError'
+  }
+}
 
 export interface Policy {
   /** Each is replaced by an empty tmpfs. */
   hidden: readonly string[]
-  /** Bound read-only after the hiding. */
+  /** Bound read-only after the hiding. A socket named here is open; one in a directory named here is not. */
   readable: readonly string[]
-  /** Bound read-write after the hiding. */
+  /** Bound read-write after the hiding, with every socket in it. */
   writable: readonly string[]
   /** False gives the command a network namespace of its own, with no interface. */
   network: boolean
   /** The command's working directory. */
   cwd: string
-}
-
-/** The bubblewrap options for `policy`, ending with `--`: the command to run follows. */
-export function containArgs(policy: Policy): string[] {
-  return [
-    '--ro-bind', '/', '/',
-    '--dev', '/dev',
-    '--proc', '/proc',
-    '--tmpfs', '/tmp',
-    ...policy.hidden.flatMap((path) => ['--tmpfs', path]),
-    ...policy.readable.flatMap((path) => ['--ro-bind', path, path]),
-    ...policy.writable.flatMap((path) => ['--bind', path, path]),
-    '--unshare-pid',
-    ...(policy.network ? [] : ['--unshare-net']),
-    '--die-with-parent',
-    '--chdir', policy.cwd,
-    '--',
-  ]
 }
 
 const within = (path: string, root: string): boolean => path === root || path.startsWith(root.endsWith(sep) ? root : root + sep)
@@ -52,10 +55,114 @@ const real = (path: string): string => {
 }
 
 /**
+ * A name on Linux is bytes, and need not be UTF-8. Here a path from the machine is a string of one character a byte, for
+ * the functions of `node:path`; `bytes` gives it to the file system and `text` to bubblewrap.
+ */
+const bytes = (path: string): Buffer => Buffer.from(path, 'latin1')
+const fromText = (path: string): string => Buffer.from(path).toString('latin1')
+const text = (path: string): string => {
+  if (!isUtf8(bytes(path))) throw new Error(`the name ${JSON.stringify(path)} is not UTF-8`)
+  return bytes(path).toString()
+}
+
+const isSocket = (path: string): boolean => {
+  try {
+    return lstatSync(path).isSocket()
+  } catch {
+    return false
+  }
+}
+
+/**
+ * The listening Unix sockets with a file, from `/proc/net/unix`. It names a socket by the address it was bound to, as it
+ * is: a newline in a name looks like the end of its line. So every start of the text that ends at a newline, as far as an
+ * address can reach (108 bytes), is a candidate, and the file system says which are sockets.
+ */
+function listening(): string[] {
+  const table = readFileSync('/proc/net/unix', 'latin1')
+  const addresses = new Set<string>()
+  for (const { 0: { length }, index } of table.matchAll(/^\S+: (?:\S+ +){6}(?=\/)/gm)) {
+    const address = table.slice(index + length, index + length + 109)
+    for (let end = address.indexOf('\n'); end !== -1; end = address.indexOf('\n', end + 1)) addresses.add(address.slice(0, end))
+  }
+  return [...addresses].flatMap((path) => {
+    try {
+      return lstatSync(bytes(path)).isSocket() ? [realpathSync.native(bytes(path), 'buffer').toString('latin1')] : []
+    } catch {
+      // Gone, or out of this user's reach and so of the Check's.
+      return []
+    }
+  })
+}
+
+/** The entries beside sockets that are bound back at most, in all: bubblewrap's time grows with the square of its mounts. */
+const NEIGHBOURS = 200
+
+/**
+ * The options that take the listening Unix sockets under `roots` out of view, but those under `hidden`, which are out of
+ * view already. bubblewrap cannot mount over a socket, so the directory of one becomes a tmpfs with every other entry bound
+ * back; a socket made there later is not seen either. A directory that cannot be put together so is a ContainmentError.
+ */
+function withoutSockets(roots: readonly string[], hidden: readonly string[] = []): string[] {
+  const sockets = listening().filter((path) => !hidden.some((root) => within(path, fromText(root))))
+  // By the name the root is bound under, which may be a symlink on the machine.
+  const directories = new Set(roots.flatMap((root) => {
+    const target = fromText(real(root))
+    return sockets.filter((path) => path !== target && within(path, target)).map((path) => join(fromText(root), relative(target, dirname(path))))
+  }))
+  let left = NEIGHBOURS
+  // A parent before its child, which it binds back.
+  return [...directories].sort().flatMap((directory) => {
+    try {
+      const entries = readdirSync(bytes(directory), { withFileTypes: true, encoding: 'buffer' })
+      if ((left -= entries.length) < 0) throw new Error(`it has ${entries.length} entries, and at most ${NEIGHBOURS} are bound back in all`)
+      return ['--tmpfs', text(directory), ...entries.filter((entry) => !entry.isSocket()).flatMap((entry) => {
+        const path = join(directory, entry.name.toString('latin1'))
+        return entry.isSymbolicLink()
+          ? ['--symlink', text(readlinkSync(bytes(path), 'buffer').toString('latin1')), text(path)]
+          : ['--ro-bind-try', text(path), text(path)]
+      })]
+    } catch (error) {
+      throw new ContainmentError(`containment is not available: a Unix socket listens in ${bytes(directory)}, and the directory cannot be shown without it (${(error as Error).message}); the Check was not run. `
+        + 'Stop what listens there, or keep the directory out of view: a system directory by naming it in `hide`, another by taking it off `readable` or PATH and naming in `readable` only what the Check needs of it')
+    }
+  })
+}
+
+/** The bubblewrap options for `policy`, ending with `--`: the command to run follows. */
+export function containArgs(policy: Policy): string[] {
+  const named = policy.readable.filter((path) => isSocket(real(path)))
+  const readable = policy.readable.filter((path) => !named.includes(path))
+  const bind = (path: string) => ['--ro-bind', path, path]
+  return [
+    '--ro-bind', '/', '/',
+    '--dev', '/dev',
+    '--proc', '/proc',
+    '--tmpfs', '/tmp',
+    // Before the hiding, so that nothing hidden is bound back.
+    ...withoutSockets(rootDirectories().filter((path) => SYSTEM.includes(path)), policy.hidden),
+    ...policy.hidden.flatMap((path) => ['--tmpfs', path]),
+    '--dir', '/var/tmp',
+    ...readable.flatMap(bind),
+    ...withoutSockets(readable),
+    ...named.flatMap(bind),
+    ...policy.writable.flatMap((path) => ['--bind', path, path]),
+    '--unshare-pid',
+    ...(policy.network ? [] : ['--unshare-net']),
+    '--die-with-parent',
+    '--chdir', policy.cwd,
+    '--',
+  ]
+}
+
+/** What of a tool's own directory comes back with its `bin`. Its settings and login files (`~/.cargo/credentials.toml`) lie beside these. */
+const INSTALLED = ['bin', 'lib', 'lib64', 'libexec']
+
+/**
  * The toolchain directories of `path` (the PATH of the Check) that lie under a hidden root, to be bound back: a `bin`
- * entry by its parent, so that a Node installation's `lib` comes with it, any other entry as it is. The exception is
- * `~/.local/bin`: its parent also holds the user's data (`~/.local/share`, `~/.local/state`), so only `bin` and `lib` come
- * back. An entry that does not exist or is not absolute is skipped. A symlinked entry is returned under both its names.
+ * entry with the other `INSTALLED` directories beside it, so that a Node installation's `lib` comes with it, any other
+ * entry as it is, and so is a `bin` directly in a hidden root (`~/bin`). An entry that does not exist or is not absolute
+ * is skipped. A symlinked entry is returned under both its names.
  */
 export function toolchainRoots(path: string | undefined, hidden: readonly string[]): string[] {
   const roots = hidden.flatMap((root) => [root, real(root)])
@@ -66,20 +173,11 @@ export function toolchainRoots(path: string | undefined, hidden: readonly string
     if (!roots.some((root) => within(entry, root) || within(target, root))) continue
     for (const name of new Set([entry, target])) {
       const prefix = dirname(name)
-      if (basename(name) !== 'bin') found.add(name)
-      else if (basename(prefix) !== '.local') found.add(prefix)
-      else for (const part of [name, join(prefix, 'lib')]) if (existsSync(part)) found.add(part)
+      if (basename(name) !== 'bin' || roots.some((root) => within(root, prefix))) found.add(name)
+      else for (const part of INSTALLED.map((directory) => join(prefix, directory))) if (existsSync(part)) found.add(part)
     }
   }
   return [...found]
-}
-
-/** A failure to establish the containment: the command was not run. */
-export class ContainmentError extends Error {
-  constructor(message: string) {
-    super(message)
-    this.name = 'ContainmentError'
-  }
 }
 
 /** The executable `bwrap` names: as given when it has a directory, else the first match on the PATH of this process. */

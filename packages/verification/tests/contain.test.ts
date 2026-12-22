@@ -5,13 +5,14 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { toolchainRoots } from '../src/contain.ts'
 
-test('a PATH entry under a hidden root is readable again: a bin directory by its parent, ~/.local/bin without the data beside it, others as they are', (t) => {
+test('a PATH entry under a hidden root is readable again: a bin directory with the lib and libexec beside it and nothing else there, others as they are', (t) => {
   const root = mkdtempSync(join(tmpdir(), 'system-contain-'))
   t.after(() => rmSync(root, { recursive: true, force: true }))
-  for (const dir of ['node/bin', 'tools', '.local/bin', '.local/lib', '.local/share']) mkdirSync(join(root, dir), { recursive: true })
+  for (const dir of ['node/bin', 'node/lib', 'node/libexec', 'node/etc', 'tools', 'bin', 'lib']) mkdirSync(join(root, dir), { recursive: true })
   symlinkSync(join(root, 'node', 'bin'), join(root, 'link'))
-  const path = [join(root, 'node', 'bin'), join(root, 'tools'), join(root, '.local', 'bin'), '/usr/bin', join(root, 'missing'), '', 'relative'].join(':')
-  assert.deepEqual(toolchainRoots(path, [root]), [join(root, 'node'), join(root, 'tools'), join(root, '.local', 'bin'), join(root, '.local', 'lib')])
-  assert.deepEqual(toolchainRoots(join(root, 'link'), [root]), [join(root, 'link'), join(root, 'node')], 'a symlinked entry comes back under both its names')
+  const node = ['bin', 'lib', 'libexec'].map((name) => join(root, 'node', name))
+  const path = [node[0], join(root, 'tools'), join(root, 'bin'), '/usr/bin', join(root, 'missing'), '', 'relative'].join(':')
+  assert.deepEqual(toolchainRoots(path, [root]), [...node, join(root, 'tools'), join(root, 'bin')], 'a bin directly in a hidden root comes back alone')
+  assert.deepEqual(toolchainRoots(join(root, 'link'), [root]), [join(root, 'link'), ...node], 'a symlinked entry comes back under both its names')
   assert.deepEqual(toolchainRoots(path, ['/nonexistent-root']), [])
 })

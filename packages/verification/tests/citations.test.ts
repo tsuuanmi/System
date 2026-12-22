@@ -76,6 +76,21 @@ test('only public IPv4 and IPv6 addresses are eligible for a connection', async 
 })
 
 test('pages are opened once through a pinned address, with bounded redirects, time, type and size', { timeout: 35_000 }, async t => {
+  const browserPages: [string, string, boolean][] = [
+    ['/browser', `<head><script>${'var a = 1;'.repeat(2100)}</script></head><body>Checking your browser before accessing pmc.ncbi.nlm.nih.gov ...<a>Click here</a> if you are not automatically redirected after 5 seconds.</body>`, true],
+    ['/incident', '<body>Request unsuccessful. Incapsula incident ID: 310000890070307683-160338091321988690</body>', true],
+    ['/empty-browser', '<html><head><META NAME="robots" CONTENT="noindex,nofollow"><script src="/_Incapsula_Resource?SWJIYLWA=..."></script><body></body></html>', true],
+    ['/short-real', '<body>A short real page.</body>', false],
+    ['/empty-script', '<body><script src="/app.js"></script></body>', false],
+    ['/comment-script', '<body><!-- <script src="/_Incapsula_Resource?example"></script> --></body>', false],
+    ['/data-src-script', '<body><script data-src="/_Incapsula_Resource?example" src="/app.js"></script></body>', false],
+    ['/text-incapsula', '<body>A short real page.<script src="/_Incapsula_Resource?example"></script></body>', false],
+    ['/data-incapsula', `<head><script type="application/ld+json">{"name":"${'x'.repeat(1000)}"}</script><script src="/_Incapsula_Resource?example"></script></head><body></body>`, false],
+    ['/quoted-browser', '<body>The sign reads Checking your browser before accessing a website.</body>', false],
+    ['/quoted-incident', '<body>The sign reads Request unsuccessful. Incapsula incident ID: 1</body>', false],
+    ['/long-real', `<body>Checking your browser before accessing is a sign.${' Readers of research articles meet it.'.repeat(8)}</body>`, false],
+    ['/unclosed-scripts', `<body><!--${'<script '.repeat(32 * 1024)}--></body>`, false],
+  ]
   const hits: string[] = []
   const server = createServer((req, res) => {
     hits.push(req.url!)
@@ -83,6 +98,8 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     assert.equal(req.headers['user-agent'], 'System-citations/1')
     assert.equal(req.headers.cookie, undefined)
     assert.equal(req.headers.authorization, undefined)
+    const browserPage = browserPages.find(([path]) => path === req.url)
+    if (browserPage) { res.setHeader('content-type', 'text/html'); res.end(browserPage[1]); return }
     if (req.url === '/slow') return
     if (req.url === '/error') { res.writeHead(503); res.end(); return }
     if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.end('words'); return }
@@ -100,6 +117,27 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   const signal = new AbortController().signal
   const resolved: string[] = []
   const resolve: ResolveAddress = async hostname => { resolved.push(hostname); if (hostname !== 'page.test') return publicAddress(hostname, signal); return '127.0.0.1' }
+  const opened = []
+  for (const [path] of browserPages) {
+    const started = performance.now()
+    opened.push(await openPage(`${base}${path}`, signal, resolve))
+    if (path === '/unclosed-scripts') {
+      const elapsed = performance.now() - started
+      assert.ok(elapsed < 5000, `${path} took ${elapsed} ms (limit 5000 ms)`)
+    }
+  }
+  assert.deepEqual(opened.map(page => 'reason' in page ? page.reason : 'opened'),
+    browserPages.map(([, , wall]) => wall ? 'browser check' : 'opened'))
+  const gate = citationWorkers(resolve)[1]!
+  for (const [path, , wall] of browserPages) {
+    const result = await gate.run(workerRequest(`> Absent quotation.\nSource: ${base}${path}`))
+    assert.equal(result.status, wall ? 'succeeded' : 'failed', path)
+    assert.ok(result.text!.includes(wall
+      ? `- not opened: ${base}${path} (browser check)`
+      : `- not found: [report:1] "Absent quotation." at ${base}${path}`), result.text)
+    assert.match(result.text!, wall ? /0 found, 0 not found, 1 not opened/ : /0 found, 1 not found, 0 not opened/)
+    assert.equal(hits.filter(hit => hit === path).length, 2, 'one request per open, with no browser-check retry')
+  }
   const page = await openPage(`${base}/page`, signal, resolve)
   assert.ok('body' in page, JSON.stringify(page))
   if (!('body' in page)) return
