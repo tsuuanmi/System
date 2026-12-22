@@ -34,7 +34,8 @@ calling the Host. Task fields and reports follow the
 the result is printed on stdout; messages go to stderr.
 
 Submit a Work once and keep the Work ID. Reopen it with `work show`; do not submit
-again to recover it.
+again to recover it. When `work submit` ends with `not_answering`, do what the error
+says ([after a late answer](../../docs/operations/work-and-clients.md#after-a-late-answer)).
 
 ## Exit status
 

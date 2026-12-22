@@ -90,7 +90,7 @@ Owner: `docs/operations/work-and-clients.md`, "Write a Task" and "Ask for resear
 Call `work_submit` and keep the Work ID where a later session finds it. Follow the Work with `work_show`:
 `running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
-it back. The Host itself reopens a step it interrupted, once (`packages/work/README.md`).
+it back. A `work_submit` answered too late says in its error how to get the ID. The Host itself reopens a step it interrupted, once (`packages/work/README.md`).
 
 ## 5. Prove the result
 
