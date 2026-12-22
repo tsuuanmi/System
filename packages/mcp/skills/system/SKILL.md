@@ -130,6 +130,10 @@ when it is given. A recorded answer stands for exactly its subject, also for the
 of a pull request moves or a release would take a commit the answer does not cover, ask again unless a standing
 rule covers it.
 
+Your notes for a Project are in `projects/<name>/` of the Host home (`~/.system/projects/<name>/` by default),
+under the name the Project has on the Host: `HANDOFF.md` for the work in progress, `coordinator.md` for what
+stays true for whoever coordinates.
+
 Owner: `docs/operations/work-and-clients.md`, "Record an operator's answer".
 
 **Do not ask** whether to submit a Work in an approved repository, which Workflow to use, or whether to read,

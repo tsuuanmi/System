@@ -180,15 +180,20 @@ time and zone) and the operator's words as they were said.
 
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
-| A merge | A signed comment on the pull request: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit the answer covers |
-| A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), its pull requests, and the release commit once they are merged |
+| A merge, outside a batch recorded as below | A signed comment on the pull request: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit the answer covers |
+| A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged |
 | A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
 | Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
 
-The files are the [Coordinator notes](../../AGENTS.md#coordinator-notes). A pull
-request may be public: quote in the comment only what answers the question and may
-be published. Rely only on a comment posted from the account the Coordinator posts
-with.
+The `HANDOFF.md` line of a batch asked about before its merges also records the
+answer to those merges: none of its pull requests needs a comment of its own.
+
+The files are the [Coordinator notes](../../AGENTS.md#coordinator-notes). Each
+Project has its own, in `projects/<name>/` of the
+[Host home](../../packages/host/README.md#the-host-home), under the name the
+Project has on the Host. A pull request may be public: quote in the comment only
+what answers the question and may be published. Rely only on a comment posted from
+the account the Coordinator posts with.
 
 A recorded answer holds for the next Coordinator for exactly its subject and no
 wider: a merge answer for that pull request at that head, a release answer for that

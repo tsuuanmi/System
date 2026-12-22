@@ -591,9 +591,10 @@ mkdir -p ~/.gemini/config/skills
 ln -sfn ~/.system/current/packages/mcp/skills/system ~/.gemini/config/skills/system
 ```
 
-No session has tried the skill through this link. A session has loaded a
-repository's `AGENTS.md` and `.agents/skills`, called the server and read its
-instructions (Antigravity CLI 1.6.1).
+With Antigravity CLI 1.6.1, a session has loaded a repository's `AGENTS.md` and
+`.agents/skills`, called the server and read its instructions. With 1.6.x, a
+session in print mode has loaded the skill `system` from the personal skills folder
+and followed it.
 
 Without settings the CLI can start in the mode `auto`, which can run commands
 outside its sandbox without asking. With these in
@@ -610,6 +611,10 @@ lets one reading tool run without asking
 }
 ```
 
+In a session of Antigravity CLI 1.6.x on 2026-12-22 with these settings, the
+command `date` and the server's `work_submit` both asked before they ran. In print
+mode, where nobody can answer, both were refused.
+
 **Codex CLI.** No Codex session has coordinated a Work. Registering the server has
 been tried, and `codex mcp get` reads the approval mode below back; a session that
 calls the server, reads the skill or asks before a command or a tool has not.
@@ -618,10 +623,10 @@ calls the server, reads the skill or asks before a command or a tool has not.
 codex mcp add system -- ~/.local/bin/system mcp
 ```
 
-Do not link the skill into `~/.agents/skills`, where a Codex Worker is offered
-personal skills too ([runtime](../../packages/runtime/README.md#known-limits)): this
-one is for a Coordinator. A Claude Code Worker is offered no personal skill.
-Instead, tell the Coordinator to read
+The skill is for a Coordinator. A Claude Code Worker is offered no personal skill,
+but a Codex Worker is offered those in `~/.agents/skills`
+([runtime](../../packages/runtime/README.md#known-limits)), so do not link the skill
+there. Instead, tell the Coordinator to read
 `~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to
 System, in your first message or in `~/.codex/AGENTS.md`, which Codex reads from
 its own home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)).
@@ -630,7 +635,9 @@ The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
 To be asked before a command, mark the project untrusted in `~/.codex/config.toml`
 and set no `approval_policy`, which would override it. Commands then ask unless an
 execution-policy rule allows them, and the project's own `.codex/` configuration is
-not loaded ([approvals](https://learn.chatgpt.com/docs/agent-approvals-security)):
+not loaded ([approvals](https://learn.chatgpt.com/docs/agent-approvals-security)).
+The setting is one entry for each directory, so add one for each directory you
+coordinate in:
 
 ```toml
 [projects."/path/to/project"]
