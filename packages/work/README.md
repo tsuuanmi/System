@@ -564,7 +564,8 @@ command that got no answer, as its row reports them; the Claude Code Worker repo
 Out of quota makes the Worker `over` whatever its reading said: the reading of the
 result when it has a window at the ceiling, else one full window that resets in
 5 hours. Overloaded makes it `resting` for 10 minutes and keeps its reading. Too long
-changes nothing about the Worker: it takes the next step whose text fits. The step is open again and goes to the next Worker that has not tried it.
+changes nothing about the Worker: it takes the next step whose text fits. The step is open again and goes to the next Worker that has not tried it;
+after `too-long`, to no Worker of the same [provider](#routing), because every Account of a provider has the same limit.
 The Work is not submitted again, and each Attempt stays in the record with its
 Worker. Any other failure of a Worker ends the Work.
 
@@ -573,7 +574,8 @@ its reason names each Worker and why, for example
 `step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`;
 an Attempt that ended overloaded is `(overloaded)`, and a Worker still resting is `(resting after an overloaded answer until <time>)`.
 An Attempt that ended `too-long` is the Worker's own reason in the parentheses, for example
-`muse-website/1 (the text is too long for Muse: 70102 bytes as muse-cli sends it (68626 bytes of UTF-8), at most 64511; nothing was sent)`.
+`muse-website/1 (the text is too long for Muse: 70102 bytes as muse-cli sends it (68626 bytes of UTF-8), at most 64511; nothing was sent)`,
+and another Worker of that provider is `muse-website/2 (the text is too long for muse-website, as muse-website/1 said)`.
 Nothing waits for a reset. With no capable Worker registered the step waits for one.
 A `review` step passes over any Worker whose login wrote the change under review.
 

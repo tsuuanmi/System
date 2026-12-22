@@ -53,7 +53,7 @@ export interface WorkerResult {
   text?: string
   /** Why the Attempt failed or was cancelled, in one line a Coordinator can act on. */
   reason?: string
-  /** The Worker itself could not work: out of quota, signed out, its service overloaded, or the text too long for it. The controller then asks another Worker. */
+  /** The Worker itself could not work: out of quota, signed out, its service overloaded, or the text too long for it. The controller then asks another Worker; after a text too long, one of another provider. */
   unavailable?: Unavailable
   /** The Worker's own closing words. */
   summary?: string

@@ -412,8 +412,8 @@ included, and does not split it. It writes the text into JSON with every charact
 outside printable ASCII escaped, so the size that counts is that of the escaped text:
 a newline or a quote takes 2 bytes, `é` or `中` 6, an emoji 12. A text over 64,511
 such bytes is refused before `muse-cli` is started, as `too-long`: the step goes to
-another Worker that offers it, a stand-by included, and the Account neither rests nor
-changes state. The reason gives the size of the text and the limit.
+a Worker of another provider that offers it, a stand-by included, and the Account
+neither rests nor changes state. The reason gives the size of the text and the limit.
 
 ## Seen on the live website
 

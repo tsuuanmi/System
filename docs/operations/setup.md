@@ -556,6 +556,26 @@ fails the boot trial and the update exits before switching; if the key were adde
 before an update that failed after switching, the automatic rollback would put
 `current` back on a release that cannot mount those rows.
 
+A store in which a Work ended or continued after a `too-long`
+[refusal](../../packages/work/README.md#routing) cannot be opened by a release
+from before that value, also when every Work in it has ended. The `work` row does
+not mount, nor does a row that needs it, so the Host does not serve. `host serve`
+exits 1 and prints
+`work (@system/work): DomainError: domain 'system_work': stored record '<work>' in table 'work' does not match its schema`,
+with the path `unavailable` of an event. The boot trial does not catch it, because
+it uses an empty store.
+
+- When the update restarts the unit `system-host`, the older release does not
+  answer `ready`, so the update goes back to the release the Host ran before and
+  exits 1. Stay on that release or a newer one;
+  `journalctl --user -u system-host` has the message.
+- When the update restarts nothing, it switches `current`, and the failure shows
+  at the next start of the Host. Run `system update --to <commit>` with the commit
+  it left, which the update printed as `previous`, and start the Host again.
+
+Nothing converts the store for the older release: go back no further than a
+release that reads the value.
+
 | Case | What the update does |
 | --- | --- |
 | No Host serves the home | Switches `current` and restarts nothing. |

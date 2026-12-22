@@ -1122,19 +1122,22 @@ test('a stand-by Worker takes a step only when no regular Worker is left for it'
     assert.deepEqual(attempts(await run()), [['first/1', undefined]], `no longer ${state}, the regular Worker is chosen again`)
   }
 
-  // A text too long for one Worker moves the step on and says nothing of its Account: it takes the next step at once.
+  // A text too long for one Account is too long for every Account of its provider: the step goes to another provider.
   const long = 'the text is too long for Muse: 68626 bytes, at most 64511'
   const refuse = async (): Promise<WorkerResult> => ({ status: 'failed', reason: long, unavailable: 'too-long' })
-  behave.worker = async (request, ref) => ref === 'first/1' ? refuse() : succeed(request, ref)
+  behave.worker = async (request, ref) => ref.startsWith('first/') ? refuse() : succeed(request, ref)
+  const sibling = registerWorker('first/2')
+  // The sibling was never used, so it is asked first; first/1 has headroom left in every sense and is not asked at all.
   const moved = await run()
-  assert.deepEqual([moved.status, attempts(moved)], ['succeeded', [['first/1', 'too-long'], ['second/1', undefined]]], moved.reason)
-  assert.equal(work.workers().find((worker) => worker.ref === 'first/1')!.state, 'blind')
+  assert.deepEqual([moved.status, attempts(moved)], ['succeeded', [['first/2', 'too-long'], ['second/1', undefined]]], moved.reason)
+  assert.deepEqual(work.workers().filter((worker) => worker.ref.startsWith('first/')).map((worker) => worker.state), ['blind', 'blind'])
   behave.worker = succeed
-  assert.deepEqual(attempts(await run()), [['first/1', undefined]])
+  assert.deepEqual([attempts(await run()), attempts(await run())], [[['first/1', undefined]], [['first/2', undefined]]], 'both Accounts take the next text that fits')
   standby()
   behave.worker = refuse
-  assert.equal((await run()).reason, `step implement failed: no Worker is left for develop.implement: first/1 (${long})`)
+  assert.equal((await run()).reason, `step implement failed: no Worker is left for develop.implement: first/1 (${long}), first/2 (the text is too long for first, as first/1 said)`)
   regular()
+  sibling()
 
   // Two steps with one capability still go to two providers, so the stand-by answers the second.
   behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}.` })
@@ -1157,7 +1160,7 @@ test('a stand-by Worker takes a step only when no regular Worker is left for it'
 
   await ctx.fiber.dispose()
   await start()
-  assert.deepEqual(attempts(work.show(moved.id)!), [['first/1', 'too-long'], ['second/1', undefined]], 'a restarted Host reads the record')
+  assert.deepEqual(attempts(work.show(moved.id)!), [['first/2', 'too-long'], ['second/1', undefined]], 'a restarted Host reads the record')
 })
 
 test('brainstorm stores three texts, supplies ordered inputs and pinned Project Memory without a repository or Check', async (t) => {
