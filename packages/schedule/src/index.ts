@@ -7,7 +7,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { parse } from 'yaml'
 import { ApiError, operations, type Params, type Result } from '@system/api'
 import { hostHome } from '@system/api/socket'
-import type { WorkService } from '@system/work'
+import { workIdOf, type WorkService } from '@system/work'
 
 interface Declaration {
   name: string
@@ -106,13 +106,13 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     }
   }
   function outcome(entry: typeof entries[number]): void {
-    const { state } = entry
+    const { plan, state } = entry
     const last = state.last
     if (!last || state.settledFiring === last.firing) return
     const status = io.work.show(last.work)?.status
     if (status === 'succeeded') {
       state.trouble = state.trouble?.filter(item => item.kind !== 'failing')
-    } else if (status === 'failed' && (last.retry || (last.retryAsked && !state.pending))) {
+    } else if (status === 'failed' && last.request.project === plan.project && (last.retry || (last.retryAsked && !state.pending))) {
       const previous = state.trouble?.find(item => item.kind === 'failing')
       const count = (previous?.count ?? 0) + 1
       state.trouble = [...(state.trouble ?? []).filter(item => item.kind !== 'failing'), {
@@ -128,19 +128,26 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     const pending = state.pending!
     const key = `schedule/${plan.name}/${pending.firing}${pending.retry ? '/retry' : ''}`
     try {
-      const receipt = await io.work.submit({ ...pending.request, key })
-      if (receipt.key !== key) throw new Error(`receipt is for ${receipt.key}, expected ${key}`)
+      let work = workIdOf(key)
+      if (pending.request.project === plan.project) {
+        const receipt = await io.work.submit({ ...pending.request, key })
+        if (receipt.key !== key) throw new Error(`receipt is for ${receipt.key}, expected ${key}`)
+        work = receipt.work
+      } else if (!io.work.show(work)) {
+        // Settings no longer name that Project: a Work it already admitted is kept, and nothing new is admitted there.
+        throw new ApiError('refused', `the Project is now ${plan.project}, so the request for ${pending.request.project} is dropped: it was never admitted`)
+      }
       if (!pending.retry) {
         delete state.skipped
         state.trouble = state.trouble?.filter(item => item.kind !== 'overrun' && item.kind !== 'missed')
       }
       if (!pending.retry && pending.missedAt !== undefined) {
         state.trouble = [...(state.trouble ?? []), {
-          kind: 'missed', since: pending.missedAt, work: receipt.work,
+          kind: 'missed', since: pending.missedAt, work,
           message: `Firing due ${pending.missedAt} was made more than one minute late.`,
         }]
       }
-      state.last = { ...pending, work: receipt.work }
+      state.last = { ...pending, work }
       state.next = pending.firing + 1
       state.lastQuestion = pending.file
       delete state.pending
@@ -166,7 +173,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       }
       if (stopped) return
       outcome(entry)
-      if (state.last && !state.last.retry && !state.last.retryAsked && io.work.show(state.last.work)?.status === 'failed') {
+      if (state.last && state.last.request.project === plan.project && !state.last.retry && !state.last.retryAsked && io.work.show(state.last.work)?.status === 'failed') {
         state.last.retryAsked = true
         const { firing, file, request } = state.last
         state.pending = { firing, file, request, retry: true }

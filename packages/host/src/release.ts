@@ -325,7 +325,11 @@ async function run(home: string, root: string, to: string | undefined): Promise<
     }
   }
   if (!restarted) point(home, commit)
-  await writeLauncher(home, process.execPath, release)
+  try {
+    await writeLauncher(home, process.execPath, release)
+  } catch (error) {
+    throw new UpdateFailed(`current names ${commit}, but the launcher bin/system could not be written: ${(error as Error).message}. Fix that and run the update again`)
+  }
 
   const keep = new Set([commit, previous])
   for (const name of readdirSync(join(home, 'releases'))) if (!keep.has(name)) await removeWorktree(source, join(home, 'releases', name))

@@ -132,7 +132,7 @@ applies only to overruns and failing Questions.
 | --- | --- | --- |
 | `overrun` | At least two consecutive due times were skipped while the last Work ran. `since` is the first skipped time; `count` is the number skipped. One skip alone is not trouble. It clears on the next admitted Firing. | Inspect `work` with `system work show --work <id>`; reduce the Question's scope or widen the cadence in settings. |
 | `missed` | A Firing's due time passed before the Schedules started serving, as during Host downtime, and it was made more than one minute late. A delay while they serve, as behind an uncertain admission, is not missed. `since` is its due time; there is no missed-time count or calendar arithmetic. It clears when the next on-time Firing is admitted, not on a retry. | Check service logs and Host availability; keep the Host serving at due times. |
-| `failing` | A Question's Work and retry failed, or its retry was refused. `count` counts consecutive Questions ending so; `since` is when the streak was first observed. A running retry adds no failure, and a successful retry is never counted. It clears when a Question's Work succeeds, including its retry. | Inspect `work` and any `reason`; correct the Question or its Project, Workflow or Worker setup. |
+| `failing` | A Question's Work and retry failed, or its retry was refused. `count` counts consecutive Questions ending so; `since` is when the streak was first observed. A running retry adds no failure, and neither a successful retry nor a failure in a Project the Schedule no longer names is counted. It clears when a Question's Work succeeds, including its retry. | Inspect `work` and any `reason`; correct the Question or its Project, Workflow or Worker setup. |
 
 | Reason | What to do |
 | --- | --- |
@@ -143,7 +143,7 @@ applies only to overruns and failing Questions.
 | The Question directory is empty | Add `.yml` Task files; other extensions are ignored. |
 | A Question is not a YAML map, or holds `round` beside the Schedule's | Correct the named file; remove its `round` when the Schedule supplies one. |
 | Admission is refused | Correct the Task, Project, Workflow or Worker availability named in the reason. The position stays, and the next Firing reads the file again. A refused retry is not asked again. |
-| An admission has no certain receipt | Keep the state file: the pinned request is sent again under its original key. |
+| An admission has no certain receipt | Keep the state file: the pinned request is sent again under its original key. After the Schedule's `project` changes it is not: a Work already admitted is kept, otherwise the request is dropped. |
 
 See the [module boundaries](../architecture/component-boundaries.md) and
 [recovery runbook](recovery-and-releases.md).

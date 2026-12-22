@@ -58,7 +58,11 @@ history; unknown fields are retained when writing state.
 A pending request is written before submission under
 `schedule/<name>/<firing>`. A matching receipt advances the position; a refused
 admission clears pending and leaves the position, so the next Firing rereads the
-Question. An uncertain receipt keeps the request and key for resubmission.
+Question. An uncertain receipt keeps the request and key for resubmission while
+the Schedule names the same Project. After its `project` changes, nothing more is
+sent to the old one, a retry included: a pending request that already admitted a
+Work takes that Work as its receipt, and one that did not is dropped with a
+`reason`, so the next Firing asks in the new Project.
 
 The row checks time and Work outcomes every second. It asks systemd at first
 start and after a due time, rather than on each check. A new Schedule waits for
@@ -66,7 +70,7 @@ its first time. A stored time in the past fires once at startup, however many
 times were missed, then asks systemd for its next time. A changed `at` takes
 effect live: the stored time is discarded without a Firing for the earlier
 expression, and systemd supplies the new time. A stored time without an expression
-is discarded too. The position, last Work and pending request stay. A due Firing is skipped
+is discarded too. The position, last Work and pending request stay when `at` changes. A due Firing is skipped
 while the last Work, a retry included, runs; nothing is queued.
 
 A failed Work's pinned request is submitted once more without waiting for the
@@ -85,7 +89,7 @@ for overruns and failing Questions. These observations survive a restart:
 | --- | --- | --- |
 | `overrun` | Two or more consecutive due times skipped while the last Work runs. `since` is the first skipped due time; `count` counts skips and `work` names that Work. One skip is not trouble. The next admitted Firing clears it. | Inspect the running Work; reduce its scope or give the Schedule more time between Firings. |
 | `missed` | A Firing whose due time passed before the row started serving, made more than one minute late. A Firing delayed while the row serves, as behind an uncertain admission, is not missed. `since` is the due time and `work` is the admitted Work. Missed times are never counted. The next Firing made on time clears it when admitted; a retry does not clear it. | Check Host availability and service logs; keep it serving at due times. |
-| `failing` | A Question's Work and its one retry failed, or the retry was refused. `since` is when the streak was first observed; `count` counts consecutive Questions ending so, and `work` names the latest failed Work. A running retry adds no failure; a successful retry is never counted. Any Question's Work succeeding, including a retry, clears it. | Inspect the named Work and any admission reason; correct the Question or its Project, Workflow or Worker setup. |
+| `failing` | A Question's Work and its one retry failed, or the retry was refused. `since` is when the streak was first observed; `count` counts consecutive Questions ending so, and `work` names the latest failed Work. A running retry adds no failure; a successful retry is never counted, nor is a failure in a Project the Schedule no longer names. Any Question's Work succeeding, including a retry, clears it. | Inspect the named Work and any admission reason; correct the Question or its Project, Workflow or Worker setup. |
 
 A failed calendar lookup or an admission without a certain receipt
 is tried again no sooner than a minute later, by the row's clock. These waits are

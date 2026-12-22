@@ -61,7 +61,7 @@ pnpm host scratch --accounts <ref>[,<ref>...] [--works <n>]    # serve this code
 | Exit status | Meaning |
 | --- | --- |
 | 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `update`: done. |
-| 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start. `update`: the update failed and `current` names what it named before. `scratch`: an Account is not in the settings, or the Host did not start. |
+| 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. |
 | 2 | Usage. |
 | 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. |
 
@@ -174,7 +174,7 @@ else (the store, the attachments and `accounts/` are never read or changed):
 7. Switches `current` atomically, under a temporary name and a rename.
 8. Runs `systemctl --user restart system-host` and, every 500 ms, asks the unit for its main process and `host.status`. The Host is up when it is ready on the new release and its `pid` is the unit's main process. An answer from systemd that cannot be read is neither: it asks again. It failed to come up as soon as the unit has no main process, or its main process answers ready from another root, or after 60 s.
 9. When the restart fails or the Host does not come up in time, points `current` back at the release the Host ran (the one it named before when no Host answered from a release), restarts again, with the same rule, and exits 1 with a message that names both commits and whether the Host answers on the previous one.
-10. Writes `bin/system`, and removes every release other than the one `current` names now and `previous`, the release the Host ran before the update (the one `current` named when no Host answered from a release). `previous` is never the target: when the Host runs the target, it is the release `current` named if that is another one, else `null`. A failed update removes nothing.
+10. Writes `bin/system`. When it cannot, the update exits 1 with `current` left on the new release, says so and removes nothing. Then it removes every release other than the one `current` names now and `previous`, the release the Host ran before the update (the one `current` named when no Host answered from a release). `previous` is never the target: when the Host runs the target, it is the release `current` named if that is another one, else `null`. A failed update removes nothing.
 
 It prints `{"release": "<commit>", "previous": "<commit>" | null, "restarted": true | false}`
 on success; progress and errors go to stderr. The update never writes a unit file.
