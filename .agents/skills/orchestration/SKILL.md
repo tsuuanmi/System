@@ -85,8 +85,9 @@ A Worker's report and a passing Check are not acceptance.
 4. For what is wrong, submit a repair Task that names the Work, and review the new
    head.
 
-Done when each criterion has evidence you opened and each important finding is
-repaired or answered on the pull request.
+Done when each criterion has evidence you opened, each important finding is closed
+as [step 6](#6-merge) says and each minor finding is repaired or answered on the
+pull request.
 
 ## 6. Merge
 
