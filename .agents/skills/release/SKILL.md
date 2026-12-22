@@ -15,7 +15,9 @@ Put the whole batch to the operator as one question, before the first merge:
 
 - the pull requests, in merge order, each with what it changes for the operator
   and what is not proven yet;
-- the pull requests on `dev` since the last release that would go out with them;
+- every pull request on `dev` since the last release that would go out with them,
+  including those merged without asking under the [merge rule](../orchestration/SKILL.md#6-merge),
+  which spares only the question about the merge;
 - the trials still to run, with the limit of each (which Account, how many Works);
 - when you stop: a red Check, a failed trial, an update that went back.
 

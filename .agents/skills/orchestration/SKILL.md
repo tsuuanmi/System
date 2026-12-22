@@ -86,15 +86,45 @@ A Worker's report and a passing Check are not acceptance.
 4. For what is wrong, submit a repair Task that names the Work, and review the new
    head.
 
-Done when each criterion has evidence you opened and each important finding is
-repaired or answered on the pull request.
+Done when each criterion has evidence you opened, each important finding is closed
+as [step 6](#6-merge) says and each minor finding is repaired or answered on the
+pull request.
 
 ## 6. Merge
 
 Follow [From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev).
-Where `coordinator.md` says the operator approves merges, ask once for the batch.
-When the batch goes to the Host, use [`release`](../release/SKILL.md) from its first
-step, so that the operator is asked once.
+Where `coordinator.md` records the operator's standing yes, merge without asking a
+pull request for which all of this holds, and tell the operator afterwards, with the
+link:
+
+- it is small: at most 200 lines added or deleted outside tests and descriptive
+  documents;
+- CI passes on its exact head: every check that ran, not only the required one, and
+  at least the Check ran;
+- it has an [independent review](#5-prove-the-result) of that exact head: a `review`
+  Work carried by another Account than the one that wrote the change;
+- no review of that head names an important finding. A repair and a new review close
+  one, never the Coordinator's own answer; a disputed one goes to the operator;
+- it touches nothing that is always asked.
+
+Always asked, whatever the size:
+
+- logins or credentials;
+- permissions, this rule included;
+- CI, the Check, or the code that runs or contains the Check;
+- a new dependency, a raised version, or an install script allowed to run;
+- a test deleted, skipped, loosened, or isolated so that it hides the machine;
+- what the Host publishes or sends out;
+- stored data that an older release can no longer read;
+- a document that steers people or Workers, such as `AGENTS.md`, `PLAN.md`,
+  `docs/requirements`, an ADR, a skill or the instructions of a Workflow. It is not
+  a descriptive document.
+
+A large change, a release and every step on the installed Host are always asked too.
+
+In doubt, ask. Without a recorded standing yes, every merge is asked. Ask once for
+the batch. When the batch goes to the Host, use [`release`](../release/SKILL.md)
+from its first step, so that the operator is asked once.
 
 ## 7. Hand over
 

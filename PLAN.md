@@ -5,8 +5,9 @@ record of what worked, what failed, and which gaps actually require System.
 
 `dev` is the integration branch and every pull request targets it; `main` is the
 release branch. A step below is carried by Tasks. Each Work that changes the
-repository has its own pull request to `dev`, squash-merged when its acceptance
-criteria are met and the check passed, so `dev` stays releasable after every merge
+repository has its own pull request to `dev`, squash-merged only as the
+[merge rule](.agents/skills/orchestration/SKILL.md#6-merge) says, so `dev` stays
+releasable after every merge
 ([ADR-0010](docs/decisions/ADR-0010-task-and-pull-request.md)).
 
 ## First steps
