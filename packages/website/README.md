@@ -1,17 +1,14 @@
 # Website Workers
 
-This package gives the Profile six text Worker rows: five, one per provider,
+This package gives the Profile five text Worker rows, one per provider:
 [`@system/website/gemini`](src/providers/gemini/index.ts) (`gemini-website`),
 [`@system/website/chatgpt`](src/providers/chatgpt/index.ts) (`chatgpt-website`),
 [`@system/website/deepseek`](src/providers/deepseek/index.ts) (`deepseek-website`),
 [`@system/website/kimi`](src/providers/kimi/index.ts) (`kimi-website`) and
-[`@system/website/muse`](src/providers/muse/index.ts) (`muse-website`), and
-[`@system/website/openai-compatible`](src/providers/openai-compatible/index.ts)
-(`openai-compatible`) for an endpoint of the streamed OpenAI chat protocol, such as a
-gateway ([OpenAI-compatible endpoint](#openai-compatible-endpoint)). Each registers one
+[`@system/website/muse`](src/providers/muse/index.ts) (`muse-website`). Each registers one
 text Worker per explicitly listed Account, which spends that signed-in website's
-subscription or free quota, or the free quota behind the endpoint, using Node's `fetch`.
-The package owns website session requests, endpoint chat requests and text readback. It owns no repository, CLI, browser, paid API or sign-in; it
+subscription or free quota, using Node's `fetch` or, for Muse, the muse-cli command.
+The package owns website session requests and text readback. It owns no repository, CLI, browser, paid API or sign-in; it
 creates no worktree. Work owns routing and Attempt records.
 
 ## Boundaries and entry points
@@ -19,7 +16,7 @@ creates no worktree. Work owns routing and Attempt records.
 Each provider has its folder under [`src/providers`](src/providers): `index.ts` is the
 row, `protocol.ts` the parts of its web protocol that need no network, and Gemini and
 ChatGPT keep their HTTP calls in `http.ts`. The rows export `GeminiConfig`,
-`ChatgptConfig`, `DeepseekConfig`, `KimiConfig`, `MuseConfig` and `OpenaiCompatibleConfig`. Every row is made by one factory,
+`ChatgptConfig`, `DeepseekConfig`, `KimiConfig` and `MuseConfig`. Every row is made by one factory,
 [`websiteRow`](src/row.ts), which owns the Account schema, the config parser used
 when the row mounts, the limit on Attempts at once, redaction and the Attempt
 record; a provider supplies only its turn. Each Account implements
@@ -71,15 +68,6 @@ operator's `cordis.patch.yml` replaces a row's whole config:
       - ref: kimi-website/1
         tokenRef: KIMI_WEBSITE_TOKEN_1
         models: { standard: k28-instant, frontier: 'k28-instant:low' }
-- id: openai-compatible
-  config:
-    accounts:
-      - ref: openai-compatible/1
-        tokenRef: OMNIROUTE_KEY_1
-        endpoint: http://127.0.0.1:20128/v1
-        provider: kimi-website
-        connection: <the gateway's connection ID>
-        models: { standard: kimi-web/k28-instant }
 - id: muse-website
   config:
     accounts:
@@ -105,13 +93,11 @@ Its `ref` is `chatgpt-website/<number>`.
 | `accounts[].command` | Muse only: the muse-cli executable, default `muse-cli` on the Host's `PATH`. |
 | `accounts[].waitSeconds` | Muse only: how long one send waits for the reply, 10 to 3600, default 900, counting the time the side chat takes to finish it; `timeoutMinutes` still bounds the Attempt. |
 | `accounts[].settleSeconds` | Muse only: how long the side chat must stay quiet, every reply finished, before its last reply is the answer; 0 to 300, default 30. |
-| `accounts[].tokenRef` | DeepSeek and Kimi: credential name holding the website's token; `openai-compatible`: the endpoint's key. Required. |
-| `accounts[].endpoint` | `openai-compatible` only: the base address the chat call is sent to, ending before `/chat/completions`. `https`, or `http` on this machine only (`127.0.0.1`, `localhost`, `[::1]`). Required. |
-| `accounts[].provider` | `openai-compatible` only: who really answers, declared as the Worker's provider ([routing](../work/README.md#routing)). A lowercase name; to count as one provider with a row of its own, use that row's name, such as `kimi-website`. Required. |
-| `accounts[].connection` | `openai-compatible` only: the gateway connection the turn is pinned to, sent as `x-omniroute-connection`. Optional. |
+| `accounts[].tokenRef` | DeepSeek and Kimi: credential name holding the website's token. Required. |
+| `accounts[].email` | The email you sign this Account in with. Optional; it is what [`account list`](#which-login-an-account-holds) compares and what it tells you to sign in with again. |
 | `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]` on Gemini, `[brainstorm.idea]` on the other rows. |
 | `accounts[].standby` | Capabilities the Account offers only as a stand-by: it takes such a step when no regular Worker is left for it ([routing](../work/README.md#routing)). Optional, on every row; for example `[research.synthesis]` on a second Account while the first lists it under `capabilities`. An Account naming one capability in both lists, its default `capabilities` included, is refused with the Account named. |
-| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto`, `auto`, `chat`, `k28-instant`; `openai-compatible` has none and maps each tier to an exact model ID of its endpoint. A mapped tier adds `tier.<tier>` to the capabilities. |
+| `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto`, `auto`, `chat`, `k28-instant`. A mapped tier adds `tier.<tier>` to the capabilities. |
 | `maxConcurrentAttempts` | Whole number of at least 1, default 1: how many Attempts the row's Accounts each run at once. It is the Worker's `Worker.concurrency`; a `run` that starts with that many in flight fails as already running. |
 | `accounts[].maxConcurrentAttempts` | The same for one Account; the row's value when unset. Accounts sharing a `cookiesRef` or `tokenRef` share the smallest limit. |
 | `timeoutMinutes` | Positive Attempt time limit, default 15; bounded to Node's timer range. |
@@ -128,7 +114,7 @@ and Kimi modes are under their own sections. `auto` asks the
 website to select a mode; the returned category or model slug is recorded without
 requiring a match. Unknown fields, a duplicate Account reference, and (for
 `chatgpt-website`) a missing `userAgent` also stop the row with a named error.
-Only `openai-compatible` names an endpoint in the Profile; the website rows have no endpoint override.
+The rows have no endpoint override.
 
 ## Website credential
 
@@ -155,7 +141,8 @@ Turnstile, `so`, WAF, JavaScript or attestation challenge is answered. Two thing
 a web client does are done: the ChatGPT and DeepSeek rows compute the
 proof-of-work their website sets, and the Kimi row exchanges its token for a
 short-lived access token at every turn.
-When an Attempt reports `signed-out`, sign in again in the browser and replace
+When an Attempt reports `signed-out`, sign in again in the browser with the email
+[`account list`](#which-login-an-account-holds) names and replace
 that Account’s credential with the fresh complete Cookie header. Keep the same
 Account reference; the credentials service reloads the file for later Attempts.
 AGX names `__Secure-1PSID`, `__Secure-3PSID`, `__Secure-1PSIDTS` and
@@ -170,6 +157,32 @@ frames a `resumeToken`. Each value of 20 characters or more of a `token`,
 `…_token` or `…Token` field is found in every recorded string and redacted there,
 however the turn ended; an answer that writes such a JSON field is redacted too. Treat the credential file and browser's login
 files as secrets.
+
+## Which login an Account holds
+
+`system account list` (MCP: `account_list`) lists every website Account with the
+email declared for it, the email the website says its credential is signed in as,
+and whether it is signed in. It warns when two Accounts of one provider hold the
+same login, which adds no quota; when an Account is signed in as another email than
+the declared one; and, for a signed-out Account, which email to sign in with, or
+which ones are taken when none is declared. Run it after every sign-in.
+
+Each call asks the websites afresh, without a turn, and stores nothing:
+
+| Row | Where the email comes from |
+| --- | --- |
+| Gemini | The signed-in page. A page that names no email is a signed-out one. |
+| ChatGPT | The session call every turn starts with. |
+| DeepSeek | `GET /api/v0/users/current`. The website masks it (`ab****yz@example.org`); a masked email matches every whole one it fits, so a warning on it is a likely duplicate, not a certain one. |
+| Kimi, Muse | Not asked: the state is `unknown`, and only a declared `email` is compared. |
+
+A website that does not answer within 20 seconds leaves the state `unknown`. An
+email is a personal detail: it is in the settings and in this answer only, never in
+an Attempt's reason or log, which can be published.
+
+A Google login is the browser's default Account. Copy Gemini cookies from a private
+window with one Google Account signed in, or the header can hold another Account
+than the one on screen.
 
 ## One Attempt
 
@@ -203,10 +216,9 @@ when present, with credential redaction. Requests use a package-local Undici
 dispatcher accepting up to 128 KiB of response headers, without a Node flag.
 Cancellation aborts the in-flight HTTP request and returns `cancelled`; the
 Attempt time limit aborts it and returns `failed`. Neither repeats the turn.
-Missing cookies, 401/403 and an HTML or Cloudflare (`cf-mitigated`) challenge
+Missing cookies, 401/403, an empty Gemini XSRF token and an HTML or Cloudflare (`cf-mitigated`) challenge
 report `signed-out`; a person must sign in again. HTTP 429 and a usage-limit
-error report `quota`. A 5xx from the website (Gemini, ChatGPT, Kimi, an OpenAI-compatible
-endpoint), the Attempt time limit and a connection that failed (Node's `fetch failed`)
+error report `quota`. A 5xx from the website (Gemini, ChatGPT, Kimi), the Attempt time limit and a connection that failed (Node's `fetch failed`)
 report `overloaded`, as do the [Muse](#muse) failures that say the service did not answer: the Worker does not repeat the turn, and the controller may give the
 step to another Worker while this one rests. A broken stream does not. The Worker neither solves a challenge nor selects another
 Account; the controller owns routing.
@@ -317,7 +329,10 @@ signed in.
 
 The stream must end with the status `FINISHED`. A WAF challenge
 (`x-amzn-waf-action`) fails the Attempt without solving it, 401, 403 and the
-codes 40002 and 40003 report `signed-out`, and 429 reports `quota`. The model the
+codes 40002 and 40003 report `signed-out`, and 429 reports `quota`. A turn sent too
+soon after others gets a stream that holds only the hint "Messages too frequent"
+(`rate_limit_reached`, seen 2026-12-22): it reports `overloaded`, so the Account rests
+for 10 minutes and another Worker may take the step. The model the
 stream reports is recorded (`default` in every mode on 2026-12-21). The web
 client's `expert` model is not a mode here: a turn that asked for it was answered
 as `default` on 2026-12-21.
@@ -354,28 +369,6 @@ the Worker deletes the chat it created (`DeleteChat`), whatever the end.
 limit reason report `quota`; another error fails the Attempt with its message.
 The message and envelope shapes agree with
 [kimi-chat's protocol notes](https://github.com/paceyw/kimi-chat) (MIT); no code was taken from it.
-
-## OpenAI-compatible endpoint
-
-The `openai-compatible` row sends each turn as one `POST <endpoint>/chat/completions`
-with `stream: true`, the Account's exact model and the step's text as one user
-message, authorized by the key its `tokenRef` names. It is for a gateway on this
-machine, such as [OmniRoute](https://github.com/cheaper-inference/OmniRoute), or a
-Provider's own API: free tiers and subscriptions only, under
-[ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md). System
-chooses the Account; the gateway carries the turn on the connection the Account
-pins, with no combo or fallback of its own. Every request sends `x-omniroute-no-log`,
-`X-OmniRoute-No-Cache` and `x-omniroute-no-memory` as `true`; an endpoint that is not
-OmniRoute ignores them.
-
-The answer is the `delta.content` of the streamed `data:` events joined; the last
-`model` an event reports is recorded as the reported model, and every
-`x-omniroute-*` response header goes into the Attempt's log. The turn is complete on
-a `finish_reason` or `data: [DONE]`; a stream that ends otherwise fails, and nothing
-is sent again. A 401 reports `signed-out` (the key is refused); a 429 whose error
-code or type names a quota reports `quota`; any other refusal, such as a rate limit
-or a gateway's 502, fails the Attempt and leaves the Account usable. Cancelling the
-Attempt aborts the request and its stream.
 
 ## Muse
 
@@ -473,10 +466,10 @@ provided by this package.
 ## Other research websites and clients
 
 [RES-0018](../../docs/research/RES-0018-free-research-websites.md) maps other free
-research websites, open-source clients that reuse website sessions, and OmniRoute
-as a possible external runtime.
+research websites, open-source clients that reuse website sessions, and OmniRoute,
+which was tried and dropped.
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
-allows the websites of this package's rows (Gemini, ChatGPT, DeepSeek, Kimi and Muse) and no other, and a Gateway such as OmniRoute under its [Who chooses the Account](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#who-chooses-the-account) rules.
+allows the websites of this package's rows (Gemini, ChatGPT, DeepSeek, Kimi and Muse) and no other.
 
 ## Direct protocol and browser automation
 
@@ -519,9 +512,8 @@ node --test packages/host/tests/boot.test.ts
 
 [`gemini.test.ts`](tests/gemini.test.ts),
 [`chatgpt.test.ts`](tests/chatgpt.test.ts),
-[`deepseek.test.ts`](tests/deepseek.test.ts), [`kimi.test.ts`](tests/kimi.test.ts) and
-[`openai-compatible.test.ts`](tests/openai-compatible.test.ts) use a localhost website or
-endpoint stand-in, and [`muse.test.ts`](tests/muse.test.ts) a stand-in of the muse-cli
+[`deepseek.test.ts`](tests/deepseek.test.ts) and [`kimi.test.ts`](tests/kimi.test.ts) use a localhost website
+stand-in, and [`muse.test.ts`](tests/muse.test.ts) a stand-in of the muse-cli
 command, with fixed protocol inputs, without contacting
 any website. They cover config
 rejection, Account registration, text-only requests, streamed readback and

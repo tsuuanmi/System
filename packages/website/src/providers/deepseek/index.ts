@@ -22,18 +22,32 @@ const row = websiteRow({
   name, provider: 'DeepSeek', credential: 'tokenRef', reports: 'model',
   mode, defaultMode: 'chat', defaultCapabilities: ['brainstorm.idea'],
   turn: deepseekTurn,
+  email: deepseekEmail,
 })
 export type DeepseekConfig = z.input<typeof row.schema>
 export const deepseekWorkers = row.workers
 export const apply = row.apply
 
+interface Login { http: typeof fetch; credential: string; signal: AbortSignal }
+const loginHeaders = (credential: string, extra: Record<string, string> = {}) => ({
+  Authorization: `Bearer ${credential}`, 'User-Agent': USER_AGENT, Origin: ORIGIN, Referer: `${ORIGIN}/`,
+  'Content-Type': 'application/json', 'x-client-platform': 'web', 'x-client-locale': 'en_US', ...extra,
+})
+// 40002 "Missing Token", 40003 an invalid one.
+const refusedToken = (body: any) => body?.code === 40002 || body?.code === 40003
+
+/** The email the token belongs to, which the website masks (`ab****yz@…`); none for an Account made with a phone number. */
+async function deepseekEmail(o: Login): Promise<string | undefined> {
+  const response = await o.http(`${ORIGIN}/api/v0/users/current`, { ...transport, headers: loginHeaders(o.credential), signal: o.signal, redirect: 'manual' })
+  if (response.status === 401 || response.status === 403) { await response.body?.cancel(); throw signedOut() }
+  const body: any = await response.json()
+  if (refusedToken(body)) throw signedOut()
+  return body?.data?.biz_data?.email || undefined
+}
+
 async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: string; text: string; signal: AbortSignal }, kept: Kept): Promise<void> {
-  const headers = (extra: Record<string, string> = {}) => ({
-    Authorization: `Bearer ${o.credential}`, 'User-Agent': USER_AGENT, Origin: ORIGIN, Referer: `${ORIGIN}/`,
-    'Content-Type': 'application/json', 'x-client-platform': 'web', 'x-client-locale': 'en_US', ...extra,
-  })
   const call = async (path: string, body: unknown, signal: AbortSignal, extra?: Record<string, string>) => {
-    const response = await o.http(`${ORIGIN}${path}`, { ...transport, method: 'POST', headers: headers(extra), body: JSON.stringify(body), signal, redirect: 'manual' })
+    const response = await o.http(`${ORIGIN}${path}`, { ...transport, method: 'POST', headers: loginHeaders(o.credential, extra), body: JSON.stringify(body), signal, redirect: 'manual' })
     if (response.headers.get('x-amzn-waf-action')) { await response.body?.cancel(); throw new WebsiteError('the website answered with a WAF challenge; the turn was not sent') }
     if (response.status === 401 || response.status === 403) { await response.body?.cancel(); throw signedOut() }
     if (response.status === 429) { await response.body?.cancel(); throw new WebsiteError('the Account has reached a website usage limit', 'quota') }
@@ -44,8 +58,7 @@ async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: s
     kept.raw += `${raw}\n`
     let body: any
     try { body = JSON.parse(raw) } catch { throw new WebsiteError(`the website returned HTTP ${response.status} without JSON`) }
-    // 40002 "Missing Token", 40003 an invalid one.
-    if (body?.code === 40002 || body?.code === 40003) throw signedOut()
+    if (refusedToken(body)) throw signedOut()
     if (response.status !== 200 || body?.code !== 0 || body?.data?.biz_code !== 0) throw refusal(response.status, body)
     return body.data.biz_data
   }
@@ -76,6 +89,8 @@ async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: s
     fold(decoder.decode())
     stream.end()
     kept.text = stream.answer
+    // A turn sent too soon after others is refused for a short while: the Account rests, its quota is not used up.
+    if (stream.refused) throw new WebsiteError(`the website refused the turn: ${stream.refused.message}`, stream.refused.reason === 'rate_limit_reached' ? 'overloaded' : undefined)
     if (!stream.finished) throw new WebsiteError(`the answer stream ended with status ${stream.response.status ?? 'none'}; the request was not repeated`)
     if (!kept.text.trim()) throw new WebsiteError('the website completed the turn without text')
   } finally {

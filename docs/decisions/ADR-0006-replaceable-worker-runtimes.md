@@ -3,7 +3,7 @@ id: ADR-0006
 type: decision
 status: proposed
 date: 2026-12-20
-summary: "Keep every kind of Worker (CLI, website, API, Gateway) behind one contract, with System choosing the Account."
+summary: "Keep every kind of Worker (CLI, website, API) behind one contract, with System choosing the Account."
 related: [architecture/component-boundaries, operations/execution-and-portability, RES-0007, RES-0013, RES-0018]
 ---
 
@@ -29,7 +29,7 @@ The same day the operator added the free quota of [muse.ai](https://muse.ai/), o
 
 - Off by default: no Account listed, no Worker. Accounts are named by number, like every other Account.
 - An Account runs as many Attempts at once as its row or its own entry allows, one by default. Send a prompt once; never repeat a send whose outcome is unknown.
-- On sign-out, a security challenge or a usage limit, report the Worker unavailable. Work's routing may then give the step to another of the operator's registered Accounts, in the open and recorded. Never let a Worker or a Gateway move to another Account unseen, or create or buy Accounts to get around a limit. System's own code never solves a security challenge (WAF, JavaScript, Turnstile, attestation). A proof-of-work the website's own web client computes is part of its protocol and is answered. A Gateway is the one exception, in [Who chooses the Account](#who-chooses-the-account).
+- On sign-out, a security challenge or a usage limit, report the Worker unavailable. Work's routing may then give the step to another of the operator's registered Accounts, in the open and recorded. Never let a Worker move to another Account unseen, or create or buy Accounts to get around a limit. System's own code never solves a security challenge (WAF, JavaScript, Turnstile, attestation). A proof-of-work the website's own web client computes is part of its protocol and is answered.
 - Session cookies and website tokens are credentials, held like every Account token: never in a result, log or Artifact.
 - Record the requested model and mode apart from those the website reports. Usage the website does not report is unknown, never guessed.
 
@@ -39,24 +39,17 @@ Isolate Attempt outputs. Coordinate changes to shared settings. Reconcile a poss
 
 ### Any kind of Worker
 
-The operator decided on 2026-12-21 that System works with any kind of Worker through one contract, whatever reaches the model: a CLI login, a website session, an API or a Gateway.
+The operator decided on 2026-12-21 that System works with any kind of Worker through one contract, whatever reaches the model: a CLI login, a website session or an API.
 
-- One contract inside System, the `Worker` of `packages/work`. A Worker outside System joins through one row per external protocol. The first is the `openai-compatible` row (a streamed chat), whose Accounts each name their endpoint: a Gateway such as OmniRoute, or a Provider's own API.
+- One contract inside System, the `Worker` of `packages/work`. A Worker outside System joins through one row per external protocol.
 - Any Worker can take a text step. A step that changes a repository needs a Runtime with a worktree.
-- A Worker declares the Provider that really answers; one that declares none is named by its ref's prefix. A Gateway is not a Provider: a Gateway that fronts several Providers gives as many, and one Provider reached two ways counts once, so steps that must go to different Providers rest on the declared Provider.
+- The part of a Worker's ref before the slash names the Provider that answers it, so steps that must go to different Providers rest on the ref.
 - Free tiers and subscriptions only, each free tier's terms checked before its Account is listed, notably whether its prompts are used for training. A paid API is used only under a budget the operator sets; none is set.
-- A website Provider may be reached through a Gateway instead of a row of its own (operator, 2026-12-21), so that System keeps no second copy of a protocol a Gateway already maintains. A direct row is replaced only when a paired trial shows the Gateway's route at least as good.
+- No Gateway: a service that fronts several Providers, such as OmniRoute, carries no Worker's turn (operator, 2026-12-22). Each website Provider has a row of its own that speaks its protocol. The trial of one Provider behind OmniRoute showed no practical gain over its own row ([RES-0018](../research/RES-0018-free-research-websites.md#outcome-2026-12-22)).
 
 ### Who chooses the Account
 
-System chooses the Provider, model, tier and Account of every step, as Work's routing does. A Gateway carries the turn and can report on its Accounts; it does not choose.
-
-- One System Account is one pinned Gateway connection. No combo, model fallback or move to another connection is used. A Gateway holds one eligible connection per Provider, or each Account has a Gateway instance of its own.
-- Only what a Provider itself reports, a limit and its reset, is a Quota reading. A Gateway's estimate is logged and never routed on. Its cooldown, banned and expired states map onto `over` and `signed-out`.
-- A Gateway keeps its Accounts' credentials in its own store: a second credential boundary, accepted when it listens on loopback only, every request asks it to keep no log, cache or memory, and its key and data directory are protected like the credentials file. System holds only the Gateway's own key.
-- A Gateway the operator chose as well maintained may meet a website's challenge in its own way, as OmniRoute's DeepSeek connection does with the website's WAF cookies. The operator accepted this on 2026-12-21, so that System reuses that project instead of rebuilding it. System does not patch, extend or copy that handling, and its own code still solves no challenge. A Gateway's disguise of its traffic, such as OmniRoute's TLS stealth, stays off.
-
-Conditional, not taken: a Gateway may choose among the operator's own Accounts of one Provider that System names, if a paired trial shows that it (1) moves to another connection only before the turn is sent, (2) reports which connection answered, recorded as the Attempt's Account (an Attempt records only its Worker today: recording an Account apart from it changes the stored Work record, released only with a readback by the older release), and (3) knows an Account's state better than Work's routing does. System still chooses the Provider, model, tier, the independence of a Work's lanes and the concurrency of the Accounts it names. A Gateway never chooses the Provider. The evidence goes to [RES-0018](../research/RES-0018-free-research-websites.md#omniroute-as-a-replaceable-external-runtime).
+System chooses the Provider, model, tier and Account of every step, as Work's routing does. Only what a Provider itself reports, a limit and its reset, is a Quota reading.
 
 ### Failure classes and shadow checks
 
@@ -76,3 +69,4 @@ Verify provider-neutral mechanics with fixtures and real provider behavior separ
 - 2026-12-21: an Account runs as many Attempts at once as its row or its own entry allows (one by default), as the release of 2026-12-21 does; it no longer says one request at a time.
 - 2026-12-21: one contract for every kind of Worker (CLI, website, API, Gateway); a Worker declares its Provider; free tiers and subscriptions only, a paid API under a budget the operator sets. System chooses the Account and a Gateway carries the turn on a pinned connection; a Gateway choosing among one Provider's Accounts waits on a paired trial. Moving a step to another registered Account is routing's open choice; an unseen move is not.
 - 2026-12-21: add muse.ai, reached through the operator's muse-cli; a Gateway the operator chose may meet a website's challenge in its own way (OmniRoute's DeepSeek WAF cookies), while System's own code still solves none and a Gateway's traffic disguise stays off.
+- 2026-12-22: no Gateway. The operator dropped OmniRoute, which showed no practical gain, and DeepSeek is reached through its own row again; the rules for a Gateway, the `openai-compatible` row and the Provider a Worker declares are gone with it. This replaces what the two entries of 2026-12-21 above say of a Gateway.

@@ -323,6 +323,31 @@ export const operations = {
       })
       .strict(),
   }),
+  'account.list': operation({
+    summary:
+      'List the website Accounts of this Host, each with the email the operator declared, the email the website says its credential is signed in as, whether it is signed in, and warnings: two Accounts on one login, a login other than the declared one, or a sign-in to renew and the email to use. ' +
+      'Each website that can say is asked now, without a turn; nothing is stored.',
+    read: true,
+    params: z.object({}).strict(),
+    result: z
+      .object({
+        accounts: z.array(
+          z
+            .object({
+              ref: z.string(),
+              provider: z.string(),
+              /** `unknown`: the website cannot say, or did not answer. */
+              state: z.enum(['signed-in', 'signed-out', 'unknown']),
+              email: z.string().optional(),
+              /** As the website writes it, which may be masked. */
+              reportedEmail: z.string().optional(),
+              warnings: z.array(z.string()),
+            })
+            .strict(),
+        ),
+      })
+      .strict(),
+  }),
   'artifact.read': operation({
     summary: 'Read an Artifact as text, such as a Task, a Worker log or the output of the Check. A long one is read in parts with offset.',
     read: true,

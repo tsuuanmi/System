@@ -70,13 +70,17 @@ export interface WorkerResult {
 
 /** A Worker never throws for a failed Attempt: it returns `failed` with a reason. */
 export interface Worker {
-  /** Names the Worker in records, for example `claude-code/1`. */
+  /** Names the Worker in records, for example `claude-code/1`; the part before the slash is its provider. */
   ref: string
   runtime: string
   /** Identity of the login; defaults to ref. */
   login?: string
-  /** Who really answers its steps, such as a Provider behind a Gateway; defaults to the part of ref before the slash. */
-  provider?: string
+  /**
+   * The person's Account behind the login, for a Worker whose Account has an email: the one the operator declared, and
+   * `ask`, which reads from the provider which email the credential is signed in as. It runs no Attempt and never
+   * throws; `{}` when the provider did not say. An email never enters a result, log or reason: those can be published.
+   */
+  account?: { email?: string; ask?(signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean }> }
   /** Maximum simultaneous Attempts for this login; absent means one. Shared logins use the smallest limit. */
   concurrency?: number
   /** End processes left by an earlier Host; true only when none remain. */

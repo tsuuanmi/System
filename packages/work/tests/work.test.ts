@@ -78,11 +78,10 @@ async function start(slots?: number, listed: string[] = [], publishing = false, 
   unregister = { worker: registerWorker(workerRef), check: registerCheck() }
 }
 
-const registerWorker = (ref = 'fake/1', capabilities = ['develop.implement'], provider?: string, standby?: string[]) =>
+const registerWorker = (ref = 'fake/1', capabilities = ['develop.implement'], standby?: string[]) =>
   work.registerWorker({
     ref,
     runtime: 'fake',
-    ...(provider === undefined ? {} : { provider }),
     ...(standby === undefined ? {} : { standby }),
     capabilities,
     run: (request) => {
@@ -1030,14 +1029,6 @@ test('steps of one Work that ask for the same capability are answered by Workers
   assert.deepEqual([provider(tiered, 0), provider(tiered, 1)], ['k', 'k'])
   tiers.forEach((remove) => remove())
 
-  // The provider a Worker declares, not its ref, decides: one provider reached two ways counts once, and two behind one prefix count twice.
-  const declared = [registerWorker('g/1', both, 'd'), registerWorker('d/1', both), registerWorker('g/2', both, 'e')]
-  used = { 'g/1': 0, 'd/1': 0, 'g/2': 50 }
-  const gateway = await brainstorm('Declared providers.')
-  assert.equal(gateway.status, 'succeeded', gateway.reason)
-  assert.deepEqual([gateway.steps[0]!.attempts.at(-1)!.worker, gateway.steps[1]!.attempts.at(-1)!.worker].sort().slice(1), ['g/2'], 'one idea comes from provider e, whatever ref answers provider d')
-  declared.forEach((remove) => remove())
-
   // One provider alone offers the capability: both ideas are answered by it.
   const alone = fleet(['r/1', 'r/2'])
   const single = await brainstorm('One provider only.')
@@ -1093,7 +1084,7 @@ test('a stand-by Worker takes a step only when no regular Worker is left for it'
   const run = async () => finished((await submit()).work)
   const attempts = (view: WorkView) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.unavailable])
   // The stand-by is registered first, so neither the last use nor the order of registration favours the regular one.
-  const standby = registerWorker('second/1', ['brainstorm.idea', 'brainstorm.synthesis'], undefined, ['develop.implement'])
+  const standby = registerWorker('second/1', ['brainstorm.idea', 'brainstorm.synthesis'], ['develop.implement'])
 
   const alone = await run()
   assert.deepEqual([alone.status, attempts(alone)], ['succeeded', [['second/1', undefined]]], 'a capability only a stand-by offers is admitted and carried')
@@ -1134,14 +1125,14 @@ test('a stand-by Worker takes a step only when no regular Worker is left for it'
 
   // Two steps with one capability still go to two providers, so the stand-by answers the second.
   behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}.` })
-  const ideas = [registerWorker('first/1', ['brainstorm.idea', 'brainstorm.synthesis']), registerWorker('second/1', ['other'], undefined, ['brainstorm.idea', 'brainstorm.synthesis'])]
+  const ideas = [registerWorker('first/1', ['brainstorm.idea', 'brainstorm.synthesis']), registerWorker('second/1', ['other'], ['brainstorm.idea', 'brainstorm.synthesis'])]
   const brainstorm = await finished((await work.submit({ task: { title: 'Idea', goal: 'Stand by.' }, workflow: 'brainstorm' })).work)
   assert.deepEqual(brainstorm.steps.map((step) => step.attempts.map((attempt) => attempt.worker)), [['first/1'], ['second/1'], ['first/1']], brainstorm.reason)
   ideas.forEach((remove) => remove())
 
   // A pool asks the regular providers, and a stand-by one only when they are fewer than it needs.
   const rest = ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']
-  const pool = [registerWorker('a/1', ['research.investigate', ...rest]), registerWorker('c/1', ['other'], undefined, ['research.investigate'])]
+  const pool = [registerWorker('a/1', ['research.investigate', ...rest]), registerWorker('c/1', ['other'], ['research.investigate'])]
   const members = async (goal: string) => {
     const { work: id } = await work.submit({ workflow: 'research', task: { title: 'Question', goal, decides: 'A course', evidence: 'Pages' } })
     return (await finished(id)).steps.flatMap((step) => step.id.endsWith('.report') ? [step.id] : [])

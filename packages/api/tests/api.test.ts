@@ -45,6 +45,7 @@ function handlers(seen: unknown[] = []): Handlers {
       return { works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], replays: [] }
     },
     'worker.list': () => ({ workers: [] }),
+    'account.list': () => ({ accounts: [] }),
     'artifact.read': () => {
       throw new Error('the store is on fire')
     },
@@ -189,7 +190,7 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
-  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.publish', 'work.list', 'work.report', 'worker.list', 'artifact.read'])
+  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.publish', 'work.list', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)

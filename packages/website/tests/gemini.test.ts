@@ -33,7 +33,7 @@ const frame = (phase: string, text: string, reported: string | false = 'MODE_CAT
 } } })
 
 interface Seen { headers: IncomingMessage['headers']; body: any }
-async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, n: number) => void, cookie: string | null = COOKIE, config: GeminiConfig = {}, fetchError?: Error) {
+async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, n: number) => void, cookie: string | null = COOKIE, config: GeminiConfig = {}, fetchError?: Error, email?: string) {
   const sent: Seen[] = []
   const visits: string[] = []
   let tokens = 0
@@ -42,10 +42,11 @@ async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, 
     res.setHeader('X-Large-Website-Header', 'h'.repeat(20 * 1024))
     if (req.method === 'GET' && req.url === '/agent') {
       res.setHeader('Content-Type', 'text/html')
-      res.end(`<html><script>window.WIZ_global_data = ${JSON.stringify({ cfb2h: 'website-build', eptZe: PREFIX, TuX5cc: 'en-US' })}; var q={"graphqlSubscriptionChatTransportSubscription":"${SIGNATURE}"};</script></html>`)
+      res.end(`<html><script>window.WIZ_global_data = ${JSON.stringify({ cfb2h: 'website-build', eptZe: PREFIX, TuX5cc: 'en-US', ...(email === undefined ? {} : { oPEP7c: email }) })}; var q={"graphqlSubscriptionChatTransportSubscription":"${SIGNATURE}"};</script></html>`)
     } else if (req.method === 'GET' && req.url === `${PREFIX}/graphql/xsrfToken`) {
       res.setHeader('Content-Type', 'text/plain')
-      res.end(`token-${++tokens}`)
+      // Signed out, the website still serves the page, without an email, and an empty token.
+      res.end(email === '' ? '' : `token-${++tokens}`)
     } else if (req.method === 'POST' && req.url === `${PREFIX}/graphql/schemas/GEMINI_WEB_GRAPHQL/executeSubscription`) {
       let body = ''
       for await (const chunk of req) body += chunk
@@ -252,6 +253,22 @@ test('a website Worker refuses change steps and repository bases without sending
   }
   assert.equal(sent.length, 0)
   assert.deepEqual(visits, [])
+})
+
+test('the Account says which email its cookies are signed in as, without a turn, and a page without one is signed out', { timeout: 10_000 }, async t => {
+  const config = { accounts: [{ ...accounts[0]!, email: 'one@example.org' }] }
+  const signedIn = await setup(t, undefined, COOKIE, config, undefined, 'two@example.org')
+  assert.equal(signedIn.worker.account!.email, 'one@example.org')
+  assert.deepEqual(await signedIn.worker.account!.ask!(new AbortController().signal), { email: 'two@example.org' })
+  assert.deepEqual(signedIn.visits, ['GET /agent'])
+  const signedOut = await setup(t, undefined, COOKIE, config, undefined, '')
+  assert.deepEqual(await signedOut.worker.account!.ask!(new AbortController().signal), { signedOut: true })
+  assert.equal((await signedOut.worker.run(request())).unavailable, 'signed-out')
+  assert.equal(signedOut.sent.length, 0)
+  const missing = await setup(t, undefined, null)
+  assert.deepEqual(await missing.worker.account!.ask!(new AbortController().signal), { signedOut: true })
+  assert.deepEqual(await signedIn.worker.account!.ask!(AbortSignal.abort()), {}, 'a website that cannot be asked leaves the login unknown')
+  assert.throws(() => geminiWorkers({ accounts: [{ ...accounts[0]!, email: 'one' }] }, { credentials }), /email/)
 })
 
 test('sign-out, challenges and usage limits make the Account unavailable without another send', { timeout: 10_000 }, async t => {

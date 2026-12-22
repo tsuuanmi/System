@@ -47,10 +47,13 @@ export interface RowSpec<Shape extends z.ZodRawShape> {
   /** Account fields beyond those every row has. */
   account?: Shape
   turn(turn: Turn<z.infer<z.ZodObject<Shape>>>, kept: Kept): Promise<void>
+  /** Reads which email the credential is signed in as, without a turn; absent when the website does not say. */
+  email?(login: Pick<Turn<z.infer<z.ZodObject<Shape>>>, 'http' | 'credential' | 'account' | 'signal'>): Promise<string | undefined>
 }
 
 type Tier = 'economy' | 'standard' | 'frontier'
-interface Account { ref: string; capabilities: string[]; standby?: string[]; maxConcurrentAttempts?: number; models: Partial<Record<Tier, string>>; [field: string]: unknown }
+const ASK_TIMEOUT_MS = 20_000
+interface Account { ref: string; email?: string; capabilities: string[]; standby?: string[]; maxConcurrentAttempts?: number; models: Partial<Record<Tier, string>>; [field: string]: unknown }
 interface Config { maxConcurrentAttempts: number; accounts: Account[]; timeoutMinutes: number }
 
 export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
@@ -58,6 +61,8 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
   const accountSchema = z.object({
     ref: z.string().regex(new RegExp(`^${spec.name}/[1-9][0-9]*$`), `an Account is named ${spec.name}/<number>`),
     [spec.credential]: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a credential name is a shell identifier'),
+    // The email the operator signs this Account in with, so a duplicate or a wrong sign-in can be told.
+    email: z.email().optional(),
     capabilities: z.array(z.string().min(1)).min(1).default(spec.defaultCapabilities),
     standby: z.array(z.string().min(1)).min(1).optional(),
     maxConcurrentAttempts: z.number().int().min(1).optional(),
@@ -91,9 +96,12 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
         ref: account.ref,
         runtime: spec.name,
         login,
-        ...(typeof account.provider === 'string' ? { provider: account.provider } : {}),
         concurrency: limit,
         capabilities: [...account.capabilities, ...Object.keys(models).map(tier => `tier.${tier}`)],
+        account: {
+          ...(account.email === undefined ? {} : { email: account.email }),
+          ...(spec.email === undefined ? {} : { ask: (signal: AbortSignal) => ask(account, deps.fetch ?? fetch, read, signal) }),
+        },
         ...(account.standby === undefined ? {} : { standby: account.standby }),
         settle: async () => true,
         secrets: () => accountSecrets(read),
@@ -137,6 +145,17 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
         },
       }
     })
+  }
+
+  async function ask(account: Account, http: typeof fetch, read: () => Promise<string | undefined>, signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean }> {
+    try {
+      const credential = await read()
+      if (!credential) return { signedOut: true }
+      const email = await spec.email!({ http, credential, account: account as never, signal: AbortSignal.any([signal, AbortSignal.timeout(ASK_TIMEOUT_MS)]) })
+      return email ? { email } : {}
+    } catch (error) {
+      return error instanceof WebsiteError && error.unavailable === 'signed-out' ? { signedOut: true } : {}
+    }
   }
 
   return {

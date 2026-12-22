@@ -49,8 +49,6 @@
   name: '@system/website/deepseek'
 - id: kimi-website
   name: '@system/website/kimi'
-- id: openai-compatible
-  name: '@system/website/openai-compatible'
 - id: muse-website
   name: '@system/website/muse'
 - id: checks

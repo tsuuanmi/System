@@ -87,10 +87,17 @@ export class GraphQLStream {
   }
 }
 
+const pageData = (html: string): Record<string, any> | undefined => {
+  const match = /window\.WIZ_global_data\s*=\s*/.exec(html)
+  return match ? new GraphQLStream().push(html.slice(match.index + match[0].length))[0] : undefined
+}
+
+/** The email the page is signed in as. Not from AGX: seen on 2026-12-22 on two signed-in Accounts, and missing on a signed-out one. */
+export const emailFromPage = (html: string): string | undefined => pageData(html)?.oPEP7c || undefined
+
 /** perform_sync's page-derived build, signature, prefix and locale, with AGX's pinned fallbacks. */
 export function sessionFromPage(html: string): Session {
-  const match = /window\.WIZ_global_data\s*=\s*/.exec(html)
-  const wiz = match ? new GraphQLStream().push(html.slice(match.index + match[0].length))[0] : undefined
+  const wiz = pageData(html)
   if (!wiz) throw new Error('the website requires a person to sign in again')
   const signature = /graphqlSubscriptionChatTransportSubscription["']\s*[,:]\s*["']([A-Za-z0-9+/=_-]{24,80})["']/.exec(html)?.[1]
   let flags: any = wiz.TSDtV
