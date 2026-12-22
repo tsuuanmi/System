@@ -387,6 +387,10 @@ function dropped(workflow: Workflow, view: WorkView): { steps: Set<string>; went
   return { steps, went, short }
 }
 
+/** The failed step that ends the Work: the first in Workflow order that is not of a pool member the Work goes on without. */
+export const endingStep = ({ admitted, view }: WorkState, pools = dropped(admitted.workflow, view)): StepView | undefined =>
+  view.steps.find((step) => step.state === 'failed' && !pools.steps.has(step.id))
+
 /**
  * The Workers whose Attempt of a step was unavailable, lost or cancelled. Outside a pool, one that was out of quota or
  * overloaded is among them only after a second such Attempt: until then the step may ask it once more, when it is back.
@@ -410,7 +414,7 @@ export function nextMoves(state: WorkState): Move[] {
   const prose = admitted.workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')
   const pools = dropped(admitted.workflow, view)
   const running = view.steps.find((step) => step.state === 'running')
-  const failed = view.steps.find((step) => step.state === 'failed' && !pools.steps.has(step.id))
+  const failed = endingStep(state, pools)
   if (failed) {
     if (running) return [{ kind: 'wait', step: running.id }]
     const last = failed.attempts.at(-1)

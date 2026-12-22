@@ -433,6 +433,7 @@ test('brainstorm and research Works store their final texts and supply the earli
     assert.equal(measured[id].value, id === 'unanswered' ? 25 : 50, 'percentages use ended Questions summed across Schedules')
     assert.match(measured[id].source, /work.report/)
     assert.match(measured[id].source, /4 Questions ended and 1 still pending in the window; 1 failed first Works still pending/)
+    assert.match(measured[id].source, /by Schedule: case [12] of 3 ended; failed Works of the Schedules by class: other 4; other at idea-a 4$/)
   }
   const cohort = await call(socketPath(home), 'work.report', {})
   assert.equal(measured['duration-p95'].value, cohort.scheduleDuration.p95Ms! / 60_000, 'duration is measured in minutes')

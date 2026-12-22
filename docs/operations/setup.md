@@ -437,7 +437,9 @@ proposal that answers the Task, without seeing the other's; a third reads both a
 recommends one course.
 
 1. **Let Accounts take its steps.** An Account takes only the steps its
-   `capabilities` name, and without that field it takes `develop.implement` alone.
+   `capabilities` name. Without that field a Claude Code or Codex Account takes
+   `develop.implement` alone, and a website Account `brainstorm.idea`, on Gemini
+   also `brainstorm.synthesis`.
    In `cordis.patch.yml`, add the two capabilities of `brainstorm` to the Accounts
    that may write for it:
 
@@ -514,7 +516,7 @@ Claude Code or Codex Account, whose Worker reads a checkout:
         capabilities: [develop.implement, engineering.report]
 ```
 
-Restart the Host; `worker list` shows the capability. Then [submit a Work](work-and-clients.md#judge-a-running-system).
+The edit applies without a restart; `worker list` shows the capability. Then [submit a Work](work-and-clients.md#judge-a-running-system).
 
 ## Let an Account sort research results
 
@@ -576,7 +578,7 @@ What to know about the unit:
 | A unit for a checkout | `pnpm --silent host unit`, run from a checkout, prints a unit that serves that checkout at whatever commit it is on. That is for trying a change on a scratch home, not for the Host that carries Works. |
 | Moving or changing | Write the unit again after changing Node or `PATH`, then run `daemon-reload` and restart. |
 | Host home | A home other than `~/.system` is kept in the launcher and in the unit when `SYSTEM_HOME` is set for the first update. |
-| Restart | `systemctl --user restart system-host` stops the running Attempt and its Work ends `failed`. Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
+| Restart | `systemctl --user restart system-host` cancels the running Attempts. After the start each such step opens once more for another Worker, or the Check runs again on the same candidate; the Work fails only when no other Worker can take it or at a second such stop ([recovery](recovery-and-releases.md#recover-safely)). Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again after a crash, 5 times in 5 minutes at most. It does not after a usage error (exit 2) or when a Host already serves the home (exit 3). |
 | Remove | `systemctl --user disable --now system-host`, then delete the unit file. The install is `source`, `releases`, `current` and `bin` in the Host home. |
 
@@ -708,7 +710,7 @@ not made safe by it ([Recovery and releases](recovery-and-releases.md)). A store
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,
-`codex`) reject unknown config keys: a row that rejects its config does not mount,
+`codex`, the website rows and `schedule`) reject unknown config keys: a row that rejects its config does not mount,
 nor does a row that needs it. With such a key left in place, the older release
 fails the boot trial and the update exits before switching; if the key were added
 before an update that failed after switching, the automatic rollback would put

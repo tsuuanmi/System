@@ -9,7 +9,8 @@ export type Report = Result<'work.report'>
 /** What the git host said of one pull request; `merged` carries the time of the merge. */
 export type PullRequestState = { state: 'open' | 'closed' } | { state: 'merged'; mergedAt: string } | { state: 'unknown'; reason: string }
 
-type ReportWork = WorkView & { key?: string; endedAt?: string }
+/** `endedBy` is the ID of the failed step that ended the Work. */
+type ReportWork = WorkView & { key?: string; endedAt?: string; endedBy?: string }
 
 export interface ReportInput {
   /** The Works of the period. */
@@ -129,9 +130,18 @@ function schedulesOf(input: ReportInput): Report['schedules'] {
         if (!retry || retry.status === 'failed') unanswered++
       } else if (first.status === 'failed') failedPendingQuestions++
     }
+    const failures: Record<string, number> = {}
+    const otherSteps: Record<string, number> = {}
+    for (const work of members.filter(work => work.status === 'failed')) {
+      const kind = failureClass(work)
+      failures[kind] = (failures[kind] ?? 0) + 1
+      if (kind !== 'other') continue
+      const step = work.endedBy ?? '(no failed step)'
+      otherSteps[step] = (otherSteps[step] ?? 0) + 1
+    }
     return { name, questionsEnded, firstFailures, unanswered, failedPendingQuestions, pendingQuestions: firsts.length - questionsEnded,
       retries: members.filter(work => scheduleKey(work)![3]).length,
-      running: members.filter(work => work.status === 'running').length, duration: durationsOf(members) }
+      running: members.filter(work => work.status === 'running').length, duration: durationsOf(members), failures, otherSteps }
   })
 }
 

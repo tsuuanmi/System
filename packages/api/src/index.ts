@@ -228,7 +228,7 @@ export const operations = {
   'work.submit': operation({
     summary:
       'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers from repository files at a pinned commit; research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest checks a report written elsewhere against its sources; sort merges the research results in its Task and says which findings are new, reading no repository; engineering says whether a running system keeps the limits of a case in the repository. ' +
-      'The same request, or the same key, returns the Work already admitted instead of a second one.',
+      'The same key returns the Work already admitted instead of a second one; without a key, the same request does so only while the commit it pins has not moved.',
     read: false,
     params: z
       .object({
@@ -238,9 +238,9 @@ export const operations = {
         project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. A research Task with `round` needs it, and its workspace must name a pull request destination: the Host posts the result there. Omit with repository.'),
         ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development, investigate and engineering. It is pinned to a commit at admission.'),
         tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),
-        reports: z.number().int().min(1).optional().describe('How many reports a research asks for, each of another Account, preferably of different providers: at least 2. Without one, one for each provider, and at least 2.'),
+        reports: z.number().int().min(1).optional().describe('How many reports a research asks for, each of another Account, preferably of different providers: at least 2. Without one, one for each provider of a regular Account (stand-by ones are counted only when those are fewer than 2), and at least 2. A busy Account of an unused provider is waited for only while fewer than 2 providers have a report running or done.'),
         replay: slug.optional().describe('Run the Task again as a replay with this label: a Work of its own that is never published and is counted apart by label in the report. The same Task on the same commit with the same label is that Work again.'),
-        key: z.string().min(1).optional().describe('An idempotency key. Without one, the request itself is the key; pass a new key to run the same Task again.'),
+        key: z.string().min(1).optional().describe('An idempotency key. Without one, the request and the commit it pins make the key, so the same request finds the same Work only while that commit has not moved; pass a new key to run the same Task again.'),
       })
       .strict(),
     result: receipt,
@@ -297,6 +297,10 @@ export const operations = {
           name: z.string(), questionsEnded: count, firstFailures: count, unanswered: count, pendingQuestions: count, failedPendingQuestions: count,
           retries: count, running: count,
           duration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
+          /** The failed Works of the Schedule in the period, retries included, counted by the classes of `failures`; absent from a Host that does not report them. */
+          failures: z.record(z.string(), count).optional(),
+          /** Those of class `other`, counted by the ID of the failed step that ended the Work, or `(no failed step)`; absent from a Host that does not report them. */
+          otherSteps: z.record(z.string(), count).optional(),
         }).strict()),
         /**
          * What became of the due times of the period, one entry for each Schedule the Host has or had, and one named

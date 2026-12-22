@@ -1,5 +1,6 @@
 /** Shared by the tests: a real git repository, a request to run, and a real Cordis tree with the subprocess service. */
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
+import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -29,6 +30,19 @@ export async function listening(t: TestContext): Promise<string> {
     rmSync(dir, { recursive: true, force: true })
   })
   await new Promise<void>((resolve) => server.listen(join(dir, 'a program.sock'), resolve))
+  return dir
+}
+
+/** The same of a datagram socket, which never listens. python3 holds it, because Node has none; it ends with its standard input. */
+export async function datagram(t: TestContext): Promise<string> {
+  const dir = realpathSync(mkdtempSync('/var/tmp/system-runtime-socket-'))
+  const holder = spawn('python3', ['-c', 'import socket, sys\ns = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)\ns.bind(sys.argv[1])\nprint("bound", flush=True)\nsys.stdin.read()', join(dir, 'datagram.sock')], { stdio: ['pipe', 'pipe', 'inherit'] })
+  t.after(async () => {
+    holder.stdin.end()
+    if (holder.exitCode === null) await once(holder, 'exit')
+    rmSync(dir, { recursive: true, force: true })
+  })
+  await Promise.race([once(holder.stdout, 'data'), once(holder, 'exit').then(() => Promise.reject(new Error('python3 bound no socket')))])
   return dir
 }
 

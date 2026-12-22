@@ -183,6 +183,13 @@ cohort and pending counts. With no ended Questions the two percentages are
 unknown, and without ended Schedule Works duration is unknown. The source of
 each percentage, or its reason, states how many Questions ended, how many are
 still pending in the window and how many of those have a failed first Work.
+The source of a value also says why: for each Schedule with a failed Work in the
+window, its `unanswered` or `firstFailures` of the Questions that ended, and the failed
+Works of those Schedules, retries included, counted by the
+[report's classes](../../docs/operations/work-and-clients.md#read-the-report).
+Those of the class `other` are counted again by the step that ended them.
+It names no Work, so it stays one short line however many failed; `work.report` lists their IDs.
+A Host that does not report the classes or those steps is said so in the source.
 A pending Question is in neither percentage. A failed first Work without a retry
 counts as ended, failed first and unanswered once a first Work of a later Firing
 of the same Schedule exists, even outside the window; until then it stays pending.
@@ -266,14 +273,17 @@ for each inode, without following links. A release installed in the window is gr
 
 - **Too much:** the store, a log or any file made before the window and changed since
   counts whole, not by what was added. Its `source` gives those bytes apart, which is
-  the most this adds. What was deleted in the window is not subtracted.
+  the most this adds. A copy made in the window counts whole too. What was deleted in the window is not subtracted.
 - **Too little:** files deleted after the window ended, files made before the window in a
   directory that was moved into the home from elsewhere, directories and the
   rounding of files to disk blocks are not counted. Measure soon after the window ends.
 
-A value clearly within the limit therefore holds when the window has just ended and no such directory was moved in. For one above
-it, compare the two parts in the `source` first. A window that ends in the future is
-measured up to now; a home that cannot be read or holds no files is unknown.
+A value clearly within the limit therefore holds for the home the Host served, measured there when the window has just
+ended and no such directory was moved in. It does not hold for a copy of a home: a copy holds only what was copied, and
+its files are new ones. The `source` gives the count and bytes of the files skipped for being made after the window
+ended. When the store, `state.sqlite`, was made after the window ended, as in a home copied or restored since,
+`growth` is unknown with the reason. For a value above the limit, compare the two parts in the `source` first. A window
+that ends in the future is measured up to now; a home that cannot be read or holds no `state.sqlite` is unknown.
 
 ## Tests
 

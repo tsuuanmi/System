@@ -41,7 +41,7 @@ removed, and a new one arrives with the package that needs it.
 | `work` | [`@system/work`](../work/README.md) | The Work Controller and its ledger. |
 | `claude-code` | [`@system/runtime/claude-code`](../runtime/README.md) | The Claude Code Worker. |
 | `codex` | [`@system/runtime/codex`](../runtime/README.md) | One Codex Worker for each Account the row lists; none without. |
-| `gemini-website` | [`@system/website/gemini`](../website/README.md) | Text steps through the Gemini website, one Worker per listed Account; none without. |
+| `gemini-website`, `chatgpt-website`, `deepseek-website`, `kimi-website`, `muse-website` | [`@system/website/<site>`](../website/README.md) | Text steps through that website, one Worker per listed Account; none without. |
 | `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
 | `verifiers` | `@system/verification` | Enabled: registers the [citation](../verification/README.md#citation-workers) and [engineering](../verification/README.md#engineering-workers) Workers. |
 | `schedule` | [`@system/schedule`](../schedule/README.md) | Fires the Schedules declared in settings, with `schedules: []` by default. |
@@ -248,4 +248,4 @@ For a workspace with an explicit pull request destination, the Host publishes a
 passed candidate after recording the Work's final result. `work.publish` retries
 that Effect and `work.show` reads live GitHub state without changing the result.
 The Host needs git access and a signed-in `gh`; unavailable `gh` fails publishing,
-not startup. See [workspace setup](../../docs/operations/setup.md#carry-a-work).
+not startup. See [workspace setup](../../docs/operations/setup.md#add-a-project).
