@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import dns from 'node:dns/promises'
 import { Agent, request } from 'undici'
 import { BlockList, isIP } from 'node:net'
+import { MIMEType } from 'node:util'
 import { convert } from 'html-to-text'
 
 interface Quotation { passages: string[]; plainPassages?: string[]; address?: string }
@@ -108,16 +109,20 @@ function metaCharset(head: string): string | undefined {
   for (const [, element] of head.matchAll(/<!--[\s\S]*?(?:-->|$)|<meta(?=[\s/])((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi)) {
     const attributes = new Map<string, string>()
     for (const [, name, double, single, bare] of element?.matchAll(/([^\s"'/=>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g) ?? [])
-      attributes.set(name!.toLowerCase(), double ?? single ?? bare ?? '')
+      if (!attributes.has(name!.toLowerCase())) attributes.set(name!.toLowerCase(), double ?? single ?? bare ?? '')
     const label = attributes.get('charset') ?? (attributes.get('http-equiv')?.toLowerCase() === 'content-type'
       ? attributes.get('content')?.match(/charset\s*=\s*["']?([^"';\s]+)/i)?.[1] : undefined)
     if (label) return label.trim()
   }
   return undefined
 }
-/** The header's encoding, else the one a `meta` element of an HTML page declares in its first 1024 bytes, else UTF-8. */
+/** UTF-8 when the bytes are valid UTF-8. Else the header's encoding, else the one a `meta` element of an HTML page
+ * declares in its first 1024 bytes, else UTF-8 with the invalid bytes replaced. */
 function decodePage(bytes: Buffer, contentType: string, html: boolean): string {
-  let label = contentType.match(/;\s*charset\s*=\s*["']?([^"';\s]+)/i)?.[1]
+  // A declaration can only help: it is not asked about a page that reads as UTF-8.
+  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) } catch { /* Not UTF-8. */ }
+  let label: string | null | undefined
+  try { label = new MIMEType(contentType).params.get('charset') } catch { /* A header nobody can parse. */ }
   if (!label && html) {
     label = metaCharset(bytes.subarray(0, 1024).toString('latin1'))
     // Bytes that spell out a `meta` element are not UTF-16.
