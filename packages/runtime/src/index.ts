@@ -194,15 +194,16 @@ export const SOCKET_DIRECTORIES = ['/run', join(homedir(), '.docker', 'run'), jo
 const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
 
 /**
- * The directories of the sockets that listen now, that this user may connect to and that lie in none of `covered`: an editor
- * or a daemon keeps one anywhere in the home. A socket whose directory holds the home itself cannot be hidden, so it throws.
+ * The directories of the sockets that programs hold now, that this user may connect to and that lie in none of `covered`: an
+ * editor or a daemon keeps one anywhere in the home. A datagram socket counts too: it never listens, yet takes messages. A
+ * socket whose directory holds the home itself cannot be hidden, so it throws.
  */
 export function listeningDirectories(covered: readonly string[]): string[] {
   const found = new Set<string>()
   for (const line of readFileSync('/proc/net/unix', 'utf8').split('\n').slice(1)) {
-    // Num RefCount Protocol Flags Type St Inode Path; the flag 00010000 is a socket that listens.
-    const [, flags, named] = /^\S+ \S+ \S+ (\S+) \S+ \S+ +\S+ (\/.*)$/.exec(line) ?? []
-    if (flags !== '00010000' || named === undefined) continue
+    // Num RefCount Protocol Flags Type St Inode Path
+    const [, named] = /^(?:\S+ +){7}(\/.*)$/.exec(line) ?? []
+    if (named === undefined) continue
     let path: string
     try {
       accessSync(named, constants.W_OK)

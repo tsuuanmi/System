@@ -128,16 +128,18 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
 
 test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the sockets of /tmp and those that listen elsewhere", BOUND, async (t) => {
   const program = await listening(t)
-  const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowNestedNamespaces: true, commandHome: "/srv/a worker's" })
+  const store = await listening(t)
+  const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowNestedNamespaces: true, allowWrite: [store], commandHome: "/srv/a worker's" })
   await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
   const { cwd, env, envFile, settings } = seen()
   assert.equal(env.CLAUDE_CODE_TMPDIR, join(cwd, '..', 'tmp'), 'the CLI must not reopen the shared /tmp/claude-<uid> inside hidden /tmp')
   assert.deepEqual([settings.sandbox.network.allowAllUnixSockets, settings.sandbox.allowNestedUserNamespaces], [true, true])
   // Unix sockets are open or closed as a whole, so what may not be reached is hidden: those of an editor, tmux or ssh are in /tmp.
   for (const path of ['/run', '/tmp', join(homedir(), '.system'), program]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
+  assert.equal(settings.sandbox.filesystem.denyRead.includes(store), false, 'a socket in a directory that commands may write does not hide it from them')
   // The sandbox reaches its own network proxy through a socket in /tmp, and the worktree stays open to it and to the Read tool.
   assert.deepEqual(settings.sandbox.filesystem.allowRead, ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock'])
-  assert.deepEqual(settings.sandbox.filesystem.allowWrite, [cwd, "/srv/a worker's"])
+  assert.deepEqual(settings.sandbox.filesystem.allowWrite, [cwd, store, "/srv/a worker's"])
   assert.deepEqual([env.HOME, envFile], [process.env.HOME, "export HOME='/srv/a worker'\\''s'\n"], 'the home is that of the commands, not of the CLI')
   assert.equal(settings.permissions.deny.includes('Read(//tmp/**)'), false)
 

@@ -13,7 +13,8 @@ disagrees.
 
 Read the [project's notes](../../../docs/operations/coordinator-notes.md), then
 the live state, which wins over the notes: `system host status`, `system work list`,
-the open pull requests. The [MCP tools](../../../packages/mcp/README.md) offer the
+the open pull requests. The list of Works
+[comes in pages](../../../packages/api/README.md#lists-in-pages). The [MCP tools](../../../packages/mcp/README.md) offer the
 same operations. **Not connected** means no Host answers: say so, and never submit a
 Work again to find out.
 
@@ -55,7 +56,11 @@ agrees to after [repeated failure](#4-follow-it). Its pull request, if any, says
 
 One Worker carries a whole Task. Split it only for a
 [stated reason](../../../docs/requirements/philosophy.md#whole-tasks-first), and
-keep no more changes in flight than are being reviewed.
+keep no more changes in flight than are being reviewed. Before submitting
+a change, name the files it will write and compare them with the changes in flight:
+two that write the same file run one after the other, the second submitted after the
+first is merged. A long document that many changes touch may be shared when each
+writes another section of it.
 
 ## 3. Write the Task and submit once
 
@@ -94,16 +99,19 @@ pull request.
 ## 6. Merge
 
 Follow [From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev).
-Where `coordinator.md` records the operator's standing yes, merge without asking a
-pull request for which all of this holds, and tell the operator afterwards, with the
-link:
+Where `coordinator.md` records the operator's standing yes, a pull request that
+meets every condition below is merged without asking, whatever its size and also
+when it changes a skill or another document that steers people or Workers. Tell
+the operator afterwards, with the link. The conditions are:
 
-- it is small: at most 200 lines added or deleted outside tests and descriptive
-  documents;
 - CI passes on its exact head: every check that ran, not only the required one, and
   at least the Check ran;
+- the whole Check passes on its head joined with the newest `dev`. If `dev` moves
+  before the merge, check the join again;
 - it has an [independent review](#5-prove-the-result) of that exact head: a `review`
-  Work carried by another Account than the one that wrote the change;
+  Work carried by another Account than the one that wrote the change. A change of
+  more than 200 lines added or deleted outside tests and documents needs two such
+  reviews of its exact head, by Accounts of two providers;
 - no review of that head names an important finding. A repair and a new review close
   one, never the Coordinator's own answer; a disputed one goes to the operator;
 - it touches nothing that is always asked.
@@ -111,17 +119,11 @@ link:
 Always asked, whatever the size:
 
 - logins or credentials;
-- permissions, this rule included;
+- permissions, this rule included wherever it is written;
 - CI, the Check, or the code that runs or contains the Check;
 - a new dependency, a raised version, or an install script allowed to run;
 - a test deleted, skipped, loosened, or isolated so that it hides the machine;
-- what the Host publishes or sends out;
-- stored data that an older release can no longer read;
-- a document that steers people or Workers, such as `AGENTS.md`, `PLAN.md`,
-  `docs/requirements`, an ADR, a skill or the instructions of a Workflow. It is not
-  a descriptive document.
-
-A large change, a release and every step on the installed Host are always asked too.
+- every release and every step on the installed Host.
 
 In doubt, ask. Without a recorded standing yes, every merge is asked. Ask once for
 the batch. When the batch goes to the Host, use [`release`](../release/SKILL.md)

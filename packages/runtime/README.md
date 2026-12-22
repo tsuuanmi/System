@@ -364,7 +364,8 @@ effective command `TMPDIR` for long step names, Attempt IDs or user IDs. Do not 
 **What stays reachable.** Reading most of the disk, other projects included ([Known
 limits](#known-limits)); writing `/var/tmp` and the command home; a socket anywhere that is not
 hidden and that the operator may open, so name its directory in `denyRead` (the Codex row has no such field);
-a socket created after the row scans listening sockets can also escape that scan. The CLI itself
+a socket created after the row scans the machine's sockets, or one with a line break in its path,
+which the scan cannot read, can also escape that scan. The CLI itself
 and its Read and Edit tools are not in the sandbox.
 
 **Not tried with a real CLI**: Claude Code's Attempt-local `CLAUDE_CODE_TMPDIR`, including

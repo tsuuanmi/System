@@ -60,9 +60,11 @@ export interface WorkService extends Registry {
   /** Admit a Work, or find the one this request already admitted. */
   submit(params: Params<'work.submit'>): Promise<Receipt>
   show(id: string): WorkView | undefined
+  wait(id: string, seconds: number, signal?: AbortSignal): Promise<Result<'work.wait'>>
   inspect(id: string): Promise<WorkView | undefined>
   publish(id: string): Promise<WorkView>
-  list(): Result<'work.list'>['works']
+  /** A page of the Works, newest first, each with the title of its Task. */
+  list(params: Params<'work.list'>): Promise<Result<'work.list'>>
   /** The report over the Works of a period; the git host is read once for each recorded pull request. */
   report(params: Params<'work.report'>): Promise<Result<'work.report'>>
   /**
@@ -212,16 +214,21 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const open = new Set(table.keys())
   /** The running Attempts, kept until a record or the Workers change: the lane asks for them for each Worker and each move. */
   let active: { of: readonly Worker[]; list: ReturnType<typeof listAttempts> } | undefined
+  /** Who waits for the end of a Work: `append` wakes them once that end is recorded. */
+  const waiters = new Map<string, Set<() => void>>()
   const append = async (id: string, event: Exclude<WorkEvent, Admitted>): Promise<void> => {
     await table.update(id, (record) => ({ ...record, events: [...record.events, event] }))
     active = undefined
+    if (event.type === 'terminal') for (const wake of waiters.get(id) ?? []) wake()
   }
   const add = async (record: WorkRecord): Promise<void> => {
     await table.put(record.id, record)
     open.add(record.id)
     active = undefined
   }
-  /** The Works that are not finished, oldest first: the order they take their turn in. */
+  // Match the Schedule key dialect used by reports; a prefix alone does not identify a Firing.
+  const scheduled = (work: WorkState): boolean => work.admitted.replay === undefined && /^schedule\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(0|[1-9][0-9]*)(\/retry)?$/.test(work.admitted.key)
+  /** Unfinished Works: direct first, then Schedules, oldest first within each group. */
   const running = (): WorkState[] =>
     [...open]
       .flatMap((id) => {
@@ -230,7 +237,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         open.delete(id)
         return []
       })
-      .sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : a.view.admittedAt > b.view.admittedAt ? 1 : a.view.id < b.view.id ? -1 : 1))
+      .sort((a, b) => Number(scheduled(a)) - Number(scheduled(b)) || (a.view.admittedAt < b.view.admittedAt ? -1 : a.view.admittedAt > b.view.admittedAt ? 1 : a.view.id < b.view.id ? -1 : 1))
 
   /** What routing last learned of each Worker, by its ref, and when. In memory: a restart asks every Worker afresh. */
   const known = new Map<string, { reading?: Quota; signedOut: boolean; at: number }>()
@@ -616,7 +623,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
-  /** Inspect every unfinished Work oldest first, dispatching each move that can start. */
+  /** Inspect unfinished Works in their turn order, dispatching each move that can start. */
   const advance = async (): Promise<boolean> => {
     for (const work of running()) for (const move of nextMoves(work)) {
       const { id } = work.view
@@ -956,6 +963,22 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     })
   }
 
+  /**
+   * The title of a Work's Task, read from its Artifact, cut to 200 characters so that a page stays within the reply
+   * limit, and absent when the Task cannot be read or parsed. A Workflow pinned without a Task declaration took one
+   * text, whose first line stands for the title.
+   */
+  const titleOf = async ({ admitted }: WorkState): Promise<string | undefined> => {
+    try {
+      const task = await artifacts.readText(admitted.task)
+      if (!task) return undefined
+      const title = admitted.workflow.task ? String((JSON.parse(task.text) as Task).title) : task.text.trim().split(/\r?\n/)[0]!
+      return title.slice(0, 200)
+    } catch {
+      return undefined
+    }
+  }
+
   const publishing = new Map<string, Promise<WorkView>>()
   const inspect = async (id: string): Promise<WorkView | undefined> => {
     const view = service.show(id)
@@ -1103,17 +1126,51 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       admission.then(done, done)
       return admission
     },
+    async wait(id, seconds, signal) {
+      const outcome = (): Result<'work.wait'> => {
+        const work = state(id)
+        if (!work) throw new ApiError('not_found', `this Host holds no Work ${id}`)
+        const { status, reason } = work.view
+        return { id, status, ...(reason === undefined ? {} : { reason }) }
+      }
+      const current = outcome()
+      if (current.status !== 'running' || signal?.aborted || stopping.signal.aborted) return current
+      return new Promise(resolve => {
+        const cancelled = AbortSignal.any([stopping.signal, ...(signal ? [signal] : [])])
+        const listeners = waiters.get(id) ?? new Set<() => void>()
+        waiters.set(id, listeners)
+        const wake = () => {
+          clearTimeout(timer)
+          listeners.delete(wake)
+          if (!listeners.size) waiters.delete(id)
+          cancelled.removeEventListener('abort', wake)
+          resolve(outcome())
+        }
+        const timer = setTimeout(wake, Math.min(seconds, 20) * 1000)
+        listeners.add(wake)
+        cancelled.addEventListener('abort', wake, { once: true })
+      })
+    },
     show(id) {
       const work = state(id)
       if (!work) return undefined
       const wait = waiting(work)
       return wait === undefined ? work.view : { ...work.view, waiting: wait }
     },
-    list() {
-      return [...table.entries()]
-        .map(([, record]) => stateOf(record).view)
-        .sort((a, b) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : 1))
-        .map((view) => ({ id: view.id, status: view.status, workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.repository === undefined ? {} : { repository: view.repository }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }))
+    async list({ after, limit }) {
+      // The order is read before anything is awaited. A Work admitted later is newer than every `after` handed out.
+      const all = [...table.entries()]
+        .map(([, record]) => stateOf(record))
+        .sort(({ view: a }, { view: b }) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : 1))
+      const from = after === undefined ? 0 : all.findIndex(({ view }) => view.id === after) + 1
+      if (after !== undefined && from === 0) throw new ApiError('not_found', `this Host holds no Work ${after}`)
+      const page = all.slice(from, from + limit)
+      const works = await Promise.all(page.map(async (work) => {
+        const { view } = work
+        const title = await titleOf(work)
+        return { id: view.id, status: view.status, ...(title === undefined ? {} : { title }), workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.repository === undefined ? {} : { repository: view.repository }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }
+      }))
+      return { works, ...(from + limit < all.length ? { next: page.at(-1)!.view.id } : {}) }
     },
     async report({ since, until }) {
       const from = since === undefined ? -Infinity : Date.parse(since)
