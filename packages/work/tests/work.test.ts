@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
@@ -1339,6 +1339,22 @@ async function gitHost(t: TestContext): Promise<string> {
   return remote
 }
 
+/** Run `submit` while others fetch: a `git` first on the PATH follows each fetch of the Host, before it returns, with a fetch of `branch` in the same repository. */
+async function whileOthersFetch<T>(branch: string, submit: () => Promise<T>): Promise<T> {
+  const executable = join(home, 'bin', 'git')
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  const fetched = join(home, 'others-fetched')
+  writeFileSync(executable, `#!/bin/sh
+${realGit} "$@" || exit
+case " $* " in *' fetch '*) ${realGit} -C '${repo}' fetch --quiet --refmap= origin 'refs/heads/${branch}' && echo fetched >>'${fetched}';; esac
+`, { mode: 0o755 })
+  try {
+    const result = await submit()
+    assert.ok(existsSync(fetched), 'another fetch completed during the admission')
+    return result
+  } finally { rmSync(executable); rmSync(fetched, { force: true }) }
+}
+
 test('the stand-in gh keeps every update of calls that run at once, reads whole, and is not stopped by a dead lock', { timeout: 90_000 }, async t => {
   await gitHost(t)
   const state = join(home, 'github.json')
@@ -1722,7 +1738,7 @@ test('inertMentions puts a mention in running text in a code span and leaves cod
   for (const [name, text, expected] of cases) assert.equal(inertMentions(text), expected, name)
 })
 
-test('a review pins the head of a recorded open pull request, goes to a Worker that did not write the change, and is posted once as one signed comment', { timeout: 90_000 }, async t => {
+test('a review pins the head of a recorded open pull request while others fetch in the repository, goes to a Worker that did not write the change, and is posted once as one signed comment', { timeout: 90_000 }, async t => {
   await gitHost(t)
 
   const shape = workflows.review!
@@ -1739,7 +1755,12 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   // The base branch moves on after the pull request's branch was made: the merge base is where the branch started, not the tip.
   const tip = await change(original.base!, 'dev-moved.txt')
   await git(repo, ['push', 'origin', `${tip.commit}:dev`])
-  const branches = await git(repo, ['branch', '--list'])
+  // Another branch is fetched while the review is admitted. It holds the candidate, so taking it for the head or for the base branch gives a wrong head or a wrong merge base.
+  const other = await change(original.candidate!, 'other.txt')
+  await git(repo, ['push', 'origin', `${other.commit}:refs/heads/other`])
+  // The checkout has not seen the base branch move.
+  await git(repo, ['update-ref', 'refs/remotes/origin/dev', base])
+  const refs = await git(repo, ['for-each-ref'])
   const worktrees = await git(repo, ['worktree', 'list'])
   const remove = registerWorker('reviewer/1', ['review.finding'])
   t.after(remove)
@@ -1766,14 +1787,14 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
 
   // Admitted: the head as the remote has it, the merge base, no repository, no Check, no branch.
   behave.worker = reviewer
-  const receipt = await review({ context: 'Look at the tests.' })
+  const receipt = await whileOthersFetch('other', () => review({ context: 'Look at the tests.' }))
   assert.equal('base' in receipt, false)
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
   assert.deepEqual(done.reviews, { work: original.id, number, url: original.publication!.url, head: human.commit, mergeBase: base })
   for (const key of ['repository', 'base', 'candidate', 'check']) assert.equal(key in done, false)
   assert.equal(seen.check.length, checks, 'no Check ran')
-  assert.equal(await git(repo, ['branch', '--list']), branches)
+  assert.equal(await git(repo, ['for-each-ref']), refs, 'no ref is left, and no remote-tracking branch moved')
   assert.equal(await git(repo, ['worktree', 'list']), worktrees)
 
   // What the Worker was given.
