@@ -548,7 +548,9 @@ It prints `{ "release", "previous", "restarted" }` and keeps two releases: the
 one `current` names and the one before it, which is what `--to` goes back to
 without a new install. An update switches code only. It never reads or rewrites
 the store, so going back to a release that cannot read what a newer one wrote is
-not made safe by it ([Recovery and releases](recovery-and-releases.md)). Add a
+not made safe by it ([Recovery and releases](recovery-and-releases.md)). A store with a
+`research` version 8 Work, finished or unfinished, cannot be opened by an older
+release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,
 `codex`) reject unknown config keys: a row that rejects its config does not mount,

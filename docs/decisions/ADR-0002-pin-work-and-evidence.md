@@ -2,7 +2,7 @@
 id: ADR-0002
 type: decision
 status: proposed
-date: 2026-12-20
+date: 2026-12-22
 summary: "Resume by exact Work and Artifact identity, not by session or model judgment."
 related: [architecture/system-architecture, RES-0003, RES-0006]
 ---
@@ -17,7 +17,7 @@ An Attempt or conversation can end while its Work continues. Durable identity al
 
 Give Work a durable identity and Attempts separate identities. A one-step Task needs no graph. When a Workflow exists, validate its capabilities, inputs, dependency cycles, outputs and authority before admission, and pin the resolved spec and criteria. Edits affect new Work, not admitted Work.
 
-Write a Workflow as a YAML file. Validate its worker and check steps against the schema a Work pins ([Workflows](../../packages/work/README.md#workflows)). A pool step is expanded at admission into one member's steps for each provider that offers its capability then, and the Work pins the expanded steps and its members. A member that fails drops out, and the pool goes on while its `min` members are left. A step's instructions are prose over several lines, and a file should say in a comment why a step is there; JSON is a part of YAML, so a Coordinator or a tool may hand JSON to the same reader. Pin the definition as JSON. Derive any JSON Schema from the schema of the shape it describes. What a Workflow says of a step travels with the definition, not inside a Worker adapter.
+Write a Workflow as a YAML file. Validate its worker and check steps against the schema a Work pins ([Workflows](../../packages/work/README.md#workflows)). A pool step is expanded at admission into lanes, whose steps and count the Work pins. A lane goes to an able Account no other lane of the pool has, with regular Accounts before stand-bys. Different providers are preferred, not required: while fewer than `min` providers have running or succeeded report Attempts, a lane waits for a busy regular Account of an unused provider, whose Attempts have a time limit. Once `min` providers or more have such Attempts, a lane prefers an idle Account of an unused provider and otherwise takes an idle Account of a used one without waiting. A lane that fails drops out, and the pool goes on while its `min` reports can still come, from any providers. The count and routing rules live in [Lanes](../../packages/work/README.md#lanes). A step's instructions are prose over several lines, and a file should say in a comment why a step is there; JSON is a part of YAML, so a Coordinator or a tool may hand JSON to the same reader. Pin the definition as JSON. Derive any JSON Schema from the schema of the shape it describes. What a Workflow says of a step travels with the definition, not inside a Worker adapter.
 
 Use typed immutable Artifact references with producer, inputs and data classification. An Artifact ID is not read or export permission; derived data remains subject to its inputs' restrictions. Reconstruct execution from recorded observations, without repeating model calls or completed effects.
 
@@ -41,3 +41,4 @@ Research and software share the evidence contract, not a universal verifier. A q
 - 2026-12-21: a pool goes on without a member that fails while its `min` members are left, on the operator's word.
 - 2026-12-22: `min` counts reports, not providers, on the operator's word: separate sessions of one provider are
   independent enough. Different providers stay preferred, and a result with reports of one provider only says so.
+- 2026-12-22: lanes wait for provider diversity only below `min` providers, and regular Accounts always precede stand-bys, so a busy unused provider cannot hold up an otherwise able lane once `min` providers write.

@@ -616,19 +616,21 @@ learned is kept in memory: a Host that restarts asks idle Workers afresh.
 
 The first step of a [pool](#workflows)'s lane goes to an Account no other lane of the pool has: one whose Attempt for
 another lane runs, succeeded or failed on the question is not asked again, and one that was unavailable or stopped may be.
-Among the rest it goes, by the order above:
+Among the rest, regular Accounts come before stand-bys, even when a stand-by is of an unused provider.
 
-1. to a provider that writes or wrote no report of another lane;
-2. then to another Account of a provider already used.
+While fewer than `min` providers have running or succeeded report Attempts, a lane prefers an unused provider
+and waits for its busy regular Account rather than taking an idle Account of a used provider. Those Attempts have
+a time limit. Once at least `min` providers have running or succeeded report Attempts, a lane goes first to an idle
+Account of an unused provider, then to an idle Account of a used provider, without waiting for the unused one.
+Within these preferences, Accounts follow the routing order above.
 
 Only an Account that can work counts: a provider whose Accounts are all `over`, `signed-out`, `resting` or already tried
-by the lane is not waited for. One that is merely busy is waited for, also while an Account of a used provider is idle.
-A lane whose Worker ends `unavailable` goes on to the next Account by the same rule, in the same Work.
+by the lane is not waited for. A lane whose Worker ends `unavailable` goes on to the next Account by the same rule,
+in the same Work.
 
-A stand-by Worker takes a lane only when no regular Worker is left for it, of any provider. The one exception prefers
-different providers: when the lanes still open are too few to reach `min` of them, a stand-by of an unused provider comes before a regular
-Worker of a used one. By default a pool has a lane for each provider with a regular Worker, and for each able
-provider, stand-by ones included, when those are fewer than `min`; it never has fewer than `min` lanes.
+A stand-by Worker takes a lane only when no regular Worker is left for it, idle or busy, of any provider.
+By default a pool has a lane for each provider with a regular Worker, and for each able provider, stand-by ones included,
+when those are fewer than `min`; it never has fewer than `min` lanes.
 
 A lane with no Account left drops out once no other step of the Work runs; its reason names each Worker, and one that another lane asked as
 `muse-website/1 (asked by reports-3.report)`.

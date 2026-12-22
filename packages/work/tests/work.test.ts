@@ -2317,13 +2317,13 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     succeeded(failing, ['a/1', 'b/1'], /2 missing/)
     assert.deepEqual(failing.asked, ['a/1', 'b/1', 'c/1'])
   })
-  await t.test('a stand-by takes a lane when no regular Account is left, or when the lanes would have fewer than `min` providers without it', async () => {
+  await t.test('a stand-by takes a lane only when no regular Account is left', async () => {
     const standby = { ref: 'z/1', capabilities: ['other'], standby: ['research.investigate'] }
     succeeded(await research([standby, 'a/1', 'b/1', 'b/2'], 3), ['a/1', 'b/1', 'b/2'])
     succeeded(await research([standby, 'a/1', 'b/1'], 3), ['a/1', 'b/1', 'z/1'])
-    succeeded(await research([standby, 'a/1', 'a/2', 'a/3'], 3), ['a/1', 'a/2', 'z/1'])
+    succeeded(await research([standby, 'a/1', 'a/2', 'a/3'], 3), ['a/1', 'a/2', 'a/3'], /^all reports are by one provider: a$/)
   })
-  await t.test('a lane waits for the busy Account of an unused provider', async () => {
+  await t.test('with one provider writing, a lane waits for the busy regular Account of a second provider', async () => {
     let release = () => {}
     const gate = new Promise<void>(open => { release = open })
     const holder = work.registerWorker({ ref: 'b/holder', login: 'b', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async () => { await gate; return { status: 'succeeded', text: 'An idea.' } } })
@@ -2336,6 +2336,30 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     })
     succeeded(await run, ['a/1', 'b/1'])
     await finished(held)
+  })
+  await t.test('with two providers writing, a lane uses an idle Account of a used provider without waiting for a busy third provider', async t => {
+    let release = () => {}
+    const reports = new Promise<void>(open => { release = open })
+    t.after(async () => { release(); await ctx.fiber.dispose(); await start(6) })
+    t.after(work.registerWorker({
+      ref: 'c/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate'],
+      run: request => new Promise(resolve => request.signal.addEventListener('abort', () => resolve({ status: 'cancelled' }), { once: true })),
+    }))
+    const held = (await work.submit({ workflow: 'brainstorm', task: { title: 'Hold c', goal: 'Never finish.' } })).work
+    await until(() => work.show(held)!.steps[0]!.state === 'running')
+    for (const ref of ['a/1', 'b/1', 'a/2']) t.after(registerWorker(ref, ['research.investigate']))
+    behave.worker = async (request, ref) => {
+      if (request.step.endsWith('.report') && ref !== 'a/2') await reports
+      return { status: 'succeeded', text: `Text of ${request.step}` }
+    }
+    const receipt = await work.submit({ workflow: 'research', task: task('Do not wait for c'), reports: 3 })
+    const lanes = () => work.show(receipt.work)!.steps.filter(step => step.id.endsWith('.report'))
+    await until(() => lanes().slice(0, 2).every(step => step.state === 'running') && (lanes()[2]!.attempts.length > 0 || /c\/1 runs 1 of 1/.test(work.show(receipt.work)!.waiting ?? '')))
+    assert.deepEqual(lanes().slice(0, 2).map(step => [step.state, step.attempts[0]?.worker]), [['running', 'a/1'], ['running', 'b/1']])
+    assert.equal(lanes()[2]!.attempts[0]?.worker, 'a/2', 'the idle Account takes the lane while c/1 stays busy')
+    release()
+    assert.equal((await finished(receipt.work)).status, 'succeeded')
+    assert.equal(work.show(held)!.steps[0]!.state, 'running', 'the third provider never became free')
   })
 })
 
@@ -2432,7 +2456,7 @@ test('research asks by default one report for each provider at once, each from a
   assert.match(failed.reason!, /^step reports-\d\.report failed: .+; the pool reports needs 2 reports and has 1$/)
   assert.deepEqual(failed.steps.filter(step => step.id.endsWith('.report')).map(step => step.state).sort(), ['failed', 'failed', 'succeeded'], 'the Work ends once the reports still running have ended')
   const left = failed.steps.find(step => step.id.endsWith('.report') && step.reason)!
-  assert.match(left.reason!, /no Worker is left for research\.investigate: pages-c\/1 \([^)]+\), pages-a\/1 \(asked by reports-\d\.report\), pages-a\/2 \([^)]+\), pages-b\/1 \(asked by reports-\d\.report\)/)
+  assert.match(left.reason!, /no Worker is left for research\.investigate: pages-c\/1 \((?:out of quota|over the 80% ceiling(?: until [^)]+)?)\), pages-a\/1 \(asked by reports-\d\.report\), pages-a\/2 \([^)]+\), pages-b\/1 \(asked by reports-\d\.report\)/)
   assert.equal(seen.worker.filter(request => request.step === 'synthesis').length, 0)
 
   // attest checks a report written elsewhere: one Worker that opens pages ties its claims to passages, and the gate checks them.

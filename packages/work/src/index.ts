@@ -243,10 +243,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** The logins that may not take a step: those that wrote the change under review, and those of the other lanes. */
   const barredFor = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): string[] => [...work.admitted.review?.writers ?? [], ...laneLogins(work, move.step).keys()]
   /**
-   * The providers a lane passes over: those that write or wrote the report of another lane, while an able Account of another
-   * provider is left. A stand-by one counts only when no regular Account is left, or when the lanes still open are too few
-   * to reach `min` different providers without this one: a preference, for the pool needs only `min` reports. An able
-   * Account that is busy is waited for.
+   * Prefer an unused provider among regular Accounts before considering stand-bys. Wait for its busy Account only
+   * while fewer than `min` providers write or wrote reports; after that prefer an idle Account of an unused provider.
    */
   const lanePasses = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, { min, firsts }: NonNullable<ReturnType<typeof otherLanes>>): ReadonlyMap<string, string> => {
     const taken = new Map(firsts.flatMap(({ id, attempts }) => {
@@ -254,11 +252,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return last?.worker !== undefined && (last.status === 'succeeded' || last.status === 'running') ? [[providerOf(last.worker), id] as const] : []
     }))
     const barred = barredFor(work, move)
-    const [fresh] = candidates(move.capabilities, move.tried, barred, taken)
+    const fresh = candidates(move.capabilities, move.tried, barred, taken).find(worker => taken.size < min || !busy(worker))
     const [any] = candidates(move.capabilities, move.tried, barred)
     if (!fresh || !any) return new Map()
-    const needed = taken.size + firsts.filter(({ state }) => state === 'pending').length < min
-    return needed || !standsBy(fresh, move.capabilities) || standsBy(any, move.capabilities) ? taken : new Map()
+    return !standsBy(fresh, move.capabilities) || standsBy(any, move.capabilities) ? taken : new Map()
   }
   const rank = (list: readonly Worker[]) =>
     rankByHeadroom(
