@@ -408,6 +408,8 @@ async function turnOf(
   // The CLI signs in with the token and keeps its state in the Account's directory. Its commands get neither: the CLI
   // sources CLAUDE_ENV_FILE before each one, which takes the token out of their environment, and the directory is denied.
   const login: Record<string, string> = account ? { CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token! } : {}
+  // The CLI opens its command temporary directory even inside a hidden /tmp. Keep it in this Attempt, not shared by sessions.
+  if (config.sandbox) mkdirSync((login.CLAUDE_CODE_TMPDIR = join(dir, 'tmp')), { mode: 0o700 })
   const commandEnv = [
     ...(account ? ['unset CLAUDE_CODE_OAUTH_TOKEN\n'] : []),
     ...(config.sandbox && config.commandHome !== undefined ? [`export HOME='${config.commandHome.replaceAll("'", "'\\''")}'\n`] : []),

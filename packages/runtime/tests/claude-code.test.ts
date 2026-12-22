@@ -82,13 +82,14 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   const flag = (name: string) => argv[argv.indexOf(name) + 1]
 
   assert.equal(env.SYSTEM_ATTEMPT, request.attempt)
+  assert.equal(env.CLAUDE_CODE_TMPDIR, join(cwd, '..', 'tmp'), 'the CLI gives commands temporary files belonging to this Attempt')
   assert.equal(result.prompt, prompt, 'the prompt is what the CLI read on stdin')
   for (const part of ['Change the README.', cwd, request.base.commit, '`pnpm check`', 'Follow the rules of this step.']) assert.ok(prompt.includes(part), part)
   assert.ok(!prompt.includes('Write the test first'), 'how a step is done is said by its Workflow, not by the adapter')
   const at = (part: string) => prompt.indexOf(part)
   assert.ok(at('Follow the rules of this step.') < at('The Check needs Node 24.') && at('The Check needs Node 24.') < at('Change the README.'), 'the Memory follows the step and comes before the Task')
 
-  const allowed = ['SYSTEM_ATTEMPT', 'PWD', 'PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS']
+  const allowed = ['SYSTEM_ATTEMPT', 'PWD', 'PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_TMPDIR']
   assert.deepEqual(Object.keys(env).filter((key) => !allowed.includes(key)), [], 'nothing of the Host environment but the names a Worker keeps')
   assert.deepEqual([env.PATH, env.GIT_AUTHOR_NAME], [process.env.PATH, 'System'])
   assert.match(env.GIT_SSH_COMMAND!, /no push access/)
@@ -130,6 +131,7 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowNestedNamespaces: true, commandHome: "/srv/a worker's" })
   await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
   const { cwd, env, envFile, settings } = seen()
+  assert.equal(env.CLAUDE_CODE_TMPDIR, join(cwd, '..', 'tmp'), 'the CLI must not reopen the shared /tmp/claude-<uid> inside hidden /tmp')
   assert.deepEqual([settings.sandbox.network.allowAllUnixSockets, settings.sandbox.allowNestedUserNamespaces], [true, true])
   // Unix sockets are open or closed as a whole, so what may not be reached is hidden: those of an editor, tmux or ssh are in /tmp.
   for (const path of ['/run', '/tmp', join(homedir(), '.system'), program]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
@@ -192,6 +194,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   const { env, envFile, settings } = seen()
   const dir = join(home, 'accounts', 'claude-code', '1')
   assert.deepEqual([env.CLAUDE_CONFIG_DIR, env.CLAUDE_CODE_OAUTH_TOKEN, env.HOME, model()], [dir, 'token-one', process.env.HOME, 'haiku'])
+  assert.equal(env.CLAUDE_CODE_TMPDIR, undefined, 'sandbox off keeps the CLI temporary-directory default')
   assert.equal(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', 'the CLI takes the token out of the environment of each command it runs')
   for (const path of [home, dir]) assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
   assert.deepEqual(settings.sandbox, { enabled: false }, "the CLI's sandbox is off unless the row turns it on, whatever it would open")

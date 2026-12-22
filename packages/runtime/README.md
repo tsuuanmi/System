@@ -269,15 +269,16 @@ the session bus, `tmux`, an editor or an ssh agent run commands or sign for the 
   `/run/user`), `~/.docker/run`, `~/.docker/desktop`, the Host homes and `/tmp`. Whole
   directories, because bubblewrap before 0.5.0 cannot mount over a socket: denying
   `/run/docker.sock` itself makes every command fail.
-- In the hidden `/tmp` a Claude Code Worker keeps its worktree, the temporary directory the CLI
-  gives its commands and the socket of the CLI's own proxy (`claude-http-*.sock`), without which
+- In the hidden `/tmp` a Claude Code Worker keeps its worktree, the Attempt-local temporary directory selected by
+  `CLAUDE_CODE_TMPDIR` and the socket of the CLI's own proxy (`claude-http-*.sock`), without which
   `allowedDomains` reaches nothing. A Codex Worker keeps its worktree and a `TMPDIR` of the Attempt.
 - `allowNestedNamespaces` does not uncover what is hidden: in a user namespace of its own a command
   could not unmount, rebind or remount any of it (tried as below). Claude Code's documentation
   still says to rely on no restriction against a malicious command once it is on.
 
 What each sandbox does with its defaults on Linux, inside the [process
-namespace](#the-process-namespace), 2026-12-22. **No real CLI was run.** Claude Code: runs of its
+namespace](#the-process-namespace), 2026-12-22. These probes used no real CLI; the real
+Claude Code run is recorded below. Claude Code: runs of its
 sandbox library, `@anthropic-ai/sandbox-runtime` 0.0.84, with bubblewrap 0.4.0, and the [settings
 reference](https://code.claude.com/docs/en/settings-reference) and the strings of the installed
 2.1.354, which name the same settings. Codex: read in the source of the installed version,
@@ -303,6 +304,7 @@ This config opens that and no more:
   name: '@system/runtime/claude-code'
   config:
     sandbox: true
+    root: /tmp/sw
     allowLocalSockets: true
     allowNestedNamespaces: true
     allowWrite: [/var/tmp]
@@ -311,6 +313,7 @@ This config opens that and no more:
   name: '@system/runtime/codex'
   config:
     sandbox: true
+    root: /tmp/sw
     allowLocalSockets: true
     allowWrite: [/var/tmp]
     commandHome: /home/me/system-worker
@@ -336,18 +339,38 @@ HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
 - The home is shared by the Attempts and the Accounts of the rows that name it: what one Worker
   leaves there, such as a changed package, runs in the next one's sandbox. Use it for nothing else.
 
-@@RESULT@@
+A real Claude Code 2.1.354 Worker on its own Host, under full machine load, 2026-12-22,
+with the options above, the default root and no `CLAUDE_CODE_TMPDIR` override:
+`corepack pnpm install --frozen-lockfile` used the named store, downloaded nothing and exited 0
+in 2 s; `node --test 'packages/*/tests/*.test.ts'` reported 374 pass, 0 fail and 1 skipped
+(the opt-in real-CLI test), in 363 s. Commands had the command home as `HOME` and no login
+token in their environment. Writes in the operator's home and `/etc` failed read-only.
+`/run` was empty, Docker's socket was unreachable (curl exit 7), machine loopback port 22
+refused, and the registry returned 403 from the proxy without `allowedDomains`.
+`/tmp` exposed the Attempt, the proxy socket and the shared `/tmp/claude-<uid>` (252 entries).
+
+With the sandbox on, the row creates `<Attempt>/tmp` and passes it as
+`CLAUDE_CODE_TMPDIR`, so the CLI's command temporary directory belongs to the Attempt.
+With `allowLocalSockets`, `/tmp` remains hidden without an exception for the shared
+`/tmp/claude-<uid>`. The row's test verifies the override; its real-CLI effect awaits a run.
+
+**Socket path budget.** Linux allows 108 bytes; System's `socketPath` guard permits at most
+100. The update tests append 38 bytes (`/system-update-XXXXXX/h o'me/host.sock`) to
+`TMPDIR`, leaving 62 bytes for its effective value. The default Attempt root can be too long,
+especially with a CLI-added subdirectory; use the short `root: /tmp/sw` above and check the
+effective command `TMPDIR` for long step names, Attempt IDs or user IDs. Do not change
+`TMPDIR` inside a Worker to work around the limit.
 
 **What stays reachable.** Reading most of the disk, other projects included ([Known
 limits](#known-limits)); writing `/var/tmp` and the command home; a socket anywhere that is not
 hidden and that the operator may open, so name its directory in `denyRead` (the Codex row has no such field);
-with Claude Code, the sockets that commands of another Attempt or session open in the shared
-`/tmp/claude-<uid>`. The CLI itself and its Read and Edit tools are not in the sandbox.
+a socket created after the row scans listening sockets can also escape that scan. The CLI itself
+and its Read and Edit tools are not in the sandbox.
 
-**Not tried with a real CLI**: everything in this section and the last one. For Claude Code, that
-the installed version behaves as its library does, and that `HOME` from the env file reaches each
-command. For Codex, the whole permission profile that `allowLocalSockets` selects, `commandHome`,
-and this repository's tests. Run one Work on each row on a Host of its own before you rely on it.
+**Not tried with a real CLI**: Claude Code's Attempt-local `CLAUDE_CODE_TMPDIR`, including
+shared-directory hiding and the test suite under its longer paths; Codex's permission profile
+selected by `allowLocalSockets`, `commandHome` and this repository's tests. No real CLI was run
+to verify these changes. Qualify them on a Host of its own before relying on them.
 
 ### Seen with the real CLI
 
