@@ -99,10 +99,10 @@ pull request.
 ## 6. Merge
 
 Follow [From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev).
-Where `coordinator.md` records the operator's standing yes, merge without asking a
-pull request, whatever its size and also when it changes a skill or another
-document that steers people or Workers, for which all of this holds, and tell the
-operator afterwards, with the link:
+Where `coordinator.md` records the operator's standing yes, a pull request that
+meets every condition below is merged without asking, whatever its size and also
+when it changes a skill or another document that steers people or Workers. Tell
+the operator afterwards, with the link. The conditions are:
 
 - CI passes on its exact head: every check that ran, not only the required one, and
   at least the Check ran;
