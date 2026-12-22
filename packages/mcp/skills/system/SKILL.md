@@ -125,8 +125,12 @@ Owner: `docs/operations/work-and-clients.md`, "Read a failed Worker's change".
 ## 7. When to ask the operator
 
 **Ask first**, once, with your recommendation: approving a workspace, adding an Account, a merge, a release or
-an update or restart of the Host, and anything that cannot be undone. The Host never merges. An answer the
-operator already gave for such a case stands.
+an update or restart of the Host, and anything that cannot be undone. The Host never merges. Record the answer
+when it is given. A recorded answer stands for exactly its subject, also for the next Coordinator; when the head
+of a pull request moves or a release would take a commit the answer does not cover, ask again unless a standing
+rule covers it.
+
+Owner: `docs/operations/work-and-clients.md`, "Record an operator's answer".
 
 **Do not ask** whether to submit a Work in an approved repository, which Workflow to use, or whether to read,
 review, repair or publish again: no operation of System waits for an approval. Decide, and say in your reply

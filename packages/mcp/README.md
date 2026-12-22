@@ -11,7 +11,7 @@ session, for example) uses it to submit a Work and to reopen it by ID.
 | --- | --- |
 | `src/index.ts` | `createServer(callHost)`: loops over the operation table and registers a tool per operation. The tool name is the operation's with `.` shown as `_` (`work.submit` is `work_submit`); the description is the `summary`; the input and output schemas are the table's `params` and `result`; `readOnlyHint` is its `read`. A result is returned as pretty JSON text and as `structuredContent`. A failure is an in-band error (`isError`) with the Host's message. When the Host cannot be reached the text starts `not connected` and says that no new Work should be submitted to recover an old one. The server `instructions` tell the calling agent when to use System, which kind of work goes to which Workflow, how to submit once, keep the Work ID, reopen with `work_show` and read the result. They are the home of the choice of a Workflow, which comes first because Claude Code [cuts them after 4,096 characters](https://code.claude.com/docs/en/mcp.md). |
 | `bin/mcp.ts` | The stdio entry. It reaches the Host through the socket in the Host home (`SYSTEM_HOME`, default `~/.system`). |
-| `skills/system/SKILL.md` | The skill `system`, for a Coordinator session of any repository on the machine of the Host: whether System can take the work, writing a Task, proving a result, a failure, when to ask the operator. It refers to the `instructions` for the choice of a Workflow. It ships with each release and is [linked once](../../docs/operations/setup.md#install-the-host); it is not in `.agents/skills`, so a Worker in this repository is not offered it. |
+| `skills/system/SKILL.md` | The skill `system`, for a Coordinator session of any repository on the machine of the Host: whether System can take the work, writing a Task, proving a result, a failure, when to ask the operator. It refers to the `instructions` for the choice of a Workflow. It ships with each release and is [linked once for each client](../../docs/operations/setup.md#connect-a-coordinator); it is not in `.agents/skills`, so a Worker in this repository is not offered it. |
 
 `work_submit` takes `task` as an object matching its Workflow: development requires
 `title`, `goal` and `acceptance`; brainstorm requires `title` and `goal` and has no
@@ -31,7 +31,7 @@ An agent that calls a Host uses these tools first. The
 [command line](../cli/README.md) offers the same operations and is for when the
 server is not connected, and for a shell.
 
-Register it with Claude Code from the repository checkout:
+Register it from the repository checkout, with Claude Code:
 
 ```sh
 claude mcp add system -- node /absolute/path/to/System/packages/mcp/bin/mcp.ts
@@ -39,7 +39,22 @@ claude mcp add system -- node /absolute/path/to/System/packages/mcp/bin/mcp.ts
 claude mcp add system --env SYSTEM_HOME=/path/to/home -- node /absolute/path/to/System/packages/mcp/bin/mcp.ts
 ```
 
-Or give one session the server with `claude --mcp-config system-mcp.json`:
+With Antigravity CLI, where flags come before the server's name, or with Codex CLI
+(no Codex session has called the server yet):
+
+```sh
+agy mcp add system node /absolute/path/to/System/packages/mcp/bin/mcp.ts
+codex mcp add system -- node /absolute/path/to/System/packages/mcp/bin/mcp.ts
+# a Host home that is not ~/.system:
+agy mcp add --env SYSTEM_HOME=/path/to/home system node /absolute/path/to/System/packages/mcp/bin/mcp.ts
+codex mcp add --env SYSTEM_HOME=/path/to/home system -- node /absolute/path/to/System/packages/mcp/bin/mcp.ts
+```
+
+For an installed Host, and for how each client reaches the skill `system` and asks
+before a command, see
+[Connect a Coordinator](../../docs/operations/setup.md#connect-a-coordinator).
+
+Or give one Claude Code session the server with `claude --mcp-config system-mcp.json`:
 
 ```json
 {

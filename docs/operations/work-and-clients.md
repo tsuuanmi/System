@@ -169,7 +169,36 @@ another `--key`.
 Handoff: give the next Coordinator the repository, Work ID, last observed event
 sequence and current Artifact/Verdict references when known. An earlier pass
 does not establish the verdict on another subject or policy. A Coordinator taking over
-must inspect current state. A handoff does not transfer authorization.
+must inspect current state. A handoff does not by itself transfer authorization:
+only a [recorded answer](#record-an-operators-answer) holds for the next
+Coordinator, for its subject alone.
+
+## Record an operator's answer
+
+A Coordinator writes an operator's answer down when it is given, with the time (date,
+time and zone) and the operator's words as they were said.
+
+| Answer to | Recorded in | It names |
+| --- | --- | --- |
+| A merge | A signed comment on the pull request: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit the answer covers |
+| A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), its pull requests, and the release commit once they are merged |
+| A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
+| Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
+
+The files are the [Coordinator notes](../../AGENTS.md#coordinator-notes). A pull
+request may be public: quote in the comment only what answers the question and may
+be published. Rely only on a comment posted from the account the Coordinator posts
+with.
+
+A recorded answer holds for the next Coordinator for exactly its subject and no
+wider: a merge answer for that pull request at that head, a release answer for that
+commit or that batch, a standing rule for what it says until the operator changes
+it. A yes is not a yes to the next pull request, a later commit or a step it did
+not name, and a no holds the same way. When the head has moved, from a repair or any other push, the
+merge answer no longer covers the pull request: read the new head, then ask again
+and record the new answer, unless a standing rule covers it. A release of a commit
+the answer does not cover is asked again in the same way. An answer that is not
+recorded as above is asked again.
 
 ## Read a failed Worker's change
 
