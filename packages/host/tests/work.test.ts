@@ -935,7 +935,7 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   const tokens = (...names: string[]) => writeFileSync(join(home, '.credentials.yaml'), `version: 1\nrefs:\n${names.map(name => `  ${name}: value-of-${name}\n`).join('')}`, { mode: 0o600 })
   tokens('TOKEN_ONE')
   const child = await serve(t, home)
-  const refs = async () => (await call(socketPath(home), 'worker.list', {})).workers.map(worker => worker.ref).filter(ref => !ref.startsWith('citations/') && !ref.startsWith('program/')).sort()
+  const refs = async () => (await call(socketPath(home), 'worker.list', {})).workers.map(worker => worker.ref).filter(ref => !/^(citations|engineering|program)\//.test(ref)).sort()
   const settings = async () => {
     const status = await call(socketPath(home), 'host.status', {})
     assert.equal(status.pid, child.pid)

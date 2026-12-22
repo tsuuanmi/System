@@ -147,8 +147,13 @@ test('the case holds only when every limit is met, bounds included, whichever co
   // Every limit has a value from the other command, and still the case does not hold.
   const all = print({ delay: { value: 1, source: 'a' } })
   for (const [step, other] of [['measure', 'faults'], ['faults', 'measure']] as const) {
-    const failed = await judge(t, { [step]: 'exit 1', [other]: all })
-    assert.match(failed.text, new RegExp(`^The case does not hold: 1 met, 0 broken, 0 not measured\\. The ${step} command failed: ended with exit status 1\\.$`, 'm'))
+    for (const [command, reason] of [
+      ['exit 1', 'ended with exit status 1'],
+      ['echo fine', 'the last line of its output is no JSON object'],
+    ]) {
+      const failed = await judge(t, { [step]: command, [other]: all })
+      assert.match(failed.text, new RegExp(`^The case does not hold: 1 met, 0 broken, 0 not measured\\. The ${step} command failed: ${reason}\\.$`, 'm'))
+    }
   }
 })
 
