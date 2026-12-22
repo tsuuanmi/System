@@ -117,6 +117,25 @@ test('a reply that is no report is waited on, read less often after settleSecond
   }
 })
 
+test('a reply written for longer than settleSeconds is taken at the first read after its end, and read less often only while a report is waited for', { timeout: 90_000 }, async t => {
+  const announcement = 'Next I check the late cases.'
+  const report = 'The limit is 20.\n\n> at most 20 events\n\nSource: https://example.org/limits'
+  for (const [name, over, first, last, expected, pauses] of [
+    ['no quotation is asked for', {}, announcement, 'One idea.', 'One idea.', [5, 5, 5, 5, 5]],
+    ['the report is there', quoting, report, 'That is the full report.', report, [5, 5, 5, 5, 5]],
+    ['the reply is the report', quoting, announcement, report, report, [5, 5, 5, 5, 30]],
+  ] as const) {
+    await t.test(name, async t => {
+      const asked = clock(t)
+      const { worker } = setup(t, 'says', { settleSeconds: 10 }, { text: first, later: [...Array(3).fill({ writing: 'One' }), last] })
+      const result = await worker.run(request(over))
+      assert.equal(result.status, 'succeeded', result.reason)
+      assert.equal(result.text, expected)
+      assert.deepEqual(asked, pauses)
+    })
+  }
+})
+
 test('a short text without a quotation or an address is no report, and only a step that asks for quotations and reads no earlier text is judged so', () => {
   const longest = "I have read the two release pages and the changelog, and the numbers in them do not agree with each other. Next I'll open the repository in the live browser and compare the tagged files before I write the report."
   assert.equal(longest.length, 212, 'as long as the longest seen')

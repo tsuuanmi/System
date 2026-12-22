@@ -384,8 +384,8 @@ credential there as `~/.config/muse-cli/cookies.txt` (mode 600), and runs
 `muse-cli`, in a [process namespace](../runtime/README.md#the-process-namespace) that ends with the turn or the Host, with that `HOME`, `PATH`, `LANG` and the `MUSE_*` variables only:
 `session-start` opens a side chat, `send <text> --thread <id> --wait <waitSeconds>`
 sends the step's text once and returns the first finished reply,
-`history --thread <id> --limit 20 --raw` is then read, every 5 seconds or, once the side chat has been
-quiet for `settleSeconds`, every 30, until it has stayed quiet for
+`history --thread <id> --limit 20 --raw` is then read, every 5 seconds (or every `settleSeconds`
+when that is shorter, at least 1), until it has stayed quiet for
 `settleSeconds` with no reply still being written, and `session-delete <id>` deletes
 that side chat whatever the end; the home is then removed. The main chat and the
 other side chats are never read or touched. The only mode is `auto`: muse.ai picks
@@ -398,8 +398,8 @@ the agent pushes of its own (one that names itself as the message it answers). A
 being written when `waitSeconds` ends fails the Attempt as `overloaded`. An assistant event without
 text is not a reply: it is never the answer, and it does not hold the turn, whether it has a status or not.
 
-Each new event of the side chat restarts the quiet, and so do the first text of a reply and a change
-of its status, such as its end; more text in a reply still being written does not.
+Each new event of the side chat restarts the quiet; more text in a reply still being written, and its
+end, do not. So a reply written for longer than `settleSeconds` is taken at the first read after its end.
 
 In a step that asks for quotations the answer is the last finished reply that is a report, so a
 closing message after it ("That is the full report.") does not replace it. While every reply is
@@ -407,6 +407,12 @@ closing message after it ("That is the full report.") does not replace it. While
 chat has been quiet for 5 minutes with no reply still being written, or `waitSeconds` ends, whichever
 is first. Without a report the Attempt fails as `overloaded`, and the reason gives the time
 waited since the send.
+
+Two rules act only while a report is waited for, that is in a step that asks for quotations as long as
+no finished reply is a report: the first text of a reply and a change of its status, such as its end,
+restart the quiet too, and once the side chat has been quiet for `settleSeconds` it is read every 30
+seconds. A report that ends then is therefore seen up to 30 seconds later, and is taken at that read
+when no newer event restarted the quiet and no other reply is still being written.
 
 A refused login (`auth error`, gateway status 401 or 403) reports `signed-out`.
 A gateway status 429 reports the Account's limit as `quota`. A failure that says the service did

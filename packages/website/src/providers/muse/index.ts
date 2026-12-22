@@ -32,7 +32,7 @@ const DELETE_RETRY_MS = 3_000
  * after a refusal nothing more comes, and the wait holds the Account.
  */
 const NO_REPORT_QUIET_MS = 5 * 60_000
-/** The pause between two reads of a side chat that has been quiet for settleSeconds: a failed read ends the Attempt, and a 429 rests the Account. */
+/** The pause between two reads while a report is waited for and the side chat has been quiet for settleSeconds: a failed read ends the Attempt, and a 429 rests the Account. */
 const QUIET_READ_MS = 30_000
 /** After login and quota failures are classified, other gateway 4xx refuse the request except timeouts and conflicts. */
 const REQUEST_REFUSED = /^usage:|gateway status=4(?!08|09)\d\d/im
@@ -115,7 +115,8 @@ async function museTurn(o: { credential: string; account: { command: string; wai
       // while there is none, the side chat is read on until it was quiet for NO_REPORT_QUIET_MS or the deadline.
       const from = Number(sent.reply.seq ?? 0)
       let answer: Event = { seq: from, message_id: String(sent.reply.message_id ?? ''), payload: { status: 'completed', display_text: first } }
-      let seen = ''
+      let newest = -1
+      let statuses = ''
       let quietSince = Date.now()
       const withoutReport = () => new WebsiteError(`after ${Math.round((Date.now() - sentAt) / 1000)} s Muse had given no report, only: "${oneLine(replyText(answer))}"; the message was not sent again`, 'overloaded')
       for (;;) {
@@ -123,15 +124,18 @@ async function museTurn(o: { credential: string; account: { command: string; wai
         if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
         const replies = events.filter(event => event.event_name === 'message.assistant' && (event.seq ?? 0) >= from && !pushed(event) && replyText(event))
           .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
-        // A new event of any kind and a change of a reply's status, such as its end, restart the quiet.
-        const now = [Math.max(-1, ...events.map(event => event.seq ?? 0)), ...replies.map(event => event.payload?.status)].join()
-        if (now !== seen) { seen = now; quietSince = Date.now() }
         const writing = replies.some(event => !event.payload?.status)
         // The answer so far stays a candidate: `history` gives the last 20 events, and a report may no longer be among them.
         const finished = [answer, ...replies.filter(event => event.payload?.status)]
         const report = o.asksQuotations ? finished.findLast(event => !isNoReport(replyText(event))) : undefined
         answer = report ?? finished.at(-1)!
         const noReport = o.asksQuotations && !report
+        // A new event of any kind restarts the quiet; while a report is waited for, so does a change of a reply's status, such as its end.
+        const latest = Math.max(-1, ...events.map(event => event.seq ?? 0))
+        const nowStatuses = replies.map(event => event.payload?.status).join()
+        if (latest !== newest || (noReport && nowStatuses !== statuses)) quietSince = Date.now()
+        newest = latest
+        statuses = nowStatuses
         const quiet = Date.now() - quietSince
         const settled = quiet >= o.account.settleSeconds * 1000
         if (!writing && settled && !noReport) break
@@ -142,7 +146,7 @@ async function museTurn(o: { credential: string; account: { command: string; wai
           if (noReport) throw withoutReport()
           break
         }
-        const pause = settled ? QUIET_READ_MS : Math.max(1, Math.min(5, o.account.settleSeconds)) * 1000
+        const pause = noReport && settled ? QUIET_READ_MS : Math.max(1, Math.min(5, o.account.settleSeconds)) * 1000
         await new Promise(resolve => setTimeout(resolve, Math.min(pause, left)))
       }
       kept.text = replyText(answer)
