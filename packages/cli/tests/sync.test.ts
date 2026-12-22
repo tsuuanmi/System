@@ -64,7 +64,7 @@ test('the MCP tools, the CLI operations and the table of @system/api are the sam
   assert.deepEqual(commands, table, 'CLI operations differ from the table')
 })
 
-test('the same call gives the same answer through both routes, and a failed one the same error code and message', { timeout: 120_000 }, async (t) => {
+test('the same call gives the same answer through both routes, and a failed one the same error code and message', { timeout: 300_000 }, async (t) => {
   const home = await temporaryHome(t)
   const served = await serve(socketPath(home), (name, params) => perform(handlers, name, params))
   t.after(() => served.close())

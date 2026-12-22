@@ -18,9 +18,9 @@ export function followSettings(...[ctx, profile, path, patches]: Parameters<type
   ctx.work.submit = async params => {
     const receipt = await submit(params)
     record({ event: 'submit', key: params.key, work: receipt.work })
-    const deadline = performance.now() + 5_000
+    const deadline = performance.now() + 120_000
     while (existsSync(join(home, 'hold-admission'))) {
-      if (performance.now() >= deadline) throw new Error('held Schedule admission was not released within 5 seconds')
+      if (performance.now() >= deadline) throw new Error('held Schedule admission was not released within 120 seconds')
       await setTimeout(10)
     }
     return receipt

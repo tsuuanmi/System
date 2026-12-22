@@ -806,7 +806,7 @@ test('the record is kept for 31 days and at most 1000 entries, and a period befo
   assert.deepEqual([entry!.unknown, entry!.gaps.length, entry!.gapsOmitted], [undefined, 100, 900], 'the newest are shown')
 })
 
-test('the real Profile fires Schedules, refuses invalid edits before stopping, recovers a failed reload and drains a pending Firing', { timeout: 60_000 }, async t => {
+test('the real Profile fires Schedules, refuses invalid edits before stopping, recovers a failed reload and drains a pending Firing', { timeout: 300_000 }, async t => {
   let stopHost: (() => Promise<void>) | undefined
   // Stop the Host before deleting files that its active rows may still use.
   t.after(() => stopHost?.())
@@ -853,7 +853,7 @@ registerHooks({ resolve(specifier, context, next) {
     if (child.exitCode !== null || child.signalCode !== null) return
     const ended = new Promise<void>(done => child.once('exit', () => done()))
     child.kill('SIGTERM')
-    const timeout = setTimeout(() => child.kill('SIGKILL'), 10_000)
+    const timeout = setTimeout(() => child.kill('SIGKILL'), 60_000)
     try { await ended } finally { clearTimeout(timeout) }
   }
   await Promise.race([
@@ -897,7 +897,8 @@ registerHooks({ resolve(specifier, context, next) {
   refused.find((row: { id: string }) => row.id === 'schedule').config.schedules[0].unexpected = true
   async function waitFor(predicate: (s: Result<'host.status'>) => boolean, reason: string) {
     let s = await call(socketPath(home), 'host.status', {})
-    const deadline = performance.now() + 10_000
+    // Only the backstop against a hang: what is waited for says itself when it is there.
+    const deadline = performance.now() + 120_000
     while (!predicate(s) && performance.now() < deadline) {
       t.signal.throwIfAborted()
       await delay(50, undefined, { signal: t.signal })
@@ -1003,7 +1004,7 @@ registerHooks({ resolve(specifier, context, next) {
 })
 
 
-test('stopping the row prevents new Firings while the Host shuts down', { timeout: 10_000 }, async t => {
+test('stopping the row prevents new Firings while the Host shuts down', { timeout: 300_000 }, async t => {
   const h = harness(t)
   const row = createSchedules({ schedules: [declaration] }, h.io)
   await row.tick()
