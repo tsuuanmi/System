@@ -65,8 +65,11 @@ async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, 
       res.setHeader('Content-Type', 'application/json')
       if (answer) answer(res, seen, sent.length)
       else {
-        res.write(")]}'\n[" + JSON.stringify(frame('RUNNING', 'A small')) + ',')
-        setImmediate(() => res.end(JSON.stringify(frame('COMPLETED', 'A small improvement.')) + ']'))
+        // The second chunk starts with `<`, inside the answer's text: only the first text tells a page.
+        const last = JSON.stringify(frame('COMPLETED', 'A <small> improvement.'))
+        const at = last.indexOf('<')
+        res.write(")]}'\n[" + JSON.stringify(frame('RUNNING', 'A')) + ',' + last.slice(0, at))
+        setTimeout(() => res.end(last.slice(at) + ']'), 20)
       }
     } else res.writeHead(404).end()
   })
@@ -214,13 +217,7 @@ test('an Account runs as many Attempts at once as its limit allows, and frees a 
 })
 
 test('a text step reads headers over 16 KiB and returns the streamed answer, reported mode and conversation ID', { timeout: 10_000 }, async t => {
-  const { worker, sent } = await setup(t, res => {
-    // The second chunk starts with `<`, inside the answer's text: only the first text tells a page.
-    const answer = JSON.stringify(frame('COMPLETED', 'A <small> improvement.'))
-    const at = answer.indexOf('<')
-    res.write(")]}'\n[" + JSON.stringify(frame('RUNNING', 'A')) + ',' + answer.slice(0, at))
-    setTimeout(() => res.end(answer.slice(at) + ']'), 20)
-  })
+  const { worker, sent } = await setup(t)
   const step = request()
   const before = performance.now()
   const result = await worker.run(step)
@@ -317,7 +314,7 @@ test('sign-out, challenges and usage limits make the Account unavailable without
     const { worker, sent } = await setup(t, res => {
       res.write('\n  ')
       setTimeout(() => res.write('  \n'), 20)
-      setTimeout(() => res.end('<html>A person must sign in</html>'), 40)
+      setTimeout(() => res.end('\n <html>A person must sign in</html>'), 40)
     })
     const result = await worker.run(request())
     assert.equal(result.unavailable, 'signed-out')
