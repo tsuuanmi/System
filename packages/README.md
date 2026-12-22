@@ -83,7 +83,7 @@ stored, as a schema that is checked at run time.
 | `work` | `ctx.work` (`WorkService`) for the Host; `Worker` and `Checker` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema |
 | `runtime` | The `claude-code` and `codex` rows and their config; it implements `Worker` | `ClaudeCodeConfig`, `CodexConfig` and the [README](runtime/README.md#the-row) |
 | `verification` | The `checks` row and its config implement `Checker`; `verifiers` has no config and registers the citation and engineering `Worker`s | `ChecksConfig` and the [README](verification/README.md#checks-config) |
-| `website` | The four website rows and their config; it implements `Worker` | `GeminiConfig`, `ChatgptConfig`, `DeepseekConfig`, `KimiConfig` and the [README](website/README.md#the-rows) |
+| `website` | The five website rows and their config; it implements `Worker` | `GeminiConfig`, `ChatgptConfig`, `DeepseekConfig`, `KimiConfig`, `MuseConfig` and the [README](website/README.md#the-rows) |
 | `host` | The Profile, the launcher's commands and exit statuses, the readiness report, the install in the Host home | `host/cordis.yml` and the [README](host/README.md#use) |
 | `git` | Its functions | `git/src/index.ts` |
 | `mcp`, `cli` | None of their own: both are generated from the table of `api` | |
@@ -94,9 +94,10 @@ stored, as a schema that is checked at run time.
 [`host/tests/work.test.ts`](host/tests/work.test.ts) carries a Work through
 everything that is real: a `host serve` process in a temporary home, the MCP
 server and the command line as clients, the Work Controller on DSH storage, the
-Worker adapter, the Check runner, and git. Only the `claude`
-executable is replaced, by a stand-in that the row's `command` setting selects and
-that does what a line in the Task tells it. It needs no account and no network, so
+Worker adapter, the Check runner, and git. The executables
+it replaces by stand-ins are `claude` and `codex`, selected by the row's `command`
+setting, which do what a line in the Task tells them, and, first on `PATH`, `gh`
+and, for the Schedule cadence, `systemd-analyze`. It needs no account and no network, so
 it runs in CI on every pull request: when it passes, the path from a client to a
 checked candidate works, across two Accounts when the first is out of quota. The same adapter code runs the real CLI; that run is
 [`runtime/tests/real-cli.test.ts`](runtime/tests/real-cli.test.ts), on request.
@@ -113,16 +114,16 @@ the table above.
 
 ## Before a deferred part is added
 
-- **Website Workers:** selectable and off by default, with session isolation and
-  readback tested under [ADR-0006](../docs/decisions/ADR-0006-replaceable-worker-runtimes.md).
-  Qualify Gemini first through its direct web protocol, then ChatGPT; a browser
+- **Website Workers:** `gemini-website`, `chatgpt-website`, `deepseek-website`,
+  `kimi-website` and `muse-website` are built, each with no Worker until an
+  Account is listed, with session isolation and readback tested under
+  [ADR-0006](../docs/decisions/ADR-0006-replaceable-worker-runtimes.md); a browser
   transport comes later. [RES-0013](../docs/research/RES-0013-website-workers.md)
   gives the `website` package's qualification: a TypeScript port of AGX's MIT
   protocol code, no Python at run time, retaining source, revision and license.
   A scheduled probe of the real site is still required before unattended use.
-  Only `auto` is accepted; other modes wait for stability, a research Workflow
-  and qualification. A separate package needs a dependency, distribution or
-  trust boundary.
+  The [modes of each row](website/README.md#the-rows) are in the package's README.
+  A separate package needs a dependency, distribution or trust boundary.
 - **A distributable release:** today an install is a worktree of the repository in
   the Host home, which [`host update`](host/README.md#the-install) installs,
   switches to and switches back from. A release distributed any other way needs

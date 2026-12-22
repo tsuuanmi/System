@@ -12,9 +12,11 @@ The loop for one change, from a Task to a pull request to `dev`. Each step names
 where its rule lives: read that home, do not work from memory of it.
 [AGENTS.md](../../../AGENTS.md) wins where this skill disagrees.
 
-## 1. Start from `origin/dev`
+## 1. Start from the right checkout
 
-`git fetch origin dev`, then branch from `origin/dev`: a local checkout lags it.
+In a Work, stay on the checkout you were given: do not fetch, branch or switch.
+A session outside a Work runs `git fetch origin dev`, then branches from
+`origin/dev`: a local checkout lags it.
 Name the branch and the worktree as [AGENTS.md](../../../AGENTS.md#boundaries) says.
 
 ## 2. Read
@@ -59,8 +61,9 @@ the [`docs`](../docs/SKILL.md) skill.
 
 ## 6. Push and report
 
-Run [`verify`](../verify/SKILL.md) on each claim you are about to make, then push
-and open one pull request to `dev`. The body and the report say which behaviours
+Run [`verify`](../verify/SKILL.md) on each claim you are about to make. In a Work,
+report and do not push or open a pull request. A session outside a Work pushes and
+opens one pull request to `dev`. The body and the report say which behaviours
 you saw fail first, which you did not, and whether the whole Check ran
 ([Your report](../../../AGENTS.md#work-in-the-workspace)). Merging is the
 Coordinator's ([From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev)).

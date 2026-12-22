@@ -532,7 +532,7 @@ no `auth.json` fails the Attempt as `signed-out` before the CLI is started. Noth
 `auth.json` is read by System.
 
 One run: `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config
-[-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> -`,
+--disable apps --disable plugins [-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> -`,
 with the prompt on stdin and `workerEnv()` plus `CODEX_HOME` as the environment; `<sandbox>` is `-s`
 or, with `allowLocalSockets`, the `-c` overrides of a permission profile. The
 schema and the result file are in the Attempt directory, so they are not captured. The
@@ -623,4 +623,4 @@ the controller retains ownership and retries.
 
 The Codex Worker's `login` is the resolved login directory. Claude Code uses the
 credential name for a configured Account and `claude-code/operator` for the
-operator's own login; aliases of one login therefore share its single Attempt.
+operator's own login; aliases of one login therefore share one limit ([Accounts](#accounts)).
