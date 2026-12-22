@@ -193,9 +193,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const ceiling = config.quotaCeilingPercent
   /** The provider a Worker declares, else the part of its ref before the slash; a ref no registered Worker holds gives its prefix. */
   const providerOf = (ref: string): string => workers.find((worker) => worker.ref === ref)?.provider ?? ref.split('/')[0]!
+  /** Whether a Worker has every capability, as a regular Worker or as a stand-by. */
+  const offers = (worker: Worker, required: readonly string[]): boolean => required.every((capability) => worker.capabilities.includes(capability) || worker.standby?.includes(capability) === true)
+  /** Whether a Worker offers something the step asks for only as a stand-by. */
+  const standsBy = (worker: Worker, required: readonly string[]): boolean => required.some((capability) => !worker.capabilities.includes(capability))
   /** The Workers with every capability, less those whose login is barred (a review never goes to a login that wrote the change) and those of a passed-over provider. */
   const capable = (required: readonly string[], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): Worker[] =>
-    workers.filter((worker) => required.every((capability) => worker.capabilities.includes(capability)) && !barred.includes(worker.login ?? worker.ref) && !passed.has(providerOf(worker.ref)))
+    workers.filter((worker) => offers(worker, required) && !barred.includes(worker.login ?? worker.ref) && !passed.has(providerOf(worker.ref)))
   /**
    * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
    * read from the Work's own Attempts. A running or succeeded Attempt takes its provider: steps that run at once
@@ -211,7 +215,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const last = work.view.steps[index]?.attempts.at(-1)
       if (last?.worker !== undefined && (last.status === 'succeeded' || last.status === 'running') && !taken.has(providerOf(last.worker))) taken.set(providerOf(last.worker), definition.id)
     })
-    const free = workers.some((worker) => move.capabilities.every((capability) => worker.capabilities.includes(capability)) && !taken.has(providerOf(worker.ref)))
+    const free = workers.some((worker) => offers(worker, move.capabilities) && !taken.has(providerOf(worker.ref)))
     return free ? taken : new Map()
   }
   const rank = (list: readonly Worker[]) =>
@@ -226,10 +230,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       ceiling,
       Date.now(),
     )
-  /** The Workers that can take a step, best first: the most headroom, then blind ones; never one over, signed out, or that already tried. */
+  /**
+   * The Workers that can take a step, best first: the most headroom, then blind ones; never one over, signed out, or that already tried.
+   * Stand-by Workers only when no regular one, idle or busy, is among them.
+   */
   const candidates = (required: readonly string[], tried: readonly string[] = [], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): Worker[] => {
     const { order } = rank(capable(required, barred, passed))
-    return order.filter((ref) => !tried.includes(ref)).map((ref) => workers.find((worker) => worker.ref === ref)!)
+    const left = order.filter((ref) => !tried.includes(ref)).map((ref) => workers.find((worker) => worker.ref === ref)!)
+    const regular = left.filter((worker) => !standsBy(worker, required))
+    return regular.length > 0 ? regular : left
   }
 
   /** An Account out of quota is over, whatever its reading said. */
@@ -463,8 +472,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const passed = passedOver(work, move)
     const eligible = capable(move.capabilities, barred, passed).filter(worker => !move.tried.includes(worker.ref))
     if (capable(move.capabilities).length === 0) return `a Worker with ${move.capabilities.join(', ')}: none is registered`
-    if (eligible.some(busy) && candidates(move.capabilities, move.tried, barred, passed).every(busy)) {
-      const full = new Map(eligible.filter(busy).map(worker => [login(worker), worker]))
+    const best = candidates(move.capabilities, move.tried, barred, passed)
+    if (eligible.some(busy) && best.every(busy)) {
+      const full = new Map((best.length > 0 ? best : eligible.filter(busy)).map(worker => [login(worker), worker]))
       return `an Account: ${[...full.values()].map(worker => {
         const held = loginAttempts(worker)
         return `${login(worker)} runs ${held.length} of ${concurrency(worker)} Attempts${held.filter(one => !executing.has(one.attempt.id)).map(one => earlier(one.work)).join('')}`
@@ -795,7 +805,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     const expanded = (() => {
       try {
-        return expandPools(declared, (capability) => capable([capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])]).map((worker) => providerOf(worker.ref)))
+        return expandPools(declared, (capability, min) => {
+          const required = [capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])]
+          const able = capable(required)
+          const regular = able.filter((worker) => !standsBy(worker, required)).map((worker) => providerOf(worker.ref))
+          return new Set(regular).size >= min ? regular : able.map((worker) => providerOf(worker.ref))
+        })
       } catch (error) {
         throw new ApiError('refused', message(error))
       }
@@ -991,6 +1006,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           ref: worker.ref,
           runtime: worker.runtime,
           capabilities: [...worker.capabilities],
+          ...(worker.standby === undefined ? {} : { standby: [...worker.standby] }),
           state,
           ...(reading === undefined ? {} : { quota: reading }),
           ...((state === 'over' || state === 'resting') && until !== undefined ? { until } : {}),

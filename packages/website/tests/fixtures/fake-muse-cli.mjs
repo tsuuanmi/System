@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // A stand-in for muse-cli: answers session-start, send and session-delete as the real one prints them,
 // history --raw, and appends each call to $MUSE_FAKE_LOG. MUSE_FAKE says how to behave: ok, auth, noreply, slow, gateway, busy,
+// refused (the gateway refuses the request), usage (the command refuses its arguments),
 // preamble (the first reply only announces the work; the answer comes as a later message) and unfinished (it never comes).
 import { appendFileSync, readFileSync, statSync } from 'node:fs'
 const [command, ...rest] = process.argv.slice(2)
@@ -28,6 +29,8 @@ if (command === 'history') {
 }
 if (command === 'send') {
   if (mode === 'gateway') { process.stderr.write('gateway error: 503\n'); process.exit(3) }
+  if (mode === 'refused') { process.stderr.write(`gateway error: gateway status=400 payload='{"error":{"code":"invalid"}}'\n`); process.exit(3) }
+  if (mode === 'usage') { process.stderr.write('usage: muse-cli send [-h] text\nmuse-cli: error: unrecognized arguments: --thread\n'); process.exit(2) }
   if (mode === 'noreply') { console.log(JSON.stringify({ sent: true, stream: 's-1' })); process.exit(0) }
   if (mode === 'slow') { setTimeout(() => {}, 60_000); process.on('SIGTERM', () => process.exit(143)); }
   else { console.log(JSON.stringify({ sent: true, stream: 's-1', reply: { seq: 9, role: 'assistant', message_id: 'm-9', text: ['preamble', 'unfinished'].includes(mode) ? preamble : reply } }, null, 2)); process.exit(0) }
