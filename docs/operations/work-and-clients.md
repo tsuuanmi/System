@@ -127,6 +127,14 @@ submit `attest` with the report as `report`:
 each claim with the passage of its source, says which claims did not hold, and carries the
 citation block; absent words fail it as they fail `research`.
 
+To sort research results into findings without reading a repository, submit `sort`:
+`system work submit --workflow sort --task sort.yml`. The Task has `title`, `goal` (how to sort and the exact form of
+the answer), `known` (the findings already listed, one a line with ID and state, or that there are none), `results` (each
+under its Question and Work ID), and optionally `context` and `constraints`. It goes to an Account that offers
+[`findings.sort`](setup.md#let-an-account-sort-research-results), which can be a website Account: the Task, and with
+`--project` the Project's Memory, can go to outside websites, so put nothing private or sensitive in it. The result is
+the sorted text. It settles nothing that only the code can: it marks such a finding as one to check, for `investigate`.
+
 ### Follow research on a round
 
 Research on one Topic, asked by a Schedule one Question a Work, is followed on one pull request: a Round. A Topic that serves a decision is closed when the decision is taken; one that watches something System depends on stays open. A

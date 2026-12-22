@@ -338,7 +338,7 @@ test('host scratch serves only the Accounts named, on a home and a repository of
 })
 
 test('brainstorm and research Works store their final texts and supply the earlier texts', { timeout: 240_000 }, async (t) => {
-  const { home, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis'] }])
+  const { home, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis', 'findings.sort'] }])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   // A second Account, so the research pool has the two it needs.
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
@@ -401,6 +401,17 @@ test('brainstorm and research Works store their final texts and supply the earli
   const told = (await call(socketPath(home), 'artifact.read', { artifact: synthesis.attempts[0]!.prompt! })).text
   assert.match(told, /Text of step idea-a:\nFirst proposal\./)
   assert.match(told, /Text of step idea-b:\nSecond proposal\./)
+  // sort reads only what its Task gives: no repository, and an empty directory to work in.
+  const saw = join(dir, 'sort-saw.json')
+  const sorting = await client.call('work_submit', { workflow: 'sort', task: { title: 'Sort the results.', goal: `One finding a line.\nFAKE ${JSON.stringify({ mode: 'text', text: 'T/F1 known.', out: saw })}`, known: 'T/F1 waiting: exports are JSON only.', results: 'Question one (w-1): export CSV.' } })
+  assert.equal(sorting.isError, undefined, JSON.stringify(sorting.content))
+  const sorted = await finished(home, sorting.structuredContent.work)
+  assert.equal(sorted.status, 'succeeded', sorted.reason)
+  assert.deepEqual(sorted.steps.map(step => [step.id, step.attempts.map(attempt => attempt.worker)]), [['sort', ['claude-code/1']]])
+  assert.equal((await client.call('artifact_read', { artifact: sorted.result })).structuredContent.text, 'T/F1 known.')
+  const inside = JSON.parse(readFileSync(saw, 'utf8'))
+  assert.deepEqual([inside.entries, inside.git], [[], false], 'the step works in an empty directory')
+  for (const part of ['known:\nT/F1 waiting: exports are JSON only.', 'results:\nQuestion one (w-1): export CSV.']) assert.ok(inside.prompt.includes(part), part)
   let fetched = 0
   const page = createServer((_req, res) => { fetched++; res.setHeader('content-type', 'text/plain'); res.end('Local supporting words.') })
   await new Promise<void>(done => page.listen(0, '127.0.0.1', done))

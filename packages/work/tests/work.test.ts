@@ -1341,9 +1341,10 @@ test('Task refusal lists all wrong paths and declared fields without admitting a
     })
   }
   await assert.rejects(work.submit({ repository: repo, workflow: 'development', task: { ...taskObject('A repair inherits its branch.'), repairs: 'w-unknown', branch: 'fix/repair' } }), refused(/branch:.*repairs/))
-  for (const workflow of ['brainstorm', 'investigate', 'research', 'review', 'attest'] as const) {
+  for (const workflow of ['brainstorm', 'investigate', 'research', 'review', 'attest', 'sort'] as const) {
     await assert.rejects(work.submit({ workflow, task: { title: 'No branch', goal: 'Read only.', branch: 'docs/prose' } }), refused(/branch: not a field/))
   }
+  await assert.rejects(work.submit({ workflow: 'sort', task: { title: 'Sort', goal: 'One finding a line.' } }), refused(/known: missing; results: missing/))
   assert.equal(work.counts().total, count)
   const remove = registerWorker('branch-admission/1')
   t.after(remove)

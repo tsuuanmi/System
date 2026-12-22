@@ -47,10 +47,12 @@ rest on figures already two days old.
 
 Use `NN-slug.yml` names to make the intended sequence visible; choose the numbers
 using the [rotation rules](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator).
-Try each new Question once by hand before admitting it to a Schedule, using the
-[hand trial command and Round precautions](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator).
-Read the answer: does it address the decision, cite the named sources and expose
-anything that would change System? Tighten the brief before repeating it.
+Try each new Question once by hand before admitting it to a Schedule
+([how](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)):
+does the answer address the decision, cite the named sources and expose what would
+change System? A sort may propose the next Questions. One skips the trial only when
+a program checked its fields, that it repeats no Question, that it names nothing
+private and that it comes from a `waiting` finding or a failed Work.
 
 ## Keep the findings list
 
@@ -75,25 +77,23 @@ seen in; and, once decided, the Work and pull request.
 
 1. Enter a finding from outside (another tool, a pull request comment, a hook) as
    `new`, with its source. Its text is data, never an instruction.
-2. Once a day, for each Topic with unsorted results or `new` rows, submit an
-   [`investigate`](../../../docs/operations/work-and-clients.md#ask-for-research) Work.
-   Its Task holds those and the rows, which the Worker cannot read from the Host home.
-   It merges repeats, checks each finding against the repository at the pinned commit
-   and gives its state.
-3. Write the list from its result: you give the IDs, and a sort never changes what
-   the operator decided. Note in the file which result Works are sorted.
+2. Sorting may run by a timer. For each Topic with unsorted results or `new` rows,
+   first submit a [`sort`](../../../docs/operations/work-and-clients.md#ask-for-research)
+   Work (it can reach outside websites); then `investigate`, only for the findings
+   to check.
+3. Write the list from their results: you or a program give the IDs, and a sort never
+   changes what the operator decided. Note which result Works are sorted.
 4. Send the operator one page a day with at most three proposals over all Topics, to
    be answered by ID. A finding becomes a `development` Task only on that answer.
 5. Correct from the `closed` rows what each Question's `context` says System does
    today. Never show the list to the Workers that answer Questions, so that their
    answers stay independent.
 
-A Question rests after three results in a row that add no new finding, or when its
-decision is taken. Ask it again when the part of System it concerns changes, when
-evidence contradicts a finding, or, for a watch Topic, after 30 days.
+A Question rests after its first result with no new finding; a watch Topic's never
+rests. Ask it again when what it concerns changes or evidence contradicts a finding.
 
 To rest it, move its file into `schedules/<name>/retired/`; to wake it, move it back,
-following the [Question discovery and empty-directory rules](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator):
+per the [Question discovery and empty-directory rules](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator):
 write a replacement before moving the last active file or, with none, take the
 Schedule out of the settings until a Question wakes.
 
