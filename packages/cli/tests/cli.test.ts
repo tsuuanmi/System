@@ -23,6 +23,7 @@ function handlers(seen: unknown[]): Handlers {
     'work.show': ({ work }) => {
       throw new ApiError('not_found', `no Work ${work}`)
     },
+    'work.wait': ({ work }) => ({ id: work, status: 'running' }),
     'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
     'work.list': () => ({ works: [] }),
     'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }),
@@ -97,6 +98,7 @@ test('help lists every operation with its summary, and the help of an operation 
     assert.match(one.stdout, /--ref <string> {2}\(optional\)/)
     assert.ok(one.stdout.includes('Object parameters read a YAML map from a file, or from standard input with -.'))
   }
+  assert.match((await system(home, ['help', 'work.wait'])).stdout, /--limit <number> {2}\(default 3600\)/)
   assert.match((await system(home, ['help', 'artifact.read'])).stdout, /--maxBytes <integer> {2}\(default 65536\)/)
 })
 

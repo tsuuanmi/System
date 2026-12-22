@@ -18,6 +18,7 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
       if (!view) throw new ApiError('not_found', `this Host holds no Work ${id}`)
       return view
     },
+    'work.wait': ({ work: id, limit }, signal) => work.wait(id, limit, signal),
     'work.list': () => ({ works: work.list() }),
     'work.report': (params) => work.report(params),
     'worker.list': () => ({ workers: work.workers() }),

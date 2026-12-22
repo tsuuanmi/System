@@ -116,6 +116,11 @@ report no criteria. Records pinned before Task declarations remain readable by
 `work.list` and `work.show`; they need not run. A row of `work.list` names the Work's
 Workflow and, when it has one, its Project.
 
+`ctx.work.wait` returns only ID, status and optional reason, listening for the
+controller's existing terminal append rather than polling the store. Its listeners
+and timer are removed on completion, expiry, disconnect or stop; publication is
+outside the wait. See [waiting through a client](../../docs/operations/work-and-clients.md#wait-for-a-work).
+
 ## How a Work moves
 
 1. **Admission of a repository change.** The repository must be an approved workspace, and a Worker that

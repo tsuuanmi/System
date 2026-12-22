@@ -89,6 +89,8 @@ Call `work_submit` and keep the Work ID where a later session finds it. Follow t
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
 it back. A `work_submit` answered too late says in its error how to get the ID. The Host itself reopens a step it interrupted, once (`packages/work/README.md`).
 
+Wait with `work_wait`, calling again if `running`, or with `system work wait --work <id>` for a longer command ([how to wait](../../../../docs/operations/work-and-clients.md#wait-for-a-work)).
+
 ## 5. Prove the result
 
 The Worker's report is its own statement, and a passing Check covers only what the Check runs. Neither is

@@ -159,7 +159,7 @@ const settings = scratch ? undefined : followSettings(ctx, PROFILE, join(home, '
 const answers = handlers(ctx, ROOT, settings?.status ?? (() => ({ pendingRestart: [] })))
 const operations = trial ? limitWorks(answers, trial.works) : answers
 const path = socketPath(home)
-const served = await serve(path, (name, params) => perform(operations, name, params))
+const served = await serve(path, (name, params, signal) => perform(operations, name, params, signal))
 process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository } : {}) })}\n`)
 
 let stopping = false

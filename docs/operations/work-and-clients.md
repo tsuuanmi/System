@@ -93,6 +93,26 @@ stays absent, ask the operator.
 
 A `key` of your own on every submission makes the first step the right one.
 
+## Wait for a Work
+
+Run `system work wait --work <id> [--limit <seconds>]` to wait until a Work
+ends. The limit is positive seconds, may exceed 30 seconds, and defaults to
+3600 (one hour). The command repeats short Host calls until that limit, prints
+only the final JSON object (`id`, `status`, and `reason` when present) on stdout,
+and exits 0 for `succeeded`, 4 for `failed`, or 5 when the limit passes with
+`running`. An unknown Work stays exit 1, usage stays 2, and no Host stays 3.
+A shell or client may run the command in the background and handle its completion.
+
+Through MCP, call `work_wait` with `{ "work": "<id>" }`. One call waits at most
+five seconds and returns the same small object; if its status is `running`, call
+it again. The optional `limit` can shorten that call. A Work that already ended
+answers at once through either route. Both are read-only and safe to repeat;
+a disconnected client leaves no wait behind, and a Host stop does not await it.
+
+Waiting ends at the Work's terminal status. It does not wait for publication,
+which happens afterwards and can fail separately. Open `work_show` (command:
+`system work show --work <id>`) for the whole record, result, Check and publication.
+
 ## Ask for research
 
 Research has two kinds. Use `research` to ask sources outside the project: pages

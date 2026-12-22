@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
-import type { AddressInfo } from 'node:net'
+import { connect as socketConnect, type AddressInfo } from 'node:net'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -14,7 +14,7 @@ import { isAbsolute, join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
-import { call, socketPath } from '@system/api/socket'
+import { call, request, socketPath } from '@system/api/socket'
 import { acquireLock } from '../src/lock.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
 
@@ -1015,4 +1015,78 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   assert.equal(await exited(child), 0)
   await serve(t, home)
   assert.equal((await show(last)).steps[0]!.attempts[0]!.status, 'cancelled')
+})
+
+test('work wait follows a running Work through short calls, returns only its outcome, and keeps exit statuses', { timeout: 120_000 }, async (t) => {
+  const { dir, home, repo } = site(t)
+  await serve(t, home)
+  const until = join(dir, 'finish')
+  const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Wait for sum.', { ...adds, until }) })
+  const client = await connect(t, home)
+  const { tools } = (await client.rpc('tools/list')).result
+  assert.match(tools.find((tool: any) => tool.name === 'work_wait')?.description ?? '', /call.*again/i)
+  const started = performance.now()
+  const running = await client.call('work_wait', { work: receipt.work })
+  assert.equal(running.isError, undefined, JSON.stringify(running))
+  assert.deepEqual(running.structuredContent, { id: receipt.work, status: 'running' })
+  assert.ok(performance.now() - started < 30_000, 'one MCP call fits the socket deadline')
+  const limited = system(home, 'work', 'wait', '--work', receipt.work, '--limit', '0.1')
+  assert.equal(limited.status, 5, limited.stderr)
+  assert.deepEqual(JSON.parse(limited.stdout), { id: receipt.work, status: 'running' })
+  const child = spawn(process.execPath, [commandLine, 'work', 'wait', '--work', receipt.work, '--limit', '45'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+  let stdout = ''
+  let stderr = ''
+  child.stdout.on('data', chunk => { stdout += chunk })
+  child.stderr.on('data', chunk => { stderr += chunk })
+  t.after(() => { if (child.exitCode === null) child.kill('SIGKILL') })
+  // Keep it running for more than one Host call, then let the Worker end.
+  await client.call('work_wait', { work: receipt.work })
+  await client.call('work_wait', { work: receipt.work })
+  assert.equal(child.exitCode, null)
+  assert.equal(stdout, '', 'intermediate responses stay off stdout')
+  writeFileSync(until, '')
+  await finished(home, receipt.work)
+  const endedAt = performance.now()
+  assert.equal(await exited(child), 0, stderr)
+  assert.ok(performance.now() - endedAt < 1000, 'the terminal transition wakes the waiting command promptly')
+  const outcome = { id: receipt.work, status: 'succeeded' }
+  assert.deepEqual(JSON.parse(stdout), outcome)
+  const immediate = performance.now()
+  assert.deepEqual(await request(socketPath(home), 'work.wait', { work: receipt.work }), outcome)
+  assert.ok(performance.now() - immediate < 1000, 'an ended Work answers at once')
+  const failed = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Fail sum.', subtracts) })
+  const failure = system(home, 'work', 'wait', '--work', failed.work)
+  assert.equal(failure.status, 4, failure.stderr)
+  const view = await call(socketPath(home), 'work.show', { work: failed.work })
+  assert.deepEqual(JSON.parse(failure.stdout), { id: failed.work, status: 'failed', reason: view.reason })
+  assert.equal(system(home, 'work', 'wait', '--work', 'unknown').status, 1)
+  assert.equal(system(join(dir, 'absent'), 'work', 'wait', '--work', receipt.work).status, 3)
+})
+
+test('a waiting caller does not hold Host stop', { timeout: 120_000 }, async (t) => {
+  const times: number[] = []
+  for (const waiting of [false, true]) {
+    const { dir, home, repo } = site(t)
+    const child = await serve(t, home)
+    const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Hold sum.', { ...adds, until: join(dir, 'finish') }) })
+    if (waiting) {
+      const socket = socketConnect(socketPath(home))
+      t.after(() => socket.destroy())
+      socket.setEncoding('utf8')
+      socket.write(JSON.stringify({ id: 1, method: 'work.wait', params: { work: receipt.work } }) + '\n')
+      socket.write(JSON.stringify({ id: 2, method: 'host.status', params: {} }) + '\n')
+      await new Promise<void>(resolve => {
+        let lines = ''
+        socket.on('data', chunk => {
+          lines += chunk
+          if (lines.split('\n').some(line => { try { return JSON.parse(line).id === 2 } catch { return false } })) resolve()
+        })
+      })
+    }
+    const start = performance.now()
+    child.kill('SIGTERM')
+    assert.equal(await exited(child), 0)
+    times.push(performance.now() - start)
+  }
+  assert.ok(times[1]! < times[0]! + 1000, `stop without/with a waiting caller took ${times.join('/')} ms`)
 })

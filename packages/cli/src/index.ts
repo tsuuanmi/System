@@ -5,10 +5,11 @@
  * schema of its parameters, and the help from the same schema, so this route cannot offer an operation the MCP server
  * lacks. The CLI refuses only what it cannot send; the Host validates the parameters.
  *
- * Exit status: 0 done; 1 the Host refused or failed the operation; 2 usage; 3 not connected.
+ * Exit status: 0 done; 1 the Host refused or failed the operation; 2 usage; 3 not connected;
+ * the table declares additional outcome statuses for repeated reads.
  */
 import { readFile } from 'node:fs/promises'
-import { ApiError, operationNames, operations, type OperationName } from '@system/api'
+import { ApiError, operationNames, operations, type OperationName, type Operation } from '@system/api'
 import { z } from 'zod'
 import { parse } from 'yaml'
 
@@ -59,7 +60,7 @@ function overview(): string {
     '       system help [<operation>]',
     '',
     'An operation is written work.submit or work submit. `--<parameter> -` reads that value from standard input.',
-    'The result is printed as JSON. Exit status: 0 done, 1 the Host refused the operation, 2 usage, 3 not connected.',
+    'The result is printed as JSON. Exit status: 0 done, 1 the Host refused the operation, 2 usage, 3 not connected; additional outcome statuses are in the operation help.',
     '',
     'Operations:',
     ...operationNames.map((name) => `  ${name.padEnd(width)}  ${operations[name].summary}`),
@@ -127,8 +128,19 @@ export async function run(argv: string[], io: Io): Promise<number> {
       return 0
     }
     const params = await parameters(name, rest, io)
-    io.stdout(`${JSON.stringify(await io.call(name, params), null, 2)}\n`)
-    return 0
+    const wait = (operations[name] as Operation).cliWait
+    let result: unknown
+    if (wait) {
+      const parsed = operations[name].params.safeParse(params)
+      if (!parsed.success) throw new ApiError('invalid_params', `invalid parameters for ${name}: ${z.prettifyError(parsed.error)}`)
+      const values = parsed.data as Record<string, unknown>
+      const deadline = performance.now() + Number(values[wait.limit]) * 1000
+      do {
+        result = await io.call(name, { ...values, [wait.limit]: Math.max(0.001, (deadline - performance.now()) / 1000) })
+      } while ((result as { status: string }).status === wait.pending && performance.now() < deadline)
+    } else result = await io.call(name, params)
+    io.stdout(`${JSON.stringify(result, null, 2)}\n`)
+    return wait?.exitStatuses[(result as { status: string }).status] ?? 0
   } catch (error) {
     if (error instanceof Usage) {
       io.stderr(`usage: ${error.message}\n`)

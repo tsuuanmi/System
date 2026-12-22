@@ -60,6 +60,7 @@ export interface WorkService extends Registry {
   /** Admit a Work, or find the one this request already admitted. */
   submit(params: Params<'work.submit'>): Promise<Receipt>
   show(id: string): WorkView | undefined
+  wait(id: string, seconds: number, signal?: AbortSignal): Promise<Result<'work.wait'>>
   inspect(id: string): Promise<WorkView | undefined>
   publish(id: string): Promise<WorkView>
   list(): Result<'work.list'>['works']
@@ -201,7 +202,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const record = table.get(id)
     return record && fold(record)
   }
-  const append = (id: string, event: Exclude<WorkEvent, Admitted>) => table.update(id, (record) => ({ ...record, events: [...record.events, event] }))
+  const waiters = new Map<string, Set<() => void>>()
+  const append = async (id: string, event: Exclude<WorkEvent, Admitted>) => {
+    await table.update(id, (record) => ({ ...record, events: [...record.events, event] }))
+    if (event.type === 'terminal') for (const wake of waiters.get(id) ?? []) wake()
+  }
   /** The Works that are not finished, oldest first: the order they take their turn in. */
   const running = (): WorkState[] =>
     [...table.entries()]
@@ -1075,6 +1080,31 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const done = () => void admitting.delete(admission)
       admission.then(done, done)
       return admission
+    },
+    async wait(id, seconds, signal) {
+      const outcome = (): Result<'work.wait'> => {
+        const work = state(id)
+        if (!work) throw new ApiError('not_found', `this Host holds no Work ${id}`)
+        const { status, reason } = work.view
+        return { id, status, ...(reason === undefined ? {} : { reason }) }
+      }
+      const current = outcome()
+      if (current.status !== 'running' || signal?.aborted || stopping.signal.aborted) return current
+      return new Promise(resolve => {
+        const cancelled = AbortSignal.any([stopping.signal, ...(signal ? [signal] : [])])
+        const listeners = waiters.get(id) ?? new Set<() => void>()
+        waiters.set(id, listeners)
+        const wake = () => {
+          clearTimeout(timer)
+          listeners.delete(wake)
+          if (!listeners.size) waiters.delete(id)
+          cancelled.removeEventListener('abort', wake)
+          resolve(outcome())
+        }
+        const timer = setTimeout(wake, Math.min(seconds, 5) * 1000)
+        listeners.add(wake)
+        cancelled.addEventListener('abort', wake, { once: true })
+      })
     },
     show(id) {
       const work = state(id)

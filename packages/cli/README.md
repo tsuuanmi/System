@@ -7,7 +7,7 @@ operation of the client contract in `packages/api` and prints the result as JSON
 
 | File | What it does |
 | --- | --- |
-| `src/index.ts` | `run(argv, io)`: finds the operation in the table, turns flags into its parameters, calls the Host through `io.call` and returns the exit status. Flags, types, defaults and help are all read from the schema of the operation's parameters. |
+| `src/index.ts` | `run(argv, io)`: finds the operation in the table, turns flags into its parameters, calls the Host through `io.call` and returns the exit status; the table’s optional `cliWait` declares repeated short reads and outcome exit statuses. Flags, types, defaults and help are all read from the schema of the operation's parameters. |
 | `bin/system.ts` | The entry. It reaches the Host through the socket in the Host home (`SYSTEM_HOME`, default `~/.system`). In the repository, `pnpm system ...` runs it. |
 
 ## Use
@@ -19,6 +19,7 @@ system host status
 system work submit --repository /path/to/repo --task task.yml
 cat task.yml | system work submit --repository /path/to/repo --task -
 system work show --work w-0123456789abcdef
+system work wait --work w-0123456789abcdef --limit 7200
 system work list
 system work report --since 2026-12-01T00:00:00Z
 system artifact read --artifact <id> --offset 0 --maxBytes 4096
@@ -33,6 +34,8 @@ calling the Host. Task fields and reports follow the
 [Workflow declaration](../work/README.md#the-task-and-criterion-report). `--<parameter> -` reads that one value from standard input. Only
 the result is printed on stdout; messages go to stderr.
 
+For waiting through either route and its limits, see [Wait for a Work](../../docs/operations/work-and-clients.md#wait-for-a-work).
+
 Submit a Work once and keep the Work ID. Reopen it with `work show`; do not submit
 again to recover it. When `work submit` ends with `not_answering`, do what the error
 says ([after a late answer](../../docs/operations/work-and-clients.md#after-a-late-answer)).
@@ -45,9 +48,12 @@ says ([after a late answer](../../docs/operations/work-and-clients.md#after-a-la
 | 1 | The Host refused or failed the operation. One stderr line, prefixed with the error code (`not_found`, `invalid_params`, `refused`, `internal`, `not_answering`). |
 | 2 | Usage: unknown operation or flag, missing or unusable value. The message names the valid operations or flags. |
 | 3 | Not connected: no Host is listening. The message starts `not connected`. Do not submit a new Work to recover an old one. |
+| 4 | The Work being waited for failed. |
+| 5 | The wait limit passed while the Work still ran. |
 
-The CLI checks nothing but what it cannot send. Validating the parameters is the
-Host's job, so a missing `--task` is exit 1 with `invalid_params`.
+The Host validates operation parameters, so a missing `--task` is exit 1 with
+`invalid_params`. For a repeated read, the CLI also validates its parameters
+locally to fill in defaults and bound the overall wait.
 
 ## Generated from `packages/api`
 
