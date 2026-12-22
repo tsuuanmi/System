@@ -95,16 +95,30 @@ Where `coordinator.md` records the operator's standing yes, merge without asking
 pull request for which all of this holds, and tell the operator afterwards, with the
 link:
 
-- it is small: at most 200 changed lines outside tests and documents;
-- the required checks pass on its exact head;
-- an [independent review](#5-prove-the-result) of that head leaves no important
-  finding open;
+- it is small: at most 200 lines added or deleted outside tests and descriptive
+  documents;
+- CI passes on its exact head: every check that ran, not only the required one, and
+  at least the Check ran;
+- it has an [independent review](#5-prove-the-result) of that exact head: a `review`
+  Work carried by another Account than the one that wrote the change;
+- no review of that head names an important finding. A repair and a new review close
+  one, never the Coordinator's own answer; a disputed one goes to the operator;
 - it touches nothing that is always asked.
 
-Always asked, whatever the size: a large change, and anything that touches logins or
-credentials, permissions (this rule included), CI or the Check, a new dependency, or a
-test deleted, skipped or loosened. A release and every step on the installed Host are
-always asked too.
+Always asked, whatever the size:
+
+- logins or credentials;
+- permissions, this rule included;
+- CI, the Check, or the code that runs or contains the Check;
+- a new dependency, a raised version, or an install script allowed to run;
+- a test deleted, skipped, loosened, or isolated so that it hides the machine;
+- what the Host publishes or sends out;
+- stored data that an older release can no longer read;
+- a document that steers people or Workers, such as `AGENTS.md`, `PLAN.md`,
+  `docs/requirements`, an ADR, a skill or the instructions of a Workflow. It is not
+  a descriptive document.
+
+A large change, a release and every step on the installed Host are always asked too.
 
 In doubt, ask. Without a recorded standing yes, every merge is asked. Ask once for
 the batch. When the batch goes to the Host, use [`release`](../release/SKILL.md)

@@ -203,8 +203,8 @@ minutes and cost when supplied.
    and posts one comment with its own Task and evidence. If the branch moved after
    admission, a plain push is refused; submit a new repair. Nothing is forced.
 5. When the check named `check` has passed, no conversation is open and the
-   [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) is met, the
-   Coordinator marks the pull request ready and squash-merges it. The Host never
+   [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) allows it or the
+   operator said yes, the Coordinator marks the pull request ready and squash-merges it. The Host never
    merges, deletes a remote branch, or edits or closes a pull request.
 
 A workspace without a destination keeps a local branch and says why no pull

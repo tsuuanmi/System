@@ -11,7 +11,9 @@ disagrees.
 
 ## 1. Ask once
 
-Put the whole batch to the operator as one question, before the first merge:
+Put the whole batch to the operator as one question, before the first merge; a
+pull request that the [merge rule](../orchestration/SKILL.md#6-merge) lets through
+needs no place in it:
 
 - the pull requests, in merge order, each with what it changes for the operator
   and what is not proven yet;
