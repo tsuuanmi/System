@@ -10,9 +10,24 @@ tool finds the same files:
 
 Its tables describe a session. What a Worker started by the Host is offered is in the [runtime README](../packages/runtime/README.md#confinement).
 
+## Where a rule reaches
+
+A skill reaches only what reads files of the repository. Put a rule in the first row that
+can hold it for everyone it is meant for.
+
+| A rule in | Claude Code and Codex, session or Worker | Website Worker (Gemini, ChatGPT, DeepSeek, Muse) |
+| --- | --- | --- |
+| The Host: routing, the Check, the citation gate, admission of a Task | Holds | Holds; it has no Check, because it changes no repository |
+| GitHub: the required `check` on `dev` | Holds | Does not apply |
+| The instructions of a step in [`packages/work/workflows`](../packages/work/README.md#workflows), and the Memory | A Worker reads it in its prompt; a session does not | Reads it in its prompt |
+| `AGENTS.md` and `.agents/skills` | Reads it from the checkout | Never sees it |
+
+The first two rows hold a rule; the others advise.
+
+## Skills
+
 - [`project.md`](project.md) is the profile the `test` and `verify` skills read first: this repository's commands, where its tests live and its evidence map.
-- `skills/` holds the skills of this repository, which a Worker of either adapter is offered: [`test`](skills/test/SKILL.md) (test first, each test seen red), [`verify`](skills/verify/SKILL.md) (a claim needs fresh evidence), [`lean`](skills/lean/SKILL.md) and [`dsh-doc`](skills/dsh-doc/SKILL.md) (where a fact about DSH or Cordis is found in the installed packages). [`schedule-questions`](skills/schedule-questions/SKILL.md) guides writing, timing and retiring Schedules and Questions. A skill written here is a directory `skills/<name>` plus a link of the same name in `.claude/skills/`. No package is installed for a skill.
-- Development, test and research each have a skill: [`development`](skills/development/SKILL.md) (the steps of one change, from `origin/dev` to its pull request), [`test`](skills/test/SKILL.md) and [`research`](skills/research/SKILL.md) (a question answered from sources, and where the answer lasts).
+- `skills/` holds the skills of this repository, for Claude Code and Codex alike: [which skill when](#which-skill-when) lists them. A skill written here is a directory `skills/<name>` plus a link of the same name in `.claude/skills/` ([`docs`](skills/docs/SKILL.md)). No package is installed for a skill.
 - [`replay/`](replay/README.md) holds the replay set: recorded Tasks with their base commits, run again as replays.
 - A rule stays in its own home (`AGENTS.md`, a README, an ADR). Where a skill or `project.md` disagrees with `AGENTS.md`, `AGENTS.md` wins and the other is fixed.
 
@@ -37,7 +52,10 @@ repository without a profile, with its offer of `/craft:setup`, and the section
 
 | Situation | Skill |
 | --- | --- |
-| Implementing, fixing or refactoring, from the first read to the pull request | [`development`](skills/development/SKILL.md) |
+| Coordinating: choosing the Workflow, writing a Task, following a Work, review, repair, merge, handover | [`orchestration`](skills/orchestration/SKILL.md) |
+| Implementing, fixing, refactoring or building, from the first read to the pull request | [`development`](skills/development/SKILL.md) |
+| Releasing, updating the installed Host or going back | [`release`](skills/release/SKILL.md) |
+| Writing, moving or deleting a document or a skill; a change that moves a documented fact | [`docs`](skills/docs/SKILL.md) |
 | Code that changes behaviour or fixes a bug | [`test`](skills/test/SKILL.md) |
 | Adding or changing a test; before calling a change done | [`lean`](skills/lean/SKILL.md): which tests are needed, and what to delete |
 | About to claim done, passing, merged or booted; trusting a subagent's report | [`verify`](skills/verify/SKILL.md) |

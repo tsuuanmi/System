@@ -106,6 +106,33 @@ Steps, with `<...>` for what differs between machines:
    way back on a scratch home as well: the steps are in
    [Update and go back](setup.md#update-and-go-back).
 
+### Open a copy of the store
+
+The boot trial of `system update` uses an empty store, so it does not show that the
+new release reads the records the Host already has. Open a copy of them, on a home
+where nothing can run:
+
+1. Make an empty directory `<copy-home>` and copy the store while the Host serves,
+   with SQLite's own backup (Node 24):
+
+   ```sh
+   node -e 'const { DatabaseSync, backup } = require("node:sqlite"); const [from, to] = process.argv.slice(1); const store = new DatabaseSync(from, { readOnly: true }); backup(store, to).then(() => store.close())' ~/.system/state.sqlite <copy-home>/state.sqlite
+   ```
+
+2. Write `cordis.patch.yml` in `<copy-home>` with `disabled: true` for the row of
+   every Runtime, every website, `checks` and `verifiers`. Copy neither the operator's settings nor the credentials.
+   **A Host continues the unfinished Works of its store**, so with Workers on the copy
+   the same Work would run twice. Take the copy when no Work that changes a
+   repository is unfinished: its last moves need no Worker.
+3. From a worktree at the commit, `SYSTEM_HOME=<copy-home> pnpm host serve`. Then
+   `SYSTEM_HOME=<copy-home> pnpm --silent system host status` is `ready` and counts the Works of the installed
+   Host, and `system work list` and `work show` read them. A Work that was running
+   stays so, with its Attempt under `unconfirmed`.
+4. Stop that Host by its process ID and remove `<copy-home>`.
+
+This reads the records. It does not read the attachments, and it does not show that
+the release before can read what the new one writes.
+
 On a machine, `system update` carries out the switch of step 3 for the Host's own
 code: it boots the new release on a copy of the operator's settings before the
 switch, verifies the Host on it afterwards and goes back to the previous release

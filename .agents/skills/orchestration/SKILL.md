@@ -1,0 +1,80 @@
+---
+name: orchestration
+description: Use when coordinating work through System - deciding whether to submit a Work, writing its Task, following it, reading its result, asking for a review or a repair, merging into dev, and handing over to another session. Orders the Coordinator's steps and names the document that owns each one.
+---
+
+# Orchestration
+
+The loop of a Coordinator, from an intent to a merged pull request. Each step names
+where its rule lives. [AGENTS.md](../../../AGENTS.md) wins where this skill
+disagrees.
+
+## 1. Take over
+
+Read the [Coordinator notes](../../../AGENTS.md#coordinator-notes), then
+the live state, which wins over the notes: `system host status`, `system work list`,
+the open pull requests. The [MCP tools](../../../packages/mcp/README.md) offer the
+same operations. **Not connected** means no Host answers: say so, and never submit a
+Work again to find out.
+
+Done when you can name each Work in flight, each pull request and what it waits for.
+
+## 2. Choose who does it
+
+| The work is | Goes to |
+| --- | --- |
+| A change to an approved repository | A `development` Work |
+| A question for sources on the web | A `research` Work; asked again and again, a [Schedule](../schedule-questions/SKILL.md) |
+| A question for a repository's own files | An `investigate` Work |
+| A report written elsewhere, to be checked | An `attest` Work |
+| Ideas or a choice between candidates | A `brainstorm` Work |
+| A step on the installed Host, an Account or a release | You: [`release`](../release/SKILL.md), [setup guide](../../../docs/operations/setup.md) |
+
+One Worker carries a whole Task. Split it only for a
+[stated reason](../../../docs/requirements/philosophy.md#whole-tasks-first), and
+keep no more changes in flight than are being reviewed.
+
+## 3. Write the Task and submit once
+
+Follow [Write a Task](../../../docs/operations/work-and-clients.md#write-a-task) and
+[Submit once](../../../docs/operations/work-and-clients.md#submit-once). Read the
+Task as the Worker will: it has the Task, the Memory and its checkout, and a website
+Worker has only the first two. Note the Work ID in `HANDOFF.md`.
+
+## 4. Follow it
+
+Read `system work show --work <id>` and act by
+[what the record says](../../../docs/operations/work-and-clients.md#reopen-and-decide).
+A failed Work can hold a [change worth keeping](../../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
+Do not repeat a Task that failed until you can say why it failed.
+
+## 5. Prove the result
+
+A Worker's report and a passing Check are not acceptance.
+
+1. Read the diff against each acceptance criterion.
+2. Break the code each new test covers and see the test go red
+   ([`lean`](../lean/SKILL.md), [`verify`](../verify/SKILL.md)).
+3. Submit a [`review`](../../../docs/operations/work-and-clients.md#ask-for-a-review)
+   Work, which another Account carries.
+4. For what is wrong, submit a repair Task that names the Work, and review the new
+   head.
+
+Done when each criterion has evidence you opened and each important finding is
+repaired or answered on the pull request.
+
+## 6. Merge
+
+Follow [From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev).
+Where `coordinator.md` says the operator approves merges, ask once for the batch.
+When the batch goes to the Host, use [`release`](../release/SKILL.md) from its first
+step, so that the operator is asked once.
+
+## 7. Hand over
+
+Write the [Coordinator notes](../../../AGENTS.md#coordinator-notes) at the moments
+they name. Tell the operator what changed for them and what needs their decision,
+each decision once, with your recommendation. A correction that was needed twice goes
+into the repository by a pull request.
+
+Done when a new session could continue from the notes alone.

@@ -10,8 +10,10 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces its run. A push to dev or main never does: a release needs the Check of its own
+# commit, so each such run is a group of its own.
 concurrency:
-  group: check-${{ github.ref }}
+  group: check-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
