@@ -182,6 +182,61 @@ test('a stored due time reports missed once, survives restart and clears at an o
   assert.equal(row.status()[0]!.trouble, undefined, 'exactly one minute late is on time')
 })
 
+// Each retry has already ended as `end()` says when its receipt returns.
+function retriesEnd(h: ReturnType<typeof harness>, end: () => WorkView['status']) {
+  const admit = h.io.work.submit
+  h.io.work.submit = async params => {
+    const receipt = await admit(params)
+    if (params.key!.endsWith('/retry')) h.works.get(receipt.work)!.status = end()
+    return receipt
+  }
+}
+
+test('a Firing that waited behind an uncertain admission while the row served is not missed', async t => {
+  const h = harness(t)
+  retriesEnd(h, () => 'succeeded')
+  const row = createSchedules({ schedules: [declaration] }, h.io)
+  await row.tick()
+  h.at('03', '06')
+  await row.tick()
+  h.works.get('w-1')!.status = 'failed'
+  h.answer(() => { throw new ApiError('internal', 'lost receipt') })
+  h.at('06', '09')
+  await row.tick()
+  h.answer()
+  h.advance(120_000)
+  await row.tick()
+  assert.equal(h.submitted.at(-1)!.key, 'schedule/nightly/1', 'the late Firing is made')
+  assert.equal(row.status()[0]!.trouble, undefined)
+})
+
+test('a retry that ended before its receipt returned is counted before the due Firing replaces it', async t => {
+  const h = harness(t)
+  let end: WorkView['status'] = 'failed'
+  retriesEnd(h, () => end)
+  let row = createSchedules({ schedules: [declaration] }, h.io)
+  await row.tick()
+  h.at('03', '06')
+  await row.tick()
+  h.works.get('w-1')!.status = 'failed'
+  h.at('06', '09')
+  await row.tick()
+  assert.deepEqual(h.submitted.map(p => p.key), ['schedule/nightly/0', 'schedule/nightly/0/retry', 'schedule/nightly/1'])
+  const failing = [{ kind: 'failing', since: utc('06'), count: 1, work: 'w-2', message: '1 consecutive Question failed after its retry.' }]
+  assert.deepEqual(row.status()[0]!.trouble, failing)
+  row = createSchedules({ schedules: [declaration] }, h.io)
+  assert.deepEqual(row.status()[0]!.trouble, failing)
+
+  end = 'succeeded'
+  h.works.get('w-3')!.status = 'failed'
+  h.at('09', '12')
+  await row.tick()
+  assert.deepEqual(h.submitted.slice(3).map(p => p.key), ['schedule/nightly/1/retry', 'schedule/nightly/2'])
+  assert.equal(row.status()[0]!.trouble, undefined, 'the successful retry ends the streak')
+  row = createSchedules({ schedules: [declaration] }, h.io)
+  assert.equal(row.status()[0]!.trouble, undefined)
+})
+
 test('a failed Firing is asked once more immediately with its pinned Task, including failure while down; a failed retry ends there', async t => {
   const h = harness(t)
   let row = createSchedules({ schedules: [declaration] }, h.io)
@@ -331,13 +386,15 @@ test('an uncertain admission resumes its saved request and key after restart; a 
   h.works.get('w-3')!.status = 'failed'
   h.answer(() => { throw new ApiError('invalid_params', 'retry refused') })
   await row.tick()
+  const failing = [{ kind: 'failing', since: '2026-12-21T03:01:00.000Z', count: 1, work: 'w-3', message: '1 consecutive Question failed after its retry.' }]
+  assert.deepEqual(row.status()[0]!.trouble, failing, 'the turn that sees the refusal counts it')
   await row.tick()
   row = createSchedules({ schedules: [{ ...declaration, at: 'daily' }] }, h.io)
   await row.tick()
   assert.equal(h.submitted.length, 4)
   assert.equal(h.submitted[3]!.key, 'schedule/nightly/0/retry')
   assert.match(row.status()[0]!.reason!, /retry refused/)
-  assert.deepEqual(row.status()[0]!.trouble, [{ kind: 'failing', since: '2026-12-21T03:01:00.000Z', count: 1, work: 'w-3', message: '1 consecutive Question failed after its retry.' }])
+  assert.deepEqual(row.status()[0]!.trouble, failing)
 
 })
 

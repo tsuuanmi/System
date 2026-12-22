@@ -52,7 +52,7 @@ filename), `last` (the Work, firing, filename, full request and retry flag),
 `pending` while admission has no receipt, and `reason` for calendar, Question or
 admission errors. It also holds `trouble`, `skipped` (the first skipped due time
 and consecutive count) and `settledFiring` (the last Firing whose final outcome
-was counted). A late pending Firing holds its due time as `missedAt`, so an
+was counted). A missed Firing still pending holds its due time as `missedAt`, so an
 uncertain receipt cannot lose that evidence. Missing fields are read as no
 history; unknown fields are retained when writing state.
 A pending request is written before submission under
@@ -84,7 +84,7 @@ for overruns and failing Questions. These observations survive a restart:
 | Kind | When it appears and ends | What to do |
 | --- | --- | --- |
 | `overrun` | Two or more consecutive due times skipped while the last Work runs. `since` is the first skipped due time; `count` counts skips and `work` names that Work. One skip is not trouble. The next admitted Firing clears it. | Inspect the running Work; reduce its scope or give the Schedule more time between Firings. |
-| `missed` | A Firing made more than one minute after its due time following Host downtime. `since` is that due time and `work` is the admitted Work. Missed times are never counted. The next Firing made on time clears it when admitted; a retry does not clear it. | Check Host availability and service logs; keep it serving at due times. |
+| `missed` | A Firing whose due time passed before the row started serving, made more than one minute late. A Firing delayed while the row serves, as behind an uncertain admission, is not missed. `since` is the due time and `work` is the admitted Work. Missed times are never counted. The next Firing made on time clears it when admitted; a retry does not clear it. | Check Host availability and service logs; keep it serving at due times. |
 | `failing` | A Question's Work and its one retry failed, or the retry was refused. `since` is when the streak was first observed; `count` counts consecutive Questions ending so, and `work` names the latest failed Work. A running retry adds no failure; a successful retry is never counted. Any Question's Work succeeding, including a retry, clears it. | Inspect the named Work and any admission reason; correct the Question or its Project, Workflow or Worker setup. |
 
 A failed calendar lookup or an admission without a certain receipt

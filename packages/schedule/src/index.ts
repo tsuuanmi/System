@@ -173,6 +173,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         save(entry)
         await submit(entry)
         if (stopped) return
+        // A retry may have ended already, and the due Firing below replaces it.
+        outcome(entry)
       }
       if (state.nextAt !== undefined && Date.parse(state.nextAt) <= io.now()) {
         try {
@@ -185,7 +187,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
             const task: unknown = parse(readFileSync(path, 'utf8'))
             if (!isMap(task)) throw new Error(`${path}: Question must be a YAML map`)
             if (plan.round !== undefined && 'round' in task) throw new Error(`${path}: Question holds round beside the Schedule's round`)
-            state.pending = { firing: state.next, file, retry: false, ...(io.now() - Date.parse(state.nextAt) > 60_000 ? { missedAt: state.nextAt } : {}), request: {
+            state.pending = { firing: state.next, file, retry: false, ...(Date.parse(state.nextAt) < servingSince && io.now() - Date.parse(state.nextAt) > 60_000 ? { missedAt: state.nextAt } : {}), request: {
               workflow: plan.workflow, project: plan.project, ...(plan.tier === undefined ? {} : { tier: plan.tier }),
               task: { ...task, ...(plan.round === undefined ? {} : { round: String(plan.round) }) },
             } }
@@ -224,11 +226,14 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   }
   let timer: NodeJS.Timeout | undefined
   let stopped = false
+  // Only a time that passed before the row served can have been missed.
+  let servingSince = io.now()
   const service: ScheduleService = {
     validate(config) { validateSchedules(config) },
     start() {
       if (timer || !entries.length) return
       stopped = false
+      servingSince = io.now()
       timer = setInterval(() => { void service.tick() }, 1_000)
       timer.unref()
       void service.tick()
