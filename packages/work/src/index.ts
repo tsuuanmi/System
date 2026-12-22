@@ -14,6 +14,7 @@ import { ApiError, pullRequestDestination, type Params, type Quota, type Receipt
 import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
+import { listAccounts } from './accounts.ts'
 import { rankByHeadroom } from './headroom.ts'
 import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
 import { checkSchema, fold, nextMove, nextMoves, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
@@ -65,6 +66,8 @@ export interface WorkService extends Registry {
   report(params: Params<'work.report'>): Promise<Result<'work.report'>>
   /** The registered Workers, in the order they registered, with what routing knows about each. */
   workers(): Result<'worker.list'>['workers']
+  /** The Accounts of the registered Workers that have an email, each website asked now. */
+  accounts(): Promise<Result<'account.list'>['accounts']>
   counts(): { total: number; running: number }
   capacity(): { slots: number; unconfirmed: string[] }
   /** Stop starting moves, cancel every active Attempt, and wait until all their outcomes are recorded. */
@@ -997,6 +1000,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         }
       })
     },
+    accounts: () => listAccounts(workers, stopping.signal),
     counts() {
       const counted = new Set(running().map(work => work.view.id))
       for (const id of publishing.keys()) counted.add(id)

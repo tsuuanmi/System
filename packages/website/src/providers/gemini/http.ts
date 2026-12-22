@@ -5,7 +5,7 @@
  */
 import { Agent } from 'undici'
 import { WebsiteError, serverFault } from '../../errors.ts'
-import { ORIGIN, endpoints, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isXsrf400, type Answer } from './protocol.ts'
+import { ORIGIN, endpoints, emailFromPage, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isXsrf400, type Answer } from './protocol.ts'
 
 // Google returns response headers larger than Node fetch's default limit.
 const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
@@ -19,21 +19,32 @@ function checkStatus(status: number): void {
 
 export interface Transcript { answer: Answer; raw: string }
 
-export async function chatHttp(o: { http: typeof fetch; cookie: string; text: string; mode: 'auto'; signal: AbortSignal }, kept: Transcript): Promise<void> {
-  const get = async (url: string, accept: string) => {
-    const response = await o.http(url, { ...transport, headers: { Cookie: o.cookie, Accept: accept }, signal: o.signal, redirect: 'manual' })
-    if (response.status >= 300 && response.status < 400) { await response.body?.cancel(); throw challenge() }
-    try { checkStatus(response.status) } catch (error) { await response.body?.cancel(); throw error }
-    return response.text()
-  }
-  const page = await get(`${ORIGIN}/agent`, 'text/html')
+interface Login { http: typeof fetch; cookie: string; signal: AbortSignal }
+const PAGE = `${ORIGIN}/agent`
+async function read(o: Login, url: string, accept: string): Promise<string> {
+  const response = await o.http(url, { ...transport, headers: { Cookie: o.cookie, Accept: accept }, signal: o.signal, redirect: 'manual' })
+  if (response.status >= 300 && response.status < 400) { await response.body?.cancel(); throw challenge() }
+  try { checkStatus(response.status) } catch (error) { await response.body?.cancel(); throw error }
+  return response.text()
+}
+
+/** The email the cookies are signed in as; a page that names none is a signed-out one. */
+export async function signedInEmail(o: Login): Promise<string> {
+  const email = emailFromPage(await read(o, PAGE, 'text/html'))
+  if (!email) throw challenge()
+  return email
+}
+
+export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: Transcript): Promise<void> {
+  const page = await read(o, PAGE, 'text/html')
   let session
   try { session = sessionFromPage(page) } catch { throw challenge() }
   const urls = endpoints(session.prefix)
   const xsrf = async () => {
-    const token = (await get(urls.xsrf, 'text/plain')).trim()
-    if (token.startsWith('<')) throw challenge()
-    if (!token || /[\r\n]/.test(token) || token.length > 512) throw new WebsiteError('the website returned an invalid XSRF token')
+    const token = (await read(o, urls.xsrf, 'text/plain')).trim()
+    // Signed out, the website still serves the page and answers with an empty token.
+    if (!token || token.startsWith('<')) throw challenge()
+    if (/[\r\n]/.test(token) || token.length > 512) throw new WebsiteError('the website returned an invalid XSRF token')
     return token
   }
   let token = await xsrf()

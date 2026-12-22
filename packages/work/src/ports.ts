@@ -75,6 +75,12 @@ export interface Worker {
   runtime: string
   /** Identity of the login; defaults to ref. */
   login?: string
+  /**
+   * The person's Account behind the login, for a Worker whose Account has an email: the one the operator declared, and
+   * `ask`, which reads from the provider which email the credential is signed in as. It runs no Attempt and never
+   * throws; `{}` when the provider did not say. An email never enters a result, log or reason: those can be published.
+   */
+  account?: { email?: string; ask?(signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean }> }
   /** Who really answers its steps, such as a Provider behind a Gateway; defaults to the part of ref before the slash. */
   provider?: string
   /** Maximum simultaneous Attempts for this login; absent means one. Shared logins use the smallest limit. */

@@ -109,6 +109,7 @@ Its `ref` is `chatgpt-website/<number>`.
 | `accounts[].endpoint` | `openai-compatible` only: the base address the chat call is sent to, ending before `/chat/completions`. `https`, or `http` on this machine only (`127.0.0.1`, `localhost`, `[::1]`). Required. |
 | `accounts[].provider` | `openai-compatible` only: who really answers, declared as the Worker's provider ([routing](../work/README.md#routing)). A lowercase name; to count as one provider with a row of its own, use that row's name, such as `kimi-website`. Required. |
 | `accounts[].connection` | `openai-compatible` only: the gateway connection the turn is pinned to, sent as `x-omniroute-connection`. Optional. |
+| `accounts[].email` | The email you sign this Account in with. Optional; it is what [`account list`](#which-login-an-account-holds) compares and what it tells you to sign in with again. |
 | `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]` on Gemini, `[brainstorm.idea]` on the other rows. |
 | `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto`, `auto`, `chat`, `k28-instant`; `openai-compatible` has none and maps each tier to an exact model ID of its endpoint. A mapped tier adds `tier.<tier>` to the capabilities. |
 | `maxConcurrentAttempts` | Whole number of at least 1, default 1: how many Attempts the row's Accounts each run at once. It is the Worker's `Worker.concurrency`; a `run` that starts with that many in flight fails as already running. |
@@ -154,7 +155,8 @@ Turnstile, `so`, WAF, JavaScript or attestation challenge is answered. Two thing
 a web client does are done: the ChatGPT and DeepSeek rows compute the
 proof-of-work their website sets, and the Kimi row exchanges its token for a
 short-lived access token at every turn.
-When an Attempt reports `signed-out`, sign in again in the browser and replace
+When an Attempt reports `signed-out`, sign in again in the browser with the email
+[`account list`](#which-login-an-account-holds) names and replace
 that Account’s credential with the fresh complete Cookie header. Keep the same
 Account reference; the credentials service reloads the file for later Attempts.
 AGX names `__Secure-1PSID`, `__Secure-3PSID`, `__Secure-1PSIDTS` and
@@ -169,6 +171,32 @@ frames a `resumeToken`. Each value of 20 characters or more of a `token`,
 `…_token` or `…Token` field is found in every recorded string and redacted there,
 however the turn ended; an answer that writes such a JSON field is redacted too. Treat the credential file and browser's login
 files as secrets.
+
+## Which login an Account holds
+
+`system account list` (MCP: `account_list`) lists every website Account with the
+email declared for it, the email the website says its credential is signed in as,
+and whether it is signed in. It warns when two Accounts of one provider hold the
+same login, which adds no quota; when an Account is signed in as another email than
+the declared one; and, for a signed-out Account, which email to sign in with, or
+which ones are taken when none is declared. Run it after every sign-in.
+
+Each call asks the websites afresh, without a turn, and stores nothing:
+
+| Row | Where the email comes from |
+| --- | --- |
+| Gemini | The signed-in page. A page that names no email is a signed-out one. |
+| ChatGPT | The session call every turn starts with. |
+| DeepSeek | `GET /api/v0/users/current`. The website masks it (`ab****yz@example.org`); a masked email matches every whole one it fits, so a warning on it is a likely duplicate, not a certain one. |
+| Kimi, Muse, `openai-compatible` | Not asked: the state is `unknown`, and only a declared `email` is compared. An `openai-compatible` Account is compared with those of the `provider` it names. |
+
+A website that does not answer within 20 seconds leaves the state `unknown`. An
+email is a personal detail: it is in the settings and in this answer only, never in
+an Attempt's reason or log, which can be published.
+
+A Google login is the browser's default Account. Copy Gemini cookies from a private
+window with one Google Account signed in, or the header can hold another Account
+than the one on screen.
 
 ## One Attempt
 
@@ -202,7 +230,7 @@ when present, with credential redaction. Requests use a package-local Undici
 dispatcher accepting up to 128 KiB of response headers, without a Node flag.
 Cancellation aborts the in-flight HTTP request and returns `cancelled`; the
 Attempt time limit aborts it and returns `failed`. Neither repeats the turn.
-Missing cookies, 401/403 and an HTML or Cloudflare (`cf-mitigated`) challenge
+Missing cookies, 401/403, an empty Gemini XSRF token and an HTML or Cloudflare (`cf-mitigated`) challenge
 report `signed-out`; a person must sign in again. HTTP 429 and a usage-limit
 error report `quota`. A 5xx from the website (Gemini, ChatGPT, Kimi, an OpenAI-compatible
 endpoint), the Attempt time limit and a connection that failed (Node's `fetch failed`)

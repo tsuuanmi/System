@@ -1,6 +1,6 @@
 /** The gemini-website Profile row: one text Worker per explicitly listed website Account. */
 import { emptyAnswer } from './protocol.ts'
-import { chatHttp } from './http.ts'
+import { chatHttp, signedInEmail } from './http.ts'
 import { websiteRow } from '../../row.ts'
 import { z } from 'zod'
 
@@ -11,6 +11,7 @@ const row = websiteRow({
   name, provider: 'Gemini', credential: 'cookiesRef', reports: 'mode',
   mode: z.literal('auto'), defaultMode: 'auto',
   defaultCapabilities: ['brainstorm.idea', 'brainstorm.synthesis'],
+  email: o => signedInEmail({ http: o.http, cookie: o.credential, signal: o.signal }),
   async turn(o, kept) {
     const transcript = { answer: emptyAnswer(), raw: '' }
     try {

@@ -72,7 +72,7 @@ async function setup(t: TestContext, options: Options = {}) {
     if (req.method === 'GET' && req.url === '/api/auth/session') {
       if (options.session) return options.session(res)
       res.setHeader('Content-Type', 'application/json')
-      return res.end(JSON.stringify({ accessToken: TOKEN }))
+      return res.end(JSON.stringify({ accessToken: TOKEN, user: { email: 'one@example.org' } }))
     }
     if (req.method === 'POST' && req.url === '/backend-api/sentinel/chat-requirements') {
       if (options.requirements) return options.requirements(res)
@@ -279,6 +279,14 @@ test('an Account runs as many Attempts at once as its limit allows, and frees a 
   assert.equal(fourth.status, 'succeeded', fourth.reason)
   release()
   assert.equal((await second).status, 'succeeded')
+})
+
+test('the Account says which email its session belongs to, without a turn', { timeout: 10_000 }, async t => {
+  const { worker, visits } = await setup(t)
+  assert.deepEqual(await worker.account!.ask!(new AbortController().signal), { email: 'one@example.org' })
+  assert.deepEqual(visits, ['GET /api/auth/session'])
+  const signedOut = await setup(t, { session: res => { res.setHeader('Content-Type', 'application/json'); res.end('{}') } })
+  assert.deepEqual(await signedOut.worker.account!.ask!(new AbortController().signal), { signedOut: true })
 })
 
 test('the unavailable classes are read from the website', { timeout: 10_000 }, async t => {

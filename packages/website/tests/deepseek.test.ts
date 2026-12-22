@@ -60,7 +60,7 @@ const searchStream = (status = 'FINISHED') => [
   'event: close', data({ click_behavior: 'none' }),
 ]
 
-interface Options { mode?: string; completion?: (res: ServerResponse) => void; create?: (res: ServerResponse) => void; challenge?: object }
+interface Options { user?: (res: ServerResponse) => void; mode?: string; completion?: (res: ServerResponse) => void; create?: (res: ServerResponse) => void; challenge?: object }
 async function setup(t: TestContext, options: Options = {}) {
   const posts: Record<string, any[]> = {}
   const nonce = 37
@@ -70,6 +70,7 @@ async function setup(t: TestContext, options: Options = {}) {
     const body = await new Promise<string>(resolve => { let b = ''; req.on('data', c => (b += c)); req.on('end', () => resolve(b)) })
     ;(posts[req.url!] ??= []).push({ headers: req.headers, body: JSON.parse(body || 'null') })
     if (req.headers.authorization !== `Bearer ${TOKEN}`) return json(res, { code: 40002, msg: 'Missing Token', data: null })
+    if (req.url === '/api/v0/users/current') return options.user ? options.user(res) : json(res, ok({ id: 'u', email: 'on****ne@example.org' }))
     if (req.url === '/api/v0/chat_session/create') return options.create ? options.create(res) : json(res, ok({ chat_session: { id: SESSION } }))
     if (req.url === '/api/v0/chat/create_pow_challenge') return json(res, ok({ challenge: { ...challenge, ...options.challenge } }))
     if (req.url === '/api/v0/chat_session/delete') return json(res, ok(null))
@@ -120,6 +121,14 @@ test('a turn answers with the proof-of-work, keeps only the answer, writes citat
     const body = posts['/api/v0/chat/completion']![0]!.body
     assert.deepEqual([body.thinking_enabled, body.search_enabled], switches)
   })
+})
+
+test('the Account says which email its token belongs to, as the website masks it, without a chat', { timeout: 10_000 }, async t => {
+  const { worker, posts } = await setup(t)
+  assert.deepEqual(await worker.account!.ask!(new AbortController().signal), { email: 'on****ne@example.org' })
+  assert.deepEqual(Object.keys(posts), ['/api/v0/users/current'])
+  const signedOut = await setup(t, { user: res => json(res, { code: 40003, msg: 'Invalid Token', data: null }) })
+  assert.deepEqual(await signedOut.worker.account!.ask!(new AbortController().signal), { signedOut: true })
 })
 
 test('a refused or cut turn is classified, never repeated, and its chat is still deleted', { timeout: 10_000 }, async t => {

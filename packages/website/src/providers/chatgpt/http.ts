@@ -36,27 +36,36 @@ function statusError(status: number): WebsiteError {
 
 export interface Transcript { answer: ChatAnswer; raw: string; secrets: string[] }
 
+interface Login { http: typeof fetch; cookie: string; userAgent: string; signal: AbortSignal }
+const loginHeaders = (o: Login, extra: Record<string, string>) => ({ Cookie: o.cookie, 'User-Agent': o.userAgent, ...extra })
+function guardChallenge(response: Response): void {
+  if (response.status >= 300 && response.status < 400) throw challenge()
+  if (response.headers.get('cf-mitigated')) throw challenge()
+}
+
+/** The signed-in session: its access token, and the email it belongs to. */
+export async function chatgptSession(o: Login): Promise<{ token: string; email?: string }> {
+  const response = await o.http(`${ORIGIN}/api/auth/session`, {
+    ...transport, headers: loginHeaders(o, { Accept: 'application/json' }), signal: o.signal, redirect: 'manual',
+  })
+  guardChallenge(response)
+  if (response.status !== 200) { await response.body?.cancel(); throw statusError(response.status) }
+  const text = await response.text()
+  if (/text\/html/i.test(response.headers.get('content-type') ?? '') || text.trimStart().startsWith('<')) throw challenge()
+  let session: { accessToken?: string; user?: { email?: string } }
+  try { session = JSON.parse(text) } catch { throw challenge() }
+  if (!session?.accessToken) throw challenge()
+  return { token: session.accessToken, ...(session.user?.email ? { email: session.user.email } : {}) }
+}
+
 export async function chatgptTurn(
-  o: { http: typeof fetch; cookie: string; userAgent: string; text: string; model: string; effort?: string; signal: AbortSignal },
+  o: Login & { text: string; model: string; effort?: string },
   kept: Transcript,
 ): Promise<void> {
-  const headers = (extra: Record<string, string>) => ({ Cookie: o.cookie, 'User-Agent': o.userAgent, ...extra })
-  const guardChallenge = (response: Response) => {
-    if (response.status >= 300 && response.status < 400) throw challenge()
-    if (response.headers.get('cf-mitigated')) throw challenge()
-  }
+  const headers = (extra: Record<string, string>) => loginHeaders(o, extra)
 
   // 1. The signed-in session gives an access token.
-  const sessionRes = await o.http(`${ORIGIN}/api/auth/session`, {
-    ...transport, headers: headers({ Accept: 'application/json' }), signal: o.signal, redirect: 'manual',
-  })
-  guardChallenge(sessionRes)
-  if (sessionRes.status !== 200) { await sessionRes.body?.cancel(); throw statusError(sessionRes.status) }
-  const sessionText = await sessionRes.text()
-  if (/text\/html/i.test(sessionRes.headers.get('content-type') ?? '') || sessionText.trimStart().startsWith('<')) throw challenge()
-  let token: string | undefined
-  try { token = JSON.parse(sessionText).accessToken } catch { throw challenge() }
-  if (!token) throw challenge()
+  const { token } = await chatgptSession(o)
   kept.secrets.push(token)
   const device = cookieValue(o.cookie, 'oai-did')
   const config = proofConfig(o.userAgent)
