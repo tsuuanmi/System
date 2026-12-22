@@ -107,11 +107,11 @@ row should have.
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. |
 | `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement). |
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home. |
-| `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
+| `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. A symlink is resolved; the CLI skips a path that does not exist, without a word. |
 | `allowedDomains` | `[]` | With the sandbox on: domains its commands may reach. None: no network. |
 | `allowLocalSockets` | `false` | With the sandbox on: its commands may open and use Unix sockets. `/tmp` is then hidden too: [Sockets](#sockets-in-the-sandbox). |
 | `allowNestedNamespaces` | `false` | With the sandbox on: its commands may make user namespaces, as a bubblewrap of their own does. |
-| `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory. |
+| `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory: without it the Attempt fails and names `commandHome`. |
 | `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins to run on, one Worker each: [Accounts](#accounts). |
 
@@ -186,14 +186,14 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | What | How |
 | --- | --- |
 | Reads of the Host home, `~/.dsh`, the CLI's login file and `denyRead` | Denied to the Read and Edit tools; with the sandbox on, to commands too. |
-| Writes, with the sandbox on | Only the worktree and `allowWrite`. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `hooks` and `info` are denied again, because the CLI opens the git directory so that a worktree can commit. |
+| Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `hooks` and `info` are denied again, because the CLI opens the git directory so that a worktree can commit. |
 | Network, with the sandbox on | None but `allowedDomains`, through the CLI's proxy. A command has a loopback interface of its own, where it may listen; the machine's is out of reach. |
 | The machine's sockets, with the sandbox on | Unix sockets are refused (`allowAllUnixSockets: false`), and `/run`, `~/.docker/run`, `~/.docker/desktop` and the Host homes are hidden: [Sockets](#sockets-in-the-sandbox). |
 | The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
 | Tools that act outside the machine or outlive the Attempt | `--disallowedTools` names `CronCreate`, `CronDelete`, `CronList`, `RemoteTrigger`, `PublishPlugin`, `SavePlugin`, `ShareOnboardingGuide` and `PushNotification`, with `AskUserQuestion`, `WebFetch`, `WebSearch` and `Monitor`. |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
 | Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and System's commit identity. Nothing else of the Host's. |
-| An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get neither: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets the token before each command, and the Read and Edit tools are refused the directory. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` stays the operator's, so a command finds the same toolchain on every Account. |
+| An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get neither: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets the token before each command, and the Read and Edit tools are refused the directory. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` is the same on every Account, the operator's or, with the sandbox on, `commandHome`, so a command finds the same toolchain. |
 
 ### The process namespace
 
@@ -272,6 +272,11 @@ the session bus, `tmux`, an editor or an ssh agent run commands or sign for the 
 - In the hidden `/tmp` a Claude Code Worker keeps its worktree, the Attempt-local temporary directory selected by
   `CLAUDE_CODE_TMPDIR` and the socket of the CLI's own proxy (`claude-http-*.sock`), without which
   `allowedDomains` reaches nothing. A Codex Worker keeps its worktree and a `TMPDIR` of the Attempt.
+- The directory of any other socket that a program holds and the operator may open is hidden whole
+  too, unless commands may write it. **That can be a repository's git directory**: git's fsmonitor
+  daemon keeps its socket there, and `git` in the worktree needs that directory. Stop the daemon
+  (`git fsmonitor--daemon stop`) in a repository whose Works run with `allowLocalSockets`. A socket
+  directly in the home, or in a directory above it, fails the Attempt instead.
 - `allowNestedNamespaces` does not uncover what is hidden: in a user namespace of its own a command
   could not unmount, rebind or remount any of it (tried as below). Claude Code's documentation
   still says to rely on no restriction against a malicious command once it is on.
@@ -364,8 +369,9 @@ effective command `TMPDIR` for long step names, Attempt IDs or user IDs. Do not 
 **What stays reachable.** Reading most of the disk, other projects included ([Known
 limits](#known-limits)); writing `/var/tmp` and the command home; a socket anywhere that is not
 hidden and that the operator may open, so name its directory in `denyRead` (the Codex row has no such field);
-a socket created after the row scans the machine's sockets, or one with a line break in its path,
-which the scan cannot read, can also escape that scan. The CLI itself
+a socket created after the row scans the machine's sockets, one bound to a relative path, which does
+not say where it is, or one with a line break in its path, which the scan cannot read, can also
+escape that scan. The CLI itself
 and its Read and Edit tools are not in the sandbox.
 
 **Not tried with a real CLI**: Claude Code's Attempt-local `CLAUDE_CODE_TMPDIR`, including
@@ -442,7 +448,7 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
   the operator can**, the Host home and the credentials file included. Only
   approved workspaces that hold nothing sensitive.
 - **With no Account the Worker uses the operator's own Claude Code login.** `HOME`
-  is the operator's home either way. The Read and Edit tools are refused the login
+  of the CLI is the operator's home either way. The Read and Edit tools are refused the login
   file, and the CLI process itself is never sandboxed.
 - The CLI's documentation says its sandbox is not a hard security boundary. Only
   Bash commands are sandboxed; the rules for the other tools match text.
@@ -450,8 +456,8 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
   projects, other Attempts' worktrees, `~/.claude`. Put secrets in `denyRead`.
 - The objects of the git directory stay writable.
 - A Codex Worker is still offered a personal skill from `.agents/skills` of the home
-  directory: no switch for it was found, and `HOME` stays the operator's so that a
-  command finds the same toolchain on every Account.
+  directory: no switch for it was found, and the CLI itself keeps the operator's `HOME`,
+  also where `commandHome` gives its commands another.
 - A Codex Worker has a web tool and a Claude Code Worker has none; whether a Worker
   may search the web is decided with the `research` Workflow.
 - With the sandbox on, the network is off unless `allowedDomains` names a domain, so
@@ -507,7 +513,7 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write` without network access, which also refuses every socket. |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
 | `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. A permission profile takes the place of `-s`: it extends `:workspace` and denies the [directories of the machine's sockets](#sockets-in-the-sandbox), the Account's `home` and `/tmp`. |
-| `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory. |
+| `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory: without it the Attempt fails and names `commandHome`. |
 | `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins, one Worker each. |
 

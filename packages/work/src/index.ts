@@ -17,7 +17,7 @@ import { z } from 'zod'
 import { listAccounts } from './accounts.ts'
 import { rankByHeadroom } from './headroom.ts'
 import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
-import { checkSchema, fold, lanesOf, nextMove, nextMoves, providerOf, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
+import { checkSchema, endingStep, fold, lanesOf, nextMove, nextMoves, providerOf, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
 import { report as buildReport, opensPullRequest, type PullRequestState } from './report.ts'
@@ -1175,7 +1175,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     async report({ since, until }) {
       const from = since === undefined ? -Infinity : Date.parse(since)
       const to = until === undefined ? Infinity : Date.parse(until)
-      const all = [...table.entries()].map(([, record]) => ({ ...stateOf(record).view, key: record.events[0].key, endedAt: record.events.findLast(event => event.type === 'terminal')?.at }))
+      const all = [...table.entries()].map(([, record]) => {
+        const state = stateOf(record)
+        return { ...state.view, key: record.events[0].key, endedAt: record.events.findLast(event => event.type === 'terminal')?.at, endedBy: endingStep(state)?.id }
+      })
       const views = all.filter((view) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
       const pullRequests = new Map<string, PullRequestState>()
       for (const view of views.filter(opensPullRequest)) {

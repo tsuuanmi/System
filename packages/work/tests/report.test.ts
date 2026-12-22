@@ -179,8 +179,8 @@ test('Schedules group Firings with their retry, count running Works apart and ti
   const views = [
     scheduled('a', 'schedule/daily/0', 'failed', 1),
     scheduled('ar', 'schedule/daily/0/retry', 'succeeded', 2),
-    scheduled('b', 'schedule/daily/1', 'failed', 3),
-    scheduled('br', 'schedule/daily/1/retry', 'failed', 4),
+    { ...scheduled('b', 'schedule/daily/1', 'failed', 3), steps: [worker(), check('failed')], check: verdict('fail') },
+    { ...scheduled('br', 'schedule/daily/1/retry', 'failed', 4), reason: 'words of a Worker', endedBy: 'synthesis', steps: [worker(), { ...worker({}, 'failed'), id: 'synthesis' }] },
     scheduled('c', 'schedule/daily/2', 'failed', 5),
     scheduled('cr', 'schedule/daily/2/retry', 'running', 0),
     scheduled('d', 'schedule/daily/3', 'succeeded', 6),
@@ -191,8 +191,8 @@ test('Schedules group Firings with their retry, count running Works apart and ti
   ]
   const result = report({ views, pullRequests: none })
   assert.deepEqual(result.schedules, [
-    { name: 'daily', questionsEnded: 3, firstFailures: 2, unanswered: 1, pendingQuestions: 1, failedPendingQuestions: 1, retries: 3, running: 1, duration: { count: 6, medianMs: 210_000, p95Ms: 360_000, longestMs: 360_000 } },
-    { name: 'weekly', questionsEnded: 0, firstFailures: 0, unanswered: 0, pendingQuestions: 1, failedPendingQuestions: 0, retries: 0, running: 1, duration: { count: 0 } },
+    { name: 'daily', questionsEnded: 3, firstFailures: 2, unanswered: 1, pendingQuestions: 1, failedPendingQuestions: 1, retries: 3, running: 1, duration: { count: 6, medianMs: 210_000, p95Ms: 360_000, longestMs: 360_000 }, failures: { other: 3, 'check-failed': 1 }, otherSteps: { '(no failed step)': 2, synthesis: 1 } },
+    { name: 'weekly', questionsEnded: 0, firstFailures: 0, unanswered: 0, pendingQuestions: 1, failedPendingQuestions: 0, retries: 0, running: 1, duration: { count: 0 }, failures: {}, otherSteps: {} },
   ])
   assert.deepEqual(result.scheduleDuration, result.schedules[0]!.duration, 'pooled duration excludes ordinary Works and includes retries')
   // A retry admitted outside the window still settles the Question of its first Work.

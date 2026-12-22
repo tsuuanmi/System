@@ -1,14 +1,14 @@
 /** The Claude Code Worker against a fake CLI (fixtures/fake-claude.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { Worker } from '@system/work'
 import { runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
-import { bootTree, fakeClaude, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
+import { bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 30_000 }
 
@@ -126,32 +126,48 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
 })
 
-test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the sockets of /tmp and those that listen elsewhere", BOUND, async (t) => {
+test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the sockets of /tmp and those that programs hold elsewhere", BOUND, async (t) => {
   const program = await listening(t)
   const opened = await listening(t)
   const store = join(scratch(t), 'store')
   symlinkSync(opened, store)
-  const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowNestedNamespaces: true, allowWrite: [store], commandHome: "/srv/a worker's" })
+  const messages = await datagram(t)
+  const closed = await listening(t)
+  chmodSync(join(closed, 'a program.sock'), 0)
+  const house = join(scratch(t), "a worker's")
+  mkdirSync(house)
+  const commandHome = join(scratch(t), 'house')
+  symlinkSync(house, commandHome)
+  const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowNestedNamespaces: true, allowWrite: [store], commandHome })
   await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
   const { cwd, env, envFile, settings } = seen()
   assert.equal(env.CLAUDE_CODE_TMPDIR, join(cwd, '..', 'tmp'), 'the CLI must not reopen the shared /tmp/claude-<uid> inside hidden /tmp')
   assert.deepEqual([settings.sandbox.network.allowAllUnixSockets, settings.sandbox.allowNestedUserNamespaces], [true, true])
   // Unix sockets are open or closed as a whole, so what may not be reached is hidden: those of an editor, tmux or ssh are in /tmp.
-  for (const path of ['/run', '/tmp', join(homedir(), '.system'), program]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
+  for (const path of ['/run', '/tmp', join(homedir(), '.system'), program, messages]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
   assert.equal(settings.sandbox.filesystem.denyRead.includes(opened), false, 'a socket in a directory that commands may write, here named through a symlink, does not hide it from them')
+  assert.equal(settings.sandbox.filesystem.denyRead.includes(closed), false, 'a socket this user may not open hides nothing')
   // The sandbox reaches its own network proxy through a socket in /tmp, and the worktree stays open to it and to the Read tool.
   assert.deepEqual(settings.sandbox.filesystem.allowRead, ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock'])
-  assert.deepEqual(settings.sandbox.filesystem.allowWrite, [cwd, store, "/srv/a worker's"])
-  assert.deepEqual([env.HOME, envFile], [process.env.HOME, "export HOME='/srv/a worker'\\''s'\n"], 'the home is that of the commands, not of the CLI')
+  assert.deepEqual(settings.sandbox.filesystem.allowWrite, [cwd, opened, house], 'resolved, because the CLI skips a writable path that is a symlink')
+  assert.deepEqual([env.HOME, envFile], [process.env.HOME, `export HOME='${house.replace("'", "'\\''")}'\n`], 'the home is that of the commands, not of the CLI')
   assert.equal(settings.permissions.deny.includes('Read(//tmp/**)'), false)
 
-  // A socket directly in the home could only be hidden with the home, so the Worker does not start.
+  // A socket directly in the home, here a symlink, could only be hidden with the home, so the Worker does not start.
   const saved = process.env.HOME
   t.after(() => (process.env.HOME = saved))
-  process.env.HOME = program
+  const home = join(scratch(t), 'home')
+  symlinkSync(program, home)
+  process.env.HOME = home
   const exposed = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
+  process.env.HOME = saved
   assert.equal(exposed.status, 'failed')
   assert.match(exposed.reason!, /a program\.sock cannot be hidden/)
+
+  rmSync(house, { recursive: true })
+  const homeless = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
+  assert.equal(homeless.status, 'failed')
+  assert.ok(homeless.reason!.includes(`commandHome ${commandHome} is not a directory`), homeless.reason)
 })
 
 test("an Account signs the CLI in with its own token and config directory, keeps both from the Worker's commands, and runs the model of the tier", BOUND, async (t) => {

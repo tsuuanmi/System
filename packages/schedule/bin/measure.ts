@@ -25,6 +25,24 @@ function unreportedOf(report: Result<'work.report'>, source: string): Measuremen
   }
 }
 
+/** Why Questions failed: the Schedules with a failure and the classes of their failed Works, with the steps at which those of class `other` failed, as counts, so it stays short. */
+function whyOf(schedules: Result<'work.report'>['schedules'], field: 'unanswered' | 'firstFailures'): string {
+  const failing = schedules.filter(schedule => schedule.firstFailures + schedule.failedPendingQuestions > 0 || Object.keys(schedule.failures ?? {}).length > 0)
+  if (failing.length === 0) return ''
+  const bySchedule = `; ${field} by Schedule: ${failing.map(schedule => `${schedule.name} ${schedule[field]} of ${schedule.questionsEnded} ended`).join(', ')}`
+  if (failing.some(schedule => !schedule.failures)) return `${bySchedule}; the Host does not report the classes of failure`
+  const summed = (counts: Array<Record<string, number>>) => {
+    const sums = new Map<string, number>()
+    for (const [name, works] of counts.flatMap(Object.entries<number>)) sums.set(name, (sums.get(name) ?? 0) + works)
+    return [...sums].sort().map(([name, works]) => `${name} ${works}`).join(', ')
+  }
+  const byClass = `${bySchedule}; failed Works of the Schedules by class: ${summed(failing.map(schedule => schedule.failures!))}`
+  const others = failing.filter(schedule => schedule.failures!.other)
+  if (others.length === 0) return byClass
+  if (others.some(schedule => !schedule.otherSteps)) return `${byClass}; the Host does not report the steps of other`
+  return `${byClass}; other at ${summed(others.map(schedule => schedule.otherSteps!))}`
+}
+
 /**
  * A file that was not made, linked or written since the window began has an older status-change time, so the whole size
  * of every other file is never less than what the files still there grew. Moving a directory changes no time of the files
@@ -36,7 +54,7 @@ function growthOf(home: string, since: number, end: number): Measurement {
   const seen = new Set<string>()
   const made = { bytes: 0, files: 0 }
   const changed = { bytes: 0, files: 0 }
-  let files = 0
+  const after = { bytes: 0, files: 0 }
   /** A file removed during the walk is as one removed before it. */
   const present = <T>(read: () => T): T | undefined => {
     try { return read() } catch (error) {
@@ -49,27 +67,33 @@ function growthOf(home: string, since: number, end: number): Measurement {
       if (entry.isDirectory()) { visit(path); continue }
       const stat: Stats | undefined = present(() => lstatSync(path))
       if (!stat) continue
-      files++
-      if (stat.ctimeMs < since || stat.birthtimeMs >= until) continue
+      if (stat.ctimeMs < since) continue
       if (stat.nlink > 1) {
         const inode = `${stat.dev}:${stat.ino}`
         if (seen.has(inode)) continue
         seen.add(inode)
       }
-      const group = stat.birthtimeMs >= since ? made : changed
+      const group = stat.birthtimeMs >= until ? after : stat.birthtimeMs >= since ? made : changed
       group.bytes += stat.size
       group.files++
     }
   }
-  try { visit(home) } catch (error) {
+  let store: Stats | undefined
+  try {
+    visit(home)
+    store = present(() => lstatSync(join(home, 'state.sqlite')))
+  } catch (error) {
     return { unknown: `the Host home could not be read: ${(error as Error).message}` }
   }
-  if (files === 0) return { unknown: `the Host home ${home} holds no files` }
-  const days = (until - since) / 86_400_000
+  if (!store) return { unknown: `the Host home ${home} holds no store, state.sqlite, so it does not show what the Host wrote in the window` }
   const size = (group: typeof made) => `${group.bytes} bytes in ${group.files} ${group.files === 1 ? 'file' : 'files'}`
+  const skipped = `${size(after)} made after the window ended are skipped`
+  // A copy of a home holds only files made when it was copied: after the window, it shows nothing of what grew in it.
+  if (store.birthtimeMs >= until) return { unknown: `the store ${join(home, 'state.sqlite')} was made after the window ended, as in a copy of a home, so the home does not hold the window; ${skipped}` }
+  const days = (until - since) / 86_400_000
   return {
     value: (made.bytes + changed.bytes) / 1e9 / days,
-    source: `sizes of the files in ${home}, over ${days.toFixed(3)} days (GB/day): ${size(made)} made in the window, and ${size(changed)} made before the window and changed since, counted whole, which is up to that much too much; what was deleted in the window is not subtracted, which is too much; files deleted after the window ended, older files in a directory moved into the home from elsewhere, directories and the rounding to disk blocks are not counted, which is too little`,
+    source: `sizes of the files in ${home}, over ${days.toFixed(3)} days (GB/day): ${size(made)} made in the window, a copy made then counted whole, and ${size(changed)} made before the window and changed since, counted whole, which is up to that much too much; what was deleted in the window is not subtracted, which is too much; ${skipped}; files deleted after the window ended, older files in a directory moved into the home from elsewhere, directories and the rounding to disk blocks are not counted, which is too little`,
   }
 }
 
@@ -87,7 +111,7 @@ if (!home || !since || !until || !Number.isFinite(Date.parse(since)) || !Number.
     for (const [id, field] of [['unanswered', 'unanswered'], ['first-failure', 'firstFailures']] as const) {
       result[id] = ended === 0 ? { unknown: `no Schedule Question ended in the admission window: ${counts}` } : {
         value: 100 * report.schedules.reduce((sum, schedule) => sum + schedule[field], 0) / ended,
-        source: `${source}: schedules.${field} / schedules.questionsEnded (percent); ${counts}`,
+        source: `${source}: schedules.${field} / schedules.questionsEnded (percent); ${counts}${whyOf(report.schedules, field)}`,
       }
     }
     const running = report.schedules.reduce((sum, schedule) => sum + schedule.running, 0)

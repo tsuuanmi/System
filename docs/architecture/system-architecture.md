@@ -93,7 +93,8 @@ flowchart TB
 The controller is the only authority over Work transitions. Before a merge it
 runs the repository's **Check** on the exact change; it calls a **Verifier**
 only where a Workflow asks for one. A **Task** is the
-pinned request of a Work: its goal and Acceptance criteria.
+pinned request of a Work, in the form its Workflow asks for: a `development`
+Task states a goal and Acceptance criteria.
 Admission creates **Work**: one direct Task or a resolved **Workflow**, with
 separately tracked **Attempts** for steps. Admission validates scope,
 capabilities, dependencies and input references before dispatch. Pin the

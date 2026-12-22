@@ -12,7 +12,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, runAttempt, SOCKET_DIRECTORIES, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolveWritable, runAttempt, SOCKET_DIRECTORIES, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -404,6 +404,7 @@ async function turnOf(
   const denied = [...new Set([...hostPaths(), ...(account ? [account.configDir] : []), ...config.denyRead])]
   const inside = denied.find((p) => worktree === p || worktree.startsWith(`${p}/`))
   if (inside !== undefined) return { failure: `the attempt root ${config.root} is inside ${inside}, which a Worker may not read: set root elsewhere`, prompt: text }
+  config = resolveWritable(config)
   const settingsFile = join(dir, 'settings.json')
   // The CLI signs in with the token and keeps its state in the Account's directory. Its commands get neither: the CLI
   // sources CLAUDE_ENV_FILE before each one, which takes the token out of their environment, and the directory is denied.
