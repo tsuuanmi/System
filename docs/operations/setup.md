@@ -515,6 +515,27 @@ Claude Code or Codex Account, whose Worker reads a checkout:
 
 Restart the Host; `worker list` shows the capability. Then [submit a Work](work-and-clients.md#judge-a-running-system).
 
+## Let an Account sort research results
+
+The `sort` Workflow merges research results given in its Task into findings and says which are new. Its step reads no
+repository, so any Account whose Worker writes a text can take it, and no Account offers `findings.sort` by default:
+until one does the Host refuses the Workflow. The input is text from outside, so give it to website Accounts and not to a
+coding agent. Add it in `cordis.patch.yml`, keeping what an Account already offers, here a Muse
+Account, which must be one [with no connected apps](#a-muse-account):
+
+```yaml
+- id: muse-website
+  config:
+    accounts:
+      - ref: muse-website/1
+        cookiesRef: MUSE_WEBSITE_COOKIES_1
+        command: /home/<you>/.local/bin/muse-cli
+        capabilities: [brainstorm.idea, findings.sort]
+```
+
+The edit applies without a restart; `worker list` shows the capability. A `sort` Task given to a website Account goes to
+that website. Then [submit a Work](work-and-clients.md#ask-for-research).
+
 ## Install the Host
 
 A Host that carries Works runs from an **install** in the Host home, not from a
