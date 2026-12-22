@@ -127,10 +127,11 @@ export function call<N extends OperationName>(path: string, name: N, params: Inp
  */
 function afterLateSubmit(params: unknown, sentAt: string): string {
   const { key, ref, repository, task } = (params ?? {}) as Partial<Input<'work.submit'>>
-  const same = key !== undefined || (task?.reviews === undefined && task?.repairs === undefined && (repository === undefined || /^[0-9a-f]{40}$/.test(ref ?? '')))
+  const same = key !== undefined || (task?.reviews === undefined && (repository === undefined || /^[0-9a-f]{40}$/.test(ref ?? '')))
+  const find = `ind the ID with work.list: among the Works admitted since ${sentAt} (or earlier, if you had sent this request before), yours is the one whose Task, named by work.show and read with artifact.read, is the one you sent. If none is there yet, the Host may still be admitting it: look again`
   return same
-    ? 'it may still have admitted the Work. Send exactly the same request again: the Host answers with its Work ID, and it stays one Work'
-    : `it may still have admitted the Work. Do not send it again: it has no key and what it names may have moved, which would start a second Work. Find the ID with work.list: among the Works admitted since ${sentAt} (or earlier, if you had sent this request before), yours is the one whose Task, named by work.show and read with artifact.read, is the one you sent. If none is there yet, the Host may still be admitting it: look again`
+    ? `it may still have admitted the Work. Send exactly the same request again: the Host answers with its Work ID, and it stays one Work. If that is refused or late too, f${find}`
+    : `it may still have admitted the Work. Do not send it again: it has no key and what it names may have moved, which would start a second Work. F${find}`
 }
 
 /** `call` for an operation name and parameters that are only known at run time, as a CLI or an MCP tool has them. */

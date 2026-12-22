@@ -156,7 +156,7 @@ test('a submission answered too late says how to get its Work ID without startin
     return error.message
   }
   const task = { title: 'Do it', goal: 'do it' }
-  const again = /Send exactly the same request again.*Work ID.*one Work/
+  const again = /Send exactly the same request again.*Work ID.*one Work.*refused or late.*work\.list.*admitted since \d{4}-\d\d-\d\dT[\d:.]+Z \(or earlier.*work\.show.*artifact\.read/
   const look = /Do not send it again.*work\.list.*admitted since \d{4}-\d\d-\d\dT[\d:.]+Z.*work\.show.*artifact\.read/
 
   // The same request is the same Work: it has a key, or nothing it names can move.

@@ -76,14 +76,20 @@ names no Work ID and says which of two steps gives it:
 - **Send exactly the same request again** when it has a `key`, when it names no
   repository and no pull request (`research`, `attest`, `brainstorm`), or when
   its `ref` is a full commit ID. The answer is that Work's ID, and it stays one
-  Work.
+  Work. If the request sent again is refused or late too, find the Work as
+  below. A keyed review or repair is one that can be refused: it is checked
+  against its pull request before the key is looked up, so a pull request merged
+  or closed since refuses it.
 - **Otherwise do not send it again.** Without a `key` the Host derives one from
   the commit it reads, so a `HEAD`, a branch, a reviewed pull request or a
   repaired branch that has moved since would start a second Work. Find the Work
-  with `work.list`: among those admitted since the time the error gives, it is
-  the one whose Task, named by `work.show` and read with `artifact.read`, is the
-  one sent. If none is there yet, look again; if it stays absent, ask the
-  operator.
+  as below.
+
+To find the Work, use `work.list`: among those admitted since the time the error
+gives, or earlier if the request was also sent before that, it is the one whose
+Task, named by `work.show` and read with `artifact.read`, is the one sent. A busy
+Host can take a while to admit it, so if none is there yet, look again; if it
+stays absent, ask the operator.
 
 A `key` of your own on every submission makes the first step the right one.
 

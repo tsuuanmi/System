@@ -654,7 +654,7 @@ test('while Workers are replaced a ready step waits, and what is known of an Acc
   }
 })
 
-test('stopping the Host records cancellation without finishing, and the same Work goes on with another Worker', { timeout: 60_000 }, async () => {
+test('stopping the Host records cancellation without finishing, and the same Work goes on with another Worker', { timeout: 60_000 }, async (t) => {
   await ctx.fiber.dispose()
   await start(2)
   const done = await finished((await submit({ task: taskObject('Finished before the restart.') })).work)
@@ -733,6 +733,28 @@ test('stopping the Host records cancellation without finishing, and the same Wor
   assert.equal(exhausted.status, 'failed')
   assert.equal(exhausted.reason, 'step implement failed: the Host is stopping')
   assert.equal(exhausted.steps[0]!.attempts.length, 2)
+
+  // A stop waits for an admission in progress: here one held at its first write.
+  behave.worker = async (request) => ({ status: 'succeeded', change: await change(request.base!) })
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+  const putText = ctx.artifacts.putText.bind(ctx.artifacts)
+  let held = false
+  t.mock.method(ctx.artifacts, 'putText', async (input: Parameters<typeof putText>[0]) => {
+    held = true
+    await gate
+    return putText(input)
+  })
+  const total = work.counts().total
+  const admission = submit()
+  await until(() => held)
+  const recorded = work.stop().then(() => work.counts().total)
+  setTimeout(release, 200)
+  assert.equal(await recorded, total + 1, 'the Work is recorded when stop returns')
+  const { work: admitted } = await admission
+  t.mock.restoreAll()
+  await ctx.fiber.dispose()
+  await start()
+  await finished(admitted)
 })
 
 test('the controller refuses wrong criterion IDs and keeps failed changes with unmet criteria before the Check', async () => {
