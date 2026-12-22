@@ -18,7 +18,7 @@ import { inertMentions, publicationBody, rendersMention, repositoryPaths, roundC
 import { fold } from '../src/record.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
 import { readState, updateState, writeState } from './fixtures/ghstate.ts'
-import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService } from '../src/index.ts'
+import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService, Worker } from '../src/index.ts'
 
 const profile = resolvePath(import.meta.dirname, 'cordis.yml')
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'system-work-')))
@@ -848,12 +848,13 @@ test('a step goes to the Account with the most headroom, then the Worker used le
 
   // A Worker that can be asked is asked before the first step is routed, and not again within ten minutes.
   let asked = 0
+  let answer: Awaited<ReturnType<NonNullable<Worker['quota']>>> = { quota: reading(5) }
   const third = work.registerWorker({
     ref: 'fake/3',
     runtime: 'fake',
     capabilities: ['develop.implement'],
     run: (request) => succeed(request, 'fake/3'),
-    quota: async () => ({ quota: (asked++, reading(5)) }),
+    quota: async () => (asked++, answer),
   })
   assert.equal(attempts(await run())[0]![0], 'fake/3', 'the asked Worker has the most headroom')
   assert.equal(asked, 1)
@@ -862,6 +863,46 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   t.mock.timers.tick(10 * 60_000 + 1)
   await run()
   assert.equal(asked, 2, 'stale knowledge is asked again')
+
+  // A Worker over the ceiling is asked again after thirty minutes, not sooner, so an early reset is seen days before the announced one.
+  const minutes = (count: number) => t.mock.timers.tick(count * 60_000)
+  const routed = async () => {
+    const before = asked
+    const worker = attempts(await run())[0]![0]
+    const { state, until } = work.workers().find((one) => one.ref === 'fake/3')!
+    return { asked: asked - before, worker, state, until }
+  }
+  const nextWeek = '2026-12-28T00:00:00.000Z'
+  const over = { quota: reading(90, nextWeek) }
+  answer = over
+  minutes(10)
+  assert.deepEqual(await routed(), { asked: 1, worker: 'fake/2', state: 'over', until: nextWeek })
+  answer = { quota: reading(5) }
+  t.mock.timers.tick(30 * 60_000 - 1)
+  assert.deepEqual(await routed(), { asked: 0, worker: 'fake/2', state: 'over', until: nextWeek }, 'knowledge under thirty minutes old is not asked again')
+  t.mock.timers.tick(1)
+  assert.deepEqual(await routed(), { asked: 1, worker: 'fake/3', state: 'headroom', until: undefined }, 'the early reset is seen and the Worker takes the step')
+
+  // Still over, out of quota or no answer: the Worker stays over, and the next question waits another thirty minutes.
+  answer = over
+  minutes(10)
+  assert.equal((await routed()).state, 'over')
+  for (const [still, resets] of [[over, () => nextWeek], [{}, () => nextWeek], [{ unavailable: 'quota' }, () => new Date(Date.now() + 5 * 60 * 60_000).toISOString()]] as const) {
+    answer = still
+    minutes(30)
+    const stays = { worker: 'fake/2', state: 'over', until: resets() }
+    assert.deepEqual(await routed(), { asked: 1, ...stays }, `asked again: ${JSON.stringify(still)}`)
+    assert.deepEqual(await routed(), { asked: 0, ...stays }, `not asked twice: ${JSON.stringify(still)}`)
+  }
+
+  // The window made up for that last answer is asked about after thirty minutes too, and a reset that comes sooner is not waited past.
+  const soon = new Date(Date.now() + 35 * 60_000).toISOString()
+  answer = { quota: reading(90, soon) }
+  minutes(30)
+  assert.deepEqual(await routed(), { asked: 1, worker: 'fake/2', state: 'over', until: soon })
+  answer = { quota: reading(5) }
+  minutes(5)
+  assert.deepEqual(await routed(), { asked: 1, worker: 'fake/3', state: 'headroom', until: undefined }, 'asked as soon as the window has reset')
   third()
 
   // An overloaded answer opens the step for the next Worker, and the Worker rests for ten minutes, keeping its reading.

@@ -527,7 +527,7 @@ headroom goes to the one used least recently, then to the one registered first.
 
 Each Worker is in one state. `headroom`: a reading under the ceiling. `over`: a
 window at or over the ceiling (exactly at it is over), until the latest of those
-windows resets. `signed-out`: its login was refused. `resting`: its service answered
+windows resets or a later reading is under the ceiling. `signed-out`: its login was refused. `resting`: its service answered
 overloaded less than 10 minutes ago, until then. `blind`: no reading. A window
 whose reset has passed no longer counts, and a reading with no window left is no
 reading. Blind Workers come after every Worker with headroom, the one used least
@@ -537,8 +537,11 @@ is `quotaCeilingPercent` on the `work` row: 1 to 100, default 80.
 Routing keeps what it last learned of each Worker: from every Attempt's result
 and from asking the Worker (`quota` on the Worker port). Before a step is routed,
 each capable Worker that can be asked and whose knowledge is stale is asked, all at
-once. Knowledge is fresh for 10 minutes; an `over` reading stays fresh until the
-window resets; a Worker never asked is stale. A signed-out mark is asked again when
+once. Knowledge is fresh for 10 minutes; that of an `over` Worker for 30 minutes, or
+until its window resets if that is sooner, because a provider can give quota back
+before the reset it announced; a Worker never asked is stale. An answer under the
+ceiling makes an `over` Worker `headroom` at once; one still over, out of quota or
+missing keeps it `over` for the next 30 minutes. A signed-out mark is asked again when
 stale like any other; a Worker that cannot be asked is taken as signed out for those
 10 minutes and is then tried again. A Worker that cannot say gives no reading and stays blind.
 
