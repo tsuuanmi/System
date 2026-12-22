@@ -132,7 +132,7 @@ Schedules firing. A Firing is not evidence that its Work finished.
 | The Question directory is empty | Add `.yml` Task files; other extensions are ignored. |
 | A Question is not a YAML map, or holds `round` beside the Schedule's | Correct the named file; remove its `round` when the Schedule supplies one. |
 | Admission is refused | Correct the Task, Project, Workflow or Worker availability named in the reason. The position stays, and the next Firing reads the file again. A refused retry is not asked again. |
-| An admission has no certain receipt | Keep the state file: the pinned request is sent again under its original key. |
+| An admission has no certain receipt | Keep the state file: the pinned request is sent again under its original key. After the Schedule's `project` changes it is not: a Work already admitted is kept, otherwise the request is dropped. |
 
 See the [module boundaries](../architecture/component-boundaries.md) and
 [recovery runbook](recovery-and-releases.md).

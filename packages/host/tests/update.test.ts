@@ -87,7 +87,7 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, limitMs
 const current = (home: string) => readlinkSync(join(home, 'current'))
 const pid = (home: string) => Number(readFileSync(join(home, 'host.pid'), 'utf8'))
 
-test('a first update installs a release and writes a launcher that runs it', async (t) => {
+test('a first update installs a release and writes a launcher that runs it; one that cannot write it says which release current names', async (t) => {
   const s = site(t)
   const run = await update(s).done
   assert.equal(run.status, 0, run.stderr)
@@ -124,6 +124,16 @@ test('a first update installs a release and writes a launcher that runs it', asy
   assert.deepEqual(system('host', 'status'), expected('cli', ['host', 'status']))
   assert.deepEqual(system('mcp', 'x'), expected('mcp', ['x']))
   assert.deepEqual(system('unit'), { bin: 'host', args: ['unit'], root: fallbackRelease, home: s.home })
+
+  const bin = join(s.home, 'bin')
+  rmSync(bin, { recursive: true })
+  writeFileSync(bin, '')
+  const target = commit(s.origin)
+  const unwritten = await update(s).done
+  assert.equal(unwritten.status, 1)
+  assert.equal(current(s.home), `releases/${target}`)
+  assert.ok(unwritten.stderr.includes(`current names ${target}, but the launcher bin/system could not be written: `), unwritten.stderr)
+  assert.ok(existsSync(fallbackRelease), 'the release before it is kept')
 })
 
 test('an update waits for the running Works, then restarts the Host on the new release; older releases are pruned and --to goes back', { timeout: 60_000 }, async (t) => {

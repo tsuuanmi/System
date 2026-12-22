@@ -53,7 +53,11 @@ filename), `last` (the Work, firing, filename, full request and retry flag),
 A pending request is written before submission under
 `schedule/<name>/<firing>`. A matching receipt advances the position; a refused
 admission clears pending and leaves the position, so the next Firing rereads the
-Question. An uncertain receipt keeps the request and key for resubmission.
+Question. An uncertain receipt keeps the request and key for resubmission while
+the Schedule names the same Project. After its `project` changes, nothing more is
+sent to the old one, a retry included: a pending request that already admitted a
+Work takes that Work as its receipt, and one that did not is dropped with a
+`reason`, so the next Firing asks in the new Project.
 
 The row checks time and Work outcomes every second. It asks systemd at first
 start and after a due time, rather than on each check. A new Schedule waits for
@@ -61,7 +65,7 @@ its first time. A stored time in the past fires once at startup, however many
 times were missed, then asks systemd for its next time. A changed `at` takes
 effect live: the stored time is discarded without a Firing for the earlier
 expression, and systemd supplies the new time. A stored time without an expression
-is discarded too. The position, last Work and pending request stay. A due Firing is skipped
+is discarded too. The position, last Work and pending request stay when `at` changes. A due Firing is skipped
 while the last Work, a retry included, runs; nothing is queued.
 
 A failed Work's pinned request is submitted once more without waiting for the

@@ -80,7 +80,7 @@ declare module '@deepseek-ai/cordis' {
 const domainSpec = defineDomain({ name: 'system_work', version: 1, tables: { work: domainTable<string, WorkRecord>(recordSchema) } })
 
 /** The Work a key admits: the ID is derived, so a request sent again finds its Work without a second index. */
-function workIdOf(key: string): string {
+export function workIdOf(key: string): string {
   return `w-${hashDomain('system.work/v1', key).slice('sha256:'.length, 'sha256:'.length + 16)}`
 }
 

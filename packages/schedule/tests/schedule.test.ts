@@ -10,6 +10,7 @@ import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Params, type Receipt, type Result, type WorkView } from '@system/api'
+import { workIdOf } from '@system/work'
 import { createSchedules, parseCalendar } from '../src/index.ts'
 
 const declaration = { name: 'nightly', project: 'P', workflow: 'research', at: '*-*-* 0/3:00:00', tier: 'standard', round: 66 }
@@ -266,6 +267,46 @@ test('an uncertain admission resumes its saved request and key after restart; a 
   assert.match(row.status()[0]!.reason!, /retry refused/)
 })
 
+
+test('a Schedule moved to another Project sends nothing more to the old one, and keeps a Work it already admitted', async t => {
+  const moved = { ...declaration, project: 'Q' }
+  const uncertain = async () => {
+    const h = harness(t)
+    mkdirSync(join(h.home, 'projects', 'Q', 'schedules', 'nightly'), { recursive: true })
+    writeFileSync(join(h.home, 'projects', 'Q', 'schedules', 'nightly', 'a.yml'), 'title: Q\n')
+    const row = createSchedules({ schedules: [declaration] }, h.io)
+    await row.tick()
+    h.answer(() => { throw new ApiError('internal', 'lost receipt') })
+    h.at('03', '06')
+    await row.tick()
+    h.answer()
+    assert.deepEqual(h.submitted.map(p => p.project), ['P'])
+    return h
+  }
+
+  const never = await uncertain()
+  let row = createSchedules({ schedules: [moved] }, never.io)
+  await row.tick()
+  assert.deepEqual(never.submitted.map(p => p.project), ['P'], 'a request that was never admitted is dropped')
+  assert.match(row.status()[0]!.reason!, /now Q.*request for P/)
+  never.at('06', '09')
+  await row.tick()
+  assert.deepEqual(never.submitted.slice(1).map(p => [p.project, p.key]), [['Q', 'schedule/nightly/0']], 'the next Firing asks in the new Project')
+
+  const admitted = await uncertain()
+  const work = workIdOf('schedule/nightly/0')
+  admitted.works.set(work, { ...never.works.get('w-2')!, id: work })
+  row = createSchedules({ schedules: [moved] }, admitted.io)
+  await row.tick()
+  assert.equal(admitted.submitted.length, 1)
+  assert.deepEqual(row.status()[0]!.last, { work, status: 'running', retry: false })
+  admitted.works.get(work)!.status = 'failed'
+  await row.tick()
+  assert.equal(admitted.submitted.length, 1, 'its failure is not retried in the old Project')
+  admitted.at('06', '09')
+  await row.tick()
+  assert.deepEqual(admitted.submitted.slice(1).map(p => [p.project, p.key]), [['Q', 'schedule/nightly/1']])
+})
 
 test('the real Profile fires Schedules, refuses invalid edits before stopping, recovers a failed reload and drains a pending Firing', { timeout: 60_000 }, async t => {
   let stopHost: (() => Promise<void>) | undefined
