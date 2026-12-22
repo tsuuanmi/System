@@ -24,7 +24,7 @@ const LARGE = 200
 
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
 const pullRequest = z.object({ number: z.number().int(), state: z.enum(['open', 'closed']), html_url: z.string(), head: z.object({ sha }), base: z.object({ ref: z.string() }) })
-const checkRuns = z.object({ check_runs: z.array(z.object({ name: z.string(), status: z.string(), conclusion: z.string().nullable() })) })
+const checkRuns = z.object({ check_runs: z.array(z.object({ id: z.number().int(), name: z.string(), status: z.string(), conclusion: z.string().nullable() })) })
 const statuses = z.object({ statuses: z.array(z.object({ context: z.string(), state: z.string() })) })
 const threads = z.object({ data: z.object({ repository: z.object({ pullRequest: z.object({ reviewThreads: z.object({
   pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
@@ -42,9 +42,12 @@ async function pages<T>(page: (number: number) => Promise<T[]>): Promise<T[]> {
   }
 }
 
-/** What is not green on the head: the check `check` must have run and succeeded, and so must every other check that ran. */
+/** What is not green on the head: the check `check` must have run and succeeded, and so must every other check that ran. Of several runs of one name the newest counts, which has the highest ID. */
 async function red(repository: Repository, head: string): Promise<string[]> {
-  const runs = await pages(async page => checkRuns.parse(await repository.read(`commits/${head}/check-runs?per_page=100&page=${page}`)).check_runs)
+  const all = await pages(async page => checkRuns.parse(await repository.read(`commits/${head}/check-runs?per_page=100&page=${page}`)).check_runs)
+  const newest = new Map<string, number>()
+  for (const { name, id } of all) newest.set(name, Math.max(id, newest.get(name) ?? 0))
+  const runs = all.filter(({ name, id }) => newest.get(name) === id)
   const states = await pages(async page => statuses.parse(await repository.read(`commits/${head}/status?per_page=100&page=${page}`)).statuses)
   return [
     ...(runs.some(run => run.name === 'check') ? [] : [`the check \`check\` did not run on ${head}`]),

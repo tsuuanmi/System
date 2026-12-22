@@ -45,11 +45,17 @@ const FILES: [string, RegExp][] = [
 
 /** The parts of other files the operator is asked about: a section of a document by its heading, a declaration of a source by its name. */
 const PARTS: [string, string, string[]][] = [
+  [CHECK, '.agents/project.md', ['Commands']],
   [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance']],
+  // What records a Verdict and the logins that may not review, reads them back, and decides what a failed Check blocks.
+  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'admitted', 'laterEvent', 'recordSchema', 'fold', 'dropped', 'nextMoves', 'nextMove']],
   [LOGINS, 'packages/runtime/src/index.ts', ['spawn', 'KEEP', 'workerEnv']],
+  // Where the cookie of the Account is sent.
+  [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   [LOGINS, 'packages/work/src/publish.ts', ['publicationGuard']],
   [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
-  [PERMISSIONS, 'packages/runtime/src/index.ts', ['GIT_SSH_REFUSAL']],
+  // With the refusal to push, what the sandbox of a Worker hides and lets it write.
+  [PERMISSIONS, 'packages/runtime/src/index.ts', ['GIT_SSH_REFUSAL', 'hostHomes', 'SOCKET_DIRECTORIES', 'within', 'resolved', 'resolveWritable', 'listeningDirectories']],
   [RULE, '.agents/project.md', ['Rules']],
   [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
   [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '4. Move `main`, update the Host']],

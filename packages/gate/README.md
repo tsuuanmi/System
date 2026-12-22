@@ -46,6 +46,8 @@ with the head it reads, its Worker and its text. A comment on the pull request i
 - The pull request is open.
 - The check `check` ran on the head and succeeded, and so did every other check that ran
   there and every commit status. A check other than `check` that was skipped did not run.
+  Of several runs of one name on the head only the newest counts, the one with the highest
+  ID, whichever way it or an older one ended.
 - The head holds the newest `dev`.
 - No review thread is open.
 - No `review` Work of the head is still running.
@@ -65,11 +67,13 @@ line names the review Work, and `system work show` gives the head it read.
 `ask` is answered when the evidence is there and any of these holds:
 
 - The pull request goes into another branch than `dev`.
-- A file or a part of a file [listed below](#files-and-parts-always-asked-about) changed.
+- A file or a part of a file [listed below](#files-and-parts-always-asked-about) changed. A
+  listed file that was moved elsewhere is one that was removed.
 - `pnpm-workspace.yaml` adds or raises a catalog entry or changes anything else, such as an
   `allowBuilds` answer. `pnpm-lock.yaml` holds a package or a content it did not, or moves a
-  package's dependency to another version. A workspace package that takes a version already
-  in the lock file asks for nothing. A package's `scripts` changed.
+  package's dependency to another version, or another of its keys changed, such as
+  `overrides`, `patchedDependencies` or `settings`. A workspace package that takes a version
+  already in the lock file asks for nothing. A package's `scripts` changed.
 - A `*.test.ts` file was removed, or a file under `packages/*/tests/` or named `*.test.ts`
   has fewer tests or fewer calls of `assert` than before, or a line it did not have that
   skips or isolates a test: `test.skip`, `context.skip()`, `{ skip }`, `{ skip: ... }`, and
@@ -88,9 +92,9 @@ renamed or added, asks. The comment above a declaration is not compared.
 
 | Holds | Whole files | Parts |
 | --- | --- | --- |
-| CI, the Check or the code that runs or contains it | `.github/`, `scripts/`, `package.json`, `tsconfig.json`, `.nvmrc`, `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts` and `src/contain.ts`, `packages/work/src/processes.ts`, `packages/work/workflows/development.yml` | `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance` |
-| Logins or credentials | `packages/runtime/src/claude-code.ts` and `codex.ts`; in `packages/website/src/`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts`; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/runtime/src/index.ts`: `spawn`, `KEEP`, `workerEnv`. `packages/work/src/publish.ts`: `publicationGuard` |
-| Permissions | `.claude/`, `packages/host/cordis.yml` | `docs/decisions/ADR-0009-development-phase.md`: Decision. `packages/runtime/src/index.ts`: `GIT_SSH_REFUSAL` |
+| CI, the Check or the code that runs or contains it | `.github/`, `scripts/`, `package.json`, `tsconfig.json`, `.nvmrc`, `packages/git/src/`, `packages/verification/package.json` and its `src/checks.ts` and `src/contain.ts`, `packages/work/src/processes.ts`, `packages/work/workflows/development.yml` | `.agents/project.md`: Commands. `packages/work/src/index.ts`: `runCheck`, `integrate`, `advance`. `packages/work/src/record.ts`, which holds the recorded Verdict and the logins barred from a review: `checkSchema`, `admitted`, `laterEvent`, `recordSchema`, `fold`, `dropped`, `nextMoves`, `nextMove` |
+| Logins or credentials | `packages/runtime/src/claude-code.ts` and `codex.ts`; in `packages/website/src/`, `row.ts`, `secrets.ts` and each provider's `http.ts` and `index.ts`; `packages/work/src/accounts.ts`; in `packages/host/src/`, `backup.ts`, `release.ts`, `scratch.ts` and `settings.ts` | `packages/runtime/src/index.ts`: `spawn`, `KEEP`, `workerEnv`. `packages/website/src/providers/gemini/protocol.ts`: `ORIGIN`, `endpoints`. `packages/work/src/publish.ts`: `publicationGuard` |
+| Permissions | `.claude/`, `packages/host/cordis.yml` | `docs/decisions/ADR-0009-development-phase.md`: Decision. `packages/runtime/src/index.ts`: `GIT_SSH_REFUSAL` and what the sandbox hides or lets a Worker write, `hostHomes`, `SOCKET_DIRECTORIES`, `within`, `resolved`, `resolveWritable`, `listeningDirectories` |
 | The merge rule, and what keeps a reviewer independent | `CLAUDE.md`; `src/`, `bin/`, `package.json` and `README.md` of this package; `packages/reports/src/github.ts`, `packages/work/workflows/review.yml` | `.agents/project.md`: Rules. `.agents/skills/orchestration/SKILL.md`: steps 5 and 6. `.agents/skills/release/SKILL.md`: steps 1, 2 and 4. `AGENTS.md`: Work in the workspace, Boundaries. `docs/decisions/ADR-0010-task-and-pull-request.md`: Review and merge, Who acts. `docs/operations/work-and-clients.md`: Record an operator's answer, From a Work to `dev`, Ask for a review. `packages/mcp/skills/system/SKILL.md`: sections 5 and 7. `packages/work/src/index.ts`: `capable`, `candidates`, `barredFor`, `login`, `loginOf`, `writersOf`, `admitReview` |
 | How packages are installed | `.npmrc` and `.pnpmfile.cjs`, `.mjs` or `.js`, in any directory | |
 
@@ -117,7 +121,9 @@ renamed or added, asks. The comment above a declaration is not compared.
 
 ## Tests
 
-`tests/gate.test.ts` runs the real entry as a child process in a checkout of a bare git
-repository, with a stand-in Host on a real socket and a stand-in `gh` that refuses a write.
-No test calls GitHub. The files and parts of the table are
-read from the repository, so a part that is renamed there fails the test until the list follows.
+`tests/gate.test.ts` asks the rules that only read the change of `asks()` directly. The files
+and parts of the table are read from the repository, so a part that is renamed there fails the
+test until the list follows. For each answer, each kind of missing evidence and a change read
+from git, it runs the real entry as a child process in a checkout of a bare git repository,
+with a stand-in Host on a real socket and a stand-in `gh` that refuses a write. No test calls
+GitHub.
