@@ -26,6 +26,18 @@ related: [governance/documentation]
 
 The pinned [root license](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/LICENSE) is MIT (T3 Tools Inc.). That is not permission to reuse the [branding](https://github.com/pingdotgg/t3code/blob/c9b87b7616439cdaecd59f7b09f38e24559ede46/TRADEMARK.md) or hosted services; any actual code port must verify file-specific and dependency notices and retain required attribution. This report ports no code.
 
+## Findings for System
+
+What a longer source review left to do, read again in System at `6d01317d`. Each row was
+read in the source, not measured or run. A row leaves the table when it is done or refuted.
+
+| ID | Finding | Upstream | Smallest change | Done when |
+| --- | --- | --- | --- | --- |
+| RES-0008/F7 | The citation gate shows that quoted words are on a page, not that the claim follows or that two lanes are independent. The [synthesis step](https://github.com/tsuuanmi/System/blob/6d01317dbe75d28a1e727da9d79d024715950e17/packages/work/workflows/research.yml#L36-L64) is not told that two investigations citing one page are one source. | T3 Code [leaves a quotation unresolved](https://github.com/pingdotgg/t3code/blob/b7f15cc54440cc5314ce184dc3586d6ae0ea9942/packages/shared/src/assistantCitations.ts#L251-L292) when more than one place matches. | One sentence in the synthesis instructions. | A synthesis of two reports that cite the same page says it rests on one source. |
+| RES-0008/F3 | A Work records its base commit at admission, but the Runtime [pins only the captured change](https://github.com/tsuuanmi/System/blob/6d01317dbe75d28a1e727da9d79d024715950e17/packages/runtime/src/index.ts#L152). Nothing keeps the base object if its branch is rewritten while the Work waits. | None compared. | A test whose base only the waiting Work still names. | The Attempt uses that exact commit or says that it is gone; it never follows the branch. |
+| RES-0008/F2 | [Reading a part of an Artifact](https://github.com/tsuuanmi/System/blob/6d01317dbe75d28a1e727da9d79d024715950e17/packages/artifacts/src/index.ts#L124-L144) reads the whole object each time, to verify it. | None compared. | Measure bytes read for one full read and for the same text in parts. | The figure says whether paging needs a change; whole-object verification stays. |
+| RES-0008/F8 | A new producer of a text already stored [scans every occurrence and rewrites the record](https://github.com/tsuuanmi/System/blob/6d01317dbe75d28a1e727da9d79d024715950e17/packages/artifacts/src/index.ts#L117-L119). | None compared. | Measure with 8 and 1,024 producers of one text. | The figure says whether the list needs a bound. |
+
 ## First bounded trial
 
 Use a synthetic Host and caller fixture; no product surface is assumed. Baseline: reopen the same Work without the proposed projection. Candidate: one status response with Work identity, checked subject, state age, waiting reason/owner, and evidence references. Keep the trial read-only except for simulated operations.
