@@ -365,7 +365,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   t.after(() => { page.closeAllConnections(); page.close() })
   const address = `http://127.0.0.1:${(page.address() as AddressInfo).port}/page`
   const quotation = `> Local supporting words.\nSource: ${address}`
-  const reports = { 'claude-code.report': `First report with sources.\n${quotation}`, 'codex.report': `Second report with sources.\n${quotation}`, synthesis: `Combined report.\n${quotation}` }
+  const reports = { 'reports-1.report': `First report with sources.\n${quotation}`, 'reports-2.report': `Second report with sources.\n${quotation}`, synthesis: `Combined report.\n${quotation}` }
   const question = { title: 'Answer a question.', goal: `What is known?\nFAKE ${JSON.stringify({ mode: 'text', texts: reports })}` }
   const refused = await client.call('work_submit', { workflow: 'research', task: question })
   assert.equal(refused.isError, true)
@@ -374,7 +374,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   const asked = { ...question, decides: 'Whether to adopt the first course.', evidence: 'A quoted page that states the cost.' }
   const research = await client.call('work_submit', { workflow: 'research', task: asked })
   assert.equal(research.isError, undefined, JSON.stringify(research.content))
-  const steps = ['claude-code.report', 'claude-code.citations', 'codex.report', 'codex.citations', 'synthesis', 'quotations', 'citations']
+  const steps = ['reports-1.report', 'reports-1.citations', 'reports-2.report', 'reports-2.citations', 'synthesis', 'quotations', 'citations']
   {
     const done = await finished(home, research.structuredContent.work)
     assert.equal(done.status, 'succeeded', done.reason)
@@ -388,10 +388,12 @@ test('brainstorm and research Works store their final texts and supply the earli
     assert.match(finalText, /words are on the page, not that the report's claim follows from them\.$/)
     assert.equal(done.steps.at(-1)!.attempts[0]!.worker, 'citations/gate')
     const prompt = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'synthesis')!.attempts[0]!.prompt! })).text
-    assert.match(prompt, /Text of step claude-code\.citations:\nFirst report with sources\./)
-    assert.match(prompt, /Text of step codex\.citations:\nSecond report with sources\./)
+    const [first, second] = ['reports-1.report', 'reports-2.report'].map(id => done.steps.find(step => step.id === id)!.attempts[0]!.worker!)
+    assert.deepEqual([first, second].sort(), ['claude-code/1', 'codex/1'])
+    assert.ok(prompt.includes(`Text of step ${first}.citations:\nFirst report with sources.`) && prompt.includes(`Text of step ${second}.citations:\nSecond report with sources.`), prompt)
+    assert.ok(prompt.includes(`Citation check (citations, version 5) of step ${first}.report,`), 'the labels of a report name who wrote it')
     assert.equal(prompt.match(/Citation check \(citations, version 5\)/g)?.length, 2)
-    const lane = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'codex.report')!.attempts[0]!.prompt! })).text
+    const lane = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'reports-2.report')!.attempts[0]!.prompt! })).text
     for (const text of [prompt, lane]) {
       assert.ok(text.includes('decides:\nWhether to adopt the first course.') && text.includes('evidence:\nA quoted page that states the cost.'))
     }

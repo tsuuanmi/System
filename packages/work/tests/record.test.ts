@@ -100,10 +100,10 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(text + '  - id: a\n    kind: check\n', '/w/one.yml'), /one\.yml[^]*distinct/)
   assert.throws(() => parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }), '/w/one.yml'), /one\.yml[^]*kind/)
   assert.deepEqual(Object.keys(workflows), ['attest', 'brainstorm', 'development', 'investigate', 'research', 'review'], 'the Workflows distributed with the Host are the files of the package')
-  assert.deepEqual([workflows.investigate!.version, workflows.research!.version], [3, 7])
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version], [3, 8])
 })
 
-test('a pool becomes one member per provider at admission: its first step goes to that provider, and a read of the pool reads every member', () => {
+test('a pool becomes lanes at admission, one per provider or as many as asked for, and a read of the pool reads every lane', () => {
   const pool = { id: 'lanes', kind: 'pool', min: 2, steps: [
     { id: 'report', kind: 'worker', capability: 'x.report', produces: 'text' },
     { id: 'note', kind: 'worker', capability: 'x.note', produces: 'text', reads: ['report'] },
@@ -111,11 +111,12 @@ test('a pool becomes one member per provider at admission: its first step goes t
   const end = { id: 'end', kind: 'worker', capability: 'x.end', produces: 'text', reads: ['lanes'] }
   const file = parseWorkflow(fileText('one', [pool, end]), '/w/one.yml')
   const asked: string[] = []
-  const member = (provider: string) => [
-    { id: `${provider}.report`, kind: 'worker', capability: 'x.report', produces: 'text', provider },
-    { id: `${provider}.note`, kind: 'worker', capability: 'x.note', produces: 'text', reads: [`${provider}.report`] },
+  const lane = (n: number) => [
+    { id: `lanes-${n}.report`, kind: 'worker', capability: 'x.report', produces: 'text' },
+    { id: `lanes-${n}.note`, kind: 'worker', capability: 'x.note', produces: 'text', reads: [`lanes-${n}.report`] },
   ]
-  assert.deepEqual(expandPools(file, capability => (asked.push(capability), ['q', 'p'])).steps, [...member('p'), ...member('q'), { ...end, reads: ['p.note', 'q.note'] }])
+  assert.deepEqual(expandPools(file, capability => (asked.push(capability), ['q', 'p'])).steps, [...lane(1), ...lane(2), { ...end, reads: ['lanes-1.note', 'lanes-2.note'] }])
+  assert.deepEqual(expandPools(file, () => ['q', 'p'], 3).steps, [...lane(1), ...lane(2), ...lane(3), { ...end, reads: ['lanes-1.note', 'lanes-2.note', 'lanes-3.note'] }])
   assert.deepEqual(asked, ['x.report'])
   assert.throws(() => expandPools(file, () => ['p']), /the pool lanes needs 2 providers with x\.report; this Host has 1: p/)
   assert.throws(() => parseWorkflow(fileText('one', [pool, { ...end, reads: ['report'] }]), '/w/one.yml'), /one\.yml[^]*reads/)

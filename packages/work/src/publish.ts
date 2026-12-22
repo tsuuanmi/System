@@ -357,7 +357,7 @@ export function roundComment({ view }: WorkState, title: string, result: { id: s
   const line = `System Host: research Work ${view.id} (research version ${view.workflow.version})`
   const outputs = view.steps.flatMap(step => {
     const attempt = step.attempts.findLast(one => one.status === 'succeeded' && one.output !== undefined)
-    return attempt ? [`- ${step.id} (${[attempt.worker ?? 'unknown Worker', attempt.model].filter(Boolean).join(', ')}): \`${attempt.output}\``] : []
+    return attempt ? [`- ${step.id} (${[attempt.worker ?? 'unknown Worker', attempt.model].filter(Boolean).join(', ')}): \`${attempt.output}\`${step.writer === undefined || step.writer === attempt.worker ? '' : `, for the report by ${step.writer}`}`] : []
   })
   const head = [
     `**${clean(title)}**`,

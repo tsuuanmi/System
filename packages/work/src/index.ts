@@ -17,12 +17,13 @@ import { z } from 'zod'
 import { listAccounts } from './accounts.ts'
 import { rankByHeadroom } from './headroom.ts'
 import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
-import { checkSchema, fold, nextMove, nextMoves, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
-import { expandPools, shapeOf, workflows } from './workflows.ts'
+import { checkSchema, fold, lanesOf, nextMove, nextMoves, providerOf, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
+import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
 import { report as buildReport, opensPullRequest, type PullRequestState } from './report.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
+export { reportsRefusal } from './workflows.ts'
 export type { Check, Checker, CheckRequest, CheckResult, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 
 export const name = 'work'
@@ -196,8 +197,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const used = new Map<string, number>()
   let turn = 0
   const ceiling = config.quotaCeilingPercent
-  /** Who answers a Worker's steps: the part of its ref before the slash. */
-  const providerOf = (ref: string): string => ref.split('/')[0]!
   /** Whether a Worker has every capability, as a regular Worker or as a stand-by. */
   const offers = (worker: Worker, required: readonly string[]): boolean => required.every((capability) => worker.capabilities.includes(capability) || worker.standby?.includes(capability) === true)
   /** Whether a Worker offers something the step asks for only as a stand-by. */
@@ -209,10 +208,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
    * read from the Work's own Attempts. A running or succeeded Attempt takes its provider: steps that run at once
    * pass over each other's. Empty when every provider that offers all the step asks for is taken.
-   * A pool member's step passes over every provider but its own.
+   * The step of a pool member that is a provider passes over every other provider. A lane's first step follows `lanePasses`.
    */
   const passedOver = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): ReadonlyMap<string, string> => {
     if (move.provider !== undefined) return new Map(workers.map((worker) => providerOf(worker.ref)).filter((provider) => provider !== move.provider).map((provider) => [provider, move.step]))
+    const others = otherLanes(work, move.step)
+    if (others) return lanePasses(work, move, others)
     const taken = new Map<string, string>()
     const own = work.admitted.workflow.steps.find((step) => step.id === move.step)
     work.admitted.workflow.steps.forEach((definition, index) => {
@@ -222,6 +223,41 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     })
     const free = workers.some((worker) => offers(worker, move.capabilities) && !taken.has(providerOf(worker.ref)))
     return free ? taken : new Map()
+  }
+  /** When a step is the first of a lane: the first step of each other lane of its pool, and the providers the pool needs. */
+  const otherLanes = (work: WorkState, step: string): { min: number; firsts: WorkView['steps'] } | undefined => {
+    const lanes = lanesOf(work.admitted.workflow)
+    const own = lanes.find(({ member }) => member.steps[0] === step)
+    if (!own) return undefined
+    const others = lanes.filter(({ pool, member }) => pool === own.pool && member !== own.member).map(({ member }) => member.steps[0])
+    return { min: own.pool.min, firsts: work.view.steps.filter(({ id }) => others.includes(id)) }
+  }
+  /**
+   * The logins another lane of the step's pool was given, each with that lane's step: one Account gives a pool one answer.
+   * An Account that was unavailable or stopped gave none. Empty for a step that is not the first of a lane.
+   */
+  const laneLogins = (work: WorkState, step: string): ReadonlyMap<string, string> =>
+    new Map((otherLanes(work, step)?.firsts ?? []).flatMap((first) => first.attempts
+      .filter((attempt) => attempt.unavailable === undefined && attempt.status !== 'cancelled' && attempt.status !== 'lost')
+      .flatMap((attempt) => { const login = loginOf(work, attempt); return login === undefined ? [] : [[login, first.id] as const] })))
+  /** The logins that may not take a step: those that wrote the change under review, and those of the other lanes. */
+  const barredFor = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): string[] => [...work.admitted.review?.writers ?? [], ...laneLogins(work, move.step).keys()]
+  /**
+   * The providers a lane passes over: those that write or wrote the report of another lane, while an able Account of another
+   * provider is left. A stand-by one counts only when no regular Account is left, or when the lanes still open are too few
+   * to reach the providers the pool needs without this one. An able Account that is busy is waited for.
+   */
+  const lanePasses = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, { min, firsts }: NonNullable<ReturnType<typeof otherLanes>>): ReadonlyMap<string, string> => {
+    const taken = new Map(firsts.flatMap(({ id, attempts }) => {
+      const last = attempts.at(-1)
+      return last?.worker !== undefined && (last.status === 'succeeded' || last.status === 'running') ? [[providerOf(last.worker), id] as const] : []
+    }))
+    const barred = barredFor(work, move)
+    const [fresh] = candidates(move.capabilities, move.tried, barred, taken)
+    const [any] = candidates(move.capabilities, move.tried, barred)
+    if (!fresh || !any) return new Map()
+    const needed = taken.size + firsts.filter(({ state }) => state === 'pending').length < min
+    return needed || !standsBy(fresh, move.capabilities) || standsBy(any, move.capabilities) ? taken : new Map()
   }
   const rank = (list: readonly Worker[]) =>
     rankByHeadroom(
@@ -474,7 +510,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     const taken = active.filter(one => one.step.kind === 'worker').length
     if (taken >= config.slots) return `a slot: ${taken} of ${config.slots} taken${unconfirmed().filter(one => one.step.kind === 'worker').map(one => earlier(one.work)).join('')}`
-    const barred = work.admitted.review?.writers ?? []
+    const barred = barredFor(work, move)
     const passed = passedOver(work, move)
     const eligible = capable(move.capabilities, barred, passed).filter(worker => !move.tried.includes(worker.ref))
     if (capable(move.capabilities).length === 0) return `a Worker with ${move.capabilities.join(', ')}: none is registered`
@@ -529,6 +565,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       try {
         if (stopping.signal.aborted || move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
+          if (move.step !== undefined) {
+            await append(id, { type: 'abandoned', at: now(), step: move.step, reason: move.reason! })
+            return true
+          }
           const publishes = move.status === 'succeeded' && (work.admitted.destination || work.admitted.review)
           // The count has no gap: the record is in memory before `append` resolves, `publish` puts its try in `publishing`
           // before its first `await`, and a status request is answered from an I/O callback, which cannot run between microtasks.
@@ -538,11 +578,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         }
         if (blocked(work, move)) continue
         if (move.kind === 'worker') {
-          const barred = work.admitted.review?.writers ?? []
-          const passed = passedOver(work, move)
-          const idle = capable(move.capabilities, barred, passed).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
+          const barred = barredFor(work, move)
+          // A lane passes over by what the readings say, so all it may go to are read first.
+          const idle = capable(move.capabilities, barred, otherLanes(work, move.step) ? undefined : passedOver(work, move)).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
           await refresh(idle)
           if (stopping.signal.aborted) continue
+          const passed = passedOver(work, move)
           // The login running the fewest Attempts first; the sort is stable, so ties keep the order of the ranking.
           const [worker] = candidates(move.capabilities, move.tried, barred, passed).filter(worker => !busy(worker))
             .map(worker => ({ worker, running: loginAttempts(worker).length }))
@@ -560,7 +601,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const inPool = work.admitted.workflow.pools?.some(pool => pool.members.some(one => one.steps.includes(move.step))) === true
           const step = work.view.steps.find(candidate => candidate.id === move.step)!
           const { states } = rank(capable(move.capabilities))
+          const lanes = laneLogins(work, move.step)
           const each = capable(move.capabilities).map(member => {
+            if (lanes.has(login(member))) return `${member.ref} (asked by ${lanes.get(login(member))})`
             if (barred.includes(login(member))) return `${member.ref} (wrote the change under review)`
             if (move.provider !== undefined && providerOf(member.ref) !== move.provider) return `${member.ref} (not of ${move.provider}, whose pool member this step is)`
             if (passed.has(providerOf(member.ref))) return `${member.ref} (the provider that answered ${passed.get(providerOf(member.ref))})`
@@ -645,15 +688,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return undefined
   }
 
-  /** The logins that wrote an Attempt of a Work: the Worker of its dispatch, or of the Attempt when the record names no login. */
-  const writersOf = (work: WorkState): string[] => {
-    const events = table.get(work.view.id)!.events
-    return work.view.steps.flatMap(step => step.kind === 'worker' ? step.attempts.flatMap(attempt => {
-      const dispatch = events.findLast(event => event.type === 'dispatched' && event.attempt === attempt.id)
-      const login = (dispatch?.type === 'dispatched' ? dispatch.login : undefined) ?? attempt.worker
-      return login === undefined ? [] : [login]
-    }) : [])
+  /** The login that made an Attempt: the one of its dispatch, or its Worker when the record names no login. */
+  const loginOf = (work: WorkState, attempt: WorkView['steps'][number]['attempts'][number]): string | undefined => {
+    const dispatch = table.get(work.view.id)!.events.findLast(event => event.type === 'dispatched' && event.attempt === attempt.id)
+    return (dispatch?.type === 'dispatched' ? dispatch.login : undefined) ?? attempt.worker
   }
+  /** The logins that wrote an Attempt of a Work. */
+  const writersOf = (work: WorkState): string[] => work.view.steps.flatMap(step => step.kind === 'worker' ? step.attempts.flatMap(attempt => loginOf(work, attempt) ?? []) : [])
 
   /** What a review reads: the pull request the Host recorded for a Work, open now, its head and merge base as the remote has them, and the evidence. */
   const admitReview = async (named: string): Promise<{ review: NonNullable<Admitted['review']> & { evidence: string }; evidence: string }> => {
@@ -718,6 +759,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (!declared) throw new ApiError('refused', `the Workflow ${params.workflow} is not one of ${Object.keys(workflows).join(', ')}`)
     const workflow = shapeOf(declared)
     if (!workflow.task) throw new ApiError('refused', `the Workflow ${workflow.id} declares no Task`)
+    const wrong = params.reports === undefined ? undefined : reportsRefusal(workflow.id, params.reports)
+    if (wrong !== undefined) throw new ApiError('refused', wrong)
     const errors = taskErrors(params.task, workflow.task)
     if (errors.length) throw new ApiError('refused', `Task does not fit ${workflow.id}: ${errors.join('; ')}. Declared fields: ${Object.entries(workflow.task).map(([key, field]) => `${key} (${field.kind}${field.required ? ', required' : ''})`).join(', ')}`)
     const prose = workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')
@@ -798,9 +841,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const project = approved === undefined ? undefined : projectName(approved)
     const about = repository === undefined ? (project === undefined ? {} : { project }) : { repository }
     const asked = { ...(params.tier === undefined ? {} : { tier: params.tier }), ...(params.replay === undefined ? {} : { replay: params.replay }) }
-    const request = hashDomain('system.work.request/v1', { ...about, task: params.task, workflow: workflow.id, ...asked })
+    const lanes = params.reports === undefined ? {} : { reports: params.reports }
+    const request = hashDomain('system.work.request/v1', { ...about, task: params.task, workflow: workflow.id, ...asked, ...lanes })
     const pinned = base?.commit ?? review?.head.commit
-    const key = params.key ?? hashDomain('system.work.key/v1', { ...about, task: params.task, workflow: workflow.id, ...(pinned === undefined ? {} : { commit: pinned }), ...asked })
+    const key = params.key ?? hashDomain('system.work.key/v1', { ...about, task: params.task, workflow: workflow.id, ...(pinned === undefined ? {} : { commit: pinned }), ...asked, ...lanes })
     const id = workIdOf(key)
     const existing = state(id)
     if (existing) {
@@ -816,7 +860,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const able = capable(required)
           const regular = able.filter((worker) => !standsBy(worker, required)).map((worker) => providerOf(worker.ref))
           return new Set(regular).size >= min ? regular : able.map((worker) => providerOf(worker.ref))
-        })
+        }, params.reports)
       } catch (error) {
         throw new ApiError('refused', message(error))
       }
