@@ -267,6 +267,11 @@ not its own commit reached the pull request: a repair that failed is still a rep
   the record does not tell the two apart), `branch-not-made` (also a Work whose steps all succeeded and that
   produced no candidate), and `other` with its reason. The class is read from the record's
   steps, Attempts and Verdict, not from the words of a reason.
+- `workers`: each Worker, by its ref, that made a Worker Attempt in a Work of the period: `attempts`, `byStatus`
+  (how they ended: `succeeded`, `failed`, `cancelled`, `lost` or still `running`), `unavailable` (how many of
+  them ended out of quota, signed out or as another kind the Worker reported) and `medianDurationMs` over the
+  Attempts that reported a duration. It shows which Accounts carry the work and which fail, for example a
+  provider to keep or take out of a research pool; it says nothing of the quality of a text.
 
 - `replays`: one entry for each label of the period, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works` and `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and `cost` as `acceptedOutcomes` gives it over every Worker Attempt of those Works. A replay is never published and is in none of the other figures; two labels side by side are the comparison.
 

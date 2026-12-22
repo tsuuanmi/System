@@ -272,6 +272,10 @@ export const operations = {
         failures: z.array(
           z.object({ class: z.enum(['criterion-not-met', 'check-failed', 'check-no-verdict', 'attempt-lost', 'no-worker', 'branch-not-made', 'other']), works: z.array(id), reason: z.string().optional() }).strict(),
         ),
+        /** Each Worker that made an Attempt in a Work of the period, by its ref: Attempts by how they ended, the times it was unavailable by kind, and the median duration of those that report one. */
+        workers: z.array(
+          z.object({ worker: z.string(), attempts: count, byStatus: z.record(z.string(), count), unavailable: z.record(z.string(), count), medianDurationMs: z.number().nonnegative().optional() }).strict(),
+        ),
         /** Replays of the period, one entry for each label; they are in none of the figures above. */
         replays: z.array(
           z
