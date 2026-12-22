@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
-import { ApiError, type Params, type Receipt, type Result, type WorkView } from '@system/api'
+import { ApiError, everyWork, type Params, type Receipt, type Result, type WorkView } from '@system/api'
 import { workIdOf } from '@system/work'
 import { createSchedules, parseCalendar } from '../src/index.ts'
 
@@ -888,7 +888,7 @@ registerHooks({ resolve(specifier, context, next) {
   assert.equal(view.project, 'P')
   assert.equal(view.workflow.id, 'brainstorm')
   assert.equal(view.status, 'succeeded', view.reason)
-  assert.equal((await call(socketPath(home), 'work.list', {})).works.length, 1)
+  assert.equal((await everyWork(params => call(socketPath(home), 'work.list', params))).length, 1)
   const ended = await call(socketPath(home), 'host.status', {})
   assert.deepEqual(ended.schedules.find(s => s.name === 'nightly')!.last, { work: view.id, status: 'succeeded', retry: false })
   const patchPath = join(home, 'cordis.patch.yml')
@@ -949,7 +949,7 @@ registerHooks({ resolve(specifier, context, next) {
   await waitFor(s => s.settings?.reason === undefined, 'the config of before is accepted')
   assert.equal(reconciles(), failed + 3, 'the row is reconciled to the config of before')
   const beforePending = JSON.parse(readFileSync(state, 'utf8'))
-  const count = (await call(socketPath(home), 'work.list', {})).works.length
+  const count = (await everyWork(params => call(socketPath(home), 'work.list', params))).length
   const hold = join(home, 'hold-admission')
   writeFileSync(hold, '')
   writeFileSync(join(home, 'now.json'), JSON.stringify('6000-01-01T00:00:00.000Z'))
@@ -971,7 +971,7 @@ registerHooks({ resolve(specifier, context, next) {
   const saved = JSON.parse(readFileSync(state, 'utf8'))
   const submissions = events().filter(event => event.key === `schedule/nightly/${beforePending.next}`)
   assert.equal(submissions.length, 1, 'reload submits the pending Firing exactly once')
-  assert.equal((await call(socketPath(home), 'work.list', {})).works.length, count + 1, 'one Work was admitted for the Firing')
+  assert.equal((await everyWork(params => call(socketPath(home), 'work.list', params))).length, count + 1, 'one Work was admitted for the Firing')
   assert.equal(saved.next, beforePending.next + 1, 'the position advances once')
   assert.equal(saved.pending, undefined)
   assert.equal(saved.last.firing, beforePending.next)

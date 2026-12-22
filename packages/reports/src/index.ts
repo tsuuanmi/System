@@ -5,7 +5,7 @@ import { join, posix } from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
 import { parse } from 'yaml'
 import { z } from 'zod'
-import { ApiError, type Input, type OperationName, type Result } from '@system/api'
+import { ApiError, everyWork, type Input, type OperationName, type Result } from '@system/api'
 import { Repository, type PullRequest } from './github.ts'
 import { named, partOf, place, read, type Held } from './page.ts'
 
@@ -64,7 +64,7 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
   /** The research Works of these Projects, with the Task each was asked. */
   const asked = async (projects: Set<string>): Promise<Asked[]> => {
     const found: Asked[] = []
-    for (const { id, workflow, project } of (await call('work.list', {})).works) {
+    for (const { id, workflow, project } of await everyWork(params => call('work.list', params))) {
       if (workflow === undefined) throw new Error(`the Host does not say the Workflow of ${id}, so what was asked is not known`)
       if (workflow !== 'research' || project === undefined || !projects.has(project)) continue
       try {

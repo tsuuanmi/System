@@ -6,7 +6,7 @@
  * No tool asks for a confirmation: the Development phase lets a client run each operation directly.
  */
 import { McpServer } from '@modelcontextprotocol/server'
-import { ApiError, operationNames, operations, type Operation, type OperationName } from '@system/api'
+import { errorLine, operationNames, operations, type Operation, type OperationName } from '@system/api'
 import type { z } from 'zod'
 
 /** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. */
@@ -31,6 +31,7 @@ System holds durable Works. For a Workflow that changes a repository, a Worker r
 Give work_submit a task object matching its Workflow: development requires title (one line), goal (text), acceptance (a list of unique lower-case slug id and requirement); context (text) and constraints (a list of texts) are optional. Brainstorm requires title and goal, allows context and constraints, and declares no acceptance. A refusal names every wrong path and the declared fields. The tier, Workflow, repository, ref, Project and the number of reports of a research (reports) are submission parameters, not Task fields. Memory stays separate.
 Submit a Work once with work_submit and keep the Work ID. Without an explicit key, the same request returns the same Work (duplicate: true) only while its ref resolves to the same commit; a moved HEAD or branch starts a new Work, as does a new key.
 To see a Work again, use work_show with its ID; never submit again to recover one, unless the error of a late work_submit says to send the same request. If a call says "not connected", the Host is not running: say so and stop.
+Use work_wait to wait briefly for an outcome; call it again if running, or use system work wait --work <id> for a longer wait.
 Read a Work this way: candidate is the commit the Worker produced and integration.branch is where it sits; check.verdict is the Check Verdict for that exact commit (pass or fail); acceptance "unverified" means no Verifier judged the outcome, so a pass is not a verified result; integration "blocked" means the Check failed and nothing was integrated.
 Each change Attempt has a report with status, reason and criteria: id, status (met, unmet, blocked) and evidence. Any criterion not met blocks the step; an invalid report fails it. The report is the Worker’s statement, not a Verdict; the Host matches IDs and presence without judging evidence. A Task Artifact holds canonical JSON text.
 A Work of a Workflow that changes no repository has no candidate and no Check; result names the Artifact holding its text, read with artifact_read.
@@ -40,14 +41,19 @@ Every tool is also a command: system <operation>, for example system work show -
 /** The name an MCP client sees: `work.submit` is `work_submit`. */
 const toolName = (name: string): string => name.replaceAll('.', '_')
 
+/** The command line's line for the same failure, and its code at `_meta['system/errorCode']`. */
 function failure(error: unknown) {
-  const code = error instanceof ApiError ? error.code : 'internal'
-  const message = error instanceof Error ? error.message : String(error)
-  const text =
-    code === 'not_connected'
-      ? `${message.startsWith('not connected') ? message : `not connected: ${message}`}\nThe Host is not running or cannot be reached. Submit no new Work to recover an old one; tell the operator the Host is not connected.`
-      : message
-  return { isError: true as const, content: [{ type: 'text' as const, text }] }
+  const { code, line } = errorLine(error)
+  const text = code === 'not_connected' ? `${line}\nThe Host is not running or cannot be reached. Submit no new Work to recover an old one; tell the operator the Host is not connected.` : line
+  return { isError: true as const, content: [{ type: 'text' as const, text }], _meta: { 'system/errorCode': code } }
+}
+
+/**
+ * The schema a tool advertises, which lets every value through: the Host is the one that validates, so parameters that do
+ * not fit are refused as `invalid_params` in the words the command line gets, not in the SDK's own.
+ */
+function advertised(params: z.ZodObject) {
+  return { '~standard': { ...params['~standard'], validate: (value: unknown) => ({ value }) } }
 }
 
 export function createServer(callHost: CallHost): McpServer {
@@ -59,7 +65,7 @@ export function createServer(callHost: CallHost): McpServer {
       {
         title: name,
         description: operation.summary,
-        inputSchema: operation.params as z.ZodObject,
+        inputSchema: advertised(operation.params as z.ZodObject),
         outputSchema: operation.result as z.ZodObject,
         annotations: { readOnlyHint: operation.read, openWorldHint: false },
       },

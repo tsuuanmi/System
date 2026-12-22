@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, operationNames, operations, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
+import { run } from '../src/index.ts'
 
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'system.ts')
 const SHA = 'a'.repeat(40)
@@ -23,6 +24,7 @@ function handlers(seen: unknown[]): Handlers {
     'work.show': ({ work }) => {
       throw new ApiError('not_found', `no Work ${work}`)
     },
+    'work.wait': ({ work }) => ({ id: work, status: 'running' }),
     'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
     'work.list': () => ({ works: [] }),
     'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }),
@@ -97,6 +99,7 @@ test('help lists every operation with its summary, and the help of an operation 
     assert.match(one.stdout, /--ref <string> {2}\(optional\)/)
     assert.ok(one.stdout.includes('Object parameters read a YAML map from a file, or from standard input with -.'))
   }
+  assert.match((await system(home, ['help', 'work.wait'])).stdout, /--limit <number> {2}\(default 3600\)/)
   assert.match((await system(home, ['help', 'artifact.read'])).stdout, /--maxBytes <integer> {2}\(default 65536\)/)
 })
 
@@ -136,4 +139,45 @@ test('with no Host running it exits 3 and says not connected', async (t) => {
   const outcome = await system(home, ['work', 'list'])
   assert.deepEqual([outcome.status, outcome.stdout], [3, ''])
   assert.match(outcome.stderr, /^not connected/)
+})
+
+/** `system work wait` in this process, with `answer` as the Host: a late answer takes 30 s on a real socket. */
+async function waiting(limit: string, answer: (call: number) => string | ApiError) {
+  const limits: number[] = []
+  let stdout = ''
+  let stderr = ''
+  const started = performance.now()
+  const status = await run(['work', 'wait', '--work', 'work:1', '--limit', limit], {
+    async call(_name, params) {
+      limits.push((params as { limit: number }).limit)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const next = answer(limits.length)
+      if (next instanceof ApiError) throw next
+      return { id: 'work:1', status: next }
+    },
+    stdout: (text) => (stdout += text),
+    stderr: (text) => (stderr += text),
+    readStdin: async () => '',
+  })
+  return { status, stdout, stderr, limits, seconds: (performance.now() - started) / 1000 }
+}
+
+const late = new ApiError('not_answering', 'the Host did not answer')
+
+test('a wait asks again after a late answer, each time for what is left of its limit', async () => {
+  const done = await waiting('3600', (call) => (call === 4 ? 'succeeded' : call === 2 ? 'running' : late))
+  assert.deepEqual([done.status, done.stderr, JSON.parse(done.stdout || 'null')], [0, '', { id: 'work:1', status: 'succeeded' }])
+  assert.equal(done.limits.length, 4)
+  // Each call took 50 ms, so what is left shrinks from call to call.
+  for (let call = 1; call < done.limits.length; call++) assert.ok(done.limits[call]! < done.limits[call - 1]! - 0.04, done.limits.join(' '))
+
+  const silent = await waiting('1', () => late)
+  assert.deepEqual([silent.status, silent.stdout, silent.stderr], [1, '', 'not_answering: the Host did not answer\n'])
+  assert.ok(silent.limits.length > 1 && silent.seconds >= 1, `${silent.limits.length} calls in ${silent.seconds} s`)
+
+  const answeredOnce = await waiting('1', (call) => (call === 1 ? 'running' : late))
+  assert.deepEqual([answeredOnce.status, JSON.parse(answeredOnce.stdout || 'null')], [5, { id: 'work:1', status: 'running' }])
+
+  const stopped = await waiting('3600', (call) => (call === 1 ? 'running' : new ApiError('not_connected', 'no Host')))
+  assert.deepEqual([stopped.status, stopped.limits.length], [3, 2])
 })

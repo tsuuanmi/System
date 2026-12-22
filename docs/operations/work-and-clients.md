@@ -85,13 +85,42 @@ names no Work ID and says which of two steps gives it:
   repaired branch that has moved since would start a second Work. Find the Work
   as below.
 
-To find the Work, use `work.list`: among those admitted since the time the error
-gives, or earlier if the request was also sent before that, it is the one whose
-Task, named by `work.show` and read with `artifact.read`, is the one sent. A busy
-Host can take a while to admit it, so if none is there yet, look again; if it
-stays absent, ask the operator.
+To find the Work, use `work.list`, which gives the newest first,
+[in pages](../../packages/api/README.md#lists-in-pages): among those admitted since
+the time the error gives, or earlier if the request was also sent before that, it
+has the title sent (a row holds
+[at most its first 200 characters](../../packages/api/README.md#lists-in-pages)), and its Task, named by `work.show` and read with
+`artifact.read`, is the one sent. A busy Host can take a while to admit it, so if
+none is there yet, look again; if it stays absent, ask the operator.
 
 A `key` of your own on every submission makes the first step the right one.
+
+## Wait for a Work
+
+Run `system work wait --work <id> [--limit <seconds>]` to wait until a Work
+ends. The limit is positive seconds, may exceed 30 seconds, is at most
+31536000 (one year) and defaults to 3600 (one hour). The command repeats Host
+calls until that limit, prints only the final JSON object (`id`, `status`, and
+`reason` when present) on stdout, and exits 0 for `succeeded`, 4 for `failed`,
+or 5 when the limit passes with `running`. An unknown Work stays exit 1 and
+usage stays 2. A shell or client may run the command in the background and handle
+its completion.
+
+A call the Host answers too late (`not_answering`) is sent again until the limit.
+If no call was answered by then, the command exits 1 with `not_answering`;
+otherwise it gives the last answer. No Host, or a Host that stops while the
+command waits, ends it with exit 3. The Work goes on when the Host is back: run
+the same command again then.
+
+Through MCP, call `work_wait` with `{ "work": "<id>" }`. One call waits at most
+20 seconds and returns the same small object; if its status is `running`, call
+it again. The optional `limit` can shorten that call. A Work that already ended
+answers at once through either route. Both are read-only and safe to repeat;
+a disconnected client leaves no wait behind, and a Host stop does not await it.
+
+Waiting ends at the Work's terminal status. It does not wait for publication,
+which happens afterwards and can fail separately. Open `work_show` (command:
+`system work show --work <id>`) for the whole record, result, Check and publication.
 
 ## Ask for research
 
