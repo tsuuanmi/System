@@ -1203,6 +1203,14 @@ test('a stand-by Worker takes a step only when no regular Worker is left for it'
   const brainstorm = await finished((await work.submit({ task: { title: 'Idea', goal: 'Stand by.' }, workflow: 'brainstorm' })).work)
   assert.deepEqual(brainstorm.steps.map((step) => step.attempts.map((attempt) => attempt.worker)), [['first/1'], ['second/1'], ['first/1']], brainstorm.reason)
   ideas.forEach((remove) => remove())
+  // A provider that refused the text is no unused provider: the second idea goes to one that has an idea.
+  behave.worker = async (request, ref) => ref === 'second/1' ? refuse() : { status: 'succeeded', text: `Text of ${request.step}.` }
+  const refused = ['first/1', 'first/2', 'second/1'].map((ref) => registerWorker(ref, ['brainstorm.idea', 'brainstorm.synthesis']))
+  const both = await finished((await work.submit({ task: { title: 'Idea', goal: 'Too long for one.' }, workflow: 'brainstorm' })).work)
+  assert.equal(both.status, 'succeeded', both.reason)
+  assert.ok(both.steps.some((step) => step.attempts.some((attempt) => attempt.unavailable === 'too-long')), 'the refusing provider was asked')
+  refused.forEach((remove) => remove())
+  behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}.` })
 
   // By default a pool asks for one report of each regular provider, and of stand-by ones only when those are fewer than its `min`.
   const rest = ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']
