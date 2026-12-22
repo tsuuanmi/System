@@ -161,21 +161,27 @@ directory stay under `TMPDIR`.
 of a service manager before it restarts the Host, nor the size of a serving home:
 a scratch home holds a few Works. A Host that ends by itself is started again. When
 none is ready after 120 seconds, the value is the time waited and the source says
-the Host was not ready.
+the Host was not ready. When anything fails after a restart was measured, the value
+is the longest one seen, and the source says it is a lower bound and why.
 
-`lost-or-twice` adds three counts, read through `work.list`, `work.show` and the
+`lost-or-twice` adds four counts, read through `work.list`, `work.show` and the
 processes of the Workers:
 
 - Firings with no Work.
 - Firings whose Work had not ended 120 seconds after the restart.
 - Firings carried out twice: the Work was admitted again, a step succeeded twice, the
-  time before the kill included, or a Worker of the killed Host still ran once its
-  replacement had started. A retry of a Work that did not fail, and a Work of no
+  time before the kill included, a Worker of the killed Host still ran once its
+  replacement or the retry of its Work had started, or the Firing after the struck one
+  asked the same Question. A retry of a Work that did not fail, and a Work of no
   Firing, count here too.
+- Firings a kill struck with no succeeded Work in the end: the Work failed, and its
+  retry did not succeed or was not made. The stand-in answers again after each kill,
+  so the kill lost the Question.
 
-A Firing whose Work and retry both failed is not lost: the source gives their number
-beside the count. An outage of quota makes such Firings, because a Work with
-[no Worker left](../work/README.md) fails instead of waiting.
+A Firing that no kill struck whose Work failed is not lost: the source gives the number
+with a failed retry and the number with none beside the count. An outage of quota
+makes such Firings, because a Work with [no Worker left](../work/README.md) fails
+instead of waiting.
 
 The count does not see:
 
@@ -183,11 +189,15 @@ The count does not see:
   its number;
 - a due time passed over while no Host ran;
 - a run of a step that the Host did not record;
-- a Worker of the killed Host that ended between two looks, 50 milliseconds or more apart.
+- a Question asked again later than by the Firing after the struck one;
+- a Worker of the killed Host that ended between two looks, 50 milliseconds or more
+  apart, or that was not looked for: one is looked for from the restart until the next
+  Firing is answered.
 
 What a kill struck is read before the signal: the Schedule's state, the Work and its
 Worker's processes. A limit is unknown, with the reason, when a fault did not take
-place: no Work was running, or the first admission was not pending. When a kill was
+place: no Work was running, or the first admission was not pending. `recovery` is
+unknown only when no restart was measured. When a kill was
 not measured the other two faults are not tried, because `lost-or-twice` covers all
 three. A count above 0 is still given then, and its source says it is a lower bound.
 
@@ -203,6 +213,7 @@ holds an admission receipt across a cadence edit to check the Work and position.
 
 `tests/faults.test.ts` runs the faults command whole, stops it with each signal, and
 runs the exercise on Hosts made wrong as they load: they lose running Works, leave a
-Worker running, repeat a step or are never ready.
+Worker running, repeat a step, ask a Question again, never end a Work or are never
+ready.
 `tests/measure.test.ts` checks the case and absent-Host output. The real Host
 measurement is exercised in `packages/host/tests/work.test.ts` alongside prose Works.

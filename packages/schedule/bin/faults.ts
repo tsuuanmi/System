@@ -41,11 +41,13 @@ interface State { next: number; last?: { firing: number; work: string }; pending
 interface Struck {
   firing: number
   work: WorkView
-  /** A Worker of the killed Host was seen running after the next Host had started another in its place. */
+  /** A Worker of the killed Host was seen running after the next Host had started another in its place, or the retry of its Work. */
   beside: boolean
+  /** The next Firing was not waited for to the end, so a retry may still answer a failed Work. */
+  open?: boolean
 }
-/** What a fault left on its Host: the Firings the Schedule began, every Work the Host holds, and the Firings its kills struck. */
-export interface Observed { schedule: string; firings: readonly number[]; works: readonly WorkView[]; struck?: readonly Struck[] }
+/** What a fault left on its Host: the Firings the Schedule began, every Work the Host holds, the Firings its kills struck, and the title of the Question of each Work read, by Work ID. */
+export interface Observed { schedule: string; firings: readonly number[]; works: readonly WorkView[]; struck?: readonly Struck[]; asked?: Readonly<Record<string, string>> }
 /** What the kills showed, filled in as they go, so that a kill that could not be carried out hides nothing seen before it. */
 interface Kills { seconds: number[]; notReady?: string; seen?: Observed }
 
@@ -216,9 +218,10 @@ class ScratchHost {
     return state
   }
 
-  /** The first Firing after `after` whose Work, or whose retry, succeeded. */
-  answered(after = -1): Promise<number> {
+  /** The first Firing after `after` whose Work, or whose retry, succeeded. `look` is called at each look for it. */
+  answered(after = -1, look?: () => Promise<void>): Promise<number> {
     return this.until(`a Work of a Firing after ${after} that succeeded`, async () => {
+      await look?.()
       const { last } = this.state()
       return last && last.firing > after && (await this.ask('work.show', { work: last.work })).status === 'succeeded' ? last.firing : undefined
     })
@@ -235,10 +238,18 @@ class ScratchHost {
   }
   resume(): void { this.#settings(true) }
 
-  async observed(): Promise<Observed> {
+  /** The title of the Question a Work asks. */
+  async question(work: WorkView): Promise<string> {
+    const { text } = await this.ask('artifact.read', { artifact: work.task })
+    return (JSON.parse(text) as { title: string }).title
+  }
+
+  async observed(): Promise<Observed & { asked: Record<string, string> }> {
     await this.pause()
-    const { works } = await this.ask('work.list', {})
-    return { schedule: this.schedule, firings: [...this.#begun].sort((a, b) => a - b), works: await Promise.all(works.map(({ id }) => this.ask('work.show', { work: id }))) }
+    const { works: listed } = await this.ask('work.list', {})
+    const works = await Promise.all(listed.map(({ id }) => this.ask('work.show', { work: id })))
+    const asked = Object.fromEntries(await Promise.all(works.map(async (work) => [work.id, await this.question(work)] as const)))
+    return { schedule: this.schedule, firings: [...this.#begun].sort((a, b) => a - b), works, asked }
   }
 
   /** End every process of the Host, delete its directory and dismiss the guard. */
@@ -253,9 +264,10 @@ class ScratchHost {
  * Fault 1: the Host dies while a Work of its Schedule runs; the first time with the receipt of its admission pending, the
  * last time after a step of the Work succeeded. What ran is read before the signal: the next Host's record is what is tested.
  */
-async function killed(host: ScratchHost, kills: Kills, { running, first, next, readyMs }: Options): Promise<void> {
+async function killed(host: ScratchHost, kills: Kills, { running, first, next, readyMs, endMs }: Options): Promise<void> {
   const struck: Struck[] = []
   const works: WorkView[] = []
+  const asked: Record<string, string> = {}
   host.provider(ANSWERS)
   await host.start(first)
   await host.answered()
@@ -295,7 +307,8 @@ async function killed(host: ScratchHost, kills: Kills, { running, first, next, r
       kills.notReady = `the Host was not ready when the waiting ended, ${took.toFixed(1)} s after kill ${kill} of ${KILLS}: ${why}`
       throw new Error(kills.notReady)
     }
-    const one: Struck = { firing, work, beside: false }
+    const one: Struck = { firing, work, beside: false, open: true }
+    const alive = ({ pid, attempt }: (typeof workers)[number]) => isOf(attempt)(environmentOf(pid))
     let after: WorkView | undefined
     let late: unknown
     try {
@@ -303,25 +316,38 @@ async function killed(host: ScratchHost, kills: Kills, { running, first, next, r
         after = undefined
         if (!(await host.ask('work.list', {})).works.some(({ id }) => id === work.id)) return true
         const shown = after = await host.ask('work.show', { work: work.id })
-        one.beside ||= workers.some(({ pid, step, attempt }) =>
-          shown.steps.some(({ id, attempts }) => id === step && attempts.some((other) => other.id === attempt) && attempts.at(-1)!.id !== attempt) && isOf(attempt)(environmentOf(pid)))
+        one.beside ||= workers.some((worker) =>
+          shown.steps.some(({ id, attempts }) => id === worker.step && attempts.some((other) => other.id === worker.attempt) && attempts.at(-1)!.id !== worker.attempt) && alive(worker))
         return shown.status !== 'running' || undefined
-      })
+      }, endMs)
     } catch (error) {
       if (!(error instanceof NotSeen)) throw error
       late = error
     }
     struck.push(one)
     if (after) works.push(after)
-    kills.seen = { schedule: host.schedule, firings: struck.map((one) => one.firing), works, struck }
+    kills.seen = { schedule: host.schedule, firings: struck.map((one) => one.firing), works, struck, asked }
     const done = work.steps.filter((step) => step.state === 'succeeded').map((step) => step.id)
     say(`kill ${kill} of ${KILLS}: Work ${work.id} of Firing ${firing} was running${done.length > 0 ? ` after its step ${done.join(', ')} succeeded` : ''}${pending ? ' and its admission pending' : ''}; ready again after ${took.toFixed(1)} s; ${after
       ? `the Work ${after.status} after Attempts ${after.steps.flatMap((step) => step.attempts).map((attempt) => attempt.status).join(', ')}` : 'the next Host does not hold the Work'}${one.beside ? '; a Worker of the killed Host ran on beside its replacement' : ''}`)
     if (late) throw late
-    // A Host asks each Account for its quota before its first Work, and the stand-in would hang there too.
-    if (after?.status !== 'succeeded') await host.answered(firing)
+    // The next Firing is waited for after every kill: it shows which Question follows, and a retry comes before it.
+    // Before the next kill it also lets the Host ask each Account for its quota, where the stand-in would hang too.
+    const retryId = workOf(host.schedule, firing, true)
+    let retried = false
+    await host.answered(firing, async () => {
+      if (!(await host.ask('work.list', {})).works.some(({ id }) => id === retryId)) return
+      const retry = await host.ask('work.show', { work: retryId })
+      retried = true
+      one.beside ||= retry.steps.some((step) => step.attempts.length > 0) && workers.some(alive)
+    })
+    if (retried) works.push(await host.ask('work.show', { work: retryId }))
+    const { works: listed } = await host.ask('work.list', {})
+    for (const id of [work.id, workOf(host.schedule, firing + 1)].filter((id) => listed.some((other) => other.id === id))) asked[id] = await host.question(await host.ask('work.show', { work: id }))
+    one.open = false
   }
-  kills.seen = { ...await host.observed(), struck }
+  const observed = await host.observed()
+  kills.seen = { ...observed, struck, asked: { ...asked, ...observed.asked } }
 }
 
 /** Fault 2: every run of the provider fails. */
@@ -333,13 +359,11 @@ async function failing(host: ScratchHost): Promise<Observed> {
     return (await host.ask('host.status', {})).schedules[0]?.trouble?.find((one) => one.kind === 'failing')
   })
   const observed = await host.observed()
-  const asked = async (id: string) => {
+  const asked = (id: string) => {
     const view = observed.works.find((work) => work.id === id)
-    if (!view) return 'no Work'
-    const { text } = await host.ask('artifact.read', { artifact: view.task })
-    return `"${(JSON.parse(text) as { title: string }).title}", ${view.status}`
+    return view ? `"${observed.asked[id]}", ${view.status}` : 'no Work'
   }
-  say(`failing provider: Firing 0 asked ${await asked(workOf(host.schedule, 0))}; its retry asked ${await asked(workOf(host.schedule, 0, true))}; the Schedule showed ${trouble.kind} ("${trouble.message}"); Firing 1 asked ${await asked(workOf(host.schedule, 1))}`)
+  say(`failing provider: Firing 0 asked ${asked(workOf(host.schedule, 0))}; its retry asked ${asked(workOf(host.schedule, 0, true))}; the Schedule showed ${trouble.kind} ("${trouble.message}"); Firing 1 asked ${asked(workOf(host.schedule, 1))}`)
   return observed
 }
 
@@ -368,15 +392,19 @@ async function starved(host: ScratchHost): Promise<Observed> {
 const succeeded = (work: WorkView | undefined, step: string) => work?.steps.find((one) => one.id === step)?.attempts.filter((attempt) => attempt.status === 'succeeded').map((attempt) => attempt.id) ?? []
 
 /**
- * What was lost or done twice over the faults: the Firings with no Work or one that never ended, and those whose Work was
- * admitted twice, had a step succeed twice, the time before a kill included, or had a Worker of the killed Host beside its
- * replacement. A retry belongs to its Firing only when the first Work failed; a Work of no Firing counts too.
+ * What was lost or done twice over the faults. Lost: a Firing with no Work or one that never ended, and a Firing that a
+ * kill struck with no succeeded Work, its retry included. Twice: a Work admitted twice, a step that succeeded twice, the
+ * time before a kill included, a Worker of the killed Host beside its replacement or beside the retry, or a struck
+ * Question that the next Firing asked again. A retry belongs to its Firing only when the first Work failed; a Work of no
+ * Firing counts too.
  */
 export function lostOrTwice(observed: readonly Observed[]): { value: number; source: string } {
   let firings = 0
   let lost = 0
   let unended = 0
   let twice = 0
+  let dropped = 0
+  let unretried = 0
   let unanswered = 0
   for (const one of observed) {
     const works = new Map(one.works.map((work) => [work.id, work]))
@@ -387,17 +415,23 @@ export function lostOrTwice(observed: readonly Observed[]): { value: number; sou
       works.delete(id)
       works.delete(retryId)
       const kill = one.struck?.find((struck) => struck.firing === firing)
-      const again = kill !== undefined && (kill.beside || first?.admittedAt !== kill.work.admittedAt)
+      const next = one.asked?.[workOf(one.schedule, firing + 1)]
+      const again = kill !== undefined && (kill.beside || first?.admittedAt !== kill.work.admittedAt || (next !== undefined && next === one.asked?.[id]))
       const repeated = first?.steps.some(({ id }) => new Set([...succeeded(kill?.work, id), ...succeeded(first, id)]).size > 1)
         || retry?.steps.some(({ id }) => succeeded(retry, id).length > 1)
       if (!first) lost++
       else if (again || repeated || (retry && first.status !== 'failed')) twice++
       else if (first.status === 'running') unended++
-      else if (first.status === 'failed' && retry?.status !== 'succeeded') unanswered++
+      else if (first.status === 'failed' && retry?.status !== 'succeeded') {
+        if (kill) {
+          if (!kill.open) dropped++
+        } else if (retry) unanswered++
+        else unretried++
+      }
     }
     twice += works.size
   }
-  return { value: lost + unended + twice, source: `work.list and work.show of ${observed.length} scratch Hosts after their faults, and the Workers of each killed Host, ${firings} Firings: ${lost} with no Work, ${unended} whose Work did not end, ${twice} admitted or carried out twice; not counted: ${unanswered} whose Work was admitted once and failed, its retry too; not seen: a due time whose admission was refused, which leaves no Work, a due time passed over while no Host ran, a run of a step that the Host did not record, and an old Worker that ended between two looks` }
+  return { value: lost + unended + twice + dropped, source: `work.list and work.show of ${observed.length} scratch Hosts after their faults, and the Workers of each killed Host, ${firings} Firings: ${lost} with no Work, ${unended} whose Work did not end, ${twice} admitted or carried out twice, ${dropped} struck by a kill with no succeeded Work; not counted: ${unretried} that no kill struck whose Work failed and had no retry, ${unanswered} that no kill struck whose Work failed, its retry too; not seen: a due time whose admission was refused, which leaves no Work, a due time passed over while no Host ran, a run of a step that the Host did not record, a Question asked again later than by the Firing after the struck one, and a Worker of the killed Host that ended between two looks or was not looked for: one is looked for from the restart until the next Firing is answered` }
 }
 
 interface Options {
@@ -408,10 +442,12 @@ interface Options {
   next: readonly string[]
   /** How long a Host started after a kill may take to be ready. */
   readyMs: number
+  /** How long the Work a kill struck may take to end once a Host is ready again. */
+  endMs: number
 }
 
 /** Carry out the faults on scratch Hosts under a directory. */
-export async function exercise({ under = tmpdir(), signal = new AbortController().signal, running = { mode: 'hang' }, first = ['--import', holdAdmission], next = [], readyMs = WAIT_MS }: { under?: string; signal?: AbortSignal } & Partial<Options> = {}): Promise<Record<'recovery' | 'lost-or-twice', Measurement>> {
+export async function exercise({ under = tmpdir(), signal = new AbortController().signal, running = { mode: 'hang' }, first = ['--import', holdAdmission], next = [], readyMs = WAIT_MS, endMs = WAIT_MS }: { under?: string; signal?: AbortSignal } & Partial<Options> = {}): Promise<Record<'recovery' | 'lost-or-twice', Measurement>> {
   const reasons: string[] = []
   async function on<T>(name: string, fault: (host: ScratchHost) => Promise<T>): Promise<T | undefined> {
     let host: ScratchHost | undefined
@@ -429,16 +465,18 @@ export async function exercise({ under = tmpdir(), signal = new AbortController(
     }
   }
   const kills: Kills = { seconds: [] }
-  await on('the Host kill', (host) => killed(host, kills, { running, first, next, readyMs }))
+  await on('the Host kill', (host) => killed(host, kills, { running, first, next, readyMs, endMs }))
   const longest = () => Number(Math.max(...kills.seconds).toFixed(3))
-  const recovery: Measurement = kills.notReady !== undefined ? { value: longest(), source: `the time waited: ${kills.notReady}` }
-    : reasons.length > 0 ? { unknown: reasons[0]! }
-    : { value: longest(), source: `SIGKILL of a scratch Host while a Work of its Schedule ran, until host.status answered ready: the longest of ${kills.seconds.length} kills (${kills.seconds.map((one) => one.toFixed(1)).join(', ')} s), the first with an admission pending` }
   // Without every kill the count is at best a part, whatever the other faults show, so they are not tried.
   const others = reasons.length === 0 ? await Promise.all([on('the failing provider', failing), on('the Accounts out of quota', starved)]) : []
   const count = lostOrTwice([kills.seen, ...others].filter((one) => one !== undefined))
+  const atLeast = (source: string) => (reasons.length === 0 ? source : `at least, because a fault was not measured (${reasons.join('; ')}): ${source}`)
+  // A restart that was seen is kept whatever failed later, so that a slow one is not hidden.
+  const recovery: Measurement = kills.seconds.length === 0 ? { unknown: reasons[0]! }
+    : kills.notReady !== undefined ? { value: longest(), source: `a lower bound, the time waited: ${kills.notReady}` }
+    : { value: longest(), source: atLeast(`SIGKILL of a scratch Host while a Work of its Schedule ran, until host.status answered ready: the longest of ${kills.seconds.length} kills (${kills.seconds.map((one) => one.toFixed(1)).join(', ')} s), the first with an admission pending`) }
   // A part of the count is no value when it is 0; above 0 the losses it holds took place.
-  return { recovery, 'lost-or-twice': reasons.length === 0 ? count : count.value > 0 ? { ...count, source: `at least, because a fault was not measured (${reasons.join('; ')}): ${count.source}` } : { unknown: reasons.join('; ') } }
+  return { recovery, 'lost-or-twice': reasons.length === 0 || count.value > 0 ? { ...count, source: atLeast(count.source) } : { unknown: reasons.join('; ') } }
 }
 
 if (import.meta.main && process.argv[2] === 'guard') {

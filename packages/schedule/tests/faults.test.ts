@@ -76,19 +76,34 @@ describe('the faults command', { concurrency: 10 }, () => {
     assertGone(temporary)
   })
 
-  for (const { name, next, value, source } of [
+  /** A lost Attempt is not run again, so its Work fails and the Schedule retries it. */
+  const failsLost = wrong('/work/src/record.ts', 'step.attempts.filter(stoppedByHost).length === 1', 'false')
+  const leavesWorker = wrong('/work/src/processes.ts', 'if (!attempt) return false', 'return true')
+  for (const { name, options, value, source, recovery = /^SIGKILL .*longest of 3 kills/ } of [
     { name: 'loses the running Works at its start', value: 3, source: /2 with no Work, .*1 admitted or carried out twice/,
-      next: wrong('/work/src/index.ts', "const table = domain.table('work')", "const table = domain.table('work'); for (const [id, record] of [...table.entries()]) if (fold(record).view.status === 'running') await table.delete(id)") },
+      options: { next: wrong('/work/src/index.ts', "const table = domain.table('work')", "const table = domain.table('work'); for (const [id, record] of [...table.entries()]) if (fold(record).view.status === 'running') await table.delete(id)") } },
     { name: 'leaves the Worker of the killed Host running beside its replacement', value: 3, source: /0 with no Work, .*3 admitted or carried out twice/,
-      next: wrong('/work/src/processes.ts', 'if (!attempt) return false', 'return true') },
+      options: { next: leavesWorker } },
+    { name: 'leaves the Worker of the killed Host running beside the retry of its Work', value: 3, source: /3 admitted or carried out twice, 0 struck by a kill with no succeeded Work/,
+      options: { next: [...leavesWorker, ...failsLost] } },
     { name: 'runs a step again that had succeeded before the kill', value: 1, source: /0 with no Work, .*1 admitted or carried out twice/,
-      next: wrong('/work/src/record.ts', "attempt.status = 'lost'", "attempt.status = 'lost'; for (const other of view.steps) if (other.state === 'succeeded') other.state = 'pending'") },
+      options: { next: wrong('/work/src/record.ts', "attempt.status = 'lost'", "attempt.status = 'lost'; for (const other of view.steps) if (other.state === 'succeeded') other.state = 'pending'") } },
+    { name: 'submits the pending admission again under the next number', value: 1, source: /0 with no Work, .*1 admitted or carried out twice/,
+      options: { next: wrong('/schedule/src/index.ts', 'if (state.at !== plan.at) delete state.nextAt', 'if (state.at !== plan.at) delete state.nextAt; if (state.pending) { state.pending.firing++; state.next++ }') } },
+    // The Work of the first kill stays running, so the later kills and the other faults are not tried.
+    { name: 'never ends the Work it was killed under', value: 1,
+      source: /^at least, because a fault was not measured \(the Host kill: not seen within 5 s: the end of Work .* of 1 scratch Hosts .*1 whose Work did not end/,
+      recovery: /^at least, because a fault was not measured \(the Host kill: not seen .*longest of 1 kills/,
+      options: { next: wrong('/work/src/index.ts', 'if (stopped === true && !stopping.signal.aborted)', 'if (false)'), endMs: 5_000 } },
   ]) test(`lost-or-twice counts a Host that ${name}`, { timeout: 600_000 }, async t => {
     const { temporary } = site(t)
-    const { 'lost-or-twice': count } = await exercise({ under: temporary, next })
+    const limits = await exercise({ under: temporary, ...options })
+    const count = limits['lost-or-twice']
     assert.ok('value' in count, JSON.stringify(count))
     assert.equal(count.value, value, count.source)
     assert.match(count.source, source)
+    assert.ok('value' in limits.recovery && limits.recovery.value > 0, JSON.stringify(limits.recovery))
+    assert.match(limits.recovery.source, recovery)
     assertGone(temporary)
   })
 
@@ -101,7 +116,7 @@ describe('the faults command', { concurrency: 10 }, () => {
     const { recovery, 'lost-or-twice': count } = await exercise({ under: temporary, readyMs: 5_000, next: ['--import', `data:text/javascript,${code}`] })
     assert.ok('value' in recovery, JSON.stringify(recovery))
     assert.ok(recovery.value >= 5 && recovery.value < (performance.now() - from) / 1000, `${recovery.value} seconds`)
-    assert.match(recovery.source, /was not ready when the waiting ended/)
+    assert.match(recovery.source, /^a lower bound, the time waited: the Host was not ready when the waiting ended/)
     assert.match((count as { unknown: string }).unknown, /was not ready/)
     assertGone(temporary)
   })
@@ -175,5 +190,20 @@ describe('the faults command', { concurrency: 10 }, () => {
     assert.equal(lostOrTwice([{ schedule: 'drill', firings: [0], works: [other], struck }]).value, 1, 'a success from before the kill that the next Host dropped')
     assert.equal(count(first, second, work('schedule/drill/0/retry', 'failed', 'failed')).value, 1)
     assert.equal(count(first, second, work('another key', 'succeeded', 'succeeded')).value, 1)
+    const failedRetry = work('schedule/drill/1/retry', 'failed', 'failed')
+    assert.match(count(first, second, failedRetry).source, /0 that no kill struck whose Work failed and had no retry, 1 that no kill struck whose Work failed, its retry too/)
+    assert.match(count(first, second).source, /1 that no kill struck whose Work failed and had no retry, 0 that no kill struck whose Work failed, its retry too/)
+    // A Firing that a kill struck and that has no succeeded Work in the end is lost.
+    const hit = (open: boolean, ...works: WorkView[]) => lostOrTwice([{ schedule: 'drill', firings: [1], works, struck: [{ firing: 1, work: second, beside: false, open }] }])
+    for (const lost of [hit(false, second), hit(false, second, failedRetry)]) {
+      assert.equal(lost.value, 1, lost.source)
+      assert.match(lost.source, /1 struck by a kill with no succeeded Work; not counted: 0 .* 0 /)
+    }
+    assert.equal(hit(false, second, work('schedule/drill/1/retry', 'succeeded', 'succeeded')).value, 0)
+    assert.equal(hit(true, second).value, 0, 'its retry was not waited for, so it is not known to be lost')
+    // The Firing after a struck one asks the next Question.
+    const asked = (title: string) => lostOrTwice([{ schedule: 'drill', firings: [0], works: [first], struck: [{ firing: 0, work: first, beside: false }],
+      asked: { [workIdOf('schedule/drill/0')]: 'Question a', [workIdOf('schedule/drill/1')]: title } }]).value
+    assert.deepEqual([asked('Question a'), asked('Question b')], [1, 0])
   })
 })
