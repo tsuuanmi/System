@@ -70,8 +70,8 @@ const system = (home: string, ...args: string[]) => spawnSync(process.execPath, 
 const exited = (child: ChildProcess) => new Promise<number | null>((done) => (child.exitCode !== null || child.signalCode !== null ? done(child.exitCode) : child.once('exit', (code) => done(code))))
 
 /** Start `host serve`, or the serving command given, and wait until it listens. */
-async function serve(t: TestContext, home: string, command = ['serve'], heard: (line: string) => void = () => {}): Promise<ChildProcess> {
-  const child = spawn(process.execPath, [launcher, ...command], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+async function serve(t: TestContext, home: string, command = ['serve'], heard: (line: string) => void = () => {}, node: string[] = []): Promise<ChildProcess> {
+  const child = spawn(process.execPath, [...node, launcher, ...command], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
   let stderr = ''
   child.stderr.on('data', (chunk) => (stderr += chunk))
   t.after(async () => {
@@ -87,6 +87,9 @@ async function serve(t: TestContext, home: string, command = ['serve'], heard: (
   })
   return child
 }
+
+/** The processes whose command line matches, as the machine sees them: a process of an Attempt knows itself by another ID. */
+const matching = (pattern: string) => spawnSync('pgrep', ['-f', '--', pattern], { encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean)
 
 async function finished(home: string, work: string): Promise<Result<'work.show'>> {
   for (let waited = 0; waited < 120_000; waited += 50) {
@@ -251,10 +254,9 @@ test('a Host killed under a running Attempt settles it, replaces its Account in 
   await exited(first)
   await assert.rejects(call(socketPath(home), 'work.show', { work: receipt.work }), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
 
-  for (const pid of JSON.parse(readFileSync(pids, 'utf8')) as number[]) {
-    process.kill(pid, 0)
-    assert.ok(!readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.startsWith('Z'), 'the Attempt outlived the killed Host')
-  }
+  // The settings file is on the command line of the CLI, the file `pids` on that of the process it started.
+  const attempt = [join(dir, 'attempts'), pids]
+  for (const pattern of attempt) assert.notDeepEqual(matching(pattern), [], 'the Attempt outlived the killed Host')
   await serve(t, home)
   const ended = await finished(home, receipt.work)
   assert.equal(ended.status, 'succeeded', ended.reason)
@@ -278,13 +280,60 @@ test('a Host killed under a running Attempt settles it, replaces its Account in 
   assert.equal(branchOf(repo, view.id), view.candidate!.commit)
   assert.equal(git(repo, 'for-each-ref', '--format=%(refname)', 'refs/heads/system/'), `refs/heads/system/${view.id}`)
   assert.equal(git(repo, 'ls-remote', 'origin', 'refs/heads/system/*'), `${view.candidate!.commit}\trefs/heads/system/${view.id}`)
-  for (const pid of JSON.parse(readFileSync(pids, 'utf8')) as number[]) {
-    let running = false
-    try { running = !readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1]!.startsWith('Z') } catch {}
-    assert.equal(running, false, `the new Host ended process ${pid}`)
-  }
+  for (const pattern of attempt) assert.deepEqual(matching(pattern), [], 'the new Host ended every process of the lost Attempt')
   const next = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
   assert.equal((await finished(home, next.work)).status, 'succeeded')
+})
+
+test('a command of an Attempt and of a Check that kills by name reaches no process of another Attempt, of a running Check or of the Host, and the next Host ends what a killed one left of them', { timeout: 240_000 }, async (t) => {
+  const { dir, home, repo } = site(t, [1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })), 3)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: stand-in\n  TOKEN_2: another\n', { mode: 0o600 })
+  // No other process of the machine has it: the title of the Host, and an argument of the two processes started below.
+  const name = `system-named-${process.pid}-${Date.now()}`
+  const kill = ['pkill', '-KILL', '-f', name]
+  const [checking, attempting, killed, release] = ['checking', 'attempting', 'killed', 'release'].map((file) => join(dir, file)) as [string, string, string, string]
+  // Scripts, so that no shell has the name on its own command line.
+  const start = `"${process.execPath}" -e 'setTimeout(() => {}, 100_000)' ${name} > /dev/null 2>&1 &`
+  const script = (file: string, text: string) => (writeFileSync(join(dir, file), text), join(dir, file))
+  const check = script('check.sh', `${kill.join(' ')}\necho $? > ${checking}\n${start}\nuntil [ -e ${release} ]; do sleep 0.1; done\n`)
+  const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
+  settings[0].config.workspaces[0].check.run = `sh ${check}`
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
+  const hostProcess = await serve(t, home, ['serve'], undefined, [`--title=${name}`])
+  const submit = async (words: string, plan: object) => (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, ...plan }) })).work
+  const written = async (file: string) => {
+    for (let waited = 0; waited < 30_000; waited += 50) {
+      const text = existsSync(file) ? readFileSync(file, 'utf8').trim() : ''
+      if (text) return text
+      await new Promise((wake) => setTimeout(wake, 50))
+    }
+    throw new Error(`${file} was not written`)
+  }
+
+  const works = [await submit('Be checked.', {})]
+  assert.equal(await written(checking), '1', 'the Check finds no process of the name')
+  works.push(await submit('Stay at work.', { run: ['sh', script('attempt.sh', start)], ran: attempting, until: release }))
+  await written(attempting)
+  const before = matching(name)
+  assert.ok(before.includes(String(hostProcess.pid)) && before.length === 3, `the Host, the Check and the Attempt each have a process of the name: ${before}`)
+  works.push(await submit('Kill by name.', { run: kill, ran: killed, until: release }))
+  assert.equal(await written(killed), '1', 'the Attempt finds no process of the name')
+  assert.deepEqual(matching(name), before, 'every process of the name still runs')
+
+  // The commands are not released yet, so only a Host can end them.
+  hostProcess.kill('SIGKILL')
+  await exited(hostProcess)
+  const left = matching(name)
+  assert.equal(left.length, 2, 'the Check and the Attempt outlived the killed Host')
+  await serve(t, home)
+  for (let waited = 0; matching(name).some((pid) => left.includes(pid)) && waited < 30_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
+  assert.deepEqual(matching(name).filter((pid) => left.includes(pid)), [], 'the new Host ended them')
+  writeFileSync(release, '')
+  for (const work of works) {
+    const view = await finished(home, work)
+    assert.deepEqual([view.status, view.check?.verdict], ['succeeded', 'pass'], view.reason)
+  }
+  assert.deepEqual(matching(name), [], 'what a command left running ended with it')
 })
 
 test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can', { timeout: 120_000 }, async (t) => {
@@ -341,7 +390,7 @@ test('host scratch serves only the Accounts named, on a home and a repository of
 })
 
 test('brainstorm and research Works store their final texts and supply the earlier texts', { timeout: 240_000 }, async (t) => {
-  const { home, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis'] }])
+  const { home, dir } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis', 'research.investigate', 'research.synthesis', 'findings.sort'] }])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   // A second Account, so the research pool has the two it needs.
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
@@ -404,6 +453,18 @@ test('brainstorm and research Works store their final texts and supply the earli
   const told = (await call(socketPath(home), 'artifact.read', { artifact: synthesis.attempts[0]!.prompt! })).text
   assert.match(told, /Text of step idea-a:\nFirst proposal\./)
   assert.match(told, /Text of step idea-b:\nSecond proposal\./)
+  // sort reads only what its Task gives: no repository, and an empty directory to work in.
+  const saw = join(dir, 'sort-saw.json')
+  const sorting = await client.call('work_submit', { workflow: 'sort', task: { title: 'Sort the results.', goal: `One finding a line.\nFAKE ${JSON.stringify({ mode: 'text', text: 'T/F1 known.', out: saw })}`, known: 'T/F1 waiting: exports are JSON only.', results: 'Question one (w-1): export CSV.', context: 'Exports are files.' } })
+  assert.equal(sorting.isError, undefined, JSON.stringify(sorting.content))
+  const sorted = await finished(home, sorting.structuredContent.work)
+  assert.equal(sorted.status, 'succeeded', sorted.reason)
+  assert.deepEqual(sorted.steps.map(step => [step.id, step.attempts.map(attempt => attempt.worker)]), [['sort', ['claude-code/1']]])
+  assert.equal((await client.call('artifact_read', { artifact: sorted.result })).structuredContent.text, 'T/F1 known.')
+  const inside = JSON.parse(readFileSync(saw, 'utf8'))
+  assert.deepEqual([inside.entries, inside.git], [[], false], 'the step works in an empty directory')
+  const at = ['context:\nExports are files.', 'known:\nT/F1 waiting: exports are JSON only.', 'results:\nQuestion one (w-1): export CSV.'].map(part => inside.prompt.indexOf(part))
+  assert.ok(at[0]! >= 0 && at[0]! < at[1]! && at[1]! < at[2]!, `context, known, then results: ${at}`)
   let fetched = 0
   const page = createServer((_req, res) => { fetched++; res.setHeader('content-type', 'text/plain'); res.end('Local supporting words.') })
   await new Promise<void>(done => page.listen(0, '127.0.0.1', done))

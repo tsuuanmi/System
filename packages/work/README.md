@@ -20,8 +20,8 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis and a citation gate; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `engineering`: the limits of a running system, measured, explained and judged. |
-| `src/processes.ts` | Process settlement shared by Worker adapters and the Check runner through `@system/work/processes`. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis and a citation gate; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `sort`: research results in the Task merged into findings, with no repository; `engineering`: the limits of a running system, measured, explained and judged. |
+| `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
 
 ## Config
@@ -306,8 +306,11 @@ An admission creates its record itself, so it does not wait for the lane, which
 may be asking a Worker for its quota. Admissions read repositories and the git
 host side by side and record one at a time, so one key makes one Work.
 Ownership comes from records and active execution in this process, with no second
-ledger. `waiting` names what is full: `a slot: n of m taken`,
-`an Account: <login> runs k of k Attempts`, or `a Check: k of k running`.
+ledger. What a record folds to is kept until the record is replaced, and the list of
+running Attempts until a record or the Workers change, so a pass of the lane costs
+what the unfinished Works cost, however many ended Works are stored. `waiting` names
+what is full: `a slot: n of m taken`, `an Account: <login> runs k of k Attempts`, or
+`a Check: k of k running`.
 An earlier Host's unconfirmed Attempt is named when it prevents progress.
 
 No free Slot, full untried capable Accounts, a missing capable Worker, or the full
@@ -413,7 +416,7 @@ A Workflow has one of two kinds: every step is a Worker that produces a text
 refused. A prose Workflow has no Check step.
 
 `work.submit` takes `workflow: development` (the default), `brainstorm`, `review`,
-`investigate`, `research`, `attest` or `engineering`.
+`investigate`, `research`, `attest`, `sort` or `engineering`.
 [`brainstorm.yml`](workflows/brainstorm.yml), version 2, runs `idea-a` and `idea-b`
 with capability `brainstorm.idea`, each committing to one proposal, then
 `synthesis` with capability `brainstorm.synthesis`, reading both proposals and
@@ -484,6 +487,15 @@ address, or says that its source contradicts it, does not support it or could no
 each kind and ends with the claims that did not hold. Step `citations`, with `citations.gate`, reads it: words absent from
 an opened page fail the Work, as in `research`. One Worker answers, the one [Routing](#routing) picks; the report itself is
 not rewritten.
+
+**Sorting results into findings.** [`sort.yml`](workflows/sort.yml), version 1, merges what repeats in research results
+and says what is new. Its Task requires `title` (line), `goal` (text: how to sort and the exact form of the answer),
+`known` (text: the findings already listed, one a line with ID and state) and `results` (text: the results to sort, each
+under its Question and Work ID), with optional `context` (text) and `constraints` (list). Its one step, `sort`, with
+capability `findings.sort`, reads no repository and works in an empty directory, so any Worker that produces a text can
+offer it, a website one too: the Task can go to outside websites. No Account offers it by default
+([setup](../../docs/operations/setup.md#let-an-account-sort-research-results)). The result is the Worker's text; the Host
+reads nothing in it.
 
 **A research round.** `round` is the number of the round's pull request, written as digits with no leading zero or as a
 whole number from 1 up that is exact; anything else is refused with "expected the number of the round's pull request,

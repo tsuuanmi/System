@@ -32,7 +32,7 @@ Owner: `docs/decisions/ADR-0009-development-phase.md`.
 
 ## 2. What may a Task say?
 
-- A `research`, `attest` or `brainstorm` Task can go to outside websites. Put nothing private or sensitive in
+- A `research`, `attest`, `sort` or `brainstorm` Task can go to outside websites. Put nothing private or sensitive in
   it: no internal names, customer data or unpublished code. With `project`, its Memory goes along.
 - A `development` Task is shown whole on its pull request, which may be public.
 - No Task holds a secret. Name a credential; never paste it.
@@ -50,11 +50,14 @@ The Worker does not see this conversation. It has the Task, the Project's Memory
 | `investigate` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints` | `repository`, maybe `ref` |
 | `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` | `project` required with `round`, otherwise optional |
 | `attest` | `title`, `report` | `decides`, `context`, `constraints` | maybe `project` |
+| `sort` | `title`, `goal`, `known`, `results` | `context`, `constraints` | maybe `project` |
 | `brainstorm` | `title`, `goal` | `context`, `constraints` | maybe `project` |
 | `engineering` | `title`, `case`, `since`, `until` | `context` | `repository`, maybe `ref` |
 | `review` | `title`, `reviews` (a Work ID) | `context` | neither `repository` nor `ref` |
 
 `decides` is what the answer would change; `evidence` is what counts as an answer and what does not.
+`sort` merges `results` into findings against `known` (one a line with ID and state) and reads no repository;
+`goal` says how to sort and the exact form of the answer.
 `round` is a pull request number; it needs a `project` whose workspace has a pull request destination.
 When the Work succeeds, the Host posts its result on that pull request, which may be public.
 `engineering` fits the question whether a running system keeps the limits of `cases/<case>.yml`, from `since` to `until`.

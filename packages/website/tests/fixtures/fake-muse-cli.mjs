@@ -4,13 +4,13 @@
 // refused (the gateway refuses the request), usage (the command refuses its arguments),
 // 401/403 (the gateway refuses the login), 408/409/429 (a gateway timeout, conflict or Account limit),
 // preamble (the first reply only announces the work; the answer comes as a later message) and unfinished (it never comes).
-import { appendFileSync, readFileSync, statSync } from 'node:fs'
+import { appendFileSync, readdirSync, readFileSync, statSync } from 'node:fs'
 const [command, ...rest] = process.argv.slice(2)
 const mode = process.env.MUSE_FAKE ?? 'ok'
 const cookies = `${process.env.HOME}/.config/muse-cli/cookies.txt`
 let cookie = null
 try { cookie = { text: readFileSync(cookies, 'utf8'), mode: (statSync(cookies).mode & 0o777).toString(8) } } catch {}
-appendFileSync(process.env.MUSE_FAKE_LOG, JSON.stringify({ command, rest, home: process.env.HOME, cookie, env: Object.keys(process.env).sort() }) + '\n')
+appendFileSync(process.env.MUSE_FAKE_LOG, JSON.stringify({ command, rest, home: process.env.HOME, cookie, processes: readdirSync('/proc').filter(name => /^\d+$/.test(name)).length, env: Object.keys(process.env).sort() }) + '\n')
 if (mode === 'auth') { process.stderr.write('auth error: hatch_sess refused\n'); process.exit(2) }
 if (['401', '403'].includes(mode)) { process.stderr.write(`gateway error: gateway status=${mode} payload='{"error":{"code":"unauthorized"}}'\n`); process.exit(3) }
 if (command === 'session-start') { console.log(JSON.stringify({ session_id: 'side-7', title: 'System' }, null, 2)); process.exit(0) }

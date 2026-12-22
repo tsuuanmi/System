@@ -164,7 +164,9 @@ A case that is missing, is no YAML, has an unknown or missing field, repeats a l
 both of `max` and `min` fails the Attempt before any command runs, with a reason that names the file and the field. So
 does a Task whose `since` and `until` are not ISO times with a zone, in that order.
 
-`measure` and `faults` run their command with `/bin/sh -c` in a checkout of the pinned commit:
+`measure` and `faults` run their command with `/bin/sh -c` in a checkout of the pinned commit, in a
+[process namespace](../runtime/README.md#the-process-namespace) of its own. A trial namespace is made first: when that
+fails, the step fails with `no process namespace can be made`, the command does not run and the case gets no verdict.
 
 | The command gets | `measure` | `faults` |
 | --- | --- | --- |
@@ -190,6 +192,9 @@ processes that could not be ended, printed no JSON object on its last line or na
 the last 64 KiB of stdout are kept: when they do not hold the line break before the last line, that line may have been
 cut, and every limit is `unknown` too. None of these fails the step.
 
+A command ended by its own signal is shown as [a Check is](#what-a-run-does): `failure` reads
+`ended with exit status 137, as of a command ended by SIGKILL`.
+
 `verdict` returns its verdict and table first: each limit with its value, source and `met`, `broken` or `not measured`.
 The text of `report` follows as written, under a line that says a Worker wrote it. A value equal to its bound is met.
 When both commands measured a limit, the value that breaks it counts. A command failed as a whole when it did not end
@@ -203,25 +208,32 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 
 | Field | Meaning |
 | --- | --- |
-| `sandbox` | Default `false`. `true` runs the Check under bubblewrap; the fields below `env` take effect only then. |
+| `sandbox` | Default `false`. `true` runs the Check under bubblewrap's containment; the fields below `env` take effect only then. |
 | `env` | Extra variables for the Check. It may not set `HOME`, `PATH` or `CI`. |
 | `readable` | Absolute paths bound read-only after the hiding. |
 | `writable` | Absolute paths bound read-write, for example a package cache. |
 | `network` | Default `true`. `false` gives the Check a network namespace with only `lo`. |
 | `hide` | More roots to replace by an empty directory. Always hidden: the operator's home directory, the Host home and the operator's runtime directory (`/run/user/<uid>`: the session bus and key agents). |
-| `bwrap` | The bubblewrap executable. Default `bwrap`. |
+| `bwrap` | The bubblewrap executable of the containment. Default `bwrap`. |
 
 ## What a run does
 
 1. Makes a scratch directory (`system-check-*` under the system temp directory, mode 0700), and a linked worktree of the
    subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit.
 2. With `sandbox: true`: builds the policy, and runs `/bin/true` under the same arguments. If `bwrap` is missing or that fails, the run rejects
-   and the command never runs unconfined.
+   and the command never runs unconfined. With `sandbox: false` the same trial is made of the process namespace alone, so a
+   bubblewrap that fails gives no Verdict.
 3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, in a small script that also waits for every
-   process holding the output, inside bubblewrap when the sandbox is on. The environment is nothing of the Host's, then
+   process holding the output, inside the containment when the sandbox is on, and else in a
+   [process namespace](../runtime/README.md#the-process-namespace) of its own: the Check cannot see or signal a process of
+   an Attempt, of another Check or of the Host, and none of them but the Host can reach it. That is no file or network
+   containment. The commands of a case (`measure`, `faults`) run in one too; `measure` still reads the serving Host over its socket. The environment is nothing of the Host's, then
    `PATH` (the Host's), `HOME` (`<scratch>/home` with the sandbox on, the operator's otherwise), `LANG`, `CI=1`, `SYSTEM_CHECK_NAME` and the config `env`.
 4. Keeps the last 16 KiB of each stream. `timedOut` is true when the backstop (limit + 20 s) fired or the status is 124.
    A command that ignores the interrupt is killed after 10 s with status 137 and is not `timedOut`.
+   A command ended by its own signal gives the exit status 128 and the signal's number, and no `signal`, as a shell does:
+   the reason of the Attempt reads `exit status 137, as of a command ended by SIGKILL`. A command that exits with such a
+   status by itself reads the same. `signal` is set only when the signal reached bubblewrap itself.
 5. Removes the worktree (and its registration) and the scratch directory, also after a failure or an abort. An abort of
    `request.signal` stops the command and rejects with the signal's reason. A checkout that fails or a containment that
    cannot be established rejects too: that is no result.
@@ -236,6 +248,8 @@ With `sandbox: true`:
   directory (so `git` works in the linked worktree), and `readable`.
 - Read-write: the scratch directory (the checkout and the Check's `HOME`) and `writable`.
 - Its own PID namespace; it dies with its parent; the working directory is the checkout.
+
+With `sandbox: false` the Check has its own PID namespace, and none of the rest.
 
 Not enforced:
 
@@ -283,7 +297,8 @@ On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4,
 
 - The suite: pass, hidden roots, write and read policy, `git status` in the linked checkout, environment, time-out, output
   tail, abort and cleanup, the Check row registration. Citation tests cover parsing, public addresses, fetching, Verdicts and Worker registration.
-  Engineering tests cover the case file, what counts as measured, the table and the end of a command's processes.
+  Engineering tests cover the case file, what counts as measured, the table, a namespace that cannot be made and the
+  end of a command's processes.
 - This repository's own Check on commit `9bcacaa`, `corepack pnpm install --frozen-lockfile && node --run check`, with the
   default config (`{}`): exit 0 in 14.5 s with an empty home (everything downloaded). With the cache config above, 12.7 s
   the first time and 10.6 s the second; the tests are 6 s of that.
@@ -309,7 +324,7 @@ the controller retains ownership and retries.
 
 ### Known limits
 
-A process that clears its environment is invisible to the mark.
+A process that clears its environment is invisible to the mark; it ends with the process namespace it is in.
 Settlement requires Linux `/proc`; without it the answer is false. A process that
 hides its environment from its own user is not seen. This mark is cleanup
 identity, not containment against a hostile process.
