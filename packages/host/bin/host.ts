@@ -4,10 +4,11 @@
  * library starts Cordis, mounts the Loader on the file and waits for the rows. `check` reports the rows and exits;
  * `serve` keeps the Host running and answers clients on a socket in the Host home. `unit` and `update` boot nothing in
  * this process: `unit` prints the systemd unit that runs `serve`, and `update` installs a release into the Host home and
- * switches the Host to it.
+ * switches the Host to it. `scratch` serves like `serve`, on a temporary home and repository it removes when it stops.
  */
 import { mkdirSync, realpathSync } from 'node:fs'
 import { join, resolve } from 'node:path'
+import { parseArgs } from 'node:util'
 import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { perform } from '@system/api'
 import { hostHome, serve, socketPath } from '@system/api/socket'
@@ -15,6 +16,7 @@ import { handlers } from '../src/handlers.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
 import { acquireLock, LockHeld } from '../src/lock.ts'
 import { unitLauncher, update, UpdateFailed } from '../src/release.ts'
+import { limitWorks, prepareScratch, ScratchRefused, type Scratch } from '../src/scratch.ts'
 import { followSettings } from '../src/settings.ts'
 import { unitText } from '../src/unit.ts'
 
@@ -24,6 +26,9 @@ const USAGE = `usage: host check    boot the Profile, print the state of every r
        host unit     print the systemd user unit that runs serve from this checkout or install, and exit
        host update [--to <rev>]
                      install a release (origin/main, or <rev>) in the Host home and switch the Host to it
+       host scratch --accounts <ref>[,<ref>...] [--works <n>]
+                     serve this code on a temporary home and repository, with only these Accounts of the Host home and
+                     at most <n> Works, and remove both when stopped
 `
 const PROFILE = resolve(import.meta.dirname, '..', 'cordis.yml')
 /** A Host that cannot finish stopping in this long exits anyway; the Attempt it leaves is marked lost at the next boot. */
@@ -35,8 +40,18 @@ const ROOT = realpathSync(resolve(import.meta.dirname, '..', '..', '..'))
 const args = process.argv.slice(2)
 const command = args[0]
 const to = args[1] === '--to' ? args[2] : undefined
-const shaped = command === 'update' ? args.length === 1 || (args.length === 3 && to !== undefined) : args.length === 1
-if (!shaped || (command !== 'check' && command !== 'serve' && command !== 'unit' && command !== 'update')) {
+/** What `scratch` was asked for; undefined when it was asked wrongly. */
+const trial = (() => {
+  if (command !== 'scratch') return undefined
+  try {
+    const { values } = parseArgs({ args: args.slice(1), options: { accounts: { type: 'string' }, works: { type: 'string' } } })
+    const accounts = values.accounts?.split(',') ?? []
+    if (accounts.length === 0 || accounts.includes('') || (values.works !== undefined && !/^[1-9]\d*$/.test(values.works))) return undefined
+    return { accounts, works: values.works === undefined ? Infinity : Number(values.works) }
+  } catch { return undefined }
+})()
+const shaped = command === 'scratch' ? trial !== undefined : command === 'update' ? args.length === 1 || (args.length === 3 && to !== undefined) : args.length === 1
+if (!shaped || (command !== 'check' && command !== 'serve' && command !== 'unit' && command !== 'update' && command !== 'scratch')) {
   process.stderr.write(USAGE)
   process.exit(2)
 }
@@ -65,6 +80,22 @@ if (command === 'update') {
   }
 }
 
+let scratch: Scratch | undefined
+const interrupted = () => process.exit(1)
+if (trial) {
+  try {
+    scratch = await prepareScratch(hostHome(), PROFILE, trial.accounts)
+  } catch (error) {
+    process.stderr.write(`host scratch: ${error instanceof ScratchRefused ? error.message : (error as Error).stack ?? String(error)}\n`)
+    process.exit(1)
+  }
+  // Whatever ends this process, a failed boot included, takes the scratch home with it.
+  process.on('exit', scratch.remove)
+  process.on('SIGTERM', interrupted)
+  process.on('SIGINT', interrupted)
+  process.env.SYSTEM_HOME = scratch.home
+}
+
 // Never DSH's default home, which another DSH installation may own.
 const home = hostHome()
 mkdirSync(home, { recursive: true, mode: 0o700 })
@@ -79,7 +110,7 @@ const lock = await acquireLock(home, 'Host').catch((error: unknown) => {
 })
 
 // The operator's own settings: a list of patches over the Profile, in DSH's patch format. Absent is fine; unreadable stops the boot.
-const overrides = loadOptionalPatches(NAME, join(home, 'cordis.patch.yml')) ?? []
+const overrides = scratch?.patches ?? loadOptionalPatches(NAME, join(home, 'cordis.patch.yml')) ?? []
 const ctx = await boot(NAME, PROFILE, overrides)
 const report = readiness(ctx.get('loader') as LoaderView | undefined)
 
@@ -96,17 +127,20 @@ if (!report.ready) {
 }
 // Every Worker is mounted before an overdue Schedule asks admission.
 ctx.schedule.start()
-const settings = followSettings(ctx, PROFILE, join(home, 'cordis.patch.yml'), overrides)
+// A scratch Host has no settings file to follow: it keeps what it booted with.
+const settings = scratch ? undefined : followSettings(ctx, PROFILE, join(home, 'cordis.patch.yml'), overrides)
+const answers = handlers(ctx, ROOT, settings?.status ?? (() => ({ pendingRestart: [] })))
+const operations = trial ? limitWorks(answers, trial.works) : answers
 const path = socketPath(home)
-const served = await serve(path, (name, params) => perform(handlers(ctx, ROOT, settings.status), name, params))
-process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid })}\n`)
+const served = await serve(path, (name, params) => perform(operations, name, params))
+process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository } : {}) })}\n`)
 
 let stopping = false
 async function stop(): Promise<void> {
   if (stopping) return
   stopping = true
   setTimeout(() => process.exit(1), STOP_LIMIT_MS).unref()
-  await settings.stop()
+  await settings?.stop()
   const schedulesStopped = ctx.schedule.stop()
   await served.close()
   await schedulesStopped
@@ -118,3 +152,5 @@ async function stop(): Promise<void> {
 }
 process.on('SIGTERM', () => void stop())
 process.on('SIGINT', () => void stop())
+process.off('SIGTERM', interrupted)
+process.off('SIGINT', interrupted)
