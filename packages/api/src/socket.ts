@@ -113,15 +113,30 @@ export async function serve(path: string, handle: (operation: string, params: un
 
 /**
  * Ask the Host listening on `path` for one operation. No Host there is `not_connected`. No reply in time is
- * `not_answering`: the Host may still have carried the request out, so reopen the Work before sending a write again.
+ * `not_answering`: the Host may still have carried the request out, so reopen the Work before sending a write again. For
+ * `work.submit` the message says how to get the Work ID.
  */
 export function call<N extends OperationName>(path: string, name: N, params: Input<N>, options: { timeoutMs?: number } = {}): Promise<Result<N>> {
   return request(path, name, params, options.timeoutMs ?? 30_000) as Promise<Result<N>>
 }
 
+/**
+ * What a caller does when `work.submit` is answered too late. No Work ID is named: only the Host derives one. Without a
+ * `key` it derives the key from the request and the commit it reads, so the same request is the same Work only when that
+ * commit cannot have moved: a full commit ID as `ref`, or no repository and no pull request.
+ */
+function afterLateSubmit(params: unknown, sentAt: string): string {
+  const { key, ref, repository, task } = (params ?? {}) as Partial<Input<'work.submit'>>
+  const same = key !== undefined || (task?.reviews === undefined && task?.repairs === undefined && (repository === undefined || /^[0-9a-f]{40}$/.test(ref ?? '')))
+  return same
+    ? 'it may still have admitted the Work. Send exactly the same request again: the Host answers with its Work ID, and it stays one Work'
+    : `it may still have admitted the Work. Do not send it again: it has no key and what it names may have moved, which would start a second Work. Find the ID with work.list: among the Works admitted since ${sentAt} (or earlier, if you had sent this request before), yours is the one whose Task, named by work.show and read with artifact.read, is the one you sent. If none is there yet, the Host may still be admitting it: look again`
+}
+
 /** `call` for an operation name and parameters that are only known at run time, as a CLI or an MCP tool has them. */
 export function request(path: string, name: string, params: unknown, timeoutMs = 30_000): Promise<unknown> {
   return new Promise((resolve, reject) => {
+    const sentAt = new Date().toISOString()
     const socket = connect(path)
     let buffered = ''
     let settled = false
@@ -132,7 +147,8 @@ export function request(path: string, name: string, params: unknown, timeoutMs =
       socket.destroy()
       act()
     }
-    const timer = setTimeout(() => settle(() => reject(new ApiError('not_answering', `the Host did not answer ${name} within ${timeoutMs / 1000} s; it may still have carried it out`))), timeoutMs)
+    const late = () => new ApiError('not_answering', `the Host did not answer ${name} within ${timeoutMs / 1000} s; ${name === 'work.submit' ? afterLateSubmit(params, sentAt) : 'it may still have carried it out'}`)
+    const timer = setTimeout(() => settle(() => reject(late())), timeoutMs)
     socket.setEncoding('utf8')
     socket.on('connect', () => socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: name, params })}\n`))
     socket.on('data', (chunk: string) => {

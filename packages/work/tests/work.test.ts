@@ -508,6 +508,38 @@ test('three slots run same-repository worktrees on pinned bases and Checks obey 
   await start()
 })
 
+test('a submission is answered while the lane asks a Worker for its quota, and while an earlier admission still reads its repository', { timeout: 30_000 }, async (t) => {
+  await ctx.fiber.dispose()
+  await start()
+  unregister.worker()
+  const soon = <T>(admission: Promise<T>, behind: string) => Promise.race([admission, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`the admission waits for ${behind}`)), 5_000).unref())])
+
+  let answer: (() => void) | undefined
+  const remove = work.registerWorker({ ref: 'slow-to-say', runtime: 'fake', capabilities: ['develop.implement'], quota: () => new Promise(done => { answer = () => done({}) }), run: async request => ({ status: 'succeeded', report, change: await change(request.base!) }) })
+  const first = await submit()
+  await until(() => answer !== undefined)
+  const second = await soon(submit(), 'the quota the lane asks for')
+  answer!()
+  for (const receipt of [first, second]) await finished(receipt.work)
+  remove()
+  unregister.worker = registerWorker()
+
+  // A `git` first on the PATH holds every call on one repository until the gate is gone.
+  const bin = join(scratch, 'slow-git')
+  const gate = join(scratch, 'gate')
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  mkdirSync(bin)
+  writeFileSync(gate, '')
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$2" in '${stranger}') while [ -e '${gate}' ]; do sleep 0.05; done;; esac\nexec ${realGit} "$@"\n`, { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  t.after(() => { process.env.PATH = path; rmSync(gate, { force: true }) })
+  const held = submit({ repository: stranger })
+  const passing = await soon(submit(), 'the admission before it')
+  rmSync(gate)
+  for (const receipt of [await held, passing]) await finished(receipt.work)
+})
+
 test('a login shares its smallest concurrency across Workers and defaults to one Attempt', { timeout: 30_000 }, async () => {
   await ctx.fiber.dispose()
   await start(4)

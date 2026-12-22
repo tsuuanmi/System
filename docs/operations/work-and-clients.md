@@ -67,6 +67,26 @@ which inherits the original Work's branch.
 3. Keep the Work ID and admission receipt. If the call drops before the response,
    resolve the original request or look up the existing Work before resubmitting.
 
+### After a late answer
+
+A client waits 30 seconds for the Host. A `work.submit` answered later than that
+fails with `not_answering`, and the Host may still admit the Work. The error
+names no Work ID and says which of two steps gives it:
+
+- **Send exactly the same request again** when it has a `key`, when it names no
+  repository and no pull request (`research`, `attest`, `brainstorm`), or when
+  its `ref` is a full commit ID. The answer is that Work's ID, and it stays one
+  Work.
+- **Otherwise do not send it again.** Without a `key` the Host derives one from
+  the commit it reads, so a `HEAD`, a branch, a reviewed pull request or a
+  repaired branch that has moved since would start a second Work. Find the Work
+  with `work.list`: among those admitted since the time the error gives, it is
+  the one whose Task, named by `work.show` and read with `artifact.read`, is the
+  one sent. If none is there yet, look again; if it stays absent, ask the
+  operator.
+
+A `key` of your own on every submission makes the first step the right one.
+
 ## Ask for research
 
 Research has two kinds. Use `research` to ask sources outside the project: pages

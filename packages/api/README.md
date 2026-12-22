@@ -34,7 +34,8 @@ client run each one directly
 
 An error is an `ApiError` with one code: `invalid_params`, `unknown_operation`,
 `not_found`, `refused`, `internal`, and from the transport `not_connected` (no
-Host is listening) and `not_answering`.
+Host is listening) and `not_answering` (no reply within 30 seconds; for
+`work.submit` see [after a late answer](../../docs/operations/work-and-clients.md#after-a-late-answer)).
 
 To add an operation, add its row to the table and its handler to
 [`packages/host/src/handlers.ts`](../host/src/handlers.ts). Both routes then

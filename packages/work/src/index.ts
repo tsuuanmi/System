@@ -182,7 +182,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const stopping = new AbortController()
   let pumping: Promise<void> | undefined
   let requested = false
-  let admitting: Promise<unknown> = Promise.resolve()
+  /** The admissions in progress, which a stop waits for. */
+  const admitting = new Set<Promise<unknown>>()
+  /** The tail of the admissions' records, one at a time: two requests with one key must not both find the key unused. */
+  let recorded: Promise<unknown> = Promise.resolve()
+  const inTurn = <T>(record: () => Promise<T>): Promise<T> => {
+    const turn = recorded.then(record)
+    recorded = turn.catch(() => {})
+    return turn
+  }
   const executing = new Map<string, Promise<void>>()
   const settling = new Set<string>()
   const outcomes: (() => Promise<unknown>)[] = []
@@ -646,7 +654,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (requested) kick()
     })
   }
-  /** Admission also writes through the lane, sharing its single writer with execution outcomes. */
+  /** A publication writes its outcome through the lane, sharing its single writer with execution outcomes. */
   const inLane = (write: () => Promise<unknown>): Promise<void> => new Promise((done, fail) => {
     outcomes.push(async () => {
       try { await write(); done() } catch (error) { fail(error) }
@@ -834,49 +842,53 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const pinned = base?.commit ?? review?.head.commit
     const key = params.key ?? hashDomain('system.work.key/v1', { ...about, task: params.task, workflow: workflow.id, ...(pinned === undefined ? {} : { commit: pinned }), ...asked })
     const id = workIdOf(key)
-    const existing = state(id)
-    if (existing) {
-      if (existing.admitted.request !== request) {
-        throw new ApiError('refused', `the key ${key} already admitted Work ${id} for a different request; a new request needs a new key`)
+    // Only from here does one admission wait for another: what is above reads repositories and the git host, and can be slow.
+    return inTurn(async () => {
+      const existing = state(id)
+      if (existing) {
+        if (existing.admitted.request !== request) {
+          throw new ApiError('refused', `the key ${key} already admitted Work ${id} for a different request; a new request needs a new key`)
+        }
+        return { work: id, status: existing.view.status, ...(existing.admitted.base === undefined ? {} : { base: existing.admitted.base }), key, duplicate: true }
       }
-      return { work: id, status: existing.view.status, ...(existing.admitted.base === undefined ? {} : { base: existing.admitted.base }), key, duplicate: true }
-    }
-    const expanded = (() => {
-      try {
-        return expandPools(declared, (capability, min) => {
-          const required = [capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])]
-          const able = capable(required)
-          const regular = able.filter((worker) => !standsBy(worker, required)).map((worker) => providerOf(worker.ref))
-          return new Set(regular).size >= min ? regular : able.map((worker) => providerOf(worker.ref))
-        })
-      } catch (error) {
-        throw new ApiError('refused', message(error))
+      const expanded = (() => {
+        try {
+          return expandPools(declared, (capability, min) => {
+            const required = [capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])]
+            const able = capable(required)
+            const regular = able.filter((worker) => !standsBy(worker, required)).map((worker) => providerOf(worker.ref))
+            return new Set(regular).size >= min ? regular : able.map((worker) => providerOf(worker.ref))
+          })
+        } catch (error) {
+          throw new ApiError('refused', message(error))
+        }
+      })()
+      for (const step of expanded.steps) {
+        const required = step.kind === 'worker' ? [step.capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])] : []
+        if (step.kind === 'worker' && capable(required).length === 0) throw new ApiError('refused', `no Worker with ${required.join(', ')} is ready on this Host`)
+        if (step.kind === 'check' && !checkRunner) throw new ApiError('refused', 'no Check runner is ready on this Host, so the result could not be checked')
       }
-    })()
-    for (const step of expanded.steps) {
-      const required = step.kind === 'worker' ? [step.capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])] : []
-      if (step.kind === 'worker' && capable(required).length === 0) throw new ApiError('refused', `no Worker with ${required.join(', ')} is ready on this Host`)
-      if (step.kind === 'check' && !checkRunner) throw new ApiError('refused', 'no Check runner is ready on this Host, so the result could not be checked')
-    }
-    const home = process.env.DSH_HOME
-    const file = home === undefined || project === undefined ? undefined : join(home, 'projects', project, 'memory.md')
-    let remembered = ''
-    if (file !== undefined) {
-      try {
-        remembered = readFileSync(file, 'utf8')
-      } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new ApiError('refused', `the Memory ${file} could not be read: ${message(error)}`)
+      const home = process.env.DSH_HOME
+      const file = home === undefined || project === undefined ? undefined : join(home, 'projects', project, 'memory.md')
+      let remembered = ''
+      if (file !== undefined) {
+        try {
+          remembered = readFileSync(file, 'utf8')
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw new ApiError('refused', `the Memory ${file} could not be read: ${message(error)}`)
+        }
       }
-    }
-    const task = await artifacts.putText({ kind: 'task', text: canonicalJson(params.task), work: id })
-    const memory = remembered.trim() === '' ? undefined : await artifacts.putText({ kind: 'memory', text: bounded(remembered), work: id })
-    const evidenceArtifact = review === undefined ? undefined : await artifacts.putText({ kind: 'review-evidence', text: evidence, work: id })
-    await inLane(() => table.put(id, {
-      id,
-      events: [{ type: 'admitted', at: now(), key, request, workflow: expanded, ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
-    }))
-    kick()
-    return { work: id, status: 'running', ...(prose || base === undefined ? {} : { base }), key, duplicate: false }
+      const task = await artifacts.putText({ kind: 'task', text: canonicalJson(params.task), work: id })
+      const memory = remembered.trim() === '' ? undefined : await artifacts.putText({ kind: 'memory', text: bounded(remembered), work: id })
+      const evidenceArtifact = review === undefined ? undefined : await artifacts.putText({ kind: 'review-evidence', text: evidence, work: id })
+      // Not through the lane, which may be waiting for a Worker's quota: nothing else writes a record that is not there yet.
+      await table.put(id, {
+        id,
+        events: [{ type: 'admitted', at: now(), key, request, workflow: expanded, ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
+      })
+      kick()
+      return { work: id, status: 'running', ...(prose || base === undefined ? {} : { base }), key, duplicate: false }
+    })
   }
 
   const publishing = new Map<string, Promise<WorkView>>()
@@ -1019,14 +1031,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (checkRunner === runner) checkRunner = undefined
       }
     },
-    // One admission at a time: two requests with one key must not both find the key unused.
     submit(params) {
-      const turn = admitting.then(
-        () => admit(params),
-        () => admit(params),
-      )
-      admitting = turn.catch(() => {})
-      return turn
+      const admission = admit(params)
+      admitting.add(admission)
+      const done = () => void admitting.delete(admission)
+      admission.then(done, done)
+      return admission
     },
     show(id) {
       const work = state(id)
@@ -1085,7 +1095,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     async stop() {
       clearInterval(timer)
       stopping.abort(new Error('the Host is stopping'))
-      await admitting
+      await Promise.allSettled(admitting)
       kick()
       await pumping
       await Promise.allSettled(publishing.values())

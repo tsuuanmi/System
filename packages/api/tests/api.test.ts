@@ -144,6 +144,38 @@ test('no Host on the socket is "not connected", and a Host that never answers is
   await assert.rejects(call(socketPath(home), 'host.status', {}, { timeoutMs: 100 }), code('not_answering'))
 })
 
+test('a submission answered too late says how to get its Work ID without starting a second Work', async (t) => {
+  const table = handlers()
+  table['work.submit'] = () => new Promise(() => {})
+  table['work.list'] = () => new Promise(() => {})
+  const path = await host(t, table)
+  const late = async (name: string, params: unknown) => {
+    const error = await request(path, name, params, 50).then(() => assert.fail('the Host answered'), (error: unknown) => error as ApiError)
+    assert.equal(error.code, 'not_answering')
+    assert.doesNotMatch(error.message, /\bw-[0-9a-f]{16}\b/)
+    return error.message
+  }
+  const task = { title: 'Do it', goal: 'do it' }
+  const again = /Send exactly the same request again.*Work ID.*one Work/
+  const look = /Do not send it again.*work\.list.*admitted since \d{4}-\d\d-\d\dT[\d:.]+Z.*work\.show.*artifact\.read/
+
+  // The same request is the same Work: it has a key, or nothing it names can move.
+  for (const params of [
+    { repository: '/repo', task, key: 'mine' },
+    { repository: '/repo', task: { ...task, repairs: 'w-x' }, key: 'mine' },
+    { task, workflow: 'research' },
+    { repository: '/repo', ref: SHA, task },
+  ]) assert.match(await late('work.submit', params), again, JSON.stringify(params))
+  // Without a key, a ref, a reviewed pull request or a repaired branch may have moved since.
+  for (const params of [
+    { repository: '/repo', task },
+    { repository: '/repo', ref: 'main', task },
+    { repository: '/repo', task: { ...task, repairs: 'w-x' } },
+    { task: { ...task, reviews: 'w-x' }, workflow: 'review' },
+  ]) assert.match(await late('work.submit', params), look, JSON.stringify(params))
+  assert.equal(await late('work.list', {}), 'the Host did not answer work.list within 0.05 s; it may still have carried it out')
+})
+
 test('serve replaces the socket file of a dead Host, answers several requests on one connection, and stops on close', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
