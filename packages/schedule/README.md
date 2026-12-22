@@ -49,7 +49,12 @@ time zone. The command runs with English output, `SYSTEMD_LOG_COLOR=0`, a
 holds `next` (the firing number, from zero), `at` (the expression used for
 `nextAt`), `nextAt` (UTC), `lastQuestion` (a
 filename), `last` (the Work, firing, filename, full request and retry flag),
-`pending` while admission has no receipt, and `reason` when there is trouble.
+`pending` while admission has no receipt, and `reason` for calendar, Question or
+admission errors. It also holds `trouble`, `skipped` (the first skipped due time
+and consecutive count) and `settledFiring` (the last Firing whose final outcome
+was counted). A late pending Firing holds its due time as `missedAt`, so an
+uncertain receipt cannot lose that evidence. Missing fields are read as no
+history; unknown fields are retained when writing state.
 A pending request is written before submission under
 `schedule/<name>/<firing>`. A matching receipt advances the position; a refused
 admission clears pending and leaves the position, so the next Firing rereads the
@@ -72,7 +77,17 @@ an uncertain retry receipt keeps its pending request and idempotency key.
 
 Trouble is local to a Schedule. `host.status.schedules` gives each `name`,
 `nextAt` when known, `last` (`work`, `status`, `retry`) when admitted, and `reason`
-when present. A failed calendar lookup or an admission without a certain receipt
+when present. Its optional `trouble` list is absent when empty. Each item has
+`kind`, `since` (UTC), `message` (one line), `work` when applicable and `count`
+for overruns and failing Questions. These observations survive a restart:
+
+| Kind | When it appears and ends | What to do |
+| --- | --- | --- |
+| `overrun` | Two or more consecutive due times skipped while the last Work runs. `since` is the first skipped due time; `count` counts skips and `work` names that Work. One skip is not trouble. The next admitted Firing clears it. | Inspect the running Work; reduce its scope or give the Schedule more time between Firings. |
+| `missed` | A Firing made more than one minute after its due time following Host downtime. `since` is that due time and `work` is the admitted Work. Missed times are never counted. The next Firing made on time clears it when admitted; a retry does not clear it. | Check Host availability and service logs; keep it serving at due times. |
+| `failing` | A Question's Work and its one retry failed, or the retry was refused. `since` is when the streak was first observed; `count` counts consecutive Questions ending so, and `work` names the latest failed Work. A running retry adds no failure; a successful retry is never counted. Any Question's Work succeeding, including a retry, clears it. | Inspect the named Work and any admission reason; correct the Question or its Project, Workflow or Worker setup. |
+
+A failed calendar lookup or an admission without a certain receipt
 is tried again no sooner than a minute later, by the row's clock. These waits are
 kept in memory, so a restart tries at once. Unchanged state is not rewritten.
 A failed Work is retried at once and other Schedules still fire when due. Question

@@ -202,6 +202,13 @@ const scheduleView = z.object({
   nextAt: z.string().optional(),
   last: z.object({ work: id, status: workStatus, retry: z.boolean() }).strict().optional(),
   reason: z.string().optional(),
+  trouble: z.array(z.object({
+    kind: z.enum(['overrun', 'missed', 'failing']),
+    since: z.iso.datetime(),
+    count: z.number().int().positive().optional(),
+    work: id.optional(),
+    message: z.string(),
+  }).strict()).optional(),
 }).strict()
 
 export const operations = {
