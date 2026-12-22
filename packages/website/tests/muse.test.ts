@@ -18,13 +18,18 @@ const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
   work: 'w-1', attempt: 'w-1/idea-a/1', step: 'idea-a', produces: 'text', instructions: 'Name one idea.', signal: new AbortController().signal, ...over,
 })
 
-function setup(t: TestContext, behave: string, account: { waitSeconds?: number } = {}) {
+/** A step that asks for quotations with their addresses, as `report` of the research Workflow does. */
+const quoting = { stepInstructions: 'Quote each supporting passage on lines beginning with >, then Source: and its address.\nIf you have no way to open sources, say so in the first line.' }
+
+function setup(t: TestContext, behave: string, account: { waitSeconds?: number } = {}, says: { text?: string; later?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'muse-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const log = join(dir, 'calls.jsonl')
   process.env.MUSE_FAKE = behave
   process.env.MUSE_FAKE_LOG = log
-  t.after(() => { delete process.env.MUSE_FAKE; delete process.env.MUSE_FAKE_LOG })
+  if (says.text !== undefined) process.env.MUSE_FAKE_TEXT = says.text
+  if (says.later !== undefined) process.env.MUSE_FAKE_LATER = says.later
+  t.after(() => { for (const name of ['MUSE_FAKE', 'MUSE_FAKE_LOG', 'MUSE_FAKE_TEXT', 'MUSE_FAKE_LATER']) delete process.env[name] })
   const [worker] = museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE_WEBSITE_COOKIES_1', command: FAKE, settleSeconds: 0, ...account }] },
     { credentials: { async resolve(ref) { assert.equal(ref, 'MUSE_WEBSITE_COOKIES_1'); return { value: COOKIES } } } })
   const calls = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
@@ -64,6 +69,47 @@ test('a reply that only announces the work is followed to the answer the side ch
   assert.match(failed.reason!, /the reply was still being written after 10 s; the message was not sent again/)
   assert.equal(unfinished.calls().filter(call => call.command === 'send').length, 1)
   assert.equal(unfinished.calls().at(-1).command, 'session-delete')
+})
+
+test('an announcement is no report: Muse is waited for beyond settleSeconds, and one that never reports fails for another Account', { timeout: 30_000 }, async t => {
+  const report = 'The limit is 20.\n\n> at most 20 events\n\nSource: https://example.org/limits'
+  await t.test('the report comes late', async t => {
+    const { worker, calls } = setup(t, 'says', {}, { text: 'Opening the two files at that commit to trace the limit.', later: report })
+    const result = await worker.run(request(quoting))
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.text, report)
+    assert.equal(calls().filter(call => call.command === 'send').length, 1)
+  })
+  await t.test('the report never comes', async t => {
+    const { worker, calls } = setup(t, 'says', { waitSeconds: 10 }, { text: 'Tôi sẽ tìm nguồn\ncho câu hỏi này.' })
+    const result = await worker.run(request(quoting))
+    assert.equal(result.status, 'failed')
+    assert.equal(result.unavailable, 'overloaded')
+    assert.equal(result.reason, 'after 10 s Muse had only announced its work: "Tôi sẽ tìm nguồn cho câu hỏi này."; the message was not sent again')
+    assert.equal(calls().filter(call => call.command === 'send').length, 1)
+    assert.equal(calls().at(-1).command, 'session-delete')
+  })
+})
+
+test('a short honest report, and a short answer to a step that asks for no quotation, are answers at once', async t => {
+  for (const [text, over] of [
+    ['I have no way to open sources.', quoting],
+    ['I couldn’t open either page.', quoting],
+    ['Both pages were unavailable.', quoting],
+    ['Tôi không mở được nguồn nào.', quoting],
+    ['Read https://example.org/limits: the limit is 20.', quoting],
+    ['> at most 20 events', quoting],
+    ['Keep the first proposal.', {}],
+    ['The reports agree on the limit.', { ...quoting, inputs: [{ step: 'report', text: 'The limit is 20.' }] }],
+  ] as const) {
+    await t.test(text, async t => {
+      const { worker, calls } = setup(t, 'says', { waitSeconds: 10 }, { text })
+      const result = await worker.run(request({ ...over, inputs: 'inputs' in over ? [...over.inputs] : [] }))
+      assert.equal(result.status, 'succeeded', result.reason)
+      assert.equal(result.text, text)
+      assert.equal(calls().filter(call => call.command === 'history').length, 1, 'it is not waited for')
+    })
+  }
 })
 
 test('a refused login, no reply, a failed command and a refused request end the Attempt after at most one send, each in its class, and the side chat is still deleted', async t => {

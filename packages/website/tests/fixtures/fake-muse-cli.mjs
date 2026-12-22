@@ -4,6 +4,7 @@
 // refused (the gateway refuses the request), usage (the command refuses its arguments),
 // 401/403 (the gateway refuses the login), 408/409/429 (a gateway timeout, conflict or Account limit),
 // preamble (the first reply only announces the work; the answer comes as a later message) and unfinished (it never comes).
+// says: the first reply is $MUSE_FAKE_TEXT, and $MUSE_FAKE_LATER, when set, comes as a later message at the third read of the history.
 import { appendFileSync, readdirSync, readFileSync, statSync } from 'node:fs'
 const [command, ...rest] = process.argv.slice(2)
 const mode = process.env.MUSE_FAKE ?? 'ok'
@@ -19,14 +20,14 @@ if (command === 'session-delete' && mode === 'busy' && readFileSync(process.env.
 }
 if (command === 'session-delete') { console.log(JSON.stringify({ ok: true })); process.exit(0) }
 const assistant = (seq, text, status = 'completed') => ({ seq, event_name: 'message.assistant', payload: { role: 'assistant', message_id: `m-${seq}`, display_text: text, ...(status ? { status } : {}) } })
-const reply = `One idea from Muse; cookie ${cookie?.text.trim()} stays out.`
+const reply = mode === 'says' ? process.env.MUSE_FAKE_TEXT : `One idea from Muse; cookie ${cookie?.text.trim()} stays out.`
 const preamble = 'Synthesizing the three investigation reports…'
 if (command === 'history') {
   const reads = readFileSync(process.env.MUSE_FAKE_LOG, 'utf8').split('\n').filter(line => line.includes('"history"')).length
   const user = { seq: 8, event_name: 'message.user', payload: { role: 'user', content: 'the step' } }
   const events = mode === 'preamble' ? [user, assistant(9, preamble), reads < 2 ? assistant(10, 'One idea, half', null) : assistant(10, reply)]
     : mode === 'unfinished' ? [user, assistant(9, preamble), assistant(10, 'One idea, half', null)]
-    : [user, assistant(9, reply)]
+    : [user, assistant(9, reply), ...(process.env.MUSE_FAKE_LATER && reads >= 3 ? [assistant(10, process.env.MUSE_FAKE_LATER)] : [])]
   console.log(JSON.stringify({ chat_events: events.reverse() })); process.exit(0)
 }
 if (command === 'send') {

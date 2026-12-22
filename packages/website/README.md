@@ -394,11 +394,13 @@ Muse is an agent: its first reply may only announce the work ("Synthesizing the 
 investigation reports…") and the answer come in a later message, which `send` does not wait
 for. The answer is the side chat's last finished reply after the send, leaving out a message
 the agent pushes of its own (one that names itself as the message it answers). A reply still
-being written when `waitSeconds` ends fails the Attempt as `overloaded`.
+being written when `waitSeconds` ends fails the Attempt as `overloaded`. A last reply that is
+[only an announcement](#when-an-answer-is-no-answer) is not taken after `settleSeconds`: the side
+chat is read on until a report comes or `waitSeconds` ends.
 
 A refused login (`auth error`, gateway status 401 or 403) reports `signed-out`.
 A gateway status 429 reports the Account's limit as `quota`. A failure that says the service did
-not answer reports `overloaded`: no reply in time, a reply still being written at the
+not answer reports `overloaded`: no reply in time, a reply still being written or only an announcement at the
 deadline, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
 run. Each hands the step to another Worker that offers it, such as a
 [stand-by](../work/README.md#routing); the text is never sent to Muse again. A request
@@ -414,6 +416,27 @@ a newline or a quote takes 2 bytes, `é` or `中` 6, an emoji 12. A text over 64
 such bytes is refused before `muse-cli` is started, as `too-long`: the step goes to
 a Worker of another provider that offers it, a stand-by included, and the Account
 neither rests nor changes state. The reason gives the size of the text and the limit.
+
+## When an answer is no answer
+
+A website agent may end its turn with a text that only says what it is about to do, or asks
+whether it may. Such a text is not a report. The Attempt fails as `overloaded`, with the text in
+its reason: the Account rests and another may take the step. The text is not sent again.
+
+[`onlyAnnounces`](src/answer.ts) tells it by its form: at most 300 characters, no quotation line
+(`>`) and no `http://` or `https://` address. A text of that form that says something was not
+found or could not be opened ("no", "cannot", "unable", "không") is an honest report and passes;
+those words are known in English and Vietnamese only. The form is judged in two places:
+
+- **Gemini**, in every step: the answer holds the address of a card with a button
+  (`http://googleusercontent.com/action_card_content/<number>`), and what is left without that
+  address has the form.
+- **Muse**, in a step whose Workflow instructions ask for `Source:` addresses and that reads no earlier
+  text, such as `report` of `research`: the last reply has the form when `waitSeconds` ends. Any
+  other step (a synthesis, a sort, a brainstorm) may be answered in a line, so its reply is taken as it is.
+
+An announcement that holds a source's address or one of those words is taken as an answer.
+The other rows do not judge the form.
 
 ## Seen on the live website
 

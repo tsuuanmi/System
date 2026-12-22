@@ -2,6 +2,7 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { Worker, WorkerResult } from '@system/work'
+import { asksQuotations } from './answer.ts'
 import { websitePrompt } from './prompt.ts'
 import { WebsiteError } from './errors.ts'
 import { accountSecrets, cookieSecrets, redact as redactSecrets } from './secrets.ts'
@@ -30,6 +31,8 @@ export interface Turn<Account> {
   account: Account
   mode: string
   text: string
+  /** The step asks for quotations with their addresses, so a short text without any may be no report. */
+  asksQuotations: boolean
   signal: AbortSignal
 }
 
@@ -124,7 +127,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
             if (!value) return { status: 'failed', reason: `the Account has no website ${credentialKind} credential; a person must sign in again`, unavailable: 'signed-out' }
             credential = value
             text = redact(text)
-            await spec.turn({ http: deps.fetch ?? fetch, credential, account: account as never, mode, text, signal }, kept)
+            await spec.turn({ http: deps.fetch ?? fetch, credential, account: account as never, mode, text, asksQuotations: asksQuotations(request), signal }, kept)
             return { ...record(), status: 'succeeded', text: redact(kept.text) }
           } catch (error) {
             if (request.signal.aborted) return { ...record(), status: 'cancelled', reason: 'cancelled; the website request was stopped' }
