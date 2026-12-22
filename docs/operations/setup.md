@@ -488,6 +488,12 @@ branch without changing what the Host runs. Linux with systemd only.
    the unit keeps that `PATH`, and a Worker's commands and the Check run with it.
    Reload systemd, enable and start the unit, and let it run without a login.
 4. **Look.** `root` in the Host's status is the release it runs from.
+5. **Link the skill `system`** for Claude Code, so that a session of any repository
+   learns [how to use System](../../packages/mcp/README.md#what-is-here). The link goes
+   through `current`, so it follows each update and each way back. Do not link it in
+   `~/.agents/skills`: a Codex Worker is offered the personal skills there
+   ([runtime](../../packages/runtime/README.md#known-limits)), and this one is
+   for a Coordinator. A Claude Code Worker is offered no personal skill.
 
 ```sh
 pnpm --silent host update
@@ -499,6 +505,8 @@ systemctl --user enable --now system-host    # `restart` when a unit of that nam
 loginctl enable-linger "$USER"
 system host status
 claude mcp add --scope user system -- ~/.local/bin/system mcp
+mkdir -p ~/.claude/skills
+ln -sfn ~/.system/current/packages/mcp/skills/system ~/.claude/skills/system
 journalctl --user -u system-host
 ```
 

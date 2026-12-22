@@ -1,0 +1,126 @@
+---
+name: system
+description: Use in a session of any repository on the machine of a System Host, before giving work to System and while a Work runs - deciding whether System can take the work, writing its Task, submitting it once, following it by ID, proving its result, handling a failure and knowing when to ask the operator. Not for a Worker that the Host started.
+---
+
+# Use System
+
+System's Host gives a **Task** to a **Worker** and keeps the record as a **Work**. You are the
+**Coordinator**: you write the Task, submit it and prove the result.
+
+**If the Host started you as a Worker, stop here:** do your own Task and submit no Work. A prompt that calls
+you a Worker for System means this.
+
+The instructions of the `system` MCP server say which kind of work goes to which Workflow and how to read a
+Work. This skill is the rest. The documents it names are under `~/.system/current/`, the installed release; a
+Host home other than `~/.system` has its own `current`. Each tool is also a command: `work_show` is
+`system work show --work <id>`.
+
+## 1. Can System take it?
+
+- **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
+  as a cloud session, cannot call it. If the tools are missing, try `system host status`. If a call says
+  `not connected`, tell the operator and stop.
+- **The repository is approved.** `development` and `investigate` run only in a repository the operator listed
+  on the Host; any other is refused by name. Commands of a Worker run without a sandbox, with the operator's
+  own access, so an approved repository holds no sensitive data. If this one does, do not ask for its
+  approval: do the work without System.
+- **The work is committed.** A Worker starts from a commit (`ref`, by default `HEAD` of the repository path
+  you give), so it sees nothing uncommitted.
+
+Owner: `docs/decisions/ADR-0009-development-phase.md`.
+
+## 2. What may a Task say?
+
+- A `research`, `attest` or `brainstorm` Task can go to outside websites. Put nothing private or sensitive in
+  it: no internal names, customer data or unpublished code. With `project`, its Memory goes along.
+- A `development` Task is shown whole on its pull request, which may be public.
+- No Task holds a secret. Name a credential; never paste it.
+
+Owner: `docs/decisions/ADR-0010-task-and-pull-request.md`.
+
+## 3. Write the Task
+
+The Worker does not see this conversation. It has the Task, the Project's Memory and, for `development`,
+`investigate` and `review`, a checkout. Write down what you know that it needs.
+
+| Workflow | Required fields | Optional fields | Submit with |
+| --- | --- | --- | --- |
+| `development` | `title`, `goal`, `acceptance` | `context`, `constraints`, `branch`, `repairs` | `repository`, maybe `ref` |
+| `investigate` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints` | `repository`, maybe `ref` |
+| `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` | maybe `project` |
+| `attest` | `title`, `report` | `decides`, `context`, `constraints` | maybe `project` |
+| `brainstorm` | `title`, `goal` | `context`, `constraints` | maybe `project` |
+| `review` | `title`, `reviews` (a Work ID) | `context` | neither `repository` nor `ref` |
+
+`decides` is what the answer would change; `evidence` is what counts as an answer and what does not.
+
+- **One whole Task.** Split work only for a reason, such as parts that are independent.
+- **Each criterion is one the Worker can show by itself:** a test, a file and line, a command and what it
+  printed. A merge, a deployment or the Host's own Check is not one.
+- **One thing in each criterion.** For behaviour, name the entry point, the action and what a reader sees.
+- **Scope.** `goal` says what must be true and why; `constraints` say what must stay as it is and what is out
+  of scope.
+
+```yaml
+title: The export command writes CSV
+goal: A user can open an export in a spreadsheet. Today the command writes only JSON.
+context: The command is src/export.ts and its tests are tests/export.test.ts.
+constraints:
+  - JSON stays the default output.
+  - The import command is out of scope.
+acceptance:
+  - id: csv-output
+    requirement: "`app export --format csv` prints the records as CSV; a test runs the command."
+  - id: unknown-format
+    requirement: "`app export --format xml` prints the formats it accepts; a test runs the command."
+```
+
+Owner: `docs/operations/work-and-clients.md`, "Write a Task" and "Ask for research".
+
+## 4. Submit once, then follow the ID
+
+Call `work_submit` and keep the Work ID where a later session finds it. Follow the Work with `work_show`:
+`running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
+the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
+it back. The Host itself reopens a step it interrupted, once (`packages/work/README.md`).
+
+## 5. Prove the result
+
+The Worker's report is its own statement, and a passing Check covers only what the Check runs. Neither is
+acceptance.
+
+1. **Read the diff** of `candidate` against each criterion, and open the evidence the report names. For a
+   text, open the sources that carry the decision: the citation check of `research` and `attest` looks for the
+   quoted words on the page and does not judge whether they support the claim; nothing checks the quotations
+   of `investigate`.
+2. **Ask for a `review` Work** when the Work has an open pull request. An Account that did not write the
+   change reads it and posts one comment. A later push needs a new review.
+3. **Repair by a Task that names the Work:** a `development` Task with `repairs: <work id>` and the same
+   `repository`, without `ref` or `branch`. Say what is wrong and how you saw it. It adds a commit to the same
+   pull request. Without a pull request, submit a new Task with the Work's branch as `ref`.
+
+If the change passed and its pull request was not opened, `publication` says why; fix the cause and call
+`work_publish`.
+
+Owner: `docs/operations/work-and-clients.md`, "From a Work to dev" and "Ask for a review".
+
+## 6. After a failure
+
+Find the cause in the record before you submit again: `reason`, then the failed step's Attempt (its report and
+`log`), then the `stdout` and `stderr` of `check`. Then change what caused it. The same request returns the
+same failed Work, so a cause outside the Task (an Account out of quota, for example) needs a new `key` once it
+is gone. A blocked Worker may have left its change as `change.commit` on the Attempt: read it, and give it as
+`ref` to go on from it.
+
+Owner: `docs/operations/work-and-clients.md`, "Read a failed Worker's change".
+
+## 7. When to ask the operator
+
+**Ask first**, once, with your recommendation: approving a workspace, adding an Account, a merge, a release or
+an update or restart of the Host, and anything that cannot be undone. The Host never merges. An answer the
+operator already gave for such a case stands.
+
+**Do not ask** whether to submit a Work in an approved repository, which Workflow to use, or whether to read,
+review, repair or publish again: no operation of System waits for an approval. Decide, and say in your reply
+which Work you submitted and what you proved.

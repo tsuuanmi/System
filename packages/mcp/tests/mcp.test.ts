@@ -35,10 +35,13 @@ async function withHost(t: TestContext): Promise<string> {
   return home
 }
 
-test('initialize carries the instructions for the client, and tools/list describes every operation from the table', async (t) => {
+test('initialize tells the client when to use System, which Workflow takes which work and how to read a Work, and tools/list describes every operation from the table', async (t) => {
   const c = await connect(t, await withHost(t))
   assert.equal(c.initialized.serverInfo.name, 'system')
   for (const phrase of ['work_show', 'work_submit', 'artifact_read', 'unverified', 'not connected', 'system <operation>', 'no candidate and no Check', 'result names the Artifact']) assert.ok(c.initialized.instructions.includes(phrase), phrase)
+  assert.match(c.initialized.instructions, /^Use System /, 'a client may show only the start, so the choice comes first')
+  for (const workflow of operations['work.submit'].params.shape.workflow.unwrap().options) assert.match(c.initialized.instructions, new RegExp(`^- ${workflow}: \\S`, 'm'), `no line says which work goes to ${workflow}`)
+  assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)
 
   const { tools } = (await c.rpc('tools/list')).result
   assert.equal(tools.length, operationNames.length)
