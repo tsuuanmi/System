@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, operationNames, operations, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
+import { run } from '../src/index.ts'
 
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'system.ts')
 const SHA = 'a'.repeat(40)
@@ -138,4 +139,45 @@ test('with no Host running it exits 3 and says not connected', async (t) => {
   const outcome = await system(home, ['work', 'list'])
   assert.deepEqual([outcome.status, outcome.stdout], [3, ''])
   assert.match(outcome.stderr, /^not connected/)
+})
+
+/** `system work wait` in this process, with `answer` as the Host: a late answer takes 30 s on a real socket. */
+async function waiting(limit: string, answer: (call: number) => string | ApiError) {
+  const limits: number[] = []
+  let stdout = ''
+  let stderr = ''
+  const started = performance.now()
+  const status = await run(['work', 'wait', '--work', 'work:1', '--limit', limit], {
+    async call(_name, params) {
+      limits.push((params as { limit: number }).limit)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const next = answer(limits.length)
+      if (next instanceof ApiError) throw next
+      return { id: 'work:1', status: next }
+    },
+    stdout: (text) => (stdout += text),
+    stderr: (text) => (stderr += text),
+    readStdin: async () => '',
+  })
+  return { status, stdout, stderr, limits, seconds: (performance.now() - started) / 1000 }
+}
+
+const late = new ApiError('not_answering', 'the Host did not answer')
+
+test('a wait asks again after a late answer, each time for what is left of its limit', async () => {
+  const done = await waiting('3600', (call) => (call === 4 ? 'succeeded' : call === 2 ? 'running' : late))
+  assert.deepEqual([done.status, done.stderr, JSON.parse(done.stdout || 'null')], [0, '', { id: 'work:1', status: 'succeeded' }])
+  assert.equal(done.limits.length, 4)
+  // Each call took 50 ms, so what is left shrinks from call to call.
+  for (let call = 1; call < done.limits.length; call++) assert.ok(done.limits[call]! < done.limits[call - 1]! - 0.04, done.limits.join(' '))
+
+  const silent = await waiting('1', () => late)
+  assert.deepEqual([silent.status, silent.stdout, silent.stderr], [1, '', 'not_answering: the Host did not answer\n'])
+  assert.ok(silent.limits.length > 1 && silent.seconds >= 1, `${silent.limits.length} calls in ${silent.seconds} s`)
+
+  const answeredOnce = await waiting('1', (call) => (call === 1 ? 'running' : late))
+  assert.deepEqual([answeredOnce.status, JSON.parse(answeredOnce.stdout || 'null')], [5, { id: 'work:1', status: 'running' }])
+
+  const stopped = await waiting('3600', (call) => (call === 1 ? 'running' : new ApiError('not_connected', 'no Host')))
+  assert.deepEqual([stopped.status, stopped.limits.length], [3, 2])
 })

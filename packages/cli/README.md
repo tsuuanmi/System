@@ -7,7 +7,7 @@ operation of the client contract in `packages/api` and prints the result as JSON
 
 | File | What it does |
 | --- | --- |
-| `src/index.ts` | `run(argv, io)`: finds the operation in the table, turns flags into its parameters, calls the Host through `io.call` and returns the exit status; the table’s optional `cliWait` declares repeated short reads and outcome exit statuses. Flags, types, defaults and help are all read from the schema of the operation's parameters. |
+| `src/index.ts` | `run(argv, io)`: finds the operation in the table, turns flags into its parameters, calls the Host through `io.call` and returns the exit status; the table’s optional `cliWait` declares repeated reads and outcome exit statuses; one `work wait` call to the Host waits at most 20 seconds, and a late one is sent again. Flags, types, defaults and help are all read from the schema of the operation's parameters. |
 | `bin/system.ts` | The entry. It reaches the Host through the socket in the Host home (`SYSTEM_HOME`, default `~/.system`). In the repository, `pnpm system ...` runs it. |
 
 ## Use
@@ -45,9 +45,9 @@ says ([after a late answer](../../docs/operations/work-and-clients.md#after-a-la
 | Status | Meaning |
 | --- | --- |
 | 0 | Done. |
-| 1 | The Host refused or failed the operation. One stderr line, prefixed with the error code (`not_found`, `invalid_params`, `refused`, `internal`, `not_answering`). |
+| 1 | The Host refused or failed the operation. One stderr line, prefixed with the error code (`not_found`, `invalid_params`, `refused`, `internal`, `not_answering`). `work wait` ends with `not_answering` only if no call was answered before its limit. |
 | 2 | Usage: unknown operation or flag, missing or unusable value. The message names the valid operations or flags. |
-| 3 | Not connected: no Host is listening. The message starts `not connected`. Do not submit a new Work to recover an old one. |
+| 3 | Not connected: no Host is listening. The message starts `not connected`. A Host that stops ends a waiting command this way. Do not submit a new Work to recover an old one. |
 | 4 | The Work being waited for failed. |
 | 5 | The wait limit passed while the Work still ran. |
 

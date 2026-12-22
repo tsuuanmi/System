@@ -198,6 +198,9 @@ export interface Operation<P extends z.ZodType = z.ZodType, R extends z.ZodType 
   cliWait?: { limit: string; pending: string; exitStatuses: Record<string, number> }
 }
 
+/** The longest wait a caller may ask for, one year: a far larger number has no deadline the command line can send. */
+const MAX_WAIT_SECONDS = 31_536_000
+
 const operation = <P extends z.ZodType, R extends z.ZodType>(definition: Operation<P, R>): Operation<P, R> => definition
 
 /** A declared Schedule's next time and last admitted Work, including a retry. */
@@ -249,11 +252,12 @@ export const operations = {
     result: workView,
   }),
   'work.wait': operation({
-    summary: 'Wait up to five seconds for a Work to end; returns only its ID, status and optional reason. If running, call again. Does not wait for publication. The CLI repeats until --limit seconds (default 3600), exiting 0 for succeeded, 4 for failed, 5 for still running.',
+    summary: 'Wait up to 20 seconds for a Work to end; returns only its ID, status and optional reason. If running, call again. Does not wait for publication. The CLI repeats until --limit seconds (default 3600), exiting 0 for succeeded, 4 for failed, 5 for still running.',
     read: true,
     params: z.object({
       work: id.describe('The Work ID from the receipt.'),
-      limit: z.number().positive().finite().default(3600).describe('Limit in seconds: the CLI waits this long overall; one Host or MCP call waits at most five seconds.'),
+      limit: z.number().positive().max(MAX_WAIT_SECONDS, { error: (issue) => `the limit ${issue.input} s is over the bound of ${MAX_WAIT_SECONDS} s` })
+        .default(3600).describe(`Limit in seconds, at most ${MAX_WAIT_SECONDS}: the CLI waits this long overall; one Host or MCP call waits at most 20 seconds.`),
     }).strict(),
     result: z.object({ id, status: workStatus, reason: z.string().optional() }).strict(),
     cliWait: { limit: 'limit', pending: 'running', exitStatuses: { succeeded: 0, failed: 4, running: 5 } },

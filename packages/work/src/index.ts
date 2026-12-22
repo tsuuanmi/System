@@ -1127,7 +1127,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           cancelled.removeEventListener('abort', wake)
           resolve(outcome())
         }
-        const timer = setTimeout(wake, Math.min(seconds, 5) * 1000)
+        const timer = setTimeout(wake, Math.min(seconds, 20) * 1000)
         listeners.add(wake)
         cancelled.addEventListener('abort', wake, { once: true })
       })

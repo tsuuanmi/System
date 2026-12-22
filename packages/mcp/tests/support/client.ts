@@ -38,7 +38,7 @@ export async function connect(t: TestContext, home: string): Promise<Client> {
   const rpc = (method: string, params?: unknown) =>
     new Promise<any>((resolve, reject) => {
       const id = ++next
-      const timer = setTimeout(() => reject(new Error(`no reply to ${method}`)), 10_000)
+      const timer = setTimeout(() => reject(new Error(`no reply to ${method}`)), 30_000)
       waiting.set(id, (message) => (clearTimeout(timer), resolve(message)))
       child.stdin.write(`${JSON.stringify({ jsonrpc: '2.0', id, method, params })}\n`)
     })

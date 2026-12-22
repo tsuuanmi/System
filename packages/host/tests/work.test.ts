@@ -1078,7 +1078,7 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   assert.equal((await show(last)).steps[0]!.attempts[0]!.status, 'cancelled')
 })
 
-test('work wait follows a running Work through short calls, returns only its outcome, and keeps exit statuses', { timeout: 120_000 }, async (t) => {
+test('work wait follows a running Work through repeated calls, returns only its outcome, and keeps exit statuses', { timeout: 180_000 }, async (t) => {
   const { dir, home, repo } = site(t)
   await serve(t, home)
   const until = join(dir, 'finish')
@@ -1090,11 +1090,23 @@ test('work wait follows a running Work through short calls, returns only its out
   const running = await client.call('work_wait', { work: receipt.work })
   assert.equal(running.isError, undefined, JSON.stringify(running))
   assert.deepEqual(running.structuredContent, { id: receipt.work, status: 'running' })
-  assert.ok(performance.now() - started < 30_000, 'one MCP call fits the socket deadline')
+  const waited = performance.now() - started
+  assert.ok(waited >= 19_000 && waited < 30_000, `one MCP call waits twenty seconds, inside the socket deadline: ${waited} ms`)
+  // A limit no wait can use is refused by both routes, naming the limit and its bound.
+  const bound = /limit 1e\+306 s .*31536000 s/
+  const huge = system(home, 'work', 'wait', '--work', receipt.work, '--limit', '1e306')
+  assert.equal(huge.status, 1, huge.stderr)
+  assert.match(huge.stderr, bound)
+  const hugeCall = await client.call('work_wait', { work: receipt.work, limit: 1e306 })
+  assert.equal(hugeCall.isError, true)
+  assert.match(JSON.stringify(hugeCall), bound)
+  const endless = system(home, 'work', 'wait', '--work', receipt.work, '--limit', '1e400')
+  assert.equal(endless.status, 2, endless.stderr)
+  assert.match(endless.stderr, /--limit .*31536000.*1e400/)
   const limited = system(home, 'work', 'wait', '--work', receipt.work, '--limit', '0.1')
   assert.equal(limited.status, 5, limited.stderr)
   assert.deepEqual(JSON.parse(limited.stdout), { id: receipt.work, status: 'running' })
-  const child = spawn(process.execPath, [commandLine, 'work', 'wait', '--work', receipt.work, '--limit', '45'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+  const child = spawn(process.execPath, [commandLine, 'work', 'wait', '--work', receipt.work, '--limit', '150'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
   let stdout = ''
   let stderr = ''
   child.stdout.on('data', chunk => { stdout += chunk })
@@ -1102,7 +1114,7 @@ test('work wait follows a running Work through short calls, returns only its out
   t.after(() => { if (child.exitCode === null) child.kill('SIGKILL') })
   // Keep it running for more than one Host call, then let the Worker end.
   await client.call('work_wait', { work: receipt.work })
-  await client.call('work_wait', { work: receipt.work })
+  await client.call('work_wait', { work: receipt.work, limit: 5 })
   assert.equal(child.exitCode, null)
   assert.equal(stdout, '', 'intermediate responses stay off stdout')
   writeFileSync(until, '')
