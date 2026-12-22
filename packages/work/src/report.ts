@@ -9,11 +9,13 @@ export type Report = Result<'work.report'>
 /** What the git host said of one pull request; `merged` carries the time of the merge. */
 export type PullRequestState = { state: 'open' | 'closed' } | { state: 'merged'; mergedAt: string } | { state: 'unknown'; reason: string }
 
+type ReportWork = WorkView & { key?: string; endedAt?: string }
+
 export interface ReportInput {
   /** The Works of the period. */
-  views: WorkView[]
+  views: ReportWork[]
   /** Every Work the Host holds: a group keeps its repairs whenever they were admitted. */
-  all: WorkView[]
+  all: ReportWork[]
   /** The state of the pull request each opening Work recorded, by the ID of that Work. */
   pullRequests: Map<string, PullRequestState>
 }
@@ -101,6 +103,38 @@ function workersOf(views: WorkView[]): Report['workers'] {
   }))
 }
 
+const scheduleKey = (view: ReportWork) => view.replay === undefined ? /^schedule\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(0|[1-9][0-9]*)(\/retry)?$/.exec(view.key ?? '') : null
+
+function durationsOf(works: ReportWork[]) {
+  const times = works.filter(work => work.status !== 'running' && work.endedAt !== undefined)
+    .map(work => Date.parse(work.endedAt!) - Date.parse(work.admittedAt)).sort((a, b) => a - b)
+  return { count: times.length, ...(times.length ? { medianMs: median(times), p95Ms: times[Math.ceil(times.length * 0.95) - 1]!, longestMs: times.at(-1)! } : {}) }
+}
+
+function schedulesOf(input: ReportInput): Report['schedules'] {
+  const works = input.views.filter(work => scheduleKey(work))
+  return [...new Set(works.map(work => scheduleKey(work)![1]!))].sort().map(name => {
+    const members = works.filter(work => scheduleKey(work)![1] === name)
+    const firsts = members.filter(work => !scheduleKey(work)![3])
+    let questionsEnded = 0, firstFailures = 0, unanswered = 0, failedPendingQuestions = 0
+    for (const first of firsts) {
+      const retry = input.all.find(work => work.replay === undefined && work.key === `${first.key}/retry`)
+      if (first.status === 'succeeded') questionsEnded++
+      else if (first.status === 'failed' && (retry ? retry.status !== 'running' : input.all.some(work => {
+        const key = scheduleKey(work)
+        return key && key[1] === name && !key[3] && BigInt(key[2]!) > BigInt(scheduleKey(first)![2]!)
+      }))) {
+        questionsEnded++
+        firstFailures++
+        if (!retry || retry.status === 'failed') unanswered++
+      } else if (first.status === 'failed') failedPendingQuestions++
+    }
+    return { name, questionsEnded, firstFailures, unanswered, failedPendingQuestions, pendingQuestions: firsts.length - questionsEnded,
+      retries: members.filter(work => scheduleKey(work)![3]).length,
+      running: members.filter(work => work.status === 'running').length, duration: durationsOf(members) }
+  })
+}
+
 export function report(input: ReportInput): Report {
   const replays = replaysOf(input.views.filter((view) => view.replay !== undefined))
   const { pullRequests } = input
@@ -163,6 +197,8 @@ export function report(input: ReportInput): Report {
     timeToMerge: { count: times.length, ...(times.length === 0 ? {} : { medianMs: median(times), longestMs: times.at(-1)! }) },
     failures,
     workers: workersOf(views),
+    schedules: schedulesOf(input),
+    scheduleDuration: durationsOf(input.views.filter(work => scheduleKey(work))),
     replays,
   }
 }

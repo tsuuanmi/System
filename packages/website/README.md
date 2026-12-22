@@ -216,7 +216,7 @@ when present, with credential redaction. Requests use a package-local Undici
 dispatcher accepting up to 128 KiB of response headers, without a Node flag.
 Cancellation aborts the in-flight HTTP request and returns `cancelled`; the
 Attempt time limit aborts it and returns `failed`. Neither repeats the turn.
-Missing cookies, 401/403, an empty Gemini XSRF token and an HTML or Cloudflare (`cf-mitigated`) challenge
+Missing cookies, 401/403, a Gemini token answer that is no XSRF token (empty, beginning with `<`, holding a line break or longer than 512 characters) and an HTML or Cloudflare (`cf-mitigated`) challenge
 report `signed-out`; a person must sign in again. HTTP 429 and a usage-limit
 error report `quota`. A 5xx from the website (Gemini, ChatGPT, Kimi), the Attempt time limit and a connection that failed (Node's `fetch failed`)
 report `overloaded`, as do the [Muse](#muse) failures that say the service did not answer: the Worker does not repeat the turn, and the controller may give the
@@ -402,11 +402,18 @@ not answer reports `overloaded`: no reply in time, a reply still being written a
 deadline, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
 run. Each hands the step to another Worker that offers it, such as a
 [stand-by](../work/README.md#routing); the text is never sent to Muse again. A request
-refused for itself is a plain failure and ends the Work: arguments the command does not take (`usage:`), a
-gateway 4xx other than 401, 403, 408, 409 and 429, and a text too long to send. So is output that cannot be read.
-Cancelling the Attempt stops the command. A text longer than one command-line
-argument (128 KiB) is refused before anything is sent. Muse acts on whatever apps
+refused for itself is a plain failure and ends the Work: arguments the command does not take (`usage:`) and a
+gateway 4xx other than 401, 403, 408, 409 and 429. So is output that cannot be read.
+Cancelling the Attempt stops the command. Muse acts on whatever apps
 the Account has connected, so an Account for System has none.
+
+muse-cli sends a text as one encrypted message of at most 65,535 bytes, its envelope
+included, and does not split it. It writes the text into JSON with every character
+outside printable ASCII escaped, so the size that counts is that of the escaped text:
+a newline or a quote takes 2 bytes, `é` or `中` 6, an emoji 12. A text over 64,511
+such bytes is refused before `muse-cli` is started, as `too-long`: the step goes to
+a Worker of another provider that offers it, a stand-by included, and the Account
+neither rests nor changes state. The reason gives the size of the text and the limit.
 
 ## Seen on the live website
 

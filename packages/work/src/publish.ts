@@ -1,5 +1,6 @@
 /** The first external Effect: git pushes and GitHub CLI calls, outside the record-writing lane. */
 import { execFile } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
@@ -39,17 +40,31 @@ function remoteGit(repository: string, args: string[]): Promise<string> {
   return git(repository, args, env, { timeoutMs: 60_000 })
 }
 
-export async function repairHead(repository: string, remote: string, branch: string) {
-  await remoteGit(repository, ['fetch', '--no-tags', '--', remote, `refs/heads/${branch}`])
-  return snapshot(repository, 'FETCH_HEAD')
+/**
+ * The commit `branch` has on the remote now. It is fetched into a ref only this call knows, which is deleted again:
+ * FETCH_HEAD is one file of the checkout that every fetch there writes, so it may name what another process fetched.
+ * An empty `--refmap` keeps the remote-tracking branches where they are.
+ */
+async function fetchBranch(repository: string, remote: string, branch: string): Promise<string> {
+  const ref = `refs/system/fetch/${randomUUID()}`
+  try {
+    await remoteGit(repository, ['fetch', '--no-tags', '--no-write-fetch-head', '--refmap=', '--', remote, `refs/heads/${branch}:${ref}`])
+    const commit = await resolve(repository, ref)
+    if (!commit) throw new Error(`the branch ${branch} has no commit on ${remote}`)
+    return commit
+  } finally {
+    await git(repository, ['update-ref', '-d', ref]).catch(() => undefined)
+  }
+}
+
+export async function repairHead(repository: string, remote: string, branch: string): Promise<GitTree> {
+  return snapshot(repository, await fetchBranch(repository, remote, branch))
 }
 
 /** The head of a pull request's branch and its merge base with the base branch, both as the remote has them now. Nothing is branched or pinned. */
 export async function reviewHead(repository: string, remote: string, branch: string, base: string): Promise<{ head: GitTree; mergeBase: string }> {
   const head = await repairHead(repository, remote, branch)
-  await remoteGit(repository, ['fetch', '--no-tags', '--', remote, `refs/heads/${base}`])
-  const tip = await resolve(repository, 'FETCH_HEAD')
-  if (!tip) throw new Error(`the base branch ${base} has no commit on ${remote}`)
+  const tip = await fetchBranch(repository, remote, base)
   let mergeBase: string
   try {
     mergeBase = (await git(repository, ['merge-base', head.commit, tip])).trim()

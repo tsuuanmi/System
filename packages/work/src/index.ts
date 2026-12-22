@@ -65,6 +65,12 @@ export interface WorkService extends Registry {
   list(): Result<'work.list'>['works']
   /** The report over the Works of a period; the git host is read once for each recorded pull request. */
   report(params: Params<'work.report'>): Promise<Result<'work.report'>>
+  /**
+   * Run a change that takes Workers out and registers others, as one step: until it ends the registered Workers are the
+   * ones before it, and no step starts on one or fails for want of one. What is known of an Account is kept while its
+   * `ref` keeps its login. Running Attempts go on.
+   */
+  replaceWorkers(change: () => Promise<void>): Promise<void>
   /** The registered Workers, in the order they registered, with what routing knows about each. */
   workers(): Result<'worker.list'>['workers']
   /** The Accounts of the registered Workers that have an email, each website asked now. */
@@ -167,7 +173,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return key
   }
 
-  const workers: Worker[] = []
+  /** Replaced, never mutated, so a reader can tell that it changed across an await. */
+  let workers: readonly Worker[] = []
+  /** The Workers registered once the replacement in progress ends. */
+  let staged: readonly Worker[] | undefined
+  /** Workers whose Account an edit took out: a Work they wrote for may still be published, so their credentials stay guarded. */
+  let retired: readonly Worker[] = []
   let checkRunner: Checker | undefined
   const stopping = new AbortController()
   let pumping: Promise<void> | undefined
@@ -196,6 +207,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const rests = new Map<string, number>()
   const used = new Map<string, number>()
   let turn = 0
+  /** Whether the Account a Worker spends is still registered under its ref, by this Worker or by one that replaced it. */
+  const registered = (worker: Worker): boolean => workers.some((other) => other.ref === worker.ref && login(other) === login(worker))
   const ceiling = config.quotaCeilingPercent
   /** Whether a Worker has every capability, as a regular Worker or as a stand-by. */
   const offers = (worker: Worker, required: readonly string[]): boolean => required.every((capability) => worker.capabilities.includes(capability) || worker.standby?.includes(capability) === true)
@@ -207,13 +220,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /**
    * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
    * read from the Work's own Attempts. A running or succeeded Attempt takes its provider: steps that run at once
-   * pass over each other's. Empty when every provider that offers all the step asks for is taken.
+   * pass over each other's. Empty when every provider that offers all the step asks for is taken or `refused` its text.
    * The step of a pool member that is a provider passes over every other provider. A lane's first step follows `lanePasses`.
    */
-  const passedOver = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): ReadonlyMap<string, string> => {
+  const takenFrom = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, refused: ReadonlyMap<string, string>): ReadonlyMap<string, string> => {
     if (move.provider !== undefined) return new Map(workers.map((worker) => providerOf(worker.ref)).filter((provider) => provider !== move.provider).map((provider) => [provider, move.step]))
     const others = otherLanes(work, move.step)
-    if (others) return lanePasses(work, move, others)
+    if (others) return lanePasses(work, move, others, refused)
     const taken = new Map<string, string>()
     const own = work.admitted.workflow.steps.find((step) => step.id === move.step)
     work.admitted.workflow.steps.forEach((definition, index) => {
@@ -221,7 +234,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const last = work.view.steps[index]?.attempts.at(-1)
       if (last?.worker !== undefined && (last.status === 'succeeded' || last.status === 'running') && !taken.has(providerOf(last.worker))) taken.set(providerOf(last.worker), definition.id)
     })
-    const free = workers.some((worker) => offers(worker, move.capabilities) && !taken.has(providerOf(worker.ref)))
+    const free = workers.some((worker) => offers(worker, move.capabilities) && !taken.has(providerOf(worker.ref)) && !refused.has(providerOf(worker.ref)))
     return free ? taken : new Map()
   }
   /** When a step is the first of a lane: the first step of each other lane of its pool, and the pool's `min`. */
@@ -246,16 +259,26 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * Prefer an unused provider among regular Accounts before considering stand-bys. Wait for its busy Account only
    * while fewer than `min` providers write or wrote reports; after that prefer an idle Account of an unused provider.
    */
-  const lanePasses = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, { min, firsts }: NonNullable<ReturnType<typeof otherLanes>>): ReadonlyMap<string, string> => {
+  const lanePasses = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, { min, firsts }: NonNullable<ReturnType<typeof otherLanes>>, refused: ReadonlyMap<string, string>): ReadonlyMap<string, string> => {
     const taken = new Map(firsts.flatMap(({ id, attempts }) => {
       const last = attempts.at(-1)
       return last?.worker !== undefined && (last.status === 'succeeded' || last.status === 'running') ? [[providerOf(last.worker), id] as const] : []
     }))
     const barred = barredFor(work, move)
-    const fresh = candidates(move.capabilities, move.tried, barred, taken).find(worker => taken.size < min || !busy(worker))
-    const [any] = candidates(move.capabilities, move.tried, barred)
+    const fresh = candidates(move.capabilities, move.tried, barred, new Map([...taken, ...refused])).find(worker => taken.size < min || !busy(worker))
+    const [any] = candidates(move.capabilities, move.tried, barred, refused)
     if (!fresh || !any) return new Map()
     return !standsBy(fresh, move.capabilities) || standsBy(any, move.capabilities) ? taken : new Map()
+  }
+  /**
+   * The providers a step does not go to, each with why: those taken from it, and those that refused its text as too long,
+   * whose every Account has the same limit.
+   */
+  const passedOver = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): ReadonlyMap<string, string> => {
+    const refused = new Map(work.view.steps.find((step) => step.id === move.step)!.attempts
+      .filter((attempt) => attempt.unavailable === 'too-long')
+      .map((attempt) => [providerOf(attempt.worker!), `the text is too long for ${providerOf(attempt.worker!)}, as ${attempt.worker} said`]))
+    return new Map([...[...takenFrom(work, move, refused)].map(([provider, step]) => [provider, `the provider that answered ${step}`] as const), ...refused])
   }
   const rank = (list: readonly Worker[]) =>
     rankByHeadroom(
@@ -324,7 +347,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         } catch {
           found = {}
         }
-        if (!workers.includes(worker) || stopping.signal.aborted) return
+        if (!registered(worker) || stopping.signal.aborted) return
         if (found.quota === undefined && found.unavailable === undefined) known.set(worker.ref, { ...known.get(worker.ref), signedOut: known.get(worker.ref)?.signedOut ?? false, at: Date.now() })
         else learn(worker.ref, found)
       }),
@@ -409,9 +432,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     } catch (error) {
       result = { status: 'failed', reason: `the Worker could not be run: ${message(error)}` }
     }
-    used.set(worker.ref, ++turn)
     const away = result.status === 'failed' ? result.unavailable : undefined
-    if (result.status !== 'cancelled' || result.quota !== undefined) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) })
+    if (registered(worker)) used.set(worker.ref, ++turn)
+    if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) })
     const log = await keep('worker-log', result.log === undefined ? undefined : boundedLog(result.log), id, move.attempt)
     const prompt = await keep('worker-prompt', result.prompt, id, move.attempt)
     return {
@@ -506,6 +529,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (!checkRunner) return 'the Check runner: none is ready'
       return undefined
     }
+    if (staged) return 'the Workers: an edit of their settings is being applied'
     const taken = active.filter(one => one.step.kind === 'worker').length
     if (taken >= config.slots) return `a slot: ${taken} of ${config.slots} taken${unconfirmed().filter(one => one.step.kind === 'worker').map(one => earlier(one.work)).join('')}`
     const barred = barredFor(work, move)
@@ -573,10 +597,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (blocked(work, move)) continue
         if (move.kind === 'worker') {
           const barred = barredFor(work, move)
+          const before = workers
           // A lane passes over by what the readings say, so all it may go to are read first.
           const idle = capable(move.capabilities, barred, otherLanes(work, move.step) ? undefined : passedOver(work, move)).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
           await refresh(idle)
           if (stopping.signal.aborted) continue
+          // The Workers are being replaced, and the end of that wakes the lane; or they were while asked: decide again.
+          if (staged) continue
+          if (workers !== before) return true
           const passed = passedOver(work, move)
           // The login running the fewest Attempts first; the sort is stable, so ties keep the order of the ranking.
           const [worker] = candidates(move.capabilities, move.tried, barred, passed).filter(worker => !busy(worker))
@@ -600,8 +628,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             if (lanes.has(login(member))) return `${member.ref} (asked by ${lanes.get(login(member))})`
             if (barred.includes(login(member))) return `${member.ref} (wrote the change under review)`
             if (move.provider !== undefined && providerOf(member.ref) !== move.provider) return `${member.ref} (not of ${move.provider}, whose pool member this step is)`
-            if (passed.has(providerOf(member.ref))) return `${member.ref} (the provider that answered ${passed.get(providerOf(member.ref))})`
             const said = step.attempts.findLast(attempt => attempt.worker === member.ref)
+            if (said?.unavailable === 'too-long') return `${member.ref} (${said.reason})`
+            const why = passed.get(providerOf(member.ref))
+            if (why !== undefined) return `${member.ref} (${why})`
             if (said?.unavailable !== undefined) return `${member.ref} (${said.unavailable === 'signed-out' ? 'signed out' : said.unavailable === 'overloaded' ? 'overloaded' : 'out of quota'})`
             const { state, until } = states[member.ref]!
             if (state === 'over') return `${member.ref} (over the ${ceiling}% ceiling${until === undefined ? '' : ` until ${until}`})`
@@ -917,7 +947,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           if (!attempt || !text) throw new Error('the review text is missing')
           const prompt = attempt.prompt ? (await artifacts.readText(attempt.prompt))?.text ?? '' : ''
           const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
-          const result = await postReview(reviewed.repository, reviewed.number, reviewLine(attempt.worker ?? 'unknown Worker', attempt.model, view.id, reviewed.head.commit), repositoryPaths(withoutMemory(text.text, memory), [prompt]), await publicationGuard(workers))
+          const result = await postReview(reviewed.repository, reviewed.number, reviewLine(attempt.worker ?? 'unknown Worker', attempt.model, view.id, reviewed.head.commit), repositoryPaths(withoutMemory(text.text, memory), [prompt]), await publicationGuard([...workers, ...retired]))
           outcome = { type: 'published', at: now(), ...result, repository: reviewed.repository }
         } catch (error) {
           outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
@@ -943,7 +973,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const target = view.publication?.repository ?? await destinationRepository(workspace.path, admitted.destination!)
           const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
           const comment = roundComment(work, String(structured.title), { id: view.result!, text: text.text }, memory)
-          const result = await postReview(target, number, comment.line, comment.text, await publicationGuard(workers), true)
+          const result = await postReview(target, number, comment.line, comment.text, await publicationGuard([...workers, ...retired]), true)
           outcome = { type: 'published', at: now(), ...result, repository: target }
         } catch (error) {
           outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
@@ -968,7 +998,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         const prompts = await Promise.all(view.steps.flatMap(step => step.attempts).map(async attempt => attempt.prompt ? (await artifacts.readText(attempt.prompt))?.text ?? '' : ''))
         const structured = JSON.parse(task.text) as Task
         const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
-        const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced, memory), repositoryPaths(String(structured.title), prompts, admitted.repository), await publicationGuard(workers))
+        const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced, memory), repositoryPaths(String(structured.title), prompts, admitted.repository), await publicationGuard([...workers, ...retired]))
         outcome = { type: 'published', at: now(), ...result, repository: target }
       } catch (error) {
         outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }
@@ -984,15 +1014,37 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     inspect,
     publish,
     registerWorker(worker) {
-      if (workers.some((known) => known.ref === worker.ref)) throw new Error(`a Worker named ${worker.ref} is already registered`)
-      workers.push(worker)
-      settleRequested = true
-      kick()
+      if ((staged ?? workers).some((known) => known.ref === worker.ref)) throw new Error(`a Worker named ${worker.ref} is already registered`)
+      if (staged) staged = [...staged, worker]
+      else {
+        workers = [...workers, worker]
+        settleRequested = true
+        kick()
+      }
       return () => {
-        const index = workers.indexOf(worker)
-        if (index >= 0) workers.splice(index, 1)
+        if (staged) {
+          staged = staged.filter((other) => other !== worker)
+          return
+        }
+        workers = workers.filter((other) => other !== worker)
         known.delete(worker.ref)
         used.delete(worker.ref)
+      }
+    },
+    async replaceWorkers(change) {
+      if (staged) throw new Error('the Workers are already being replaced')
+      staged = workers
+      try {
+        await change()
+      } finally {
+        const before = workers
+        workers = staged
+        staged = undefined
+        const gone = before.filter((worker) => !registered(worker))
+        for (const { ref } of gone) for (const learned of [known, used, rests]) learned.delete(ref)
+        retired = [...retired, ...gone]
+        settleRequested = true
+        kick()
       }
     },
     registerCheck(runner) {
@@ -1028,7 +1080,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     async report({ since, until }) {
       const from = since === undefined ? -Infinity : Date.parse(since)
       const to = until === undefined ? Infinity : Date.parse(until)
-      const all = [...table.entries()].map(([, record]) => fold(record).view)
+      const all = [...table.entries()].map(([, record]) => ({ ...fold(record).view, key: record.events[0].key, endedAt: record.events.findLast(event => event.type === 'terminal')?.at }))
       const views = all.filter((view) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
       const pullRequests = new Map<string, PullRequestState>()
       for (const view of views.filter(opensPullRequest)) {

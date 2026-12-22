@@ -33,7 +33,7 @@ const frame = (phase: string, text: string, reported: string | false = 'MODE_CAT
 } } })
 
 interface Seen { headers: IncomingMessage['headers']; body: any }
-async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, n: number) => void, cookie: string | null = COOKIE, config: GeminiConfig = {}, fetchError?: Error, email?: string) {
+async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, n: number) => void, cookie: string | null = COOKIE, config: GeminiConfig = {}, fetchError?: Error, email?: string, xsrfAnswer?: string) {
   const sent: Seen[] = []
   const visits: string[] = []
   let tokens = 0
@@ -46,7 +46,7 @@ async function setup(t: TestContext, answer?: (res: ServerResponse, seen: Seen, 
     } else if (req.method === 'GET' && req.url === `${PREFIX}/graphql/xsrfToken`) {
       res.setHeader('Content-Type', 'text/plain')
       // Signed out, the website still serves the page, without an email, and an empty token.
-      res.end(email === '' ? '' : `token-${++tokens}`)
+      res.end(xsrfAnswer ?? (email === '' ? '' : `token-${++tokens}`))
     } else if (req.method === 'POST' && req.url === `${PREFIX}/graphql/schemas/GEMINI_WEB_GRAPHQL/executeSubscription`) {
       let body = ''
       for await (const chunk of req) body += chunk
@@ -278,6 +278,15 @@ test('sign-out, challenges and usage limits make the Account unavailable without
     assert.equal(result.unavailable, 'signed-out')
     assert.equal(result.status, 'failed')
     assert.deepEqual(visits, [])
+  })
+  // The answer may hold login data, so neither the reason nor the log may repeat it.
+  for (const [label, token] of [['line break', 'private-first\nprivate-second'], ['too long', 'private'.repeat(74)]] as const) await t.test(`token answer: ${label}`, async t => {
+    const { worker, sent } = await setup(t, undefined, COOKIE, {}, undefined, undefined, token)
+    const result = await worker.run(request())
+    assert.equal(result.unavailable, 'signed-out')
+    assert.equal(result.status, 'failed')
+    assert.doesNotMatch(`${result.reason}\n${result.log}`, /private/)
+    assert.equal(sent.length, 0)
   })
   for (const [label, status, body, unavailable] of [
     ['401', 401, 'not signed in', 'signed-out'],
