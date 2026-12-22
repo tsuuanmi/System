@@ -1,10 +1,11 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
 import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
-import { bootTree, fakeCodex, git, makeRepo, makeRequest, scratch } from './support/index.ts'
+import { bootTree, fakeCodex, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 30_000 }
 
@@ -24,11 +25,14 @@ async function setup(t: TestContext, config: CodexConfig = {}, signedIn = true) 
   return { repo, root, home, worker: worker!, run, seen, quotaSeen }
 }
 
+/** The `-c` overrides of a command line. */
+const overrides = (argv: string[]) => argv.flatMap((arg, at) => (arg === '-c' ? [argv[at + 1]!] : []))
+
 test('a successful Attempt is one commit by System with the edits, the usage, the log and the prompt, and the CLI is run as the Account', BOUND, async (t) => {
   const saved = process.env.SYSTEM_TEST_CANARY
   t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
   process.env.SYSTEM_TEST_CANARY = 'canary'
-  const { repo, root, home, worker, run, seen } = await setup(t)
+  const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, allowWrite: ['/store'], commandHome: '/srv/worker' })
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
   const criteria = [{ id: 'readme-edited', status: 'met', evidence: 'README.md:1' }]
   const result = await run({ mode: 'edit', criteria }, { tier: 'economy' })
@@ -51,6 +55,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.equal(result.prompt, prompt, 'the prompt is what the CLI read on stdin')
   assert.ok(prompt.includes('Change the README.') && prompt.includes(cwd))
   assert.deepEqual([flag('-m'), flag('-s'), flag('-C'), argv.at(-1)], ['small', 'danger-full-access', cwd, '-'])
+  assert.deepEqual([overrides(argv), env.TMPDIR], [[], undefined], 'the options of the sandbox do nothing while it is off')
   for (const name of ['--json', '--ephemeral', '--skip-git-repo-check', '--ignore-user-config']) assert.ok(argv.includes(name), name)
   // No app connector and no plugin of the login.
   assert.deepEqual(argv.flatMap((arg: string, at: number) => (arg === '--disable' ? [argv[at + 1]] : [])), ['apps', 'plugins'])
@@ -149,6 +154,9 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.deepEqual(codexWorkers({}, { subprocess }), [])
   assert.throws(() => codexWorkers({ timeoutMinutes: 'soon' }, { subprocess }), /timeoutMinutes/)
   assert.throws(() => codexWorkers({ bogus: 1 }, { subprocess }), /bogus/)
+  assert.throws(() => codexWorkers({ allowLocalSockets: 'yes' }, { subprocess }), /boolean[^]*allowLocalSockets/)
+  assert.throws(() => codexWorkers({ allowWrite: ['store'] }, { subprocess }), /absolute path[^]*allowWrite/)
+  assert.throws(() => codexWorkers({ commandHome: 'relative' }, { subprocess }), /absolute path[^]*commandHome/)
   const home = scratch(t)
   const alias = join(scratch(t), 'alias')
   symlinkSync(home, alias)
@@ -163,9 +171,24 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   }
   const account = { ref: 'codex/1', home }
   assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
-  const { run, seen } = await setup(t, { sandbox: true })
+  const { run, seen } = await setup(t, { sandbox: true, allowWrite: ['/store'], commandHome: '/srv/worker' })
   await run({ mode: 'noop' })
   assert.equal(seen().argv[seen().argv.indexOf('-s') + 1], 'workspace-write')
+  // Without network access the CLI refuses a command every connection, a Unix socket's too, whatever the repository's own config says.
+  assert.deepEqual(overrides(seen().argv), ['sandbox_workspace_write.network_access=false', 'sandbox_workspace_write.writable_roots=["/store","/srv/worker"]', 'shell_environment_policy.set={HOME="/srv/worker"}'])
+})
+
+test("with the sandbox on, allowLocalSockets runs commands under a permission profile that hides the machine's sockets", BOUND, async (t) => {
+  const program = await listening(t)
+  const { home, run, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowWrite: ['/store'] })
+  await run({ mode: 'noop' })
+  const { argv, cwd, env } = seen()
+  assert.equal(argv.includes('-s'), false, 'a sandbox mode would win over the profile')
+  const tmp = cwd.replace(/work$/, 'tmp')
+  assert.equal(env.TMPDIR, tmp, 'a temporary directory of the Attempt, because /tmp is hidden')
+  const [selected, proxy, profile, ...rest] = overrides(argv)
+  assert.deepEqual([selected, proxy, rest], ['default_permissions="system"', 'features.network_proxy=true', []])
+  for (const part of ['extends=":workspace"', '"/run"="deny"', '":slash_tmp"="deny"', `"${join(homedir(), '.system')}"="deny"`, `"${home}"="deny"`, `"${program}"="deny"`, '"/store"="write"', 'network={enabled=true,dangerously_allow_all_unix_sockets=true}']) assert.ok(profile!.includes(part), part)
 })
 
 /** What `quota` reads: the stand-in answers `app-server` from `app-server.json` in the Account's home. */

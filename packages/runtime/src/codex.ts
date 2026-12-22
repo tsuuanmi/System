@@ -10,7 +10,7 @@ import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, prompt, runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, runAttempt, SOCKET_DIRECTORIES, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -46,6 +46,12 @@ const configSchema = z
     root: absolute.default(join(tmpdir(), 'system-attempts')),
     /** The CLI's own sandbox. Off in the Development phase (ADR-0009): `danger-full-access`; true: `workspace-write`. */
     sandbox: z.boolean().default(false),
+    /** Paths the Worker's commands may write besides the worktree, for example a package manager's store. */
+    allowWrite: z.array(absolute).default([]),
+    /** The Worker's commands may open Unix sockets and loopback ports, in a network of their own. The directories that hold the machine's sockets are hidden, `/tmp` too. */
+    allowLocalSockets: z.boolean().default(false),
+    /** The `HOME` of the Worker's commands, which they may write. The operator makes the directory. Absent: the operator's home, read-only. */
+    commandHome: absolute.optional(),
     /** Default concurrent Attempts for each configured Account. */
     maxConcurrentAttempts: z.number().int().min(1).default(1),
     /** The logins to run on, one Worker each. None: no Worker; the operator's own login is never used. */
@@ -95,8 +101,38 @@ function parse(stdout: string): Parsed {
   return { turns, ...((failure ?? unrecovered) === undefined ? {} : { failure: failure ?? unrecovered }), ...(turns > 0 && known ? { usage: { inputTokens, outputTokens } } : {}) }
 }
 
+/** A string or a list of strings as a TOML value: a JSON string is a TOML basic string. */
+const toml = (value: string | string[]) => JSON.stringify(value)
+
+/**
+ * The sandbox on the command line. `workspace-write` without network access refuses a command every connection, a Unix
+ * socket's and a loopback port's too. Its network access would open the machine's own network and sockets, so
+ * `allowLocalSockets` selects a permission profile instead: the CLI's proxy, which gives commands a network of their own and,
+ * with no domain allowed, reaches nothing; every Unix socket; and the directories that hold the machine's sockets hidden. A
+ * sandbox mode (`-s`) would win over a profile, so it is left out there.
+ */
+function sandboxArgs(config: Settled, home: string): string[] {
+  if (!config.sandbox) return ['-s', 'danger-full-access']
+  const writable = [...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
+  const env = config.commandHome === undefined ? [] : ['-c', `shell_environment_policy.set={HOME=${toml(config.commandHome)}}`]
+  if (!config.allowLocalSockets) {
+    const roots = writable.length === 0 ? [] : ['-c', `sandbox_workspace_write.writable_roots=${toml(writable)}`]
+    return ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false', ...roots, ...env]
+  }
+  const hidden = [...hostHomes(), home, ...SOCKET_DIRECTORIES]
+  const denied = [':slash_tmp', ...hidden, ...listeningDirectories(['/tmp', ...hidden, ...writable])]
+  const paths = new Map([...denied.map((path) => [path, 'deny'] as const), ...writable.map((path) => [path, 'write'] as const)])
+  const filesystem = [...paths].map(([path, access]) => `${toml(path)}=${toml(access)}`).join(',')
+  return [
+    '-c', 'default_permissions="system"',
+    '-c', 'features.network_proxy=true',
+    '-c', `permissions.system={extends=":workspace",filesystem={${filesystem}},network={enabled=true,dangerously_allow_all_unix_sockets=true}}`,
+    ...env,
+  ]
+}
+
 /** The command line of one run: the prompt is on stdin (`-`), not here. */
-function argvFor(config: Settled, model: string | undefined, worktree: string, schemaFile: string, resultFile: string): string[] {
+function argvFor(config: Settled, home: string, model: string | undefined, worktree: string, schemaFile: string, resultFile: string): string[] {
   return [
     config.command,
     'exec',
@@ -110,8 +146,7 @@ function argvFor(config: Settled, model: string | undefined, worktree: string, s
     '--disable',
     'plugins',
     ...(model ? ['-m', model] : []),
-    '-s',
-    config.sandbox ? 'workspace-write' : 'danger-full-access',
+    ...sandboxArgs(config, home),
     '-C',
     worktree,
     '--output-schema',
@@ -249,13 +284,16 @@ async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, 
   const schemaFile = join(dir, 'result-schema.json')
   const resultFile = join(dir, 'result.json')
   writeFileSync(schemaFile, request.produces === 'text' ? TEXT_FINAL_RESULT_SCHEMA : FINAL_RESULT_SCHEMA, { mode: 0o600 })
+  // The profile hides `/tmp`, so commands get a temporary directory of the Attempt, which `:workspace` lets them write.
+  const temporary: Record<string, string> = {}
+  if (config.sandbox && config.allowLocalSockets) mkdirSync((temporary.TMPDIR = join(dir, 'tmp')), { mode: 0o700 })
   const started = Date.now()
   const handle = (() => {
     try {
       return spawn(deps.subprocess, {
-        argv: argvFor(config, model, worktree, schemaFile, resultFile),
+        argv: argvFor(config, account.home, model, worktree, schemaFile, resultFile),
         cwd: worktree,
-        env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, CODEX_HOME: account.home },
+        env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, CODEX_HOME: account.home, ...temporary },
         stdin: text,
         signal,
       })

@@ -12,7 +12,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, prompt, runAttempt, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, runAttempt, SOCKET_DIRECTORIES, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -63,6 +63,12 @@ const configSchema = z
     allowWrite: z.array(absolute).default([]),
     /** Domains the Worker's commands may reach. None: no network. */
     allowedDomains: z.array(z.string().min(1)).default([]),
+    /** The Worker's commands may open and use Unix sockets. The directories that hold those of the machine are hidden, `/tmp` too. */
+    allowLocalSockets: z.boolean().default(false),
+    /** The Worker's commands may make user namespaces, as a bubblewrap of their own does. */
+    allowNestedNamespaces: z.boolean().default(false),
+    /** The `HOME` of the Worker's commands, which they may write. The operator makes the directory. Absent: the operator's home, read-only. */
+    commandHome: absolute.optional(),
     /** Default concurrent Attempts for each configured Account. */
     maxConcurrentAttempts: z.number().int().min(1).default(1),
     /** The logins to run on, one Worker each. None: one Worker, `claude-code/1`, on the operator's own login. */
@@ -94,20 +100,23 @@ async function gitGuards(repository: string): Promise<string[]> {
 }
 
 /** The Host's own homes and the CLI's login file, which a Worker never reads. */
-function hostPaths(): string[] {
-  const home = homedir()
-  const paths = [process.env.DSH_HOME, process.env.SYSTEM_HOME, join(home, '.system'), join(home, '.dsh'), join(home, '.claude', '.credentials.json')]
-  return paths.filter((p): p is string => p !== undefined && p !== '' && isAbsolute(p))
-}
+const hostPaths = () => [...hostHomes(), join(homedir(), '.claude', '.credentials.json')]
+
+/** The sockets in `/tmp` through which a sandboxed command reaches the CLI's own network proxy, which admits only `allowedDomains`. */
+const PROXY_SOCKETS = ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock']
 
 /**
  * The CLI's per-run settings. Always: the Read and Edit tools are refused the Host home and any `denyRead`, and there is no
  * push, stash or GitHub CLI. With `sandbox` on, the CLI's own sandbox is on and required for every command: the same reads
  * refused, writes in the worktree and `allowWrite` only, no network but `allowedDomains`, and `denyWrite` takes back the
- * parts of the repository's git directory that would change the operator's repository (see `gitGuards`). With it off, a
+ * parts of the repository's git directory that would change the operator's repository (see `gitGuards`). On Linux the CLI
+ * refuses every Unix socket or none, so `allowLocalSockets` opens all and hides the directories that hold the machine's; the
+ * worktree and the temporary directory the CLI gives its commands stay open inside a hidden `/tmp`. With the sandbox off, a
  * command the Worker runs has the operator's own access.
  */
-function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains'>, worktree: string, denied: string[], denyWrite: string[]) {
+function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains' | 'allowLocalSockets' | 'allowNestedNamespaces' | 'commandHome'>, worktree: string, denied: string[], denyWrite: string[]) {
+  const writable = [worktree, ...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
+  const hidden = [...denied, ...SOCKET_DIRECTORIES, ...(config.allowLocalSockets ? ['/tmp'] : [])]
   return {
     sandbox: config.sandbox
       ? {
@@ -115,8 +124,14 @@ function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDo
           failIfUnavailable: true,
           autoAllowBashIfSandboxed: true,
           allowUnsandboxedCommands: false,
-          filesystem: { denyRead: denied, allowWrite: [worktree, ...config.allowWrite], denyWrite },
-          network: { allowedDomains: config.allowedDomains },
+          ...(config.allowNestedNamespaces ? { allowNestedUserNamespaces: true } : {}),
+          filesystem: {
+            denyRead: config.allowLocalSockets ? [...hidden, ...listeningDirectories([...hidden, ...writable])] : hidden,
+            ...(config.allowLocalSockets ? { allowRead: PROXY_SOCKETS } : {}),
+            allowWrite: writable,
+            denyWrite,
+          },
+          network: { allowedDomains: config.allowedDomains, allowAllUnixSockets: config.allowLocalSockets },
         }
       : { enabled: false },
     permissions: {
@@ -392,11 +407,14 @@ async function turnOf(
   const settingsFile = join(dir, 'settings.json')
   // The CLI signs in with the token and keeps its state in the Account's directory. Its commands get neither: the CLI
   // sources CLAUDE_ENV_FILE before each one, which takes the token out of their environment, and the directory is denied.
-  const login: Record<string, string> = {}
-  if (account) {
-    const envFile = join(dir, 'env.sh')
-    writeFileSync(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', { mode: 0o600 })
-    Object.assign(login, { CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token!, CLAUDE_ENV_FILE: envFile })
+  const login: Record<string, string> = account ? { CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token! } : {}
+  const commandEnv = [
+    ...(account ? ['unset CLAUDE_CODE_OAUTH_TOKEN\n'] : []),
+    ...(config.sandbox && config.commandHome !== undefined ? [`export HOME='${config.commandHome.replaceAll("'", "'\\''")}'\n`] : []),
+  ]
+  if (commandEnv.length > 0) {
+    login.CLAUDE_ENV_FILE = join(dir, 'env.sh')
+    writeFileSync(login.CLAUDE_ENV_FILE, commandEnv.join(''), { mode: 0o600 })
   }
   writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, config.sandbox && request.base !== undefined ? await gitGuards(request.base!.repository) : []), null, 2)}\n`, { mode: 0o600 })
   const started = Date.now()

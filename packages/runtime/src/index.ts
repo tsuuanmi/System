@@ -4,9 +4,9 @@ import { ATTEMPT_ENV, inNamespace } from '@system/work/processes'
  * the change captured as one exact commit or the text returned, and the cleanup. Also the process helper, over DSH's
  * subprocess service, and the environment every Worker is started with.
  */
-import { mkdirSync, rmSync } from 'node:fs'
+import { accessSync, constants, mkdirSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, captureTree, IDENTITY, pin, removeWorktree } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '@system/work'
@@ -178,6 +178,44 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
 
 /** The Host home, which the launcher sets for every row. */
 export const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
+
+/** The homes of the Host, with its socket and its credentials, whether or not they exist. */
+export function hostHomes(): string[] {
+  const home = homedir()
+  return [process.env.DSH_HOME, process.env.SYSTEM_HOME, join(home, '.system'), join(home, '.dsh')].filter((path): path is string => path !== undefined && isAbsolute(path))
+}
+
+/**
+ * The directories whose sockets let a command act outside a sandbox: the Docker daemon's and, under `/run/user`, those of the
+ * operator's session. Whole directories, because bubblewrap before 0.5.0 cannot mount over a socket.
+ */
+export const SOCKET_DIRECTORIES = ['/run', join(homedir(), '.docker', 'run'), join(homedir(), '.docker', 'desktop')]
+
+const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
+
+/**
+ * The directories of the sockets that listen now, that this user may connect to and that lie in none of `covered`: an editor
+ * or a daemon keeps one anywhere in the home. A socket whose directory holds the home itself cannot be hidden, so it throws.
+ */
+export function listeningDirectories(covered: readonly string[]): string[] {
+  const found = new Set<string>()
+  for (const line of readFileSync('/proc/net/unix', 'utf8').split('\n').slice(1)) {
+    // Num RefCount Protocol Flags Type St Inode Path; the flag 00010000 is a socket that listens.
+    const [, flags, named] = /^\S+ \S+ \S+ (\S+) \S+ \S+ +\S+ (\/.*)$/.exec(line) ?? []
+    if (flags !== '00010000' || named === undefined) continue
+    let path: string
+    try {
+      accessSync(named, constants.W_OK)
+      path = realpathSync(named)
+    } catch {
+      continue
+    }
+    if (covered.some((directory) => within(path, directory))) continue
+    if (within(homedir(), dirname(path))) throw new Error(`the socket ${path} cannot be hidden from a sandboxed command without hiding the home: move it, or turn allowLocalSockets off`)
+    found.add(dirname(path))
+  }
+  return [...found]
+}
 
 const MAX_STDOUT_BYTES = 64 * 1024 * 1024
 const MAX_STDERR_BYTES = 64 * 1024

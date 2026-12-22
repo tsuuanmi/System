@@ -1,5 +1,6 @@
 /** Shared by the tests: a real git repository, a request to run, and a real Cordis tree with the subprocess service. */
 import { execFileSync } from 'node:child_process'
+import { createServer } from 'node:net'
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -16,6 +17,18 @@ export const fakeCodex = join(here, 'fixtures', 'fake-codex.mjs')
 export function scratch(t: TestContext, prefix = 'system-runtime-'): string {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+/** The directory, outside `/tmp`, of a socket that listens until the test ends: one the operator's programs could hold. */
+export async function listening(t: TestContext): Promise<string> {
+  const dir = realpathSync(mkdtempSync('/var/tmp/system-runtime-socket-'))
+  const server = createServer()
+  t.after(() => {
+    server.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  await new Promise<void>((resolve) => server.listen(join(dir, 'a program.sock'), resolve))
   return dir
 }
 
