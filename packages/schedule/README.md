@@ -242,8 +242,9 @@ processes of the Workers:
 
 A Firing that no kill struck whose Work failed is not lost: the source gives the number
 with a failed retry and the number with none beside the count. An outage of quota
-makes such Firings, because a Work with [no Worker left](../work/README.md) fails
-instead of waiting.
+can make such Firings: a step outside a pool waits for a Worker only when it is
+[back within the hour](../work/README.md#waiting-for-a-worker-to-be-back), and a step
+of a pool does not wait.
 
 The count does not see:
 

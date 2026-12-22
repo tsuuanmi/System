@@ -385,7 +385,7 @@ async function starved(host: ScratchHost): Promise<Observed> {
   const failed = observed.works.filter((work) => work.status === 'failed')
   say(`no quota: every Account was out of quota after Firing ${before}; ${failed.length === 0
     ? `the Work of Firing ${after} waited and went on when quota returned`
-    : `${failed.length} Works, retries included, did not wait and failed ("${failed.at(-1)!.reason}"); Firing ${after} was the first answered when quota returned`}`)
+    : `${failed.length} Works, retries included, failed ("${failed.at(-1)!.reason}"); Firing ${after} was the first answered when quota returned`}`)
   return observed
 }
 

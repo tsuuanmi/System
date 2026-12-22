@@ -71,13 +71,13 @@ const passing = (request: CheckRequest, over: Partial<CheckResult> = {}): CheckR
   ...over,
 })
 
-async function start(slots?: number, listed: string[] = [], publishing = false, checks?: number, workerRef = 'fake/1'): Promise<void> {
+async function start(slots?: number, listed: string[] = [], publishing = false, checks?: number, workerRef = 'fake/1', capabilities?: string[]): Promise<void> {
   process.env.DSH_HOME = home
   ctx = await boot('work-test', profile, [{ id: 'work', config: { ...(slots === undefined ? {} : { slots }), ...(checks === undefined ? {} : { checks }), workspaces: [{ path: repo, name: 'named', check: CHECK, ...(publishing ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}) }, { path: stranger, check: CHECK }, { path: thirdRepo, check: CHECK }, ...listed.map(path => ({ path, check: CHECK }))] } }])
   const mounted = ctx.get('work')
   assert.ok(mounted, 'the work row provides ctx.work')
   work = mounted
-  unregister = { worker: registerWorker(workerRef), check: registerCheck() }
+  unregister = { worker: registerWorker(workerRef, capabilities), check: registerCheck() }
 }
 
 const registerWorker = (ref = 'fake/1', capabilities = ['develop.implement'], standby?: string[]) =>
@@ -1348,6 +1348,24 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   wakeLane()
   const resumed = await finished(kept)
   assert.deepEqual([resumed.status, attempts(resumed)], ['succeeded', [['rests/1', 'overloaded'], ['rests/1', undefined]]], resumed.reason)
+  unregister.worker()
+
+  // So does one that waits for a Worker over its ceiling: a restarted Host asks it its quota again.
+  const full = inMs(20 * 60_000)
+  remove = [port('asked/1', reading(90, full))]
+  const asked = (await submit()).work
+  await waitsFor(asked, 'asked/1', full)
+  await ctx.fiber.dispose()
+  minutes(5)
+  // The Worker the start itself registers cannot take this step, so the step is there for the one asked alone.
+  await start(undefined, [], false, undefined, 'other/1', ['other'])
+  port('asked/1', reading(90, full))
+  await waitsFor(asked, 'asked/1', full)
+  quotas['asked/1'] = reading(5)
+  minutes(15)
+  wakeLane()
+  const answered = await finished(asked)
+  assert.deepEqual([answered.status, attempts(answered)], ['succeeded', [['asked/1', undefined]]], answered.reason)
 })
 
 test('steps of one Work that ask for the same capability are answered by Workers of different providers, with no fallback to the provider that answered the other', { timeout: 60_000 }, async (t) => {

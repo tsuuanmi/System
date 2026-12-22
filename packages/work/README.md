@@ -716,8 +716,20 @@ when it is (a window without a reset time, a refused login), the Work fails at o
 A Worker whose Attempt of the step ended `quota` or `overloaded` is asked once more when it is back; after a second
 such Attempt it is not asked again for the step. One that ended `signed-out` or `too-long`, or was stopped, is not asked again.
 
-After a restart the Host waits to the same time when the Worker can be asked its quota, or rests after an Attempt. A
-Worker that is `over` and cannot be asked is `blind` then, and gets the step at once.
+A restart keeps what the record says: the time the step became ready, the Attempts that count against a second try, and a
+rest, read back from the Attempts that ended `overloaded`. The rest of what [Routing](#routing) learned is lost. The Claude
+Code Worker of a listed Account and the Codex Worker can be asked their quota (`quota` on the Worker port); the Claude Code
+Worker on the operator's own login and the website Workers cannot. After the start:
+
+- A resting Worker of either kind rests until the same time.
+- A Worker that can be asked is asked before the step is routed, and its answer counts, not what was known before.
+  Over the ceiling with the same reset, it is waited for to the same time; under the ceiling, it gets the step at once.
+  `quota` with no window at the ceiling is taken as full for 5 hours, which is past the hour. With no answer it is
+  `blind` and gets the step like a Worker that cannot be asked.
+- A Worker that cannot be asked and was `over` is `blind`, and gets the step at once, or when its rest ends. If its
+  Account is still out of quota, the Attempt ends `quota` and counts like any other. When the step already had a
+  `quota` or `overloaded` Attempt of that Worker, this was its second try: the Worker is not asked again, and the Work
+  can fail before the time it waited for.
 
 A step of a pool does not wait for a return and asks no Worker again: its [lane](#lanes) drops out, and the other reports go on.
 
