@@ -52,6 +52,9 @@ test('each point of a development Work has exactly one next move', () => {
   assert.deepEqual(move(...checked), { kind: 'integrate', candidate: change })
   assert.deepEqual(move(...checked, integrated), { kind: 'finish', status: 'succeeded' })
   assert.deepEqual(move(...checked, integrated, { type: 'terminal', at, status: 'succeeded' }), { kind: 'none' })
+  // A Check that a signal ended has an exit status only, which the reason of its Attempt says in words.
+  const failedWith = (exitCode: number) => fold(work(dispatched('implement'), observed, dispatched('check'), { ...verified('fail'), exitCode } as Later)).view.steps.at(-1)!.attempts[0]!.reason
+  assert.deepEqual([1, 137, 143].map(failedWith), ['exit status 1', 'exit status 137, as of a command ended by SIGKILL', 'exit status 143, as of a command ended by SIGTERM'])
 })
 
 test('a stop of the Host opens each step once, keeps the Check subject, and leaves no Verdict', async (t) => {
@@ -99,7 +102,7 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.equal(workflowSchema.safeParse({ ...workflows.development, steps: [workflows.development!.steps[0], workflows.development!.steps[0]] }).success, false)
   assert.throws(() => parseWorkflow(text + '  - id: a\n    kind: check\n', '/w/one.yml'), /one\.yml[^]*distinct/)
   assert.throws(() => parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }), '/w/one.yml'), /one\.yml[^]*kind/)
-  assert.deepEqual(Object.keys(workflows), ['attest', 'brainstorm', 'development', 'engineering', 'investigate', 'research', 'review'], 'the Workflows distributed with the Host are the files of the package')
+  assert.deepEqual(Object.keys(workflows), ['attest', 'brainstorm', 'development', 'engineering', 'investigate', 'research', 'review', 'sort'], 'the Workflows distributed with the Host are the files of the package')
   assert.deepEqual([workflows.investigate!.version, workflows.research!.version], [3, 8])
 })
 

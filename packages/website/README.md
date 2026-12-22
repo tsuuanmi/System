@@ -381,7 +381,7 @@ process and takes none of its code. Installing it is in the
 
 A turn makes a home of its own in the system's temporary directory, writes the
 credential there as `~/.config/muse-cli/cookies.txt` (mode 600), and runs
-`muse-cli` with that `HOME`, `PATH`, `LANG` and the `MUSE_*` variables only:
+`muse-cli`, in a [process namespace](../runtime/README.md#the-process-namespace) that ends with the turn or the Host, with that `HOME`, `PATH`, `LANG` and the `MUSE_*` variables only:
 `session-start` opens a side chat, `send <text> --thread <id> --wait <waitSeconds>`
 sends the step's text once and returns the first finished reply,
 `history --thread <id> --limit 20 --raw` is then read until the side chat has stayed quiet for

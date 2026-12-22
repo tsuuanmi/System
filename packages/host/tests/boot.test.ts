@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -69,9 +69,23 @@ test('the Host home is ~/.system, never the DSH home of the environment', (t) =>
   assert.deepEqual(readdirSync(dshHome), [], 'nothing is written to the DSH home that was in the environment')
 })
 
-test('a boot needs no package manager: it succeeds with an empty PATH', (t) => {
-  const run = host(['check'], { SYSTEM_HOME: scratch(t), PATH: scratch(t) })
+test('a boot needs bubblewrap on the PATH and nothing else: without a process namespace it says so and mounts nothing', (t) => {
+  const bin = scratch(t)
+  const bwrap = join(bin, 'bwrap')
+  symlinkSync(spawnSync('which', ['bwrap'], { encoding: 'utf8' }).stdout.trim(), bwrap)
+  const run = host(['check'], { SYSTEM_HOME: scratch(t), PATH: bin })
   assert.equal(run.status, 0, run.stderr)
+
+  const refused = (command: string, reason: RegExp) => {
+    const home = scratch(t)
+    const { status, stdout, stderr } = host([command], { SYSTEM_HOME: home, PATH: bin })
+    assert.deepEqual([status, stdout, readdirSync(home)], [1, '', []], `${command}: ${stderr}`)
+    assert.match(stderr, reason)
+  }
+  rmSync(bwrap)
+  refused('check', /^host: no process namespace can be made: .*ENOENT/)
+  writeFileSync(bwrap, '#!/bin/sh\necho "No permissions to create new namespace" >&2\nexit 1\n', { mode: 0o755 })
+  refused('serve', /^host: no process namespace can be made: .*No permissions to create new namespace.*bubblewrap/)
 })
 
 test('without a command the Host prints its usage and exits 2', (t) => {
