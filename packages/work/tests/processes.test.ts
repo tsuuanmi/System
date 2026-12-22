@@ -37,6 +37,7 @@ test('however long a scan takes, settling sends TERM, then KILL, and looks again
   // Only a scan moves this clock, and it lists only this test's processes: how busy the machine is changes nothing.
   let now = 0
   let scanMs = 0
+  let newest = 0
   let sent: { pid: number, signal: string, at: number }[] = []
   let deliver = (_pid: number, _signal: string): void => {}
   const ending: Promise<unknown>[] = []
@@ -45,6 +46,7 @@ test('however long a scan takes, settling sends TERM, then KILL, and looks again
   t.mock.method(fs, 'readdir', async () => {
     await Promise.all(ending)
     now += scanMs
+    newest = [...children.keys()].at(-1)!
     return [...children.keys()].map(String)
   })
   syncBuiltinESMExports()
@@ -79,7 +81,7 @@ test('however long a scan takes, settling sends TERM, then KILL, and looks again
     return { answer: await settleAttempt(mark), took: now - began }
   }
 
-  for (scanMs of [1_200, 3_000]) {
+  for (scanMs of [100, 1_200, 3_000]) {
     assert.equal((await settle(`slow-${scanMs}`, 0)).answer, true, `a scan of ${scanMs} ms`)
     assert.deepEqual([...new Set(sent.map(one => one.signal))], ['SIGTERM', 'SIGKILL'], `a scan of ${scanMs} ms`)
     assert.ok(sent.find(one => one.signal === 'SIGKILL')!.at - sent[0]!.at >= 1_000, 'KILL comes after the grace period')
@@ -92,4 +94,5 @@ test('however long a scan takes, settling sends TERM, then KILL, and looks again
 
   assert.equal((await settle('late', 2)).answer, true, 'a process first seen late is killed and looked for again')
   assert.equal((await settle('endless', Infinity)).answer, false, 'processes that keep starting others do not hold the answer back')
+  assert.ok(sent.some(one => one.pid === newest && one.signal === 'SIGKILL'), 'the newest process the last scan found is killed too')
 })

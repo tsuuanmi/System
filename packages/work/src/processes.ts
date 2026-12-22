@@ -40,14 +40,16 @@ export async function settleAttempt(attempt: string): Promise<boolean> {
   let termedAt: number | undefined
   let killedAt: number | undefined
   let lateScans = 0
+  let giveUp = false
   for (;;) {
     const scanned = Date.now()
     const pids = await marked(attempt)
     if (!pids) return false
     if (!pids.length) return true
     if (killedAt !== undefined && scanned - killedAt >= KILL_WAIT_MS) {
-      // A process first seen now gets its KILL and another look, a limited number of times.
-      if (pids.every(pid => killed.has(pid)) || ++lateScans > LATE_SCANS) return false
+      // A process first seen now gets its KILL and another look, a limited number of times: past it, the KILL alone.
+      if (pids.every(pid => killed.has(pid))) return false
+      giveUp = ++lateScans > LATE_SCANS
     }
     const now = Date.now()
     termedAt ??= now
@@ -58,6 +60,7 @@ export async function settleAttempt(attempt: string): Promise<boolean> {
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return false }
       if (signal === 'SIGKILL') killed.add(pid)
     }
+    if (giveUp) return false
     await delay(25)
   }
 }
