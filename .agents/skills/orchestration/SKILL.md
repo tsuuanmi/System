@@ -55,7 +55,11 @@ agrees to after [repeated failure](#4-follow-it). Its pull request, if any, says
 
 One Worker carries a whole Task. Split it only for a
 [stated reason](../../../docs/requirements/philosophy.md#whole-tasks-first), and
-keep no more changes in flight than are being reviewed.
+keep no more changes in flight than are being reviewed. Before submitting
+a change, name the files it will write and compare them with the changes in flight:
+two that write the same file run one after the other, the second submitted after the
+first is merged. A long document that many changes touch may be shared when each
+writes another section of it.
 
 ## 3. Write the Task and submit once
 
