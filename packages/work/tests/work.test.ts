@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
@@ -1179,7 +1179,23 @@ test('a stand-by Worker takes a step only when no regular Worker is left for it'
     t.mock.timers.tick(pause + 1)
     assert.deepEqual(attempts(await run()), [['first/1', undefined]], `no longer ${state}, the regular Worker is chosen again`)
   }
-  regular(); standby()
+
+  // A text too long for one Account is too long for every Account of its provider: the step goes to another provider.
+  const long = 'the text is too long for Muse: 68626 bytes, at most 64511'
+  const refuse = async (): Promise<WorkerResult> => ({ status: 'failed', reason: long, unavailable: 'too-long' })
+  behave.worker = async (request, ref) => ref.startsWith('first/') ? refuse() : succeed(request, ref)
+  const sibling = registerWorker('first/2')
+  // The sibling was never used, so it is asked first; first/1 has headroom left in every sense and is not asked at all.
+  const moved = await run()
+  assert.deepEqual([moved.status, attempts(moved)], ['succeeded', [['first/2', 'too-long'], ['second/1', undefined]]], moved.reason)
+  assert.deepEqual(work.workers().filter((worker) => worker.ref.startsWith('first/')).map((worker) => worker.state), ['blind', 'blind'])
+  behave.worker = succeed
+  assert.deepEqual([attempts(await run()), attempts(await run())], [[['first/1', undefined]], [['first/2', undefined]]], 'both Accounts take the next text that fits')
+  standby()
+  behave.worker = refuse
+  assert.equal((await run()).reason, `step implement failed: no Worker is left for develop.implement: first/1 (${long}), first/2 (the text is too long for first, as first/1 said)`)
+  regular()
+  sibling()
 
   // Two steps with one capability still go to two providers, so the stand-by answers the second.
   behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}.` })
@@ -1199,6 +1215,10 @@ test('a stand-by Worker takes a step only when no regular Worker is left for it'
   pool.push(registerWorker('b/1', ['research.investigate']))
   assert.deepEqual(await members('Two regular providers.'), ['a.report', 'b.report'])
   pool.forEach((remove) => remove())
+
+  await ctx.fiber.dispose()
+  await start()
+  assert.deepEqual(attempts(work.show(moved.id)!), [['first/2', 'too-long'], ['second/1', undefined]], 'a restarted Host reads the record')
 })
 
 test('brainstorm stores three texts, supplies ordered inputs and pinned Project Memory without a repository or Check', async (t) => {
@@ -1375,6 +1395,22 @@ async function gitHost(t: TestContext): Promise<string> {
   await ctx.fiber.dispose()
   await start(undefined, [], true)
   return remote
+}
+
+/** Run `submit` while others fetch: a `git` first on the PATH follows each fetch of the Host, before it returns, with a fetch of `branch` in the same repository. */
+async function whileOthersFetch<T>(branch: string, submit: () => Promise<T>): Promise<T> {
+  const executable = join(home, 'bin', 'git')
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  const fetched = join(home, 'others-fetched')
+  writeFileSync(executable, `#!/bin/sh
+${realGit} "$@" || exit
+case " $* " in *' fetch '*) ${realGit} -C '${repo}' fetch --quiet --refmap= origin 'refs/heads/${branch}' && echo fetched >>'${fetched}';; esac
+`, { mode: 0o755 })
+  try {
+    const result = await submit()
+    assert.ok(existsSync(fetched), 'another fetch completed during the admission')
+    return result
+  } finally { rmSync(executable); rmSync(fetched, { force: true }) }
 }
 
 test('the stand-in gh keeps every update of calls that run at once, reads whole, and is not stopped by a dead lock', { timeout: 90_000 }, async t => {
@@ -1767,7 +1803,7 @@ test('inertMentions puts a mention in running text in a code span and leaves cod
   for (const [name, text, expected] of cases) assert.equal(inertMentions(text), expected, name)
 })
 
-test('a review pins the head of a recorded open pull request, goes to a Worker that did not write the change, and is posted once as one signed comment', { timeout: 90_000 }, async t => {
+test('a review pins the head of a recorded open pull request while others fetch in the repository, goes to a Worker that did not write the change, and is posted once as one signed comment', { timeout: 90_000 }, async t => {
   await gitHost(t)
 
   const shape = workflows.review!
@@ -1784,7 +1820,12 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
   // The base branch moves on after the pull request's branch was made: the merge base is where the branch started, not the tip.
   const tip = await change(original.base!, 'dev-moved.txt')
   await git(repo, ['push', 'origin', `${tip.commit}:dev`])
-  const branches = await git(repo, ['branch', '--list'])
+  // Another branch is fetched while the review is admitted. It holds the candidate, so taking it for the head or for the base branch gives a wrong head or a wrong merge base.
+  const other = await change(original.candidate!, 'other.txt')
+  await git(repo, ['push', 'origin', `${other.commit}:refs/heads/other`])
+  // The checkout has not seen the base branch move.
+  await git(repo, ['update-ref', 'refs/remotes/origin/dev', base])
+  const refs = await git(repo, ['for-each-ref'])
   const worktrees = await git(repo, ['worktree', 'list'])
   const remove = registerWorker('reviewer/1', ['review.finding'])
   t.after(remove)
@@ -1811,14 +1852,14 @@ test('a review pins the head of a recorded open pull request, goes to a Worker t
 
   // Admitted: the head as the remote has it, the merge base, no repository, no Check, no branch.
   behave.worker = reviewer
-  const receipt = await review({ context: 'Look at the tests.' })
+  const receipt = await whileOthersFetch('other', () => review({ context: 'Look at the tests.' }))
   assert.equal('base' in receipt, false)
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
   assert.deepEqual(done.reviews, { work: original.id, number, url: original.publication!.url, head: human.commit, mergeBase: base })
   for (const key of ['repository', 'base', 'candidate', 'check']) assert.equal(key in done, false)
   assert.equal(seen.check.length, checks, 'no Check ran')
-  assert.equal(await git(repo, ['branch', '--list']), branches)
+  assert.equal(await git(repo, ['for-each-ref']), refs, 'no ref is left, and no remote-tracking branch moved')
   assert.equal(await git(repo, ['worktree', 'list']), worktrees)
 
   // What the Worker was given.
@@ -2290,6 +2331,19 @@ test('the report reads each recorded pull request from the git host once, stores
   const unread = await work.report(period)
   assert.deepEqual([unread.pullRequests.recorded, unread.pullRequests.merged, unread.acceptedOutcomes.count, unread.pullRequests.unknown.map(one => one.work).sort()], [2, 0, 0, [first.id, second.id].sort()])
   assert.match(unread.pullRequests.unknown[0]!.reason, /gh auth login/)
+  const ledger = ctx.storageDomain.get('system_work')!.table('work')
+  const record = ledger.get(first.id)! as import('../src/record.ts').WorkRecord
+  const terminal = record.events.findLast(event => event.type === 'terminal')!
+  await ledger.put(first.id, { ...record, events: [
+    { ...record.events[0], key: 'schedule/report-watch/0' }, ...record.events.slice(1),
+    { type: 'published', at: new Date(Date.parse(terminal.at) + 60_000).toISOString(), outcome: 'failed', reason: 'publication later than termination' },
+  ] })
+  try {
+    const timed = await work.report({ since: first.admittedAt, until: second.admittedAt })
+    assert.equal(timed.scheduleDuration.p95Ms, Date.parse(terminal.at) - Date.parse(first.admittedAt), 'duration ends at the last terminal event, not later publication')
+  } finally {
+    await ledger.put(first.id, record)
+  }
 })
 
 

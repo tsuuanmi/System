@@ -224,7 +224,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * pass over each other's. Empty when every provider that offers all the step asks for is taken.
    * A pool member's step passes over every provider but its own.
    */
-  const passedOver = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): ReadonlyMap<string, string> => {
+  const takenFrom = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): ReadonlyMap<string, string> => {
     if (move.provider !== undefined) return new Map(workers.map((worker) => providerOf(worker.ref)).filter((provider) => provider !== move.provider).map((provider) => [provider, move.step]))
     const taken = new Map<string, string>()
     const own = work.admitted.workflow.steps.find((step) => step.id === move.step)
@@ -235,6 +235,17 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     })
     const free = workers.some((worker) => offers(worker, move.capabilities) && !taken.has(providerOf(worker.ref)))
     return free ? taken : new Map()
+  }
+  /**
+   * The providers a step does not go to, each with why: those taken from it, and those that refused its text as too long,
+   * whose every Account has the same limit.
+   */
+  const passedOver = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): ReadonlyMap<string, string> => {
+    const passed = new Map([...takenFrom(work, move)].map(([provider, step]) => [provider, `the provider that answered ${step}`]))
+    for (const attempt of work.view.steps.find((step) => step.id === move.step)!.attempts) {
+      if (attempt.unavailable === 'too-long') passed.set(providerOf(attempt.worker!), `the text is too long for ${providerOf(attempt.worker!)}, as ${attempt.worker} said`)
+    }
+    return passed
   }
   const rank = (list: readonly Worker[]) =>
     rankByHeadroom(
@@ -581,8 +592,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const each = capable(move.capabilities).map(member => {
             if (barred.includes(login(member))) return `${member.ref} (wrote the change under review)`
             if (move.provider !== undefined && providerOf(member.ref) !== move.provider) return `${member.ref} (not of ${move.provider}, whose pool member this step is)`
-            if (passed.has(providerOf(member.ref))) return `${member.ref} (the provider that answered ${passed.get(providerOf(member.ref))})`
             const said = step.attempts.findLast(attempt => attempt.worker === member.ref)
+            if (said?.unavailable === 'too-long') return `${member.ref} (${said.reason})`
+            const why = passed.get(providerOf(member.ref))
+            if (why !== undefined) return `${member.ref} (${why})`
             if (said?.unavailable !== undefined) return `${member.ref} (${said.unavailable === 'signed-out' ? 'signed out' : said.unavailable === 'overloaded' ? 'overloaded' : 'out of quota'})`
             const { state, until } = states[member.ref]!
             if (state === 'over') return `${member.ref} (over the ${ceiling}% ceiling${until === undefined ? '' : ` until ${until}`})`
@@ -1029,7 +1042,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     async report({ since, until }) {
       const from = since === undefined ? -Infinity : Date.parse(since)
       const to = until === undefined ? Infinity : Date.parse(until)
-      const all = [...table.entries()].map(([, record]) => fold(record).view)
+      const all = [...table.entries()].map(([, record]) => ({ ...fold(record).view, key: record.events[0].key, endedAt: record.events.findLast(event => event.type === 'terminal')?.at }))
       const views = all.filter((view) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
       const pullRequests = new Map<string, PullRequestState>()
       for (const view of views.filter(opensPullRequest)) {

@@ -514,6 +514,12 @@ branch without changing what the Host runs. Linux with systemd only.
    the unit keeps that `PATH`, and a Worker's commands and the Check run with it.
    Reload systemd, enable and start the unit, and let it run without a login.
 4. **Look.** `root` in the Host's status is the release it runs from.
+5. **Link the skill `system`** for Claude Code, so that a session of any repository
+   learns [how to use System](../../packages/mcp/README.md#what-is-here). The link goes
+   through `current`, so it follows each update and each way back. Do not link it in
+   `~/.agents/skills`: a Codex Worker is offered the personal skills there
+   ([runtime](../../packages/runtime/README.md#known-limits)), and this one is
+   for a Coordinator. A Claude Code Worker is offered no personal skill.
 
 ```sh
 pnpm --silent host update
@@ -525,6 +531,8 @@ systemctl --user enable --now system-host    # `restart` when a unit of that nam
 loginctl enable-linger "$USER"
 system host status
 claude mcp add --scope user system -- ~/.local/bin/system mcp
+mkdir -p ~/.claude/skills
+ln -sfn ~/.system/current/packages/mcp/skills/system ~/.claude/skills/system
 journalctl --user -u system-host
 ```
 
@@ -581,6 +589,26 @@ nor does a row that needs it. With such a key left in place, the older release
 fails the boot trial and the update exits before switching; if the key were added
 before an update that failed after switching, the automatic rollback would put
 `current` back on a release that cannot mount those rows.
+
+A store in which a Work ended or continued after a `too-long`
+[refusal](../../packages/work/README.md#routing) cannot be opened by a release
+from before that value, also when every Work in it has ended. The `work` row does
+not mount, nor does a row that needs it, so the Host does not serve. `host serve`
+exits 1 and prints
+`work (@system/work): DomainError: domain 'system_work': stored record '<work>' in table 'work' does not match its schema`,
+with the path `unavailable` of an event. The boot trial does not catch it, because
+it uses an empty store.
+
+- When the update restarts the unit `system-host`, the older release does not
+  answer `ready`, so the update goes back to the release the Host ran before and
+  exits 1. Stay on that release or a newer one;
+  `journalctl --user -u system-host` has the message.
+- When the update restarts nothing, it switches `current`, and the failure shows
+  at the next start of the Host. Run `system update --to <commit>` with the commit
+  it left, which the update printed as `previous`, and start the Host again.
+
+Nothing converts the store for the older release: go back no further than a
+release that reads the value.
 
 | Case | What the update does |
 | --- | --- |
