@@ -48,12 +48,14 @@ The Worker does not see this conversation. It has the Task, the Project's Memory
 | --- | --- | --- | --- |
 | `development` | `title`, `goal`, `acceptance` | `context`, `constraints`, `branch`, `repairs` | `repository`, maybe `ref` |
 | `investigate` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints` | `repository`, maybe `ref` |
-| `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` | maybe `project` |
+| `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` | `project` required with `round`, otherwise optional |
 | `attest` | `title`, `report` | `decides`, `context`, `constraints` | maybe `project` |
 | `brainstorm` | `title`, `goal` | `context`, `constraints` | maybe `project` |
 | `review` | `title`, `reviews` (a Work ID) | `context` | neither `repository` nor `ref` |
 
 `decides` is what the answer would change; `evidence` is what counts as an answer and what does not.
+`round` is a pull request number; it needs a `project` whose workspace has a pull request destination.
+When the Work succeeds, the Host posts its result on that pull request, which may be public.
 
 - **One whole Task.** Split work only for a reason, such as parts that are independent.
 - **Each criterion is one the Worker can show by itself:** a test, a file and line, a command and what it
@@ -96,9 +98,12 @@ acceptance.
    of `investigate`.
 2. **Ask for a `review` Work** when the Work has an open pull request. An Account that did not write the
    change reads it and posts one comment. A later push needs a new review.
-3. **Repair by a Task that names the Work:** a `development` Task with `repairs: <work id>` and the same
-   `repository`, without `ref` or `branch`. Say what is wrong and how you saw it. It adds a commit to the same
-   pull request. Without a pull request, submit a new Task with the Work's branch as `ref`.
+3. **Repair the original Work that owns the pull request:** a `development` Task with `repairs: <original work id>`
+   and the same `repository`, without `ref` or `branch`, even when the last change was itself a repair. Say
+   what is wrong and how you saw it. It adds a commit to the same pull request.
+   Without a pull request, submit a new Task: use the existing branch as `ref`; if the Check failed, use
+   `candidate.commit`; if only the Worker's Attempt kept a change, use its `change.commit`. If nothing was
+   kept, start from the original Work's `base.commit`.
 
 If the change passed and its pull request was not opened, `publication` says why; fix the cause and call
 `work_publish`.
@@ -108,10 +113,10 @@ Owner: `docs/operations/work-and-clients.md`, "From a Work to dev" and "Ask for 
 ## 6. After a failure
 
 Find the cause in the record before you submit again: `reason`, then the failed step's Attempt (its report and
-`log`), then the `stdout` and `stderr` of `check`. Then change what caused it. The same request returns the
-same failed Work, so a cause outside the Task (an Account out of quota, for example) needs a new `key` once it
-is gone. A blocked Worker may have left its change as `change.commit` on the Attempt: read it, and give it as
-`ref` to go on from it.
+`log`), then the `stdout` and `stderr` of `check`. Then change what caused it. Without an explicit `key`,
+the same request returns the same Work only while its `ref` resolves to the same commit; a moved `HEAD` or
+branch starts a new Work. To retry the same request at the same commit after fixing an outside cause
+(such as an Account out of quota), give a new `key`. Read any kept change before continuing from it (section 5).
 
 Owner: `docs/operations/work-and-clients.md`, "Read a failed Worker's change".
 
