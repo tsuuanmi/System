@@ -397,7 +397,7 @@ Muse is an agent: its first reply may only announce the work ("Synthesizing the 
 investigation reports…") and the answer come in a later message, which `send` does not wait
 for. The answer is the side chat's last finished reply after the send, leaving out a message
 the agent pushes of its own (one that names itself as the message it answers). A reply still
-being written when that wait ends fails the Attempt as `overloaded`. An assistant event without
+being written when that wait ends fails the Attempt as `overloaded`, and the reason gives the time waited since the send. An assistant event without
 text is not a reply: it is never the answer, and it does not hold the turn, whether it has a status or not.
 
 Each new event of the side chat restarts the quiet; more text in a reply still being written, and its
@@ -413,7 +413,7 @@ waited since the send.
 Two rules act only while a report is waited for, that is in a step that asks for quotations as long as
 no finished reply is a report: the first text of a reply and a change of its status, such as its end,
 restart the quiet too, and once the side chat has been quiet for `settleSeconds` it is read every 30
-seconds. A report that ends then is therefore seen up to 30 seconds later, and is taken at that read
+seconds, or as often as before once 30 seconds no longer fit before `waitSeconds`. A report that ends then is therefore seen up to 30 seconds later, and is taken at that read
 when no newer event restarted the quiet and no other reply is still being written.
 
 A refused login (`auth error`, gateway status 401 or 403) reports `signed-out`.

@@ -73,11 +73,11 @@ test('a reply that only announces the work is followed to the answer the side ch
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.text, 'One idea from Muse; cookie [redacted] stays out.', 'the last reply, though only the announcement has an address')
   assert.deepEqual(followed.calls().map(call => call.command), ['session-start', 'send', 'history', 'history', 'session-delete'])
-  const unfinished = setup(t, 'unfinished', { waitSeconds: 10 })
+  const unfinished = setup(t, 'unfinished', { settleSeconds: 3, waitSeconds: 10 })
   const failed = await unfinished.worker.run(request())
   assert.equal(failed.status, 'failed')
   assert.equal(failed.unavailable, 'overloaded')
-  assert.match(failed.reason!, /the reply was still being written after 10 s; the message was not sent again/)
+  assert.match(failed.reason!, /the reply was still being written after 9 s; the message was not sent again/)
   assert.equal(unfinished.calls().filter(call => call.command === 'send').length, 1)
   assert.equal(unfinished.calls().at(-1).command, 'session-delete')
 })
@@ -102,7 +102,7 @@ test('a reply that is no report is waited on, read less often after settleSecond
     assert.equal(result.text, report)
     assert.deepEqual(pauses, [30, 1, ...Array(13).fill(30)], 'a clock set back leaves a pause of 1 s')
   })
-  for (const [waitSeconds, waited, expected] of [[400, 305, [5, ...Array(10).fill(30)]], [10, 5, [5]]] as const) {
+  for (const [waitSeconds, waited, expected] of [[400, 305, [5, ...Array(10).fill(30)]], [10, 10, [5, 5]]] as const) {
     await t.test(`no report comes within ${waitSeconds} s`, async t => {
       const pauses = clock(t)
       const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds }, { text: 'Xin lỗi, tôi không thể giúp bạn.\nTôi có thể giúp gì khác không?' })
@@ -120,14 +120,15 @@ test('a reply that is no report is waited on, read less often after settleSecond
 test('a reply written for longer than settleSeconds is taken at the first read after its end, and read less often only while a report is waited for', { timeout: 90_000 }, async t => {
   const announcement = 'Next I check the late cases.'
   const report = 'The limit is 20.\n\n> at most 20 events\n\nSource: https://example.org/limits'
-  for (const [name, over, first, last, expected, pauses] of [
-    ['no quotation is asked for', {}, announcement, 'One idea.', 'One idea.', [5, 5, 5, 5, 5]],
-    ['the report is there', quoting, report, 'That is the full report.', report, [5, 5, 5, 5, 5]],
-    ['the reply is the report', quoting, announcement, report, report, [5, 5, 5, 5, 30]],
+  for (const [name, over, first, last, expected, pauses, waitSeconds] of [
+    ['no quotation is asked for', {}, announcement, 'One idea.', 'One idea.', [5, 5, 5, 5, 5], 900],
+    ['the report is there', quoting, report, 'That is the full report.', report, [5, 5, 5, 5, 5], 900],
+    ['the reply is the report', quoting, announcement, report, report, [5, 5, 5, 5, 30], 50],
+    ['the reply is the report, and 30 s no longer fit before waitSeconds', quoting, announcement, report, report, [5, 5, 5, 5, 5], 25],
   ] as const) {
     await t.test(name, async t => {
       const asked = clock(t)
-      const { worker } = setup(t, 'says', { settleSeconds: 10 }, { text: first, later: [...Array(3).fill({ writing: 'One' }), last] })
+      const { worker } = setup(t, 'says', { settleSeconds: 10, waitSeconds }, { text: first, later: [...Array(3).fill({ writing: 'One' }), last] })
       const result = await worker.run(request(over))
       assert.equal(result.status, 'succeeded', result.reason)
       assert.equal(result.text, expected)

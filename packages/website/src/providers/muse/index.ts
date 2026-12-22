@@ -32,7 +32,7 @@ const DELETE_RETRY_MS = 3_000
  * after a refusal nothing more comes, and the wait holds the Account.
  */
 const NO_REPORT_QUIET_MS = 5 * 60_000
-/** The pause between two reads while a report is waited for and the side chat has been quiet for settleSeconds: a failed read ends the Attempt, and a 429 rests the Account. */
+/** The pause between two reads while a report is waited for and the side chat has been quiet for settleSeconds, when it fits before the deadline: a failed read ends the Attempt, and a 429 rests the Account. */
 const QUIET_READ_MS = 30_000
 /** After login and quota failures are classified, other gateway 4xx refuse the request except timeouts and conflicts. */
 const REQUEST_REFUSED = /^usage:|gateway status=4(?!08|09)\d\d/im
@@ -118,7 +118,8 @@ async function museTurn(o: { credential: string; account: { command: string; wai
       let newest = -1
       let statuses = ''
       let quietSince = Date.now()
-      const withoutReport = () => new WebsiteError(`after ${Math.round((Date.now() - sentAt) / 1000)} s Muse had given no report, only: "${oneLine(replyText(answer))}"; the message was not sent again`, 'overloaded')
+      const waited = () => Math.round((Date.now() - sentAt) / 1000)
+      const withoutReport = () => new WebsiteError(`after ${waited()} s Muse had given no report, only: "${oneLine(replyText(answer))}"; the message was not sent again`, 'overloaded')
       for (;;) {
         const events: Event[] = json('history', await run(['history', '--thread', session, '--limit', '20', '--raw'], o.signal))?.chat_events ?? []
         if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
@@ -140,9 +141,9 @@ async function museTurn(o: { credential: string; account: { command: string; wai
         const settled = quiet >= o.account.settleSeconds * 1000
         if (!writing && settled && !noReport) break
         if (!writing && settled && quiet >= NO_REPORT_QUIET_MS) throw withoutReport()
-        const pause = noReport && settled ? QUIET_READ_MS : Math.max(1, Math.min(5, o.account.settleSeconds)) * 1000
+        const pause = noReport && settled && Date.now() + QUIET_READ_MS <= deadline ? QUIET_READ_MS : Math.max(1, Math.min(5, o.account.settleSeconds)) * 1000
         if (Date.now() + pause > deadline) {
-          if (writing) throw new WebsiteError(`the reply was still being written after ${o.account.waitSeconds} s; the message was not sent again`, 'overloaded')
+          if (writing) throw new WebsiteError(`the reply was still being written after ${waited()} s; the message was not sent again`, 'overloaded')
           if (noReport) throw withoutReport()
           break
         }
