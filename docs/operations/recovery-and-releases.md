@@ -48,13 +48,15 @@ To restore one:
    (`systemctl --user stop system-backup.timer`), so that the backups you choose
    from are not pruned meanwhile.
 2. **Move aside** what the copy replaces. Never leave an old `state.sqlite-wal`
-   or `state.sqlite-shm` beside a restored store:
+   or `state.sqlite-shm` beside a restored store. Each restore sets the old files
+   aside in a directory of its own, named by the time; if that directory cannot
+   be made, nothing is moved:
 
    ```sh
-   mkdir -m 700 ~/.system-replaced
-   cd ~/.system
+   old=~/.system-replaced/$(date -u +%Y-%m-%dT%H-%M-%SZ)
+   cd ~/.system && mkdir -p -m 700 ~/.system-replaced && mkdir -m 700 "$old" &&
    for f in state.sqlite state.sqlite-wal state.sqlite-shm attachments cordis.patch.yml projects schedules; do
-     [ ! -e "$f" ] || mv "$f" ~/.system-replaced/
+     [ ! -e "$f" ] || mv "$f" "$old"/
    done
    ```
 

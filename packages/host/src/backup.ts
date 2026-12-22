@@ -1,13 +1,13 @@
 /**
  * `host backup`: a copy of what a Host knows, taken while it serves and opened before it counts. The store is copied with
  * SQLite's online backup and the files after it, so every file a record names is in the copy. The copy is made under a
- * temporary name and renamed once its records and attachments were read back. Logins are never copied, and nothing is
- * written to the Host home.
+ * temporary name and renamed once its records and attachments were read back. Logins are never copied, no symlink below
+ * a copied entry is followed, and nothing is written to the Host home.
  */
 import { createHash } from 'node:crypto'
 import {
   closeSync, copyFileSync, existsSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readdirSync, readFileSync,
-  readSync, realpathSync, renameSync, rmSync, statSync, writeFileSync, chmodSync, type Stats,
+  readSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync, chmodSync, type Stats,
 } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import { backup, DatabaseSync } from 'node:sqlite'
@@ -37,10 +37,12 @@ export interface Report {
   artifacts: number
   bytes: number
   notIncluded: string
+  /** The paths of the home that are not in the copy: a link that leads out of it, and another name of a login. */
+  leftOut: string[]
 }
 
 /** Whether `path` is `directory` or lies below it. */
-const within = (directory: string, path: string) => path === directory || path.startsWith(`${directory}${sep}`)
+const within = (directory: string, path: string) => path === directory || path.startsWith(join(directory, sep))
 
 /** The real path of `path`, of which the end may not exist yet. */
 function realPath(path: string): string {
@@ -96,42 +98,87 @@ async function copyStore(from: string, to: string): Promise<void> {
   await online(from, to)
 }
 
+/** A file however it is named: its device and inode. */
+const identity = (stat: Stats) => `${stat.dev}:${stat.ino}`
+
+/** `read()`, or nothing where the path is gone, or is a link that leads nowhere or into a loop. */
+function reach<T>(read: () => T): T | undefined {
+  try {
+    return read()
+  } catch (error) {
+    if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? '')) return undefined
+    throw error
+  }
+}
+
+/** The identity of `path` and of every file below it, so that a hard link to a login is known as one. */
+function identities(path: string, found: Set<string>): Set<string> {
+  const stat = reach(() => statSync(path))
+  if (stat?.isFile()) found.add(identity(stat))
+  if (!stat?.isDirectory()) return found
+  for (const entry of readdirSync(path, { withFileTypes: true })) {
+    // A linked directory is not walked: what it holds is not below this one.
+    if (entry.isSymbolicLink() && reach(() => statSync(join(path, entry.name)))?.isDirectory()) continue
+    identities(join(path, entry.name), found)
+  }
+  return found
+}
+
 interface Copy {
   home: string
   into: string
-  /** The newest complete backup, whose unchanged attachments the new one shares. */
+  /** The newest complete backup of this home, whose unchanged attachments the new one shares. */
   previous: string | undefined
-  /** Real paths that are never copied, however they are reached. */
+  /** Real paths that are never copied. */
   excluded: string[]
+  /** The files of the logins, which are never copied under another name either. */
+  logins: Set<string>
+  /** The copied entries and their real paths: a link that stays within them is made again. */
+  roots: { entry: string; real: string }[]
   /** The copy of each file of the home already made, so that two names of one file stay one. */
   copied: Map<string, string>
+  leftOut: string[]
   bytes: number
 }
 
-/** Copy `path` of the home, following symlinks. What vanishes meanwhile is left out: the check finds what was needed. */
-function copy(state: Copy, path: string, above: string[] = []): void {
-  if (path === STAGING) return
-  const source = join(state.home, path)
-  const target = join(state.into, path)
-  let real: string
-  let stat: Stats
-  try {
-    real = realpathSync(source)
-    stat = statSync(real)
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return
-    throw error
+/** Whether `real`, which is `path` of the home, is in a copy. */
+const taken = (state: Copy, path: string, real: string, stat: Stats) =>
+  !within(STAGING, path) && !state.excluded.some((excluded) => within(excluded, real)) &&
+  (stat.isDirectory() || (stat.isFile() && !state.logins.has(identity(stat))))
+
+/** Make the link at `path` again, relative and to the same file of the copy, or leave it out. */
+function relink(state: Copy, path: string): void {
+  const real = reach(() => realpathSync(join(state.home, path)))
+  const stat = real === undefined ? undefined : reach(() => statSync(real))
+  const root = real === undefined ? undefined : state.roots.find((root) => within(root.real, real))
+  if (real !== undefined && stat !== undefined && root !== undefined) {
+    const named = join(root.entry, relative(root.real, real))
+    if (taken(state, named, real, stat)) return symlinkSync(relative(dirname(path), named) || '.', join(state.into, path))
   }
-  if (state.excluded.some((excluded) => within(excluded, real))) return
+  state.leftOut.push(path)
+}
+
+/**
+ * Copy `path` of the home, whose real path is `real`. No symlink below it is followed. What vanishes meanwhile is left
+ * out: the check finds what was needed.
+ */
+function copy(state: Copy, path: string, real: string): void {
+  if (path === STAGING) return
+  const target = join(state.into, path)
+  const stat = reach(() => lstatSync(real))
+  if (stat === undefined) return
+  if (stat.isSymbolicLink()) return relink(state, path)
+  if (!taken(state, path, real, stat)) {
+    if (stat.isDirectory() || stat.isFile()) state.leftOut.push(path)
+    return
+  }
   if (stat.isDirectory()) {
-    if (above.includes(real)) return
     mkdirSync(target, { mode: 0o700 })
-    for (const name of readdirSync(real)) copy(state, join(path, name), [...above, real])
+    for (const name of readdirSync(real)) copy(state, join(path, name), join(real, name))
     flush(target)
     return
   }
-  if (!stat.isFile()) return
-  const file = `${stat.dev}:${stat.ino}`
+  const file = identity(stat)
   const twin = state.copied.get(file)
   if (twin !== undefined) return linkSync(twin, target)
   const earlier = state.previous !== undefined && within('attachments', path) ? join(state.previous, path) : undefined
@@ -173,13 +220,14 @@ function check(directory: string): { works: number; artifacts: number } {
   }
 }
 
-/** The complete backups this command made in `to`, oldest first. */
-function complete(to: string): string[] {
+/** The complete backups this command made of `home` in `to`, oldest first. */
+function complete(to: string, home: string): string[] {
   return readdirSync(to, { withFileTypes: true })
     .filter((entry) => {
       if (!entry.isDirectory() || !NAMED.test(entry.name)) return false
       try {
-        return (JSON.parse(readFileSync(join(to, entry.name, MANIFEST), 'utf8')) as { made?: unknown }).made === MADE_BY
+        const manifest = JSON.parse(readFileSync(join(to, entry.name, MANIFEST), 'utf8')) as { made?: unknown; home?: unknown }
+        return manifest.made === MADE_BY && manifest.home === home
       } catch {
         return false
       }
@@ -189,14 +237,16 @@ function complete(to: string): string[] {
 }
 
 /**
- * Back up the Host home `home` into a new directory of `to`, and keep the newest `keep` complete backups there.
+ * Back up the Host home `home` into a new directory of `to`, and keep the newest `keep` complete backups of it there.
  * Rejects with LockHeld when a backup of this home, or into this destination, is running.
  */
 export async function backupHome({ home, to = `${home}-backups`, keep }: { home: string; to?: string; keep: number }): Promise<Report> {
   if (!existsSync(join(home, STORE))) throw new BackupFailed(`there is no ${STORE} in ${home}: no Host has served this home`)
   const source = realpathSync(home)
   const destination = resolve(to)
-  if (within(source, realPath(destination))) throw new BackupFailed(`${destination} is inside the Host home, and a backup writes nothing there`)
+  const target = realPath(destination)
+  if (within(source, target)) throw new BackupFailed(`${destination} is inside the Host home, and a backup writes nothing there`)
+  if (within(target, source)) throw new BackupFailed(`${destination} contains the Host home: name a directory beside it`)
   const locks = [await acquireLock(source, 'Host backup')]
   try {
     mkdirSync(destination, { recursive: true, mode: 0o700 })
@@ -209,7 +259,7 @@ export async function backupHome({ home, to = `${home}-backups`, keep }: { home:
     const name = at.replaceAll(':', '-')
     const partial = join(destination, `${PARTIAL}${name}`)
     const path = join(destination, name)
-    const previous = complete(destination).at(-1)
+    const previous = complete(destination, source).at(-1)
     let report: Report
     mkdirSync(partial, { mode: 0o700 })
     try {
@@ -219,13 +269,19 @@ export async function backupHome({ home, to = `${home}-backups`, keep }: { home:
       const excluded = ['.credentials.yaml', 'accounts'].map((login) => realPath(join(source, login)))
       const state: Copy = {
         home: source, into: partial, previous: previous === undefined ? undefined : join(destination, previous),
-        excluded: [...excluded, realpathSync(destination)], copied: new Map(), bytes: 0,
+        excluded: [...excluded, realpathSync(destination)], logins: new Set(), roots: [], copied: new Map(), leftOut: [], bytes: 0,
       }
-      for (const entry of ENTRIES) copy(state, entry)
+      for (const login of excluded) identities(login, state.logins)
+      // The entries themselves may be links, and are followed.
+      for (const entry of ENTRIES) {
+        const real = reach(() => realpathSync(join(source, entry)))
+        if (real !== undefined) state.roots.push({ entry, real })
+      }
+      for (const { entry, real } of state.roots) copy(state, entry, real)
       const counted = check(partial)
       flush(join(partial, STORE))
-      report = { path, ...counted, bytes: state.bytes + statSync(join(partial, STORE)).size, notIncluded: NOT_INCLUDED }
-      writeFileSync(join(partial, MANIFEST), `${JSON.stringify({ made: MADE_BY, at, ...counted, bytes: report.bytes }, null, 2)}\n`, { mode: 0o600 })
+      report = { path, ...counted, bytes: state.bytes + statSync(join(partial, STORE)).size, notIncluded: NOT_INCLUDED, leftOut: state.leftOut.sort() }
+      writeFileSync(join(partial, MANIFEST), `${JSON.stringify({ made: MADE_BY, home: source, at, ...counted, bytes: report.bytes }, null, 2)}\n`, { mode: 0o600 })
       flush(join(partial, MANIFEST))
       flush(partial)
       renameSync(partial, path)
@@ -235,7 +291,7 @@ export async function backupHome({ home, to = `${home}-backups`, keep }: { home:
       throw error
     }
 
-    const older = complete(destination).filter((other) => other !== name)
+    const older = complete(destination, source).filter((other) => other !== name)
     for (const old of older.slice(0, Math.max(0, older.length - (keep - 1)))) {
       // Renamed first: a removal that is killed halfway leaves nothing that looks complete.
       const doomed = join(destination, `${PARTIAL}${old}`)

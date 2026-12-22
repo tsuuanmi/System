@@ -8,9 +8,9 @@ import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { chmodSync, cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
@@ -640,6 +640,17 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   // A link to a login is as much the login as the file is.
   symlinkSync(join(home, '.credentials.yaml'), join(home, 'projects', 'repo', 'token'))
   symlinkSync(join(home, 'accounts'), join(home, 'projects', 'repo', 'logins'))
+  symlinkSync(join(home, 'accounts', 'codex', '1', 'auth.json'), join(home, 'projects', 'repo', 'login'))
+  linkSync(join(home, '.credentials.yaml'), join(home, 'projects', 'repo', 'same-token'))
+  mkdirSync(join(dir, 'outside'))
+  writeFileSync(join(dir, 'outside', 'auth.json'), 'another login')
+  symlinkSync(join(dir, 'outside'), join(home, 'projects', 'repo', 'outside'))
+  // Links within what is copied stay links: following `data/again` would never end.
+  mkdirSync(join(home, 'projects', 'repo', 'data'))
+  writeFileSync(join(home, 'projects', 'repo', 'data', 'note.txt'), 'a note')
+  symlinkSync(join(home, 'projects', 'repo', 'data'), join(home, 'projects', 'repo', 'alias'))
+  symlinkSync('.', join(home, 'projects', 'repo', 'data', 'again'))
+  symlinkSync('itself', join(home, 'projects', 'repo', 'itself'))
   mkdirSync(join(home, 'schedules'))
   writeFileSync(join(home, 'schedules', 'watch.json'), '{"next":3}\n')
 
@@ -664,7 +675,7 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum second.', adds) })
   assert.equal(child.exitCode, null, 'the Work was admitted while the backup ran')
   assert.equal(await ended, 0, stderr)
-  const report = JSON.parse(stdout) as { path: string; works: number; artifacts: number; bytes: number; notIncluded: string }
+  const report = JSON.parse(stdout) as { path: string; works: number; artifacts: number; bytes: number; notIncluded: string; leftOut: string[] }
   assert.equal(join(report.path, '..'), `${home}-backups`, 'the default destination is beside the home')
   assert.match(report.path, /\/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z$/)
   assert.ok(report.works >= 1 && report.artifacts > 0 && report.bytes > 0, stdout)
@@ -676,7 +687,16 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   assert.deepEqual(before.filter((entry) => !after.includes(entry)), [])
 
   const copied = tree(report.path)
-  assert.deepEqual(copied.filter((entry) => /credentials|accounts|auth\.json|token|logins/.test(entry)), [])
+  assert.deepEqual(copied.filter((entry) => /credentials|accounts|auth\.json|token|login|outside|itself/.test(entry)), [])
+  const files = copied.map((entry) => join(report.path, entry.split(' ')[0]!)).filter((path) => lstatSync(path).isFile())
+  assert.deepEqual(files.filter((path) => /token-one|a login|another login/.test(readFileSync(path, 'utf8'))), [])
+  assert.deepEqual(report.leftOut, ['itself', 'login', 'logins', 'outside', 'same-token', 'token'].map((name) => `projects/repo/${name}`))
+  for (const link of ['alias', 'data/again']) {
+    const made = join(report.path, 'projects', 'repo', link)
+    assert.ok(lstatSync(made).isSymbolicLink() && !isAbsolute(readlinkSync(made)), link)
+    assert.equal(realpathSync(made), join(realpathSync(report.path), 'projects', 'repo', 'data'), link)
+  }
+  assert.equal(copied.filter((entry) => entry.includes('note.txt')).length, 1, 'the file is there once')
   for (const file of ['cordis.patch.yml', 'projects/repo/memory.md', 'projects/repo/schedules/watch/1.yml', 'schedules/watch.json']) {
     assert.equal(readFileSync(join(report.path, file), 'utf8'), readFileSync(join(home, file), 'utf8'), file)
   }
@@ -724,6 +744,18 @@ test('a backup refuses a damaged attachment and a second run, keeps the newest n
   const inside = backup(home, '--to', join(home, 'copies'))
   assert.deepEqual([inside.status, existsSync(join(home, 'copies'))], [1, false], inside.stderr)
   assert.deepEqual(readdirSync(to).sort(), ['2000-01-01T00-00-00.000Z', second, third], 'the oldest one only is removed, and a directory the command did not make stays')
+  const beside = readdirSync(dir).sort()
+  const around = backup(home, '--to', dir)
+  assert.deepEqual([around.status, readdirSync(dir).sort()], [1, beside], around.stderr)
+  assert.match(around.stderr, /contains the Host home/)
+
+  // Another home into the same destination: neither shares with nor prunes the backups of this one.
+  const other = join(dir, 'other')
+  cpSync(home, other, { recursive: true })
+  const theirs = (JSON.parse(backup(other, '--to', to).stdout) as { path: string }).path.slice(to.length + 1)
+  assert.notEqual(inode(theirs), inode(third))
+  const last = run(1)
+  assert.deepEqual(readdirSync(to).sort(), ['2000-01-01T00-00-00.000Z', theirs, last])
 
   const lock = await acquireLock(home, 'Host backup')
   const refused = backup(home, '--to', join(dir, 'elsewhere'))
