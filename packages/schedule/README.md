@@ -28,7 +28,7 @@ Without a Schedule round, the Task's own round passes through.
 The running Host reads `cordis.patch.yml` every half second and applies changes
 only to the `schedule` row's config: cadence changes, additions and removals need
 no restart or command and do not interrupt a running Work. A removed Schedule's
-state file stays in place. Other rows, and changes to a row's identity or lifecycle
+state file stays in place, with the end of its cadence written into it. Other rows, and changes to a row's identity or lifecycle
 settings, wait for a restart. `host.status.settings.pendingRestart` names those
 rows; `settings.reason` names a refused edit. Invalid YAML or an invalid Schedule
 config leaves the active Schedules running; fixing the file clears the reason.
@@ -53,7 +53,7 @@ filename), `last` (the Work, firing, filename, full request and retry flag),
 admission errors. It also holds `trouble`, `skipped` (the first skipped due time
 and consecutive count) and `settledFiring` (the last Firing whose final outcome
 was counted). A missed Firing still pending holds its due time as `missedAt`, so an
-uncertain receipt cannot lose that evidence. Missing fields are read as no
+uncertain receipt cannot lose that evidence, and every first request holds its due time as `due`. Missing fields are read as no
 history; unknown fields are retained when writing state.
 A pending request is written before submission under
 `schedule/<name>/<firing>`. A matching receipt advances the position; a refused
@@ -91,6 +91,52 @@ for overruns and failing Questions. These observations survive a restart:
 | `missed` | A Firing whose due time passed before the row started serving, made more than one minute late. A Firing delayed while the row serves, as behind an uncertain admission, is not missed. `since` is the due time and `work` is the admitted Work. Missed times are never counted. The next Firing made on time clears it when admitted; a retry does not clear it. | Check Host availability and service logs; keep it serving at due times. |
 | `failing` | A Question's Work and its one retry failed, or the retry was refused. `since` is when the streak was first observed; `count` counts consecutive Questions ending so, and `work` names the latest failed Work. A running retry adds no failure; a successful retry is never counted, nor is a failure in a Project the Schedule no longer names. Any Question's Work succeeding, including a retry, clears it. | Inspect the named Work and any admission reason; correct the Question or its Project, Workflow or Worker setup. |
 
+### The record of due times
+
+Trouble shows what is wrong now and clears. The state file also keeps what became
+of the due times that made no Firing on time, so a period can be judged afterwards:
+
+- `gaps`: each has a `kind`, `since` and `until` (UTC) and covers every due time from
+  `since` through `until`; both are the same for a single due time.
+- `cadences`: each expression the Schedule ran under, from when it was adopted `since`
+  `until` it was replaced or the Schedule removed.
+- `dueFrom`: the first due time not settled yet.
+- `recordedSince`: set when what came before it cannot be told.
+
+| Kind | The due times it covers |
+| --- | --- |
+| `missed` | Passed while no Host served the Schedule. The one late Firing made for them is inside the span. |
+| `overrun` | Skipped while `work` ran; `count` says how many. Skips behind one Work are one gap. One skip is recorded, though it is not trouble. |
+| `refused` | Admitted no Work: the Question could not be read or admission refused it. |
+| `uncertain` | The admission gave no receipt at once. The request is sent again, so a Work may exist. |
+| `calendar` | Passed while systemd could not be asked. |
+| `delayed` | Passed while the row served and an earlier turn was not finished, as behind an uncertain admission. |
+| `dropped` | Were due under a cadence that was changed, or in a Schedule that was removed, before they were asked. |
+
+A span is recorded when systemd next gives a time a minute or more after the last
+settled due time. A cadence of less than a minute can lose a due time without a
+record, and it is then counted as unreported.
+
+A gap is kept for 31 days, and at most 1,000 are kept; the oldest go first and
+`recordedSince` moves past them. The record of a Schedule whose state file has no
+`cadences`, or whose `nextAt` was moved by a release that keeps no record, starts
+when this Host first reads it. So does one whose file is lost while its first Work
+exists. A release without the record reads the file, ignores these fields and
+keeps them.
+
+`history({ since, until })` gives `dueTimes` of
+[`work.report`](../../docs/operations/work-and-clients.md#read-the-report), one entry
+for each state file, a removed Schedule's included. For each cadence in the period it
+asks `systemd-analyze calendar` with `--base-time` and `--iterations` for the due
+times, and counts those with neither a first Work admitted from that due time to
+the next nor a gap. The newest 100 gaps are shown and `gapsOmitted` counts the rest.
+Due times before a Schedule existed, after its removal or under another cadence are
+not counted. It gives `unknown` with the reason, never 0, when the period starts at or
+before `recordedSince`, the state file or the calendar cannot be read, a due time has
+waited a minute or more to be settled, or the period holds more than 100,000 due times.
+
+### Waits
+
 A failed calendar lookup or an admission without a certain receipt
 is tried again no sooner than a minute later, by the row's clock. These waits are
 kept in memory, so a restart tries at once. Unchanged state is not rewritten.
@@ -107,17 +153,18 @@ on stderr, so it runs in a fresh checkout. From the repository root, after the
 install, run `node packages/schedule/bin/measure.ts` with `SYSTEM_HOME`
 pointing at the serving Host and `SYSTEM_SINCE` and `SYSTEM_UNTIL` holding
 ordered ISO times. Its last stdout line is one JSON object: each limit has
-`value` and `source`, or `unknown` and a reason. It uses only `work.report`
-through the client contract and changes nothing on that Host. It never opens the
-database or creates measurement storage.
+`value` and `source`, or `unknown` and a reason. It uses `work.report`
+through the client contract, and for `growth` the sizes and times of the files in
+`SYSTEM_HOME`, so it runs on the Host's machine as its user. It changes nothing on
+that Host, never opens the database and creates no measurement storage.
 
 | Limit | Measurement |
 | --- | --- |
 | `unanswered` | Percent of ended Questions whose first Work failed and whose retry failed or never existed; at most 2. |
 | `first-failure` | Percent of ended Questions whose first Work failed, including a successful retry; at most 5. |
-| `unreported` | Missed or overrun Firings with no report; at most 0. Unknown: current `host.status` trouble is not a complete period history of Firings and reports. |
+| `unreported` | Due times of the window with neither a Work nor a [record](#the-record-of-due-times), summed over the Schedules; at most 0. A recorded miss is not in it: read `gaps` for those. Unknown when one Schedule cannot tell, or when nothing was due. |
 | `duration-p95` | Pooled nearest-rank p95 of Schedule Work admission-to-terminal duration, in minutes; at most 30. Running Works are excluded. |
-| `growth` | Host home growth in GB per day; at most 1. Unknown: the Host keeps no size snapshots at the window boundaries. |
+| `growth` | Sizes of the files in the Host home that were made or changed in the window, in GB (10^9 bytes) per day of it; at most 1. See [what it counts](#growth). |
 | `recovery` | Seconds from an unexpected Host kill until ready; at most 60. The faults command returns unknown until the fault exercise exists. |
 | `lost-or-twice` | Schedule Works lost or run twice after that kill; at most 0. The faults command returns unknown until the fault exercise exists. |
 
@@ -133,9 +180,26 @@ counts as ended, failed first and unanswered once a first Work of a later Firing
 of the same Schedule exists, even outside the window; until then it stays pending.
 This includes a retry refused admission, a changed Project or a removed Schedule.
 The duration source states how many ended Works it covers and how many Schedule
-Works still run. With no Host answering all five measurements are unknown.
-Ordinary Works and replays enter none of these figures. `node packages/schedule/bin/faults.ts` is the case's
+Works still run. With no Host answering every measurement but `growth` is unknown.
+Ordinary Works and replays enter none of these figures, `growth` excepted. `node packages/schedule/bin/faults.ts` is the case's
 placeholder; it performs no fault and returns unknown for both fault limits.
+
+### Growth
+
+`growth` needs no record: a file made, linked or written since the window began has a
+status-change time in or after it, and any other file cannot have grown. It
+counts the whole size of each such file, except one made after the window ended, once
+for each inode, without following links. A release installed in the window is growth.
+
+- **Too much:** the store, a log or any file made before the window and changed since
+  counts whole, not by what was added. Its `source` gives those bytes apart, which is
+  the most this adds. What was deleted in the window is not subtracted.
+- **Too little:** files deleted after the window ended, directories and the
+  rounding of files to disk blocks are not counted. Measure soon after the window ends.
+
+A value clearly within the limit therefore holds when the window has just ended. For one above
+it, compare the two parts in the `source` first. A window that ends in the future is
+measured up to now; a home that cannot be read or holds no files is unknown.
 
 ## Tests
 
@@ -147,5 +211,6 @@ serving another Schedule's reason. Its settings fixture injects a pre-apply
 reconcile failure, observes that invalid edits stop and reconcile nothing, and
 holds an admission receipt across a cadence edit to check the Work and position.
 
-`tests/measure.test.ts` checks the case and absent-Host output. The real Host
+`tests/measure.test.ts` checks the case, the absent-Host output, `growth` on a home with
+known files and `unreported` against a stand-in for the Host's answer. The real Host
 measurement is exercised in `packages/host/tests/work.test.ts` alongside prose Works.

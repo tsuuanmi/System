@@ -131,8 +131,17 @@ applies only to overruns and failing Questions.
 | Kind | Meaning and when it ends | What to do |
 | --- | --- | --- |
 | `overrun` | At least two consecutive due times were skipped while the last Work ran. `since` is the first skipped time; `count` is the number skipped. One skip alone is not trouble. It clears on the next admitted Firing. | Inspect `work` with `system work show --work <id>`; reduce the Question's scope or widen the cadence in settings. |
-| `missed` | A Firing's due time passed before the Schedules started serving, as during Host downtime, and it was made more than one minute late. A delay while they serve, as behind an uncertain admission, is not missed. `since` is its due time; there is no missed-time count or calendar arithmetic. It clears when the next on-time Firing is admitted, not on a retry. | Check service logs and Host availability; keep the Host serving at due times. |
+| `missed` | A Firing's due time passed before the Schedules started serving, as during Host downtime, and it was made more than one minute late. A delay while they serve, as behind an uncertain admission, is not missed. `since` is its due time; the count of missed times is not given here. It clears when the next on-time Firing is admitted, not on a retry. | Check service logs and Host availability; keep the Host serving at due times. |
 | `failing` | A Question's Work and retry failed, or its retry was refused. `count` counts consecutive Questions ending so; `since` is when the streak was first observed. A running retry adds no failure, and neither a successful retry nor a failure in a Project the Schedule no longer names is counted. It clears when a Question's Work succeeds, including its retry. | Inspect `work` and any `reason`; correct the Question or its Project, Workflow or Worker setup. |
+
+Trouble clears, so it does not tell how a past period went. The state file also
+records each due time that was missed or skipped and why, for 31 days and at most
+1,000 entries. `system work report --since <time> --until <time>` shows those of a
+period under [`dueTimes`](work-and-clients.md#read-the-report): the `gaps`, and
+`unreported`, the due times that have neither a Work nor a record. An `unreported` above 0
+means that the Host lost a due time without saying so: inspect `unreportedAt` against the
+service logs. The [kinds and limits](../../packages/schedule/README.md#the-record-of-due-times)
+are in the package's README.
 
 | Reason | What to do |
 | --- | --- |

@@ -257,7 +257,7 @@ export const operations = {
   }),
   'work.report': operation({
     summary:
-      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, and why Works failed; replays are counted apart, by label. ' +
+      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, why Works failed, and which due times of each Schedule were missed or skipped; replays are counted apart, by label. ' +
       'Computed from the Work records and the git host when asked; nothing is stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
     read: true,
     params: z.object({ since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'), until: time.optional().describe('Include Works admitted before this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).') }).strict(),
@@ -268,6 +268,23 @@ export const operations = {
           retries: count, running: count,
           duration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
         }).strict()),
+        /**
+         * What became of the due times of the period, one entry for each Schedule the Host has or had. `due` and `unreported` are absent
+         * when they cannot be told, and `unknown` says why. A gap covers every due time from `since` through `until`.
+         */
+        dueTimes: z.array(z.object({
+          name: z.string(),
+          due: count.optional(),
+          /** Due times with neither a Work nor a gap, and the first twenty of them. */
+          unreported: count.optional(), unreportedAt: z.array(z.string()).optional(),
+          unknown: z.string().optional(),
+          gaps: z.array(z.object({
+            kind: z.enum(['missed', 'overrun', 'refused', 'uncertain', 'calendar', 'delayed', 'dropped']),
+            since: z.iso.datetime(), until: z.iso.datetime(), count: z.number().int().positive().optional(), work: id.optional(), message: z.string(),
+          }).strict()),
+          /** Older gaps of the period that are left out of `gaps`. */
+          gapsOmitted: count.optional(),
+        }).strict()).optional(),
         scheduleDuration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
         works: z.object({ total: count, byWorkflow: z.record(z.string(), count), byStatus: z.object({ succeeded: count, failed: count, running: count }).strict() }).strict(),
         pullRequests: z
