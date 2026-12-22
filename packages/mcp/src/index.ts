@@ -20,6 +20,7 @@ export const instructions = `Use System to have a Worker carry a whole task on t
 - development: a change to a repository the operator approved.
 - investigate: a question that the files of an approved repository answer.
 - research: a question for sources on the web.
+- engineering: whether a running system keeps the limits of a case in an approved repository.
 - attest: a report written elsewhere, to be checked against the sources it cites.
 - brainstorm: ideas, or a choice between candidates.
 - review: a second reading of the open pull request of an earlier Work.
