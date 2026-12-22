@@ -3,13 +3,14 @@
  * the repository at the pinned commit, in a checkout of that commit; `verdict` compares what they printed with the
  * limits of the case and appends the table to the report.
  */
-import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, git, removeWorktree, type GitTree } from '@system/git'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { parse } from 'yaml'
 import { z } from 'zod'
 import { unlock } from './checks.ts'
@@ -32,6 +33,8 @@ const TIMES = z.object({ since: z.iso.datetime({ offset: true, error: 'expected 
 /** The time limit of a command: a backstop for one that hangs, not a budget. */
 const COMMAND_MS = 30 * 60_000
 const GRACE_MS = 5_000
+/** How long the processes of a command may take to be gone once they are killed. */
+const GONE_MS = 30_000
 const STDOUT_BYTES = 64 * 1024
 /** How much of the end of each stream the report's Worker reads. */
 const TAIL_CHARS = 8 * 1024
@@ -43,6 +46,9 @@ const at = (path: readonly PropertyKey[]) => path.map(part => (typeof part === '
 const issues = (error: z.ZodError) => error.issues.flatMap(issue => issue.code === 'unrecognized_keys'
   ? issue.keys.map(key => `${at([...issue.path, key])}: unknown field`)
   : [`${at(issue.path)}: ${issue.message}`]).join('; ')
+
+/** The environment of the git calls of an Attempt: its mark, and no replacement refs, which would change what the pinned commit holds. */
+const gitEnv = (attempt: string) => ({ [ATTEMPT_ENV]: attempt, GIT_NO_REPLACE_OBJECTS: '1' })
 
 /** The case and the window a Task names, or an Error that names the file and the field. */
 async function readSubject(request: WorkerRequest): Promise<{ base: GitTree; found: Case; since: string; until: string }> {
@@ -57,7 +63,7 @@ async function readSubject(request: WorkerRequest): Promise<{ base: GitTree; fou
   const file = `cases/${id}.yml`
   let text: string
   try {
-    text = await git(base.repository, ['show', `${base.commit}:${file}`], { [ATTEMPT_ENV]: request.attempt })
+    text = await git(base.repository, ['show', `${base.commit}:${file}`], gitEnv(request.attempt))
   } catch (error) {
     throw new Error(`${file}: could not be read at the pinned commit: ${message(error)}`)
   }
@@ -124,14 +130,49 @@ function environment(step: 'measure' | 'faults', scratch: string, since: string,
   }
 }
 
+/** The scratch directory of an Attempt, named by it so that a later Host finds it. */
+const scratchOf = (attempt: string) => join(tmpdir(), `system-case-${attempt}`)
+
+/** Remove what an Attempt left: its checkout, with the registration in the repository it names, and its scratch directory. */
+async function removeScratch(attempt: string): Promise<void> {
+  const scratch = scratchOf(attempt)
+  if (!existsSync(scratch)) return
+  unlock(scratch, gitEnv(attempt))
+  // The files first: git does not remove a registration whose checkout is there and damaged.
+  rmSync(join(scratch, 'work'), { recursive: true, force: true })
+  const named = join(scratch, 'repository')
+  if (existsSync(named)) await removeWorktree(readFileSync(named, 'utf8'), join(scratch, 'work'), gitEnv(attempt))
+  // The directory last: it is what a later Host starts from.
+  rmSync(scratch, { recursive: true, force: true })
+}
+
+/** End what an earlier Host left of an Attempt. What cannot be removed is reported and does not keep the Attempt. */
+async function settle(attempt: string): Promise<boolean> {
+  if (!(await settleAttempt(attempt))) return false
+  await removeScratch(attempt).catch(error => process.stderr.write(`engineering: removing ${scratchOf(attempt)}: ${message(error)}\n`))
+  return true
+}
+
+/** End a command and what it started: by the Attempt's mark, also outside its process group, then in what the subprocess service follows. */
+async function end(handle: SubprocessHandle, attempt: string): Promise<boolean> {
+  let settled = await settleAttempt(attempt)
+  // On a busy machine its own time can pass before it has killed anything, so false is asked again, as the Work Controller does.
+  for (const until = Date.now() + GONE_MS; !settled && Date.now() < until; settled = await settleAttempt(attempt)) await delay(100)
+  const gone = (ms: number) => handle.waitForExit(AbortSignal.timeout(ms)).catch(() => false)
+  if (await gone(GRACE_MS)) return settled
+  handle.terminate()
+  return await gone(GONE_MS) && settled
+}
+
 async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 'measure' | 'faults', request: WorkerRequest): Promise<WorkerResult> {
   const { base, found, since, until } = await readSubject(request)
-  const mark = { [ATTEMPT_ENV]: request.attempt }
-  const scratch = mkdtempSync(join(tmpdir(), 'system-case-'))
+  const scratch = scratchOf(request.attempt)
   const worktree = join(scratch, 'work')
+  mkdirSync(scratch, { mode: 0o700 })
   try {
+    writeFileSync(join(scratch, 'repository'), base.repository)
     for (const name of ['home', 'tmp']) mkdirSync(join(scratch, name))
-    await addWorktree(base.repository, worktree, base.commit, mark)
+    await addWorktree(base.repository, worktree, base.commit, gitEnv(request.attempt))
     request.signal.throwIfAborted()
     const limit = AbortSignal.timeout(limitMs)
     const handle = subprocess.spawn({
@@ -142,25 +183,24 @@ async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 
       graceMs: GRACE_MS,
       stdio: { stdin: 'ignore', stdout: { maxBytes: STDOUT_BYTES }, stderr: { maxBytes: STDOUT_BYTES } },
     })
-    const { exitCode, signal } = await handle.done
-    const timedOut = limit.aborted
-    // The command has ended: what it started ends too, also what left its process group.
-    const settled = await settleAttempt(request.attempt)
-    if (!(await handle.waitForExit(AbortSignal.timeout(GRACE_MS)).catch(() => false))) handle.terminate()
+    let settled = false
+    const { exitCode, signal, timedOut } = await handle.done
+      .then(outcome => ({ ...outcome, timedOut: limit.aborted }))
+      .finally(async () => { settled = await end(handle, request.attempt) })
     request.signal.throwIfAborted()
-    const stdout = handle.collected.stdout?.readFrom(0).text ?? ''
+    const { text: stdout, lossy } = handle.collected.stdout!.readFrom(0)
     const stderr = handle.collected.stderr?.readFrom(0).text ?? ''
     const failure = timedOut ? `ran longer than ${limitMs / 1000} s`
       : exitCode !== 0 ? `ended with ${exitCode === null ? `signal ${signal}` : `exit status ${exitCode}`}`
-        : settled ? undefined : 'left processes that could not be ended'
+        : !settled ? 'left processes that could not be ended'
+          // Without the line break before it, the start of the last line may be what was dropped.
+          : lossy && !stdout.trimEnd().includes('\n') ? 'the last line of its output was not kept whole' : undefined
     return { status: 'succeeded', text: JSON.stringify({
       case: found.id, commit: base.commit, since, until, command: found[step], exitCode, timedOut,
       results: measurements(found.limits, stdout, failure), stdout: stdout.slice(-TAIL_CHARS), stderr: stderr.slice(-TAIL_CHARS),
     }, undefined, 2) }
   } finally {
-    unlock(scratch, mark)
-    await removeWorktree(base.repository, worktree, mark)
-    rmSync(scratch, { recursive: true, force: true })
+    await removeScratch(request.attempt)
   }
 }
 
@@ -207,7 +247,7 @@ async function judge(request: WorkerRequest): Promise<WorkerResult> {
 export function engineeringWorkers(subprocess: SubprocessRuntime, limitMs = COMMAND_MS): Worker[] {
   return (['measure', 'faults', 'verdict'] as const).map(mode => ({
     ref: `engineering/${mode}`, runtime: 'engineering', capabilities: [`engineering.${mode}`, 'tier.economy', 'tier.standard', 'tier.frontier'],
-    settle: settleAttempt,
+    settle,
     async run(request) {
       try {
         request.signal.throwIfAborted()

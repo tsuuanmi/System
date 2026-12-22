@@ -496,6 +496,39 @@ The case does not hold: 1 met, 1 broken, 1 not measured.
 A program made this table from the outputs of the steps measure and faults; the report above does not change it.`)
 })
 
+test('a Host killed while engineering commands run removes their checkouts when it starts again', { timeout: 120_000 }, async t => {
+  const { dir, home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report'] }], 2)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
+  mkdirSync(join(repo, 'cases'))
+  const steps = ['faults', 'measure'] as const
+  const file = (step: string) => join(dir, `${step}.cwd`)
+  for (const step of steps) writeFileSync(join(repo, 'cases', `${step}.yml`), JSON.stringify({
+    id: step, system: 'The Host of this test', limits: [{ id: 'start', statement: 'it starts', unit: 's', max: 10 }], measure: 'echo {}', faults: 'echo {}',
+    [step]: `pwd > ${file(step)}.part; mv ${file(step)}.part ${file(step)}; sleep 100`,
+  }))
+  git(repo, 'add', '--all')
+  git(repo, 'commit', '--quiet', '-m', 'two cases')
+  const first = await serve(t, home)
+  const works: string[] = []
+  // Each step has one Worker, so the Work that hangs in `faults` passes `measure` first.
+  for (const step of steps) {
+    works.push((await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, task: { title: 'Judge the Host', case: step, since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' } })).work)
+    for (let waited = 0; !existsSync(file(step)) && waited < 30_000; waited += 50) await new Promise(wake => setTimeout(wake, 50))
+  }
+  const scratches = steps.map(step => resolve(readFileSync(file(step), 'utf8').trim(), '..'))
+  t.after(() => scratches.forEach(scratch => rmSync(scratch, { recursive: true, force: true })))
+  first.kill('SIGKILL')
+  await exited(first)
+  assert.deepEqual(scratches.map(existsSync), [true, true], 'the killed Host left them')
+  await serve(t, home)
+  for (const [index, work] of works.entries()) {
+    const { steps: ended } = await finished(home, work)
+    assert.equal(ended.find(step => step.id === steps[index])!.attempts[0]!.status, 'lost')
+  }
+  assert.deepEqual(scratches.map(existsSync), [false, false], 'no scratch directory is left')
+  assert.equal(git(repo, 'worktree', 'list').split('\n').length, 1, 'no worktree is left')
+})
+
 test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 120_000 }, async (t) => {
   const { home, repo } = site(t)
   await serve(t, home)
