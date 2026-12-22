@@ -11,16 +11,46 @@ export interface Held {
 /** A line that reads as a marker, also one a person indented or left half written: such a line is never passed over. */
 const marker = /^[ \t]*<!--[ \t]*\/?system:(?:results?|written)\b.*$/gm
 
+/** A line that opens a fenced block, at the top or as the start of a list item. */
+const fence = /^( {0,3}(?:(?:[-+*]|\d{1,9}[.)]) {1,4})?)(`{3,}(?=[^`]*$)|~{3,})/
+
+/** Whether Markdown is inside a fenced block where this text ends. A fence in an HTML comment is none, and a list item's ends with the item. */
+function fenced(text: string): boolean {
+  let block: { mark: string; indent: number } | undefined
+  let comment = false
+  for (const line of text.split(/\r\n?|\n/)) {
+    if (comment) {
+      comment = !line.includes('-->')
+      continue
+    }
+    if (block && /\S/.test(line) && line.search(/\S/) < block.indent) block = undefined
+    if (block) {
+      const close = /^ *(`{3,}|~{3,})[ \t]*$/.exec(line)?.[1]
+      if (close?.startsWith(block.mark) && line.search(/\S/) <= block.indent + 3) block = undefined
+      continue
+    }
+    const [, before, mark] = fence.exec(line) ?? []
+    if (mark) block = { mark, indent: /[^ ]/.test(before!) ? before!.length : 0 }
+    else comment = /^ {0,3}<!--/.test(line) && !line.includes('-->')
+  }
+  return block !== undefined
+}
+
 /** The command's part of a file. Markers that are not exactly one whole part are refused: what they enclose could be a person's. */
 export function read(file = ''): Held {
   const parts: Held['parts'] = new Map()
   const works = new Set<string>()
   const lines = [...file.matchAll(marker)].map(({ 0: line, index }) => ({ text: line.trimEnd(), start: index, end: index + line.length }))
-  if (!lines.length) return { parts, works }
+  if (!lines.length) {
+    // A part added at the end of an open fence would be read as an example.
+    if (fenced(file)) throw new Error('ends inside a fenced block, so it is left as it is')
+    return { parts, works }
+  }
   const spoilt = new Error('has system markers that are not one whole part, so it is left as it is')
   const [first, last] = [lines.shift()!, lines.pop()]
   const word = /^<!-- system:results (\w+) -->$/.exec(first.text)?.[1]
-  if (!word || last?.text !== `<!-- /system:results ${word} -->`) throw spoilt
+  // Markers in a fenced block are a person's example. Only the text before the part counts: a result may leave a fence open.
+  if (!word || last?.text !== `<!-- /system:results ${word} -->` || fenced(file.slice(0, first.start))) throw spoilt
   const written = /^<!-- system:written ([\w -]+) -->$/.exec(lines[0]?.text ?? '')
   if (written) {
     lines.shift()

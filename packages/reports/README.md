@@ -80,7 +80,13 @@ next run knows what the repository holds. The part of a Question whose file is g
 one closing with the same word, and whole Questions between them. Any other file is refused
 by name and left alone, and nothing is written for its Topic until a person mends it: a
 marker that is missing, doubled or indented, a second part, or an example of the markers on
-lines of their own, in a fenced block too. An example inside a line of text is no marker.
+lines of their own. An example inside a line of text is no marker.
+
+A part inside a fenced block, of backticks or tildes, is an example and never the command's:
+the file is refused. So is a file without markers that ends inside an unclosed fence, where
+an added part would land. A closing fence is at least as long as its opening, and a fence
+written inside an HTML comment is none. What a result leaves open inside the part does not
+count.
 
 **The branch.** A Topic's branches are `research/<topic>`, then `research/<topic>.2`, `.3`
 and so on. Each has one pull request:
@@ -91,8 +97,15 @@ and so on. Each has one pull request:
 | Every pull request of the series was merged or closed | Their branches are finished: the command never moves them, whether they are kept, pushed to or deleted. The next branch of the series starts at the present tip of `base` with one commit, and a pull request is opened. It also brings the results that `base` lacks, such as those of a pull request closed without a merge |
 | The next branch of the series exists and had no pull request | It is a run that stopped half way, or a person's work: the commit goes on top, and a pull request is opened |
 
-Without a new result nothing is written or opened; what the newest closed pull request held
-is not new. A person's text on a finished branch stays there and is not carried to the next.
+With no pull request of the series open, nothing is written or opened unless there is a
+result that neither `base` nor any closed pull request of the series holds. With one open, a
+run writes what its branch does not hold: an older pull request reopened after a later one
+was merged gets a commit with results that `base` already has. A person's text on a finished
+branch stays there and is not carried to the next.
+
+The command asks a pull request's state just before it moves the branch, and GitHub cannot
+make the two one step: one closed or merged in that moment still gets the commit, and one
+reopened during a run can leave two of the series open.
 
 ## What it never does
 
@@ -116,8 +129,8 @@ signed in to an account that may write to the repositories. It prints one line f
 Question asked and each pull request written. Each failure is one line on stderr, and the
 exit status is then 1; other Questions, Topics and entries are still carried. Two runs at
 once do no harm: GitHub refuses the later move of a branch, that run says so, and the next
-run does the rest. A pull request closed while a run writes is left as it was, and the next run
-opens another.
+run does the rest. A run that finds its pull request closed before the move leaves the branch as
+it was, and the next run opens another.
 
 To run it from a systemd user timer, write the two units, with the `PATH` that finds
 `node` and `gh` on your machine:

@@ -132,6 +132,7 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
     }
     /** The answers a commit does not hold. The page lists the Works written, so a day's report is read only for one it does not list. */
     const lacking = async (wanted: Answer[], works: (path: string) => Promise<Set<string>>): Promise<Answer[]> => {
+      if (!wanted.length) return []
       const listed = await works(pagePath)
       const lacks: Answer[] = []
       for (const answer of wanted) if (!listed.has(answer.work) && !(await works(dayPath(answer.day))).has(answer.work)) lacks.push(answer)
@@ -159,10 +160,18 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
     } else {
       const base = await repository.tip(entry.base)
       if (!base) throw new Error(`${entry.repository} has no branch ${entry.base}`)
-      // What a closed pull request held is not new, merged or not, nor when a person spoilt its markers: that page is never written again.
-      const last = own[0]?.head.sha
-      const fresh = await lacking(answers, worksAt(base))
-      if (!(last ? await lacking(fresh, async path => named(await file(last, path))) : fresh).length) return
+      // What any closed pull request held is not new, merged or not, nor when a person spoilt its markers: that page is never written again.
+      // Their pages are asked first and the base only for the rest, so that a quiet run reads no day's report.
+      const closedAt = (commit: string) => async (path: string) => named(await file(commit, path))
+      let fresh = answers
+      for (const { head } of own) {
+        if (!fresh.length) break
+        const listed = await closedAt(head.sha)(pagePath)
+        fresh = fresh.filter(answer => !listed.has(answer.work))
+      }
+      fresh = await lacking(fresh, worksAt(base))
+      for (const { head } of own) fresh = await lacking(fresh, closedAt(head.sha))
+      if (!fresh.length) return
       // A branch no pull request had is a run that stopped half way, or a person's work: it goes on.
       from = tip ?? base
     }

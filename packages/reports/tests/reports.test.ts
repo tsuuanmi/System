@@ -229,7 +229,10 @@ test('a file whose markers are not one whole part is refused by name with no wri
   const s = await site(t)
   const [open, close] = ['<!-- system:results 1 -->', '<!-- /system:results 1 -->']
   const spoilt = {
-    fenced: `Mine.\n\n\`\`\`text\n${open}\nMy example.\n${close}\n\`\`\`\n\n${open}\n${close}\n`,
+    // An example and nothing else: in backticks, in tildes around backticks, and in a fence the text never closes.
+    fenced: `Mine.\n\n\`\`\`text\n${open}\nMy example.\n${close}\n\`\`\`\n`,
+    tildes: `~~~~\n~~~\n\`\`\`\`\n${open}\nMy example.\n${close}\n~~~~\n`,
+    endless: `Mine.\r\n\r\n\`\`\`\r\nMy code.\r\n`,
     indented: `1. Mine:\n\n   ${open}\n   My example.\n   ${close}\n`,
     doubled: `${open}\nMine.\n${open}\n${close}\n`,
     unclosed: `${open}\nMine.\n`,
@@ -237,6 +240,10 @@ test('a file whose markers are not one whole part is refused by name with no wri
     inner: `${open}\n<!-- system:result water w-1 -->\nMine.\n${close}\n`,
   }
   for (const [topic, page] of Object.entries(spoilt)) s.push('main', { [`notes/topics/${topic}/known.md`]: page })
+  // Fences that are closed, or are none, hide nothing, and neither does one a result leaves open inside the command's part.
+  const part = `<!-- system:result soil w-1 -->\n\`\`\`\nLoam.\n<!-- /system:result w-1 -->`
+  const fences = '```a`b\n\n  ~~~\n```\n  ~~~~\n\n- ```\n  In a list.\n  ```\n\n1. ```\n   Never closed in its item.\n\n<!--\n```\n-->\n'
+  s.push('main', { 'notes/topics/whole/known.md': `${fences}\n${open}\n${part}\n${close}\n` })
   // A day's report is as much a person's as the page is.
   s.push('main', { 'notes/topics/report/reports/2026-12-10.md': spoilt.doubled })
   for (const topic of [...Object.keys(spoilt), 'report', 'whole']) {
@@ -246,12 +253,13 @@ test('a file whose markers are not one whole part is refused by name with no wri
   const run = await s.run()
   assert.equal(run.status, 1)
   const lines = run.stderr.trim().split('\n')
-  assert.equal(lines.length, 7, run.stderr)
+  assert.equal(lines.length, 9, run.stderr)
   for (const topic of Object.keys(spoilt)) assert.ok(lines.some(line => line.includes(`Topic ${topic}: notes/topics/${topic}/known.md `)), `${topic} is not named in ${run.stderr}`)
   assert.ok(lines.some(line => line.includes('Topic report: notes/topics/report/reports/2026-12-10.md ')), run.stderr)
   assert.deepEqual(pulls(s).map(pr => pr.head), ['research/whole'])
   // The tree, the commit, the branch and the pull request of the one good Topic.
   assert.equal(run.writes.length, 4)
+  assert.ok(s.read('research/whole', 'whole/known.md').startsWith(fences))
 })
 
 for (const [how, branch] of [['merged', 'pushed to by a person'], ['closed', 'kept'], ['closed', 'deleted']] as const) {
@@ -366,5 +374,17 @@ test('a run that loses the race for the branch, or stops half way, leaves every 
   assert.equal((await s.run()).status, 0)
   assert.equal(tipOf(s.remote, 'research/beans'), finished)
   assert.ok(s.read('research/beans.2', 'beans/known.md').includes('Answer 13.'))
+
+  // The newer pull request is closed, the older one takes one more result and is closed too: what either held is not new.
+  const end = (head: string) => s.change(all => { Object.assign(all.repositories[REPOSITORY].pulls.findLast((pr: any) => pr.head === head && !pr.fork), { state: 'closed', sha: tipOf(s.remote, head) }) })
+  end('research/beans.2')
+  s.work(question('How much water?'), '2026-12-14T01:00:00.000Z', 'Answer 14.')
+  assert.equal((await s.run()).status, 0)
+  assert.ok(s.read('research/beans', 'beans/known.md').includes('Answer 14.'))
+  end('research/beans')
+  const quiet = await s.run()
+  assert.deepEqual([quiet.status, quiet.stderr, quiet.writes], [0, '', []])
+  // Their pages say so, and no day's report is asked for, of them or of the base.
+  assert.ok(!quiet.calls.some(call => call.path.includes('/reports/')), JSON.stringify(quiet.calls))
 })
 })
