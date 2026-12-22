@@ -88,7 +88,8 @@ names no Work ID and says which of two steps gives it:
 To find the Work, use `work.list`, which gives the newest first,
 [in pages](../../packages/api/README.md#lists-in-pages): among those admitted since
 the time the error gives, or earlier if the request was also sent before that, it
-has the title sent, and its Task, named by `work.show` and read with
+has the title sent (a row holds
+[at most its first 200 characters](../../packages/api/README.md#lists-in-pages)), and its Task, named by `work.show` and read with
 `artifact.read`, is the one sent. A busy Host can take a while to admit it, so if
 none is there yet, look again; if it stays absent, ask the operator.
 

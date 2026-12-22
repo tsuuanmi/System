@@ -2762,11 +2762,14 @@ test('work.list gives the newest 50 Works and what to pass for the next ones, an
   const ledger = ctx.storageDomain.get('system_work')!.table('work')
   const task = await ctx.artifacts.putText({ kind: 'task', text: canonicalJson({ title: 'Listed', goal: 'List it.' }) })
   const workflow = { id: 'brainstorm', version: 1, task: { title: { kind: 'line', required: true }, goal: { kind: 'text', required: true } }, steps: [{ id: 'idea', kind: 'worker', capability: 'brainstorm.idea', produces: 'text' }] }
-  // Sixty Works, many admitted at one time; the Task of the first is not in the store.
+  const long = await ctx.artifacts.putText({ kind: 'task', text: canonicalJson({ title: 't'.repeat(100_000), goal: 'List it.' }) })
+  const damaged = await ctx.artifacts.putText({ kind: 'task', text: '{' })
+  // Sixty Works, many admitted at one time; the Task of the first is not in the store, and that of another cannot be parsed.
+  const tasks: Record<number, string> = { 0: `sha256:${'0'.repeat(64)}`, 2: long.id, 3: damaged.id }
   for (let n = 0; n < 60; n++) {
     const at = `2001-01-01T00:00:0${n % 3}.000Z`
     const id = `listed-${n}`
-    await ledger.put(id, { id, events: [{ type: 'admitted', at, key: id, request: id, task: n === 0 ? `sha256:${'0'.repeat(64)}` : task.id, workflow }, { type: 'terminal', at, status: 'failed', reason: 'Stopped.' }] })
+    await ledger.put(id, { id, events: [{ type: 'admitted', at, key: id, request: id, task: tasks[n] ?? task.id, workflow }, { type: 'terminal', at, status: 'failed', reason: 'Stopped.' }] })
   }
   const held = work.counts().total
   const first = await listPage()
@@ -2784,6 +2787,11 @@ test('work.list gives the newest 50 Works and what to pass for the next ones, an
   assert.deepEqual(rows.map(row => row.admittedAt), rows.map(row => row.admittedAt).toSorted().reverse(), 'newest first')
   assert.equal(rows.find(row => row.id === 'listed-1')?.title, 'Listed')
   assert.equal(rows.find(row => row.id === 'listed-0')?.title, undefined, 'a Task that cannot be read leaves its row without a title')
+  assert.equal(rows.find(row => row.id === 'listed-3')?.title, undefined, 'a Task that cannot be parsed leaves its row without a title')
+  assert.equal(rows.find(row => row.id === 'listed-2')?.title, 't'.repeat(200), 'a long title is cut')
+  // The two edges of the last page: one Work is left after a page, and a page ends on the last Work.
+  assert.equal((await listPage({ after: ids.at(-3)!, limit: 1 })).next, ids.at(-2))
+  assert.deepEqual(await listPage({ after: ids.at(-2)!, limit: 1 }), { works: rows.slice(-1) })
   await assert.rejects(listPage({ after: 'w-none' }), (error: unknown) => error instanceof ApiError && error.code === 'not_found')
   await finished(between)
 })

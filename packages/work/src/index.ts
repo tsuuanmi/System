@@ -958,14 +958,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
 
   /**
-   * The title of a Work's Task, read from its Artifact and absent when that cannot be read. A Workflow pinned without a
-   * Task declaration took one text, whose first line stands for the title.
+   * The title of a Work's Task, read from its Artifact, cut to 200 characters so that a page stays within the reply
+   * limit, and absent when the Task cannot be read or parsed. A Workflow pinned without a Task declaration took one
+   * text, whose first line stands for the title.
    */
   const titleOf = async ({ admitted }: WorkState): Promise<string | undefined> => {
     try {
       const task = await artifacts.readText(admitted.task)
       if (!task) return undefined
-      return admitted.workflow.task ? String((JSON.parse(task.text) as Task).title) : task.text.trim().split(/\r?\n/)[0]!.slice(0, 200)
+      const title = admitted.workflow.task ? String((JSON.parse(task.text) as Task).title) : task.text.trim().split(/\r?\n/)[0]!
+      return title.slice(0, 200)
     } catch {
       return undefined
     }

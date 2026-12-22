@@ -58,8 +58,8 @@ the code at `_meta["system/errorCode"]`. The command line prints it on stderr.
 | `unknown_operation` | The Host offers no operation of this name. Nothing was done. | Safe, with the same answer. |
 | `not_found` | The Host holds no Work or Artifact of this ID. Nothing was done. | Safe, with the same answer. |
 | `refused` | The Host will not carry out the request as things stand. This request changed nothing. | Safe; it succeeds only once what the message names has changed. |
-| `internal` | The Host or the route failed. A write may have been carried out in part or whole. | Safe for a read and for `work.publish`. Before another `work.submit`, do as after `not_answering`. |
-| `not_connected` | No Host is listening, or it closed before it answered. A write sent to it may have been carried out. | Safe for a read and for `work.publish`. Submit no new Work to recover an old one. |
+| `internal` | The Host or the route failed. A write may have been carried out in part or whole. | Safe for a read and for `work.publish`. Before another `work.submit`: sending exactly the same request again is safe when it has a `key`, names no repository and no pull request, or has a full commit ID as `ref` ([it stays one Work](../../docs/operations/work-and-clients.md#after-a-late-answer)). Otherwise, or if that fails too, do not send it: find the Work with `work.list` among those admitted since you first sent it, by its `title` and then its Task (`work.show`, `artifact.read`); if it is not there, look again, then ask the operator. |
+| `not_connected` | No Host is listening, or it closed before it answered. A write sent to it may have been carried out. | Safe for a read and for `work.publish`. Before another `work.submit`, wait until a Host answers, then do as the row `internal` says: send the same request again only if it stays one Work, and otherwise find the Work with `work.list`. Submit no new Work to recover an old one. |
 | `not_answering` | No reply within 30 seconds. A write may have been carried out. | Safe for a read and for `work.publish`. For `work.submit` follow the message ([after a late answer](../../docs/operations/work-and-clients.md#after-a-late-answer)). |
 
 ### Exit statuses
@@ -77,8 +77,9 @@ the code at `_meta["system/errorCode"]`. The command line prints it on stderr.
 first. When there are more, the result has `next`: pass it as `after`, with any
 `limit`, for the ones that follow. A result without `next` is the last. Following
 `next` to the end gives each Work once; a Work admitted meanwhile is newer than the
-pages still to come, so list again from the start to see it. A `title` is absent
-only when the Task cannot be read. In code, `everyWork` follows the pages for a
+pages still to come, so list again from the start to see it. A `title` holds at
+most the first 200 characters, and is absent only when the Task cannot be read or
+parsed. In code, `everyWork` follows the pages for a
 caller that needs every Work.
 
 ## What is here
