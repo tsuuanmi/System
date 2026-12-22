@@ -130,8 +130,8 @@ acceptance.
    `candidate.commit`; if only the Worker's Attempt kept a change, use its `change.commit`. If nothing was
    kept, start from the original Work's `base.commit`.
 
-If the change passed and its pull request was not opened, `publication` says why; fix the cause and call
-`work_publish`.
+If publishing failed, `publication` says why; fix the cause and call `work_publish`, which retries it. It never
+publishes a Work admitted without a destination, or a replay.
 
 Owner: `docs/operations/work-and-clients.md`, "From a Work to dev" and "Ask for a review".
 

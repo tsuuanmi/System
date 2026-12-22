@@ -133,11 +133,12 @@ repository at a pinned commit. Both take a Task with required `title` (one line)
 
 For `research`, give Accounts the capabilities `research.investigate` and
 `research.synthesis` whose Workers can open pages: today the website Workers.
-By default every provider with an Account that offers `research.investigate` is asked for one report, and at least two reports are asked for:
+By default every provider with a regular Account that offers `research.investigate` is asked for one report, and at least two reports are asked for; providers with only [stand-by](../../packages/work/README.md#routing) Accounts are counted only when the regular ones are of fewer than two providers:
 to add a source or take one away, change that capability, not the Workflow. To choose how many reports a research asks
 for, add `--reports <number>`, from 2, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
 Each report comes from another Account, of a provider not used yet as long as one can work, then of one already used; an
 Account that is out of quota, signed out or overloaded is replaced by the next ([how lanes are filled](../../packages/work/README.md#lanes)).
+A busy Account of an unused provider is waited for only while fewer than two providers have a report running or done.
 Asking for more than there are able Accounts does not fail the Work: its `reason` says how many are missing.
 At least two reports by different Accounts are needed: with fewer Accounts the Host refuses the Work, and with fewer
 reports the Work fails and says how many there were. Different providers are preferred, not required: when all reports
@@ -292,15 +293,19 @@ that changed nothing has no commit.
    its reason, report and optional `change.commit`. A capture failure is included
    in the reason alongside the step failure.
 2. In the approved repository, run `git show <commit>` to read that exact change.
-   The commit is one commit on the first Work's base.
+   The commit is one commit on that Work's `base`, which for a repair is the
+   pull request head it pinned.
 3. Write a Task that names the failed Work and what remains to be done, then run
    `system work submit --repository <repository> --task <task.yml> --ref <commit>`.
    The new Work pins the kept commit as its base, and its Worker starts with
    those files. This submits a separate Work; it does not resume the failed one.
+   For a failed repair, submit a new repair instead, with
+   `repairs: <original work id>` and no `ref`: a plain Task from the kept commit
+   would open a second pull request.
 
 ## From a Work to `dev`
 
-For a workspace with a [pull request destination](setup.md#carry-a-work), the
+For a workspace with a [pull request destination](setup.md#add-a-project), the
 Host records the finished Work and its branch, then pushes the candidate that
 passed its Check and opens a draft pull request to the configured base
 ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). It uses the Task's
@@ -343,8 +348,10 @@ minutes and cost when supplied.
 
 A workspace without a destination keeps a local branch and says why no pull
 request was opened. There the Coordinator may push the branch and open the draft
-by hand, with the same body described above. Failed Works, failed Checks and
-Workflows that change no repository publish nothing.
+by hand, with the same body described above. Failed Works and failed Checks
+publish nothing. Of the Workflows that change no repository, a
+[review](#ask-for-a-review) and a research with a
+[`round`](#follow-research-on-a-round) post one comment; the others publish nothing.
 
 ## Ask for a review
 
@@ -355,7 +362,7 @@ a pull request is opened, and again after a repair or a human commit; the Host
 starts none.
 
 1. **Let an Account take it.** Give the capability `review.finding` to an Account
-   other than the one that writes ([setup](setup.md#carry-a-work)).
+   other than the one that writes ([setup](setup.md#ask-for-a-brainstorm)).
 2. **Submit.** Write `review.yml` with `title`, `reviews: <work id>` and optionally
    `context` (what to look at), then
    `system work submit --workflow review --task review.yml`. Give no repository or
@@ -440,7 +447,8 @@ not its own commit reached the pull request: a repair that failed is still a rep
   uses this part of the report for its measurements.
 - `dueTimes`: one entry for each Schedule the Host has or had, from its state file and systemd's
   calendar: `due`, the due times in the period up to now; `unreported`, those with neither a Work nor a record,
-  with the first twenty in `unreportedAt`; and `gaps`, the due times that were missed or skipped, each with
+  with the first twenty in `unreportedAt`; and `gaps`, the due times that were missed or skipped (the newest 100;
+  `gapsOmitted` counts the rest), each with
   its `kind`, `since`, `until`, a `message` and, for an overrun, its `count` and `work`. `unknown` stands in place of the counts
   when they cannot be told and says why, for example for a period that starts before the record.
   State files that cannot be listed give one entry named `(removed Schedules)` that is unknown.
