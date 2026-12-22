@@ -15,12 +15,13 @@ only the plugins the Profile names are installed.
 | Path | What it is |
 | --- | --- |
 | `cordis.yml` | The Profile: the rows a Host mounts and which are enabled. A plain Cordis configuration file, read as it is. |
-| `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit` and `update`. |
+| `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit`, `update` and `scratch`. |
 | `src/index.ts` | The readiness report: the state of every row the Loader mounted. |
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
 | `src/unit.ts` | The systemd user unit that `host unit` prints. |
 | `src/lock.ts` | The locks of a home, `Host` (one Host per home) and `Host update` (one update per home), held by the kernel and released when the process dies. Linux only. |
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
+| `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
 | `tests/` | `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `readiness.test.ts` covers the report alone; `work.test.ts` is the whole path of a Work through a real `host serve`. |
 
 ## Rows
@@ -54,12 +55,13 @@ pnpm host check    # boot, print every row's state as JSON, exit
 pnpm host serve    # boot and serve clients until SIGTERM or SIGINT
 pnpm host unit    # print the systemd user unit that runs serve from this checkout or install
 pnpm host update [--to <rev>]    # install origin/main (or <rev>) in the Host home and switch to it
+pnpm host scratch --accounts <ref>[,<ref>...] [--works <n>]    # serve this code on a temporary home and repository
 ```
 
 | Exit status | Meaning |
 | --- | --- |
-| 0 | `check`: ready. `serve`: stopped cleanly after a signal. `update`: done. |
-| 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. |
+| 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `update`: done. |
+| 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. |
 | 2 | Usage. |
 | 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. |
 
@@ -84,6 +86,25 @@ recording them lost. A lost or cancelled Attempt reopens its step once: after re
 the same Work goes on with another Worker, or repeats its Check on the same candidate.
 A second such interruption of that step fails the Work. A stopping Host records
 outcomes and starts nothing. `host.status` reports `slots`, names `unconfirmed` Attempts and lists `schedules`: their next times, last Works with status and retry flag, and reasons. The Host starts Schedules after all rows are ready; it asks systemd for the next calendar elapse, catches up once after downtime and asks a failed Question once more ([operation](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)).
+
+### A scratch Host
+
+`host scratch` serves the code it is run from without touching the installed Host:
+to try a change, or to [rehearse a release](../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine).
+It reads the settings of the Host home and boots with these differences:
+
+| Part | On the scratch Host |
+| --- | --- |
+| Home and store | A new directory under the system temp directory, with an empty store. |
+| Accounts | Only those named by `--accounts`, with their settings. A Runtime or website with none of them is disabled. |
+| Logins and tokens | The installed ones, used in place: `accounts` is a link, and the `credentials` row reads the installed `.credentials.yaml`. |
+| Workspace | One new git repository, whose Check is `node --test`. It publishes nothing. |
+| Schedules, Memory | None. |
+| Works | At most `--works`; a Work beyond that is refused. No limit without it. |
+
+Its one line of output adds `home` and `repository` to that of `serve`. Ask it with
+`SYSTEM_HOME=<home> pnpm --silent system ...`. When it stops, it removes the home,
+the repository and the worktrees; the installed logins stay. A SIGKILL leaves them.
 
 ## The Host home
 
