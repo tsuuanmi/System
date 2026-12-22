@@ -23,12 +23,23 @@ Done when you can name each Work in flight, each pull request and what it waits 
 
 | The work is | Goes to |
 | --- | --- |
-| A change to an approved repository | A `development` Work |
+| A change to the code or documents of an approved repository | A `development` Work |
 | A question for sources on the web | A `research` Work; asked again and again, a [Schedule](../schedule-questions/SKILL.md) |
 | A question for a repository's own files | An `investigate` Work |
 | A report written elsewhere, to be checked | An `attest` Work |
 | Ideas or a choice between candidates | A `brainstorm` Work |
-| A step on the installed Host, an Account or a release | You: [`release`](../release/SKILL.md), [setup guide](../../../docs/operations/setup.md) |
+
+Every new change to code or documents goes to a Work, a repair too: you write the
+Task, prove the result and ask the operator for the approvals that are theirs. By
+hand, because no Work can do it yet, you do only:
+
+- merging ([step 6](#6-merge)), a release and any step on the installed Host ([`release`](../release/SKILL.md), [setup guide](../../../docs/operations/setup.md));
+- a step with a real Account or login;
+- a change already begun by hand before this rule, which holds from 2026-12-22.
+
+A fix that System itself needs before it can carry any Work may also be made by hand,
+and so may a change the operator agrees to after [repeated failure](#4-follow-it).
+The pull request of either says so.
 
 One Worker carries a whole Task. Split it only for a
 [stated reason](../../../docs/requirements/philosophy.md#whole-tasks-first), and
@@ -46,7 +57,11 @@ Worker has only the first two. Note the Work ID in `HANDOFF.md`.
 Read `system work show --work <id>` and act by
 [what the record says](../../../docs/operations/work-and-clients.md#reopen-and-decide).
 A failed Work can hold a [change worth keeping](../../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
-Do not repeat a Task that failed until you can say why it failed.
+When a Work fails, find the cause from its record first, then correct the Task or the
+cause and submit again. An Account that was unavailable or a Host that stopped is not
+a failure of the Task. After two failures of the same Task for the same cause, stop
+submitting it, record the cause in `HANDOFF.md` and tell the operator with a
+recommendation, which can be to make the change by hand.
 
 ## 5. Prove the result
 
