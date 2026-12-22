@@ -306,6 +306,7 @@ export const operations = {
               ref: z.string(),
               runtime: z.string(),
               capabilities: z.array(z.string()),
+              standby: z.array(z.string()).optional().describe('Capabilities it offers only as a stand-by, when no regular Worker is left.'),
               state: workerState,
               quota: quota.optional(),
               until: z.string().optional(),
