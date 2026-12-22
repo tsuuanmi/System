@@ -1,4 +1,4 @@
-/** Apply only Schedule configuration; all other rows retain their boot settings. */
+/** Follow the settings file: apply the config of the Schedule row and of the Worker rows; all other rows retain their boot settings. */
 import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
@@ -7,6 +7,7 @@ import { loadOptionalPatches, reconcileProfilePatches, renderConfigDump } from '
 import { parse } from 'yaml'
 import type { Result } from '@system/api'
 import type {} from '@system/schedule'
+import type { Worker } from '@system/work'
 
 export type Patches = NonNullable<ReturnType<typeof loadOptionalPatches>>
 type Settings = NonNullable<Result<'host.status'>['settings']>
@@ -27,22 +28,63 @@ export function composition(profile: string, patches: Patches): Map<string, Row>
   return result
 }
 
+/** A row whose plugin registers the Workers of its Accounts and exports `rowWorkers`, which refuses a config without registering any. */
+const isWorkerRow = (row: Row) => /^@system\/(runtime|website)\//.test(String(row.name))
+const appliesLive = (row: Row | undefined) => row !== undefined && (row.id === 'schedule' || isWorkerRow(row))
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+
 /** Poll file contents so atomic replacements and a removed settings file are observed too. */
 export function followSettings(ctx: Context, profile: string, path: string, bootPatches: Patches, reconcile = reconcileProfilePatches) {
   const initial = composition(profile, bootPatches)
-  let active = initial.get('schedule')?.config
+  /** The config of each row an edit changed since the boot. */
+  let applied = new Map<string, unknown>()
   let state: Settings = { pendingRestart: [] }
+  let read: string | undefined
   let seen: string | undefined
   let inspected = false
   let stopped = false
   let running: Promise<void> | undefined
+
+  /** Give a row its new config through DSH, and its config before that back when DSH cannot. */
+  async function reconcileRow(id: string, config: unknown) {
+    const before = applied
+    const run = () => reconcile(ctx, [...bootPatches, ...[...applied].map(([id, config]) => ({ id, config }))], 'host', [id])
+    applied = new Map(before).set(id, config)
+    try {
+      await run()
+    } catch (error) {
+      applied = new Map(before).set(id, before.has(id) ? before.get(id) : initial.get(id)!.config)
+      await run()
+      throw error
+    }
+  }
+
+  async function apply(row: Row) {
+    const config = interpolate(ctx, row.config)
+    if (isWorkerRow(row)) {
+      const plugin = await import(String(row.name)) as { rowWorkers(ctx: Context, config: unknown): Worker[] }
+      plugin.rowWorkers(ctx, config)
+      return ctx.work.replaceWorkers(() => reconcileRow(row.id, row.config))
+    }
+    ctx.schedule.validate(config)
+    await ctx.schedule.stop()
+    try {
+      await reconcileRow(row.id, row.config)
+    } finally {
+      if (!stopped) ctx.schedule.start()
+    }
+  }
+
   async function reload() {
     try {
       let contents: string | undefined
       try { contents = readFileSync(path, 'utf8') } catch (error) {
         if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
       }
-      if (inspected && contents === seen) return
+      // Two reads alike: a file being written is not applied by halves, and a credential saved just before is loaded.
+      const settled = contents === read
+      read = contents
+      if (!settled || (inspected && contents === seen)) return
       inspected = true
       seen = contents
       const desired = composition(profile, loadOptionalPatches('host', path) ?? [])
@@ -50,27 +92,24 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       for (const id of new Set([...initial.keys(), ...desired.keys()])) {
         const before = initial.get(id)
         const after = desired.get(id)
-        const omitConfig = (row: Row | undefined) => row && { ...row, config: undefined }
-        if (!isDeepStrictEqual(id === 'schedule' ? omitConfig(before) : before, id === 'schedule' ? omitConfig(after) : after)) pendingRestart.push(id)
+        // Plugin identity and lifecycle settings always wait for a restart, including those of a row whose config applies live.
+        const compared = (row: Row | undefined) => row && appliesLive(before) ? { ...row, config: undefined } : row
+        if (!isDeepStrictEqual(compared(before), compared(after))) pendingRestart.push(id)
       }
-      state = { pendingRestart }
-      const row = desired.get('schedule')
-      // Plugin identity and lifecycle settings always wait for a restart, including those of schedule.
-      if (!row || pendingRestart.includes('schedule') || isDeepStrictEqual(active, row.config)) return
-      ctx.schedule.validate(interpolate(ctx, row.config))
-      const patches = (config: unknown): Patches => [...bootPatches, { id: 'schedule', config }]
-      await ctx.schedule.stop()
-      try {
-        await reconcile(ctx, patches(row.config), 'host', ['schedule'])
-        active = row.config
-      } catch (error) {
-        await reconcile(ctx, patches(active), 'host', ['schedule'])
-        throw error
-      } finally {
-        if (!stopped) ctx.schedule.start()
+      state = { ...state, pendingRestart }
+      const refused: string[] = []
+      for (const [id, row] of desired) {
+        if (!appliesLive(row) || pendingRestart.includes(id)) continue
+        if (isDeepStrictEqual(applied.has(id) ? applied.get(id) : initial.get(id)!.config, row.config)) continue
+        try {
+          await apply(row)
+        } catch (error) {
+          refused.push(`${id} settings refused: ${message(error)}`)
+        }
       }
+      state = { pendingRestart, ...(refused.length === 0 ? {} : { reason: `cordis.patch.yml: ${refused.join('; ')}` }) }
     } catch (error) {
-      state = { ...state, reason: `cordis.patch.yml: schedule settings refused: ${error instanceof Error ? error.message : String(error)}` }
+      state = { ...state, reason: `cordis.patch.yml: settings refused: ${message(error)}` }
     }
   }
   const timer = setInterval(() => {

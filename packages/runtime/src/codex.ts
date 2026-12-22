@@ -297,6 +297,9 @@ async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, 
   return { ...kept, ...report, completed: true, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
 }
 
+/** The Workers a config gives, without registering them; it throws when the row refuses the config. */
+export const rowWorkers = (ctx: Context, config: unknown) => codexWorkers(config, { subprocess: ctx.subprocess })
+
 export function apply(ctx: Context, config: unknown): void {
-  for (const worker of codexWorkers(config, { subprocess: ctx.subprocess })) ctx.effect(() => ctx.work.registerWorker(worker))
+  for (const worker of rowWorkers(ctx, config)) ctx.effect(() => ctx.work.registerWorker(worker))
 }

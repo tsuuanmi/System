@@ -170,14 +170,17 @@ to that home before starting.
    preventing startup. The [`work` package](../../packages/work/README.md#config)
    owns the schema.
 
-Only the `schedule` row's config is applied live from `cordis.patch.yml`, within a
-few seconds, including changes to `at`, additions and removals. It does not
-interrupt running Work. Other rows (including `work` and Accounts), and row
-lifecycle changes, require the trial and restart below.
-`system host status` reports their row names in `settings.pendingRestart`; after
-a restart that list is empty. Invalid YAML or a refused Schedule config leaves
-the active Schedules running and reports `settings.reason` until the file is fixed.
-See [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
+The `work` row, which holds the workspaces, needs the trial and restart below. So
+does every edit that [does not apply live](../../packages/host/README.md#edits-while-the-host-serves).
+The config of the `schedule` row and of the Worker rows (`claude-code`, `codex` and
+the website rows, with their Accounts) applies within a few seconds and interrupts
+no running Work.
+`system host status` names the rows that wait for a restart in
+`settings.pendingRestart`; after a restart that list is empty. Invalid YAML changes
+nothing, a refused row goes on as it was, and `settings.reason` says why until the
+file is fixed.
+See [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator)
+and [Add an Account](#add-an-account).
 
 3. **Try the settings before the restart.** Run the installed release's launcher
    directly: the installed `system` launcher fixes its Host home, so overriding
@@ -294,7 +297,11 @@ an Account is out of quota.
            models: { economy: haiku, standard: sonnet, frontier: opus }
    ```
 
-4. **Restart the Host and look.** `pnpm --silent system worker list` names each
+4. **Look.** The running Host applies the edit within a few seconds, without a
+   restart and without interrupting an Attempt; a change or a removal of an Account
+   applies the same way. When it does not show, `system host status` says why in
+   `settings.reason`. Removing the last Account of the `claude-code` row puts its
+   Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
    asked, `over` the quota ceiling until a time, or `signed-out`) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
@@ -328,7 +335,7 @@ uses your own `~/.codex`.
            models: { economy: <model>, standard: <model>, frontier: <model> }
    ```
 
-3. **Restart the Host and look**, as above. `worker list` shows a Codex
+3. **Look**, as above. `worker list` shows a Codex
    Worker's reading, a `five_hour` and a `seven_day` window with the share used
    and when it resets, and a step goes to the Account that runs the fewest Attempts, then to one whose week resets within 48 hours, then to the one with the most headroom
    ([routing](../../packages/work/README.md#routing)).
@@ -376,7 +383,7 @@ one ([the row](../../packages/website/README.md#muse)).
            capabilities: [brainstorm.idea]
    ```
 
-4. **Restart the Host and look**, as above.
+4. **Look**, as above.
 
 Muse is a personal agent: whatever apps the Account has connected (mail,
 calendars, payments) it can act on, and a Task's text reaches it. Use an Account
@@ -425,8 +432,8 @@ recommends one course.
            capabilities: [develop.implement, brainstorm.idea, brainstorm.synthesis]
    ```
 
-   A Codex Account takes the same field. Restart the Host; `worker list` shows
-   what each Worker offers. For a [review](work-and-clients.md#ask-for-a-review), give
+   A Codex Account takes the same field. The edit applies without a restart;
+   `worker list` shows what each Worker offers. For a [review](work-and-clients.md#ask-for-a-review), give
    the capability `review.finding` to at least two Accounts, or to one that never
    writes: every Account of a Host may write, and a review goes only to a login that
    wrote no Attempt of the change it reads.

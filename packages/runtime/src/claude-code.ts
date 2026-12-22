@@ -444,6 +444,9 @@ async function turnOf(
   return { ...kept, completed: true, ...(parsed.text === undefined ? {} : { text: parsed.text }), ...(parsed.summary === undefined ? {} : { summary: parsed.summary }) }
 }
 
+/** The Workers a config gives, without registering them; it throws when the row refuses the config. */
+export const rowWorkers = (ctx: Context, config: unknown) => claudeCodeWorkers(config, { subprocess: ctx.subprocess, credentials: ctx.credentials })
+
 export function apply(ctx: Context, config: unknown): void {
-  for (const worker of claudeCodeWorkers(config, { subprocess: ctx.subprocess, credentials: ctx.credentials })) ctx.effect(() => ctx.work.registerWorker(worker))
+  for (const worker of rowWorkers(ctx, config)) ctx.effect(() => ctx.work.registerWorker(worker))
 }

@@ -35,6 +35,7 @@ const row = websiteRow({
 })
 export type MuseConfig = z.input<typeof row.schema>
 export const museWorkers = row.workers
+export const rowWorkers = row.rowWorkers
 export const apply = row.apply
 
 interface Ran { code: number | null; stdout: string; stderr: string }

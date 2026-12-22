@@ -564,6 +564,60 @@ test('a login shares its smallest concurrency across Workers and defaults to one
   }
 })
 
+test('while Workers are replaced a ready step waits, and what is known of an Account outlives it only for the same login', { timeout: 30_000 }, async () => {
+  const quotas = new Map<string, () => Promise<Awaited<ReturnType<NonNullable<Worker['quota']>>>>>()
+  const port = (ref: string, login: string) => work.registerWorker({
+    ref, login, runtime: 'fake', capabilities: ['develop.implement'],
+    quota: () => quotas.get(login)?.() ?? Promise.resolve({}),
+    run: request => { seen.worker.push(request); return behave.worker(request, ref).then(result => ({ ...result, report })) },
+  })
+  const states = () => Object.fromEntries(work.workers().map(worker => [worker.ref, worker.state]))
+  unregister.worker()
+  let remove = [port('kept/1', 'kept'), port('moved/1', 'old-login'), port('able/1', 'able')]
+  try {
+    quotas.set('kept', async () => ({ unavailable: 'signed-out' }))
+    quotas.set('old-login', async () => ({ unavailable: 'signed-out' }))
+    assert.equal((await finished((await submit()).work)).status, 'succeeded')
+    assert.deepEqual(states(), { 'kept/1': 'signed-out', 'moved/1': 'signed-out', 'able/1': 'blind' })
+
+    // The step becomes ready in the gap: every Worker is out and none is in yet.
+    let ready = ''
+    await work.replaceWorkers(async () => {
+      for (const one of remove) one()
+      ready = (await submit()).work
+      await new Promise(done => setTimeout(done, 50))
+      assert.deepEqual([work.show(ready)?.status, work.show(ready)?.waiting], ['running', 'the Workers: an edit of their settings is being applied'])
+      remove = [port('kept/1', 'kept'), port('moved/1', 'new-login'), port('able/1', 'able')]
+    })
+    assert.deepEqual(states(), { 'kept/1': 'signed-out', 'moved/1': 'blind', 'able/1': 'blind' })
+    assert.equal((await finished(ready)).status, 'succeeded')
+
+    // The last Worker leaves while it is asked for its quota: the step waits for a Worker instead of failing.
+    await work.replaceWorkers(async () => { for (const one of remove) one(); remove = [port('asked/1', 'asked')] })
+    let answer!: () => void
+    const asked = new Promise<void>(entered => quotas.set('asked', () => { entered(); return new Promise(done => { answer = () => done({}) }) }))
+    const waiting = (await submit()).work
+    await asked
+    await work.replaceWorkers(async () => { remove[0]!() })
+    answer()
+    await new Promise(done => setTimeout(done, 50))
+    assert.equal(work.show(waiting)?.waiting, 'a Worker with develop.implement: none is registered')
+
+    // An Attempt that ends signed out after its Account got another login says nothing of the new one.
+    let end!: () => void
+    const begun = new Promise<void>(entered => { behave.worker = request => { entered(); return new Promise(done => { end = () => done({ status: 'failed', reason: 'signed out', unavailable: 'signed-out' }) }) } })
+    await work.replaceWorkers(async () => { remove = [port('able/1', 'able')] })
+    await begun
+    await work.replaceWorkers(async () => { remove[0]!(); remove = [port('able/1', 'another')] })
+    end()
+    await finished(waiting)
+    assert.deepEqual(states(), { 'able/1': 'blind' })
+  } finally {
+    for (const one of remove) one()
+    unregister.worker = registerWorker()
+  }
+})
+
 test('stopping the Host records cancellation without finishing, and the same Work goes on with another Worker', { timeout: 60_000 }, async () => {
   await ctx.fiber.dispose()
   await start(2)
@@ -1371,6 +1425,13 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     }
     assert.equal(github().prs.length, prs)
     assert.equal(github().calls.slice(calls).some((c: any) => c.args[0] === 'api' || ['create', 'comment'].includes(c.args[1])), false)
+  })
+  await t.test('refuses a credential of an Account that was removed', async () => {
+    const removed = 'made-up-removed-login-value-1234567890'
+    const remove = work.registerWorker({ ref: 'removed/login', runtime: 'fake', capabilities: ['unused'], secrets: async () => [removed], run: async () => ({ status: 'failed' }) })
+    await work.replaceWorkers(async () => remove())
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`, removed) })
+    assert.match((await publication((await submit()).work)).publication!.attempts.at(-1)!.reason!, /changes.*removed\/login.*replace/)
   })
   await t.test('refuses an unreadable candidate diff without retaining git output', async () => {
     const executable = join(home, 'bin', 'git')

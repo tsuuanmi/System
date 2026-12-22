@@ -140,15 +140,34 @@ patches over the Profile in DSH's patch format:
 
 A patch's `config` replaces the row's whole config; it is not merged with the
 Profile's. The launcher never writes that file. One that is present and cannot be
-applied stops the boot. While serving, the Host follows changes to the `schedule`
-row's config every half second through DSH's `reconcileProfilePatches`, retaining
-the boot patches for every other row. It validates the Schedule config before
-stopping the active Schedules, waits for pending admissions before replacing the
-row, then starts it again. A refused edit leaves the active Schedules running.
-`host.status.settings.pendingRestart` names rows with edits waiting for a restart;
-`settings.reason` reports a refused file edit until it is fixed. Schedule additions,
-removals and cadence changes apply live; removed state files stay. Other row
-changes, including row identity and lifecycle settings, apply only at restart.
+applied stops the boot.
+
+### Edits while the Host serves
+
+The Host reads the file every half second and applies an edit once two reads in a
+row are alike:
+
+| Edit | Applies |
+| --- | --- |
+| The config of the `schedule` row | Live. Schedule additions, removals and cadence changes; removed state files stay. |
+| The config of a Worker row: `claude-code`, `codex` and the website rows | Live. Accounts added or removed, and their capabilities, stand-by, limits, models, time limits and every other field of the row. |
+| The config of any other row, such as `work` (Slots, Checks, workspaces) | At the next restart. |
+| A row added or removed, its plugin, or whether it is disabled, for every row | At the next restart. |
+
+`host.status.settings.pendingRestart` names the rows with edits waiting for a restart.
+
+Each live row is validated by its own rules, then replaced through DSH's
+`reconcileProfilePatches` with every other row left as it is. A row that refuses its
+edit goes on with the config it has, and the other rows of the same file still apply.
+`settings.reason` names each refused row and the fault until the file is fixed. A file
+that cannot be read as patches changes nothing. As at a boot, a credential name that
+`.credentials.yaml` does not hold is no refusal: the Account is listed, and is
+`signed-out` once it is asked. The `credentials` row follows that file itself, so a
+token stored while the Host serves is used by the next Attempt.
+
+The Host stops the Schedules and waits for their pending admissions before it replaces
+the `schedule` row. The Workers of a Worker row are
+[replaced in one step](../work/README.md#replacing-workers): a running Attempt goes on.
 
 ### The install
 

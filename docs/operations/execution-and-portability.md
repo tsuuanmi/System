@@ -79,8 +79,9 @@ per Topic. A Schedule name is unique, 1 to 40 lowercase letters or digits with
 single hyphens. Unknown keys, duplicate names and missing `name`, `project`,
 `workflow` or `at` refuse the row with the Schedule named. Settings are read at
 Host startup and the running Host applies edits to the `schedule` row's config
-within a few seconds; the Profile's default list is empty. Other rows and row
-lifecycle changes wait for a restart. `host.status.settings.pendingRestart` names
+within a few seconds; the Profile's default list is empty. The
+[host package](../../packages/host/README.md#edits-while-the-host-serves) says which
+edits of other rows wait for a restart; `host.status.settings.pendingRestart` names
 them. A refused Schedule config or invalid YAML leaves the active Schedules
 running; `host.status.settings.reason` names the refusal until the file is fixed.
 
