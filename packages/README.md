@@ -16,6 +16,7 @@ that enable them; this page does not repeat them.
 | [`git`](git/README.md) | Exact Git identity, snapshots and isolated worktrees. A worktree is not a Sandbox and grants no merge or publication authority. | None; a library. |
 | [`host`](host/README.md) | Host lifecycle (readiness, serving, shutdown), the composition root, the readiness report, and the install and its update. It keeps no second Work ledger. | None; it loads the Profile. |
 | [`mcp`](mcp/README.md) | The MCP route to a Host, generated from the table of `api`, keeping the MCP SDK out of the Host. | None; a client. |
+| [`reports`](reports/README.md) | Carrying the results of research Topics into private repositories, one pull request a Topic, and asking a Question that was never asked. One command for a timer. | None; a client. |
 | [`runtime`](runtime/README.md) | Attempt execution, cancellation and bounded output, and the CLI Worker adapters, Claude Code and Codex. Work owns Attempt records. | One row per CLI adapter, today `claude-code` and `codex`. It registers a Worker through the port of `work`, not a second registry. |
 | [`schedule`](schedule/README.md) | Declared Schedules: next times, ordered Questions, durable requests and one retry of a failed Question. | `schedule`, which submits through `work`. |
 | [`verification`](verification/README.md) | The Check runner and deterministic citation Verifier Workers. They bind results to the exact subject and criteria; they grant no Approval. | `checks` and `verifiers`, two separate rows. |
@@ -39,6 +40,7 @@ someone else. The last column is the part System writes itself.
 | `git` | The `git` executable | A safe way to call it, and five operations |
 | `host` | [Cordis](https://www.npmjs.com/package/@deepseek-ai/cordis) for plugin lifecycle and services; DSH's boot library `dsh-app-boot` for the Profile file, the Loader and patches; DSH's plugins for storage, attachments, subprocesses, credentials and the Sandbox | The Profile, the launcher, the readiness report, the locks and the install with its update |
 | `mcp` | The official MCP SDK, [`@modelcontextprotocol/server`](https://github.com/modelcontextprotocol/typescript-sdk), for the protocol and the stdio transport; the operation table of `api` | A loop that registers one tool per operation |
+| `reports` | The operations of `api`; the `gh` command for the GitHub REST API; `yaml`; zod | The settings, the marked part of a file and the rules of a Topic's branch |
 | `runtime` | The Claude Code CLI: the agent, its own sandbox and permission rules, its structured result; the DSH subprocess service for process groups, signals and bounded output; the DSH credentials service for the token of each Account; `git` | The lifecycle of one Attempt and the settings of one run |
 | `schedule` | Cordis lifecycle; the Work service; `yaml`; `systemd-analyze calendar` for the next elapse | Schedule settings, state and Firing rules, including one retry. No planner, queue, ledger or unit generator |
 | `verification` | [bubblewrap](https://github.com/containers/bubblewrap) for containment; `timeout` of coreutils for the limit; the DSH subprocess service; `git`; `undici`, Node `net.BlockList` and `html-to-text` for citations | The containment policy, the record of a run and quotation Verdicts |
@@ -63,7 +65,7 @@ packages of a lower layer. The general rule of dependency direction is in
 | 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement, and layer 0; `website` also imports the pure shared `runtime/prompt` |
 | 2. Declared submission | `schedule` | `work` for admission and status, and layer 0 |
 | 3. The composition root | `host` | Any layer below; it names the rows of layer 2 in the Profile and imports none of their code |
-| Clients, outside the Host | `mcp`, `cli` | `api` only; they reach a Host through its socket |
+| Clients, outside the Host | `mcp`, `cli`, `reports` | `api` only; they reach a Host through its socket |
 
 So a new Worker adapter or Check runner changes layer 2 alone, and a new client
 route needs nothing but `api`. No test enforces the layers yet: package-layer tests
@@ -85,6 +87,7 @@ stored, as a schema that is checked at run time.
 | `host` | The Profile, the launcher's commands and exit statuses, the readiness report, the install in the Host home | `host/cordis.yml` and the [README](host/README.md#use) |
 | `git` | Its functions | `git/src/index.ts` |
 | `mcp`, `cli` | None of their own: both are generated from the table of `api` | |
+| `reports` | `reports.yml` in the Host home, the Question file names, the markers | The [README](reports/README.md#settings); the settings are a zod schema |
 
 ## The end-to-end test
 

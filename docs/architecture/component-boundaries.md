@@ -37,6 +37,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | --- | --- | --- |
 | Client operation contracts | `api` | Typed requests, results, errors and receipts. Contract library, not a plugin, Host or transport requirement. |
 | MCP and terminal entry points | `mcp` and `cli`, both generated from the operation table of `api` | Client adapters that offer the same operations; clients cannot grant Approval. The command line still works when MCP is unavailable. |
+| Results of research Topics in private repositories | [`reports`](../../packages/reports/README.md) | A client for a timer. It writes with the operator's own `gh` login to the repositories the operator lists, never to a public one, and merges nothing. |
 | Host lifecycle, readiness and diagnostics | `host` | Startup, probes, drain and shutdown, and the install in the Host home with its update. Composition root initially lives here; no second Work controller. |
 | Admission, policy and approvals, Work Controller and Work Ledger | `work`, with explicit internal boundaries | One owner for Work transitions. Policy validates effective authority on the exact subject. Do not make these authorities replaceable by a Worker plugin. |
 | Artifact Store | `artifacts` | Immutable evidence and provenance. Storage implementations can be wired behind its contract; an ID does not confer read or export permission. |

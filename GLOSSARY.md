@@ -20,7 +20,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Research | Asking sources for a decision. `research` asks outside sources opened on the web; `investigate` asks the project's own repository at a pinned commit. Both return a text with evidence and Findings. |
 | Topic | A set of Questions that serve one decision or watch one thing a Project depends on. |
 | Round | The pull request a Topic's research results are posted on. |
-| Schedule | A Topic's Questions asked in order at a declared cadence, for one Project. |
+| Schedule | A Topic's Questions, or those of several Topics, asked in order at a declared cadence, for one Project. |
 | Firing | One turn of a Schedule. |
 | Question | One Task file of a Schedule. |
 | Attempt | One execution of a step by a Worker or Verifier. |

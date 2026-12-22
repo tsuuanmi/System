@@ -635,7 +635,7 @@ git diff --cached
 git commit -m "Track Host settings and Project files"
 ```
 
-Keep `cordis.patch.yml` and `projects/`, including the Questions under each
+Keep `cordis.patch.yml`, `reports.yml` when there is one, and `projects/`, including the Questions under each
 Project. The ignored top-level `schedules/` holds runtime state. A value from
 `.credentials.yaml` must never appear in a tracked file: keep credential
 references in settings and inspect the staged diff before committing.

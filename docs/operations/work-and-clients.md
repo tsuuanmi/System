@@ -132,6 +132,13 @@ comment's address; if the pull request was closed, reopen it and run `system wor
 opens no pull request, commits nothing and never merges it: read it for its findings. Its Works are counted under
 `research` in the report and in no pull-request figure.
 
+### Read results in a repository of your own
+
+To read the results of many Topics as files, on one pull request a Topic in a private repository that is no
+workspace of the Host, list the repository in `reports.yml` in the Host home, name the Questions
+`<topic>--<question>.yml` and run the [`reports` command](../../packages/reports/README.md) from a timer.
+Read the pull request, edit it outside the markers if you like, and merge or close it yourself.
+
 ## Reopen and decide
 
 | What the record says | What to do |

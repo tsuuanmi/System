@@ -86,7 +86,8 @@ running; `host.status.settings.reason` names the refusal until the file is fixed
 
 **Write Questions.** Put `.yml` Task files of that Workflow in
 `<Host home>/projects/System/schedules/system-dependencies/`. Names determine
-order. At each Firing the Host rereads the files and asks the first name after the
+order. Names of the form `<topic>--<question>.yml` let one Schedule carry many Topics
+whose results go to files ([reports](../../packages/reports/README.md)). At each Firing the Host rereads the files and asks the first name after the
 last admitted Question, starting again after the last. New or changed files need
 no restart. A Schedule's `round` is written into each Task: its Question files
 must not hold `round` themselves. To try a Question by hand, use
