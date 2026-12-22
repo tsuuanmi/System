@@ -1127,22 +1127,30 @@ test('work wait follows a running Work through repeated calls, returns only its 
   child.stdout.on('data', chunk => { stdout += chunk })
   child.stderr.on('data', chunk => { stderr += chunk })
   t.after(() => { if (child.exitCode === null) child.kill('SIGKILL') })
-  // Keep it running for more than one Host call, then let the Worker end.
-  await client.call('work_wait', { work: receipt.work })
-  await client.call('work_wait', { work: receipt.work, limit: 5 })
-  assert.equal(child.exitCode, null)
-  assert.equal(stdout, '', 'intermediate responses stay off stdout')
-  writeFileSync(until, '')
   // A wait that nothing wakes answers after its twenty seconds, never sooner: a sooner answer is the transition's.
   const wait = async () => {
     const asked = performance.now()
     const answer = await request(socketPath(home), 'work.wait', { work: receipt.work }) as { status: string }
     return { answer, whole: performance.now() - asked >= 19_900 }
   }
-  let woken = await wait()
-  while (woken.answer.status === 'running') woken = await wait()
+  const follow = async () => {
+    let last = await wait()
+    while (last.answer.status === 'running') last = await wait()
+    return last
+  }
+  // Keep it running for more than one Host call, then let the Worker end. Two callers wait five seconds apart, so the
+  // transition cannot meet both at the end of their twenty seconds.
+  await client.call('work_wait', { work: receipt.work })
+  const callers = [follow()]
+  await client.call('work_wait', { work: receipt.work, limit: 5 })
+  callers.push(follow())
+  assert.equal(child.exitCode, null)
+  assert.equal(stdout, '', 'intermediate responses stay off stdout')
+  writeFileSync(until, '')
+  const woken = await Promise.all(callers)
   const outcome = { id: receipt.work, status: 'succeeded' }
-  assert.deepEqual(woken, { answer: outcome, whole: false }, 'the terminal transition wakes a waiting call')
+  assert.deepEqual(woken.map(({ answer }) => answer), [outcome, outcome])
+  assert.ok(woken.some(({ whole }) => !whole), 'the terminal transition wakes a waiting call')
   assert.equal(await exited(child), 0, stderr)
   assert.deepEqual(JSON.parse(stdout), outcome)
   assert.deepEqual(await wait(), { answer: outcome, whole: false }, 'an ended Work answers at once')

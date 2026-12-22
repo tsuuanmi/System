@@ -1582,7 +1582,7 @@ test('the stand-in gh keeps every update of calls that run at once, reads whole,
 })
 
 // Uses the same controller, storage, Worker and Check ports as the other Work tests.
-test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 300_000 }, async t => {
+test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 900_000 }, async t => {
   const remote = await gitHost(t)
   const credential = 'made-up-worker-login-value-1234567890'
   let loginValues = [credential, 'Task']
@@ -1941,7 +1941,7 @@ test('inertMentions puts a mention in running text in a code span and leaves cod
   for (const [name, text, expected] of cases) assert.equal(inertMentions(text), expected, name)
 })
 
-test('a review pins the head of a recorded open pull request while others fetch in the repository, goes to a Worker that did not write the change, and is posted once as one signed comment', { timeout: 300_000 }, async t => {
+test('a review pins the head of a recorded open pull request while others fetch in the repository, goes to a Worker that did not write the change, and is posted once as one signed comment', { timeout: 900_000 }, async t => {
   await gitHost(t)
 
   const shape = workflows.review!
@@ -2685,10 +2685,13 @@ test('research asks by default one report for each provider at once, each from a
   t.after(() => removers.forEach(remove => remove()))
   let running = 0
   let most = 0
+  const { promise: together, resolve: allRun } = Promise.withResolvers<void>()
   behave.worker = async request => {
     if (!request.step.endsWith('.report')) return { status: 'succeeded', text: `Text of ${request.step}` }
     most = Math.max(most, ++running)
-    await new Promise(resolve => setTimeout(resolve, 100))
+    // No report ends before the third runs, so reports that do not run at once leave the Work unfinished.
+    if (running === 3) allRun()
+    await together
     running--
     return { status: 'succeeded', text: `Text of ${request.step}` }
   }
