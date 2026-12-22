@@ -439,6 +439,10 @@ not its own commit reached the pull request: a repair that failed is still a rep
   pending Questions, including refused retries, changed Projects and removed Schedules
   until a later Firing proves the Question ended.
   `retries` counts retry Works admitted in the period; `running` counts running Works separately.
+  `failures` counts the Schedule's failed Works admitted in the period, retries included, by the
+  classes of `failures` above. `otherSteps` counts those of the class `other` by the ID of the failed
+  step that ended the Work, the one its reason names, or `(no failed step)`: the first in Workflow
+  order, leaving out the lanes a pool went on without.
   `duration` gives `count`, `medianMs`, `p95Ms` and `longestMs` for terminal Works admitted in
   the period, first Works and retries separately, from admission to the recorded terminal event.
   Later publication does not extend that duration. Empty samples have only `count: 0`.
