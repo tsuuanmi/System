@@ -125,6 +125,10 @@ Always asked, whatever the size:
 - a test deleted, skipped, loosened, or isolated so that it hides the machine;
 - every release and every step on the installed Host.
 
+A pull request of the
+[findings loop](../../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop)
+is also asked while that grant says it waits for the operator.
+
 In doubt, ask. Without a recorded standing yes, every merge is asked. Ask once for
 the batch. When the batch goes to the Host, use [`release`](../release/SKILL.md)
 from its first step, so that the operator is asked once.
