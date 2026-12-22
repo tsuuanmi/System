@@ -22,7 +22,7 @@ clients" is not a source: two runs find different projects and disagree.
 | --- | --- | --- |
 | The outside: a project, a tool, a library, a release | `research`: pages opened on the web | A `research` Work ([who does it and the exceptions](../orchestration/SKILL.md#2-choose-who-does-it)) |
 | This repository at a commit | `investigate`: files at a pinned commit | An `investigate` Work ([who does it and the exceptions](../orchestration/SKILL.md#2-choose-who-does-it)) |
-| A question asked again on a cadence | `research` on a Round | A Schedule: the [`schedule-questions`](../schedule-questions/SKILL.md) skill |
+| A question asked again on a cadence | `research` | A Schedule: the [`schedule-questions`](../schedule-questions/SKILL.md) skill |
 
 Looking up a fact to carry the Task at hand stays direct: a Worker reads files or
 a page in its Work; a Coordinator reads a file to write a Task.
