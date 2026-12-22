@@ -439,6 +439,45 @@ async function until(predicate: () => boolean): Promise<void> {
   assert.ok(predicate(), JSON.stringify(work.list()))
 }
 
+test('direct Works take the next Slot before Schedules, keeping age order and running Attempts', { timeout: 30_000 }, async () => {
+  let release!: () => void
+  const held = new Promise<void>(done => { release = done })
+  const original = behave.worker
+  behave.worker = async (request, ref) => {
+    if (request.instructions.includes('Schedule holding the Slot')) await held
+    return original(request, ref)
+  }
+  const admitted: string[] = []
+  const ask = async (over: Partial<Input<'work.submit'>>) => {
+    const receipt = await submit(over)
+    admitted.push(receipt.work)
+    // Distinct ages exercise the ordering rather than its Work-ID tie breaker.
+    await until(() => Date.now() > Date.parse(work.show(receipt.work)!.admittedAt))
+    return receipt.work
+  }
+  try {
+    const active = await ask({ key: 'schedule/slot-order/0', task: taskObject('Schedule holding the Slot') })
+    await until(() => seen.worker.length === 1)
+    const scheduled = [await ask({ key: 'schedule/slot-order/1' }), await ask({ key: 'schedule/slot-order/2/retry' })]
+    const direct = [
+      await ask({ key: 'slot-order-direct' }),
+      await ask({ key: 'schedule/slot-order/3/extra' }),
+      await ask({ key: 'schedule/slot-order/03' }),
+      await ask({ key: 'schedule/slot-order/4', replay: 'slot-order' }),
+    ]
+    assert.deepEqual(seen.worker.map(request => request.work), [active], 'the Schedule keeps its occupied Slot')
+    assert.equal(seen.worker[0]!.signal.aborted, false, 'the running Schedule Attempt is not interrupted')
+    release()
+    await until(() => seen.worker.length >= 2)
+    assert.equal(seen.worker[1]!.work, direct[0], 'the direct Work takes the next free Slot before the older Schedule')
+    await Promise.all(admitted.map(finished))
+    assert.deepEqual(seen.worker.map(request => request.work), [active, ...direct, ...scheduled], 'each group stays oldest first; near-matching keys and replays are direct')
+  } finally {
+    release()
+    await Promise.all(admitted.map(finished))
+  }
+})
+
 test('three slots run same-repository worktrees on pinned bases and Checks obey their configured count', { timeout: 30_000 }, async () => {
   await ctx.fiber.dispose()
   const linked = join(scratch, 'linked')
