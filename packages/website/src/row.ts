@@ -50,7 +50,7 @@ export interface RowSpec<Shape extends z.ZodRawShape> {
 }
 
 type Tier = 'economy' | 'standard' | 'frontier'
-interface Account { ref: string; capabilities: string[]; maxConcurrentAttempts?: number; models: Partial<Record<Tier, string>>; [field: string]: unknown }
+interface Account { ref: string; capabilities: string[]; standby?: string[]; maxConcurrentAttempts?: number; models: Partial<Record<Tier, string>>; [field: string]: unknown }
 interface Config { maxConcurrentAttempts: number; accounts: Account[]; timeoutMinutes: number }
 
 export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
@@ -59,6 +59,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
     ref: z.string().regex(new RegExp(`^${spec.name}/[1-9][0-9]*$`), `an Account is named ${spec.name}/<number>`),
     [spec.credential]: z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'a credential name is a shell identifier'),
     capabilities: z.array(z.string().min(1)).min(1).default(spec.defaultCapabilities),
+    standby: z.array(z.string().min(1)).min(1).optional(),
     maxConcurrentAttempts: z.number().int().min(1).optional(),
     models: z.object({ economy: spec.mode.optional(), standard: spec.mode.optional(), frontier: spec.mode.optional() }).strict().default({ standard: spec.defaultMode }),
     ...spec.account,
@@ -76,6 +77,10 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
     const refs = config.accounts.map(a => a.ref)
     const twice = refs.find((ref, i) => refs.indexOf(ref) !== i)
     if (twice !== undefined) throw new Error(`the config of the ${spec.name} row lists the Account ${twice} twice`)
+    for (const { ref, capabilities, standby } of config.accounts) {
+      const both = standby?.find(capability => capabilities.includes(capability))
+      if (both !== undefined) throw new Error(`the config of the ${spec.name} row: the Account ${ref} names ${both} in both capabilities and standby`)
+    }
     return config.accounts.map(account => {
       const limit = account.maxConcurrentAttempts ?? config.maxConcurrentAttempts
       const login = account[spec.credential] as string
@@ -89,6 +94,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
         ...(typeof account.provider === 'string' ? { provider: account.provider } : {}),
         concurrency: limit,
         capabilities: [...account.capabilities, ...Object.keys(models).map(tier => `tier.${tier}`)],
+        ...(account.standby === undefined ? {} : { standby: account.standby }),
         settle: async () => true,
         secrets: () => accountSecrets(read),
         async run(request): Promise<WorkerResult> {

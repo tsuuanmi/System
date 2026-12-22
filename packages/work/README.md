@@ -371,7 +371,7 @@ steps:
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
-| A step of `kind: pool` | Its `steps`, Worker steps, once for each provider that offers the capability of its first step when a Work is admitted, in name order. A member's steps are named `<provider>.<step>`, its first step goes to Workers of that provider only, and a `reads` inside the pool names the member's own steps. A later step that reads the pool reads the last step of every member left. `min` (one by default) is the fewest providers a Work is admitted with; with fewer the submission is refused, naming the providers there are. A member drops out when one of its steps fails, or when its provider has no Worker left for it (the step records why); the pool goes on while `min` members are left, and the Work's result says which providers it went without. Below `min`, the failed step fails the Work once no other step runs, saying how many are left. The Work pins the expanded steps and its pools, so a restart runs the same members. |
+| A step of `kind: pool` | Its `steps`, Worker steps, once for each provider that offers the capability of its first step when a Work is admitted ([stand-by providers](#routing) only to reach `min`), in name order. A member's steps are named `<provider>.<step>`, its first step goes to Workers of that provider only, and a `reads` inside the pool names the member's own steps. A later step that reads the pool reads the last step of every member left. `min` (one by default) is the fewest providers a Work is admitted with; with fewer the submission is refused, naming the providers there are. A member drops out when one of its steps fails, or when its provider has no Worker left for it (the step records why); the pool goes on while `min` members are left, and the Work's result says which providers it went without. Below `min`, the failed step fails the Work once no other step runs, saying how many are left. The Work pins the expanded steps and its pools, so a restart runs the same members. |
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there. JSON is a part of YAML, so the same reader
@@ -525,9 +525,19 @@ step goes to the one whose login runs the fewest Worker Attempts at that moment 
 fullest window in the last Quota reading, so the worse window decides. Equal
 headroom goes to the one used least recently, then to the one registered first.
 
+A Worker may offer a capability only as a **stand-by** (`standby` on the Worker port, beside
+`capabilities`; the [website rows](../website/README.md#the-rows) have the setting). A
+stand-by Worker takes a step only when every regular Worker for it has been tried in this
+step or is `over`, `signed-out` or `resting`. A regular Worker that is merely busy is waited
+for, and once it can work again it is chosen again. A regular Worker the step may not go to (its login
+wrote the change under review, or its provider answered another step with the same
+capability, as below) is not waited for. When only stand-by Workers offer a capability they
+are used, and admission accepts the Work. A pool asks the providers with a regular Worker;
+stand-by providers become members only when those are fewer than its `min`.
+
 Each Worker is in one state. `headroom`: a reading under the ceiling. `over`: a
 window at or over the ceiling (exactly at it is over), until the latest of those
-windows resets. `signed-out`: its login was refused. `resting`: its service answered
+windows resets or a later reading is under the ceiling. `signed-out`: its login was refused. `resting`: its service answered
 overloaded less than 10 minutes ago, until then. `blind`: no reading. A window
 whose reset has passed no longer counts, and a reading with no window left is no
 reading. Blind Workers come after every Worker with headroom, the one used least
@@ -537,15 +547,18 @@ is `quotaCeilingPercent` on the `work` row: 1 to 100, default 80.
 Routing keeps what it last learned of each Worker: from every Attempt's result
 and from asking the Worker (`quota` on the Worker port). Before a step is routed,
 each capable Worker that can be asked and whose knowledge is stale is asked, all at
-once. Knowledge is fresh for 10 minutes; an `over` reading stays fresh until the
-window resets; a Worker never asked is stale. A signed-out mark is asked again when
+once. Knowledge is fresh for 10 minutes; that of an `over` Worker for 30 minutes, or
+until its window resets if that is sooner, because a provider can give quota back
+before the reset it announced; a Worker never asked is stale. An answer under the
+ceiling makes an `over` Worker `headroom` at once; one still over, out of quota or
+missing keeps it `over` for the next 30 minutes. A signed-out mark is asked again when
 stale like any other; a Worker that cannot be asked is taken as signed out for those
 10 minutes and is then tried again. A Worker that cannot say gives no reading and stays blind.
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
 (`quota`), its login is refused (`signed-out`), or the service behind it is
-overloaded or down (`overloaded`: a server fault, a timeout or a failed connection,
-as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
+overloaded or down (`overloaded`: a server fault, a timeout, a failed connection or a client
+command that got no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
 Out of quota makes the Worker `over` whatever its reading said: the reading of the
 result when it has a window at the ceiling, else one full window that resets in
 5 hours. Overloaded makes it `resting` for 10 minutes and keeps its reading. The step is open again and goes to the next Worker that has not tried it.
@@ -579,9 +592,9 @@ took it, for example `step idea-b failed: no Worker is left for brainstorm.idea:
 A step whose capability no other step of the Work asks for goes to any provider. The
 operator puts both steps on one provider by offering the capability on that provider's
 Account rows only.
-Admission asks only whether a Worker with the capabilities is registered. What is
+Admission asks only whether a Worker with the capabilities, regular or stand-by, is registered. What is
 learned is kept in memory: a Host that restarts asks idle Workers afresh.
-`worker.list` shows the state, the last reading and, when `over`, `until`.
+`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading and, when `over` or `resting`, `until`.
 
 ## Not here yet
 

@@ -17,6 +17,8 @@ export const inject = ['work', 'credentials']
 /** Linux refuses a single argument longer than this, and the text is one argument of `send`. */
 const ARGUMENT_LIMIT = 128 * 1024 - 1
 const DELETE_RETRY_MS = 3_000
+/** After login and quota failures are classified, other gateway 4xx refuse the request except timeouts and conflicts. */
+const REQUEST_REFUSED = /^usage:|gateway status=4(?!08|09)\d\d/im
 
 const row = websiteRow({
   name, provider: 'Muse', credential: 'cookiesRef', reports: 'model',
@@ -63,8 +65,9 @@ async function museTurn(o: { credential: string; account: { command: string; wai
     })
     const fail = (step: string, ran: Ran): never => {
       kept.raw += `${step}: exit ${ran.code}\n${ran.stderr}\n`
-      if (/^auth error/m.test(ran.stderr)) throw new WebsiteError('muse.ai refused the login; a person must sign in again', 'signed-out')
-      throw new WebsiteError(`muse-cli ${step} failed: ${ran.stderr.trim().split('\n').at(-1) || `exit ${ran.code}`}`)
+      if (/^auth error|gateway status=40[13]\b/im.test(ran.stderr)) throw new WebsiteError('muse.ai refused the login; a person must sign in again', 'signed-out')
+      const unavailable = /gateway status=429\b/i.test(ran.stderr) ? 'quota' : REQUEST_REFUSED.test(ran.stderr) ? undefined : 'overloaded'
+      throw new WebsiteError(`muse-cli ${step} failed: ${ran.stderr.trim().split('\n').at(-1) || `exit ${ran.code}`}`, unavailable)
     }
     const json = (step: string, ran: Ran): any => {
       if (ran.code !== 0) fail(step, ran)
@@ -82,7 +85,7 @@ async function museTurn(o: { credential: string; account: { command: string; wai
       if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
       const sent = json('send', ran)
       const first = sent?.reply?.text
-      if (typeof first !== 'string' || !first.trim()) throw new WebsiteError(`no reply came within ${o.account.waitSeconds} s; the message was not sent again`)
+      if (typeof first !== 'string' || !first.trim()) throw new WebsiteError(`no reply came within ${o.account.waitSeconds} s; the message was not sent again`, 'overloaded')
       // `send` returns the first finished reply, and Muse, an agent, may first only announce its work
       // ("Synthesizing the three reports…") and answer in a later message. The answer is the last reply
       // once the side chat has stayed quiet for settleSeconds with every reply finished.
@@ -103,7 +106,7 @@ async function museTurn(o: { credential: string; account: { command: string; wai
         if (last && !writing) answer = last
         if (!writing && Date.now() - quietSince >= o.account.settleSeconds * 1000) break
         if (Date.now() + pause > deadline) {
-          if (writing) throw new WebsiteError(`the reply was still being written after ${o.account.waitSeconds} s; the message was not sent again`)
+          if (writing) throw new WebsiteError(`the reply was still being written after ${o.account.waitSeconds} s; the message was not sent again`, 'overloaded')
           break
         }
         await new Promise(resolve => setTimeout(resolve, pause))
