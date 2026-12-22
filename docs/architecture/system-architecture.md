@@ -92,17 +92,18 @@ flowchart TB
 
 The controller is the only authority over Work transitions. Before a merge it
 runs the repository's **Check** on the exact change; it calls a **Verifier**
-only where a Workflow asks for one. A **Task** carries
-instructions and scope, optionally for an **Item** under an **Intent**.
+only where a Workflow asks for one. A **Task** is the
+pinned request of a Work, in the form its Workflow asks for: a `development`
+Task states a goal and Acceptance criteria.
 Admission creates **Work**: one direct Task or a resolved **Workflow**, with
 separately tracked **Attempts** for steps. Admission validates scope,
 capabilities, dependencies and input references before dispatch. Pin the
-resolved Workflow, applicable Item version and approved policy/criteria.
+resolved Workflow and approved policy/criteria.
 Changing a definition does not rewrite admitted Work.
 
 Workflows may compose Workers, verifiers and effects; they cannot acquire
 credentials, install a dependency, grant egress or authorize an effect.
-A Schedule is a Coordinator under preauthorized rules: the Host fires a Topic's ordered Questions for one Project, asks systemd when the declared calendar expression next elapses, catches up once after downtime and asks a failed Question once more. It adds no planner, queue or ledger ([ADR-0003](../decisions/ADR-0003-host-and-caller.md#bounded-schedules-and-reflection)). The Host resumes admitted Work; only the Coordinator selects Items.
+A Schedule is a Coordinator under preauthorized rules: the Host fires a Topic's ordered Questions for one Project, asks systemd when the declared calendar expression next elapses, catches up once after downtime and asks a failed Question once more. It adds no planner, queue or ledger ([ADR-0003](../decisions/ADR-0003-host-and-caller.md#bounded-schedules-and-reflection)). The Host resumes admitted Work; what to do next is the Coordinator's.
 
 ## From submission to evidence
 
@@ -202,7 +203,7 @@ qualification.
 | Attachments, atomic writes, output retention, command line | DSH helper packages | Only the wiring. |
 | Config schema | schemastery, zod | The schemas of Tasks, Workflows and client operations. |
 | Client boundary | Official MCP SDK | The client operations, their receipts and the Approval path. |
-| Workers | Claude Code, and Codex since its adapter carried one Work end to end. Antigravity and website Workers require separate qualification: Gemini through its web protocol first, then ChatGPT; a browser transport comes later ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md)). | Runtime adapters and the choice of Worker for each step. |
+| Workers | Claude Code, and Codex since its adapter carried one Work end to end. Website Workers for Gemini, ChatGPT, DeepSeek, Kimi and Muse: the [Profile](../../packages/host/cordis.yml) names a [row](../../packages/website/README.md) for each, with no Worker without a listed Account. Antigravity requires separate qualification; a browser transport comes later ([ADR-0006](../decisions/ADR-0006-replaceable-worker-runtimes.md)). | Runtime adapters and the choice of Worker for each step. |
 | Clients | Claude Code for the first slice; Claude Projects as a target client | Nothing: a Coordinator uses a client to coordinate, the Host owns Work. |
 | Repository work | git worktrees, GitHub pull requests | Exact capture of a change and its merge after the Check. |
 | Schedule calendar expressions | `systemd-analyze calendar` | The Host waits for the next elapse, submits the next Question, catches up once and retries a failed Question once. |

@@ -63,7 +63,7 @@ text from `inputs`, and return it unchanged followed by their result block.
 no label at all fails the step when the given blocks list any passage as found, naming how many: it
 rests on nothing the checks found, as a synthesis that only announced its work did on a live Host
 (2 of 14). With no passage found, such a text is returned as written. `research` runs
-  it after `synthesis`, reading `synthesis` and every `<provider>.citations`, so the
+  it after `synthesis`, reading `synthesis` and every `reports-<n>.citations`, so the
   synthesis never writes a quotation, and the gate checks the result.
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white
@@ -318,8 +318,8 @@ machine whose `git` is installed in `~/.local`:
 The path holds the repository templates of that `git`. Without it tests that write a hook into a new repository fail. A `git`
 installed in `/usr` has its templates in view and needs no `readable`; that was not run.
 
-The Check's `HOME` is empty and new on every run, so a package manager downloads everything each time. Give a Check a
-persistent cache with `writable` and `env`; the directory exists before the Check starts:
+With `sandbox: true` the Check's `HOME` is empty and new on every run, so a package manager downloads everything each
+time; otherwise it is the operator's. Give a contained Check a persistent cache with `writable` and `env`; the directory exists before the Check starts:
 
 ```yaml
 - id: checks
