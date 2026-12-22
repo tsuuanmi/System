@@ -421,10 +421,9 @@ $EDITOR ~/.system/projects/System/memory.md
 | Topic | Behaviour |
 | --- | --- |
 | Who reads it | The Host, when a Work is admitted. Every Worker of that Work gets the text in its prompt, before the Task. A change to the file reaches the Works admitted afterwards. |
-| What belongs in it | Facts about this machine and this Host that stay true and that a Worker needs: where the toolchain is, what never to touch here. A rule or a convention of the repository belongs in the repository, where a pull request reviews it. No secret, and nothing only a coordinator needs. |
+| What belongs in it, who writes it | [Keep a project's notes](coordinator-notes.md#the-notes), with the other files of that directory. |
 | Size | 16 KiB reach a Worker. A longer file is cut at a line, and the Worker is told that it was cut. |
 | Seeing what a Worker was told | `system work show --work <id>` names the `memory` Artifact and each Attempt's `prompt`; `system artifact read --artifact <id>` prints either. |
-| Who writes it | You, and a session that coordinates the work. A Host never writes it, and a Worker cannot. |
 
 The [`work`](../../packages/work/README.md#projects-and-memory) package owns the
 details.
@@ -564,7 +563,7 @@ A Coordinator is a session of a client on the Host's machine. It needs the MCP
 server, the skill `system` ([what it holds](../../packages/mcp/README.md#what-is-here))
 and a setting that makes the client ask before it runs a command. Do this for each
 client you use. The skill is reached through `current`, so it follows each update
-and each way back.
+and each way back. In each project, [begin its notes](coordinator-notes.md#begin-in-a-project).
 
 **Claude Code.** Register the server and link the skill:
 

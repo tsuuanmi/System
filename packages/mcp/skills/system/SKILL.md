@@ -16,6 +16,19 @@ Work. This skill is the rest. The documents it names are under `~/.system/curren
 Host home other than `~/.system` has its own `current`. Each tool is also a command: `work_show` is
 `system work show --work <id>`.
 
+## First, the project's notes
+
+Before anything else, read `HANDOFF.md`, `TODO.md`, `coordinator.md` and `memory.md` in
+`~/.system/projects/<name>/`: the name the repository's `AGENTS.md` gives, else the Project's name on the Host.
+Check what they say is in flight against `work_list` and the pull requests.
+
+Write them as the work moves: after each submitted Work, merge, release and answer of the operator, and before
+you stop. A session can end without warning.
+
+If there are none, begin them by "Begin in a project" in the owner, also for a repository that is not approved.
+
+Owner: `docs/operations/coordinator-notes.md`.
+
 ## 1. Can System take it?
 
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
@@ -84,7 +97,8 @@ Owner: `docs/operations/work-and-clients.md`, "Write a Task" and "Ask for resear
 
 ## 4. Submit once, then follow the ID
 
-Call `work_submit` and keep the Work ID where a later session finds it. Follow the Work with `work_show`:
+Call `work_submit` and keep the Work ID in `HANDOFF.md`. A full Host is no reason to do the work by hand, a web
+search included: a submitted Work waits for its turn. Follow the Work with `work_show`:
 `running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
 it back. The Host itself reopens a step it interrupted, once (`packages/work/README.md`).
@@ -129,11 +143,8 @@ Owner: `docs/operations/work-and-clients.md`, "Read a failed Worker's change".
 an update or restart of the Host, and anything that cannot be undone. The Host never merges. Record the answer
 when it is given. A recorded answer stands for exactly its subject, also for the next Coordinator; when the head
 of a pull request moves or a release would take a commit the answer does not cover, ask again unless a standing
-rule covers it.
-
-Your notes for a Project are in `projects/<name>/` of the Host home (`~/.system/projects/<name>/` by default),
-under the name the Project has on the Host: `HANDOFF.md` for the work in progress, `coordinator.md` for what
-stays true for whoever coordinates.
+rule covers it. A pull request the operator refused is asked again before any merge, whatever a standing rule
+allows.
 
 Owner: `docs/operations/work-and-clients.md`, "Record an operator's answer".
 
