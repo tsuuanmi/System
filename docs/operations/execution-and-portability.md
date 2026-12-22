@@ -71,10 +71,12 @@ in order, for one Project, through the same admission as `work.submit`.
         round: 66
         at: "*-*-* 0/3:00:00"
         tier: standard
+        reports: 4
 ```
 
-The Project must be an approved workspace of this Host. `round` and `tier` are
-optional; a Round needs the Project's pull request destination. Use one Schedule
+The Project must be an approved workspace of this Host. `round`, `tier` and `reports` are
+optional; a Round needs the Project's pull request destination, and `reports` is [how many reports](work-and-clients.md#ask-for-research)
+each research asks for. An edited number holds from the next Firing; a retry keeps the number of its first try. Use one Schedule
 per Topic. A Schedule name is unique, 1 to 40 lowercase letters or digits with
 single hyphens. Unknown keys, duplicate names and missing `name`, `project`,
 `workflow` or `at` refuse the row with the Schedule named. Settings are read at
@@ -96,7 +98,7 @@ For a hand trial that should post on a Round, submit a separate Task file with
 that `round` in it.
 
 **A Firing.** The Host waits for the time systemd reports for `at` in the machine's
-time zone. It submits with the Schedule's Project, Workflow and tier under
+time zone. It submits with the Schedule's Project, Workflow, tier and number of reports under
 `schedule/<name>/<firing>`, storing the whole request before admission. A matching
 receipt moves the position. An uncertain answer keeps the request and key, so
 sending it again finds the same Work. An uncertain admission is tried again
