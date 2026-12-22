@@ -118,8 +118,8 @@ database or creates measurement storage.
 | `unreported` | Missed or overrun Firings with no report; at most 0. Unknown: current `host.status` trouble is not a complete period history of Firings and reports. |
 | `duration-p95` | Pooled nearest-rank p95 of Schedule Work admission-to-terminal duration, in minutes; at most 30. Running Works are excluded. |
 | `growth` | Host home growth in GB per day; at most 1. Unknown: the Host keeps no size snapshots at the window boundaries. |
-| `recovery` | Seconds from an unexpected Host kill until ready; at most 60. The faults command returns unknown until the fault exercise exists. |
-| `lost-or-twice` | Schedule Works lost or run twice after that kill; at most 0. The faults command returns unknown until the fault exercise exists. |
+| `recovery` | The longest time, in seconds, from a SIGKILL of the Host until `host.status` answers ready; at most 60. |
+| `lost-or-twice` | Firings lost or carried out twice over the three faults below; at most 0. |
 
 The window is an admission cohort, not a historical snapshot: a later call may
 observe a retry settling a Question. The
@@ -134,8 +134,37 @@ of the same Schedule exists, even outside the window; until then it stays pendin
 This includes a retry refused admission, a changed Project or a removed Schedule.
 The duration source states how many ended Works it covers and how many Schedule
 Works still run. With no Host answering all five measurements are unknown.
-Ordinary Works and replays enter none of these figures. `node packages/schedule/bin/faults.ts` is the case's
-placeholder; it performs no fault and returns unknown for both fault limits.
+Ordinary Works and replays enter none of these figures.
+
+### The faults
+
+`node packages/schedule/bin/faults.ts` measures `recovery` and `lost-or-twice`. It
+boots the real launcher on scratch homes under its `TMPDIR`, with the tests'
+stand-in for the `claude` CLI on two Accounts, and uses no real Account and no
+network. It refuses to run, with exit status 2, when `SYSTEM_HOME` is set. It ends
+its processes and deletes its directories however it ends, SIGINT and SIGTERM
+included. Each home has one Schedule that fires every two seconds.
+
+| Fault | What happens | What is written on stderr |
+| --- | --- | --- |
+| The Host is killed | Three times, a Worker hangs on a Work of the Schedule, the Host gets SIGKILL and is started again at once. The first kill also finds the admission pending: its receipt is held by the fixture `packages/host/tests/fixtures/schedule-settings.ts`. | Each recovery time, and how the Work ended. |
+| The provider keeps failing | Every run of the CLI exits with an error. | What Firing 0, its one retry and Firing 1 asked, and the `failing` trouble. |
+| Every Account is out of quota | Both Accounts report a full window that resets after 20 seconds, then answer again. | Whether the Works waited or failed, and the first Firing answered afterwards. |
+
+`recovery` starts at the signal and includes the boot. It does not include the wait
+of a service manager before it restarts the Host, nor the size of a serving home:
+a scratch home holds a few Works.
+
+`lost-or-twice` adds the Firings with no Work to those admitted twice or with a step
+that succeeded twice, read through `work.list` and `work.show`. A retry of a Work
+that did not fail, and a Work of no Firing, count as admitted twice. A Firing whose
+Work and retry both failed is not lost: the source gives their number beside the
+count. An outage of quota makes such Firings, because a Work with
+[no Worker left](../work/README.md) fails instead of waiting.
+
+A limit is unknown, with the reason, when a fault did not take place. A kill counts
+only when the next Host records the running Attempt as `lost`. When a kill was not
+measured the other two faults are not tried, because `lost-or-twice` covers all three.
 
 ## Tests
 
@@ -147,5 +176,7 @@ serving another Schedule's reason. Its settings fixture injects a pre-apply
 reconcile failure, observes that invalid edits stop and reconcile nothing, and
 holds an admission receipt across a cadence edit to check the Work and position.
 
+`tests/faults.test.ts` runs the faults command whole, once with a Worker that ends
+before the kill and once stopped by a signal, and checks what it counts.
 `tests/measure.test.ts` checks the case and absent-Host output. The real Host
 measurement is exercised in `packages/host/tests/work.test.ts` alongside prose Works.
