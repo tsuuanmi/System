@@ -17,8 +17,8 @@ export const inject = ['work', 'credentials']
 /** Linux refuses a single argument longer than this, and the text is one argument of `send`. */
 const ARGUMENT_LIMIT = 128 * 1024 - 1
 const DELETE_RETRY_MS = 3_000
-/** The request itself was refused: arguments the command does not take, or a gateway 4xx that is no timeout, conflict or limit. */
-const REQUEST_REFUSED = /^usage:|gateway status=4(?!08|09|29)\d\d/im
+/** After login and quota failures are classified, other gateway 4xx refuse the request except timeouts and conflicts. */
+const REQUEST_REFUSED = /^usage:|gateway status=4(?!08|09)\d\d/im
 
 const row = websiteRow({
   name, provider: 'Muse', credential: 'cookiesRef', reports: 'model',
@@ -65,8 +65,9 @@ async function museTurn(o: { credential: string; account: { command: string; wai
     })
     const fail = (step: string, ran: Ran): never => {
       kept.raw += `${step}: exit ${ran.code}\n${ran.stderr}\n`
-      if (/^auth error/m.test(ran.stderr)) throw new WebsiteError('muse.ai refused the login; a person must sign in again', 'signed-out')
-      throw new WebsiteError(`muse-cli ${step} failed: ${ran.stderr.trim().split('\n').at(-1) || `exit ${ran.code}`}`, REQUEST_REFUSED.test(ran.stderr) ? undefined : 'overloaded')
+      if (/^auth error|gateway status=40[13]\b/im.test(ran.stderr)) throw new WebsiteError('muse.ai refused the login; a person must sign in again', 'signed-out')
+      const unavailable = /gateway status=429\b/i.test(ran.stderr) ? 'quota' : REQUEST_REFUSED.test(ran.stderr) ? undefined : 'overloaded'
+      throw new WebsiteError(`muse-cli ${step} failed: ${ran.stderr.trim().split('\n').at(-1) || `exit ${ran.code}`}`, unavailable)
     }
     const json = (step: string, ran: Ran): any => {
       if (ran.code !== 0) fail(step, ran)
