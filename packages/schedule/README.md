@@ -113,7 +113,7 @@ database or creates measurement storage.
 
 | Limit | Measurement |
 | --- | --- |
-| `unanswered` | Percent of ended Questions whose first Work and retry both failed; at most 2. |
+| `unanswered` | Percent of ended Questions whose first Work failed and whose retry failed or never existed; at most 2. |
 | `first-failure` | Percent of ended Questions whose first Work failed, including a successful retry; at most 5. |
 | `unreported` | Missed or overrun Firings with no report; at most 0. Unknown: current `host.status` trouble is not a complete period history of Firings and reports. |
 | `duration-p95` | Pooled nearest-rank p95 of Schedule Work admission-to-terminal duration, in minutes; at most 30. Running Works are excluded. |
@@ -126,11 +126,15 @@ observe a retry settling a Question. The
 [report](../../docs/operations/work-and-clients.md#read-the-report) defines
 cohort and pending counts. With no ended Questions the two percentages are
 unknown, and without ended Schedule Works duration is unknown. The source of
-each percentage, or its reason, states how many Questions ended and how many are
-still pending in the window: a pending Question is in neither percentage. With
-no Host answering all five measurements are unknown. A refused retry has no Work
-record and remains pending in this measurement. Ordinary Works and replays enter
-none of these figures. `node packages/schedule/bin/faults.ts` is the case's
+each percentage, or its reason, states how many Questions ended, how many are
+still pending in the window and how many of those have a failed first Work.
+A pending Question is in neither percentage. A failed first Work without a retry
+counts as ended, failed first and unanswered once a first Work of a later Firing
+of the same Schedule exists, even outside the window; until then it stays pending.
+This includes a retry refused admission, a changed Project or a removed Schedule.
+The duration source states how many ended Works it covers and how many Schedule
+Works still run. With no Host answering all five measurements are unknown.
+Ordinary Works and replays enter none of these figures. `node packages/schedule/bin/faults.ts` is the case's
 placeholder; it performs no fault and returns unknown for both fault limits.
 
 ## Tests

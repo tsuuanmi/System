@@ -191,9 +191,10 @@ test('Schedules group Firings with their retry, count running Works apart and ti
   ]
   const result = report({ views, pullRequests: none })
   assert.deepEqual(result.schedules, [
-    { name: 'daily', questionsEnded: 3, firstFailures: 2, unanswered: 1, pendingQuestions: 1, retries: 3, running: 1, duration: { count: 6, medianMs: 210_000, p95Ms: 360_000, longestMs: 360_000 } },
-    { name: 'weekly', questionsEnded: 0, firstFailures: 0, unanswered: 0, pendingQuestions: 1, retries: 0, running: 1, duration: { count: 0 } },
+    { name: 'daily', questionsEnded: 3, firstFailures: 2, unanswered: 1, pendingQuestions: 1, failedPendingQuestions: 1, retries: 3, running: 1, duration: { count: 6, medianMs: 210_000, p95Ms: 360_000, longestMs: 360_000 } },
+    { name: 'weekly', questionsEnded: 0, firstFailures: 0, unanswered: 0, pendingQuestions: 1, failedPendingQuestions: 0, retries: 0, running: 1, duration: { count: 0 } },
   ])
+  assert.deepEqual(result.scheduleDuration, result.schedules[0]!.duration, 'pooled duration excludes ordinary Works and includes retries')
   // A retry admitted outside the window still settles the Question of its first Work.
   const cross = report({ views: [views[0]!], all: views, pullRequests: none })
   assert.equal(cross.schedules[0]?.questionsEnded, 1)
@@ -201,5 +202,21 @@ test('Schedules group Firings with their retry, count running Works apart and ti
   const many = Array.from({ length: 20 }, (_, i) => scheduled(`n${i}`, `schedule/${i % 2 ? 'odd' : 'even'}/${i}`, 'succeeded', i + 1))
   const pooled = report({ views: many, pullRequests: none })
   assert.deepEqual(pooled.scheduleDuration, { count: 20, medianMs: 630_000, p95Ms: 1_140_000, longestMs: 1_200_000 })
+  const abandoned = scheduled('abandoned', 'schedule/daily-watch/9', 'failed', 7)
+  const later = scheduled('later', 'schedule/daily-watch/10', 'running', 0)
+  const distractors = [
+    scheduled('earlier', 'schedule/daily-watch/8', 'succeeded', 1),
+    scheduled('other', 'schedule/other/11', 'succeeded', 1),
+    scheduled('retry-only', 'schedule/daily-watch/11/retry', 'succeeded', 1),
+    { ...scheduled('replay-later', 'schedule/daily-watch/12', 'succeeded', 1), replay: 'trial' },
+  ]
+  assert.deepEqual(report({ views: [abandoned], pullRequests: none }).schedules.map(schedule => schedule.name), ['daily-watch'], 'hyphenated Schedule names are included')
+  for (const inPeriod of [false, true]) {
+    const ended = report({ views: inPeriod ? [abandoned, later] : [abandoned], all: [...distractors, later, abandoned], pullRequests: none }).schedules[0]!
+    assert.deepEqual([ended.questionsEnded, ended.firstFailures, ended.unanswered, ended.pendingQuestions], [1, 1, 1, inPeriod ? 1 : 0], 'a later first Firing settles a failure without retry, even outside the window')
+  }
+  const pending = report({ views: [abandoned], all: [abandoned, ...distractors], pullRequests: none }).schedules[0]!
+  assert.equal(pending.failedPendingQuestions, 1, 'a failed first Work awaiting a retry is visible apart from other pending Questions')
+  assert.equal(pending.questionsEnded, 0, 'earlier Firings, other Schedules, retries and replays cannot settle it')
   operations['work.report'].result.parse(result)
 })

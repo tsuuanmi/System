@@ -286,10 +286,14 @@ not its own commit reached the pull request: a repair that failed is still a rep
 - `schedules`: one entry per Schedule name found in admission keys `schedule/<name>/<firing>`
   or `schedule/<name>/<firing>/retry`. Ordinary keys and replays are excluded. `questionsEnded`
   counts first Works admitted in the period that succeeded, or failed and have a terminal retry
-  (even if the retry was admitted outside the period). Among those Questions, `firstFailures`
-  counts failed first Works and `unanswered` counts failed retries. A failed first Work with
-  no recorded retry or a running retry stays in `pendingQuestions`, as does a running first Work.
-  A refused retry is not a Work record, so this report cannot determine that Question's end.
+  (even if the retry was admitted outside the period). A failed first Work without a retry also
+  ends when a first Work of a later Firing of the same Schedule exists, inside or outside
+  the period. Among ended Questions, `firstFailures` counts failed first Works and `unanswered`
+  counts those whose retry failed or whose Question ended without a retry. Otherwise a failed
+  first Work with no recorded retry or a running retry stays in `pendingQuestions`, as does
+  a running first Work. `failedPendingQuestions` counts the failed first Works among those
+  pending Questions, including refused retries, changed Projects and removed Schedules
+  until a later Firing proves the Question ended.
   `retries` counts retry Works admitted in the period; `running` counts running Works separately.
   `duration` gives `count`, `medianMs`, `p95Ms` and `longestMs` for terminal Works admitted in
   the period, first Works and retries separately, from admission to the recorded terminal event.

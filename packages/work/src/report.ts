@@ -116,17 +116,20 @@ function schedulesOf(input: ReportInput): Report['schedules'] {
   return [...new Set(works.map(work => scheduleKey(work)![1]!))].sort().map(name => {
     const members = works.filter(work => scheduleKey(work)![1] === name)
     const firsts = members.filter(work => !scheduleKey(work)![3])
-    let questionsEnded = 0, firstFailures = 0, unanswered = 0
+    let questionsEnded = 0, firstFailures = 0, unanswered = 0, failedPendingQuestions = 0
     for (const first of firsts) {
       const retry = input.all.find(work => work.replay === undefined && work.key === `${first.key}/retry`)
       if (first.status === 'succeeded') questionsEnded++
-      else if (first.status === 'failed' && retry && retry.status !== 'running') {
+      else if (first.status === 'failed' && (retry ? retry.status !== 'running' : input.all.some(work => {
+        const key = scheduleKey(work)
+        return key && key[1] === name && !key[3] && BigInt(key[2]!) > BigInt(scheduleKey(first)![2]!)
+      }))) {
         questionsEnded++
         firstFailures++
-        if (retry.status === 'failed') unanswered++
-      }
+        if (!retry || retry.status === 'failed') unanswered++
+      } else if (first.status === 'failed') failedPendingQuestions++
     }
-    return { name, questionsEnded, firstFailures, unanswered, pendingQuestions: firsts.length - questionsEnded,
+    return { name, questionsEnded, firstFailures, unanswered, failedPendingQuestions, pendingQuestions: firsts.length - questionsEnded,
       retries: members.filter(work => scheduleKey(work)![3]).length,
       running: members.filter(work => work.status === 'running').length, duration: durationsOf(members) }
   })

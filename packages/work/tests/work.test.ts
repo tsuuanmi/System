@@ -2225,6 +2225,19 @@ test('the report reads each recorded pull request from the git host once, stores
   const unread = await work.report(period)
   assert.deepEqual([unread.pullRequests.recorded, unread.pullRequests.merged, unread.acceptedOutcomes.count, unread.pullRequests.unknown.map(one => one.work).sort()], [2, 0, 0, [first.id, second.id].sort()])
   assert.match(unread.pullRequests.unknown[0]!.reason, /gh auth login/)
+  const ledger = ctx.storageDomain.get('system_work')!.table('work')
+  const record = ledger.get(first.id)! as import('../src/record.ts').WorkRecord
+  const terminal = record.events.findLast(event => event.type === 'terminal')!
+  await ledger.put(first.id, { ...record, events: [
+    { ...record.events[0], key: 'schedule/report-watch/0' }, ...record.events.slice(1),
+    { type: 'published', at: new Date(Date.parse(terminal.at) + 60_000).toISOString(), outcome: 'failed', reason: 'publication later than termination' },
+  ] })
+  try {
+    const timed = await work.report({ since: first.admittedAt, until: second.admittedAt })
+    assert.equal(timed.scheduleDuration.p95Ms, Date.parse(terminal.at) - Date.parse(first.admittedAt), 'duration ends at the last terminal event, not later publication')
+  } finally {
+    await ledger.put(first.id, record)
+  }
 })
 
 

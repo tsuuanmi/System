@@ -264,7 +264,7 @@ export const operations = {
     result: z
       .object({
         schedules: z.array(z.object({
-          name: z.string(), questionsEnded: count, firstFailures: count, unanswered: count, pendingQuestions: count,
+          name: z.string(), questionsEnded: count, firstFailures: count, unanswered: count, pendingQuestions: count, failedPendingQuestions: count,
           retries: count, running: count,
           duration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
         }).strict()),
