@@ -2554,7 +2554,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     seen.worker = []
     try {
       await before()
-      const receipt = await work.submit({ workflow: 'research', task: task(`Lanes ${++number}`), ...(reports === undefined ? {} : { reports }) })
+      const receipt = await work.submit({ key: `schedule/lanes/${++number}`, workflow: 'research', task: task(`Lanes ${number}`), ...(reports === undefined ? {} : { reports }) })
       const view = await finished(receipt.work)
       const lanes = view.steps.filter(step => step.id.endsWith('.report'))
       return {
@@ -2612,6 +2612,14 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     const failing = await research(['a/1', 'b/1', { ref: 'c/1', answer: { status: 'failed', reason: 'no page opened' } }], 4)
     succeeded(failing, ['a/1', 'b/1'], /2 missing/)
     assert.deepEqual(failing.asked, ['a/1', 'b/1', 'c/1'])
+  })
+  await t.test('a Work that went on without a lane and failed later is reported under the step that ended it', async () => {
+    const { view } = await research(['a/1', 'b/1', { ref: 'c/1', answer: { status: 'failed', reason: 'no page opened' } }], 3, async () => {
+      behave.worker = async request => request.step === 'synthesis' ? { status: 'failed', reason: 'no text' } : { status: 'succeeded', text: `Text of ${request.step}` }
+    })
+    assert.equal(view.reason, 'step synthesis failed: no text')
+    assert.deepEqual(view.steps.filter(step => step.state === 'failed').map(step => step.id.replace(/\d/, 'n')), ['reports-n.report', 'synthesis'])
+    assert.deepEqual((await work.report({ since: view.admittedAt })).schedules[0]!.otherSteps, { synthesis: 1 })
   })
   await t.test('a stand-by takes a lane only when no regular Account is left', async () => {
     const standby = { ref: 'z/1', capabilities: ['other'], standby: ['research.investigate'] }
