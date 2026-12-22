@@ -123,6 +123,17 @@ known, `last` with the Work ID, its current status and whether it was a retry, a
 a reason when there is one. A reason never stops the Host serving or the other
 Schedules firing. A Firing is not evidence that its Work finished.
 
+Test for the optional `trouble` list to find missed Firings, overruns and repeated
+failures. It is absent when empty and survives a Host restart. Each item has a
+`kind`, `since` in UTC, a one-line `message` and the related `work`; `count`
+applies only to overruns and failing Questions.
+
+| Kind | Meaning and when it ends | What to do |
+| --- | --- | --- |
+| `overrun` | At least two consecutive due times were skipped while the last Work ran. `since` is the first skipped time; `count` is the number skipped. One skip alone is not trouble. It clears on the next admitted Firing. | Inspect `work` with `system work show --work <id>`; reduce the Question's scope or widen the cadence in settings. |
+| `missed` | A Firing's due time passed before the Schedules started serving, as during Host downtime, and it was made more than one minute late. A delay while they serve, as behind an uncertain admission, is not missed. `since` is its due time; there is no missed-time count or calendar arithmetic. It clears when the next on-time Firing is admitted, not on a retry. | Check service logs and Host availability; keep the Host serving at due times. |
+| `failing` | A Question's Work and retry failed, or its retry was refused. `count` counts consecutive Questions ending so; `since` is when the streak was first observed. A running retry adds no failure, and neither a successful retry nor a failure in a Project the Schedule no longer names is counted. It clears when a Question's Work succeeds, including its retry. | Inspect `work` and any `reason`; correct the Question or its Project, Workflow or Worker setup. |
+
 | Reason | What to do |
 | --- | --- |
 | systemd refuses the expression | Correct `at` in settings; the Host applies it live. Use one systemd calendar expression. |

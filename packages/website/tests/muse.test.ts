@@ -58,22 +58,34 @@ test('a reply that only announces the work is followed to the answer the side ch
   const unfinished = setup(t, 'unfinished', { waitSeconds: 10 })
   const failed = await unfinished.worker.run(request())
   assert.equal(failed.status, 'failed')
+  assert.equal(failed.unavailable, 'overloaded')
   assert.match(failed.reason!, /the reply was still being written after 10 s; the message was not sent again/)
+  assert.equal(unfinished.calls().filter(call => call.command === 'send').length, 1)
   assert.equal(unfinished.calls().at(-1).command, 'session-delete')
 })
 
-test('a refused login, a send with no reply and a gateway fault end the Attempt after one send, and the side chat is still deleted', async t => {
+test('a refused login, no reply, a failed command and a refused request end the Attempt after at most one send, each in its class, and the side chat is still deleted', async t => {
   for (const [behave, expected] of [
     ['auth', { unavailable: 'signed-out', commands: ['session-start'] }],
-    ['noreply', { reason: /no reply came within 900 s; the message was not sent again/, commands: ['session-start', 'send', 'session-delete'] }],
-    ['gateway', { reason: /gateway error: 503/, commands: ['session-start', 'send', 'session-delete'] }],
+    ['401', { unavailable: 'signed-out', commands: ['session-start'] }],
+    ['403', { unavailable: 'signed-out', commands: ['session-start'] }],
+    ['noreply', { unavailable: 'overloaded', reason: /no reply came within 900 s; the message was not sent again/, commands: ['session-start', 'send', 'session-delete'] }],
+    ['gateway', { unavailable: 'overloaded', reason: /gateway error: 503/, commands: ['session-start', 'send', 'session-delete'] }],
+    ['408', { unavailable: 'overloaded', reason: /gateway status=408/, commands: ['session-start', 'send', 'session-delete'] }],
+    ['409', { unavailable: 'overloaded', reason: /gateway status=409/, commands: ['session-start', 'send', 'session-delete'] }],
+    ['429', { unavailable: 'quota', reason: /gateway status=429/, commands: ['session-start', 'send', 'session-delete'] }],
+    ['refused', { reason: /gateway status=400/, commands: ['session-start', 'send', 'session-delete'] }],
+    ['usage', { reason: /unrecognized arguments/, commands: ['session-start', 'send', 'session-delete'] }],
+    ['ok', { instructions: 'x'.repeat(128 * 1024), reason: /longer than one command-line argument/, commands: [] }],
   ] as const) {
-    const { worker, calls } = setup(t, behave)
-    const result = await worker.run(request())
-    assert.equal(result.status, 'failed', behave)
-    assert.equal(result.unavailable, 'unavailable' in expected ? expected.unavailable : undefined, behave)
-    if ('reason' in expected) assert.match(result.reason!, expected.reason, behave)
-    assert.deepEqual(calls().map(call => call.command), expected.commands, behave)
+    await t.test(behave, async t => {
+      const { worker, calls } = setup(t, behave)
+      const result = await worker.run(request('instructions' in expected ? { instructions: expected.instructions } : {}))
+      assert.equal(result.status, 'failed', behave)
+      assert.equal(result.unavailable, 'unavailable' in expected ? expected.unavailable : undefined, behave)
+      if ('reason' in expected) assert.match(result.reason!, expected.reason, behave)
+      assert.deepEqual(calls().map(call => call.command), expected.commands, behave)
+    })
   }
 })
 

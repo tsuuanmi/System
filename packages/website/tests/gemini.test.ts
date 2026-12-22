@@ -105,7 +105,11 @@ test('the row is off without Accounts, registers each Account, and refuses inval
   assert.equal(workers[0]!.quota, undefined)
   const limits = geminiWorkers({ maxConcurrentAttempts: 3, accounts: [accounts[0], { ...accounts[0], ref: 'gemini-website/2', maxConcurrentAttempts: 2 }] }, { credentials })
   assert.deepEqual([workers[0]!.concurrency, ...limits.map(w => w.concurrency)], [1, 3, 2])
+  assert.equal(workers[0]!.standby, undefined)
+  const [standing] = geminiWorkers({ accounts: [{ ...accounts[0], capabilities: ['brainstorm.idea'], standby: ['research.synthesis'] }] }, { credentials })
+  assert.deepEqual([standing!.capabilities, standing!.standby], [['brainstorm.idea', 'tier.standard'], ['research.synthesis']])
   for (const [config, field] of [
+    [{ accounts: [{ ...accounts[0], standby: ['brainstorm.synthesis'] }] }, 'gemini-website/1 .*brainstorm\\.synthesis .*both'],
     [{ typo: 1 }, 'typo'],
     [{ accounts: [{ ...accounts[0], typo: 1 }] }, 'typo'],
     [{ accounts: [{ ...accounts[0], ref: 'gemini/1' }] }, 'ref'],
