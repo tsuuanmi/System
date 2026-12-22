@@ -51,7 +51,7 @@ How to submit either Work, its fields and how to read its result:
 | --- | --- |
 | A finding a later session or decision needs | A research record `docs/research/RES-NNNN-<name>.md` by a pull request: question, sources or method, findings and limits, and what would justify adoption ([profile](../../../docs/governance/documentation.md)). Copy the front matter of the newest record; take the next ID that neither `dev` nor an open pull request holds |
 | A decision the finding changes | The ADR of its area, amended in place ([Decisions by functional area](../../../docs/governance/documentation.md#decisions-by-functional-area)), in its own pull request |
-| An answer for the operator now | A Claude Artifact the reply links ([Coordinator notes](../../../AGENTS.md#coordinator-notes)) |
+| An answer for the operator now | A page the reply links, or the reply itself without a page tool ([Coordinator notes](../../../AGENTS.md#coordinator-notes)) |
 
 Run [`verify`](../verify/SKILL.md) before reporting a finding: each claim rests on a
 passage you opened in this run.

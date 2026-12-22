@@ -70,7 +70,7 @@ with one entry for each row the
    runs per home; a second one exits 3. For a Host that outlives the shell, see
    [Install the Host](#install-the-host).
 
-3. **Call it**, from the command line or from a Claude Code session. Write `task.yml`:
+3. **Call it**, from the command line or from a [Coordinator](#connect-a-coordinator) session. Write `task.yml`:
 
    ```yaml
    title: Add the parser
@@ -552,12 +552,8 @@ branch without changing what the Host runs. Linux with systemd only.
    the unit keeps that `PATH`, and a Worker's commands and the Check run with it.
    Reload systemd, enable and start the unit, and let it run without a login.
 4. **Look.** `root` in the Host's status is the release it runs from.
-5. **Link the skill `system`** for Claude Code, so that a session of any repository
-   learns [how to use System](../../packages/mcp/README.md#what-is-here). The link goes
-   through `current`, so it follows each update and each way back. Do not link it in
-   `~/.agents/skills`: a Codex Worker is offered the personal skills there
-   ([runtime](../../packages/runtime/README.md#known-limits)), and this one is
-   for a Coordinator. A Claude Code Worker is offered no personal skill.
+5. **[Connect a Coordinator](#connect-a-coordinator)**, so that a session of any
+   repository can use the Host.
 
 ```sh
 pnpm --silent host update
@@ -568,9 +564,6 @@ systemctl --user daemon-reload
 systemctl --user enable --now system-host    # `restart` when a unit of that name already runs
 loginctl enable-linger "$USER"
 system host status
-claude mcp add --scope user system -- ~/.local/bin/system mcp
-mkdir -p ~/.claude/skills
-ln -sfn ~/.system/current/packages/mcp/skills/system ~/.claude/skills/system
 journalctl --user -u system-host
 ```
 
@@ -585,6 +578,96 @@ What to know about the unit:
 | Restart | `systemctl --user restart system-host` stops the running Attempt and its Work ends `failed`. Restart when `system host status` shows no Work running (a Work whose publication try is in flight counts as running); an update waits for that by itself. |
 | After a failure | systemd starts the Host again after a crash, 5 times in 5 minutes at most. It does not after a usage error (exit 2) or when a Host already serves the home (exit 3). |
 | Remove | `systemctl --user disable --now system-host`, then delete the unit file. The install is `source`, `releases`, `current` and `bin` in the Host home. |
+
+### Connect a Coordinator
+
+A Coordinator is a session of a client on the Host's machine. It needs the MCP
+server, the skill `system` ([what it holds](../../packages/mcp/README.md#what-is-here))
+and a setting that makes the client ask before it runs a command. Do this for each
+client you use. The skill is reached through `current`, so it follows each update
+and each way back.
+
+**Claude Code.** Register the server and link the skill:
+
+```sh
+claude mcp add --scope user system -- ~/.local/bin/system mcp
+mkdir -p ~/.claude/skills
+ln -sfn ~/.system/current/packages/mcp/skills/system ~/.claude/skills/system
+```
+
+To be asked, start in Manual mode, with this in `~/.claude/settings.json`
+([permission modes](https://code.claude.com/docs/en/permission-modes)):
+
+```json
+{ "permissions": { "defaultMode": "default" } }
+```
+
+**Antigravity CLI.** Register the server, which writes
+`~/.gemini/config/mcp_config.json`, and link the skill into its
+[personal skills](https://antigravity.google/docs/skills/):
+
+```sh
+agy mcp add system ~/.local/bin/system mcp
+mkdir -p ~/.gemini/config/skills
+ln -sfn ~/.system/current/packages/mcp/skills/system ~/.gemini/config/skills/system
+```
+
+With Antigravity CLI 1.6.1, a session has loaded a repository's `AGENTS.md` and
+`.agents/skills`, called the server and read its instructions. With 1.6.x, a
+session in print mode has loaded the skill `system` from the personal skills folder
+and followed it.
+
+Without settings the CLI can start in the mode `auto`, which can run commands
+outside its sandbox without asking. With these in
+`~/.gemini/antigravity-cli/settings.json` a command asks first, and each allow rule
+lets one reading tool run without asking
+([settings](https://antigravity.google/docs/cli/settings/)):
+
+```json
+{
+  "agentMode": "",
+  "toolPermission": "request-review",
+  "enableTerminalSandbox": true,
+  "permissions": { "allow": ["mcp(system/work_show)", "mcp(system/work_list)"] }
+}
+```
+
+In a session of Antigravity CLI 1.6.x on 2026-12-22 with these settings, the
+command `date` and the server's `work_submit` both asked before they ran. In print
+mode, where nobody can answer, both were refused.
+
+**Codex CLI.** No Codex session has coordinated a Work. Registering the server has
+been tried, and `codex mcp get` reads the approval mode below back; a session that
+calls the server, reads the skill or asks before a command or a tool has not.
+
+```sh
+codex mcp add system -- ~/.local/bin/system mcp
+```
+
+The skill is for a Coordinator. A Claude Code Worker is offered no personal skill,
+but a Codex Worker is offered those in `~/.agents/skills`
+([runtime](../../packages/runtime/README.md#known-limits)), so do not link the skill
+there. Instead, tell the Coordinator to read
+`~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to
+System, in your first message or in `~/.codex/AGENTS.md`, which Codex reads from
+its own home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)).
+The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
+
+To be asked before a command, mark the project untrusted in `~/.codex/config.toml`
+and set no `approval_policy`, which would override it. Commands then ask unless an
+execution-policy rule allows them, and the project's own `.codex/` configuration is
+not loaded ([approvals](https://learn.chatgpt.com/docs/agent-approvals-security)).
+The setting is one entry for each directory, so add one for each directory you
+coordinate in:
+
+```toml
+[projects."/path/to/project"]
+trust_level = "untrusted"
+```
+
+For the server's tools, add `default_tools_approval_mode = "writes"` to the
+`[mcp_servers.system]` table that `codex mcp add` wrote: it asks for the tools that
+are not marked read-only ([MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)).
 
 ## Update and go back
 

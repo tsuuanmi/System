@@ -38,7 +38,9 @@ A session that coordinates (writes Tasks, submits Works, reads their results, me
 
 Write at those moments: a session ends without warning when its quota runs out, and what it had not written is lost. Replace a stale line instead of adding beside it. The notes are current when a new session could continue from them alone.
 
-What a Coordinator makes for the operator to read, compare or use (a plan, a review, a research summary, a comparison, a release note, a view of the Works) is published first as a Claude Artifact: a page made with the Artifact tool, which the reply links. A change to it is a new version of the same page, not a second page. A Claude Artifact is not a System Artifact ([glossary](GLOSSARY.md)): it records nothing for a Work, and the three notes above stay files. Without the Artifact tool, answer in the reply.
+What a Coordinator makes for the operator to read, compare or use (a plan, a review, a research summary, a comparison, a release note, a view of the Works) is published first as a page the operator can open, made with whatever page tool the Coordinator has (in Claude Code, the Artifact tool, which makes a Claude Artifact), and the reply links it. A change to it is a new version of the same page, not a second page. Such a page is not a System Artifact ([glossary](GLOSSARY.md)), whatever its tool calls it: it records nothing for a Work, and the three notes above stay files. Without a page tool, answer in the reply.
+
+Where an operator's answer is written, and how far it holds, is in [Record an operator's answer](docs/operations/work-and-clients.md#record-an-operators-answer).
 
 A fact about the repository is not a note. It goes into this file, a skill or a document by a pull request, and so does a correction a Worker needed twice ([Philosophy](docs/requirements/philosophy.md#add-on-evidence)).
 
