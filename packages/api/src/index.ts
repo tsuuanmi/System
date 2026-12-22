@@ -250,10 +250,10 @@ export const operations = {
     result: workView,
   }),
   'work.list': operation({
-    summary: 'List the Works the Host holds, newest first.',
+    summary: 'List the Works the Host holds, newest first, each with its Workflow and its Project.',
     read: true,
     params: z.object({}).strict(),
-    result: z.object({ works: z.array(z.object({ id, status: workStatus, repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()) }).strict(),
+    result: z.object({ works: z.array(z.object({ id, status: workStatus, workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()) }).strict(),
   }),
   'work.report': operation({
     summary:

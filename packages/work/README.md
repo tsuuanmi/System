@@ -111,7 +111,8 @@ A Coordinator can read or reuse the commit through the
 [recovery procedure](../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
 System checks presence and IDs, never the truth of evidence. Text steps
 report no criteria. Records pinned before Task declarations remain readable by
-`work.list` and `work.show`; they need not run.
+`work.list` and `work.show`; they need not run. A row of `work.list` names the Work's
+Workflow and, when it has one, its Project.
 
 ## How a Work moves
 

@@ -6,8 +6,8 @@ import { isDeepStrictEqual } from 'node:util'
 import { parse } from 'yaml'
 import { z } from 'zod'
 import { ApiError, type Input, type OperationName, type Result } from '@system/api'
-import { Repository } from './github.ts'
-import { partOf, place, read, type Held } from './page.ts'
+import { Repository, type PullRequest } from './github.ts'
+import { named, partOf, place, read, type Held } from './page.ts'
 
 export interface Io {
   home: string
@@ -64,12 +64,13 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
   /** The research Works of these Projects, with the Task each was asked. */
   const asked = async (projects: Set<string>): Promise<Asked[]> => {
     const found: Asked[] = []
-    for (const { id, repository } of (await call('work.list', {})).works) {
-      if (repository !== undefined) continue
+    for (const { id, workflow, project } of (await call('work.list', {})).works) {
+      if (workflow === undefined) throw new Error(`the Host does not say the Workflow of ${id}, so what was asked is not known`)
+      if (workflow !== 'research' || project === undefined || !projects.has(project)) continue
       try {
         const work = await call('work.show', { work: id })
-        if (work.workflow.id !== 'research' || work.replay !== undefined || work.project === undefined || !projects.has(work.project)) continue
-        found.push({ id, project: work.project, at: work.admittedAt, task: JSON.parse(await artifact(work.task)) as Task, ...(work.status === 'succeeded' && work.result !== undefined ? { result: work.result } : {}) })
+        if (work.replay !== undefined) continue
+        found.push({ id, project, at: work.admittedAt, task: JSON.parse(await artifact(work.task)) as Task, ...(work.status === 'succeeded' && work.result !== undefined ? { result: work.result } : {}) })
       } catch (error) {
         if (error instanceof ApiError && (error.code === 'not_connected' || error.code === 'not_answering')) throw error
         fail(`Work ${id}`, error)
@@ -107,60 +108,66 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
   }
 
   /** Bring what the repository lacks of one Topic's answers onto the Topic's branch, and see that a pull request is open for it. */
-  const carry = async (entry: Entry, topic: string, answers: Answer[]): Promise<void> => {
-    const repository = new Repository(entry.repository)
-    const branch = `research/${topic}`
-    const own = `${entry.directory}/${topic}/`
+  const carry = async (entry: Entry, repository: Repository, pulls: PullRequest[], topic: string, answers: Answer[]): Promise<void> => {
+    const directory = `${entry.directory}/${topic}/`
     const inside = (path: string): string => {
-      if (posix.normalize(path) !== path || !path.startsWith(own)) throw new Error(`${path} is not inside ${own}`)
+      if (posix.normalize(path) !== path || !path.startsWith(directory)) throw new Error(`${path} is not inside ${directory}`)
       return path
     }
-    const pagePath = inside(`${own}${entry.page}`)
-    const dayPath = (day: string) => inside(`${own}${entry.reports}/${day}.md`)
+    const pagePath = inside(`${directory}${entry.page}`)
+    const dayPath = (day: string) => inside(`${directory}${entry.reports}/${day}.md`)
     const files = new Map<string, Promise<string | undefined>>()
     const file = (commit: string, path: string) => {
       const key = `${commit}:${path}`
       if (!files.has(key)) files.set(key, repository.file(commit, path))
       return files.get(key)!
     }
+    const held = async (commit: string, path: string): Promise<Held> => {
+      const text = await file(commit, path)
+      try {
+        return read(text)
+      } catch (error) {
+        throw new Error(`${path} ${message(error)}`)
+      }
+    }
     /** The answers a commit does not hold. The page lists the Works written, so a day's report is read only for one it does not list. */
-    const lacking = async (commit: string, wanted: Answer[]): Promise<Answer[]> => {
-      const listed = read(await file(commit, pagePath)).works
+    const lacking = async (wanted: Answer[], works: (path: string) => Promise<Set<string>>): Promise<Answer[]> => {
+      const listed = await works(pagePath)
       const lacks: Answer[] = []
-      for (const answer of wanted) if (!listed.has(answer.work) && !read(await file(commit, dayPath(answer.day))).works.has(answer.work)) lacks.push(answer)
+      for (const answer of wanted) if (!listed.has(answer.work) && !(await works(dayPath(answer.day))).has(answer.work)) lacks.push(answer)
       return lacks
     }
+    const worksAt = (commit: string) => async (path: string) => (await held(commit, path)).works
 
-    // The pull requests are read before the branch: one closed in between leaves a branch that only moves forward.
-    const pulls = await repository.pullRequests(branch)
-    const open = pulls.find(pull => pull.state === 'open')
+    // The Topic's branches in order, up to the first that no pull request had. One whose pull request ended is finished and never moves.
+    let branch: string
+    const series = new Set<string>()
+    for (let number = 1; ; number++) {
+      branch = `research/${topic}${number === 1 ? '' : `.${number}`}`
+      if (!pulls.some(pull => pull.head.ref === branch)) break
+      series.add(branch)
+    }
+    const own = pulls.filter(pull => series.has(pull.head.ref))
+    const open = own.find(pull => pull.state === 'open')
     if (open && open.base.ref !== entry.base) throw new Error(`${open.html_url} targets ${open.base.ref}, not ${entry.base}`)
+    if (open) branch = open.head.ref
     const tip = await repository.tip(branch)
     let from: string
-    let parents: string[]
     if (open) {
       if (!tip) throw new Error(`${open.html_url} is open and its branch ${branch} is gone`)
       from = tip
-      parents = [tip]
     } else {
-      const last = pulls[0]?.head.sha
       const base = await repository.tip(entry.base)
       if (!base) throw new Error(`${entry.repository} has no branch ${entry.base}`)
-      // What a closed pull request held is not new, merged or not.
-      const fresh = await lacking(base, answers)
-      if (!(last ? await lacking(last, fresh) : fresh).length) return
-      if (tip && tip !== last) {
-        // Commits no pull request held: a run that stopped half way, or a person's push. They stay.
-        from = tip
-        parents = [tip]
-      } else {
-        // The base's files start the branch again. An old tip becomes a second parent, so the branch moves forward and a push that came meanwhile is never lost.
-        from = base
-        parents = [...new Set([base, ...(tip ? [tip] : [])])]
-      }
+      // What a closed pull request held is not new, merged or not, nor when a person spoilt its markers: that page is never written again.
+      const last = own[0]?.head.sha
+      const fresh = await lacking(answers, worksAt(base))
+      if (!(last ? await lacking(fresh, async path => named(await file(last, path))) : fresh).length) return
+      // A branch no pull request had is a run that stopped half way, or a person's work: it goes on.
+      from = tip ?? base
     }
 
-    const due = await lacking(from, answers)
+    const due = await lacking(answers, worksAt(from))
     if (due.length) {
       const texts = new Map<string, Promise<string>>()
       const put = async (parts: Held['parts'], { question, work, title, day, result }: Answer) => {
@@ -170,17 +177,18 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
       const writes = new Map<string, string>()
       for (const day of new Set(due.map(answer => answer.day))) {
         const present = await file(from, dayPath(day))
-        const { parts } = read(present)
+        const { parts } = await held(from, dayPath(day))
         for (const answer of due) if (answer.day === day) await put(parts, answer)
         writes.set(dayPath(day), place(present, `${topic}: ${day}`, parts))
       }
       const present = await file(from, pagePath)
-      const { parts, works } = read(present)
+      const { parts, works } = await held(from, pagePath)
       // The answers are in order of time, so the last one of a Question is its newest.
       for (const answer of new Map(answers.map(answer => [answer.question, answer])).values()) if (parts.get(answer.question)?.work !== answer.work) await put(parts, answer)
       for (const answer of answers) works.add(answer.work)
       writes.set(pagePath, place(present, topic, parts, works))
-      const commit = await repository.commit(from, parents, writes, `Research results: ${topic}`)
+      const commit = await repository.commit(from, writes, `Research results: ${topic}`)
+      if (open && !await repository.isOpen(open)) throw new Error(`${open.html_url} was closed during the run, and the next run opens another`)
       try {
         await repository.move(branch, commit, tip !== undefined)
       } catch (error) {
@@ -218,9 +226,12 @@ export async function run({ home, call, stdout, stderr }: Io): Promise<number> {
         const days = topics.get(question.topic) ?? new Map<string, Answer>()
         topics.set(question.topic, days.set(`${day} ${question.question}`, { ...question, day, at, work: id, result }))
       }
+      if (!topics.size) continue
+      const repository = new Repository(entry.repository)
+      const pulls = await repository.pullRequests()
       for (const [topic, answers] of topics) {
         try {
-          await carry(entry, topic, [...answers.values()])
+          await carry(entry, repository, pulls, topic, [...answers.values()])
         } catch (error) {
           fail(`${entry.repository}, Topic ${topic}`, error)
         }

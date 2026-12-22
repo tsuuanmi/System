@@ -33,6 +33,7 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
   const works = new Map<string, WorkView>()
   const artifacts = new Map<string, string>()
   const submitted: Params<'work.submit'>[] = []
+  const shown: string[] = []
   /** A Work the Host holds. */
   const work = (task: object, at: string, result?: string, more: Partial<WorkView> = {}): string => {
     const id = `w-${String(works.size + 1).padStart(16, '0')}`
@@ -50,8 +51,8 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
       if (params.task.title === 'Refused?') throw new ApiError('refused', 'no Worker is ready')
       return { work: work(params.task, '2026-12-01T00:00:00.000Z'), status: 'running', key: params.key!, duplicate: false }
     },
-    'work.show': ({ work: id }) => works.get(id)!,
-    'work.list': () => ({ works: [...works.values()].map(({ id, status, admittedAt, repository }) => ({ id, status, admittedAt, ...(repository ? { repository } : {}) })).reverse() }),
+    'work.show': ({ work: id }) => { shown.push(id); return works.get(id)! },
+    'work.list': () => ({ works: [...works.values()].map(({ id, status, admittedAt, repository, project, workflow }) => ({ id, status, admittedAt, ...(workflow.version ? { workflow: workflow.id } : {}), ...(project ? { project } : {}), ...(repository ? { repository } : {}) })).reverse() }),
     'artifact.read': ({ artifact, offset }) => {
       // Parts of 40 bytes, so that a result comes in several.
       const bytes = Buffer.from(artifacts.get(artifact)!)
@@ -65,7 +66,7 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
     rmSync(dir, { recursive: true, force: true })
   })
   return {
-    home, remote, submitted, work, github,
+    home, remote, submitted, shown, works, work, github,
     ask: (file: string, task: unknown) => writeFileSync(join(questions, file), JSON.stringify(task)),
     change: (edit: (state: any) => void) => { const value = github(); edit(value); save(value) },
     /** A commit a person pushes. */
@@ -102,8 +103,22 @@ test('a Question never asked is submitted once with its Project, and again when 
   const first = await s.run()
   assert.deepEqual([first.status, first.stderr], [0, ''])
   assert.deepEqual(s.submitted.map(({ key, ...rest }) => rest), [{ workflow: 'research', project: 'garden', task: question('How much water?') }])
+  // Only the research Works of the Projects in the settings are opened.
+  const own = [...s.works.keys()]
+  s.work({ title: 'A review' }, '2026-12-01T00:00:00.000Z', 'Fine.', { workflow: { id: 'review', version: 1 } })
+  s.work(question('How much water?'), '2026-12-01T00:00:00.000Z', 'Another Project.', { project: 'kitchen' })
+  s.shown.length = 0
   assert.equal((await s.run()).status, 0)
   assert.equal(s.submitted.length, 1)
+  assert.deepEqual(s.shown.toSorted(), own)
+
+  // A Host that does not say the Workflow of a Work could hold the Question already: nothing is asked.
+  const silent = s.work(question('Which soil?'), '2026-12-01T00:00:00.000Z', undefined, { workflow: { id: 'research', version: 0 } })
+  s.ask('beans--water.yml', question('How little water?'))
+  const unsure = await s.run()
+  assert.deepEqual([unsure.status, s.submitted.length], [1, 1])
+  assert.match(unsure.stderr, new RegExp(`^reports: .*${silent}.*\\n$`))
+  s.works.delete(silent)
 
   s.ask('beans--water.yml', { ...question('How much water?'), context: 'In summer.' })
   // The good Question among bad ones is still asked.
@@ -128,10 +143,13 @@ test('the results of a Topic are commits on one branch with one pull request, an
   s.ask('beans--water.yml', question('How much water?'))
   s.ask('beans--soil.yml', question('Which soil?'))
   s.ask('peas--water.yml', question('Do peas climb?'))
-  // 16:00 UTC is the next day in the time zone of the run. The text holds what could be taken for the command's own markers.
-  const text = 'Two litres – évidemment.\n\n<!-- /system:results 1 -->\n<!-- system:result soil w-1 -->\n<!-- /system:result w-1 -->\n\n> quoted\n\nSource: https://example.com/a\n\n## Citations\n\nVerdict: pass\n'
+  // 16:00 UTC is the next day in the time zone of the run. The text holds the command's own markers, with the IDs of this Work and of two later ones.
+  const markers = ['<!-- /system:results 1 -->', '<!-- system:result soil w-0000000000000002 -->', '<!-- /system:result w-0000000000000002 -->', '  <!-- system:written w-0000000000000008 w-0000000000000009 -->\r', '<!--/system:results 1']
+  const lines = (mark: string) => `Two litres – évidemment.\n\n${markers.map(line => line.replace('<', `${mark}<`)).join('\n')}\nIn a line <!-- system:written w-1 --> stays.\n\n> <!-- quoted -->\n\nSource: https://example.com/a\n\n## Citations\n\nVerdict: pass\n`
+  const text = lines('\\')
   const older = s.work(question('How much water?'), '2026-12-10T16:00:00.000Z', 'An older answer.')
-  const newer = s.work(question('How much water?'), '2026-12-10T17:00:00.000Z', text)
+  const newer = s.work(question('How much water?'), '2026-12-10T17:00:00.000Z', lines(''))
+  assert.equal(newer, 'w-0000000000000002')
   s.work(question('How much water?'), '2026-12-12T01:00:00.000Z', 'A failure.', { status: 'failed' })
   s.work(question('How much water?'), '2026-12-12T02:00:00.000Z', 'A replay.', { replay: 'again' })
   s.work(question('How much water?'), '2026-12-12T03:00:00.000Z', 'Another Project.', { project: 'kitchen' })
@@ -156,9 +174,11 @@ test('the results of a Topic are commits on one branch with one pull request, an
   assert.deepEqual([nothing.status, nothing.writes], [0, []])
 
   // Another Question on the same day, and a later day of the first.
-  s.work(question('Which soil?'), '2026-12-10T18:00:00.000Z', 'Loam.')
-  s.work(question('How much water?'), '2026-12-13T01:00:00.000Z', 'Three litres.')
-  assert.equal((await s.run()).status, 0)
+  const loam = s.work(question('Which soil?'), '2026-12-10T18:00:00.000Z', 'Loam.')
+  const third = s.work(question('How much water?'), '2026-12-13T01:00:00.000Z', 'Three litres.')
+  assert.deepEqual([loam, third], ['w-0000000000000008', 'w-0000000000000009'])
+  const added = await s.run()
+  assert.deepEqual([added.status, added.stderr], [0, ''])
   assert.equal(pulls(s).length, 2)
   assert.equal(git(s.remote, ['rev-list', '--count', 'main..research/beans']).trim(), '2')
   assert.deepEqual(changed(), ['notes/topics/beans/known.md', 'notes/topics/beans/reports/2026-12-11.md', 'notes/topics/beans/reports/2026-12-13.md'])
@@ -205,29 +225,66 @@ test('what a person wrote outside the markers stays, on the base and on the bran
   assert.deepEqual((await s.run()).writes, [])
 })
 
-for (const [how, kept] of [['merged', true], ['closed', false]] as const) {
-  test(`after the pull request is ${how}, its branch ${kept ? 'kept' : 'deleted'}, only a new result opens another, from the base as it is`, async t => {
+test('a file whose markers are not one whole part is refused by name with no write, and the other Topics are carried', async t => {
+  const s = await site(t)
+  const [open, close] = ['<!-- system:results 1 -->', '<!-- /system:results 1 -->']
+  const spoilt = {
+    fenced: `Mine.\n\n\`\`\`text\n${open}\nMy example.\n${close}\n\`\`\`\n\n${open}\n${close}\n`,
+    indented: `1. Mine:\n\n   ${open}\n   My example.\n   ${close}\n`,
+    doubled: `${open}\nMine.\n${open}\n${close}\n`,
+    unclosed: `${open}\nMine.\n`,
+    mixed: `${open}\nMine.\n<!-- /system:results 2 -->\n`,
+    inner: `${open}\n<!-- system:result water w-1 -->\nMine.\n${close}\n`,
+  }
+  for (const [topic, page] of Object.entries(spoilt)) s.push('main', { [`notes/topics/${topic}/known.md`]: page })
+  // A day's report is as much a person's as the page is.
+  s.push('main', { 'notes/topics/report/reports/2026-12-10.md': spoilt.doubled })
+  for (const topic of [...Object.keys(spoilt), 'report', 'whole']) {
+    s.ask(`${topic}--water.yml`, question(`Water for ${topic}?`))
+    s.work(question(`Water for ${topic}?`), '2026-12-10T01:00:00.000Z', 'Two litres.')
+  }
+  const run = await s.run()
+  assert.equal(run.status, 1)
+  const lines = run.stderr.trim().split('\n')
+  assert.equal(lines.length, 7, run.stderr)
+  for (const topic of Object.keys(spoilt)) assert.ok(lines.some(line => line.includes(`Topic ${topic}: notes/topics/${topic}/known.md `)), `${topic} is not named in ${run.stderr}`)
+  assert.ok(lines.some(line => line.includes('Topic report: notes/topics/report/reports/2026-12-10.md ')), run.stderr)
+  assert.deepEqual(pulls(s).map(pr => pr.head), ['research/whole'])
+  // The tree, the commit, the branch and the pull request of the one good Topic.
+  assert.equal(run.writes.length, 4)
+})
+
+for (const [how, branch] of [['merged', 'pushed to by a person'], ['closed', 'kept'], ['closed', 'deleted']] as const) {
+  test(`after the pull request is ${how}, its branch ${branch}, that branch never moves and only a new result opens another, from the base as it is`, async t => {
     const s = await site(t)
     s.push('main', { 'README.md': 'Mine.\n' })
     s.ask('beans--water.yml', question('How much water?'))
     s.work(question('How much water?'), '2026-12-10T01:00:00.000Z', 'Two litres.')
     await s.run()
-    const tip = tipOf(s.remote, 'research/beans')!
-    if (how === 'merged') s.push('main', Object.fromEntries(['known.md', 'reports/2026-12-10.md'].map(file => [`notes/topics/beans/${file}`, s.read(tip, `beans/${file}`)])))
-    s.change(state => { Object.assign(state.repositories[REPOSITORY].pulls[0], { state: 'closed', sha: tip }) })
-    if (!kept) git(s.remote, ['update-ref', '-d', 'refs/heads/research/beans'])
-    const base = s.push('main', { 'notes/topics/beans/other.md': 'Written since.\n' })
-    const nothing = await s.run()
-    assert.deepEqual([nothing.status, nothing.writes], [0, []])
+    // Each turn finishes the newest branch of the series; the next result opens the one after it.
+    for (const [turn, next] of ['research/beans.2', 'research/beans.3'].entries()) {
+      const old = pulls(s).at(-1)!.head
+      if (how === 'closed') s.push(old, { 'notes/topics/beans/known.md': `Mine.\n<!-- system:results 1 -->\n${s.read(old, 'beans/known.md')}` })
+      const tip = tipOf(s.remote, old)!
+      if (how === 'merged') s.push('main', Object.fromEntries(['known.md', `reports/2026-12-1${turn}.md`].map(file => [`notes/topics/beans/${file}`, s.read(tip, `beans/${file}`)])))
+      s.change(state => { Object.assign(state.repositories[REPOSITORY].pulls.at(-1), { state: 'closed', sha: tip }) })
+      const left = branch === 'pushed to by a person' ? s.push(old, { 'notes/topics/beans/mine.md': 'Mine.\n' }) : branch === 'kept' ? tip : undefined
+      if (!left) git(s.remote, ['update-ref', '-d', `refs/heads/${old}`])
+      const base = s.push('main', { 'notes/topics/beans/other.md': `Written since ${turn}.\n` })
+      const nothing = await s.run()
+      assert.deepEqual([nothing.status, nothing.stderr, nothing.writes], [0, '', []])
 
-    s.work(question('How much water?'), '2026-12-11T01:00:00.000Z', 'Three litres.')
-    assert.equal((await s.run()).status, 0)
-    assert.deepEqual(pulls(s).map(pr => pr.state), ['closed', 'open'])
-    assert.equal(git(s.remote, ['merge-base', 'main', 'research/beans']).trim(), base)
-    // What the base lacks after a close comes along, so that no result is left behind.
-    assert.deepEqual(git(s.remote, ['diff', '--name-only', 'main', 'research/beans']).trim().split('\n'),
-      ['known.md', ...(how === 'closed' ? ['reports/2026-12-10.md'] : []), 'reports/2026-12-11.md'].map(file => `notes/topics/beans/${file}`))
-    assert.deepEqual((await s.run()).writes, [])
+      s.work(question('How much water?'), `2026-12-1${turn + 1}T01:00:00.000Z`, `Answer ${turn}.`)
+      const run = await s.run()
+      assert.deepEqual([run.status, run.stderr], [0, ''])
+      assert.equal(tipOf(s.remote, old), left)
+      assert.deepEqual(pulls(s).filter(pr => pr.state === 'open').map(pr => pr.head), [next])
+      assert.deepEqual(git(s.remote, ['rev-list', '--parents', `main..${next}`]).trim().split(/\s/).slice(1), [base])
+      // What the base lacks after a close comes along, so that no result is left behind.
+      const days = Array.from({ length: turn + 2 }, (_, day) => day).slice(how === 'merged' ? -1 : 0)
+      assert.deepEqual(git(s.remote, ['diff', '--name-only', 'main', next]).trim().split('\n'), ['known.md', ...days.map(day => `reports/2026-12-1${day}.md`)].map(file => `notes/topics/beans/${file}`))
+      assert.deepEqual((await s.run()).writes, [])
+    }
   })
 }
 
@@ -270,21 +327,44 @@ test('a run that loses the race for the branch, or stops half way, leaves every 
   assert.equal(pulls(s).length, 1)
   assert.equal(git(s.remote, ['rev-list', '--count', 'main..research/beans']).trim(), '1')
 
-  // A person pushes between the command's read of the branch and its write, to an open pull request and to a closed one.
-  for (const [day, state] of [['11', 'open'], ['12', 'closed']] as const) {
-    const tip = tipOf(s.remote, 'research/beans')!
-    if (state === 'closed') s.change(all => { Object.assign(all.repositories[REPOSITORY].pulls[0], { state, sha: tip }) })
-    s.work(question('How much water?'), `2026-12-${day}T01:00:00.000Z`, `Answer ${day}.`)
-    const commit = commitTree(s.remote, treeOn(s.remote, tip, { [`notes/topics/beans/${state}.md`]: 'Mine.\n' }), [tip], 'By hand')
-    s.change(all => { all.before = { call: 'PATCH git/refs', push: { branch: 'research/beans', commit } } })
-    const lost = await s.run()
-    assert.equal(lost.status, 1)
-    assert.match(lost.stderr, /^.*research\/beans.*\n$/)
-    assert.equal(tipOf(s.remote, 'research/beans'), commit)
-    assert.equal((await s.run()).status, 0)
-    assert.equal(s.read('research/beans', `beans/${state}.md`), 'Mine.\n')
-    assert.ok(s.read('research/beans', 'beans/known.md').includes(`Answer ${day}.`))
-    assert.equal(pulls(s).filter(pr => pr.state === 'open').length, 1)
-  }
+  // A person pushes between the command's read of the branch and its write.
+  const tip = tipOf(s.remote, 'research/beans')!
+  s.work(question('How much water?'), '2026-12-11T01:00:00.000Z', 'Answer 11.')
+  const commit = commitTree(s.remote, treeOn(s.remote, tip, { 'notes/topics/beans/mine.md': 'Mine.\n' }), [tip], 'By hand')
+  s.change(all => { all.before = { call: 'PATCH git/refs', push: { branch: 'research/beans', commit } } })
+  const lost = await s.run()
+  assert.equal(lost.status, 1)
+  assert.match(lost.stderr, /^.*research\/beans.*\n$/)
+  assert.equal(tipOf(s.remote, 'research/beans'), commit)
+  assert.equal((await s.run()).status, 0)
+  assert.equal(s.read('research/beans', 'beans/mine.md'), 'Mine.\n')
+  assert.ok(s.read('research/beans', 'beans/known.md').includes('Answer 11.'))
+  assert.equal(pulls(s).length, 1)
+
+  // A person closes the pull request while the command writes: its branch is finished, and the result goes to the next one.
+  const finished = tipOf(s.remote, 'research/beans')
+  s.work(question('How much water?'), '2026-12-12T01:00:00.000Z', 'Answer 12.')
+  s.change(all => { all.before = { call: 'POST git/commits', close: 1 } })
+  assert.equal((await s.run()).status, 1)
+  assert.equal(tipOf(s.remote, 'research/beans'), finished)
+  // A run of the next branch that stopped half way is continued there. Another repository's branch of the same name, and more pull requests than one answer holds, change nothing.
+  s.change(all => {
+    all.repositories[REPOSITORY].pulls.push({ number: 2, state: 'closed', merged_at: null, title: '', body: '', head: 'research/beans.2', sha: finished, base: 'main', fork: 'someone/answers' })
+    for (let number = 3; number < 103; number++) all.repositories[REPOSITORY].pulls.push({ number, state: 'closed', merged_at: null, title: '', body: '', head: 'other', sha: finished, base: 'main' })
+    all.before = { call: 'POST pulls', fail: true }
+  })
+  assert.equal((await s.run()).status, 1)
+  const half = tipOf(s.remote, 'research/beans.2')
+  assert.ok(half)
+  assert.equal((await s.run()).status, 0)
+  assert.deepEqual([tipOf(s.remote, 'research/beans'), tipOf(s.remote, 'research/beans.2')], [finished, half])
+  assert.deepEqual(pulls(s).filter(pr => pr.state === 'open').map(pr => pr.head), ['research/beans.2'])
+
+  // With the first pull request opened again beside it, the newest one is the Topic's.
+  s.change(all => { all.repositories[REPOSITORY].pulls[0].state = 'open' })
+  s.work(question('How much water?'), '2026-12-13T01:00:00.000Z', 'Answer 13.')
+  assert.equal((await s.run()).status, 0)
+  assert.equal(tipOf(s.remote, 'research/beans'), finished)
+  assert.ok(s.read('research/beans.2', 'beans/known.md').includes('Answer 13.'))
 })
 })

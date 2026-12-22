@@ -57,8 +57,11 @@ For each Topic, only inside `<directory>/<topic>/`:
 | `<page>` | One part for each Question, with its newest result |
 
 A part gives the Question's title, the day, the Work ID and the result as the Host stored
-it, with its citation block. A result's day is the day its Work was admitted, in the time
-zone of the machine that runs the command. A running or failed Work writes nothing.
+it, with its citation block. One thing is changed: a line of a result that starts, after
+any spaces, as one of the markers below gets a backslash before its `<`, so
+`<!-- /system:results 1 -->` is written `\<!-- /system:results 1 -->` and ends nothing.
+A result's day is the day its Work was admitted, in the time zone of the machine that runs
+the command. A running or failed Work writes nothing.
 
 **The markers.** The command owns what is between these two lines and nothing else:
 
@@ -69,25 +72,27 @@ zone of the machine that runs the command. A running or failed Work writes nothi
 
 Text outside them is kept as it is. A file without them gets them at its end. To choose
 the place on a page, write the two lines there yourself, with any one word of letters and
-digits in both. The word lets a result hold a marker of its own without ending the part.
-Inside, `system:result <question> <Work ID>` opens each Question's part, and
-`system:written` on the page lists every Work written for the Topic, which is how the
+digits in both. Inside, `system:result <question> <Work ID>` opens each Question's part,
+and `system:written` on the page lists every Work written for the Topic, which is how the
 next run knows what the repository holds. The part of a Question whose file is gone stays.
 
-**The branch.** A Topic's branch is `research/<topic>`:
+**A refused file.** The marker lines of a file must be exactly one whole part: one opening,
+one closing with the same word, and whole Questions between them. Any other file is refused
+by name and left alone, and nothing is written for its Topic until a person mends it: a
+marker that is missing, doubled or indented, a second part, or an example of the markers on
+lines of their own, in a fenced block too. An example inside a line of text is no marker.
+
+**The branch.** A Topic's branches are `research/<topic>`, then `research/<topic>.2`, `.3`
+and so on. Each has one pull request:
 
 | State | A new result |
 | --- | --- |
-| Its pull request is open | One more commit on the branch, on top of what a person pushed |
-| Its pull request was merged or closed | The branch starts again from the files of `base`, and another pull request is opened. It also brings the results that `base` lacks, such as those of a pull request closed without a merge |
-| The branch has commits that no pull request held | They stay: the commit goes on top, and a pull request is opened |
+| A pull request of the series is open | One more commit on its branch, on top of what a person pushed. With several open, the newest one |
+| Every pull request of the series was merged or closed | Their branches are finished: the command never moves them, whether they are kept, pushed to or deleted. The next branch of the series starts at the present tip of `base` with one commit, and a pull request is opened. It also brings the results that `base` lacks, such as those of a pull request closed without a merge |
+| The next branch of the series exists and had no pull request | It is a run that stopped half way, or a person's work: the commit goes on top, and a pull request is opened |
 
-Without a new result nothing is written or opened; what a closed pull request held is not
-new. When an old branch is still there after a merge or a close, its last commit becomes
-the second parent of the new one. The branch then only ever moves forward, so a push that
-arrives during a run is not lost, and the new pull request's list of commits can show
-the earlier ones; its changes are against `base` alone. A repository that deletes merged
-branches does not show them.
+Without a new result nothing is written or opened; what the newest closed pull request held
+is not new. A person's text on a finished branch stays there and is not carried to the next.
 
 ## What it never does
 
@@ -111,7 +116,8 @@ signed in to an account that may write to the repositories. It prints one line f
 Question asked and each pull request written. Each failure is one line on stderr, and the
 exit status is then 1; other Questions, Topics and entries are still carried. Two runs at
 once do no harm: GitHub refuses the later move of a branch, that run says so, and the next
-run does the rest.
+run does the rest. A pull request closed while a run writes is left as it was, and the next run
+opens another.
 
 To run it from a systemd user timer, write the two units, with the `PATH` that finds
 `node` and `gh` on your machine:
@@ -135,9 +141,11 @@ Then `systemctl --user daemon-reload` and
 `journalctl --user -u system-reports`. systemd does not start a second run while one is
 still going.
 
-**Limit.** Each run shows every Work of the Host that names no repository, to find the
-research Works, and the Host asks GitHub about each of those that has a pull request, such
-as a review or a round. On a Host with many of them, run the timer less often.
+**Limit.** Each run opens every `research` Work of the Projects in its settings, and the
+Host asks GitHub about each of those that has a pull request, such as a round. It also lists
+the pull requests of each repository, 100 a call. With many of either, run the timer less
+often. A Host whose `work.list` names no Workflow is refused, because what was asked is then
+not known.
 
 ## Tests
 

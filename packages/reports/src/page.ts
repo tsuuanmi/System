@@ -1,27 +1,48 @@
 /** The part of a file that belongs to the command: between two markers, one marked part for each Question. */
 import { createHash } from 'node:crypto'
 
-/** What a file holds: the command's part by Question, and the Works whose results the repository was given. */
+/** What a file holds: the command's part by Question, the Works whose results the repository was given, and where the part is. */
 export interface Held {
   parts: Map<string, { work: string; text: string }>
   works: Set<string>
+  region?: { start: number; end: number }
 }
 
-// Each closing marker repeats the word of its opening one, so a result that holds a marker of its own closes nothing.
-const region = /^<!-- system:results (\w+) -->[ \t\r]*\n([\s\S]*?)^<!-- \/system:results \1 -->[ \t\r]*$/m
-const part = /^<!-- system:result ([a-z0-9-]+) ([\w-]+) -->[ \t\r]*\n[\s\S]*?^<!-- \/system:result \2 -->[ \t\r]*$/gm
-const written = /^<!-- system:written ([\w -]+) -->/m
+/** A line that reads as a marker, also one a person indented or left half written: such a line is never passed over. */
+const marker = /^[ \t]*<!--[ \t]*\/?system:(?:results?|written)\b.*$/gm
 
+/** The command's part of a file. Markers that are not exactly one whole part are refused: what they enclose could be a person's. */
 export function read(file = ''): Held {
-  const own = region.exec(file)?.[2] ?? ''
   const parts: Held['parts'] = new Map()
-  for (const [text, question, work] of own.matchAll(part)) parts.set(question!, { work: work!, text })
-  const listed = written.exec(own.replace(part, ''))?.[1]?.split(' ') ?? []
-  return { parts, works: new Set([...listed, ...[...parts.values()].map(one => one.work)]) }
+  const works = new Set<string>()
+  const lines = [...file.matchAll(marker)].map(({ 0: line, index }) => ({ text: line.trimEnd(), start: index, end: index + line.length }))
+  if (!lines.length) return { parts, works }
+  const spoilt = new Error('has system markers that are not one whole part, so it is left as it is')
+  const [first, last] = [lines.shift()!, lines.pop()]
+  const word = /^<!-- system:results (\w+) -->$/.exec(first.text)?.[1]
+  if (!word || last?.text !== `<!-- /system:results ${word} -->`) throw spoilt
+  const written = /^<!-- system:written ([\w -]+) -->$/.exec(lines[0]?.text ?? '')
+  if (written) {
+    lines.shift()
+    for (const work of written[1]!.split(' ')) works.add(work)
+  }
+  while (lines.length) {
+    const [open, close] = lines.splice(0, 2)
+    const [, question, work] = /^<!-- system:result ([a-z0-9-]+) ([\w-]+) -->$/.exec(open!.text) ?? []
+    if (!question || !work || close?.text !== `<!-- /system:result ${work} -->`) throw spoilt
+    parts.set(question, { work, text: file.slice(open!.start, close.end) })
+    works.add(work)
+  }
+  return { parts, works, region: { start: first.start, end: last.end } }
 }
 
+/** Every word on a marker line, the Works among them. For a file that is only looked at, so its markers need not be whole. */
+export const named = (file = ''): Set<string> => new Set([...file.matchAll(marker)].flatMap(([line]) => line.match(/[\w-]+/g) ?? []))
+
+/** One Question's part. A line of it that would read as a marker gets a backslash before its `<`. */
 export function partOf(question: string, work: string, title: string, day: string, result: string): { work: string; text: string } {
-  return { work, text: `<!-- system:result ${question} ${work} -->\n## ${title}\n\n${day}, Work \`${work}\`\n\n${result}${result.endsWith('\n') ? '' : '\n'}<!-- /system:result ${work} -->` }
+  const body = `## ${title}\n\n${day}, Work \`${work}\`\n\n${result}${result.endsWith('\n') ? '' : '\n'}`.replace(marker, line => line.replace('<', '\\<'))
+  return { work, text: `<!-- system:result ${question} ${work} -->\n${body}<!-- /system:result ${work} -->` }
 }
 
 /** The file with the command's part replaced, or added at the end where it has none. Every other character stays. */
@@ -33,7 +54,7 @@ export function place(file: string | undefined, heading: string, parts: Held['pa
   const word = createHash('sha256').update(own).digest('hex').slice(0, 12)
   const marked = `<!-- system:results ${word} -->\n${own}<!-- /system:results ${word} -->`
   const before = file ?? `# ${heading}\n`
-  const found = region.exec(before)
-  if (found) return before.slice(0, found.index) + marked + before.slice(found.index + found[0].length)
+  const { region } = read(before)
+  if (region) return before.slice(0, region.start) + marked + before.slice(region.end)
   return `${before}${before === '' || before.endsWith('\n') ? '' : '\n'}\n${marked}\n`
 }

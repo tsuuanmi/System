@@ -27,24 +27,28 @@ function carryOut(): never {
   if (!repository) refuse(404, 'Not Found')
   const remote: string = repository.remote
   const call = `${method} ${rest.split('/heads/')[0]}`
-  // What a test lets happen just before one call: a person's push, or a failure of GitHub.
+  // What a test lets happen just before one call: a person's push or close, or a failure of GitHub.
   if (state.before?.call === call) {
-    const { push, fail } = state.before
+    const { push, fail, close } = state.before
     delete state.before
+    if (close) Object.assign(repository.pulls[close - 1], { state: 'closed', sha: tipOf(remote, repository.pulls[close - 1].head) })
     if (push) git(remote, ['update-ref', `refs/heads/${push.branch}`, push.commit])
     if (fail) refuse(502, 'Bad Gateway')
   }
   const resolve = (object: string): string | undefined => { try { return git(remote, ['rev-parse', '--verify', '--quiet', object]).trim() } catch { return undefined } }
   const type = (object: string): string => { try { return git(remote, ['cat-file', '-t', object]).trim() } catch { return '' } }
-  const pull = (pr: any) => ({ number: pr.number, state: pr.state, merged_at: pr.merged_at, html_url: `https://github.com/${owner}/${name}/pull/${pr.number}`, title: pr.title, body: pr.body, head: { ref: pr.head, sha: pr.state === 'open' ? tipOf(remote, pr.head) : pr.sha }, base: { ref: pr.base } })
+  const pull = (pr: any) => ({ number: pr.number, state: pr.state, merged_at: pr.merged_at, html_url: `https://github.com/${owner}/${name}/pull/${pr.number}`, title: pr.title, body: pr.body, head: { ref: pr.head, sha: pr.state === 'open' ? tipOf(remote, pr.head) : pr.sha, repo: { full_name: pr.fork ?? `${owner}/${name}` } }, base: { ref: pr.base, repo: { full_name: `${owner}/${name}` } } })
   const blob = (sha: string) => ({ sha, encoding: 'base64', content: execFileSync('git', ['--git-dir', remote, 'cat-file', 'blob', sha], { maxBuffer: 64 * 1024 * 1024 }).toString('base64').replace(/.{60}/g, '$&\n') })
 
   if (method === 'GET') {
     if (!rest) answer({ full_name: `${owner}/${name}`, ...repository.answer })
     if (rest === 'pulls') {
-      const [headOwner, head] = address.searchParams.get('head')!.split(':')
-      answer(headOwner !== owner ? [] : repository.pulls.filter((pr: any) => pr.head === head && (address.searchParams.get('state') === 'all' || pr.state === 'open')).map(pull).reverse())
+      const size = Number(address.searchParams.get('per_page') ?? 30)
+      const page = Number(address.searchParams.get('page') ?? 1)
+      answer(repository.pulls.filter((pr: any) => address.searchParams.get('state') === 'all' || pr.state === 'open').map(pull).reverse().slice((page - 1) * size, page * size))
     }
+    const one = /^pulls\/(\d+)$/.exec(rest)
+    if (one) answer(pull(repository.pulls[Number(one[1]) - 1]))
     let found = /^git\/ref\/heads\/(.+)$/.exec(rest)
     if (found) {
       const sha = tipOf(remote, found[1]!)

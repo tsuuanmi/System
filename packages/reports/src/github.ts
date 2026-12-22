@@ -6,7 +6,12 @@ import { z } from 'zod'
 const run = promisify(execFile)
 const sha = z.string().regex(/^[0-9a-f]{40}$/)
 const made = z.object({ sha })
-const pullRequest = z.object({ state: z.enum(['open', 'closed']), html_url: z.string(), head: z.object({ sha }), base: z.object({ ref: z.string() }) })
+const named = z.object({ full_name: z.string() })
+const pullRequest = z.object({
+  number: z.number().int(), state: z.enum(['open', 'closed']), html_url: z.string(),
+  head: z.object({ sha, ref: z.string(), repo: named.nullable() }), base: z.object({ ref: z.string(), repo: named }),
+})
+export type PullRequest = z.infer<typeof pullRequest>
 const contents = z.object({ type: z.literal('file'), sha, encoding: z.string(), content: z.string() })
 const blob = z.object({ encoding: z.literal('base64'), content: z.string() })
 
@@ -49,9 +54,18 @@ export class Repository {
     return found === undefined ? undefined : z.object({ object: made }).parse(found).object.sha
   }
 
-  /** The pull requests of a branch, newest first. */
-  async pullRequests(branch: string): Promise<z.infer<typeof pullRequest>[]> {
-    return z.array(pullRequest).parse(await this.#call('GET', `pulls?head=${this.name.split('/')[0]}:${branch}&state=all&sort=created&direction=desc&per_page=100`))
+  /** Every pull request from a branch of this repository, newest first. */
+  async pullRequests(): Promise<PullRequest[]> {
+    const found: PullRequest[] = []
+    for (let page = 1; ; page++) {
+      const answer = z.array(pullRequest).parse(await this.#call('GET', `pulls?state=all&sort=created&direction=desc&per_page=100&page=${page}`))
+      found.push(...answer.filter(({ head, base }) => head.repo?.full_name === base.repo.full_name))
+      if (answer.length < 100) return found
+    }
+  }
+
+  async isOpen({ number }: PullRequest): Promise<boolean> {
+    return pullRequest.parse(await this.#call('GET', `pulls/${number}`)).state === 'open'
   }
 
   /** The text of a file at a commit. Bytes that are not UTF-8 are refused: they could not be written back as they were. */
@@ -69,12 +83,12 @@ export class Repository {
     }
   }
 
-  /** One commit: the tree of `from` with these files over it. */
-  async commit(from: string, parents: string[], files: Map<string, string>, message: string): Promise<string> {
-    const { tree } = z.object({ tree: made }).parse(await this.#call('GET', `git/commits/${from}`))
+  /** One commit on `parent`: its tree with these files over it. */
+  async commit(parent: string, files: Map<string, string>, message: string): Promise<string> {
+    const { tree } = z.object({ tree: made }).parse(await this.#call('GET', `git/commits/${parent}`))
     const entries = [...files].map(([path, content]) => ({ path, mode: '100644', type: 'blob', content }))
     const written = made.parse(await this.#write('POST', 'git/trees', { base_tree: tree.sha, tree: entries }))
-    return made.parse(await this.#write('POST', 'git/commits', { message, tree: written.sha, parents })).sha
+    return made.parse(await this.#write('POST', 'git/commits', { message, tree: written.sha, parents: [parent] })).sha
   }
 
   /** Make the branch, or move it forward. GitHub refuses either when another push came first. */
