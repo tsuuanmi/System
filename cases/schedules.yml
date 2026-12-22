@@ -29,5 +29,5 @@ limits:
     statement: Schedule Works lost or run twice after the Host kill.
     unit: works
     max: 0
-measure: node packages/schedule/bin/measure.ts
-faults: node packages/schedule/bin/faults.ts
+measure: corepack pnpm install --frozen-lockfile >&2 && node packages/schedule/bin/measure.ts
+faults: corepack pnpm install --frozen-lockfile >&2 && node packages/schedule/bin/faults.ts

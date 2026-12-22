@@ -101,13 +101,15 @@ use a new name: an existing name's firing keys still find its Works.
 
 ## The Schedule case
 
-[`cases/schedules.yml`](../../cases/schedules.yml) declares the seven limits and its
-commands. From the repository root run `node packages/schedule/bin/measure.ts`
-with `SYSTEM_HOME` pointing at the serving Host and `SYSTEM_CASE_SINCE` and
-`SYSTEM_CASE_UNTIL` holding ordered ISO times. Its last stdout line is one JSON
-object: each limit has `value` and `source`, or `unknown` and a reason. It uses
-only `work.report` through the client contract and changes nothing on that Host.
-It never opens the database or creates measurement storage.
+[`cases/schedules.yml`](../../cases/schedules.yml) declares the seven limits and
+its commands. Each command installs the dependencies, with the install's output
+on stderr, so it runs in a fresh checkout. From the repository root, after the
+install, run `node packages/schedule/bin/measure.ts` with `SYSTEM_HOME`
+pointing at the serving Host and `SYSTEM_SINCE` and `SYSTEM_UNTIL` holding
+ordered ISO times. Its last stdout line is one JSON object: each limit has
+`value` and `source`, or `unknown` and a reason. It uses only `work.report`
+through the client contract and changes nothing on that Host. It never opens the
+database or creates measurement storage.
 
 | Limit | Measurement |
 | --- | --- |
@@ -120,13 +122,16 @@ It never opens the database or creates measurement storage.
 | `lost-or-twice` | Schedule Works lost or run twice after that kill; at most 0. The faults command returns unknown until the fault exercise exists. |
 
 The window is an admission cohort, not a historical snapshot: a later call may
-observe a retry settling a Question. The [report](../../docs/operations/work-and-clients.md#read-the-report)
-defines cohort and pending counts. With no ended Questions the two percentages
-are unknown, and without ended Schedule Works duration is unknown. With no Host
-answering all five measurements are unknown. A refused retry has no Work record
-and remains pending in this measurement. Ordinary Works and replays enter none
-of these figures. `node packages/schedule/bin/faults.ts` is the case's placeholder;
-it performs no fault and returns unknown for both fault limits.
+observe a retry settling a Question. The
+[report](../../docs/operations/work-and-clients.md#read-the-report) defines
+cohort and pending counts. With no ended Questions the two percentages are
+unknown, and without ended Schedule Works duration is unknown. The source of
+each percentage, or its reason, states how many Questions ended and how many are
+still pending in the window: a pending Question is in neither percentage. With
+no Host answering all five measurements are unknown. A refused retry has no Work
+record and remains pending in this measurement. Ordinary Works and replays enter
+none of these figures. `node packages/schedule/bin/faults.ts` is the case's
+placeholder; it performs no fault and returns unknown for both fault limits.
 
 ## Tests
 

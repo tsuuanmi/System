@@ -10,7 +10,7 @@ const bin = resolve(import.meta.dirname, '../bin')
 test('measurement without an answering Host gives reasons, never zero; the case declares the limits and commands', t => {
   const home = mkdtempSync(join(tmpdir(), 'system-measure-'))
   t.after(() => rmSync(home, { force: true, recursive: true }))
-  const env = { ...process.env, SYSTEM_HOME: home, SYSTEM_CASE_SINCE: '2026-12-01T00:00:00Z', SYSTEM_CASE_UNTIL: '2027-01-01T00:00:00Z' }
+  const env = { ...process.env, SYSTEM_HOME: home, SYSTEM_SINCE: '2026-12-01T00:00:00Z', SYSTEM_UNTIL: '2027-01-01T00:00:00Z' }
   const run = spawnSync(process.execPath, [join(bin, 'measure.ts')], { env, encoding: 'utf8', timeout: 10_000 })
   assert.equal(run.status, 0, run.stderr)
   const values = JSON.parse(run.stdout.trim().split('\n').at(-1)!)
@@ -21,8 +21,8 @@ test('measurement without an answering Host gives reasons, never zero; the case 
   assert.deepEqual(specification.limits.map((limit: { id: string; max: number }) => [limit.id, limit.max]), [
     ['unanswered', 2], ['first-failure', 5], ['unreported', 0], ['duration-p95', 30], ['growth', 1], ['recovery', 60], ['lost-or-twice', 0],
   ])
-  assert.equal(specification.measure, 'node packages/schedule/bin/measure.ts')
-  assert.equal(specification.faults, 'node packages/schedule/bin/faults.ts')
+  assert.equal(specification.measure, 'corepack pnpm install --frozen-lockfile >&2 && node packages/schedule/bin/measure.ts')
+  assert.equal(specification.faults, 'corepack pnpm install --frozen-lockfile >&2 && node packages/schedule/bin/faults.ts')
   const faults = spawnSync(process.execPath, [join(bin, 'faults.ts')], { env, encoding: 'utf8', timeout: 10_000 })
   assert.equal(faults.status, 0, faults.stderr)
   const unknown = JSON.parse(faults.stdout.trim())

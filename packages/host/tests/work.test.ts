@@ -345,7 +345,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   const texts = { 'idea-a': 'First proposal.', 'idea-b': 'Second proposal.', synthesis: '# Choose the first\nStart small.' }
   const measure = (since = '2000-01-01T00:00:00Z', until = '2100-01-01T00:00:00Z') => {
     const run = spawnSync(process.execPath, [resolve('packages/schedule/bin/measure.ts')], {
-      env: { ...environment(home), SYSTEM_CASE_SINCE: since, SYSTEM_CASE_UNTIL: until }, encoding: 'utf8', timeout: 10_000,
+      env: { ...environment(home), SYSTEM_SINCE: since, SYSTEM_UNTIL: until }, encoding: 'utf8', timeout: 10_000,
     })
     assert.equal(run.status, 0, run.stderr)
     return JSON.parse(run.stdout.trim().split('\n').at(-1)!)
@@ -359,6 +359,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   for (const [key, mode] of [
     ['schedule/case/1', 'exit3'], ['schedule/case/1/retry', 'text'],
     ['schedule/case/2', 'exit3'], ['schedule/case/2/retry', 'exit3'],
+    ['schedule/case/3', 'exit3'], // no retry is recorded: the Question stays pending
   ]) {
     const receipt = await call(socketPath(home), 'work.submit', {
       key, workflow: 'brainstorm', task: { title: key, goal: `FAKE ${JSON.stringify({ mode, texts })}` },
@@ -370,6 +371,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   for (const id of ['unanswered', 'first-failure']) {
     assert.equal(measured[id].value, id === 'unanswered' ? 100 / 3 : 200 / 3)
     assert.match(measured[id].source, /work.report/)
+    assert.match(measured[id].source, /3 Questions ended and 1 still pending in the window/)
   }
   assert.ok(measured['duration-p95'].value > 0)
   assert.match(measured['duration-p95'].source, /work.report/)

@@ -5,18 +5,20 @@ const ids = ['unanswered', 'first-failure', 'unreported', 'duration-p95', 'growt
 type Measurement = { value: number; source: string } | { unknown: string }
 const result: Record<string, Measurement> = {}
 const unknown = (reason: string) => { for (const id of ids) result[id] = { unknown: reason } }
-const { SYSTEM_HOME: home, SYSTEM_CASE_SINCE: since, SYSTEM_CASE_UNTIL: until } = process.env
+const { SYSTEM_HOME: home, SYSTEM_SINCE: since, SYSTEM_UNTIL: until } = process.env
 if (!home || !since || !until || !Number.isFinite(Date.parse(since)) || !Number.isFinite(Date.parse(until)) || Date.parse(since) >= Date.parse(until)) {
-  unknown('SYSTEM_HOME and an ordered ISO window in SYSTEM_CASE_SINCE and SYSTEM_CASE_UNTIL are required')
+  unknown('SYSTEM_HOME and an ordered ISO window in SYSTEM_SINCE and SYSTEM_UNTIL are required')
 } else {
   try {
     const report = await call(socketPath(home), 'work.report', { since, until })
     const source = `work.report since=${since} until=${until}`
     const ended = report.schedules.reduce((sum, schedule) => sum + schedule.questionsEnded, 0)
+    const pending = report.schedules.reduce((sum, schedule) => sum + schedule.pendingQuestions, 0)
+    const counts = `${ended} Questions ended and ${pending} still pending in the window`
     for (const [id, field] of [['unanswered', 'unanswered'], ['first-failure', 'firstFailures']] as const) {
-      result[id] = ended === 0 ? { unknown: 'no Schedule Question ended in the admission window' } : {
+      result[id] = ended === 0 ? { unknown: `no Schedule Question ended in the admission window: ${counts}` } : {
         value: 100 * report.schedules.reduce((sum, schedule) => sum + schedule[field], 0) / ended,
-        source: `${source}: schedules.${field} / schedules.questionsEnded (percent)`,
+        source: `${source}: schedules.${field} / schedules.questionsEnded (percent); ${counts}`,
       }
     }
     result['duration-p95'] = report.scheduleDuration.p95Ms === undefined ? { unknown: 'no ended Schedule Work has a duration in the admission window' } : {
