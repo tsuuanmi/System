@@ -194,7 +194,12 @@ export interface Operation<P extends z.ZodType = z.ZodType, R extends z.ZodType 
   read: boolean
   params: P
   result: R
+  /** Repeat short reads on the command line until the result changes or its limit passes. */
+  cliWait?: { limit: string; pending: string; exitStatuses: Record<string, number> }
 }
+
+/** The longest wait a caller may ask for, one year: a far larger number has no deadline the command line can send. */
+const MAX_WAIT_SECONDS = 31_536_000
 
 const operation = <P extends z.ZodType, R extends z.ZodType>(definition: Operation<P, R>): Operation<P, R> => definition
 
@@ -246,6 +251,17 @@ export const operations = {
     params: z.object({ work: id.describe('The Work ID from the receipt.') }).strict(),
     result: workView,
   }),
+  'work.wait': operation({
+    summary: 'Wait up to 20 seconds for a Work to end; returns only its ID, status and optional reason. If running, call again. Does not wait for publication. The CLI repeats until --limit seconds (default 3600), exiting 0 for succeeded, 4 for failed, 5 for still running.',
+    read: true,
+    params: z.object({
+      work: id.describe('The Work ID from the receipt.'),
+      limit: z.number().positive().max(MAX_WAIT_SECONDS, { error: (issue) => `the limit ${issue.input} s is over the bound of ${MAX_WAIT_SECONDS} s` })
+        .default(3600).describe(`Limit in seconds, at most ${MAX_WAIT_SECONDS}: the CLI waits this long overall; one Host or MCP call waits at most 20 seconds.`),
+    }).strict(),
+    result: z.object({ id, status: workStatus, reason: z.string().optional() }).strict(),
+    cliWait: { limit: 'limit', pending: 'running', exitStatuses: { succeeded: 0, failed: 4, running: 5 } },
+  }),
   'work.publish': operation({
     summary: 'Try publishing a finished Work again: a passed candidate to its recorded pull request destination, a review or the result of a research round as a comment on its pull request, each safely finding what is already there first.',
     read: false,
@@ -253,10 +269,21 @@ export const operations = {
     result: workView,
   }),
   'work.list': operation({
-    summary: 'List the Works the Host holds, newest first, each with its Workflow and its Project.',
+    summary: 'List the Works the Host holds, newest first, each with the title of its Task, its Workflow and its Project. It gives 50 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after for the ones that follow.',
     read: true,
-    params: z.object({}).strict(),
-    result: z.object({ works: z.array(z.object({ id, status: workStatus, workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()) }).strict(),
+    params: z
+      .object({
+        after: id.optional().describe('The next of the answer before: list the Works that follow it.'),
+        limit: z.number().int().min(1).max(200).default(50).describe('The most Works to give.'),
+      })
+      .strict(),
+    result: z
+      .object({
+        works: z.array(z.object({ id, status: workStatus, title: z.string().optional(), workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()),
+        /** Set when there are more Works: what to pass as `after`. */
+        next: id.optional(),
+      })
+      .strict(),
   }),
   'work.report': operation({
     summary:
@@ -410,19 +437,42 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * A failed operation as both client routes give it: its code, and one line that starts with it. `not_connected` is
+ * written in words, `not connected`.
+ */
+export function errorLine(error: unknown): { code: ErrorCode; line: string } {
+  const code = error instanceof ApiError ? error.code : 'internal'
+  const message = (error instanceof Error ? error.message : String(error)).replace(/\s*\n\s*/g, ' ').trim()
+  if (code !== 'not_connected') return { code, line: `${code}: ${message}` }
+  return { code, line: message.startsWith('not connected') ? message : `not connected: ${message}` }
+}
+
+/** Every Work of a Host, newest first: the pages of `work.list` followed to the end. */
+export async function everyWork(list: (params: Input<'work.list'>) => Promise<Result<'work.list'>>): Promise<Result<'work.list'>['works']> {
+  const works: Result<'work.list'>['works'] = []
+  let after: string | undefined
+  do {
+    const page = await list({ limit: 200, ...(after === undefined ? {} : { after }) })
+    works.push(...page.works)
+    after = page.next
+  } while (after !== undefined)
+  return works
+}
+
 /** What a Host supplies: one function per operation. */
-export type Handlers = { [N in OperationName]: (params: Params<N>) => Promise<Result<N>> | Result<N> }
+export type Handlers = { [N in OperationName]: (params: Params<N>, signal?: AbortSignal) => Promise<Result<N>> | Result<N> }
 
 /**
  * Carry out one operation by name: the parameters are checked against the contract before the handler sees them, and the
  * result is checked before the caller does.
  */
-export async function perform(handlers: Handlers, name: string, params: unknown): Promise<unknown> {
+export async function perform(handlers: Handlers, name: string, params: unknown, signal?: AbortSignal): Promise<unknown> {
   if (!Object.hasOwn(operations, name)) throw new ApiError('unknown_operation', `unknown operation ${name}; the operations are ${operationNames.join(', ')}`)
   const definition = operations[name as OperationName] as Operation
   const parsed = definition.params.safeParse(params ?? {})
   if (!parsed.success) throw new ApiError('invalid_params', `invalid parameters for ${name}: ${z.prettifyError(parsed.error)}`)
-  const result = await (handlers[name as OperationName] as (params: unknown) => unknown)(parsed.data)
+  const result = await (handlers[name as OperationName] as (params: unknown, signal?: AbortSignal) => unknown)(parsed.data, signal)
   const checked = definition.result.safeParse(result)
   if (!checked.success) throw new ApiError('internal', `the Host's result for ${name} does not fit the contract: ${z.prettifyError(checked.error)}`)
   return checked.data

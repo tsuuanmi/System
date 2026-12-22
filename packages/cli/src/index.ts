@@ -3,12 +3,15 @@
  *
  * No command is named here. The operations come from the table in `@system/api`, the flags of a command from the
  * schema of its parameters, and the help from the same schema, so this route cannot offer an operation the MCP server
- * lacks. The CLI refuses only what it cannot send; the Host validates the parameters.
+ * lacks. The CLI refuses only what it cannot send, and the Host validates the parameters. A repeated read is the one
+ * exception: the CLI validates it too, to fill in its defaults and to bound the whole wait, and sends it again when the
+ * Host answers late.
  *
- * Exit status: 0 done; 1 the Host refused or failed the operation; 2 usage; 3 not connected.
+ * Exit status: 0 done; 1 the Host refused or failed the operation; 2 usage; 3 not connected;
+ * the table declares additional outcome statuses for repeated reads.
  */
 import { readFile } from 'node:fs/promises'
-import { ApiError, operationNames, operations, type OperationName } from '@system/api'
+import { ApiError, errorLine, operationNames, operations, type Operation, type OperationName } from '@system/api'
 import { z } from 'zod'
 import { parse } from 'yaml'
 
@@ -26,6 +29,7 @@ interface Flag {
   type: string
   required: boolean
   default?: unknown
+  maximum?: number
   description?: string
 }
 
@@ -39,6 +43,7 @@ function flagsOf(name: OperationName): Flag[] {
     type: typeof property.type === 'string' ? property.type : property.const !== undefined ? typeof property.const : 'string',
     required: schema.required?.includes(flag) ?? false,
     default: property.default,
+    maximum: typeof property.maximum === 'number' ? property.maximum : undefined,
     description: typeof property.description === 'string' ? property.description : undefined,
   }))
 }
@@ -46,7 +51,10 @@ function flagsOf(name: OperationName): Flag[] {
 function convert(flag: Flag, value: string): unknown {
   if (flag.type !== 'number' && flag.type !== 'integer') return value
   const number = Number(value)
-  if (value.trim() === '' || !Number.isFinite(number)) throw new Usage(`--${flag.name} takes a number, not ${JSON.stringify(value)}`)
+  if (value.trim() === '' || !Number.isFinite(number)) {
+    const bound = flag.maximum === undefined ? '' : ` up to ${flag.maximum}`
+    throw new Usage(`--${flag.name} takes a number${bound}, not ${JSON.stringify(value)}`)
+  }
   return number
 }
 
@@ -59,7 +67,7 @@ function overview(): string {
     '       system help [<operation>]',
     '',
     'An operation is written work.submit or work submit. `--<parameter> -` reads that value from standard input.',
-    'The result is printed as JSON. Exit status: 0 done, 1 the Host refused the operation, 2 usage, 3 not connected.',
+    'The result is printed as JSON. Exit status: 0 done, 1 the Host refused the operation, 2 usage, 3 not connected; additional outcome statuses are in the operation help.',
     '',
     'Operations:',
     ...operationNames.map((name) => `  ${name.padEnd(width)}  ${operations[name].summary}`),
@@ -127,20 +135,35 @@ export async function run(argv: string[], io: Io): Promise<number> {
       return 0
     }
     const params = await parameters(name, rest, io)
-    io.stdout(`${JSON.stringify(await io.call(name, params), null, 2)}\n`)
-    return 0
+    const wait = (operations[name] as Operation).cliWait
+    let result: unknown
+    if (wait) {
+      const parsed = operations[name].params.safeParse(params)
+      if (!parsed.success) throw new ApiError('invalid_params', `invalid parameters for ${name}: ${z.prettifyError(parsed.error)}`)
+      const values = parsed.data as Record<string, unknown>
+      const deadline = performance.now() + Number(values[wait.limit]) * 1000
+      let late: ApiError | undefined
+      do {
+        try {
+          result = await io.call(name, { ...values, [wait.limit]: Math.max(0.001, (deadline - performance.now()) / 1000) })
+        } catch (error) {
+          // A repeated read is safe to send again; the last answer, if any, still stands.
+          if (!(error instanceof ApiError && error.code === 'not_answering')) throw error
+          late = error
+        }
+      } while ((result === undefined || (result as { status: string }).status === wait.pending) && performance.now() < deadline)
+      if (result === undefined) throw late!
+    } else result = await io.call(name, params)
+    io.stdout(`${JSON.stringify(result, null, 2)}\n`)
+    return wait?.exitStatuses[(result as { status: string }).status] ?? 0
   } catch (error) {
     if (error instanceof Usage) {
       io.stderr(`usage: ${error.message}\n`)
       return 2
     }
-    const code = error instanceof ApiError ? error.code : 'internal'
-    const message = (error instanceof Error ? error.message : String(error)).replace(/\s*\n\s*/g, ' ').trim()
-    if (code === 'not_connected') {
-      io.stderr(`${message.startsWith('not connected') ? message : `not connected: ${message}`}\n`)
-      return 3
-    }
-    io.stderr(`${code}: ${message}\n`)
+    const { code, line } = errorLine(error)
+    io.stderr(`${line}\n`)
+    if (code === 'not_connected') return 3
     return 1
   }
 }
