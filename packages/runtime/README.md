@@ -109,6 +109,9 @@ row should have.
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home. |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
 | `allowedDomains` | `[]` | With the sandbox on: domains its commands may reach. None: no network. |
+| `allowLocalSockets` | `false` | With the sandbox on: its commands may open and use Unix sockets. `/tmp` is then hidden too: [Sockets](#sockets-in-the-sandbox). |
+| `allowNestedNamespaces` | `false` | With the sandbox on: its commands may make user namespaces, as a bubblewrap of their own does. |
+| `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory. |
 | `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins to run on, one Worker each: [Accounts](#accounts). |
 
@@ -184,7 +187,8 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | --- | --- |
 | Reads of the Host home, `~/.dsh`, the CLI's login file and `denyRead` | Denied to the Read and Edit tools; with the sandbox on, to commands too. |
 | Writes, with the sandbox on | Only the worktree and `allowWrite`. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `hooks` and `info` are denied again, because the CLI opens the git directory so that a worktree can commit. |
-| Network, with the sandbox on | None but `allowedDomains`. |
+| Network, with the sandbox on | None but `allowedDomains`, through the CLI's proxy. A command has a loopback interface of its own, where it may listen; the machine's is out of reach. |
+| The machine's sockets, with the sandbox on | Unix sockets are refused (`allowAllUnixSockets: false`), and `/run`, `~/.docker/run`, `~/.docker/desktop` and the Host homes are hidden: [Sockets](#sockets-in-the-sandbox). |
 | The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
 | Tools that act outside the machine or outlive the Attempt | `--disallowedTools` names `CronCreate`, `CronDelete`, `CronList`, `RemoteTrigger`, `PublishPlugin`, `SavePlugin`, `ShareOnboardingGuide` and `PushNotification`, with `AskUserQuestion`, `WebFetch`, `WebSearch` and `Monitor`. |
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
@@ -202,8 +206,8 @@ Host.
 
 - It separates processes and nothing else. **It is no file or network containment**:
   the files, the network, the environment and the user are the same, and so are the
-  sockets under `/run`. A command can still reach the serving Host, or a service that
-  acts for it, through a socket.
+  sockets under `/run`. With the sandbox off a command can still reach the serving Host, or
+  a service that acts for it, through a socket.
 - What a command leaves running ends with it: the kernel kills the namespace when its
   first process, a shell that waits for the command, ends.
 - The machine sees every process inside, with its Attempt mark, so a cancel, the time
@@ -251,6 +255,123 @@ The commands an operator runs, such as `system update` with its `git`, `pnpm` an
 `systemctl`, are outside too.
 
 Each start costs about 60 ms (bubblewrap 0.4.0, Linux 5.4).
+
+### Sockets in the sandbox
+
+A socket is a way out of a sandbox that only guards the disk: who can connect to
+`/run/docker.sock` can start a container that writes anywhere, and the sockets of the Host,
+the session bus, `tmux`, an editor or an ssh agent run commands or sign for the operator.
+
+- **By default a command gets no Unix socket at all.** Claude Code's filter refuses to create
+  one, and Codex's refuses every connection. The row says so explicitly in both command lines.
+- **`allowLocalSockets` opens all of them**, because on Linux neither CLI can tell one path
+  from another. So the directories that hold the machine's sockets are hidden: `/run` (Docker,
+  `/run/user`), `~/.docker/run`, `~/.docker/desktop`, the Host homes and `/tmp`. Whole
+  directories, because bubblewrap before 0.5.0 cannot mount over a socket: denying
+  `/run/docker.sock` itself makes every command fail.
+- In the hidden `/tmp` a Claude Code Worker keeps its worktree, the Attempt-local temporary directory selected by
+  `CLAUDE_CODE_TMPDIR` and the socket of the CLI's own proxy (`claude-http-*.sock`), without which
+  `allowedDomains` reaches nothing. A Codex Worker keeps its worktree and a `TMPDIR` of the Attempt.
+- `allowNestedNamespaces` does not uncover what is hidden: in a user namespace of its own a command
+  could not unmount, rebind or remount any of it (tried as below). Claude Code's documentation
+  still says to rely on no restriction against a malicious command once it is on.
+
+What each sandbox does with its defaults on Linux, inside the [process
+namespace](#the-process-namespace), 2026-12-22. These probes used no real CLI; the real
+Claude Code run is recorded below. Claude Code: runs of its
+sandbox library, `@anthropic-ai/sandbox-runtime` 0.0.84, with bubblewrap 0.4.0, and the [settings
+reference](https://code.claude.com/docs/en/settings-reference) and the strings of the installed
+2.1.354, which name the same settings. Codex: read in the source of the installed version,
+[`rust-v0.171.0`](https://github.com/openai/codex/tree/rust-v0.171.0/codex-rs/linux-sandbox)
+(`seccomp.rs`, `bwrap.rs`).
+
+| A command that | Claude Code, `sandbox: true` | Codex, `sandbox: true` |
+| --- | --- | --- |
+| connects to a Unix socket outside the worktree | Refused: `socket` gives "Operation not permitted" | Refused: `connect` is denied |
+| listens on a Unix socket of its own | Refused, the same way; `allowLocalSockets` opens it | Refused: `bind` and `listen` are denied; `allowLocalSockets` opens it |
+| listens on a loopback port of its own and connects to it | Works, on an interface of its own | Refused: only Unix sockets may be created; `allowLocalSockets` opens it |
+| starts bubblewrap | Refused: "No permissions to creating new namespace"; `allowNestedNamespaces` opens it | No rule against it. It worked under the mounts Codex makes, built by hand with its own `bwrap` and without its filter |
+| installs from the pnpm store | See below: the store must be writable and named | Files outside the worktree and the temporary directory are read-only; `allowWrite` opens the store |
+
+### Work on this repository in the sandbox
+
+The tests of this repository listen on Unix sockets and loopback ports, start bubblewrap, write
+`/var/tmp` (`verification`) and, where the Check runner has its own sandbox off, write in `HOME`.
+This config opens that and no more:
+
+```yaml
+- id: claude-code
+  name: '@system/runtime/claude-code'
+  config:
+    sandbox: true
+    root: /tmp/sw
+    allowLocalSockets: true
+    allowNestedNamespaces: true
+    allowWrite: [/var/tmp]
+    commandHome: /home/me/system-worker
+- id: codex
+  name: '@system/runtime/codex'
+  config:
+    sandbox: true
+    root: /tmp/sw
+    allowLocalSockets: true
+    allowWrite: [/var/tmp]
+    commandHome: /home/me/system-worker
+```
+
+Each row keeps its `accounts` and other fields. Make the home once, under your own home and not
+under `/var/tmp`, where a test of `verification` finds it unhidden. Name a package store in it,
+and fill it, with the pinned pnpm, by one install in a checkout of this repository that has no
+`node_modules`:
+
+```sh
+mkdir -p ~/system-worker/.config/pnpm
+echo "storeDir: $HOME/system-worker/store" > ~/system-worker/.config/pnpm/config.yaml
+HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
+```
+
+- **The store must be named.** pnpm cannot hard link from a store on another mount, which every
+  writable path of the sandbox is, and then ignores the default one and downloads. A read-only
+  store fails the same way.
+- A package that is not in the store needs `allowedDomains: [registry.npmjs.org]` (Claude Code
+  only), or a new install by you. With the registry allowed the default home and no store also
+  installed, in 43 s.
+- The home is shared by the Attempts and the Accounts of the rows that name it: what one Worker
+  leaves there, such as a changed package, runs in the next one's sandbox. Use it for nothing else.
+
+A real Claude Code 2.1.354 Worker on its own Host, under full machine load, 2026-12-22,
+with the options above, the default root and no `CLAUDE_CODE_TMPDIR` override:
+`corepack pnpm install --frozen-lockfile` used the named store, downloaded nothing and exited 0
+in 2 s; `node --test 'packages/*/tests/*.test.ts'` reported 374 pass, 0 fail and 1 skipped
+(the opt-in real-CLI test), in 363 s. Commands had the command home as `HOME` and no login
+token in their environment. Writes in the operator's home and `/etc` failed read-only.
+`/run` was empty, Docker's socket was unreachable (curl exit 7), machine loopback port 22
+refused, and the registry returned 403 from the proxy without `allowedDomains`.
+`/tmp` exposed the Attempt, the proxy socket and the shared `/tmp/claude-<uid>` (252 entries).
+
+With the sandbox on, the row creates `<Attempt>/tmp` and passes it as
+`CLAUDE_CODE_TMPDIR`, so the CLI's command temporary directory belongs to the Attempt.
+With `allowLocalSockets`, `/tmp` remains hidden without an exception for the shared
+`/tmp/claude-<uid>`. The row's test verifies the override; its real-CLI effect awaits a run.
+
+**Socket path budget.** Linux allows 108 bytes; System's `socketPath` guard permits at most
+100. The update tests append 38 bytes (`/system-update-XXXXXX/h o'me/host.sock`) to
+`TMPDIR`, leaving 62 bytes for its effective value. The default Attempt root can be too long,
+especially with a CLI-added subdirectory; use the short `root: /tmp/sw` above and check the
+effective command `TMPDIR` for long step names, Attempt IDs or user IDs. Do not change
+`TMPDIR` inside a Worker to work around the limit.
+
+**What stays reachable.** Reading most of the disk, other projects included ([Known
+limits](#known-limits)); writing `/var/tmp` and the command home; a socket anywhere that is not
+hidden and that the operator may open, so name its directory in `denyRead` (the Codex row has no such field);
+a socket created after the row scans the machine's sockets, or one with a line break in its path,
+which the scan cannot read, can also escape that scan. The CLI itself
+and its Read and Edit tools are not in the sandbox.
+
+**Not tried with a real CLI**: Claude Code's Attempt-local `CLAUDE_CODE_TMPDIR`, including
+shared-directory hiding and the test suite under its longer paths; Codex's permission profile
+selected by `allowLocalSockets`, `commandHome` and this repository's tests. No real CLI was run
+to verify these changes. Qualify them on a Host of its own before relying on them.
 
 ### Seen with the real CLI
 
@@ -334,12 +455,12 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 - A Codex Worker has a web tool and a Claude Code Worker has none; whether a Worker
   may search the web is decided with the `research` Workflow.
 - With the sandbox on, the network is off unless `allowedDomains` names a domain, so
-  a Worker cannot install packages: dependencies come from the checkout or from a
-  store in `allowWrite`.
+  a Worker installs packages from a registry named there or from a store it may write
+  ([how](#work-on-this-repository-in-the-sandbox)).
 
 Not verified: that the env file removes the token itself and not only a stand-in
 variable, the wording of a five-hour limit (the weekly one was seen),
-`allowedDomains` with a real domain, macOS.
+`allowedDomains` with a real domain in the real CLI, macOS.
 
 ## The Codex row
 
@@ -383,7 +504,10 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | `command` | `codex` | The CLI. |
 | `timeoutMinutes` | `60` | The backstop for one Attempt. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. |
-| `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write`. |
+| `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write` without network access, which also refuses every socket. |
+| `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
+| `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. A permission profile takes the place of `-s`: it extends `:workspace` and denies the [directories of the machine's sockets](#sockets-in-the-sandbox), the Account's `home` and `/tmp`. |
+| `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory. |
 | `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins, one Worker each. |
 
@@ -402,8 +526,9 @@ no `auth.json` fails the Attempt as `signed-out` before the CLI is started. Noth
 `auth.json` is read by System.
 
 One run: `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config
-[-m <model>] -s <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> -`,
-with the prompt on stdin and `workerEnv()` plus `CODEX_HOME` as the environment. The
+[-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> -`,
+with the prompt on stdin and `workerEnv()` plus `CODEX_HOME` as the environment; `<sandbox>` is `-s`
+or, with `allowLocalSockets`, the `-c` overrides of a permission profile. The
 schema and the result file are in the Attempt directory, so they are not captured. The
 result is the content of the `-o` file once a turn completed; `blocked` fails the
 Attempt. Usage is `input_tokens` and `output_tokens` summed over every
