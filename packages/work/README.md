@@ -338,6 +338,21 @@ reason (no Verdict for a Check). Other failures still end the Work. A stored
 terminal event stays terminal. Publishing follows only a successful Work's final
 candidate, once, as described above.
 
+#### Replacing Workers
+
+`replaceWorkers(change)` runs a change that takes Workers out and registers others as
+one step. The Host uses it to apply an [edit of a Worker row](../host/README.md#edits-while-the-host-serves).
+
+- Until the change ends, `worker.list` and admission see the Workers from before it, and a
+  ready Worker step waits: `waiting` is `the Workers: an edit of their settings is being applied`.
+- A running Attempt goes on with the settings it started with, also when its Account is
+  removed. It is recorded, holds its Slot, counts against its login's limit if that login is
+  listed again, and is cancelled when the Host stops.
+- The Quota reading, a rest, a sign-out and the last use are kept for a `ref` that keeps its
+  login, and forgotten for any other. A new login under an old `ref` starts unasked.
+- Publishing goes on refusing text that holds a credential of a removed Account, until the
+  Host restarts, while `secrets()` still finds that credential.
+
 ## Workflows
 
 A Workflow is a file in `workflows/`, named `<id>.yml`:
