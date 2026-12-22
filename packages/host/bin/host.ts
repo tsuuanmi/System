@@ -161,7 +161,8 @@ if (!report.ready) {
   await ctx.fiber.dispose()
   process.exit(1)
 }
-// Every Worker is mounted before an overdue Schedule asks admission.
+// Every Worker is mounted before a step fails for want of one, and before an overdue Schedule asks admission.
+ctx.work.rowsMounted()
 ctx.schedule.start()
 // A scratch Host has no settings file to follow: it keeps what it booted with.
 const settings = scratch ? undefined : followSettings(ctx, PROFILE, join(home, 'cordis.patch.yml'), overrides)

@@ -616,9 +616,10 @@ window has no reset time or one that has passed, gives no preference for its wee
 
 A Worker may offer a capability only as a **stand-by** (`standby` on the Worker port, beside
 `capabilities`; the [website rows](../website/README.md#the-rows) have the setting). A
-stand-by Worker takes a step only when every regular Worker for it has been tried in this
-step or is `over`, `signed-out` or `resting`. A regular Worker that is merely busy is waited
-for, and once it can work again it is chosen again. A regular Worker the step may not go to (its login
+stand-by Worker takes a step only when every regular Worker for it is `over`, `signed-out` or
+`resting`, is not asked again for this step, or is busy and already had an Attempt of it. A regular
+Worker never asked for the step that is merely busy is waited for. One already asked that may be asked
+[once more](#waiting-for-a-worker-to-be-back) comes before a stand-by only while it is idle. A regular Worker the step may not go to (its login
 wrote the change under review, or its provider answered another step with the same
 capability, as below) is not waited for. When only stand-by Workers offer a capability they
 are used, and admission accepts the Work. What a pool does with them is under [Lanes](#lanes).
@@ -670,6 +671,10 @@ An Attempt that ended `too-long` is the Worker's own reason in the parentheses, 
 `muse-website/1 (the text is too long for Muse: 70102 bytes as muse-cli sends it (68626 bytes of UTF-8), at most 64511; nothing was sent)`,
 and another Worker of that provider is `muse-website/2 (the text is too long for muse-website, as muse-website/1 said)`.
 With no capable Worker registered the step waits for one.
+Rows mount one after another when the Host starts, so no step fails or drops out of its pool for want of a Worker
+before `rowsMounted()`, which the Host calls once every row is mounted and which starts a pass of the lane. Until
+then a step goes to a Worker already registered as at any other time. A Host with a row that did not mount
+[does not serve](../host/README.md#use), and leaves such a step as it is for the next start.
 A `review` step passes over any Worker whose login wrote the change under review.
 
 Steps of one Work that ask for the same capability are answered by Workers of
@@ -716,7 +721,7 @@ when it is (a window without a reset time, a refused login), the Work fails at o
 A Worker whose Attempt of the step ended `quota` or `overloaded` is asked once more when it is back; after a second
 such Attempt it is not asked again for the step. One that ended `signed-out` or `too-long`, or was stopped, is not asked again.
 
-A restart keeps what the record says: the time the step became ready, the Attempts that count against a second try, and a
+A restart keeps the wait, in whatever order the Workers register, and what the record says: the time the step became ready, the Attempts that count against a second try, and a
 rest, read back from the Attempts that ended `overloaded`. The rest of what [Routing](#routing) learned is lost. The Claude
 Code Worker of a listed Account and the Codex Worker can be asked their quota (`quota` on the Worker port); the Claude Code
 Worker on the operator's own login and the website Workers cannot. After the start:

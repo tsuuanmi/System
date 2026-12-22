@@ -73,6 +73,8 @@ export interface WorkService extends Registry {
    * `ref` keeps its login. Running Attempts go on.
    */
   replaceWorkers(change: () => Promise<void>): Promise<void>
+  /** Every row is mounted, so no Worker is still to register: from now on a step with no Worker left fails for want of one. */
+  rowsMounted(): void
   /** The registered Workers, in the order they registered, with what routing knows about each. */
   workers(): Result<'worker.list'>['workers']
   /** The Accounts of the registered Workers that have an email, each website asked now. */
@@ -183,6 +185,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   let workers: readonly Worker[] = []
   /** The Workers registered once the replacement in progress ends. */
   let staged: readonly Worker[] | undefined
+  /** Whether every row is mounted: rows register one after another, so before that a Worker the record needs may only be late. */
+  let complete = false
   /** Workers whose Account an edit took out: a Work they wrote for may still be published, so their credentials stay guarded. */
   let retired: readonly Worker[] = []
   let checkRunner: Checker | undefined
@@ -310,8 +314,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return last?.worker !== undefined && (last.status === 'succeeded' || last.status === 'running') ? [[providerOf(last.worker), id] as const] : []
     }))
     const barred = barredFor(work, move)
-    const fresh = candidates(move.capabilities, move.tried, barred, new Map([...taken, ...refused])).find(worker => taken.size < min || !busy(worker))
-    const [any] = candidates(move.capabilities, move.tried, barred, refused)
+    const fresh = candidates(work, move, barred, new Map([...taken, ...refused])).find(worker => taken.size < min || !busy(worker))
+    const [any] = candidates(work, move, barred, refused)
     if (!fresh || !any) return new Map()
     return !standsBy(fresh, move.capabilities) || standsBy(any, move.capabilities) ? taken : new Map()
   }
@@ -339,13 +343,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     )
   /**
    * The Workers that can take a step, best first: a week about to reset, then the most headroom, then blind ones; never one over, signed out, or that already tried.
-   * Stand-by Workers only when no regular one, idle or busy, is among them.
+   * Stand-by Workers only when no regular one is among them that is idle, or busy and not asked for this step yet.
    */
-  const candidates = (required: readonly string[], tried: readonly string[] = [], barred: readonly string[] = [], passed: ReadonlyMap<string, string> = new Map()): Worker[] => {
-    const { order } = rank(capable(required, barred, passed))
-    const left = order.filter((ref) => !tried.includes(ref)).map((ref) => workers.find((worker) => worker.ref === ref)!)
-    const regular = left.filter((worker) => !standsBy(worker, required))
-    return regular.length > 0 ? regular : left
+  const candidates = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, barred: readonly string[], passed: ReadonlyMap<string, string>): Worker[] => {
+    const { order } = rank(capable(move.capabilities, barred, passed))
+    const left = order.filter((ref) => !move.tried.includes(ref)).map((ref) => workers.find((worker) => worker.ref === ref)!)
+    const regular = left.filter((worker) => !standsBy(worker, move.capabilities))
+    const asked = work.view.steps.find((step) => step.id === move.step)!.attempts.map((attempt) => attempt.worker)
+    return regular.some((worker) => !asked.includes(worker.ref) || !busy(worker)) ? regular : left
   }
 
   /** When a Worker that takes no step now can take one again, by what is known; undefined when nobody can say. */
@@ -371,7 +376,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    */
   const awaited = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): { ref: string; step: string; at: number } | undefined => {
     if (inPool(work.admitted.workflow, move.step)) return undefined
-    if (candidates(move.capabilities, move.tried, barredFor(work, move), passedOver(work, move)).length > 0) return undefined
+    if (candidates(work, move, barredFor(work, move), passedOver(work, move)).length > 0) return undefined
     const [first] = returns(work, move)
     return first && first.at <= Date.parse(readySince(table.get(work.view.id)!, move.step)) + RETURN_MS ? { ref: first.worker.ref, step: move.step, at: first.at } : undefined
   }
@@ -623,7 +628,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const passed = passedOver(work, move)
     const eligible = capable(move.capabilities, barred, passed).filter(worker => !move.tried.includes(worker.ref))
     if (capable(move.capabilities).length === 0) return `a Worker with ${move.capabilities.join(', ')}: none is registered`
-    const best = candidates(move.capabilities, move.tried, barred, passed)
+    const best = candidates(work, move, barred, passed)
     if (eligible.some(busy) && best.every(busy) && (best.length > 0 || !awaited(work, move))) {
       const full = new Map((best.length > 0 ? best : eligible.filter(busy)).map(worker => [login(worker), worker]))
       return `an Account: ${[...full.values()].map(worker => {
@@ -698,7 +703,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           if (workers !== before) return true
           const passed = passedOver(work, move)
           // The login running the fewest Attempts first; the sort is stable, so ties keep the order of the ranking.
-          const [worker] = candidates(move.capabilities, move.tried, barred, passed).filter(worker => !busy(worker))
+          const [worker] = candidates(work, move, barred, passed).filter(worker => !busy(worker))
             .map(worker => ({ worker, running: loginAttempts(worker).length }))
             .sort((a, b) => a.running - b.running)
             .map(one => one.worker)
@@ -717,6 +722,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             wakeAtReturn(work, move)
             continue
           }
+          // A Worker that could take the step, or that it waits for, may be of a row still to mount.
+          if (!complete) continue
           // The Work ends once its other steps have ended; a pool member's step fails then, and the pool may go on without it.
           if (work.view.steps.some(step => step.state === 'running')) continue
           const step = work.view.steps.find(candidate => candidate.id === move.step)!
@@ -1169,6 +1176,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         settleRequested = true
         kick()
       }
+    },
+    rowsMounted() {
+      complete = true
+      kick()
     },
     registerCheck(runner) {
       if (checkRunner) throw new Error('a Check runner is already registered; a Host has one')

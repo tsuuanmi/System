@@ -219,6 +219,10 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
     ],
   )
   assert.deepEqual(attempts(await run('Add sum once more.', ['token-one'])), [['claude-code/2', 'succeeded', undefined]], 'no Attempt is spent on the Account known to be out of quota')
+
+  const none = await run('Add sum with no quota left.', ['token-one', 'token-two'])
+  assert.deepEqual([none.status, attempts(none)], ['failed', [['claude-code/2', 'failed', 'quota']]])
+  assert.match(none.reason ?? '', /^step implement failed: no Worker is left for develop\.implement: claude-code\/1 \(over .*\), claude-code\/2 \(out of quota\)$/)
 })
 
 test('a candidate that fails the Check is not integrated: the Work fails and no branch is made', { timeout: 240_000 }, async (t) => {
