@@ -172,12 +172,15 @@ where nothing can run:
 2. Write `cordis.patch.yml` in `<copy-home>` with `disabled: true` for the row of
    every Runtime, every website, `checks` and `verifiers`. Copy neither the operator's settings nor the credentials.
    **A Host continues the unfinished Works of its store**, so with Workers on the copy
-   the same Work would run twice. Take the copy when no Work that changes a
-   repository is unfinished: its last moves need no Worker.
+   the same Work would run twice. It also publishes at boot, without any Worker,
+   a succeeded Work that has something to publish and no recorded try. So take
+   the copy only while `system host status` shows `works.running` 0, which counts
+   publication tries in flight, and let nothing be submitted, by you or a
+   Schedule, until the copy is made: each entry under `schedules` there shows no
+   `reason` and a `nextAt` that is still ahead when the copy is done.
 3. From a worktree at the commit, `SYSTEM_HOME=<copy-home> pnpm host serve`. Then
    `SYSTEM_HOME=<copy-home> pnpm --silent system host status` is `ready` and counts the Works of the installed
-   Host, and `system work list` and `work show` read them. A Work that was running
-   stays so, with its Attempt under `unconfirmed`.
+   Host, and `system work list` and `work show` read them.
 4. Stop that Host by its process ID and remove `<copy-home>`.
 
 This reads the records. It does not read the attachments, and it does not show that
