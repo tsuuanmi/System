@@ -103,6 +103,19 @@ function pageText(body: string): string {
     limits: { maxInputLength: pageSizeLimit },
   }).replace(/\s+/g, ' ').trim()
 }
+/** The header's encoding, else the one a `meta` element of an HTML page declares in its first 1024 bytes, else UTF-8. */
+function decodePage(bytes: Buffer, contentType: string, html: boolean): string {
+  let label = contentType.match(/;\s*charset\s*=\s*["']?([^"';\s]+)/i)?.[1]
+  if (!label && html) {
+    const head = bytes.subarray(0, 1024).toString('latin1').replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+    label = head.match(/<meta\b[^>]*?[\s"';/]charset\s*=\s*["']?\s*([^\s"';/>]+)/i)?.[1]
+    // Bytes that spell out a `meta` element are not UTF-16.
+    if (/^utf-16/i.test(label ?? '')) label = undefined
+  }
+  let decoder: TextDecoder | undefined
+  try { if (label) decoder = new TextDecoder(label, { ignoreBOM: true }) } catch { /* A label nobody knows. */ }
+  return decoder ? decoder.decode(bytes) : bytes.toString('utf8')
+}
 function normalize(text: string): string {
   return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[\s`*|[\]]/g, '')
 }
@@ -154,7 +167,7 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           if (size > pageSizeLimit) { response.body.destroy(); return { reason: 'page too large' } }
           chunks.push(Buffer.from(chunk))
         }
-        const body = Buffer.concat(chunks).toString('utf8')
+        const body = decodePage(Buffer.concat(chunks), String(response.headers['content-type'] ?? ''), type === 'text/html')
         const text = type === 'text/html' ? pageText(body) : body.replace(/\s+/g, ' ').trim()
         // The length is tested first: a pattern never runs on a long string.
         if (type === 'text/html' && text.length <= 300 && (
