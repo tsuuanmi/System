@@ -25,15 +25,22 @@ function unreportedOf(report: Result<'work.report'>, source: string): Measuremen
   }
 }
 
-/** Why Questions failed: the Schedules with a failure and the classes of their failed Works, as counts, so it stays short. */
+/** Why Questions failed: the Schedules with a failure and the classes of their failed Works, with the steps at which those of class `other` failed, as counts, so it stays short. */
 function whyOf(schedules: Result<'work.report'>['schedules'], field: 'unanswered' | 'firstFailures'): string {
   const failing = schedules.filter(schedule => schedule.firstFailures + schedule.failedPendingQuestions > 0 || Object.keys(schedule.failures ?? {}).length > 0)
   if (failing.length === 0) return ''
   const bySchedule = `; ${field} by Schedule: ${failing.map(schedule => `${schedule.name} ${schedule[field]} of ${schedule.questionsEnded} ended`).join(', ')}`
   if (failing.some(schedule => !schedule.failures)) return `${bySchedule}; the Host does not report the classes of failure`
-  const classes = new Map<string, number>()
-  for (const [kind, works] of failing.flatMap(schedule => Object.entries(schedule.failures!))) classes.set(kind, (classes.get(kind) ?? 0) + works)
-  return `${bySchedule}; failed Works of the Schedules by class: ${[...classes].sort().map(([kind, works]) => `${kind} ${works}`).join(', ')}`
+  const summed = (counts: Array<Record<string, number>>) => {
+    const sums = new Map<string, number>()
+    for (const [name, works] of counts.flatMap(Object.entries<number>)) sums.set(name, (sums.get(name) ?? 0) + works)
+    return [...sums].sort().map(([name, works]) => `${name} ${works}`).join(', ')
+  }
+  const byClass = `${bySchedule}; failed Works of the Schedules by class: ${summed(failing.map(schedule => schedule.failures!))}`
+  const others = failing.filter(schedule => schedule.failures!.other)
+  if (others.length === 0) return byClass
+  if (others.some(schedule => !schedule.otherSteps)) return `${byClass}; the Host does not report the steps of other`
+  return `${byClass}; other at ${summed(others.map(schedule => schedule.otherSteps!))}`
 }
 
 /**

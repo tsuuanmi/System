@@ -187,8 +187,9 @@ The source of a value also says why: for each Schedule with a failed Work in the
 window, its `unanswered` or `firstFailures` of the Questions that ended, and the failed
 Works of those Schedules, retries included, counted by the
 [report's classes](../../docs/operations/work-and-clients.md#read-the-report).
+Those of the class `other` are counted again by the step at which they failed.
 It names no Work, so it stays one short line however many failed; `work.report` lists their IDs.
-A Host that does not report the classes is said so in the source.
+A Host that does not report the classes or those steps is said so in the source.
 A pending Question is in neither percentage. A failed first Work without a retry
 counts as ended, failed first and unanswered once a first Work of a later Firing
 of the same Schedule exists, even outside the window; until then it stays pending.
