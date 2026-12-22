@@ -573,12 +573,16 @@ test('while Workers are replaced a ready step waits, and what is known of an Acc
   })
   const states = () => Object.fromEntries(work.workers().map(worker => [worker.ref, worker.state]))
   unregister.worker()
-  let remove = [port('kept/1', 'kept'), port('moved/1', 'old-login'), port('able/1', 'able')]
+  let remove = [port('kept/1', 'kept'), port('moved/1', 'old-login'), port('full/1', 'full'), port('tired/1', 'tired'), port('able/1', 'able')]
   try {
     quotas.set('kept', async () => ({ unavailable: 'signed-out' }))
     quotas.set('old-login', async () => ({ unavailable: 'signed-out' }))
+    quotas.set('full', async () => ({ unavailable: 'quota' }))
+    const succeed = behave.worker
+    behave.worker = (request, ref) => ref === 'tired/1' ? Promise.resolve({ status: 'failed', unavailable: 'overloaded' }) : succeed(request, ref)
     assert.equal((await finished((await submit()).work)).status, 'succeeded')
-    assert.deepEqual(states(), { 'kept/1': 'signed-out', 'moved/1': 'signed-out', 'able/1': 'blind' })
+    const marked = { 'kept/1': 'signed-out', 'full/1': 'over', 'tired/1': 'resting', 'able/1': 'blind' }
+    assert.deepEqual(states(), { ...marked, 'moved/1': 'signed-out' })
 
     // The step becomes ready in the gap: every Worker is out and none is in yet.
     let ready = ''
@@ -587,9 +591,9 @@ test('while Workers are replaced a ready step waits, and what is known of an Acc
       ready = (await submit()).work
       await new Promise(done => setTimeout(done, 50))
       assert.deepEqual([work.show(ready)?.status, work.show(ready)?.waiting], ['running', 'the Workers: an edit of their settings is being applied'])
-      remove = [port('kept/1', 'kept'), port('moved/1', 'new-login'), port('able/1', 'able')]
+      remove = [port('kept/1', 'kept'), port('moved/1', 'new-login'), port('full/1', 'full'), port('tired/1', 'tired'), port('able/1', 'able')]
     })
-    assert.deepEqual(states(), { 'kept/1': 'signed-out', 'moved/1': 'blind', 'able/1': 'blind' })
+    assert.deepEqual(states(), { ...marked, 'moved/1': 'blind' })
     assert.equal((await finished(ready)).status, 'succeeded')
 
     // The last Worker leaves while it is asked for its quota: the step waits for a Worker instead of failing.

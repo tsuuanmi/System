@@ -38,6 +38,8 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
   const initial = composition(profile, bootPatches)
   /** The config of each row an edit changed since the boot. */
   let applied = new Map<string, unknown>()
+  /** The rows whose put-back failed: what they run is not known, so no config in the file counts as theirs. */
+  const unknown = new Set<string>()
   let state: Settings = { pendingRestart: [] }
   let read: string | undefined
   let seen: string | undefined
@@ -52,9 +54,12 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
     applied = new Map(before).set(id, config)
     try {
       await run()
+      unknown.delete(id)
     } catch (error) {
       applied = new Map(before).set(id, before.has(id) ? before.get(id) : initial.get(id)!.config)
+      unknown.add(id)
       await run()
+      unknown.delete(id)
       throw error
     }
   }
@@ -100,7 +105,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       const refused: string[] = []
       for (const [id, row] of desired) {
         if (!appliesLive(row) || pendingRestart.includes(id)) continue
-        if (isDeepStrictEqual(applied.has(id) ? applied.get(id) : initial.get(id)!.config, row.config)) continue
+        if (!unknown.has(id) && isDeepStrictEqual(applied.has(id) ? applied.get(id) : initial.get(id)!.config, row.config)) continue
         try {
           await apply(row)
         } catch (error) {

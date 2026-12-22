@@ -3,7 +3,7 @@
  * Stands in for the `claude` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
  * `mode` is what to do (edit, write, text, noop, blocked, exit3, hang, quota, signedout, nostructured), `quotaTokens` the logins that are out
  * of quota whatever the mode, `hangTokens` the logins that hang, `out` a file to write what the CLI saw
- * (argv, environment, prompt, working directory, the settings file it was given), `until` a file the mode `write` waits for.
+ * (argv, environment, prompt, working directory, the settings file it was given), `until` a file the mode `write` waits for, for two minutes at most.
  * It prints stream-json events like the real CLI, ending with a `result` event.
  */
 import { spawn, spawnSync } from 'node:child_process'
@@ -79,7 +79,10 @@ switch (mode) {
     break
   case 'write':
     if (plan.delayMs) await new Promise(done => setTimeout(done, plan.delayMs))
-    while (plan.until && !existsSync(plan.until)) await new Promise(done => setTimeout(done, 50))
+    // Bounded, so that a test that never writes the file leaves no process behind.
+    for (const deadline = Date.now() + 120_000; plan.until && !existsSync(plan.until); await new Promise(done => setTimeout(done, 50))) {
+      if (Date.now() > deadline) throw new Error(`${plan.until} did not appear`)
+    }
     // The files a test names, as a Worker carrying out its Task would leave them.
     for (const [path, content] of Object.entries(plan.files)) writeFileSync(path, content)
     result({ structured_output: { status: 'done', reason: `wrote ${Object.keys(plan.files).join(', ')}` } })

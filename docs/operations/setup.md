@@ -389,6 +389,24 @@ Muse is a personal agent: whatever apps the Account has connected (mail,
 calendars, payments) it can act on, and a Task's text reaches it. Use an Account
 with no connected apps.
 
+### Renew a login
+
+Store the new token or cookie under the same credential name, or sign in again into
+the same directory. An Account that carries no mark uses it from its next Attempt.
+An Account already marked stays marked: `signed-out` for 10 minutes, `over` (out of
+quota) for 30 minutes or until its window resets if that is sooner, and for a
+Worker that cannot say its quota, such as a website one, until the reset, 5 hours
+when the service gave none. Meanwhile a step goes to another capable Account or
+waits while one is busy; with none left the step fails, and a failed step ends its
+Work unless a pool can go on without it.
+
+To use the login sooner, remove the Account from its row in `cordis.patch.yml` and
+add it back, as two edits: save the removal, see that `system worker list` no
+longer names the Account, then save it again. Editing another Account keeps the
+mark. While the `claude-code` row lists no Account, its steps can go to your own
+login. The [host README](../../packages/host/README.md#edits-while-the-host-serves)
+states what an edit keeps.
+
 ## Give a Project its Memory
 
 For the name chosen in [Add a Project](#add-a-project), put what every Worker

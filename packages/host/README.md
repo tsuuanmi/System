@@ -163,7 +163,24 @@ edit goes on with the config it has, and the other rows of the same file still a
 that cannot be read as patches changes nothing. As at a boot, a credential name that
 `.credentials.yaml` does not hold is no refusal: the Account is listed, and is
 `signed-out` once it is asked. The `credentials` row follows that file itself, so a
-token stored while the Host serves is used by the next Attempt.
+token stored while the Host serves is used by the next Attempt of an Account that
+takes steps.
+
+A login renewed under the same credential name clears no mark: the Host goes on
+believing what it [learned of the Account](../work/README.md#routing), and an edit of
+another Account keeps it.
+
+| Mark | Believed | The Account is asked or tried again |
+| --- | --- | --- |
+| `signed-out` | 10 minutes | By the first step routed to it after that. |
+| `over` (out of quota) | 30 minutes, or until its window resets if that is sooner | By the first step routed to it after that. |
+| `over`, of a Worker that cannot say its quota (the website rows, and Claude Code on your own login) | Until its window resets: 5 hours when the service gave none | By the first step routed to it after that. |
+
+Meanwhile a step goes to another capable Account, or waits while one is busy. With
+none left the step fails, and a failed step ends its Work unless a pool can go on
+without it. To clear the mark sooner, remove the Account from its row and add it
+back, as two edits: save the removal, see that `system worker list` no longer names
+the Account, then save it again. A Host restart clears every mark too.
 
 The Host stops the Schedules and waits for their pending admissions before it replaces
 the `schedule` row. The Workers of a Worker row are

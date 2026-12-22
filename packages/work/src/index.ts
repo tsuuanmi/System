@@ -558,8 +558,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           const idle = capable(move.capabilities, barred, passed).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
           await refresh(idle)
           if (stopping.signal.aborted) continue
-          // The Workers changed while they were asked: decide again.
-          if (staged || workers !== before) return true
+          // The Workers are being replaced, and the end of that wakes the lane; or they were while asked: decide again.
+          if (staged) continue
+          if (workers !== before) return true
           // The login running the fewest Attempts first; the sort is stable, so ties keep the order of the ranking.
           const [worker] = candidates(move.capabilities, move.tried, barred, passed).filter(worker => !busy(worker))
             .map(worker => ({ worker, running: loginAttempts(worker).length }))

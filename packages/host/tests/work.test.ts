@@ -643,12 +643,20 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
 
   // An Account whose credential is as new as the Account takes the next step.
   tokens('TOKEN_ONE', 'TOKEN_TWO')
-  save([one, two])
-  await until(lists('claude-code/1', 'claude-code/2'), 'the new Account is not listed')
+  const unset = { ref: 'claude-code/3', tokenRef: 'TOKEN_NONE' }
+  save([one, two, unset])
+  await until(lists('claude-code/1', 'claude-code/2', 'claude-code/3'), 'the new Accounts are not listed')
   assert.deepEqual(await settings(), { pendingRestart: [] })
   const second = await submit('Use the new Account.', { out: join(dir, 'second.json') })
   assert.equal((await finished(home, second)).steps[0]!.attempts[0]!.worker, 'claude-code/2')
   assert.equal(JSON.parse(readFileSync(join(dir, 'second.json'), 'utf8')).env.CLAUDE_CODE_OAUTH_TOKEN, 'value-of-TOKEN_TWO')
+
+  // Asked for that step, the Account with no stored credential is signed out; an edit of another Account keeps that.
+  const account = async (ref: string) => (await call(socketPath(home), 'worker.list', {})).workers.find(worker => worker.ref === ref)!
+  assert.equal((await account(unset.ref)).state, 'signed-out')
+  save([one, { ...two, models: { economy: 'haiku' } }, unset])
+  await until(async () => (await account(two.ref)).capabilities.includes('tier.economy'), 'the changed Account is not listed')
+  assert.equal((await account(unset.ref)).state, 'signed-out')
 
   // The Account of the running Attempt leaves, and comes back as full as it was.
   save([two])

@@ -580,6 +580,16 @@ registerHooks({ resolve(specifier, context, next) {
 
   const eventsPath = join(home, 'settings-events.jsonl')
   const events = (): { event: string; key?: string; work?: string }[] => readFileSync(eventsPath, 'utf8').trim().split('\n').map(line => JSON.parse(line))
+  // When the put-back fails too, what the row runs is not known: the config of before is reconciled when the file has it again.
+  const reconciles = () => events().filter(event => event.event === 'reconcile').length
+  const failed = reconciles()
+  writeFileSync(join(home, 'fail-reconcile'), 'twice')
+  changed.find((row: { id: string }) => row.id === 'schedule').config.schedules[0].at = 'monthly'
+  writeFileSync(patchPath, JSON.stringify(changed))
+  await waitFor(() => reconciles() === failed + 2, 'the edit and the put-back are both tried')
+  writeFileSync(patchPath, good)
+  await waitFor(s => s.settings?.reason === undefined, 'the config of before is accepted')
+  assert.equal(reconciles(), failed + 3, 'the row is reconciled to the config of before')
   const beforePending = JSON.parse(readFileSync(state, 'utf8'))
   const count = (await call(socketPath(home), 'work.list', {})).works.length
   const hold = join(home, 'hold-admission')
