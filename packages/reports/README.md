@@ -1,0 +1,167 @@
+# reports
+
+One command that carries the results of research Topics into private repositories on
+GitHub, with one pull request a Topic. Each run asks the [Questions](../../GLOSSARY.md)
+that were never asked, writes the results the repository does not hold yet, and ends.
+A timer runs it every few minutes. It is a client of the running Host, through the
+operations of [`api`](../api/README.md), and holds no state of its own.
+
+The repository is not a workspace of the Host, so no Worker gets a checkout of it. For
+results as comments on a workspace's pull request, use
+[a round](../../docs/operations/work-and-clients.md#follow-research-on-a-round).
+
+## Settings
+
+`<Host home>/reports.yml` is a list of entries. Every field is required and an unknown
+one is refused:
+
+```yaml
+- project: garden             # an approved workspace: its Memory goes with each Question
+  schedule: weekly            # the directory of the Questions
+  repository: example/answers # owner/name on GitHub, private
+  base: main                  # the branch the pull requests target
+  directory: notes/topics     # where the Topics are, inside the repository
+  page: known.md              # a Topic's page
+  reports: reports            # a Topic's directory of reports, one file a day
+```
+
+A name in a path holds letters, digits, `.`, `_` and `-`, and starts with no dot.
+
+## Questions
+
+A Question is a `research` Task in
+`<Host home>/projects/<project>/schedules/<schedule>/`, named `<topic>--<question>.yml`.
+Both names are lowercase letters, digits and single hyphens; any other name is refused
+by name. A new file adds a Question, and a Topic with it, with no other edit. The
+directory is the one a [Schedule](../schedule/README.md#settings-and-questions) of that
+name asks from in turn, so one Schedule can carry many Topics. The command does not need
+the Schedule to exist.
+
+- **Asked once.** A Question whose present Task no `research` Work of the Project was
+  given, by this command, a Schedule or a person, is submitted under the key
+  `reports/<project>/<file>/<SHA-256 of the file>`. A run that repeats the request finds
+  the same Work. A change to the Task asks again; a change to a comment in the file does
+  not. A Schedule's `round` is not counted as a change. Asking again later, or after a
+  failure, is the Schedule's.
+- **Whose result.** A succeeded `research` Work of the Project belongs to the Question
+  whose `title` its Task has. Two files with one title are ambiguous: the second is
+  refused. A replay is no result.
+
+## What it writes
+
+For each Topic, only inside `<directory>/<topic>/`:
+
+| File | The command's part |
+| --- | --- |
+| `<reports>/<YYYY-MM-DD>.md` | One part for each Question, with that day's newest result |
+| `<page>` | One part for each Question, with its newest result |
+
+A part gives the Question's title, the day, the Work ID and the result as the Host stored
+it, with its citation block. One thing is changed: a line of a result that starts, after
+any spaces, as one of the markers below gets a backslash before its `<`, so
+`<!-- /system:results 1 -->` is written `\<!-- /system:results 1 -->` and ends nothing.
+A result's day is the day its Work was admitted, in the time zone of the machine that runs
+the command. A running or failed Work writes nothing.
+
+**The markers.** The command owns what is between these two lines and nothing else:
+
+```text
+<!-- system:results 3f9a0c12be47 -->
+<!-- /system:results 3f9a0c12be47 -->
+```
+
+Text outside them is kept as it is. A file without them gets them at its end. To choose
+the place on a page, write the two lines there yourself, with any one word of letters and
+digits in both. Inside, `system:result <question> <Work ID>` opens each Question's part,
+and `system:written` on the page lists every Work written for the Topic, which is how the
+next run knows what the repository holds. The part of a Question whose file is gone stays.
+
+**A refused file.** The marker lines of a file must be exactly one whole part: one opening,
+one closing with the same word, and whole Questions between them. Any other file is refused
+by name and left alone, and nothing is written for its Topic until a person mends it: a
+marker that is missing, doubled or indented, a second part, or an example of the markers on
+lines of their own. An example inside a line of text is no marker.
+
+A part inside a fenced block, of backticks or tildes, is an example and never the command's:
+the file is refused. So is a file without markers that ends inside an unclosed fence, where
+an added part would land. A closing fence is at least as long as its opening, and a fence
+written inside an HTML comment is none. What a result leaves open inside the part does not
+count.
+
+**The branch.** A Topic's branches are `research/<topic>`, then `research/<topic>.2`, `.3`
+and so on. Each has one pull request:
+
+| State | A new result |
+| --- | --- |
+| A pull request of the series is open | One more commit on its branch, on top of what a person pushed. With several open, the newest one |
+| Every pull request of the series was merged or closed | Their branches are finished: the command never moves them, whether they are kept, pushed to or deleted. The next branch of the series starts at the present tip of `base` with one commit, and a pull request is opened. It also brings the results that `base` lacks, such as those of a pull request closed without a merge |
+| The next branch of the series exists and had no pull request | It is a run that stopped half way, or a person's work: the commit goes on top, and a pull request is opened |
+
+With no pull request of the series open, nothing is written or opened unless there is a
+result that neither `base` nor any closed pull request of the series holds. With one open, a
+run writes what its branch does not hold: an older pull request reopened after a later one
+was merged gets a commit with results that `base` already has. A person's text on a finished
+branch stays there and is not carried to the next.
+
+The command asks a pull request's state just before it moves the branch, and GitHub cannot
+make the two one step: one closed or merged in that moment still gets the commit, and one
+reopened during a run can leave two of the series open.
+
+## What it never does
+
+- Write to a repository that is not private. It asks GitHub before each write and stops
+  when the answer is missing, `public` or `internal`.
+- Read, list or write a file outside the Topic's directory, or make a clone. It calls the
+  GitHub REST API through `gh api`.
+- Force a push, delete a branch, or merge, close or approve a pull request.
+- Mention anyone: the pull request's text is fixed words with the Topic's name. GitHub
+  still tells people who watch the repository about a new pull request.
+- Judge a result, compare two answers or run a model.
+
+## Run it
+
+```sh
+node ~/.system/current/packages/reports/bin/reports.ts
+```
+
+It needs a serving Host in `SYSTEM_HOME` (default `~/.system`) and `gh` on the `PATH`,
+signed in to an account that may write to the repositories. It prints one line for each
+Question asked and each pull request written. Each failure is one line on stderr, and the
+exit status is then 1; other Questions, Topics and entries are still carried. Two runs at
+once do no harm: GitHub refuses the later move of a branch, that run says so, and the next
+run does the rest. A run that finds its pull request closed before the move leaves the branch as
+it was, and the next run opens another.
+
+To run it from a systemd user timer, write the two units, with the `PATH` that finds
+`node` and `gh` on your machine:
+
+```ini
+# ~/.config/systemd/user/system-reports.service
+[Service]
+Type=oneshot
+Environment=PATH=/path/to/node/bin:/path/to/gh/bin:/usr/bin:/bin
+ExecStart=/path/to/node/bin/node %h/.system/current/packages/reports/bin/reports.ts
+
+# ~/.config/systemd/user/system-reports.timer
+[Timer]
+OnCalendar=*:0/5
+[Install]
+WantedBy=timers.target
+```
+
+Then `systemctl --user daemon-reload` and
+`systemctl --user enable --now system-reports.timer`. Failures are in
+`journalctl --user -u system-reports`. systemd does not start a second run while one is
+still going.
+
+**Limit.** Each run opens every `research` Work of the Projects in its settings, and the
+Host asks GitHub about each of those that has a pull request, such as a round. It also lists
+the pull requests of each repository, 100 a call. With many of either, run the timer less
+often. A Host whose `work.list` names no Workflow is refused, because what was asked is then
+not known.
+
+## Tests
+
+`tests/reports.test.ts` runs the real entry as a child process against a stand-in Host on
+a real socket in a temporary `SYSTEM_HOME`, and a stand-in `gh` that answers the REST
+calls from a bare git repository. No test calls GitHub.

@@ -135,6 +135,13 @@ under its Question and Work ID), and optionally `context` and `constraints`. It 
 `--project` the Project's Memory, can go to outside websites, so put nothing private or sensitive in it. The result is
 the sorted text. It settles nothing that only the code can: the Worker is asked to mark such a finding as one to check, for `investigate`.
 
+### Read results in a repository of your own
+
+To read the results of many Topics as files, on one pull request a Topic in a private repository that is no
+workspace of the Host, list the repository in `reports.yml` in the Host home, name the Questions
+`<topic>--<question>.yml` and run the [`reports` command](../../packages/reports/README.md) from a timer.
+Read the pull request, edit it outside the markers if you like, and merge or close it yourself.
+
 ### Follow research on a round
 
 Research on one Topic, asked by a Schedule one Question a Work, is followed on one pull request: a Round. A Topic that serves a decision is closed when the decision is taken; one that watches something System depends on stays open. A

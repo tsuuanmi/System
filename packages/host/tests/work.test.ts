@@ -145,6 +145,9 @@ test('a client submits a Task through MCP: a Worker changes a worktree, the Chec
   assert.deepEqual((await later.call('work_submit', { repository: repo, task: instructions })).structuredContent, { ...receipt, status: 'succeeded', duplicate: true }, 'the same request finds its Work')
   // The command line offers the same operations on the same Host.
   assert.deepEqual(JSON.parse(system(home, 'work', 'show', '--work', receipt.work).stdout), view)
+  const listed = { works: [{ id: view.id, status: 'succeeded', workflow: 'development', project: 'repo', repository: repo, admittedAt: view.admittedAt }] }
+  assert.deepEqual(JSON.parse(system(home, 'work', 'list').stdout), listed)
+  assert.deepEqual((await later.call('work_list', {})).structuredContent, listed)
   assert.deepEqual(JSON.parse(JSON.parse(system(home, 'artifact.read', '--artifact', view.task).stdout).text), instructions)
   assert.deepEqual(view.steps[0]!.attempts[0]!.report?.criteria, criteria)
   let previous = -1

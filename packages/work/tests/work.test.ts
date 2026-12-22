@@ -185,7 +185,8 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(await read(attempt.log), 'worker output\n')
   assert.equal(await read(attempt.prompt), `prompt for ${view.id}.implement.1\n`)
   assert.equal(await read(view.check?.stdout), 'ok\n')
-  assert.deepEqual(work.list()[0], { id: view.id, status: 'succeeded', repository: repo, admittedAt: view.admittedAt })
+  assert.deepEqual(work.list()[0], { id: view.id, status: 'succeeded', workflow: 'development', project: view.project, repository: repo, admittedAt: view.admittedAt })
+  assert.ok(view.project)
 })
 
 test('a Project\'s Memory is pinned at admission, bounded, and given to every Attempt; no file is no Memory', async () => {
