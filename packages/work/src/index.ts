@@ -189,16 +189,39 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const outcomes: (() => Promise<unknown>)[] = []
   let settleRequested = true
 
+  /** What each stored record folds to. The storage replaces a record and never changes it, so its state stands as long as it does; nobody changes a state. */
+  const folded = new WeakMap<WorkRecord, WorkState>()
+  const stateOf = (record: WorkRecord): WorkState => {
+    let work = folded.get(record)
+    if (!work) folded.set(record, (work = fold(record)))
+    return work
+  }
   const state = (id: string): WorkState | undefined => {
     const record = table.get(id)
-    return record && fold(record)
+    return record && stateOf(record)
   }
-  const append = (id: string, event: Exclude<WorkEvent, Admitted>) => table.update(id, (record) => ({ ...record, events: [...record.events, event] }))
+  /** The Works not yet seen ended. An ended Work never runs again, so the lane looks at it once. */
+  const open = new Set(table.keys())
+  /** The running Attempts, kept until a record or the Workers change: the lane asks for them for each Worker and each move. */
+  let active: { of: readonly Worker[]; list: ReturnType<typeof listAttempts> } | undefined
+  const append = async (id: string, event: Exclude<WorkEvent, Admitted>): Promise<void> => {
+    await table.update(id, (record) => ({ ...record, events: [...record.events, event] }))
+    active = undefined
+  }
+  const add = async (record: WorkRecord): Promise<void> => {
+    await table.put(record.id, record)
+    open.add(record.id)
+    active = undefined
+  }
   /** The Works that are not finished, oldest first: the order they take their turn in. */
   const running = (): WorkState[] =>
-    [...table.entries()]
-      .map(([, record]) => fold(record))
-      .filter((work) => work.view.status === 'running')
+    [...open]
+      .flatMap((id) => {
+        const work = state(id)
+        if (work?.view.status === 'running') return [work]
+        open.delete(id)
+        return []
+      })
       .sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : a.view.admittedAt > b.view.admittedAt ? 1 : a.view.id < b.view.id ? -1 : 1))
 
   /** What routing last learned of each Worker, by its ref, and when. In memory: a restart asks every Worker afresh. */
@@ -506,13 +529,17 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
 
   const login = (worker: Worker) => worker.login ?? worker.ref
-  const attempts = () => running().flatMap(work => work.view.steps.flatMap(step => {
+  const listAttempts = () => running().flatMap(work => work.view.steps.flatMap(step => {
     const attempt = step.attempts.at(-1)
     if (step.state !== 'running' || !attempt) return []
     const dispatch = table.get(work.view.id)!.events.findLast(event => event.type === 'dispatched' && event.attempt === attempt.id)
     const worker = workers.find(worker => worker.ref === attempt.worker)
     return [{ work, step, attempt, login: dispatch?.type === 'dispatched' ? dispatch.login ?? (worker ? login(worker) : attempt.worker) : attempt.worker }]
   }))
+  const attempts = () => {
+    if (active?.of !== workers) active = { of: workers, list: listAttempts() }
+    return active.list
+  }
   const unconfirmed = () => attempts().filter(one => !executing.has(one.attempt.id))
   const concurrency = (worker: Worker) => Math.min(...workers.filter(other => login(other) === login(worker)).map(other => other.concurrency ?? 1))
   const loginAttempts = (worker: Worker) => attempts().filter(one => one.step.kind === 'worker' && one.login === login(worker))
@@ -743,7 +770,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     } catch (error) {
       return refuse(`the head of the pull request ${pr.url} could not be fetched: ${message(error)}`)
     }
-    const chain = [root, ...[...table.entries()].map(([, record]) => fold(record)).filter(other => other.admitted.repair?.work === root.view.id).sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : 1))]
+    const chain = [root, ...[...table.entries()].map(([, record]) => stateOf(record)).filter(other => other.admitted.repair?.work === root.view.id).sort((a, b) => (a.view.admittedAt < b.view.admittedAt ? -1 : 1))]
     const landed = chain.filter(work => work.view.publication?.attempts.some(attempt => attempt.outcome !== 'failed'))
     const reports = await Promise.all(landed.map(async work => {
       const text = await artifacts.readText(work.view.task)
@@ -909,7 +936,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const task = await artifacts.putText({ kind: 'task', text: canonicalJson(params.task), work: id })
     const memory = remembered.trim() === '' ? undefined : await artifacts.putText({ kind: 'memory', text: bounded(remembered), work: id })
     const evidenceArtifact = review === undefined ? undefined : await artifacts.putText({ kind: 'review-evidence', text: evidence, work: id })
-    await inLane(() => table.put(id, {
+    await inLane(() => add({
       id,
       events: [{ type: 'admitted', at: now(), key, request, workflow: expanded, ...(repository === undefined ? {} : prose ? { source: base } : { repository, base, check: approved!.check }), ...(project === undefined ? {} : { project }), ...(destination ? { destination } : {}), ...(repair ? { repair } : {}), ...(review === undefined ? {} : { review: { ...review, evidence: evidenceArtifact!.id } }), task: task.id, ...(memory === undefined ? {} : { memory: memory.id }), ...asked }],
     }))
@@ -1074,14 +1101,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     },
     list() {
       return [...table.entries()]
-        .map(([, record]) => fold(record).view)
+        .map(([, record]) => stateOf(record).view)
         .sort((a, b) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : 1))
         .map((view) => ({ id: view.id, status: view.status, ...(view.repository === undefined ? {} : { repository: view.repository }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }))
     },
     async report({ since, until }) {
       const from = since === undefined ? -Infinity : Date.parse(since)
       const to = until === undefined ? Infinity : Date.parse(until)
-      const all = [...table.entries()].map(([, record]) => ({ ...fold(record).view, key: record.events[0].key, endedAt: record.events.findLast(event => event.type === 'terminal')?.at }))
+      const all = [...table.entries()].map(([, record]) => ({ ...stateOf(record).view, key: record.events[0].key, endedAt: record.events.findLast(event => event.type === 'terminal')?.at }))
       const views = all.filter((view) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
       const pullRequests = new Map<string, PullRequestState>()
       for (const view of views.filter(opensPullRequest)) {
@@ -1147,7 +1174,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }, 'work controller')
   ctx.provide('work', service)
   for (const [, record] of table.entries()) {
-    const work = fold(record)
+    const work = stateOf(record)
     if (work.view.status === 'succeeded' && (work.admitted.destination || work.admitted.review) && !work.view.publication?.attempts.length) void publish(work.view.id).catch(error => process.stderr.write(`work: publishing ${work.view.id}: ${message(error)}\n`))
   }
   kick()
