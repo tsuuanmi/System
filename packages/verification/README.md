@@ -63,7 +63,7 @@ text from `inputs`, and return it unchanged followed by their result block.
 no label at all fails the step when the given blocks list any passage as found, naming how many: it
 rests on nothing the checks found, as a synthesis that only announced its work did on a live Host
 (2 of 14). With no passage found, such a text is returned as written. `research` runs
-  it after `synthesis`, reading `synthesis` and every `<provider>.citations`, so the
+  it after `synthesis`, reading `synthesis` and every `reports-<n>.citations`, so the
   synthesis never writes a quotation, and the gate checks the result.
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white
@@ -265,13 +265,15 @@ Not enforced:
 
 ## What a repository's Check needs from the operator
 
-The Check's `HOME` is empty and new on every run, so a package manager downloads everything each time. For this repository
-the default config passes (below). Give a Check a persistent cache with `writable` and `env`:
+With `sandbox: true` the Check's `HOME` is empty and new on every run, so a package manager downloads everything each
+time; otherwise it is the operator's. For this repository the default config passes (below). Give a contained Check a
+persistent cache with `writable` and `env`:
 
 ```yaml
 - id: checks
   name: '@system/verification/checks'
   config:
+    sandbox: true
     writable: [/var/tmp/system-check-cache]
     env:
       npm_config_store_dir: /var/tmp/system-check-cache/store

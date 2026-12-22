@@ -29,10 +29,11 @@ Qualify each platform and mode separately. A macOS Worker pass is not Linux veri
 
 ## Consequences
 
-[ADR-0009](ADR-0009-development-phase.md) disables the dedicated DSH `sandbox` row during Development; it does not defer authority, credential separation or containment. Restrict the scope to an approved non-sensitive workspace and demonstrate the effective isolation for both Workers and candidate Checks. Stop or use an approved isolated fixture if it cannot be established.
+In the Development phase ([ADR-0009](ADR-0009-development-phase.md)) Workers and candidate Checks run without a sandbox, with the operator's own access, and the DSH `sandbox` row is disabled. Restrict the scope to approved workspaces that hold nothing sensitive. Before sensitive Work is admitted, turn the sandbox on and prove the isolation on the target environment, with a safe offline rejection fixture.
 
-Build a safe offline rejection fixture before admitting real Workers. Explicitly qualified post-install checks are a separate release stage, not permission to run arbitrary candidate code against production.
+Explicitly qualified post-install checks are a separate release stage, not permission to run arbitrary candidate code against production.
 
 ## Changes
 
 - 2026-12-20: aligned role and client wording with the glossary; no decision changed.
+- 2026-12-22: aligned the Consequences with ADR-0009: no sandbox in the Development phase, and isolation is proven before sensitive Work.

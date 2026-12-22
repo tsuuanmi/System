@@ -48,6 +48,8 @@ open its result Artifact and Verdict without relying on its chat history.
   results. Credential status is metadata-only. Sign-in must be through
   authorized provider interfaces with the operator in control of secrets.
 
+Not built: the Work and Item resources, Tasks, `work.events` pages, cancellation, and the approve, deny, reverification, release approval and privileged account operations with their forms; the [client contract](../../packages/api/README.md#operations) lists what exists.
+
 ## Consequences
 
 Verify schema parity, a real-client reconnect with durable Work IDs, an
@@ -59,3 +61,4 @@ for clean reconnect. Verify that reconnecting never replays a write.
 ## Changes
 
 - 2026-12-20: aligned role and client wording with the glossary; no decision changed.
+- 2026-12-22: named the operations that are not built; no decision changed.
