@@ -1,5 +1,5 @@
 /** Faults and observations around the real Host's settings and admission boundaries. */
-import { appendFileSync, existsSync, rmSync } from 'node:fs'
+import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { setTimeout } from 'node:timers/promises'
 import { reconcileProfilePatches } from '@deepseek-ai/dsh-app-boot'
@@ -29,7 +29,9 @@ export function followSettings(...[ctx, profile, path, patches]: Parameters<type
     record({ event: 'reconcile' })
     const fault = join(home, 'fail-reconcile')
     if (existsSync(fault)) {
-      rmSync(fault)
+      // `twice` fails this reconcile and the next one.
+      if (readFileSync(fault, 'utf8') === 'twice') writeFileSync(fault, '')
+      else rmSync(fault)
       throw new Error('injected pre-apply reconcile failure')
     }
     return reconcileProfilePatches(...args)

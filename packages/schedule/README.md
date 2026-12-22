@@ -25,12 +25,11 @@ The Task must be a YAML map. A Schedule's `round` is written into its Task as di
 a file that holds `round` beside the Schedule's is refused for that Firing.
 Without a Schedule round, the Task's own round passes through.
 
-The running Host reads `cordis.patch.yml` every half second and applies changes
-only to the `schedule` row's config: cadence changes, additions and removals need
+The running Host applies changes to the `schedule` row's config from
+`cordis.patch.yml`: cadence changes, additions and removals need
 no restart or command and do not interrupt a running Work. A removed Schedule's
-state file stays in place. Other rows, and changes to a row's identity or lifecycle
-settings, wait for a restart. `host.status.settings.pendingRestart` names those
-rows; `settings.reason` names a refused edit. Invalid YAML or an invalid Schedule
+state file stays in place. The [host package](../host/README.md#edits-while-the-host-serves)
+says which other edits apply live; `host.status.settings.reason` names a refused edit. Invalid YAML or an invalid Schedule
 config leaves the active Schedules running; fixing the file clears the reason.
 If reconciliation fails, the Host restores the active config and restarts its
 Schedules, including when the same service remains mounted.

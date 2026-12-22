@@ -158,11 +158,15 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
     }
   }
 
+  /** The Workers a config gives, without registering them; it throws when the row refuses the config. */
+  const rowWorkers = (ctx: Context, config: unknown) => workers(config, { credentials: ctx.credentials })
+
   return {
     schema,
     workers,
+    rowWorkers,
     apply(ctx: Context, config: unknown): void {
-      for (const worker of workers(config, { credentials: ctx.credentials })) ctx.effect(() => ctx.work.registerWorker(worker))
+      for (const worker of rowWorkers(ctx, config)) ctx.effect(() => ctx.work.registerWorker(worker))
     },
   }
 }

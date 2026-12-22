@@ -26,6 +26,7 @@ const row = websiteRow({
 })
 export type DeepseekConfig = z.input<typeof row.schema>
 export const deepseekWorkers = row.workers
+export const rowWorkers = row.rowWorkers
 export const apply = row.apply
 
 interface Login { http: typeof fetch; credential: string; signal: AbortSignal }
