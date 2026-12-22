@@ -65,12 +65,14 @@ export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: 
     if (!response.body) throw new WebsiteError('the website returned no answer stream')
     const parser = new GraphQLStream()
     const decoder = new TextDecoder()
-    let responseText = ''
+    let started = false
     for await (const chunk of response.body) {
       const text = decoder.decode(chunk, { stream: true })
       kept.raw += text
-      responseText += text
-      if (responseText.trimStart().startsWith('<')) throw challenge()
+      if (!started && text.trim()) {
+        started = true
+        if (text.trimStart().startsWith('<')) throw challenge()
+      }
       summarize(parser.push(text), kept.answer)
     }
     const tail = decoder.decode()
