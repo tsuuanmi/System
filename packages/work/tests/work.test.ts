@@ -1244,6 +1244,8 @@ test('brainstorm stores three texts, supplies ordered inputs and pinned Project 
   } finally { ideaOnly() }
   const remove = registerWorker('prose/1', caps)
   t.after(remove)
+  // sort asks for its own capability: a Worker that only brainstorms cannot take it.
+  await assert.rejects(work.submit({ task: { title: 'Sort', goal: 'One finding a line.', known: 'None.', results: 'Export CSV.' }, workflow: 'sort' }), refused(/no Worker with findings.sort is ready/))
   behave.worker = async (request) => {
     writeFileSync(memoryFile, 'Changed after admission.\n')
     // A change a Worker returns for a text step is never recorded: the Work has no candidate, as asserted below.
@@ -2615,8 +2617,8 @@ test('investigate requires an approved repository and decision evidence, while o
   await t.test('a ref must name a commit', () => assert.rejects(ask({ repository: repo, ref: 'no-such-ref' }), refused(/ref no-such-ref names no commit/)))
   await t.test('the repository must be approved', () => assert.rejects(ask({ repository: unapproved }), refused(/is not a workspace of this Host/)))
   for (const field of ['decides', 'evidence']) await t.test(`${field} is required`, () => assert.rejects(ask({ repository: repo }, { [field]: undefined }), refused(new RegExp(`${field}: missing`))))
-  for (const workflow of ['research', 'brainstorm', 'review'] as const) for (const extra of [{ repository: repo }, { ref: 'HEAD' }]) {
-    await t.test(`${workflow} refuses ${Object.keys(extra)[0]}`, () => assert.rejects(work.submit({ workflow, task: workflow === 'review' ? { title: 'Review', reviews: 'w-none' } : workflow === 'research' ? task : { title: task.title, goal: task.goal }, ...extra }), refused(workflow === 'review' ? /reviews: .*repository and ref cannot be given/ : /changes no repository/)))
+  for (const workflow of ['research', 'brainstorm', 'review', 'sort'] as const) for (const extra of [{ repository: repo }, { ref: 'HEAD' }]) {
+    await t.test(`${workflow} refuses ${Object.keys(extra)[0]}`, () => assert.rejects(work.submit({ workflow, task: workflow === 'review' ? { title: 'Review', reviews: 'w-none' } : workflow === 'research' ? task : workflow === 'sort' ? { title: task.title, goal: task.goal, known: 'None.', results: 'Export CSV.' } : { title: task.title, goal: task.goal }, ...extra }), refused(workflow === 'review' ? /reviews: .*repository and ref cannot be given/ : /changes no repository/)))
   }
   await t.test('a repository already identifies the Project', () => assert.rejects(ask({ repository: repo, project: 'named' }), refused(/project cannot be given together with repository/)))
   await t.test('the default ref and a replay pin HEAD without publication', async () => {

@@ -519,8 +519,9 @@ Restart the Host; `worker list` shows the capability. Then [submit a Work](work-
 
 The `sort` Workflow merges research results given in its Task into findings and says which are new. Its step reads no
 repository, so any Account whose Worker writes a text can take it, and no Account offers `findings.sort` by default:
-until one does the Host refuses the Workflow. Add it in `cordis.patch.yml` to the Accounts of your choice, keeping what
-they already offer, such as a website Account:
+until one does the Host refuses the Workflow. The input is text from outside, so give it to website Accounts and not to a
+coding agent. Add it in `cordis.patch.yml`, keeping what an Account already offers, here a Muse
+Account, which must be one [with no connected apps](#a-muse-account):
 
 ```yaml
 - id: muse-website

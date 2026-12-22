@@ -133,7 +133,7 @@ the answer), `known` (the findings already listed, one a line with ID and state,
 under its Question and Work ID), and optionally `context` and `constraints`. It goes to an Account that offers
 [`findings.sort`](setup.md#let-an-account-sort-research-results), which can be a website Account: the Task, and with
 `--project` the Project's Memory, can go to outside websites, so put nothing private or sensitive in it. The result is
-the sorted text. It settles nothing that only the code can: it marks such a finding as one to check, for `investigate`.
+the sorted text. It settles nothing that only the code can: the Worker is asked to mark such a finding as one to check, for `investigate`.
 
 ### Follow research on a round
 

@@ -403,7 +403,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   assert.match(told, /Text of step idea-b:\nSecond proposal\./)
   // sort reads only what its Task gives: no repository, and an empty directory to work in.
   const saw = join(dir, 'sort-saw.json')
-  const sorting = await client.call('work_submit', { workflow: 'sort', task: { title: 'Sort the results.', goal: `One finding a line.\nFAKE ${JSON.stringify({ mode: 'text', text: 'T/F1 known.', out: saw })}`, known: 'T/F1 waiting: exports are JSON only.', results: 'Question one (w-1): export CSV.' } })
+  const sorting = await client.call('work_submit', { workflow: 'sort', task: { title: 'Sort the results.', goal: `One finding a line.\nFAKE ${JSON.stringify({ mode: 'text', text: 'T/F1 known.', out: saw })}`, known: 'T/F1 waiting: exports are JSON only.', results: 'Question one (w-1): export CSV.', context: 'Exports are files.' } })
   assert.equal(sorting.isError, undefined, JSON.stringify(sorting.content))
   const sorted = await finished(home, sorting.structuredContent.work)
   assert.equal(sorted.status, 'succeeded', sorted.reason)
@@ -411,7 +411,8 @@ test('brainstorm and research Works store their final texts and supply the earli
   assert.equal((await client.call('artifact_read', { artifact: sorted.result })).structuredContent.text, 'T/F1 known.')
   const inside = JSON.parse(readFileSync(saw, 'utf8'))
   assert.deepEqual([inside.entries, inside.git], [[], false], 'the step works in an empty directory')
-  for (const part of ['known:\nT/F1 waiting: exports are JSON only.', 'results:\nQuestion one (w-1): export CSV.']) assert.ok(inside.prompt.includes(part), part)
+  const at = ['context:\nExports are files.', 'known:\nT/F1 waiting: exports are JSON only.', 'results:\nQuestion one (w-1): export CSV.'].map(part => inside.prompt.indexOf(part))
+  assert.ok(at[0]! >= 0 && at[0]! < at[1]! && at[1]! < at[2]!, `context, known, then results: ${at}`)
   let fetched = 0
   const page = createServer((_req, res) => { fetched++; res.setHeader('content-type', 'text/plain'); res.end('Local supporting words.') })
   await new Promise<void>(done => page.listen(0, '127.0.0.1', done))
