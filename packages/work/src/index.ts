@@ -224,7 +224,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const free = workers.some((worker) => offers(worker, move.capabilities) && !taken.has(providerOf(worker.ref)))
     return free ? taken : new Map()
   }
-  /** When a step is the first of a lane: the first step of each other lane of its pool, and the providers the pool needs. */
+  /** When a step is the first of a lane: the first step of each other lane of its pool, and the pool's `min`. */
   const otherLanes = (work: WorkState, step: string): { min: number; firsts: WorkView['steps'] } | undefined => {
     const lanes = lanesOf(work.admitted.workflow)
     const own = lanes.find(({ member }) => member.steps[0] === step)
@@ -245,7 +245,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /**
    * The providers a lane passes over: those that write or wrote the report of another lane, while an able Account of another
    * provider is left. A stand-by one counts only when no regular Account is left, or when the lanes still open are too few
-   * to reach the providers the pool needs without this one. An able Account that is busy is waited for.
+   * to reach `min` different providers without this one: a preference, for the pool needs only `min` reports. An able
+   * Account that is busy is waited for.
    */
   const lanePasses = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, { min, firsts }: NonNullable<ReturnType<typeof otherLanes>>): ReadonlyMap<string, string> => {
     const taken = new Map(firsts.flatMap(({ id, attempts }) => {
@@ -565,10 +566,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       try {
         if (stopping.signal.aborted || move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
-          if (move.step !== undefined) {
-            await append(id, { type: 'abandoned', at: now(), step: move.step, reason: move.reason! })
-            return true
-          }
           const publishes = move.status === 'succeeded' && (work.admitted.destination || work.admitted.review)
           // The count has no gap: the record is in memory before `append` resolves, `publish` puts its try in `publishing`
           // before its first `await`, and a status request is answered from an I/O callback, which cannot run between microtasks.
@@ -858,8 +855,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         return expandPools(declared, (capability, min) => {
           const required = [capability, ...(params.tier === undefined ? [] : [`tier.${params.tier}`])]
           const able = capable(required)
-          const regular = able.filter((worker) => !standsBy(worker, required)).map((worker) => providerOf(worker.ref))
-          return new Set(regular).size >= min ? regular : able.map((worker) => providerOf(worker.ref))
+          const regular = able.filter((worker) => !standsBy(worker, required))
+          const asked = new Set(regular.map((worker) => providerOf(worker.ref))).size >= min ? regular : able
+          return asked.map((worker) => ({ account: login(worker), provider: providerOf(worker.ref) }))
         }, params.reports)
       } catch (error) {
         throw new ApiError('refused', message(error))

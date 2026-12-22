@@ -372,7 +372,7 @@ steps:
 | `repository: read` on a text step | The Worker gets a worktree at the commit the Work pinned (the submitted tree, or a `review` Work's head); what it changes there is thrown away: nothing is captured, no branch is made, no Check runs. A text step without it gets an empty directory. |
 | `reads` on a text step | IDs of earlier text steps, in the order their full texts reach the Worker. Missing, later, self or duplicate references refuse the file. |
 | A step of `kind: check` | The repository's Check, on the candidate of the step before. |
-| A step of `kind: pool` | Its `steps`, Worker steps, once for each **lane**. A Work has as many lanes as its submission asks for (`reports`), or else one for each provider that offers the capability of the first step when it is admitted ([stand-by providers](#routing) only to reach `min`). A lane's steps are named `<pool>-<n>.<step>`; its first step goes to the able Account [Routing](#lanes) picks when it starts, and a `reads` inside the pool names the lane's own steps. A later step that reads the pool reads the last step of every lane left. `min` (one by default) is how many different providers the pool needs: with fewer on the Host the submission is refused, naming the providers there are. A lane drops out when one of its steps fails, or when no able Account is left for it (the step records why); the pool goes on while reports of `min` providers can still come, and the Work's reason says how many reports are missing. Otherwise the Work fails once no other step runs, saying how many providers were needed and which gave a report; two reports of one provider count as one provider. The Work pins its lanes, and who took each is read from its Attempts, so a restart goes on with the same ones. |
+| A step of `kind: pool` | Its `steps`, Worker steps, once for each **lane**. A Work has as many lanes as its submission asks for (`reports`), or else one for each provider that offers the capability of the first step when it is admitted ([stand-by providers](#routing) only to reach `min`), and at least `min`. A lane's steps are named `<pool>-<n>.<step>`; its first step goes to the able Account [Routing](#lanes) picks when it starts, and a `reads` inside the pool names the lane's own steps. A later step that reads the pool reads the last step of every lane left. `min` (one by default) is how many reports the pool needs, of any provider: with fewer different Accounts on the Host that offer the capability the submission is refused, naming the Accounts there are. A lane drops out when one of its steps fails, or when no able Account is left for it (the step records why); the pool goes on while `min` reports can still come, and the Work's reason says how many reports are missing. Otherwise the Work fails once no other step runs, saying how many reports were needed and how many there were. When all reports left are by one provider the Work's reason says so and names it. The Work pins its lanes, and who took each is read from its Attempts, so a restart goes on with the same ones. |
 
 The file is YAML because a step's instructions are prose over several lines, and a
 comment can say why a step is there. JSON is a part of YAML, so the same reader
@@ -413,7 +413,7 @@ It says what it did not find, answers nothing from memory and changes nothing th
 No citation Verifier checks its file quotations.
 
 [`research.yml`](workflows/research.yml), version 8, declares the same Task and an
-optional `round`. Its pool `reports` (reports of at least two providers) has two steps
+optional `round`. Its pool `reports` (at least two reports, preferably of different providers) has two steps
 for each lane, and four steps follow:
 
 | Step | Capability | Reads |
@@ -430,7 +430,7 @@ number is another request. Another value, or `reports` for a Workflow without a 
 refused with a message that names the field. With `reports: 4`, one Account each of
 `gemini-website` and `chatgpt-website` and two of `muse-website`, each of the four writes a report. More reports than there are able
 Accounts is no failure: the Work goes on with those it can get and says how many are missing. Without `reports` there is one for each
-provider with a regular Worker. A provider is asked once its
+provider with a regular Worker, and at least two. A provider is asked once its
 Accounts have `research.investigate` ([setup](../../docs/operations/work-and-clients.md#ask-for-research)); the Workflow is not changed.
 
 The steps of a lane show who wrote its report as `writer` in `work show`, and the comment on a
@@ -470,7 +470,7 @@ at admission. Its record holds `project` and `destination` and none of `reposito
 a round is admitted and never published. When the Work succeeded, the Host posts one comment on that pull request in
 the destination's repository (the workspace is looked up by the Project's name then; a Project that is no longer a
 workspace fails the publication). The first line is `System Host: research Work <id> (research version <n>)`, which
-finds the comment again so that none is posted twice. Then the Task's title, the Artifact IDs of the Task, of each
+finds the comment again so that none is posted twice. Then the Task's title, a note that names the provider when all reports are by one, the Artifact IDs of the Task, of each
 step's output and of the result, how to open them (`system work show`, `system artifact read`), and the result as stored.
 A path under the home or the temporary directory becomes `[path outside repository]`, and a verbatim line of the
 Memory `[line of the Memory]`; other words that begin with a slash stay. The comment refers to no issue, pull request or discussion: each address the git host's rendering links as one is written in a code span, and a text that still links one (a short form such as `owner/name#12`) is posted as written in a fence. Mentions are made inert, the credential guard
@@ -625,10 +625,10 @@ Only an Account that can work counts: a provider whose Accounts are all `over`, 
 by the lane is not waited for. One that is merely busy is waited for, also while an Account of a used provider is idle.
 A lane whose Worker ends `unavailable` goes on to the next Account by the same rule, in the same Work.
 
-A stand-by Worker takes a lane only when no regular Worker is left for it, of any provider. The one exception keeps the
-pool's `min`: when the lanes still open are too few to reach it, a stand-by of an unused provider comes before a regular
+A stand-by Worker takes a lane only when no regular Worker is left for it, of any provider. The one exception prefers
+different providers: when the lanes still open are too few to reach `min` of them, a stand-by of an unused provider comes before a regular
 Worker of a used one. By default a pool has a lane for each provider with a regular Worker, and for each able
-provider, stand-by ones included, when those are fewer than `min`.
+provider, stand-by ones included, when those are fewer than `min`; it never has fewer than `min` lanes.
 
 A lane with no Account left drops out once no other step of the Work runs; its reason names each Worker, and one that another lane asked as
 `muse-website/1 (asked by reports-3.report)`.

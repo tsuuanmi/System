@@ -39,3 +39,5 @@ Research and software share the evidence contract, not a universal verifier. A q
 - 2026-12-21: a Workflow file may hold a pool, expanded at admission over the providers
   that offer its capability; `research` asks every such provider instead of a fixed set of lanes.
 - 2026-12-21: a pool goes on without a member that fails while its `min` members are left, on the operator's word.
+- 2026-12-22: `min` counts reports, not providers, on the operator's word: separate sessions of one provider are
+  independent enough. Different providers stay preferred, and a result with reports of one provider only says so.

@@ -10,7 +10,8 @@ task:
   round: { kind: line }
 steps:
   # As many reports as the Work asks for, each with its citation note and of another Account; by default one for each
-  # provider that offers research.investigate when the Work is admitted. The synthesis needs reports of two providers.
+  # provider that offers research.investigate when the Work is admitted, and at least two. The synthesis needs two
+  # reports: of different providers when they can be had, else also of one.
   - id: reports
     kind: pool
     min: 2

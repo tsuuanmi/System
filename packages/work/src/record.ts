@@ -31,7 +31,7 @@ export const workerStepSchema = z
 export const checkStepSchema = z.object({ id, kind: z.literal('check') }).strict()
 const stepSchema = z.discriminatedUnion('kind', [workerStepSchema, checkStepSchema])
 /**
- * A pool as admission expanded it: each member's steps, and the fewest providers it needs a report of. A member is a
+ * A pool as admission expanded it: each member's steps, and the fewest reports it needs, of any provider. A member is a
  * lane, `<pool>-<n>`, that any able Account takes; up to version 7 of `research` it is a provider.
  */
 const poolSchema = z.object({
@@ -147,7 +147,7 @@ const laterEvent = z.discriminatedUnion('type', [
   z.object({ type: z.literal('integrated'), at, branch: z.string(), commit: sha }).strict(),
   /** The Host stopped under a running Attempt: nothing is known about what it did. */
   z.object({ type: z.literal('attempt-lost'), at, step: id, attempt: id }).strict(),
-  /** A step that no Attempt will do: a pool member's step with no Worker left, whose member drops out of its pool, or the step that reads a pool short of providers. */
+  /** A step that no Attempt will do: a pool member's step with no Worker left, whose member drops out of its pool. */
   z.object({ type: z.literal('abandoned'), at, step: id, reason: z.string() }).strict(),
   z.object({ type: z.literal('terminal'), at, status: z.enum(['succeeded', 'failed']), reason: z.string().optional() }).strict(),
 ])
@@ -330,28 +330,36 @@ export type Move =
   | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; tier?: Tier; instructions?: string; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
-  /** `step` is one that can never start; the record keeps the reason on it. */
-  | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string; step?: string }
+  | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
 
 /**
- * The steps a Work goes on without: every step of a pool member that has a failed step, while reports of `min` providers
- * can still come from the others; `went` says so for each such pool. Below `min` nothing drops out, and `lacking` says for
- * the pool which providers gave a report.
+ * For each pool whose reports are all by one provider, the sentence that names it. A report counts when every step of its
+ * lane succeeded: those are the ones a later step reads.
  */
-function dropped(workflow: Workflow, view: WorkView): { steps: Set<string>; went: string[]; lacking: { pool: Pool; why: string }[] } {
+export function oneProvider({ admitted, view }: WorkState): string[] {
+  return (admitted.workflow.pools ?? []).flatMap((pool) => {
+    const lanes = pool.members.map((member) => view.steps.filter((step) => member.steps.includes(step.id)))
+    const providers = new Set(lanes.filter((steps) => steps.every((step) => step.state === 'succeeded')).flatMap(([first]) => (first?.writer === undefined ? [] : [providerOf(first.writer)])))
+    return providers.size === 1 ? [`all ${pool.id} are by one provider: ${[...providers][0]}`] : []
+  })
+}
+
+/**
+ * The steps a Work goes on without: every step of a pool member that has a failed step, while `min` reports can
+ * still come from the others; `went` says so for each such pool. Below `min` nothing drops out, and `short` says for each
+ * failed step how many reports its pool needs and how many it has.
+ */
+function dropped(workflow: Workflow, view: WorkView): { steps: Set<string>; went: string[]; short: Map<string, string> } {
   const steps = new Set<string>()
   const went: string[] = []
-  const lacking: { pool: Pool; why: string }[] = []
+  const short = new Map<string, string>()
   for (const pool of workflow.pools ?? []) {
     const stepOf = (id: string) => view.steps.find((step) => step.id === id)!
     const out = pool.members.filter((member) => member.steps.some((id) => stepOf(id).state === 'failed'))
     const left = pool.members.filter((member) => !out.includes(member))
-    // A lane has a provider once its report is written; until then it may bring a new one.
-    const provider = (member: Pool['members'][number]) => member.provider ?? (stepOf(member.steps[0]!).writer === undefined ? undefined : providerOf(stepOf(member.steps[0]!).writer!))
-    const known = new Set(left.flatMap((member) => provider(member) ?? []))
-    if (known.size + left.filter((member) => provider(member) === undefined).length < pool.min) {
-      const gave = [...new Set(left.filter((member) => stepOf(member.steps[0]!).state === 'succeeded').flatMap((member) => provider(member) ?? []))].sort()
-      lacking.push({ pool, why: `the pool ${pool.id} needs ${pool.min} providers and ${gave.length === 0 ? 'none' : `only ${gave.join(', ')}`} gave a report` })
+    if (left.length < pool.min) {
+      const has = left.filter((member) => stepOf(member.steps[0]!).state === 'succeeded').length
+      for (const member of out) for (const step of member.steps) short.set(step, `the pool ${pool.id} needs ${pool.min} reports and has ${has}`)
       continue
     }
     if (out.length === 0) continue
@@ -359,17 +367,17 @@ function dropped(workflow: Workflow, view: WorkView): { steps: Set<string>; went
     const names = out.map((member) => member.lane ?? member.provider).join(', ')
     went.push(out[0]!.lane === undefined ? `the pool ${pool.id} went on without ${names}` : `the pool ${pool.id} went on with ${left.length} of ${pool.members.length} reports, ${out.length} missing: ${names}`)
   }
-  return { steps, went, lacking }
+  return { steps, went, short }
 }
 
 /**
  * What the controller can do now for a Work, in step order. A pure decision: it reads the state and changes nothing.
  * In a Workflow of text steps a step waits only for the steps it reads, so steps that read nothing of each other run at once;
  * in any other Workflow a step waits for the one before. A failed step ends the Work once no other step of it runs, unless
- * its pool member drops out and the pool goes on: a step that reads the pool then reads the members left. A pool that can
- * no longer have reports of enough providers ends the Work too, whether or not a step of it failed.
+ * its pool member drops out and the pool goes on: a step that reads the pool then reads the members left.
  */
-export function nextMoves({ admitted, view }: WorkState): Move[] {
+export function nextMoves(state: WorkState): Move[] {
+  const { admitted, view } = state
   if (view.status !== 'running') return [{ kind: 'none' }]
   const prose = admitted.workflow.steps.every((step) => step.kind === 'worker' && step.produces === 'text')
   const pools = dropped(admitted.workflow, view)
@@ -378,20 +386,13 @@ export function nextMoves({ admitted, view }: WorkState): Move[] {
   if (failed) {
     if (running) return [{ kind: 'wait', step: running.id }]
     const last = failed.attempts.at(-1)
-    const below = pools.lacking.find(({ pool }) => pool.members.some((member) => member.steps.includes(failed.id)))?.why
+    const below = pools.short.get(failed.id)
     const why = `${failed.reason ?? last?.reason ?? 'no reason was recorded'}${below === undefined ? '' : `; ${below}`}`
     if (failed.kind === 'check' && view.check?.verdict === 'fail') {
       return [{ kind: 'finish', status: 'failed', reason: `the Check "${view.check.name}" failed on ${short(view.check.subject)} (${why}); integration is blocked` }]
     }
     if (failed.kind === 'check') return [{ kind: 'finish', status: 'failed', reason: `the Check gave no Verdict: ${why}` }]
     return [{ kind: 'finish', status: 'failed', reason: last?.status === 'lost' ? why : `step ${failed.id} failed: ${why}` }]
-  }
-  const [lacking] = pools.lacking
-  if (lacking) {
-    if (running) return [{ kind: 'wait', step: running.id }]
-    const own = new Set(lacking.pool.members.flatMap((member) => member.steps))
-    const reader = admitted.workflow.steps.find((step) => step.kind === 'worker' && !own.has(step.id) && step.reads?.some((read) => own.has(read)))
-    return [{ kind: 'finish', status: 'failed', ...(reader === undefined ? {} : { step: reader.id }), reason: lacking.why }]
   }
   const moves: Move[] = []
   for (const [index, step] of view.steps.entries()) {
@@ -431,7 +432,7 @@ export function nextMoves({ admitted, view }: WorkState): Move[] {
   }
   if (moves.length) return moves
   if (running) return [{ kind: 'wait', step: running.id }]
-  const went = pools.went.join('; ')
+  const went = [...pools.went, ...oneProvider(state)].join('; ')
   if (view.integration.state === 'none') return [{ kind: 'finish', status: 'succeeded', ...(went ? { reason: went } : {}) }]
   if (view.integration.state !== 'done') {
     if (!view.candidate) return [{ kind: 'finish', status: 'failed', reason: 'every step succeeded and none produced a candidate' }]

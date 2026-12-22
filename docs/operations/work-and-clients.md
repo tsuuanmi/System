@@ -78,14 +78,15 @@ repository at a pinned commit. Both take a Task with required `title` (one line)
 
 For `research`, give Accounts the capabilities `research.investigate` and
 `research.synthesis` whose Workers can open pages: today the website Workers.
-By default every provider with an Account that offers `research.investigate` is asked for one report:
+By default every provider with an Account that offers `research.investigate` is asked for one report, and at least two reports are asked for:
 to add a source or take one away, change that capability, not the Workflow. To choose how many reports a research asks
 for, add `--reports <number>`, from 2, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
 Each report comes from another Account, of a provider not used yet as long as one can work, then of one already used; an
 Account that is out of quota, signed out or overloaded is replaced by the next ([how lanes are filled](../../packages/work/README.md#lanes)).
 Asking for more than there are able Accounts does not fail the Work: its `reason` says how many are missing.
-Reports of at least two different providers are always needed. With reports of one provider only, however many, the
-Work fails and names it.
+At least two reports by different Accounts are needed: with fewer Accounts the Host refuses the Work, and with fewer
+reports the Work fails and says how many there were. Different providers are preferred, not required: when all reports
+are by one provider, the Work's `reason` and its comment on a [round](#follow-research-on-a-round) say so and name it.
 To keep one Account writing the synthesis and have another step in when it cannot, name `research.synthesis`
 under `standby` on the second website Account ([settings](../../packages/website/README.md#the-rows)).
 System grants no extra tools to an Account ([Runtime tools](../../packages/runtime/README.md)).

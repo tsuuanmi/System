@@ -1130,7 +1130,7 @@ test('a stand-by Worker takes a step only when no regular Worker is left for it'
   assert.deepEqual(brainstorm.steps.map((step) => step.attempts.map((attempt) => attempt.worker)), [['first/1'], ['second/1'], ['first/1']], brainstorm.reason)
   ideas.forEach((remove) => remove())
 
-  // By default a pool asks for one report of each regular provider, and of stand-by ones only when those are fewer than it needs.
+  // By default a pool asks for one report of each regular provider, and of stand-by ones only when those are fewer than its `min`.
   const rest = ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']
   const pool = [registerWorker('a/1', ['research.investigate', ...rest]), registerWorker('c/1', ['other'], ['research.investigate'])]
   const wrote = async (goal: string) => {
@@ -1984,7 +1984,8 @@ test('a research round is asked for with a Project that names a destination, and
   await start(undefined, [], true)
   const again = registerWorker('research/1', ['research.investigate', 'citations.note', 'research.synthesis', 'citations.quote', 'citations.gate'])
   t.after(again)
-  t.after(registerWorker('pages/1', ['research.investigate']))
+  let pages = registerWorker('pages/1', ['research.investigate'])
+  t.after(() => pages())
 
   const text = `Result: GET /v1/messages works.\nRead ${homedir()}/notes/x.txt and /v1/models.\nNever quote the private line of the Memory.\n`
   behave.worker = async request => ({ status: 'succeeded', text, model: 'model-x' })
@@ -2012,6 +2013,7 @@ test('a research round is asked for with a Project that names a destination, and
   }
   assert.ok(body.includes(', for the report by pages/1\n'), 'a citation note says whose report it is about')
   assert.ok(body.includes(`- Result: \`${done.result}\``))
+  assert.ok(!body.includes('one provider'), 'reports of two providers are not said to be of one')
   assert.ok(body.includes(`\`system work show --work ${done.id}\` and \`system artifact read --artifact <Artifact ID>\``))
   assert.ok(body.includes('GET /v1/messages works.') && body.includes('and /v1/models.'), 'a word that begins with a slash stays')
   assert.ok(!body.includes(homedir()) && body.includes('Read [path outside repository] and'), 'a path under the home directory is replaced')
@@ -2020,8 +2022,13 @@ test('a research round is asked for with a Project that names a destination, and
   assert.deepEqual([view.publication!.number, view.publication!.attempts[0]!.outcome], [round, 'opened'])
   await Promise.all([work.publish(done.id), work.publish(done.id)])
   assert.equal(mine(done.id).length, 1, 'posting again posts nothing')
+  pages()
+  pages = registerWorker('research/2', ['research.investigate'])
   const second = await finished((await ask('Which other endpoints exist?')).work)
   await posted(second.id)
+  assert.ok(mine(second.id)[0].body.includes('\n\n**Note:** all reports are by one provider: research.\n\n'), 'the comment says that one provider wrote every report')
+  pages()
+  pages = registerWorker('pages/1', ['research.investigate'])
   assert.equal(pr().comments.length, 2, 'a second Work of the round adds a second comment')
 
   // A round written as a number is admitted. A comment refers to no issue: an address is written in code, a short form is shown as written.
@@ -2063,7 +2070,7 @@ test('a research round is asked for with a Project that names a destination, and
 
   // A result too long for a comment is cut at a line end, with its note before it.
   const lines = Array.from({ length: 7000 }, (_, i) => `line ${i} of the result`).join('\n')
-  const cut = roundComment({ view: done } as any, 'T', { id: 'artifact-r', text: `\`\`\`\n${lines}` })
+  const cut = roundComment({ admitted, view: done } as any, 'T', { id: 'artifact-r', text: `\`\`\`\n${lines}` })
   assert.ok(cut.line.length + 2 + cut.text.length <= 60_000)
   const note = 'The result is longer than a comment holds: what follows is its beginning, and the whole is in the result Artifact artifact-r.'
   assert.ok(cut.text.indexOf(note) !== -1 && cut.text.indexOf(note) < cut.text.indexOf('```'))
@@ -2229,7 +2236,7 @@ test('the report reads each recorded pull request from the git host once, stores
 })
 
 
-test('each lane of a pool goes to an able Account no other lane has, of an unused provider first, and the pool needs reports of `min` providers', { timeout: 60_000 }, async t => {
+test('each lane of a pool goes to an able Account no other lane has, of an unused provider first, and the pool needs `min` reports, of any provider', { timeout: 60_000 }, async t => {
   await ctx.fiber.dispose()
   await start(6)
   t.after(async () => { await ctx.fiber.dispose(); await start() })
@@ -2293,13 +2300,15 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     succeeded(run, ['a/1', 'c/1', 'c/3'])
     assert.deepEqual(run.asked, ['a/1', 'b/1', 'c/1', 'c/3'])
   })
-  await t.test('reports of one provider alone fail the Work', async () => {
-    const run = await research(['a/1', 'a/2', { ref: 'b/1', answer: out('quota') }])
-    assert.equal(run.view.status, 'failed')
-    assert.deepEqual(run.wrote, ['a/1', 'a/2'])
-    assert.equal(run.view.reason, 'step synthesis failed: the pool reports needs 2 providers and only a gave a report')
-    assert.equal(run.read, undefined)
-    assert.ok((await work.report({})).failures.some(one => one.class === 'other' && one.works.includes(run.view.id)), 'the report does not count it as a Work without a Worker')
+  await t.test('two reports of one provider are enough, and the reason names it', async () => {
+    succeeded(await research(['a/1', 'a/2', { ref: 'b/1', answer: out('quota') }]), ['a/1', 'a/2'], /^all reports are by one provider: a$/)
+    succeeded(await research(['a/1', 'a/2']), ['a/1', 'a/2'], /^all reports are by one provider: a$/)
+    const dropped = await research(['a/1', 'a/2', 'b/1'], 3, async () => {
+      behave.worker = async request => request.inputs?.[0]?.step === 'b/1.report' ? { status: 'failed', reason: 'no block' } : { status: 'succeeded', text: `Text of ${request.step}` }
+    })
+    assert.deepEqual(dropped.read, ['a/1.citations', 'a/2.citations'])
+    assert.match(dropped.view.reason!, /^the pool reports went on with 2 of 3 reports, 1 missing: reports-\d; all reports are by one provider: a$/, 'a report that dropped out is not counted')
+    await assert.rejects(research([{ ref: 'a/1', login: 'one' }, { ref: 'b/1', login: 'one' }]), refused(/the pool reports needs 2 Accounts with research\.investigate; this Host has 1: one/))
   })
   await t.test('more lanes than able Accounts, and one Account asked once, whatever its answer or its refs', async () => {
     succeeded(await research(['a/1', 'b/1'], 5), ['a/1', 'b/1'], /the pool reports went on with 2 of 5 reports, 3 missing: reports-3, reports-4, reports-5/)
@@ -2308,7 +2317,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     succeeded(failing, ['a/1', 'b/1'], /2 missing/)
     assert.deepEqual(failing.asked, ['a/1', 'b/1', 'c/1'])
   })
-  await t.test('a stand-by takes a lane when no regular Account is left, or when the pool would lack a provider without it', async () => {
+  await t.test('a stand-by takes a lane when no regular Account is left, or when the lanes would have fewer than `min` providers without it', async () => {
     const standby = { ref: 'z/1', capabilities: ['other'], standby: ['research.investigate'] }
     succeeded(await research([standby, 'a/1', 'b/1', 'b/2'], 3), ['a/1', 'b/1', 'b/2'])
     succeeded(await research([standby, 'a/1', 'b/1'], 3), ['a/1', 'b/1', 'z/1'])
@@ -2410,7 +2419,7 @@ test('research asks by default one report for each provider at once, each from a
   assert.deepEqual(seen.worker.find(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', ...writers.map(ref => `${ref}.citations`)])
   assert.deepEqual(seen.worker.find(request => request.step === 'citations')!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'quotations', text: 'Text of quotations' }])
 
-  // A lane that fails, or has no Worker left, drops out of the pool: the pool goes on while two providers can give a report.
+  // A lane that fails, or has no Worker left, drops out of the pool: the pool goes on while two reports can still come.
   behave.worker = async (request, ref) => {
     if (ref === 'pages-b/1') return { status: 'failed', reason: 'no page opened' }
     if (ref === 'pages-c/1' || ref === 'pages-a/2') return { status: 'failed', reason: 'out of quota', unavailable: 'quota' }
@@ -2419,11 +2428,11 @@ test('research asks by default one report for each provider at once, each from a
   }
   seen.worker.length = 0
   const failed = await finished((await work.submit({ workflow: 'research', task: { ...question, title: 'Another question' } })).work)
-  assert.equal(failed.status, 'failed', 'reports of one provider are fewer than the pool needs')
-  assert.match(failed.reason!, /^step reports-\d\.report failed: .+; the pool reports needs 2 providers and only pages-a gave a report$/)
+  assert.equal(failed.status, 'failed', 'one report is fewer than the pool needs')
+  assert.match(failed.reason!, /^step reports-\d\.report failed: .+; the pool reports needs 2 reports and has 1$/)
   assert.deepEqual(failed.steps.filter(step => step.id.endsWith('.report')).map(step => step.state).sort(), ['failed', 'failed', 'succeeded'], 'the Work ends once the reports still running have ended')
   const left = failed.steps.find(step => step.id.endsWith('.report') && step.reason)!
-  assert.match(left.reason!, /no Worker is left for research\.investigate: pages-c\/1 \(out of quota\), pages-a\/1 \(asked by reports-\d\.report\), pages-a\/2 \([^)]+\), pages-b\/1 \(asked by reports-\d\.report\)/)
+  assert.match(left.reason!, /no Worker is left for research\.investigate: pages-c\/1 \([^)]+\), pages-a\/1 \(asked by reports-\d\.report\), pages-a\/2 \([^)]+\), pages-b\/1 \(asked by reports-\d\.report\)/)
   assert.equal(seen.worker.filter(request => request.step === 'synthesis').length, 0)
 
   // attest checks a report written elsewhere: one Worker that opens pages ties its claims to passages, and the gate checks them.
