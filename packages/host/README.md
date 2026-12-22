@@ -144,9 +144,9 @@ attachments, `host.sock`, Schedule state under `schedules/` and a directory for 
 reads `.credentials.yaml`, which the operator writes, and leaves anything else in
 the home alone. `projects/<name>/` is where the people and sessions that work on a
 project keep its `memory.md` (facts that stay true), which the Host reads at
-admission and gives to every Worker of a Work on that Project. What a coordinator
-keeps beside it, `HANDOFF.md` (the work in progress) and `coordinator.md` (facts for
-whoever coordinates), the Host does not read. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. A Host never writes under
+admission and gives to every Worker of a Work on that Project. The
+[other notes](../../docs/operations/coordinator-notes.md) a coordinator keeps beside
+it, the Host does not read. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. A Host never writes under
 `projects/`.
 
 An operator's own settings go in `cordis.patch.yml` in the Host home, a list of

@@ -22,9 +22,10 @@ export const instructions = `Use System to have a Worker carry a whole task on t
 - research: a question for sources on the web.
 - engineering: whether a running system keeps the limits of a case in an approved repository.
 - attest: a report written elsewhere, to be checked against the sources it cites.
+- sort: research results to merge into findings and compare with the known ones, from the Task's text alone.
 - brainstorm: ideas, or a choice between candidates.
 - review: a second reading of the open pull request of an earlier Work.
-A Task of research, attest or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker started by the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
+A Task of research, attest, sort or brainstorm can go to outside websites: put nothing private or sensitive in it. A Worker started by the Host does its own Task and submits no Work. Before the first Work of a session, read the skill named system if you have it: how to write a Task, prove a result and when to ask the operator.
 
 System holds durable Works. For a Workflow that changes a repository, a Worker runs in a worktree and the Check runs on the exact result.
 Give work_submit a task object matching its Workflow: development requires title (one line), goal (text), acceptance (a list of unique lower-case slug id and requirement); context (text) and constraints (a list of texts) are optional. Brainstorm requires title and goal, allows context and constraints, and declares no acceptance. A refusal names every wrong path and the declared fields. The tier, Workflow, repository, ref, Project and the number of reports of a research (reports) are submission parameters, not Task fields. Memory stays separate.

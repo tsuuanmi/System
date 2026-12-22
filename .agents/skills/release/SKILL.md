@@ -26,8 +26,8 @@ going back when the new release fails. Ask again only when the batch changes: a
 pull request joins, the head of one moves or a trial gives a result the question did
 not foresee.
 [Record the answer](../../../docs/operations/work-and-clients.md#record-an-operators-answer)
-in `HANDOFF.md`, naming each pull request with its head commit. That line covers the
-merges too: no pull request of the batch needs its own comment.
+in `HANDOFF.md`, naming each pull request with its head commit and, once they are
+merged, the release commit; and on each pull request of the batch.
 Without a yes to the release, merge what was approved and stop at step 2.
 
 ## 2. Merge into `dev`
@@ -77,7 +77,7 @@ Done when each line holds:
 - A Work admitted after the update ended `succeeded`, a scheduled one or one you
   submit.
 - `HANDOFF.md` names the release, the one to go back to and what stays unproven
-  ([Coordinator notes](../../../AGENTS.md#coordinator-notes)).
+  ([project notes](../../../docs/operations/coordinator-notes.md)).
 - The operator's overview page, where one exists, has a new version.
 - The operator has one message: what is running, what it changes for them, and how
   far back they can go.

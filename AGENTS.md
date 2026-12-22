@@ -28,21 +28,17 @@ one Check gates a merge, and System carries new changes to itself as Works
 
 ## Coordinator notes
 
-A session that coordinates (writes Tasks, submits Works, reads their results, merges and releases) keeps three files in the Host home, `~/.system/projects/System/`. They are all a later session knows of the work: read them first, and write them as the work moves.
+A session that coordinates (writes Tasks, submits Works, reads their results, merges and releases) reads the notes of
+the Project System in `~/.system/projects/System/` first and writes them as the work moves.
+[Keep a project's notes](docs/operations/coordinator-notes.md) says what each holds, when it is written and what none
+may hold.
 
-| File | Holds | Write it |
-| --- | --- | --- |
-| `HANDOFF.md` | The work in progress: branches, pull requests, the Work in flight, what the operator was asked, the next step. | After every merge, release, submitted Work and answer from the operator, and before you stop. |
-| `coordinator.md` | What stays true for whoever coordinates: the operator's decisions and preferences, the machine, how the work is done. | In the turn a fact proves durable, or stops being true. |
-| `memory.md` | The Memory, which the Host gives every Worker with its Task ([setup guide](docs/operations/setup.md#give-a-project-its-memory)). | When every Worker needs a fact about this machine or this Host. |
-
-Write at those moments: a session ends without warning when its quota runs out, and what it had not written is lost. Replace a stale line instead of adding beside it. The notes are current when a new session could continue from them alone.
-
-What a Coordinator makes for the operator to read, compare or use (a plan, a review, a research summary, a comparison, a release note, a view of the Works) is published first as a page the operator can open, made with whatever page tool the Coordinator has (in Claude Code, the Artifact tool, which makes a Claude Artifact), and the reply links it. A change to it is a new version of the same page, not a second page. Such a page is not a System Artifact ([glossary](GLOSSARY.md)), whatever its tool calls it: it records nothing for a Work, and the three notes above stay files. Without a page tool, answer in the reply.
+What a Coordinator makes for the operator to read, compare or use (a plan, a review, a research summary, a comparison, a release note, a view of the Works) is published first as a page the operator can open, made with whatever page tool the Coordinator has (in Claude Code, the Artifact tool, which makes a Claude Artifact), and the reply links it. A change to it is a new version of the same page, not a second page. Such a page is not a System Artifact ([glossary](GLOSSARY.md)), whatever its tool calls it: it records nothing for a Work, and the notes stay files. Without a page tool, answer in the reply.
 
 Where an operator's answer is written, and how far it holds, is in [Record an operator's answer](docs/operations/work-and-clients.md#record-an-operators-answer).
 
-A fact about the repository is not a note. It goes into this file, a skill or a document by a pull request, and so does a correction a Worker needed twice ([Philosophy](docs/requirements/philosophy.md#add-on-evidence)).
+A correction a Worker needed twice goes into this file, a skill or a document by a pull request
+([Philosophy](docs/requirements/philosophy.md#add-on-evidence)).
 
 ## Reuse before building
 

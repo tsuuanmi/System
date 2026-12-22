@@ -21,7 +21,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | Linux | | The only platform exercised so far. |
 | Node.js | 24.22.3 or a later 24 release | The floor DSH declares. `.nvmrc` names the line. |
 | Corepack | the one shipped with Node | Provides the pnpm version named in `package.json`. |
-| bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Only for the sandbox, which is off in the Development phase, and for the tests of it that `pnpm check` runs. `bwrap --ro-bind / / true` must exit 0. |
+| bubblewrap | 0.4.0 or later, with unprivileged user namespaces | Every Attempt and Check runs in a [process namespace](../../packages/runtime/README.md#the-process-namespace) it makes, so a Host does not start without it; the sandbox uses it too. `bwrap --dev-bind / / --unshare-pid --proc /proc true` must exit 0. |
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
@@ -409,9 +409,8 @@ states what an edit keeps.
 
 ## Give a Project its Memory
 
-For the name chosen in [Add a Project](#add-a-project), put what every Worker
-should know and the repository does not say into one file in the Host home
-(`System` in this example):
+A Project's Memory is one file in the Host home, under the name chosen in
+[Add a Project](#add-a-project) (`System` in this example):
 
 ```sh
 mkdir -p ~/.system/projects/System
@@ -421,10 +420,9 @@ $EDITOR ~/.system/projects/System/memory.md
 | Topic | Behaviour |
 | --- | --- |
 | Who reads it | The Host, when a Work is admitted. Every Worker of that Work gets the text in its prompt, before the Task. A change to the file reaches the Works admitted afterwards. |
-| What belongs in it | Facts about this machine and this Host that stay true and that a Worker needs: where the toolchain is, what never to touch here. A rule or a convention of the repository belongs in the repository, where a pull request reviews it. No secret, and nothing only a coordinator needs. |
+| What belongs in it, who writes it | [Keep a project's notes](coordinator-notes.md#the-notes), with the other files of that directory. |
 | Size | 16 KiB reach a Worker. A longer file is cut at a line, and the Worker is told that it was cut. |
 | Seeing what a Worker was told | `system work show --work <id>` names the `memory` Artifact and each Attempt's `prompt`; `system artifact read --artifact <id>` prints either. |
-| Who writes it | You, and a session that coordinates the work. A Host never writes it, and a Worker cannot. |
 
 The [`work`](../../packages/work/README.md#projects-and-memory) package owns the
 details.
@@ -515,6 +513,27 @@ Claude Code or Codex Account, whose Worker reads a checkout:
 
 Restart the Host; `worker list` shows the capability. Then [submit a Work](work-and-clients.md#judge-a-running-system).
 
+## Let an Account sort research results
+
+The `sort` Workflow merges research results given in its Task into findings and says which are new. Its step reads no
+repository, so any Account whose Worker writes a text can take it, and no Account offers `findings.sort` by default:
+until one does the Host refuses the Workflow. The input is text from outside, so give it to website Accounts and not to a
+coding agent. Add it in `cordis.patch.yml`, keeping what an Account already offers, here a Muse
+Account, which must be one [with no connected apps](#a-muse-account):
+
+```yaml
+- id: muse-website
+  config:
+    accounts:
+      - ref: muse-website/1
+        cookiesRef: MUSE_WEBSITE_COOKIES_1
+        command: /home/<you>/.local/bin/muse-cli
+        capabilities: [brainstorm.idea, findings.sort]
+```
+
+The edit applies without a restart; `worker list` shows the capability. A `sort` Task given to a website Account goes to
+that website. Then [submit a Work](work-and-clients.md#ask-for-research).
+
 ## Install the Host
 
 A Host that carries Works runs from an **install** in the Host home, not from a
@@ -564,7 +583,7 @@ A Coordinator is a session of a client on the Host's machine. It needs the MCP
 server, the skill `system` ([what it holds](../../packages/mcp/README.md#what-is-here))
 and a setting that makes the client ask before it runs a command. Do this for each
 client you use. The skill is reached through `current`, so it follows each update
-and each way back.
+and each way back. In each project, [begin its notes](coordinator-notes.md#begin-in-a-project).
 
 **Claude Code.** Register the server and link the skill:
 
@@ -839,7 +858,7 @@ uses in this repository and the one plugin to install.
 | A Host test fails with status `null` | The Host did not exit within the test's bound. Run `SYSTEM_HOME=$(mktemp -d) pnpm host check` to see why. |
 | The boot stops on `cordis.patch.yml` | Your settings in the Host home cannot be applied. The message names the file; fix or remove it. |
 | After a run with `sandbox: true`, a new login shell has lost its `PATH` (an older `tmux`, no `claude`) | The CLI's sandbox leaves an empty file in the home for each path it protects and that did not exist, among them `~/.bash_profile`, and bash then skips `~/.profile`. Seen with bubblewrap 0.4.0. Delete the empty `~/.bash_profile`; the other empty files (`~/.zshrc`, `~/.npmrc`, `~/.netrc` and the like) do no harm and can go too. |
-| With `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
+| The Host does not start, a Check is not run or a step of a case fails, with "no process namespace can be made"; with `sandbox: true`, a Check is rejected with "containment" | `bwrap` is missing or unprivileged user namespaces are off. On Ubuntu 24.04: `sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0`. |
 | `not connected` from the command line or an MCP tool | No Host is serving this home. Start the service or `pnpm host serve`; do not submit a new Work to recover an old one. |
 | `system update` exits 1 with "does not boot" | The new release fails its boot trial with your settings; the message ends with why. `current` is untouched and the Host kept serving. Fix `cordis.patch.yml`, or update to another commit. |
 | `system update` exits 1 after a restart | The Host did not come up on the new release and was put back on the one before. `journalctl --user -u system-host` has the reason. |

@@ -13,6 +13,7 @@ import { parseArgs } from 'node:util'
 import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { perform } from '@system/api'
 import { hostHome, serve, socketPath } from '@system/api/socket'
+import { probeNamespace } from '@system/work/processes'
 import { backupHome, BackupFailed } from '../src/backup.ts'
 import { handlers } from '../src/handlers.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
@@ -105,6 +106,14 @@ if (copying) {
     process.stderr.write(`host backup: ${error instanceof BackupFailed ? error.message : (error as Error).stack ?? String(error)}\n`)
     process.exit(1)
   }
+}
+
+// Every command of an Attempt and of a Check runs in a process namespace of its own, so a Host that cannot make one does not start.
+try {
+  await probeNamespace()
+} catch (error) {
+  process.stderr.write(`host: ${(error as Error).message}. Attempts and Checks run in one of their own, so the Host does not start: install bubblewrap and allow unprivileged user namespaces (docs/operations/setup.md)\n`)
+  process.exit(1)
 }
 
 let scratch: Scratch | undefined
