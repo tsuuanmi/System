@@ -55,7 +55,6 @@ function growthOf(home: string, since: number, end: number): Measurement {
   const made = { bytes: 0, files: 0 }
   const changed = { bytes: 0, files: 0 }
   const after = { bytes: 0, files: 0 }
-  let files = 0
   /** A file removed during the walk is as one removed before it. */
   const present = <T>(read: () => T): T | undefined => {
     try { return read() } catch (error) {
@@ -68,7 +67,6 @@ function growthOf(home: string, since: number, end: number): Measurement {
       if (entry.isDirectory()) { visit(path); continue }
       const stat: Stats | undefined = present(() => lstatSync(path))
       if (!stat) continue
-      files++
       if (stat.ctimeMs < since) continue
       if (stat.nlink > 1) {
         const inode = `${stat.dev}:${stat.ino}`
@@ -87,15 +85,15 @@ function growthOf(home: string, since: number, end: number): Measurement {
   } catch (error) {
     return { unknown: `the Host home could not be read: ${(error as Error).message}` }
   }
-  if (files === 0) return { unknown: `the Host home ${home} holds no files` }
+  if (!store) return { unknown: `the Host home ${home} holds no store, state.sqlite, so it does not show what the Host wrote in the window` }
   const size = (group: typeof made) => `${group.bytes} bytes in ${group.files} ${group.files === 1 ? 'file' : 'files'}`
   const skipped = `${size(after)} made after the window ended are skipped`
   // A copy of a home holds only files made when it was copied: after the window, it shows nothing of what grew in it.
-  if (store && store.birthtimeMs >= until) return { unknown: `the store ${join(home, 'state.sqlite')} was made after the window ended, as in a copy of a home, so the home does not hold the window; ${skipped}` }
+  if (store.birthtimeMs >= until) return { unknown: `the store ${join(home, 'state.sqlite')} was made after the window ended, as in a copy of a home, so the home does not hold the window; ${skipped}` }
   const days = (until - since) / 86_400_000
   return {
     value: (made.bytes + changed.bytes) / 1e9 / days,
-    source: `sizes of the files in ${home}, over ${days.toFixed(3)} days (GB/day): ${size(made)} made in the window, and ${size(changed)} made before the window and changed since, counted whole, which is up to that much too much; what was deleted in the window is not subtracted, which is too much; ${skipped}; files deleted after the window ended, older files in a directory moved into the home from elsewhere, directories and the rounding to disk blocks are not counted, which is too little`,
+    source: `sizes of the files in ${home}, over ${days.toFixed(3)} days (GB/day): ${size(made)} made in the window, a copy made then counted whole, and ${size(changed)} made before the window and changed since, counted whole, which is up to that much too much; what was deleted in the window is not subtracted, which is too much; ${skipped}; files deleted after the window ended, older files in a directory moved into the home from elsewhere, directories and the rounding to disk blocks are not counted, which is too little`,
   }
 }
 

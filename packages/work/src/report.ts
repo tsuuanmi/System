@@ -9,7 +9,8 @@ export type Report = Result<'work.report'>
 /** What the git host said of one pull request; `merged` carries the time of the merge. */
 export type PullRequestState = { state: 'open' | 'closed' } | { state: 'merged'; mergedAt: string } | { state: 'unknown'; reason: string }
 
-type ReportWork = WorkView & { key?: string; endedAt?: string }
+/** `endedBy` is the ID of the failed step that ended the Work. */
+type ReportWork = WorkView & { key?: string; endedAt?: string; endedBy?: string }
 
 export interface ReportInput {
   /** The Works of the period. */
@@ -25,11 +26,9 @@ export const opensPullRequest = (view: WorkView) => view.publication?.number !==
 
 const workerAttempts = (view: WorkView) => view.steps.filter((step) => step.kind === 'worker').flatMap((step) => step.attempts)
 
-const failedStep = (view: WorkView) => view.steps.find((step) => step.state === 'failed')
-
 /** Why a failed Work failed, taken from the structure of its record and not from the words of its reason. */
 export function failureClass(view: WorkView): Exclude<Report['failures'][number]['class'], never> {
-  const failed = failedStep(view)
+  const failed = view.steps.find((step) => step.state === 'failed')
   const last = failed?.attempts.at(-1)
   if (last?.status === 'lost') return 'attempt-lost'
   if (failed?.kind === 'check') return view.check?.verdict === 'fail' ? 'check-failed' : 'check-no-verdict'
@@ -137,7 +136,7 @@ function schedulesOf(input: ReportInput): Report['schedules'] {
       const kind = failureClass(work)
       failures[kind] = (failures[kind] ?? 0) + 1
       if (kind !== 'other') continue
-      const step = failedStep(work)?.id ?? '(no failed step)'
+      const step = work.endedBy ?? '(no failed step)'
       otherSteps[step] = (otherSteps[step] ?? 0) + 1
     }
     return { name, questionsEnded, firstFailures, unanswered, failedPendingQuestions, pendingQuestions: firsts.length - questionsEnded,

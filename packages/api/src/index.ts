@@ -299,7 +299,7 @@ export const operations = {
           duration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
           /** The failed Works of the Schedule in the period, retries included, counted by the classes of `failures`; absent from a Host that does not report them. */
           failures: z.record(z.string(), count).optional(),
-          /** Those of class `other`, counted by the ID of the first step that failed, or `(no failed step)`; absent from a Host that does not report them. */
+          /** Those of class `other`, counted by the ID of the failed step that ended the Work, or `(no failed step)`; absent from a Host that does not report them. */
           otherSteps: z.record(z.string(), count).optional(),
         }).strict()),
         /**

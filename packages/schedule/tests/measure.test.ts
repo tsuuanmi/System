@@ -66,7 +66,7 @@ test('growth is the bytes of the files made or changed in the window, per day, a
   const until = Date.now()
   const all = growth(since, until)
   assert.equal(bytes(all, since, until), written + 70_000 + 500, 'a file that grew counts whole, never less than its growth')
-  assert.match(all.source, /500 bytes in 1 file.*made before the window.*counted whole.*too much.*deleted after the window ended.*too little/)
+  assert.match(all.source, /made in the window, a copy made then counted whole, .*500 bytes in 1 file.*made before the window.*counted whole.*too much.*deleted after the window ended.*too little/)
   assert.match(all.source, /older files in a directory moved into the home from elsewhere.*too little/, 'the source names what it cannot see')
   const earlier = growth(since, middle)
   assert.equal(bytes(earlier, since, middle), written + 500, 'a file made after the window does not count')
@@ -76,6 +76,10 @@ test('growth is the bytes of the files made or changed in the window, per day, a
   assert.equal(copied.value, undefined)
   assert.match(copied.unknown!, /state\.sqlite was made after the window ended.*\d+ bytes in \d+ files made after the window ended are skipped/)
   assert.match(growth(until + 3_600_000, until + 7_200_000).unknown!, /not begun/)
+  rmSync(join(home, 'state.sqlite'))
+  const storeless = growth(since, until)
+  assert.equal(storeless.value, undefined, 'files without a store do not show what the Host wrote')
+  assert.match(storeless.unknown!, /holds no store, state\.sqlite/)
 })
 
 test('unreported is the sum over the Schedules, and unknown when one of them cannot tell or nothing was due', async t => {
@@ -128,5 +132,6 @@ test('the sources of unanswered and first-failure give the counts of each Schedu
   for (const { source } of Object.values(values).filter(entry => entry.source)) assert.doesNotMatch(source, /\n/)
   assert.match((await measure([schedule('a', 4, 1, 1)])).unanswered.source, /a 1 of 4 ended; the Host does not report the classes of failure$/)
   assert.match((await measure([schedule('a', 4, 1, 1, { other: 1 })])).unanswered.source, /by class: other 1; the Host does not report the steps of other$/)
-  assert.match((await measure([schedule('a', 4, 1, 1, { 'check-failed': 1 }, {})])).unanswered.source, /by class: check-failed 1$/)
+  // The first Work of the retry was admitted before the window.
+  assert.match((await measure([schedule('a', 4, 0, 0, { 'check-failed': 1 }, {})])).unanswered.source, /a 0 of 4 ended; failed Works of the Schedules by class: check-failed 1$/, 'a Schedule whose only failure is a retry is named')
 })

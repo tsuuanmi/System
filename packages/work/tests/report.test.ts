@@ -180,7 +180,7 @@ test('Schedules group Firings with their retry, count running Works apart and ti
     scheduled('a', 'schedule/daily/0', 'failed', 1),
     scheduled('ar', 'schedule/daily/0/retry', 'succeeded', 2),
     { ...scheduled('b', 'schedule/daily/1', 'failed', 3), steps: [worker(), check('failed')], check: verdict('fail') },
-    { ...scheduled('br', 'schedule/daily/1/retry', 'failed', 4), steps: [worker(), { ...worker({}, 'failed'), id: 'synthesis' }] },
+    { ...scheduled('br', 'schedule/daily/1/retry', 'failed', 4), reason: 'words of a Worker', endedBy: 'synthesis', steps: [worker(), { ...worker({}, 'failed'), id: 'synthesis' }] },
     scheduled('c', 'schedule/daily/2', 'failed', 5),
     scheduled('cr', 'schedule/daily/2/retry', 'running', 0),
     scheduled('d', 'schedule/daily/3', 'succeeded', 6),
