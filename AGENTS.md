@@ -2,8 +2,8 @@
 
 System is a durable work control plane built on DSH and Cordis. It is in its
 [Development phase](docs/architecture/component-boundaries.md#profile-and-the-development-phase):
-one Check gates a merge, and direct sessions build System until it can carry its
-own Work ([Plan](PLAN.md)).
+one Check gates a merge, and System carries new changes to itself as Works
+([Plan](PLAN.md); [what stays by hand](.agents/skills/orchestration/SKILL.md#2-choose-who-does-it)).
 
 ## Read first
 

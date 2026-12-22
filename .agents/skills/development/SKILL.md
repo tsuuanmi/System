@@ -5,6 +5,9 @@ description: Use in this repository when implementing, fixing, refactoring or bu
 
 # Development
 
+Outside a Work, give a new change to a `development` Work ([who does it](../orchestration/SKILL.md#2-choose-who-does-it)).
+This skill is for whoever carries the change: a Worker, or a session under one of those exceptions.
+
 The loop for one change, from a Task to a pull request to `dev`. Each step names
 where its rule lives: read that home, do not work from memory of it.
 [AGENTS.md](../../../AGENTS.md) wins where this skill disagrees.

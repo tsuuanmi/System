@@ -20,9 +20,12 @@ clients" is not a source: two runs find different projects and disagree.
 
 | Question about | Kind | Run it |
 | --- | --- | --- |
-| The outside: a project, a tool, a library, a release | `research`: pages opened on the web | Yourself for a question the change in hand needs now; a `research` Work for one that two providers should answer apart |
-| This repository at a commit | `investigate`: files at a pinned commit | Yourself while working on the change; an `investigate` Work to have it read without you |
+| The outside: a project, a tool, a library, a release | `research`: pages opened on the web | A `research` Work ([who does it and the exceptions](../orchestration/SKILL.md#2-choose-who-does-it)) |
+| This repository at a commit | `investigate`: files at a pinned commit | An `investigate` Work ([who does it and the exceptions](../orchestration/SKILL.md#2-choose-who-does-it)) |
 | A question asked again on a cadence | `research` on a Round | A Schedule: the [`schedule-questions`](../schedule-questions/SKILL.md) skill |
+
+Looking up a fact to carry the Task at hand stays direct: a Worker reads files or
+a page in its Work; a Coordinator reads a file to write a Task.
 
 How to submit either Work, its fields and how to read its result:
 [Ask for research](../../../docs/operations/work-and-clients.md#ask-for-research).

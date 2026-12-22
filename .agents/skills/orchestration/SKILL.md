@@ -23,12 +23,33 @@ Done when you can name each Work in flight, each pull request and what it waits 
 
 | The work is | Goes to |
 | --- | --- |
-| A change to an approved repository | A `development` Work |
+| A change to the code or documents of an approved repository | A `development` Work |
 | A question for sources on the web | A `research` Work; asked again and again, a [Schedule](../schedule-questions/SKILL.md) |
 | A question for a repository's own files | An `investigate` Work |
 | A report written elsewhere, to be checked | An `attest` Work |
 | Ideas or a choice between candidates | A `brainstorm` Work |
-| A step on the installed Host, an Account or a release | You: [`release`](../release/SKILL.md), [setup guide](../../../docs/operations/setup.md) |
+| The pull request of a Work, to be read by a Worker that did not write it | A `review` Work |
+
+Outside a Work, every kind of work with a fitting Workflow goes to System as a Work,
+a repair too: you write the Task, prove the result and ask the operator for the approvals
+that are theirs. A Worker carrying a Task does the work itself, inside that Work.
+Work with sensitive data is not given to System in the Development phase
+([the limit](../../../docs/decisions/ADR-0009-development-phase.md#decision)).
+What you do to carry this loop is not such work: reading the live state, a diff or a
+file to write a Task or prove a result, running tests and breaking code in a scratch
+worktree to prove a result, commenting on a pull request, and answering the operator.
+These stay by hand, because no Work can do them yet:
+
+- merging ([step 6](#6-merge)), a release and any step on the installed Host ([`release`](../release/SKILL.md), [setup guide](../../../docs/operations/setup.md));
+- signing a real Account in or out, changing its settings, or a trial on a real
+  Account that the operator must allow.
+
+Other work with no fitting Workflow is also done by hand: write the gap down in
+`HANDOFF.md`, so that a Workflow can be added when the same gap is met twice.
+
+A fix for a defect in System that stops the kind of Work which would carry the fix
+may also be made by hand, even if other Works still run, and so may work the operator
+agrees to after [repeated failure](#4-follow-it). Its pull request, if any, says so.
 
 One Worker carries a whole Task. Split it only for a
 [stated reason](../../../docs/requirements/philosophy.md#whole-tasks-first), and
@@ -46,7 +67,11 @@ Worker has only the first two. Note the Work ID in `HANDOFF.md`.
 Read `system work show --work <id>` and act by
 [what the record says](../../../docs/operations/work-and-clients.md#reopen-and-decide).
 A failed Work can hold a [change worth keeping](../../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
-Do not repeat a Task that failed until you can say why it failed.
+When a Work fails, find the cause from its record first, then correct the Task or the
+cause and submit again. An Account that was unavailable or a Host that stopped is not
+a failure of the Task. After two failures of the same Task for the same cause, stop
+submitting it, record the cause in `HANDOFF.md` and tell the operator with a
+recommendation, which can be to do the work by hand.
 
 ## 5. Prove the result
 

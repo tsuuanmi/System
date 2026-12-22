@@ -33,7 +33,7 @@ criteria are met and the check passed, so `dev` stays releasable after every mer
 | 18. Qualify the remaining Workers: Antigravity and website Workers | Follow the website qualification [Plan](docs/research/RES-0013-website-workers.md#plan), including its [ChatGPT steps](docs/research/RES-0013-website-workers.md#chatgpt), under [ADR-0006](docs/decisions/ADR-0006-replaceable-worker-runtimes.md). Antigravity remains a candidate. Configure each adapter with approved test access and demonstrate one end-to-end run before enabling it for normal Work. Optional adapters also pass the conditions in [Packages](packages/README.md#before-a-deferred-part-is-added). |
 | 19. Later pull requests: the `engineering` Workflow | It passes the conditions in [Packages](packages/README.md#before-a-deferred-part-is-added) before it is enabled. |
 
-Until the slice works, build System through direct coding-agent sessions. Do not depend on System to carry its own work before the end-to-end path is proven.
+System carries new changes to itself as Works. The [`orchestration`](.agents/skills/orchestration/SKILL.md#2-choose-who-does-it) skill says what stays by hand.
 
 ## Checkpoints
 
