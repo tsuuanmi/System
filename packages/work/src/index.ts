@@ -372,6 +372,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         attempt: move.attempt,
         step: move.step,
         instructions: taskInstructions(structured, work.admitted.workflow.task),
+        task: structured,
         ...(memory === undefined ? {} : { memory: memory.text }),
         ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
         ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: work.admitted.source ?? review?.head, ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: work.admitted.base, check: work.admitted.check }),

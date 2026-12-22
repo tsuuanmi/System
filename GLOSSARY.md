@@ -29,6 +29,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Preflight | Feedback from a check run during an Attempt. It does not replace evidence on the integration candidate. |
 | Gate | Policy that prevents a protected transition until its required evidence or Approval exists. |
 | Guardrail | A bound on behavior, such as a protective check or enforced permission. Record which one missed a defect rather than treating it as an operator Approval. |
+| Case | A file of a repository that names one running system, the limits it must keep and the commands that measure it and inject faults. The `engineering` Workflow judges it. |
 | Verifier | A component that evaluates an Artifact against stated criteria. Judging a report's citations is one example; a Verifier is not a Check. |
 | Verdict | The recorded result of a Check or a Verifier for the exact subject, criteria and version. A Check Verdict covers its Check only; a result without an applicable Verdict is unverified, not passed. |
 | Approval | An Operator's recorded decision on a pending action, bound to the exact subject it covers. |

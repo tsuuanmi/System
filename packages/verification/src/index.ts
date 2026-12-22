@@ -1,7 +1,8 @@
-/** The verifiers row contributes deterministic citation Workers through the Work registry. */
+/** The verifiers row contributes the deterministic citation and engineering Workers through the Work registry. */
 import type { Context } from '@deepseek-ai/cordis'
 import type { Worker } from '@system/work'
 import { checkCitations, writeQuotations, type ResolveAddress } from './citations.ts'
+import { engineeringWorkers } from './engineering.ts'
 
 /** The resolver seam is for tests; the Profile always uses the public-address resolver. */
 export function citationWorkers(resolve?: ResolveAddress): Worker[] {
@@ -31,8 +32,8 @@ export function citationWorkers(resolve?: ResolveAddress): Worker[] {
 }
 
 export const name = 'verifiers'
-export const inject = ['work']
+export const inject = ['work', 'subprocess']
 
 export function apply(ctx: Context): void {
-  for (const worker of citationWorkers()) ctx.effect(() => ctx.work.registerWorker(worker))
+  for (const worker of [...citationWorkers(), ...engineeringWorkers(ctx.subprocess)]) ctx.effect(() => ctx.work.registerWorker(worker))
 }

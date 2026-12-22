@@ -498,6 +498,23 @@ The [`work`](../../packages/work/README.md#workflows) package owns the Workflow,
 and [`runtime`](../../packages/runtime/README.md#the-attempt) what an Attempt of a
 text step is.
 
+## Let an Account explain an engineering result
+
+The program steps of the `engineering` Workflow need no setting. Its `report` step goes only to an Account that offers
+`engineering.report`, and until one does the Host refuses the Workflow. Add the capability in `cordis.patch.yml` to a
+Claude Code or Codex Account, whose Worker reads a checkout:
+
+```yaml
+- id: claude-code
+  config:
+    accounts:
+      - ref: claude-code/2
+        tokenRef: CLAUDE_CODE_OAUTH_TOKEN_2
+        capabilities: [develop.implement, engineering.report]
+```
+
+Restart the Host; `worker list` shows the capability. Then [submit a Work](work-and-clients.md#judge-a-running-system).
+
 ## Install the Host
 
 A Host that carries Works runs from an **install** in the Host home, not from a

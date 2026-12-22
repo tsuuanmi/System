@@ -21,10 +21,10 @@ Host home other than `~/.system` has its own `current`. Each tool is also a comm
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
   as a cloud session, cannot call it. If the tools are missing, try `system host status`. If a call says
   `not connected`, tell the operator and stop.
-- **The repository is approved.** `development` and `investigate` run only in a repository the operator listed
-  on the Host; any other is refused by name. Commands of a Worker run without a sandbox, with the operator's
-  own access, so an approved repository holds no sensitive data. If this one does, do not ask for its
-  approval: do the work without System.
+- **The repository is approved.** `development`, `investigate` and `engineering` run only in a repository the
+  operator listed on the Host; any other is refused by name. Commands of a Worker run without a sandbox, with
+  the operator's own access, so an approved repository holds no sensitive data. If this one does, do not ask
+  for its approval: do the work without System.
 - **The work is committed.** A Worker starts from a commit (`ref`, by default `HEAD` of the repository path
   you give), so it sees nothing uncommitted.
 
@@ -42,7 +42,7 @@ Owner: `docs/decisions/ADR-0010-task-and-pull-request.md`.
 ## 3. Write the Task
 
 The Worker does not see this conversation. It has the Task, the Project's Memory and, for `development`,
-`investigate` and `review`, a checkout. Write down what you know that it needs.
+`investigate`, `engineering` and `review`, a checkout. Write down what you know that it needs.
 
 | Workflow | Required fields | Optional fields | Submit with |
 | --- | --- | --- | --- |
@@ -51,11 +51,13 @@ The Worker does not see this conversation. It has the Task, the Project's Memory
 | `research` | `title`, `goal`, `decides`, `evidence` | `context`, `constraints`, `round` | `project` required with `round`, otherwise optional |
 | `attest` | `title`, `report` | `decides`, `context`, `constraints` | maybe `project` |
 | `brainstorm` | `title`, `goal` | `context`, `constraints` | maybe `project` |
+| `engineering` | `title`, `case`, `since`, `until` | `context` | `repository`, maybe `ref` |
 | `review` | `title`, `reviews` (a Work ID) | `context` | neither `repository` nor `ref` |
 
 `decides` is what the answer would change; `evidence` is what counts as an answer and what does not.
 `round` is a pull request number; it needs a `project` whose workspace has a pull request destination.
 When the Work succeeds, the Host posts its result on that pull request, which may be public.
+`engineering` fits the question whether a running system keeps the limits of `cases/<case>.yml`, from `since` to `until`.
 
 - **One whole Task.** Split work only for a reason, such as parts that are independent.
 - **Each criterion is one the Worker can show by itself:** a test, a file and line, a command and what it

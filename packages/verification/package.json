@@ -13,7 +13,9 @@
     "@system/git": "workspace:*",
     "@system/work": "workspace:*",
     "undici": "catalog:",
-    "html-to-text": "catalog:"
+    "html-to-text": "catalog:",
+    "yaml": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-app-boot": "catalog:",

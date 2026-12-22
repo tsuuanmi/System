@@ -20,7 +20,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis and a citation gate; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis and a citation gate; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `engineering`: the limits of a running system, measured, explained and judged. |
 | `src/processes.ts` | Process settlement shared by Worker adapters and the Check runner through `@system/work/processes`. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
 
@@ -82,7 +82,8 @@ a record admitted without a Project name shows none.
 Development requires `title`, `goal` and `acceptance`; `context`, `constraints`,
 `repairs` and `branch` are optional. Brainstorm declares
 `title`, `goal`, `context` and `constraints`. Investigate and research also require
-`decides` and `evidence`; only research may declare `round`. Only development declares `repairs`
+`decides` and `evidence`; only research may declare `round`. Engineering requires `title`, `case`, `since`
+and `until`. Only development declares `repairs`
 and `branch`. The tier, Workflow, repository, ref and Project remain submission
 parameters, and Memory stays separate.
 
@@ -92,7 +93,8 @@ and criteria hold only unique lower-case slug `id`s and nonempty `requirement`s.
 The Task Artifact is canonical JSON of the object, read through `artifact.read` as
 JSON text. Changing key order changes neither the request nor its default key.
 The Worker sees plain field headings in declaration order; omitted fields have no
-heading and criteria are listed as `id: requirement`.
+heading and criteria are listed as `id: requirement`. `WorkerRequest` also carries the
+object itself as `task`, for a Worker that is a program.
 
 A change Attempt keeps the Worker's `report`: `status`, `reason` and `criteria`,
 each with `id`, `status` (`met`, `unmet`, `blocked`) and nonempty `evidence`.
@@ -261,7 +263,7 @@ answer in every event does not fill the Host home. An unavailable Worker opens t
 for another, as for a change. After the last step succeeds, the Work succeeds
 with `result` naming that step's output Artifact and `integration: { state: none }`.
 Its view and receipt have no repository or base, and it has no candidate or Check
-Verdict. An investigate Work pins the tree in `source` in its admitted record
+Verdict. An investigate or engineering Work pins the tree in `source` in its admitted record
 and shows it in `work show`. It receives the workspace's Project Memory, integrates
 nothing and publishes nothing. A replay is admitted as for other text Workflows.
 A failed step ends the Work with its reason.
@@ -405,7 +407,7 @@ A Workflow has one of two kinds: every step is a Worker that produces a text
 refused. A prose Workflow has no Check step.
 
 `work.submit` takes `workflow: development` (the default), `brainstorm`, `review`,
-`investigate`, `research` or `attest`.
+`investigate`, `research`, `attest` or `engineering`.
 [`brainstorm.yml`](workflows/brainstorm.yml), version 2, runs `idea-a` and `idea-b`
 with capability `brainstorm.idea`, each committing to one proposal, then
 `synthesis` with capability `brainstorm.synthesis`, reading both proposals and
@@ -481,6 +483,25 @@ Memory `[line of the Memory]`; other words that begin with a slash stay. The com
 runs first, and a result too long for a comment follows a note placed before it that names the result Artifact, and is cut at a line end. A pull request that is not open gives `failed` ("the round's pull request is not open"); `work.show` shows the
 outcome and `work.publish` tries a failed one again. A failed Work posts nothing, and the Work is in none of the
 pull-request figures of `work.report`.
+
+### `engineering`
+
+[`engineering.yml`](workflows/engineering.yml), version 1, says whether a running system keeps the limits of a
+**case**, a file `cases/<id>.yml` of the repository at the pinned commit. Its Task requires `title`, `case` (the
+case's ID), `since` and `until` (the window that is judged), each one line, with optional `context` (text). Every
+step reads the repository:
+
+| Step | Capability | Reads |
+| --- | --- | --- |
+| `measure` | `engineering.measure`, a program | — |
+| `faults` | `engineering.faults`, a program | `measure`, only so that faults do not disturb the measurement |
+| `report` | `engineering.report`, an agent | `measure`, `faults` |
+| `verdict` | `engineering.verdict`, a program | `report`, `measure`, `faults` |
+
+The report explains each number, its cause and the risk that remains, and proposes changes without making any. The
+result is a table the report cannot change, followed by that report. The
+[engineering Workers](../verification/README.md#engineering-workers) own the format of a case, how its commands run
+and what makes a limit met, broken or not measured.
 
 ### `review`
 
