@@ -387,7 +387,9 @@ sends the step's text once and returns the first finished reply,
 `history --thread <id> --limit 20 --raw` is then read, every 5 seconds (or every `settleSeconds`
 when that is shorter, at least 1), until it has stayed quiet for
 `settleSeconds` with no reply still being written, and `session-delete <id>` deletes
-that side chat whatever the end; the home is then removed. The main chat and the
+that side chat whatever the end; the home is then removed. The wait for the answer ends at the
+last read from which the next pause would pass `waitSeconds` after the send, so up to one pause
+earlier than `waitSeconds`; a finished reply that is still settling is then the answer. The main chat and the
 other side chats are never read or touched. The only mode is `auto`: muse.ai picks
 the model.
 
@@ -395,7 +397,7 @@ Muse is an agent: its first reply may only announce the work ("Synthesizing the 
 investigation reports…") and the answer come in a later message, which `send` does not wait
 for. The answer is the side chat's last finished reply after the send, leaving out a message
 the agent pushes of its own (one that names itself as the message it answers). A reply still
-being written when `waitSeconds` ends fails the Attempt as `overloaded`. An assistant event without
+being written when that wait ends fails the Attempt as `overloaded`. An assistant event without
 text is not a reply: it is never the answer, and it does not hold the turn, whether it has a status or not.
 
 Each new event of the side chat restarts the quiet; more text in a reply still being written, and its
@@ -404,8 +406,8 @@ end, do not. So a reply written for longer than `settleSeconds` is taken at the 
 In a step that asks for quotations the answer is the last finished reply that is a report, so a
 closing message after it ("That is the full report.") does not replace it. While every reply is
 [no report](#when-an-answer-is-no-answer), the side chat is read on until a report comes, the side
-chat has been quiet for 5 minutes with no reply still being written, or `waitSeconds` ends, whichever
-is first. Without a report the Attempt fails as `overloaded`, and the reason gives the time
+chat has been quiet for 5 minutes with no reply still being written, or the wait for
+the answer ends, whichever is first. Without a report the Attempt fails as `overloaded`, and the reason gives the time
 waited since the send.
 
 Two rules act only while a report is waited for, that is in a step that asks for quotations as long as
@@ -416,8 +418,8 @@ when no newer event restarted the quiet and no other reply is still being writte
 
 A refused login (`auth error`, gateway status 401 or 403) reports `signed-out`.
 A gateway status 429 reports the Account's limit as `quota`. A failure that says the service did
-not answer reports `overloaded`: no reply in time, a reply still being written at the
-deadline, no report, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
+not answer reports `overloaded`: no reply in time, a reply still being written when the
+wait ends, no report, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
 run. Each hands the step to another Worker that offers it, such as a
 [stand-by](../work/README.md#routing); the text is never sent to Muse again. A request
 refused for itself is a plain failure and ends the Work: arguments the command does not take (`usage:`) and a

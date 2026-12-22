@@ -140,14 +140,13 @@ async function museTurn(o: { credential: string; account: { command: string; wai
         const settled = quiet >= o.account.settleSeconds * 1000
         if (!writing && settled && !noReport) break
         if (!writing && settled && quiet >= NO_REPORT_QUIET_MS) throw withoutReport()
-        const left = deadline - Date.now()
-        if (left <= 0) {
+        const pause = noReport && settled ? QUIET_READ_MS : Math.max(1, Math.min(5, o.account.settleSeconds)) * 1000
+        if (Date.now() + pause > deadline) {
           if (writing) throw new WebsiteError(`the reply was still being written after ${o.account.waitSeconds} s; the message was not sent again`, 'overloaded')
           if (noReport) throw withoutReport()
           break
         }
-        const pause = noReport && settled ? QUIET_READ_MS : Math.max(1, Math.min(5, o.account.settleSeconds)) * 1000
-        await new Promise(resolve => setTimeout(resolve, Math.min(pause, left)))
+        await new Promise(resolve => setTimeout(resolve, pause))
       }
       kept.text = replyText(answer)
       kept.raw += `reply message: ${String(answer.payload?.message_id ?? answer.message_id ?? '')}\n`

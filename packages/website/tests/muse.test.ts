@@ -66,13 +66,18 @@ test('a turn sends once in a side chat of its own, deletes it, sees no process o
   assert.equal(existsSync(send.home), false, 'the private home is removed after the turn')
 })
 
-test('a reply that only announces the work is followed to the answer the side chat ends with, and one never finished fails the Attempt', { timeout: 20_000 }, async t => {
-  clock(t)
+test('a reply that only announces the work is followed to the answer the side chat ends with, or has when another pause would pass waitSeconds, and one never finished fails the Attempt', { timeout: 60_000 }, async t => {
+  const pauses = clock(t)
   const followed = setup(t, 'preamble')
   const result = await followed.worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.text, 'One idea from Muse; cookie [redacted] stays out.', 'the last reply, though only the announcement has an address')
   assert.deepEqual(followed.calls().map(call => call.command), ['session-start', 'send', 'history', 'history', 'session-delete'])
+  pauses.length = 0
+  const settling = await setup(t, 'says', { settleSeconds: 30, waitSeconds: 12 }, { text: 'Next I check the late cases.', later: ['One idea.'] }).worker.run(request())
+  assert.equal(settling.status, 'succeeded', settling.reason)
+  assert.equal(settling.text, 'One idea.', 'the answer that came at the last read')
+  assert.deepEqual(pauses, [5, 5], 'no shorter last pause')
   const unfinished = setup(t, 'unfinished', { waitSeconds: 10 })
   const failed = await unfinished.worker.run(request())
   assert.equal(failed.status, 'failed')
@@ -102,7 +107,7 @@ test('a reply that is no report is waited on, read less often after settleSecond
     assert.equal(result.text, report)
     assert.deepEqual(pauses, [30, 1, ...Array(13).fill(30)], 'a clock set back leaves a pause of 1 s')
   })
-  for (const [waitSeconds, waited, expected] of [[400, 305, [5, ...Array(10).fill(30)]], [10, 10, [5, 5]]] as const) {
+  for (const [waitSeconds, waited, expected] of [[400, 305, [5, ...Array(10).fill(30)]], [10, 5, [5]]] as const) {
     await t.test(`no report comes within ${waitSeconds} s`, async t => {
       const pauses = clock(t)
       const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds }, { text: 'Xin lỗi, tôi không thể giúp bạn.\nTôi có thể giúp gì khác không?' })
