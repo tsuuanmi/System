@@ -7,7 +7,6 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { createServer, type ServerResponse } from 'node:http'
 import { test, type TestContext } from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
 import type { WorkerRequest } from '@system/work'
 import { deepseekWorkers } from '../src/providers/deepseek/index.ts'
 import { LARGEST_DIFFICULTY, sha3, solveChallenge } from '../src/providers/deepseek/protocol.ts'
@@ -72,6 +71,9 @@ const searchStream = (status = 'FINISHED') => [
 interface Options { user?: (res: ServerResponse) => void; mode?: string; completion?: (res: ServerResponse) => void; create?: (res: ServerResponse) => void; challenge?: object }
 async function setup(t: TestContext, options: Options = {}) {
   const posts: Record<string, any[]> = {}
+  /** The Worker has read its challenge: it searches from the next turn of the event loop. */
+  let challenged!: () => void
+  const searching = new Promise<void>(resolve => { challenged = resolve })
   const nonce = 37
   const challenge = { algorithm: 'DeepSeekHashV1', salt: 'salt', expire_at: 1, difficulty: 50, signature: 'sig', target_path: '/api/v0/chat/completion',
     challenge: Buffer.from(sha3(Buffer.from(`salt_1_${nonce}`), 1)).toString('hex') }
@@ -97,12 +99,15 @@ async function setup(t: TestContext, options: Options = {}) {
   const localFetch: typeof fetch = async (input, init) => {
     const url = new URL(String(input))
     assert.equal(url.origin, 'https://chat.deepseek.com', 'no request can reach an external network')
-    return fetch(`http://127.0.0.1:${address.port}${url.pathname}`, init)
+    const response = await fetch(`http://127.0.0.1:${address.port}${url.pathname}`, init)
+    if (url.pathname !== '/api/v0/chat/create_pow_challenge') return response
+    const raw = await response.text()
+    return Object.assign(new Response(raw, response), { text: async () => { challenged(); return raw } })
   }
   const [worker] = deepseekWorkers({ accounts: [{ ...accounts[0], models: { standard: options.mode ?? 'think-search' } }] }, { fetch: localFetch, credentials: {
     async resolve(ref) { assert.equal(ref, 'DEEPSEEK_WEBSITE_TOKEN_1'); return { value: TOKEN } },
   } })
-  return { worker: worker!, posts }
+  return { worker: worker!, posts, searching }
 }
 
 test('the row registers each Account and refuses a mode the website has no switches for', () => {
@@ -164,11 +169,11 @@ test('a refused or cut turn is classified, never repeated, and its chat is still
   })
   await t.test('cancelled while it searches: ends soon, sends no turn, still deletes', async t => {
     // No nonce hashes to this challenge, so only the Attempt's own signal can end the search early.
-    const { worker, posts } = await setup(t, { challenge: { challenge: '0'.repeat(64), difficulty: LARGEST_DIFFICULTY } })
+    const { worker, posts, searching } = await setup(t, { challenge: { challenge: '0'.repeat(64), difficulty: LARGEST_DIFFICULTY } })
     const stop = new AbortController()
     const running = worker.run(request({ signal: stop.signal }))
-    while (!posts['/api/v0/chat/create_pow_challenge']) await delay(5, undefined, { signal: t.signal })
-    await delay(50)
+    await searching
+    for (let turn = 0; turn < 5; turn++) await new Promise(resolve => setImmediate(resolve))
     const before = process.cpuUsage()
     stop.abort()
     const result = await running

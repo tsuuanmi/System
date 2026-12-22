@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { test } from 'node:test'
@@ -19,7 +20,10 @@ test('settling ends marked processes with TERM then KILL, leaves an unmarked pro
   })
   await Promise.all([once(marked.stdout!, 'data'), once(unmarked.stdout!, 'data')])
   assert.equal(await settleAttempt(mark), true)
-  // The marked process has ended. Nothing else ends it, so without the settlement this waits until the test times out.
+  // Read before the event loop turns: a process that has ended has no environment left, and may still wait to be reaped.
+  let environment = ''
+  try { environment = readFileSync(`/proc/${marked.pid}/environ`, 'utf8') } catch {}
+  assert.equal(environment, '', 'the marked process has ended when the settlement is confirmed')
   await markedExit
   assert.equal(unmarked.exitCode, null)
   assert.equal(unmarked.signalCode, null)

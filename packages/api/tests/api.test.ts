@@ -231,23 +231,38 @@ test('every operation has a summary and object parameters, so a tool and a comma
   }
 })
 
-test('a disconnected caller releases its in-flight handler', { timeout: 300_000 }, async t => {
+test('a disconnected caller and a stop each release the handler in flight, and the stop does not wait out its grace', { timeout: 300_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   let released!: () => void
-  const gone = new Promise<void>(resolve => { released = resolve })
   let entered!: () => void
-  const started = new Promise<void>(resolve => { entered = resolve })
   const served = await serve(socketPath(home), async (_name, _params, signal) => {
     entered()
     await new Promise<void>(resolve => signal.addEventListener('abort', () => { released(); resolve() }, { once: true }))
     return null
   })
   t.after(() => served.close())
-  const socket = connect(socketPath(home))
-  socket.write(JSON.stringify({ id: 1, method: 'work.wait', params: { work: 'w-1' } }) + '\n')
-  await started
+  /** A caller whose handler runs, and the moment that handler is released. */
+  const waiting = async () => {
+    const gone = new Promise<void>(resolve => { released = resolve })
+    const started = new Promise<void>(resolve => { entered = resolve })
+    const socket = connect(socketPath(home))
+    t.after(() => socket.destroy())
+    socket.write(JSON.stringify({ id: 1, method: 'work.wait', params: { work: 'w-1' } }) + '\n')
+    await started
+    return { socket, gone }
+  }
+  const { socket, gone } = await waiting()
   socket.destroy()
   // The disconnect aborts the handler. Nothing else does before the server closes, so without it this waits until the test times out.
   await gone
+
+  const held = await waiting()
+  // The handler answers in the turn that aborts it, so no timer of the stop can come first, however slow the machine is.
+  const fired: unknown[] = []
+  const set = globalThis.setTimeout
+  t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number) => set(() => { fired.push(ms); act() }, ms)) as typeof setTimeout)
+  await served.close()
+  await held.gone
+  assert.deepEqual(fired, [], 'the stop ended with its last request, not with a timer')
 })

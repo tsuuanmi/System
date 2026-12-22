@@ -349,14 +349,24 @@ test('aborting the request while the CLI runs is cancelled promptly, kills its w
 test('the time limit fails the Attempt with a reason that says it timed out, and kills the CLI', BOUND, async (t) => {
   const { repo, root, worker, instructions } = await setup(t, { timeoutMinutes: 0.03 })
   const pids = join(scratch(t), 'pids.json')
-  // The time limit comes once the CLI hangs, however long it took to start.
-  const timer = globalThis.setTimeout
-  let limit: (() => void) | undefined
-  t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => (ms === 1_800 ? (limit = act, timer(() => {}, 0)) : timer(act, ms, ...rest))) as typeof setTimeout)
-  const running = worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'hang', pids }) }))
+  // The time limit comes once the CLI hangs, however long it took to start, and only if it is still set then.
+  const { setTimeout: set, clearTimeout: clear } = globalThis
+  let limit: { act: () => void, timer: NodeJS.Timeout } | undefined
+  t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms !== 1_800) return set(act, ms, ...rest)
+    limit = { act, timer: set(() => {}, 0) }
+    return limit.timer
+  }) as typeof setTimeout)
+  t.mock.method(globalThis, 'clearTimeout', ((timer?: NodeJS.Timeout) => {
+    if (timer && timer === limit?.timer) limit = undefined
+    clear(timer)
+  }) as typeof clearTimeout)
+  const controller = new AbortController()
+  t.after(() => controller.abort())
+  const running = worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'hang', pids }), signal: controller.signal }))
   while (!existsSync(pids)) await delay(20, undefined, { signal: t.signal })
-  assert.ok(limit, 'the Attempt set its time limit')
-  limit()
+  assert.ok(limit, 'the time limit of the Attempt is still set while the CLI hangs')
+  limit.act()
   const result = await running
   assert.deepEqual([result.status, result.change], ['failed', undefined])
   assert.match(result.reason!, /timed out/)

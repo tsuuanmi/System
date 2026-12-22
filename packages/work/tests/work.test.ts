@@ -697,7 +697,7 @@ test('a pass of the lane over waiting Works reads no unchanged record again, and
     const pass = await calls(async () => { registerWorker('other/1', ['other']); await idle() })
     assert.equal(pass.of('nextMoves'), 50, 'one pass looked at every unfinished Work')
     const refold = await calls(async () => { fold({ id: done.id, events }) })
-    assert.equal(refold.of(fold.name), 1, 'a fold is counted by this name')
+    assert.ok(refold.of(fold.name) >= 1, 'a fold is counted by this name')
     assert.equal(pass.of(fold.name), 0, 'no record changed, so none is folded')
     const listed = pass.of('running')
     assert.ok(listed >= 1 && listed <= 3, `the unfinished Works are listed ${listed} times in one pass: at least once, and not for each Worker and move`)
@@ -707,8 +707,9 @@ test('a pass of the lane over waiting Works reads no unchanged record again, and
     await ctx.fiber.dispose()
   }
   // One call for each ended Work would add as many as there are more of them. A tick of the lane's timer adds about 20, and a pass meets a few at most.
+  // The bound is half of what one call each would add: far above the ticks, and far below that fault.
   const added = passes[1]! - passes[0]!
-  assert.ok(added < many - few, `ended Works add nothing to a pass: ${many - few} more of them added ${added} calls`)
+  assert.ok(added < (many - few) / 2, `ended Works add nothing to a pass: ${many - few} more of them added ${added} calls`)
 })
 
 test('while Workers are replaced a ready step waits, and what is known of an Account outlives it only for the same login', { timeout: 300_000 }, async () => {

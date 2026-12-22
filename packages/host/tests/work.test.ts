@@ -294,7 +294,8 @@ test('a command of an Attempt and of a Check that kills by name reaches no proce
   const kill = ['pkill', '-KILL', '-f', name]
   const [checking, attempting, killed, release] = ['checking', 'attempting', 'killed', 'release'].map((file) => join(dir, file)) as [string, string, string, string]
   // Scripts, so that no shell has the name on its own command line.
-  const start = `"${process.execPath}" -e 'setTimeout(() => {}, 100_000)' ${name} > /dev/null 2>&1 &`
+  // They outlive this test, so what is gone was ended.
+  const start = `"${process.execPath}" -e 'setTimeout(() => {}, 600_000)' ${name} > /dev/null 2>&1 &`
   const script = (file: string, text: string) => (writeFileSync(join(dir, file), text), join(dir, file))
   const check = script('check.sh', `${kill.join(' ')}\necho $? > ${checking}\n${start}\nuntil [ -e ${release} ]; do sleep 0.1; done\n`)
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
@@ -325,9 +326,10 @@ test('a command of an Attempt and of a Check that kills by name reaches no proce
   hostProcess.kill('SIGKILL')
   await exited(hostProcess)
   const left = matching(name)
+  t.after(() => { for (const pid of matching(name)) if (left.includes(pid)) process.kill(Number(pid), 'SIGKILL') })
   assert.equal(left.length, 2, 'the Check and the Attempt outlived the killed Host')
   await serve(t, home)
-  for (let waited = 0; matching(name).some((pid) => left.includes(pid)) && waited < 120_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
+  for (const deadline = Date.now() + 120_000; matching(name).some((pid) => left.includes(pid)) && Date.now() < deadline;) await new Promise((wake) => setTimeout(wake, 50))
   assert.deepEqual(matching(name).filter((pid) => left.includes(pid)), [], 'the new Host ended them')
   writeFileSync(release, '')
   for (const work of works) {
@@ -1181,5 +1183,6 @@ test('a waiting caller does not hold Host stop', { timeout: 300_000 }, async (t)
   assert.equal(await exited(child), 0)
   await closed
   // The stop answers the waiting caller. One it does not answer holds the stop until its grace for requests in flight is over, and then its connection is closed.
+  // That an answered one does not hold it either is proven where the grace is: packages/api/tests/api.test.ts.
   assert.deepEqual(answers.slice(1).map(({ id, result }) => ({ id, result })), [{ id: 1, result: { id: receipt.work, status: 'running' } }])
 })

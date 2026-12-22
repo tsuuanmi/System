@@ -82,15 +82,17 @@ test("a Check runs on the exact commit, not on the repository's working tree, an
   await assertCleaned(repository, 'after a fail')
 })
 
-test('a command that outlives its limit times out within seconds, and a background child does not keep the run alive', async (t) => {
+test('a command that outlives its limit times out, with the limit and the kill delay it was given, and a background child does not keep the run alive', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   // With the sandbox, and without it as the row leaves it.
   for (const sandbox of [true, false]) {
     // A background command of a non-interactive shell ignores the interrupt, so it holds the output until the kill delay.
     // Neither sleep ends by itself, and the backstop, which also ends a run, gives another status than the limit: 124 says
     // that the limit ended the command and the kill delay the background one.
-    const result = await runner({ sandbox }, { killAfterMs: 1000, backstopMs: 120_000 }).run(request(trees[0]!, check(`${nap(7)} & ${nap(7)}`, 1)))
+    const result = await runner({ sandbox }, { killAfterMs: 1000, backstopMs: 120_000 }).run(request(trees[0]!, check(`tr '\\0' ' ' < /proc/$PPID/cmdline; ${nap(7)} & ${nap(7)}`, 1)))
     assert.deepEqual([result.timedOut, result.exitCode], [true, 124])
+    // The command prints its parent, the `timeout` that holds it to both: seconds, whatever the machine takes to run it.
+    assert.match(result.stdout, /^timeout -s INT -k 1 1 /)
     assert.equal(spawnPgrep(nap(7)), '', 'no sleep of the Check is left on the machine')
     await assertCleaned(repository, 'after a time-out')
   }

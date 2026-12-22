@@ -144,8 +144,10 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   assert.equal(page.text, 'Case mattersWords across tags & entities. Unchanged “quotes”—dashes.A © — ©')
   assert.match(page.body, /<b>across<\/b>/)
   assert.deepEqual(await openPage(`${base}/json`, signal, resolve), { body: '{"words":"Raw JSON"}', text: '{"words":"Raw JSON"}' })
+  const limits = t.mock.method(AbortSignal, 'timeout').mock
   for (const [path, reason] of [['error', 'HTTP 503'], ['binary', 'not text'], ['large', 'page too large'], ['redirect/0', 'too many redirects'], ['private', 'not public'], ['slow', 'timed out']])
     assert.deepEqual(await openPage(`${base}/${path}`, signal, resolve), { reason }, path)
+  assert.deepEqual([...new Set(limits.calls.map(call => call.arguments[0]))], [20_000], 'each page has twenty seconds')
   assert.equal(hits.filter(path => path.startsWith('/redirect/')).length, 6)
   assert.ok(resolved.length >= hits.length)
   assert.equal(hits.filter(path => path === '/page').length, 1, 'the redirect to a local literal was never connected')

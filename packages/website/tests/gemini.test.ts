@@ -167,6 +167,7 @@ test('cancellation stops the request, the timeout bounds it, and an Account neve
       assert.equal(already.status, 'cancelled')
       assert.equal(sent.length, 0)
     }
+    const limits = t.mock.method(AbortSignal, 'timeout').mock
     const before = performance.now()
     const running = worker.run(request({ signal: AbortSignal.any([controller.signal, t.signal]) }))
     await started
@@ -182,6 +183,7 @@ test('cancellation stops the request, the timeout bounds it, and an Account neve
     assert.match(result.reason!, kind === 'timeout' ? /timed out/ : /cancelled/)
     assert.equal(result.unavailable, kind === 'timeout' ? 'overloaded' : undefined, 'a timeout lets another Worker take the step')
     assert.ok(Number.isInteger(result.usage?.durationMs) && result.usage!.durationMs! <= measured, 'a stopped request still reports how long it ran')
+    if (kind === 'timeout') assert.deepEqual(limits.calls.map(call => call.arguments), [[3_000]], 'the limit of the row, in milliseconds')
     if (kind === 'timeout') assert.ok(result.usage!.durationMs! >= 2_500, 'a 0.05-minute (3 s) timeout ran well over a constant; a timer may fire a little early')
     assert.equal(sent.length, 1)
   })

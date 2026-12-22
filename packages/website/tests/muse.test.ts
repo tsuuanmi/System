@@ -129,7 +129,8 @@ test('cancelling the Attempt stops muse-cli and still deletes the side chat', { 
   const result = await running
   assert.equal(result.status, 'cancelled')
   assert.equal(sending(), false, 'no process of the send is left')
-  assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'session-delete'])
+  // A send that ended by itself says so here.
+  assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'session-delete'], 'the cancel ended the send')
 })
 
 test('a side chat still finishing its reply is deleted once muse.ai allows it', { timeout: 300_000 }, async t => {
