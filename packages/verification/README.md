@@ -238,7 +238,10 @@ Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by
 its children. Quota reads carry no Attempt mark. The ports implement
 `settle(attempt)` using the shared helper in `work/src/processes.ts`: scan this
 user's `/proc/<pid>/environ`, send TERM to marked processes, then KILL after a
-one-second grace, and confirm only when a fresh scan finds none. Only
+one-second grace, and confirm only when a fresh scan finds none. However long a
+scan takes, a process that outlives its KILL is reported as remaining only by a
+scan that started at least a second after the first KILL: about two seconds and
+four scans in all, and five scans more when new marked processes keep appearing. Only
 processes whose environment this user can read are looked at: a process that
 hides its environment from its own user is not seen and never keeps an Attempt
 unconfirmed. Where the processes cannot be listed at all, the answer is false and
