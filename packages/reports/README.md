@@ -157,8 +157,8 @@ still going.
 **Limit.** Each run opens every `research` Work of the Projects in its settings, and the
 Host asks GitHub about each of those that has a pull request, such as a round. It also lists
 the pull requests of each repository, 100 a call. With many of either, run the timer less
-often. A Host whose `work.list` names no Workflow is refused, because what was asked is then
-not known.
+often. It follows every page of `work.list`. A Host whose `work.list` names no Workflow is
+refused, because what was asked is then not known.
 
 ## Tests
 

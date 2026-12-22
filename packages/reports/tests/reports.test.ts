@@ -52,7 +52,13 @@ async function site(t: TestContext, settings: unknown = [SETTINGS]) {
       return { work: work(params.task, '2026-12-01T00:00:00.000Z'), status: 'running', key: params.key!, duplicate: false }
     },
     'work.show': ({ work: id }) => { shown.push(id); return works.get(id)! },
-    'work.list': () => ({ works: [...works.values()].map(({ id, status, admittedAt, repository, project, workflow }) => ({ id, status, admittedAt, ...(workflow.version ? { workflow: workflow.id } : {}), ...(project ? { project } : {}), ...(repository ? { repository } : {}) })).reverse() }),
+    // Two Works a page, newest first, so that a run has pages to follow.
+    'work.list': ({ after }) => {
+      const rows = [...works.values()].map(({ id, status, admittedAt, repository, project, workflow }) => ({ id, status, admittedAt, ...(workflow.version ? { workflow: workflow.id } : {}), ...(project ? { project } : {}), ...(repository ? { repository } : {}) })).reverse()
+      const from = rows.findIndex(row => row.id === after) + 1
+      const page = rows.slice(from, from + 2)
+      return { works: page, ...(from + 2 < rows.length ? { next: page.at(-1)!.id } : {}) }
+    },
     'artifact.read': ({ artifact, offset }) => {
       // Parts of 40 bytes, so that a result comes in several.
       const bytes = Buffer.from(artifacts.get(artifact)!)
@@ -108,6 +114,7 @@ test('a Question never asked is submitted once with its Project, and again when 
   s.work({ title: 'A review' }, '2026-12-01T00:00:00.000Z', 'Fine.', { workflow: { id: 'review', version: 1 } })
   s.work(question('How much water?'), '2026-12-01T00:00:00.000Z', 'Another Project.', { project: 'kitchen' })
   s.shown.length = 0
+  // The Work that asked the Round's Question is now on a later page, and is still found: it is not asked again.
   assert.equal((await s.run()).status, 0)
   assert.equal(s.submitted.length, 1)
   assert.deepEqual(s.shown.toSorted(), own)
