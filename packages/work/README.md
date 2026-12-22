@@ -304,8 +304,11 @@ An admission creates its record itself, so it does not wait for the lane, which
 may be asking a Worker for its quota. Admissions read repositories and the git
 host side by side and record one at a time, so one key makes one Work.
 Ownership comes from records and active execution in this process, with no second
-ledger. `waiting` names what is full: `a slot: n of m taken`,
-`an Account: <login> runs k of k Attempts`, or `a Check: k of k running`.
+ledger. What a record folds to is kept until the record is replaced, and the list of
+running Attempts until a record or the Workers change, so a pass of the lane costs
+what the unfinished Works cost, however many ended Works are stored. `waiting` names
+what is full: `a slot: n of m taken`, `an Account: <login> runs k of k Attempts`, or
+`a Check: k of k running`.
 An earlier Host's unconfirmed Attempt is named when it prevents progress.
 
 No free Slot, full untried capable Accounts, a missing capable Worker, or the full

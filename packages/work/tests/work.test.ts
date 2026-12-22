@@ -6,7 +6,8 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { Session } from 'node:inspector/promises'
+import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
 import { after, before, beforeEach, test, type TestContext } from 'node:test'
@@ -595,6 +596,66 @@ test('a login shares its smallest concurrency across Workers and defaults to one
     await ctx.fiber.dispose()
     await start()
   }
+})
+
+/** How often each function of `packages/work/src` is called while `act` runs, as V8 counts it: no clock and no machine speed is in it. */
+async function calls(act: () => Promise<void>): Promise<{ total: number; of(name: string): number }> {
+  const session = new Session()
+  session.connect()
+  try {
+    await session.post('Profiler.enable')
+    await session.post('Profiler.startPreciseCoverage', { callCount: true, detailed: false })
+    await act()
+    const { result } = await session.post('Profiler.takePreciseCoverage')
+    const sources = pathToFileURL(resolvePath(import.meta.dirname, '../src')).href
+    const functions = result.filter(script => script.url.startsWith(`${sources}/`)).flatMap(script => script.functions)
+    const sum = (list: typeof functions) => list.reduce((count, one) => count + one.ranges[0]!.count, 0)
+    return { total: sum(functions), of: name => sum(functions.filter(one => one.functionName === name)) }
+  } finally {
+    session.disconnect()
+  }
+}
+
+test('a pass of the lane over waiting Works reads no unchanged record again, and costs the same however many ended Works are stored', { timeout: 60_000 }, async t => {
+  await ctx.fiber.dispose()
+  t.after(async () => { await ctx.fiber.dispose(); await start() })
+  const passes: number[] = []
+  const works = behave.worker
+  for (const ended of [1, 600]) {
+    behave.worker = works
+    process.env.DSH_HOME = join(scratch, `backlog-${ended}`)
+    mkdirSync(process.env.DSH_HOME)
+    const open = async () => {
+      ctx = await boot('work-test', profile, [{ id: 'work', config: { slots: 40, workspaces: [{ path: repo, check: CHECK }] } }])
+      work = ctx.get('work')!
+      registerCheck()
+    }
+    await open()
+    registerWorker()
+    const done = await finished((await submit()).work)
+    const table = ctx.storageDomain.get('system_work')!.table('work')
+    const { events } = table.get(done.id) as import('../src/record.ts').WorkRecord
+    for (let n = 1; n < ended; n++) await table.put(`ended-${n}`, { id: `ended-${n}`, events })
+    for (let n = 0; n < 50; n++) await table.put(`open-${n}`, { id: `open-${n}`, events: [events[0]] })
+    await ctx.fiber.dispose()
+
+    await open()
+    seen.worker = []
+    behave.worker = ({ signal }) => new Promise(stopped => signal.addEventListener('abort', () => stopped({ status: 'cancelled' }), { once: true }))
+    for (let n = 1; n <= 20; n++) registerWorker(`fake/${n}`)
+    await until(() => seen.worker.length === 20)
+    const idle = async () => { for (let n = 0; n < 5; n++) await new Promise<void>(turn => setImmediate(turn)) }
+    await idle()
+    const pass = await calls(async () => { registerWorker('other/1', ['other']); await idle() })
+    assert.equal(pass.of('nextMoves'), 50, 'one pass looked at every unfinished Work')
+    assert.equal(pass.of('fold'), 0, 'no record changed, so none is folded')
+    assert.ok(pass.of('running') <= 3, `the unfinished Works are listed ${pass.of('running')} times in one pass, not for each Worker and move`)
+    passes.push(pass.total)
+    const status = await calls(async () => { assert.deepEqual([work.counts(), work.capacity().unconfirmed], [{ total: ended + 50, running: 50 }, []]) })
+    assert.equal(status.of('fold'), 0, 'the status of the Host folds none either')
+    await ctx.fiber.dispose()
+  }
+  assert.equal(passes[1], passes[0], 'ended Works add nothing to a pass')
 })
 
 test('while Workers are replaced a ready step waits, and what is known of an Account outlives it only for the same login', { timeout: 30_000 }, async () => {
