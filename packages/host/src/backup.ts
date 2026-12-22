@@ -37,7 +37,7 @@ export interface Report {
   artifacts: number
   bytes: number
   notIncluded: string
-  /** The paths of the home that are not in the copy: a link that leads out of it, and another name of a login. */
+  /** Paths left out of the copied entries: excluded logins, unresolved links and files that vanished. */
   leftOut: string[]
 }
 
@@ -101,26 +101,25 @@ async function copyStore(from: string, to: string): Promise<void> {
 /** A file however it is named: its device and inode. */
 const identity = (stat: Stats) => `${stat.dev}:${stat.ino}`
 
+const unreachable = (error: unknown) => ['ENOENT', 'ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? '')
+
 /** `read()`, or nothing where the path is gone, or is a link that leads nowhere or into a loop. */
 function reach<T>(read: () => T): T | undefined {
   try {
     return read()
   } catch (error) {
-    if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? '')) return undefined
+    if (unreachable(error)) return undefined
     throw error
   }
 }
 
 /** The identity of `path` and of every file below it, so that a hard link to a login is known as one. */
-function identities(path: string, found: Set<string>): Set<string> {
+function identities(path: string, found: Set<string>, visited = new Set<string>()): Set<string> {
   const stat = reach(() => statSync(path))
   if (stat?.isFile()) found.add(identity(stat))
-  if (!stat?.isDirectory()) return found
-  for (const entry of readdirSync(path, { withFileTypes: true })) {
-    // A linked directory is not walked: what it holds is not below this one.
-    if (entry.isSymbolicLink() && reach(() => statSync(join(path, entry.name)))?.isDirectory()) continue
-    identities(join(path, entry.name), found)
-  }
+  if (!stat?.isDirectory() || visited.has(identity(stat))) return found
+  visited.add(identity(stat))
+  for (const entry of readdirSync(path)) identities(join(path, entry), found, visited)
   return found
 }
 
@@ -150,10 +149,11 @@ const taken = (state: Copy, path: string, real: string, stat: Stats) =>
 function relink(state: Copy, path: string): void {
   const real = reach(() => realpathSync(join(state.home, path)))
   const stat = real === undefined ? undefined : reach(() => statSync(real))
-  const root = real === undefined ? undefined : state.roots.find((root) => within(root.real, real))
+  const root = real === undefined ? undefined : state.roots.find((root) =>
+    within(root.real, real) && stat !== undefined && taken(state, join(root.entry, relative(root.real, real)), real, stat))
   if (real !== undefined && stat !== undefined && root !== undefined) {
     const named = join(root.entry, relative(root.real, real))
-    if (taken(state, named, real, stat)) return symlinkSync(relative(dirname(path), named) || '.', join(state.into, path))
+    return symlinkSync(relative(dirname(path), named) || '.', join(state.into, path))
   }
   state.leftOut.push(path)
 }
@@ -164,33 +164,41 @@ function relink(state: Copy, path: string): void {
  */
 function copy(state: Copy, path: string, real: string): void {
   if (path === STAGING) return
-  const target = join(state.into, path)
-  const stat = reach(() => lstatSync(real))
-  if (stat === undefined) return
-  if (stat.isSymbolicLink()) return relink(state, path)
-  if (!taken(state, path, real, stat)) {
-    if (stat.isDirectory() || stat.isFile()) state.leftOut.push(path)
-    return
+  try {
+    const target = join(state.into, path)
+    const stat = reach(() => lstatSync(real))
+    if (stat === undefined) {
+      state.leftOut.push(path)
+      return
+    }
+    if (stat.isSymbolicLink()) return relink(state, path)
+    if (!taken(state, path, real, stat)) {
+      if (stat.isDirectory() || stat.isFile()) state.leftOut.push(path)
+      return
+    }
+    if (stat.isDirectory()) {
+      mkdirSync(target, { mode: 0o700 })
+      for (const name of readdirSync(real)) copy(state, join(path, name), join(real, name))
+      flush(target)
+      return
+    }
+    const file = identity(stat)
+    const twin = state.copied.get(file)
+    if (twin !== undefined) return linkSync(twin, target)
+    const earlier = state.previous !== undefined && within('attachments', path) ? join(state.previous, path) : undefined
+    // Shared with the previous backup only, and only once both hold the same bytes. Never with the live home.
+    if (earlier !== undefined && existsSync(earlier) && lstatSync(earlier).isFile() && digest(earlier) === digest(real)) {
+      linkSync(earlier, target)
+    } else {
+      copyFileSync(real, target)
+      flush(target)
+    }
+    state.copied.set(file, target)
+    state.bytes += stat.size
+  } catch (error) {
+    if (!unreachable(error)) throw error
+    state.leftOut.push(path)
   }
-  if (stat.isDirectory()) {
-    mkdirSync(target, { mode: 0o700 })
-    for (const name of readdirSync(real)) copy(state, join(path, name), join(real, name))
-    flush(target)
-    return
-  }
-  const file = identity(stat)
-  const twin = state.copied.get(file)
-  if (twin !== undefined) return linkSync(twin, target)
-  const earlier = state.previous !== undefined && within('attachments', path) ? join(state.previous, path) : undefined
-  // Shared with the previous backup only, and only once both hold the same bytes. Never with the live home.
-  if (earlier !== undefined && existsSync(earlier) && lstatSync(earlier).isFile() && digest(earlier) === digest(real)) {
-    linkSync(earlier, target)
-  } else {
-    copyFileSync(real, target)
-    flush(target)
-  }
-  state.copied.set(file, target)
-  state.bytes += stat.size
 }
 
 /** Open the copy: its integrity, and the bytes of every Artifact it has a record of. */
@@ -253,7 +261,7 @@ export async function backupHome({ home, to = `${home}-backups`, keep }: { home:
     // Another home's backup into this destination must not take this one's partial copy for a leftover.
     locks.push(await acquireLock(destination, 'Host backup'))
     // What a killed run left.
-    for (const name of readdirSync(destination)) if (name.startsWith(PARTIAL)) rmSync(join(destination, name), { recursive: true, force: true })
+    for (const name of readdirSync(destination)) if (name.startsWith(PARTIAL) && NAMED.test(name.slice(PARTIAL.length))) rmSync(join(destination, name), { recursive: true, force: true })
 
     const at = new Date().toISOString()
     const name = at.replaceAll(':', '-')
@@ -274,8 +282,10 @@ export async function backupHome({ home, to = `${home}-backups`, keep }: { home:
       for (const login of excluded) identities(login, state.logins)
       // The entries themselves may be links, and are followed.
       for (const entry of ENTRIES) {
+        if (reach(() => lstatSync(join(source, entry))) === undefined) continue
         const real = reach(() => realpathSync(join(source, entry)))
         if (real !== undefined) state.roots.push({ entry, real })
+        else state.leftOut.push(entry)
       }
       for (const { entry, real } of state.roots) copy(state, entry, real)
       const counted = check(partial)

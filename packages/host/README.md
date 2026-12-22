@@ -100,18 +100,18 @@ one that contains it, is refused.
 | --- | --- |
 | Destination | `--to`, or the home's path with `-backups` (`~/.system-backups`). One directory a backup, named by its UTC time, such as `2026-12-22T03-00-00.000Z`. Directories are made readable by their owner only (0700). |
 | Holds | `state.sqlite`, `attachments/` (without its staging directory), `cordis.patch.yml`, `projects/` and the Schedule state in `schedules/`, and `backup.json`, which marks the directory as this command's and records the home's real path. |
-| Symlinks | Those four entries may be symlinks, and are followed. No symlink below them is followed. One whose real target is within them, and in the copy, is made again as a relative link to the same file of the copy. Every other one (to a login, to anything outside, broken or a loop) is left out, and `leftOut` lists it. |
-| Never holds | A login: `.credentials.yaml` and `accounts/`, neither through a symlink nor through a hard link to `.credentials.yaml` or to a file below `accounts/`. After a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore), sign in to every Account again. |
+| Symlinks | Those four entries may be symlinks, and are followed. No symlink below them is followed. One whose real target is within an entry that copies it is made again as a relative link to the same file of the copy, even when another entry excludes that target. Every other one (to a login, to anything outside, broken or a loop) is left out, and `leftOut` lists it. |
+| Never holds | A login: `.credentials.yaml` and `accounts/`, neither through a symlink nor through a hard link to `.credentials.yaml` or to a file reached through `accounts/`, including linked Account directories. Linked login directories are walked once each, so loops end. After a [restore](../../docs/operations/recovery-and-releases.md#back-up-and-restore), sign in to every Account again. |
 | Order | The store first, with SQLite's online backup, then the files. An attachment is written before the record that names it, so the copy holds each file its records name. |
 | Attachments | An attachment whose bytes equal those of the newest complete backup of this home is a hard link to that copy. Nothing is linked to the live home. A run reads both to compare them. |
 | Check | The copy of the store passes SQLite's integrity check, and every Artifact record's file is in the copy with the recorded size and SHA-256. A failure names the Artifacts. |
-| Complete or nothing | The copy is made under a name that starts with `.system-backup-partial-` and renamed after the check. A failed run removes it; the next run removes what a killed one left. |
+| Complete or nothing | The copy is made under `.system-backup-partial-` followed by its UTC timestamp and renamed after the check. A failed run removes it; the next run removes leftovers with exactly that name format. Other names stay. |
 | Kept | The newest `--keep` complete backups of this home, 7 by default. Older ones are removed only after a new one passed. A backup of another home, and anything else in the destination, stays. |
 
 It prints `{"path", "works", "artifacts", "bytes", "notIncluded", "leftOut"}`:
 `bytes` is the size of the files in that backup, shared ones included,
 `notIncluded` says what to sign in to after a restore, and `leftOut` lists the
-paths of the home, such as links, that the copy does not have. A copy on the same disk as the home does
+paths left out of the copied entries: excluded logins, unresolved links (including a broken entry itself), and paths that vanish before they are read. An entry absent at the start is not listed. A copy on the same disk as the home does
 not survive the loss of that disk: `--to` names another one. The setup guide has
 the [daily timer](../../docs/operations/setup.md#back-up-every-day).
 

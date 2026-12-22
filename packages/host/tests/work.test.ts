@@ -632,7 +632,10 @@ function attachment(text: string): string {
 test('a backup taken while the Host serves and admits a Work holds no login, leaves the home as it was, and a Host opens the restored copy', { timeout: 240_000 }, async (t) => {
   const { dir, home, repo } = site(t)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_ONE: token-one\n', { mode: 0o600 })
-  mkdirSync(join(home, 'accounts', 'codex', '1'), { recursive: true })
+  mkdirSync(join(home, 'accounts', 'codex'), { recursive: true })
+  mkdirSync(join(dir, 'linked-account'))
+  symlinkSync(join(dir, 'linked-account'), join(home, 'accounts', 'codex', '1'))
+  symlinkSync(join(home, 'accounts'), join(dir, 'linked-account', 'again'))
   writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'a login')
   mkdirSync(join(home, 'projects', 'repo', 'schedules', 'watch'), { recursive: true })
   writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'The Check needs Node 24.\n')
@@ -642,6 +645,7 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   symlinkSync(join(home, 'accounts'), join(home, 'projects', 'repo', 'logins'))
   symlinkSync(join(home, 'accounts', 'codex', '1', 'auth.json'), join(home, 'projects', 'repo', 'login'))
   linkSync(join(home, '.credentials.yaml'), join(home, 'projects', 'repo', 'same-token'))
+  linkSync(join(home, 'accounts', 'codex', '1', 'auth.json'), join(home, 'projects', 'repo', 'same-login'))
   mkdirSync(join(dir, 'outside'))
   writeFileSync(join(dir, 'outside', 'auth.json'), 'another login')
   symlinkSync(join(dir, 'outside'), join(home, 'projects', 'repo', 'outside'))
@@ -651,7 +655,9 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   symlinkSync(join(home, 'projects', 'repo', 'data'), join(home, 'projects', 'repo', 'alias'))
   symlinkSync('.', join(home, 'projects', 'repo', 'data', 'again'))
   symlinkSync('itself', join(home, 'projects', 'repo', 'itself'))
-  mkdirSync(join(home, 'schedules'))
+  mkdirSync(join(home, 'attachments', 'v1', 'tmp'), { recursive: true })
+  symlinkSync(join(home, 'attachments', 'v1', 'tmp'), join(home, 'schedules'))
+  symlinkSync(join(home, 'schedules', 'watch.json'), join(home, 'projects', 'repo', 'scheduled-watch'))
   writeFileSync(join(home, 'schedules', 'watch.json'), '{"next":3}\n')
 
   // With no Host on the home, a backup writes nothing to it at all.
@@ -690,7 +696,10 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   assert.deepEqual(copied.filter((entry) => /credentials|accounts|auth\.json|token|login|outside|itself/.test(entry)), [])
   const files = copied.map((entry) => join(report.path, entry.split(' ')[0]!)).filter((path) => lstatSync(path).isFile())
   assert.deepEqual(files.filter((path) => /token-one|a login|another login/.test(readFileSync(path, 'utf8'))), [])
-  assert.deepEqual(report.leftOut, ['itself', 'login', 'logins', 'outside', 'same-token', 'token'].map((name) => `projects/repo/${name}`))
+  const scheduled = join(report.path, 'projects', 'repo', 'scheduled-watch')
+  assert.ok(existsSync(scheduled) && lstatSync(scheduled).isSymbolicLink(), 'a target copied through schedules keeps its link')
+  assert.equal(realpathSync(scheduled), join(realpathSync(report.path), 'schedules', 'watch.json'))
+  assert.deepEqual(report.leftOut, ['itself', 'login', 'logins', 'outside', 'same-login', 'same-token', 'token'].map((name) => `projects/repo/${name}`))
   for (const link of ['alias', 'data/again']) {
     const made = join(report.path, 'projects', 'repo', link)
     assert.ok(lstatSync(made).isSymbolicLink() && !isAbsolute(readlinkSync(made)), link)
@@ -723,16 +732,25 @@ test('a backup refuses a damaged attachment and a second run, keeps the newest n
   const { text } = await call(socketPath(home), 'artifact.read', { artifact: view.task })
   host.kill('SIGTERM')
   await exited(host)
+  symlinkSync('missing-schedule-state', join(home, 'schedules'))
   const to = join(dir, 'copies')
   mkdirSync(join(to, '2000-01-01T00-00-00.000Z'), { recursive: true })
+  const operatorDirectory = '.system-backup-partial-notes'
+  mkdirSync(join(to, operatorDirectory))
+  writeFileSync(join(to, operatorDirectory, 'note.txt'), 'keep this')
   // What a killed run leaves.
   mkdirSync(join(to, '.system-backup-partial-2000-01-02T00-00-00.000Z'))
   const run = (keep: number) => {
     const result = backup(home, '--to', to, '--keep', String(keep))
     assert.equal(result.status, 0, result.stderr)
-    return (JSON.parse(result.stdout) as { path: string }).path.slice(to.length + 1)
+    const report = JSON.parse(result.stdout) as { path: string; leftOut: string[] }
+    assert.deepEqual(report.leftOut, ['schedules'], 'a broken entry is named; an absent entry is not')
+    assert.equal(existsSync(join(report.path, 'schedules')), false)
+    return report.path.slice(to.length + 1)
   }
   const first = run(2)
+  assert.ok(existsSync(join(to, operatorDirectory, 'note.txt')), 'the operator directory stays')
+  assert.equal(readFileSync(join(to, operatorDirectory, 'note.txt'), 'utf8'), 'keep this')
   const second = run(2)
   const inode = (name: string) => statSync(join(to, name, attachment(text))).ino
   assert.equal(inode(second), inode(first), 'an unchanged attachment is shared with the previous backup')
@@ -743,7 +761,7 @@ test('a backup refuses a damaged attachment and a second run, keeps the newest n
   const third = run(2)
   const inside = backup(home, '--to', join(home, 'copies'))
   assert.deepEqual([inside.status, existsSync(join(home, 'copies'))], [1, false], inside.stderr)
-  assert.deepEqual(readdirSync(to).sort(), ['2000-01-01T00-00-00.000Z', second, third], 'the oldest one only is removed, and a directory the command did not make stays')
+  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', second, third], 'the oldest one only is removed, and a directory the command did not make stays')
   const beside = readdirSync(dir).sort()
   const around = backup(home, '--to', dir)
   assert.deepEqual([around.status, readdirSync(dir).sort()], [1, beside], around.stderr)
@@ -755,7 +773,7 @@ test('a backup refuses a damaged attachment and a second run, keeps the newest n
   const theirs = (JSON.parse(backup(other, '--to', to).stdout) as { path: string }).path.slice(to.length + 1)
   assert.notEqual(inode(theirs), inode(third))
   const last = run(1)
-  assert.deepEqual(readdirSync(to).sort(), ['2000-01-01T00-00-00.000Z', theirs, last])
+  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', theirs, last])
 
   const lock = await acquireLock(home, 'Host backup')
   const refused = backup(home, '--to', join(dir, 'elsewhere'))
