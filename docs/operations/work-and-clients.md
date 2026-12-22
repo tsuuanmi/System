@@ -153,6 +153,13 @@ submit `attest` with the report as `report`:
 each claim with the passage of its source, says which claims did not hold, and carries the
 citation block; absent words fail it as they fail `research`.
 
+### Read results in a repository of your own
+
+To read the results of many Topics as files, on one pull request a Topic in a private repository that is no
+workspace of the Host, list the repository in `reports.yml` in the Host home, name the Questions
+`<topic>--<question>.yml` and run the [`reports` command](../../packages/reports/README.md) from a timer.
+Read the pull request, edit it outside the markers if you like, and merge or close it yourself.
+
 ### Follow research on a round
 
 Research on one Topic, asked by a Schedule one Question a Work, is followed on one pull request: a Round. A Topic that serves a decision is closed when the decision is taken; one that watches something System depends on stays open. A

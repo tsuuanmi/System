@@ -1086,7 +1086,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return [...table.entries()]
         .map(([, record]) => fold(record).view)
         .sort((a, b) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : 1))
-        .map((view) => ({ id: view.id, status: view.status, ...(view.repository === undefined ? {} : { repository: view.repository }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }))
+        .map((view) => ({ id: view.id, status: view.status, workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.repository === undefined ? {} : { repository: view.repository }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }))
     },
     async report({ since, until }) {
       const from = since === undefined ? -Infinity : Date.parse(since)
