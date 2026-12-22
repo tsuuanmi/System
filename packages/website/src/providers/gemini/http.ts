@@ -42,9 +42,8 @@ export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: 
   const urls = endpoints(session.prefix)
   const xsrf = async () => {
     const token = (await read(o, urls.xsrf, 'text/plain')).trim()
-    // Signed out, the website still serves the page and answers with an empty token.
-    if (!token || token.startsWith('<')) throw challenge()
-    if (/[\r\n]/.test(token) || token.length > 512) throw new WebsiteError('the website returned an invalid XSRF token')
+    // Signed out, the website still serves the page and answers with no token: nothing, a page or other text.
+    if (!token || token.startsWith('<') || /[\r\n]/.test(token) || token.length > 512) throw challenge()
     return token
   }
   let token = await xsrf()
