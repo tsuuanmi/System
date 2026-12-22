@@ -645,7 +645,7 @@ changes nothing about the Worker: it takes the next step whose text fits. The st
 after `too-long`, to no Worker of the same [provider](#routing), because every Account of a provider has the same limit.
 The Work is not submitted again, and each Attempt stays in the record with its
 Worker. Any other failure of a Worker ends the Work, with one exception: the first time a
-`citations.quote` step fails, the step it reads first (the synthesis of `research`) is asked once
+`citations.quote` step that reads a text fails, the step it reads first (the synthesis of `research`) is asked once
 more, of any able Worker, the one that wrote it included, and the step then runs on the new text. A
 second failure of the step ends the Work with that reason; no third text is asked for. A Work
 that has already ended stays as it ended.

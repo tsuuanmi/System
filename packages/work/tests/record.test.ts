@@ -198,6 +198,20 @@ test('a synthesis whose quotations step fails is asked once more, and only once'
   assert.deepEqual(asked(...once, ...ran('synthesis', 2, 'claude-code/1', 'failed')), failedWith('synthesis', 2))
   assert.deepEqual(asked(...done, ...ran('citations', 1, 'citations/gate', 'failed')), failedWith('citations', 1))
 
+  // A Worker that was out of quota says nothing about the text: the failure after it is the first one.
+  const away: Later[] = [{ type: 'dispatched', at, step: 'quotations', attempt: 'w.quotations.1', worker: 'citations/quote' }, { type: 'observed', at, step: 'quotations', attempt: 'w.quotations.1', status: 'failed', reason: 'out of quota', unavailable: 'quota' }]
+  assert.deepEqual(asked(...reports, ...ran('synthesis', 1, 'claude-code/1'), ...away, ...ran('quotations', 2, 'citations/quote', 'failed')), { step: 'synthesis', attempt: 'w.synthesis.2', tried: [], inputs: 'reports-1.citations-1' })
+  // Attempts lost to stops of the Host after the second text end the Work under the bound for stops.
+  const lost = [2, 3].flatMap((number): Later[] => [
+    { type: 'dispatched', at, step: 'quotations', attempt: `w.quotations.${number}`, worker: 'citations/quote' },
+    { type: 'attempt-lost', at, step: 'quotations', attempt: `w.quotations.${number}` },
+  ])
+  assert.deepEqual(asked(...again, ...lost), { kind: 'finish', status: 'failed', reason: 'the Host stopped while the Attempt was running' })
+
+  // A step that reads nothing has no text to ask for again.
+  const alone = workflowSchema.parse({ id: 'quote', version: 1, steps: [{ id: 'quotations', kind: 'worker', capability: 'citations.quote', produces: 'text' }] })
+  assert.deepEqual(nextMove(fold({ id: 'w', events: [{ ...first, workflow: alone }, ...ran('quotations', 1, 'citations/quote', 'failed')] })), failedWith('quotations', 1))
+
   // A Work that ended on the first failure reads as it did.
   const ended = state(...once, { type: 'terminal', at, status: 'failed', reason: 'recorded failure' }).view
   assert.deepEqual(ended.steps.slice(-3).map((step) => step.state), ['succeeded', 'failed', 'pending'])

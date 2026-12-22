@@ -304,9 +304,9 @@ export function fold(record: WorkRecord): WorkState {
     if (definition.kind !== 'worker' || definition.capability !== 'citations.quote') return
     const quotations = steps[index]!
     const failures = quotations.attempts.filter((attempt) => attempt.status === 'failed' && attempt.unavailable === undefined)
-    if (quotations.state !== 'failed' || quotations.attempts.at(-1)?.status !== 'failed' || failures.length !== 1) return
+    const text = steps.find((step) => step.id === definition.reads?.[0])
+    if (text === undefined || quotations.attempts.at(-1)?.status !== 'failed' || failures.length !== 1) return
     quotations.state = 'pending'
-    const text = steps.find((step) => step.id === definition.reads?.[0])!
     if (text.state === 'succeeded' && text.attempts.filter((attempt) => attempt.status === 'succeeded').length === 1) text.state = 'pending'
   })
   for (const { member } of lanesOf(first.workflow)) {
