@@ -164,7 +164,9 @@ A case that is missing, is no YAML, has an unknown or missing field, repeats a l
 both of `max` and `min` fails the Attempt before any command runs, with a reason that names the file and the field. So
 does a Task whose `since` and `until` are not ISO times with a zone, in that order.
 
-`measure` and `faults` run their command with `/bin/sh -c` in a checkout of the pinned commit:
+`measure` and `faults` run their command with `/bin/sh -c` in a checkout of the pinned commit, in a
+[process namespace](../runtime/README.md#the-process-namespace) of its own. A trial namespace is made first: when that
+fails, the step fails with `no process namespace can be made`, the command does not run and the case gets no verdict.
 
 | The command gets | `measure` | `faults` |
 | --- | --- | --- |
@@ -189,6 +191,9 @@ or gave anything but a finite number with a source. All of them are when the com
 processes that could not be ended, printed no JSON object on its last line or named a limit the case does not have. Only
 the last 64 KiB of stdout are kept: when they do not hold the line break before the last line, that line may have been
 cut, and every limit is `unknown` too. None of these fails the step.
+
+A command ended by its own signal is shown as [a Check is](#what-a-run-does): `failure` reads
+`ended with exit status 137, as of a command ended by SIGKILL`.
 
 `verdict` returns its verdict and table first: each limit with its value, source and `met`, `broken` or `not measured`.
 The text of `report` follows as written, under a line that says a Worker wrote it. A value equal to its bound is met.
@@ -226,6 +231,9 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    `PATH` (the Host's), `HOME` (`<scratch>/home` with the sandbox on, the operator's otherwise), `LANG`, `CI=1`, `SYSTEM_CHECK_NAME` and the config `env`.
 4. Keeps the last 16 KiB of each stream. `timedOut` is true when the backstop (limit + 20 s) fired or the status is 124.
    A command that ignores the interrupt is killed after 10 s with status 137 and is not `timedOut`.
+   A command ended by its own signal gives the exit status 128 and the signal's number, and no `signal`, as a shell does:
+   the reason of the Attempt reads `exit status 137, as of a command ended by SIGKILL`. A command that exits with such a
+   status by itself reads the same. `signal` is set only when the signal reached bubblewrap itself.
 5. Removes the worktree (and its registration) and the scratch directory, also after a failure or an abort. An abort of
    `request.signal` stops the command and rejects with the signal's reason. A checkout that fails or a containment that
    cannot be established rejects too: that is no result.
@@ -289,7 +297,8 @@ On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4,
 
 - The suite: pass, hidden roots, write and read policy, `git status` in the linked checkout, environment, time-out, output
   tail, abort and cleanup, the Check row registration. Citation tests cover parsing, public addresses, fetching, Verdicts and Worker registration.
-  Engineering tests cover the case file, what counts as measured, the table and the end of a command's processes.
+  Engineering tests cover the case file, what counts as measured, the table, a namespace that cannot be made and the
+  end of a command's processes.
 - This repository's own Check on commit `9bcacaa`, `corepack pnpm install --frozen-lockfile && node --run check`, with the
   default config (`{}`): exit 0 in 14.5 s with an empty home (everything downloaded). With the cache config above, 12.7 s
   the first time and 10.6 s the second; the tests are 6 s of that.

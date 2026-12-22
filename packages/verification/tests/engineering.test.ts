@@ -1,7 +1,8 @@
 /** The program Workers of the `engineering` Workflow, on real repositories and a real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { execFileSync, spawn, spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { randomInt } from 'node:crypto'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
@@ -28,9 +29,14 @@ const window = { title: 'Judge the small system', case: 'small', since: '2026-01
 /** JSON is a part of YAML, so a case is written as JSON. */
 const repoWith = (t: TestContext, text: string) => makeRepo(t, { 'cases/small.yml': text })
 let attempts = 0
+/**
+ * No other run of these tests has it, also one in a process namespace of its own, where process IDs repeat: it is in the
+ * marks of the Attempts and in the lengths of the sleeps, so what is found or ended by either is this run's own.
+ */
+const RUN = randomInt(1e8, 1e9)
 const run = (step: 'measure' | 'faults' | 'verdict', base: GitTree, more: Partial<WorkerRequest> = {}, limitMs?: number, subprocess = tree.subprocess): Promise<WorkerResult> =>
   engineeringWorkers(subprocess, limitMs).find(worker => worker.ref === `engineering/${step}`)!
-    .run({ work: 'w-1', attempt: `w-${process.pid}.${step}.${++attempts}`, step, instructions: '', task: window, base, produces: 'text', inputs: [], signal: new AbortController().signal, ...more })
+    .run({ work: 'w-1', attempt: `w-${RUN}.${step}.${++attempts}`, step, instructions: '', task: window, base, produces: 'text', inputs: [], signal: new AbortController().signal, ...more })
 /** The three program steps on one case, as the Workflow runs them. */
 async function judge(t: TestContext, fields: object, limitMs?: number): Promise<{ text: string; rows: string[][] }> {
   return judgeAt((await repoWith(t, JSON.stringify(caseOf(fields)))).trees[0]!, limitMs)
@@ -47,13 +53,8 @@ async function judgeAt(base: GitTree, limitMs?: number): Promise<{ text: string;
   return { text, rows: text.split('\n').filter(line => line.startsWith('| ')).slice(2).map(line => line.slice(2, -2).split(/(?<!\\) \| /)) }
 }
 const print = (results: object) => `printf '%s\\n' '${JSON.stringify(results)}'`
-const exists = (pattern: string): boolean => {
-  try {
-    return execFileSync('pgrep', ['-f', pattern], { encoding: 'utf8' }) !== ''
-  } catch {
-    return false
-  }
-}
+const matching = (pattern: string): number[] => spawnSync('pgrep', ['-f', pattern], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).map(Number)
+const exists = (pattern: string): boolean => matching(pattern).length > 0
 async function assertCleaned(repository: string): Promise<void> {
   assert.deepEqual(readdirSync(tmp).filter(name => name.startsWith('system-case-')), [], 'no scratch directory is left')
   assert.equal((await git(repository, ['worktree', 'list'])).trim().split('\n').length, 1, 'no worktree is left')
@@ -94,7 +95,7 @@ test('a limit no command measured is not measured, with the reason, and never me
   const good = { value: 1, source: 'a log' }
   const cases: [string, string, RegExp][] = [
     ['an error after good output', `${print({ delay: good })}; echo broke >&2; exit 3`, /exit status 3/],
-    ['a signal', `${print({ delay: good })}; kill -9 $$`, /SIGKILL|exit status/],
+    ['a signal', `${print({ delay: good })}; kill -9 $$`, /ended with exit status 137, as of a command ended by SIGKILL/],
     ['no output', 'true', /no JSON object/],
     ['no JSON', 'echo fine', /no JSON object/],
     ['a list', 'echo "[1]"', /no JSON object/],
@@ -159,11 +160,27 @@ test('the case holds only when every limit is met, bounds included, whichever co
 
 test('neither command sees a process of the machine', async t => {
   // A sleep no other process has, written so that the pattern does not match the shell that looks for it.
-  const outside = spawn('sleep', [`95${process.pid}`])
+  const outside = spawn('sleep', [`95${RUN}`])
   t.after(() => outside.kill())
-  assert.ok(exists(`sleep 95${process.pid}`))
-  const look = `pgrep -f 'sleep [9]5${process.pid}' > /dev/null; printf '{"delay":{"value":%s,"source":"pgrep"}}' $?`
+  assert.ok(exists(`sleep 95${RUN}`))
+  const look = `pgrep -f 'sleep [9]5${RUN}' > /dev/null; printf '{"delay":{"value":%s,"source":"pgrep"}}' $?`
   for (const command of ['measure', 'faults']) assert.deepEqual((await judge(t, { [command]: look })).rows, [['delay: delay stays in bounds (max 5 ms)', '1 ms', `${command}: pgrep`, 'met']])
+})
+
+test('when no process namespace can be made while the Host serves, neither command step succeeds, and the reason says why', async t => {
+  const { repository, trees } = await repoWith(t, JSON.stringify(caseOf()))
+  const bin = mkdtempSync(join(tmp, 'bin-'))
+  writeFileSync(join(bin, 'bwrap'), '#!/bin/sh\necho "No permissions to create new namespace" >&2\nexit 1\n', { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  t.after(() => { process.env.PATH = path })
+  // A step that does not succeed gives the Work no text of it, so no verdict is made.
+  for (const step of ['measure', 'faults'] as const) {
+    const { status, reason = '', text } = await run(step, trees[0]!)
+    assert.deepEqual([status, text], ['failed', undefined], step)
+    assert.match(reason, /^no process namespace can be made: .*No permissions to create new namespace/)
+  }
+  await assertCleaned(repository)
 })
 
 test('a replacement ref changes neither the case a step reads, the files its command runs from nor what git shows it', async t => {
@@ -183,10 +200,16 @@ test('a replacement ref changes neither the case a step reads, the files its com
 
 test('a command and what it started end before the step answers, also when the Attempt is cancelled or waiting for the command fails, and nothing is left', { timeout: 60_000 }, async t => {
   // Sleeps no other process has. `setsid` takes one out of the command's process group, and it ignores TERM.
-  const naps = { cancelled: `sleep 97${process.pid}`, left: `sleep 98${process.pid}`, failed: `sleep 99${process.pid}` }
-  const unmarked = `sleep 96${process.pid}`
-  // By name: a process of a command knows itself by another ID than the machine does.
-  t.after(() => { for (const nap of [...Object.values(naps), unmarked]) spawnSync('pkill', ['-KILL', '-f', nap]) })
+  const naps = { cancelled: `sleep 97${RUN}`, left: `sleep 98${RUN}`, failed: `sleep 99${RUN}` }
+  const unmarked = `sleep 96${RUN}`
+  // What a failure leaves of them. A command cannot say which they are: it knows a process by another ID than the machine does.
+  t.after(() => {
+    for (const pid of [...Object.values(naps), unmarked].flatMap(matching)) {
+      try { process.kill(pid, 'SIGKILL') } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+      }
+    }
+  })
   const stubborn = (nap: string) => `sh -c 'trap "" TERM; exec ${nap}' > /dev/null 2>&1 &`
   const start = (what: keyof typeof naps) => `setsid ${stubborn(naps[what])} ${naps[what]} & echo started > ${join(tmp, what)}`
   const started = async (what: keyof typeof naps) => {

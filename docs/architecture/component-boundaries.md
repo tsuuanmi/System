@@ -84,7 +84,7 @@ gives the rationale. Three separate rows, and one separation no row turns off, d
 | `checks` | Enabled with one Check: build and tests of the changed part, a few minutes long, blocking the merge | The full set of Checks: before concurrent Workers can submit candidates for the same integration branch; branch updates remain serialized |
 | `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | The first Verifier is built in [Plan step 15](../../PLAN.md); entailment is not judged |
 | `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | Last in this sequence; qualify isolation in the target environment before admitting sensitive Work |
-| No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt and each Check | Always on, with no setting: a command sees and signals only the processes of its own Attempt or Check. It is no file or network containment | From the start; a Host that cannot make one does not start |
+| No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt, each Check and each command of a case | Always on, with no setting: a command sees and signals only the processes of its own. It is no file or network containment | From the start; a Host that cannot make one does not start |
 
 "Disabled" is a Profile setting, as in DSH config: the row stays and its plugin is
 not loaded. Nothing is deleted.

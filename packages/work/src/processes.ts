@@ -1,6 +1,7 @@
 /** The process namespace and the settlement of a command, shared by implementations of the Worker's and Check runner's ports. */
 import { execFile } from 'node:child_process'
 import { readdir, readFile, stat } from 'node:fs/promises'
+import { constants } from 'node:os'
 import { setTimeout as delay } from 'node:timers/promises'
 
 /** Every process started for an Attempt inherits this mark. Quota reads have none. */
@@ -36,6 +37,15 @@ export async function probeNamespace(env: Record<string, string> = {}): Promise<
       reject(new Error(`no process namespace can be made: a trial run of bubblewrap failed (${stderr.trim() || error.message})`))
     })
   })
+}
+
+/**
+ * A command's exit status in words. The shell of the namespace gives 128 and the number for a command a signal ended,
+ * so there is no signal to read: a command may also exit with such a status by itself.
+ */
+export function exitStatus(exitCode: number): string {
+  const signal = Object.entries(constants.signals).find(([, number]) => number === exitCode - 128)?.[0]
+  return `exit status ${exitCode}${signal ? `, as of a command ended by ${signal}` : ''}`
 }
 
 /** The marked processes among those of this user whose environment can be read. The others are not looked at. */

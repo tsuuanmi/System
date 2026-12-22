@@ -210,10 +210,15 @@ Host.
   limit and the [settlement](#settlement-after-a-restart) work from outside. On a
   cancel the command gets TERM and its grace. Inside, a process has another ID than
   outside.
+- Process IDs start again in each namespace, so they repeat across Attempts and Checks:
+  two commands can both see 2 as `$$`. A tool that names a file or a socket in a shared
+  `/tmp` by its process ID can meet that of another Attempt or Check that runs at the
+  same time. `mktemp` and `mkdtemp` make names that do not repeat.
 - No new privileges can be gained inside: `sudo` and other setuid programs do not
   work, and files of other users show the owner `nobody`.
 - A CLI that is missing ends the Attempt with exit status 127 and `not found`; one
-  ended by a signal has the exit status 128 and the signal's number.
+  ended by a signal has the exit status 128 and the signal's number. How a Check and a
+  command of a case say it: [verification](../verification/README.md#what-a-run-does).
 - `systemd-run --user --scope` fails inside: the service manager reads the process
   ID as one of the machine ("Process 2 is a kernel thread, refusing") and could take
   another process for it. The DSH subprocess service of a Host started inside then
@@ -222,8 +227,28 @@ Host.
   found.
 - Where the namespace cannot be made, the Host does not start and says why
   ([setup guide](../../docs/operations/setup.md#when-something-fails)). If it stops
-  working later, the Attempt fails; nothing runs without it.
-- The Codex quota reading (`codex app-server`) is outside: it runs no command.
+  working later, the Attempt fails; nothing runs without it. A Check and a command of a
+  case try a namespace first, because the exit status of bubblewrap itself would read as
+  theirs ([verification](../verification/README.md#what-a-run-does)).
+
+What the serving Host starts outside a namespace:
+
+- bubblewrap itself, which stays the parent of each namespace.
+- Its own `git` calls, and whatever the configuration of the repository or of the
+  operator makes them run. Hooks, signing and `fsmonitor` are turned off. **Filter
+  drivers are not**: a `filter.<name>.clean`, `smudge` or `process` runs when the Host
+  checks a commit out or captures what a Worker left. A fetch or push also runs the
+  credential helper and ssh command configured for it. So a program that a command in
+  an Attempt names in the repository's configuration, which it can write with the
+  sandbox off, runs outside the namespace.
+- `gh`, for pull requests.
+- `systemd-analyze`, which reads the calendar of a Schedule.
+- `chmod`, before a checkout is removed.
+- The `systemd-run` and `systemctl` calls of the DSH subprocess service.
+- The Codex quota reading (`codex app-server`), which runs no command of a Worker.
+
+The commands an operator runs, such as `system update` with its `git`, `pnpm` and
+`systemctl`, are outside too.
 
 Each start costs about 60 ms (bubblewrap 0.4.0, Linux 5.4).
 

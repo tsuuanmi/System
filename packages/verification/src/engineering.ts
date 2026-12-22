@@ -6,7 +6,7 @@
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, git, removeWorktree, type GitTree } from '@system/git'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
+import { ATTEMPT_ENV, exitStatus, inNamespace, probeNamespace, settleAttempt } from '@system/work/processes'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
@@ -178,6 +178,8 @@ async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 
     writeFileSync(join(scratch, 'repository'), base.repository)
     for (const name of ['home', 'tmp']) mkdirSync(join(scratch, name))
     await addWorktree(base.repository, worktree, base.commit, gitEnv(request.attempt))
+    // Without it bubblewrap itself would fail as the command, and its exit status would be read as the command's.
+    await probeNamespace({ [ATTEMPT_ENV]: request.attempt })
     request.signal.throwIfAborted()
     const limit = AbortSignal.timeout(limitMs)
     const handle = subprocess.spawn({
@@ -196,7 +198,8 @@ async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 
     const { text: stdout, lossy } = handle.collected.stdout!.readFrom(0)
     const stderr = handle.collected.stderr?.readFrom(0).text ?? ''
     const failure = timedOut ? `ran longer than ${limitMs / 1000} s`
-      : exitCode !== 0 ? `ended with ${exitCode === null ? `signal ${signal}` : `exit status ${exitCode}`}`
+      // No exit status: something outside ended bubblewrap itself. A signal the command gets is in its status.
+      : exitCode !== 0 ? `ended with ${exitCode === null ? `signal ${signal}` : exitStatus(exitCode)}`
         : !settled ? 'left processes that could not be ended'
           // Without the line break before it, the start of the last line may be what was dropped.
           : lossy && !stdout.trimEnd().includes('\n') ? 'the last line of its output was not kept whole' : undefined

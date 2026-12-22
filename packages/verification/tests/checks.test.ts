@@ -4,6 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
+import { randomInt } from 'node:crypto'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -43,8 +44,9 @@ function secretDir(t: TestContext): string {
   return dir
 }
 
-/** A sleep no other process on the machine has: its length carries this process's id. */
-const nap = (seconds: number) => `sleep ${seconds}${process.pid}`
+/** A sleep no other process has: its length carries a number of this run. A process ID would repeat in another namespace. */
+const RUN = randomInt(1e8, 1e9)
+const nap = (seconds: number) => `sleep ${seconds}${RUN}`
 const spawnPgrep = (pattern: string): string => {
   try {
     return execFileSync('pgrep', ['-f', pattern], { encoding: 'utf8' }).trim()
@@ -105,6 +107,27 @@ test('an abort during the run stops the command, rejects and cleans up; with the
     await assertCleaned(repository, 'after an abort')
   }
   assert.ok(existsSync(cleaned), 'the command was told to stop, and had time')
+})
+
+test('what outlives a Check command has the whole grace of its group to end before it is terminated', async (t) => {
+  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  let terminated = false
+  /**
+   * The subprocess service, with a group that takes all of its grace to empty after the command ended. The installed one
+   * reports a command ended only when its output is closed, so a real command does not show how long the runner waits.
+   */
+  const slow = {
+    spawn: (spec: Parameters<typeof tree.subprocess.spawn>[0]) => ({
+      ...tree.subprocess.spawn(spec),
+      waitForExit: (signal?: AbortSignal) => new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(true), spec.graceMs)
+        signal?.addEventListener('abort', () => (clearTimeout(timer), resolve(false)))
+      }),
+      terminate: () => void (terminated = true),
+    }),
+  } as unknown as typeof tree.subprocess
+  await checkRunner({}, { subprocess: slow }).run(request(trees[0]!, check('true')))
+  assert.equal(terminated, false)
 })
 
 test('the command sees none of the Host environment: its own HOME inside the scratch, the PATH, and the variables the row gives it', async (t) => {

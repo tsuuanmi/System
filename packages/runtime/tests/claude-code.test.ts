@@ -6,7 +6,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { Worker } from '@system/work'
-import { runAttempt } from '../src/index.ts'
+import { runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { bootTree, fakeClaude, git, makeRepo, makeRequest, scratch } from './support/index.ts'
 
@@ -320,6 +320,27 @@ test('the time limit fails the Attempt with a reason that says it timed out, and
   assert.ok(existsSync(pids), 'the CLI hung')
   assert.deepEqual([runs(root), runs(pids)], [false, false])
   assert.deepEqual(readdirSync(root), [])
+})
+
+test('what outlives a command of an Attempt has the whole grace of its group to end before it is terminated', BOUND, async (t) => {
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  let terminated = false
+  /**
+   * The subprocess service, with a group that takes all of its grace to empty after the command ended. The installed one
+   * reports a command ended only when its output is closed, so a real command does not show how long `spawn` waits.
+   */
+  const slow = {
+    spawn: (spec: Parameters<typeof subprocess.spawn>[0]) => ({
+      ...subprocess.spawn(spec),
+      waitForExit: (signal?: AbortSignal) => new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(true), spec.graceMs)
+        signal?.addEventListener('abort', () => (clearTimeout(timer), resolve(false)))
+      }),
+      terminate: () => void (terminated = true),
+    }),
+  } as unknown as typeof subprocess
+  await spawn(slow, { argv: ['true'], cwd: scratch(t), env: { PATH: process.env.PATH! }, stdin: '', signal: new AbortController().signal }).done
+  assert.equal(terminated, false)
 })
 
 test('a mistake in the config of the row is refused with the name of the field', BOUND, async (t) => {

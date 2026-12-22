@@ -5,6 +5,7 @@
  */
 import { publicationAttempt, pullRequestDestination, gitTree, tier, unavailable, usage, workerReport, type CheckVerdict, type GitTree, type Tier, type WorkView } from '@system/api'
 import { z } from 'zod'
+import { exitStatus } from './processes.ts'
 import { taskDeclaration } from './task.ts'
 
 const at = z.string()
@@ -252,7 +253,7 @@ export function fold(record: WorkRecord): WorkState {
           step.state = 'succeeded'
         } else {
           attempt.status = 'failed'
-          attempt.reason = event.timedOut ? `timed out after ${Math.round(event.durationMs / 1000)} s` : event.exitCode === null ? `ended by ${event.signal ?? 'a signal'}` : `exit status ${event.exitCode}`
+          attempt.reason = event.timedOut ? `timed out after ${Math.round(event.durationMs / 1000)} s` : event.exitCode === null ? `ended by ${event.signal ?? 'a signal'}` : exitStatus(event.exitCode)
           step.state = 'failed'
           view.integration = { state: 'blocked' }
         }
