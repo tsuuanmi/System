@@ -272,7 +272,7 @@ not its own commit reached the pull request: a repair that failed is still a rep
 - `timeToMerge`: for merged groups, from the first Work's admission to the merge time the git host gives
   (`count`, `medianMs`, `longestMs`).
 - `failures`: the failed Works by class, with their IDs: `criterion-not-met`, `check-failed`,
-  `check-no-verdict`, `attempt-lost`, `no-worker` (out of quota, signed out, none capable, the writer of the
+  `check-no-verdict`, `attempt-lost`, `no-worker` (out of quota, signed out, a text too long, none capable, the writer of the
   change under review, or the Host could not carry out the move to a Worker: the Worker step is still pending and
   the record does not tell the two apart), `branch-not-made` (also a Work whose steps all succeeded and that
   produced no candidate), and `other` with its reason. The class is read from the record's

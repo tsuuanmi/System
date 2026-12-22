@@ -27,7 +27,7 @@ export const workStatus = z.enum(['running', 'succeeded', 'failed'])
 export const tier = z.enum(['economy', 'standard', 'frontier'])
 export type Tier = z.infer<typeof tier>
 /** Why a Worker could not take an Attempt although nothing is wrong with the Task: another Worker may. */
-export const unavailable = z.enum(['quota', 'signed-out', 'overloaded'])
+export const unavailable = z.enum(['quota', 'signed-out', 'overloaded', 'too-long'])
 export type Unavailable = z.infer<typeof unavailable>
 export type WorkStatus = z.infer<typeof workStatus>
 
