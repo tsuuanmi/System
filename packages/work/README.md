@@ -292,7 +292,8 @@ The admission key `schedule/<name>/<firing>`, with or without `/retry`, marks a
 Schedule's Work; a replay counts as direct. The key proves nothing about who
 submitted it.
 
-Steps of one Work remain in sequence. Among available capable Workers the controller
+Steps of one Work run in sequence, except text steps that read nothing of each other
+([Workflows](#workflows)). Among available capable Workers the controller
 chooses the one whose login runs the fewest Attempts, then by [Routing](#routing)'s
 order; it does not wait for a better busy Worker. `Worker.login` names the
 login, defaulting to the Worker's `ref`. `Worker.concurrency` limits its running
@@ -419,8 +420,8 @@ of a Work pins that definition as JSON. A changed file reaches only later admiss
 a stored Work keeps its steps and instructions.
 
 Refusals name the file and reason: an unknown field or step kind, duplicate YAML key,
-wrong filename, duplicate step IDs or invalid reads. Only worker and check steps are
-admitted. A step ID may hold a dot, as the research lanes' IDs do.
+wrong filename, duplicate step IDs or invalid reads. Only worker, check and pool steps
+are allowed. A step ID may hold a dot, as the research lanes' IDs do.
 
 A Workflow has one of two kinds: every step is a Worker that produces a text
 (a **prose** Workflow), or no step produces a text or has `reads`. A mix is
@@ -432,7 +433,7 @@ refused. A prose Workflow has no Check step.
 with capability `brainstorm.idea`, each committing to one proposal, then
 `synthesis` with capability `brainstorm.synthesis`, reading both proposals and
 recommending one course. The idea steps receive no inputs from each other, and when two providers offer `brainstorm.idea` they come from different providers ([Routing](#routing)).
-Steps run one after the other.
+The two proposals can run at once, and `synthesis` follows them.
 
 ### `investigate` and `research`
 
@@ -451,7 +452,7 @@ No citation Verifier checks its file quotations.
 
 [`research.yml`](workflows/research.yml), version 8, declares the same Task and an
 optional `round`. Its pool `reports` (at least two reports, preferably of different providers) has two steps
-for each lane, and four steps follow:
+for each lane, and three steps follow:
 
 | Step | Capability | Reads |
 | --- | --- | --- |
@@ -713,8 +714,9 @@ A lane with no Account left drops out once no other step of the Work runs; its r
 
 ## Not here yet
 
-Approvals and holds (off in the Development phase), a second try of a failed Task,
-Entailment Verifiers and Effects beyond draft pull request publishing and one review comment.
+Approvals and holds (off in the Development phase), a second try of a failed Task beyond a
+[Schedule's one retry](../schedule/README.md#time-and-state), Entailment Verifiers and Effects beyond draft pull
+request publishing and one comment of a review or of a research round.
 
 ## Tests
 
