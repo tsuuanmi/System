@@ -22,9 +22,10 @@ System is stable when all of them are on.
 ## Decision
 
 The [Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase)
-uses one build-and-test Check on the exact candidate. It blocks integration on
-failure. The `verifiers` row is enabled, for citation checks and for the limits of
-an engineering case (the [Profile](../../packages/host/cordis.yml) names it). The
+uses one Check on the exact candidate: typecheck, then every test (`check` in
+[`package.json`](../../package.json)). It blocks integration on failure. The
+`verifiers` row is enabled, for citation checks and for the limits of an
+engineering case (the [Profile](../../packages/host/cordis.yml) names it). The
 dedicated DSH `sandbox` row is disabled, not removed. Expand the Profile in order: `verifiers` before comparing
 Verifier-qualified outcomes, full Checks before concurrent Workers target the
 same integration branch, then the DSH Sandbox. Keep integration writes serialized.
@@ -98,4 +99,5 @@ for qualification order.
 - 2026-12-22: each Attempt and each Check runs in a process namespace of its own,
   because a Worker's `pkill` by name ended test files of another Work's Check, which
   was recorded as failed.
-- 2026-12-22: the text names the enabled `verifiers` row, the `codex` row's `sandbox` setting and what holds for Claude Code only; no decision changed.
+- 2026-12-22: the text names the enabled `verifiers` row, the `codex` row's `sandbox` setting and what holds for Claude Code only, and says
+  what the one Check runs; no decision changed.

@@ -308,8 +308,9 @@ On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4,
   Engineering tests cover the case file, what counts as measured, the table, a namespace that cannot be made and the
   end of a command's processes.
 - This repository's own Check on commit `9bcacaa`, `corepack pnpm install --frozen-lockfile && node --run check`, with the
-  default config (`{}`): exit 0 in 14.5 s with an empty home (everything downloaded). With the cache config above, 12.7 s
-  the first time and 10.6 s the second; the tests are 6 s of that.
+  containment on (`sandbox: true`) and every other setting at its default: exit 0 in 14.5 s with an empty home
+  (everything downloaded). With the cache config above, 12.7 s the first time and 10.6 s the second; the tests are 6 s
+  of that.
 - Bubblewrap inside bubblewrap works here: this package's own suite, which runs `bwrap` itself, passed inside a Check
   with `writable: [/var/tmp]`.
 

@@ -108,7 +108,7 @@ not loaded. Nothing is deleted.
   Coordinator reviews and merges ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)).
   Approval returns before other external Effects or sensitive Work are admitted.
 - **Also off as merge gates:** the documentation checker, package-layer tests,
-  the upgrade rehearsal, the Item anchor rule, gate paths and the citation ratio.
+  the upgrade rehearsal, gate paths and the citation ratio.
 
 The rows are enabled in this order: `verifiers`, then the full set of Checks, then
 `sandbox`. What is off is off to keep development fast, not because it is
