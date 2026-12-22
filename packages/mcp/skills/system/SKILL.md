@@ -1,6 +1,6 @@
 ---
 name: system
-description: Use in a session of any repository on the machine of a System Host, before giving work to System and while a Work runs - deciding whether System can take the work, writing its Task, submitting it once, following it by ID, proving its result, handling a failure and knowing when to ask the operator. Not for a Worker that the Host started.
+description: Use in a session of any repository on the machine of a System Host, when starting, continuing or taking over a project's work, before giving work to System and while a Work runs - reading and writing the project's notes, deciding whether System can take the work, writing its Task, submitting it once, following it by ID, proving its result, handling a failure and knowing when to ask the operator. Not for a Worker that the Host started.
 ---
 
 # Use System
@@ -19,13 +19,15 @@ Host home other than `~/.system` has its own `current`. Each tool is also a comm
 ## First, the project's notes
 
 Before anything else, read `HANDOFF.md`, `TODO.md`, `coordinator.md` and `memory.md` in
-`~/.system/projects/<name>/`: the name the repository's `AGENTS.md` gives, else the Project's name on the Host.
+`projects/<name>/` of the Host home (`~/.system`): the name the repository's `AGENTS.md` gives, else the one
+"Which directory" in the owner gives.
 Check what they say is in flight against `work_list` and the pull requests.
 
 Write them as the work moves: after each submitted Work, merge, release and answer of the operator, and before
 you stop. A session can end without warning.
 
-If there are none, begin them by "Begin in a project" in the owner, also for a repository that is not approved.
+If any of the four is missing (`memory.md` only for an approved repository), or `AGENTS.md` does not point to
+them, follow "Begin in a project" in the owner: it writes what is missing and keeps the rest.
 
 Owner: `docs/operations/coordinator-notes.md`.
 

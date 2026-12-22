@@ -409,9 +409,8 @@ states what an edit keeps.
 
 ## Give a Project its Memory
 
-For the name chosen in [Add a Project](#add-a-project), put what every Worker
-should know and the repository does not say into one file in the Host home
-(`System` in this example):
+A Project's Memory is one file in the Host home, under the name chosen in
+[Add a Project](#add-a-project) (`System` in this example):
 
 ```sh
 mkdir -p ~/.system/projects/System
