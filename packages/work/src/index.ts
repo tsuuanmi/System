@@ -15,7 +15,7 @@ import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
 import { listAccounts } from './accounts.ts'
-import { rankByHeadroom } from './headroom.ts'
+import { countingWindows, rankByHeadroom } from './headroom.ts'
 import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
 import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
@@ -272,10 +272,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * pass over each other's. Empty when every provider that offers all the step asks for is taken or `refused` its text.
    * The step of a pool member that is a provider passes over every other provider. A lane's first step follows `lanePasses`.
    */
-  const takenFrom = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, refused: ReadonlyMap<string, string>): ReadonlyMap<string, string> => {
+  const takenFrom = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, refused: ReadonlyMap<string, string>, at: number): ReadonlyMap<string, string> => {
     if (move.provider !== undefined) return new Map(workers.map((worker) => providerOf(worker.ref)).filter((provider) => provider !== move.provider).map((provider) => [provider, move.step]))
     const others = otherLanes(work, move.step)
-    if (others) return lanePasses(work, move, others, refused)
+    if (others) return lanePasses(work, move, others, refused, at)
     const taken = new Map<string, string>()
     const own = work.admitted.workflow.steps.find((step) => step.id === move.step)
     work.admitted.workflow.steps.forEach((definition, index) => {
@@ -308,14 +308,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * Prefer an unused provider among regular Accounts before considering stand-bys. Wait for its busy Account only
    * while fewer than `min` providers write or wrote reports; after that prefer an idle Account of an unused provider.
    */
-  const lanePasses = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, { min, firsts }: NonNullable<ReturnType<typeof otherLanes>>, refused: ReadonlyMap<string, string>): ReadonlyMap<string, string> => {
+  const lanePasses = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, { min, firsts }: NonNullable<ReturnType<typeof otherLanes>>, refused: ReadonlyMap<string, string>, at: number): ReadonlyMap<string, string> => {
     const taken = new Map(firsts.flatMap(({ id, attempts }) => {
       const last = attempts.at(-1)
       return last?.worker !== undefined && (last.status === 'succeeded' || last.status === 'running') ? [[providerOf(last.worker), id] as const] : []
     }))
     const barred = barredFor(work, move)
-    const fresh = candidates(work, move, barred, new Map([...taken, ...refused])).find(worker => taken.size < min || !busy(worker))
-    const [any] = candidates(work, move, barred, refused)
+    const fresh = candidates(work, move, barred, new Map([...taken, ...refused]), at).find(worker => taken.size < min || !busy(worker))
+    const [any] = candidates(work, move, barred, refused, at)
     if (!fresh || !any) return new Map()
     return !standsBy(fresh, move.capabilities) || standsBy(any, move.capabilities) ? taken : new Map()
   }
@@ -323,13 +323,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
    * The providers a step does not go to, each with why: those taken from it, and those that refused its text as too long,
    * whose every Account has the same limit.
    */
-  const passedOver = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): ReadonlyMap<string, string> => {
+  const passedOver = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, at: number): ReadonlyMap<string, string> => {
     const refused = new Map(work.view.steps.find((step) => step.id === move.step)!.attempts
       .filter((attempt) => attempt.unavailable === 'too-long')
       .map((attempt) => [providerOf(attempt.worker!), `the text is too long for ${providerOf(attempt.worker!)}, as ${attempt.worker} said`]))
-    return new Map([...[...takenFrom(work, move, refused)].map(([provider, step]) => [provider, `the provider that answered ${step}`] as const), ...refused])
+    return new Map([...[...takenFrom(work, move, refused, at)].map(([provider, step]) => [provider, `the provider that answered ${step}`] as const), ...refused])
   }
-  const rank = (list: readonly Worker[], at = Date.now()) =>
+  /** Every function below that takes `at` reads the clock there only: one decision about a step is made at one time. */
+  const rank = (list: readonly Worker[], at: number) =>
     rankByHeadroom(
       list.map((worker) => {
         const entry = known.get(worker.ref)
@@ -341,21 +342,23 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       ceiling,
       at,
     )
+  /** The Workers a step was given to, by their refs. */
+  const askedFor = (work: WorkState, step: string) => work.view.steps.find((one) => one.id === step)!.attempts.map((attempt) => attempt.worker)
   /**
    * The Workers that can take a step, best first: a week about to reset, then the most headroom, then blind ones; never one over, signed out, or that already tried.
    * Stand-by Workers only when no regular one is among them that is idle, or busy and not asked for this step yet.
    */
-  const candidates = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, barred: readonly string[], passed: ReadonlyMap<string, string>): Worker[] => {
-    const { order } = rank(capable(move.capabilities, barred, passed))
+  const candidates = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, barred: readonly string[], passed: ReadonlyMap<string, string>, at: number): Worker[] => {
+    const { order } = rank(capable(move.capabilities, barred, passed), at)
     const left = order.filter((ref) => !move.tried.includes(ref)).map((ref) => workers.find((worker) => worker.ref === ref)!)
     const regular = left.filter((worker) => !standsBy(worker, move.capabilities))
-    const asked = work.view.steps.find((step) => step.id === move.step)!.attempts.map((attempt) => attempt.worker)
+    const asked = askedFor(work, move.step)
     return regular.some((worker) => !asked.includes(worker.ref) || !busy(worker)) ? regular : left
   }
 
-  /** When a Worker that takes no step now can take one again, by what is known; undefined when nobody can say. */
-  const returnOf = (worker: Worker): number | undefined => {
-    let at = Date.now()
+  /** When a Worker can take a step, `from` or later, by what is known; undefined when nobody can say. */
+  const returnOf = (worker: Worker, from: number): number | undefined => {
+    let at = from
     for (;;) {
       const { state, until } = rank([worker], at).states[worker.ref]!
       if (state === 'headroom' || state === 'blind') return at
@@ -365,35 +368,35 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
   /** The untried Workers a step may go to whose return is known, the first one back first. */
-  const returns = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): { worker: Worker; at: number }[] =>
-    capable(move.capabilities, barredFor(work, move), passedOver(work, move))
+  const returns = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, from: number): { worker: Worker; at: number }[] =>
+    capable(move.capabilities, barredFor(work, move), passedOver(work, move, from))
       .filter((worker) => !move.tried.includes(worker.ref))
-      .flatMap((worker) => { const at = returnOf(worker); return at === undefined ? [] : [{ worker, at }] })
+      .flatMap((worker) => { const at = returnOf(worker, from); return at === undefined ? [] : [{ worker, at }] })
       .sort((a, b) => a.at - b.at)
   /**
    * The Worker a step outside a pool waits for when none it may go to can work now: the first one back, unless that is
    * more than RETURN_MS after the step became ready. The record says when that was, so a restart keeps the bound.
    */
-  const awaited = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): { ref: string; step: string; at: number } | undefined => {
+  const awaited = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, at: number): { ref: string; step: string; at: number } | undefined => {
     if (inPool(work.admitted.workflow, move.step)) return undefined
-    if (candidates(work, move, barredFor(work, move), passedOver(work, move)).length > 0) return undefined
-    const [first] = returns(work, move)
+    if (candidates(work, move, barredFor(work, move), passedOver(work, move, at), at).length > 0) return undefined
+    const [first] = returns(work, move, at)
     return first && first.at <= Date.parse(readySince(table.get(work.view.id)!, move.step)) + RETURN_MS ? { ref: first.worker.ref, step: move.step, at: first.at } : undefined
   }
   /**
    * A step outside a pool that a busy Account holds up is looked at again when another of its Workers is back. The end
    * of an Attempt wakes the lane for a busy one, and a return that has passed wakes nothing.
    */
-  const wakeAtReturn = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): void => {
+  const wakeAtReturn = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, now: number): void => {
     if (inPool(work.admitted.workflow, move.step)) return
-    const next = returns(work, move).find(({ worker, at }) => at > Date.now() && !busy(worker))
+    const next = returns(work, move, now).find(({ worker, at }) => at > now && !busy(worker))
     if (next) nextReturn = Math.min(nextReturn, next.at)
   }
 
-  /** An Account out of quota is over, whatever its reading said. */
+  /** An Account out of quota is over, whatever its reading said. A full window that has already reset does not say until when. */
   const learnOut = (ref: string, reading: Quota | undefined): void => {
     const at = Date.now()
-    const own = reading && Object.values(reading.windows).some((window) => window.percentUsed >= ceiling) ? reading : undefined
+    const own = countingWindows(reading, at).some((window) => window.percentUsed >= ceiling) ? reading : undefined
     const fallback: Quota = { observedAt: new Date(at).toISOString(), windows: { limit: { percentUsed: 100, resetsAt: new Date(at + QUOTA_FALLBACK_RESET_MS).toISOString() } } }
     known.set(ref, { reading: own ?? fallback, signedOut: false, at })
   }
@@ -414,9 +417,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     known.set(ref, { ...(reading === undefined ? {} : { reading }), signedOut: false, at: Date.now() })
   }
 
-  /** Ask each Worker that can say how much quota is used and whose knowledge is stale, all at once. */
-  const refresh = async (list: readonly Worker[]): Promise<void> => {
-    const now = Date.now()
+  /** Ask each Worker that can say how much quota is used and whose knowledge is stale at `now`, all at once. Whether any was asked. */
+  const refresh = async (list: readonly Worker[], now: number): Promise<boolean> => {
     const stale = list.filter((worker) => {
       if (!worker.quota) return false
       const entry = known.get(worker.ref)
@@ -439,6 +441,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         else learn(worker.ref, found)
       }),
     )
+    return stale.length > 0
   }
 
   /** Store what an Attempt printed. Text that cannot be stored is not worth losing the Attempt's outcome for. */
@@ -612,7 +615,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const old = unconfirmed().find(one => one.work.view.id === work.view.id)
     return old ? `; Attempt ${old.attempt.id} of an earlier Host is not confirmed stopped` : ''
   }
-  const blocked = (work: WorkState, move: Move): string | undefined => {
+  const blocked = (work: WorkState, move: Move, at: number): string | undefined => {
     if (move.kind !== 'worker' && move.kind !== 'check') return undefined
     const active = attempts()
     if (move.kind === 'check') {
@@ -625,11 +628,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const taken = active.filter(one => one.step.kind === 'worker').length
     if (taken >= config.slots) return `a slot: ${taken} of ${config.slots} taken${unconfirmed().filter(one => one.step.kind === 'worker').map(one => earlier(one.work)).join('')}`
     const barred = barredFor(work, move)
-    const passed = passedOver(work, move)
+    const passed = passedOver(work, move, at)
     const eligible = capable(move.capabilities, barred, passed).filter(worker => !move.tried.includes(worker.ref))
     if (capable(move.capabilities).length === 0) return `a Worker with ${move.capabilities.join(', ')}: none is registered`
-    const best = candidates(work, move, barred, passed)
-    if (eligible.some(busy) && best.every(busy) && (best.length > 0 || !awaited(work, move))) {
+    const best = candidates(work, move, barred, passed, at)
+    if (eligible.some(busy) && best.every(busy) && (best.length > 0 || !awaited(work, move, at))) {
       const full = new Map((best.length > 0 ? best : eligible.filter(busy)).map(worker => [login(worker), worker]))
       return `an Account: ${[...full.values()].map(worker => {
         const held = loginAttempts(worker)
@@ -677,6 +680,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     nextReturn = Infinity
     for (const work of running()) for (const move of nextMoves(work)) {
       const { id } = work.view
+      const at = Date.now()
       try {
         if (stopping.signal.aborted || move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
@@ -687,39 +691,39 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           if (publishes) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
           return true
         }
-        if (blocked(work, move)) {
-          if (move.kind === 'worker') wakeAtReturn(work, move)
+        if (blocked(work, move, at)) {
+          if (move.kind === 'worker') wakeAtReturn(work, move, at)
           continue
         }
         if (move.kind === 'worker') {
           const barred = barredFor(work, move)
           const before = workers
           // A lane passes over by what the readings say, so all it may go to are read first.
-          const idle = capable(move.capabilities, barred, otherLanes(work, move.step) ? undefined : passedOver(work, move)).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
-          await refresh(idle)
+          const idle = capable(move.capabilities, barred, otherLanes(work, move.step) ? undefined : passedOver(work, move, at)).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
+          const asked = await refresh(idle, at)
           if (stopping.signal.aborted) continue
-          // The Workers are being replaced, and the end of that wakes the lane; or they were while asked: decide again.
+          // The Workers are being replaced, and the end of that wakes the lane; or they were while asked, or the answers took time: decide again.
           if (staged) continue
-          if (workers !== before) return true
-          const passed = passedOver(work, move)
-          // The login running the fewest Attempts first; the sort is stable, so ties keep the order of the ranking.
-          const [worker] = candidates(work, move, barred, passed).filter(worker => !busy(worker))
-            .map(worker => ({ worker, running: loginAttempts(worker).length }))
-            .sort((a, b) => a.running - b.running)
+          if (asked || workers !== before) return true
+          const passed = passedOver(work, move, at)
+          // One never asked for the step first, then the login running the fewest Attempts; the sort is stable, so ties keep the order of the ranking.
+          const [worker] = candidates(work, move, barred, passed, at).filter(worker => !busy(worker))
+            .map(worker => ({ worker, again: Number(askedFor(work, move.step).includes(worker.ref)), running: loginAttempts(worker).length }))
+            .sort((a, b) => a.again - b.again || a.running - b.running)
             .map(one => one.worker)
           if (worker) {
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
             launch(work, move, () => runWorker(work, move, worker))
             return true
           }
-          const back = awaited(work, move)
+          const back = awaited(work, move, at)
           if (back) {
             nextReturn = Math.min(nextReturn, back.at)
             continue
           }
           // An untried busy login can become available; exhaustion of idle Workers is not a failure yet.
           if (capable(move.capabilities, barred, passed).some(worker => !move.tried.includes(worker.ref) && busy(worker))) {
-            wakeAtReturn(work, move)
+            wakeAtReturn(work, move, at)
             continue
           }
           // A Worker that could take the step, or that it waits for, may be of a row still to mount.
@@ -727,7 +731,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           // The Work ends once its other steps have ended; a pool member's step fails then, and the pool may go on without it.
           if (work.view.steps.some(step => step.state === 'running')) continue
           const step = work.view.steps.find(candidate => candidate.id === move.step)!
-          const { states } = rank(capable(move.capabilities))
+          const { states } = rank(capable(move.capabilities), at)
           const lanes = laneLogins(work, move.step)
           const each = capable(move.capabilities).map(member => {
             if (lanes.has(login(member))) return `${member.ref} (asked by ${lanes.get(login(member))})`
@@ -806,9 +810,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return step.kind === 'worker' ? `the Worker ${attempt.worker ?? ''} on step ${step.id}`.replace('  ', ' ') : `the Check "${work.admitted.check!.name}" on ${work.view.candidate?.commit.slice(0, 12)}`
     }
     // Named before a full Slot: the step could not use one yet.
-    const back = move.kind === 'worker' && !staged ? awaited(work, move) : undefined
+    const at = Date.now()
+    const back = move.kind === 'worker' && !staged ? awaited(work, move, at) : undefined
     if (back) return `the Worker ${back.ref} for step ${back.step}, until ${new Date(back.at).toISOString()}`
-    return blocked(work, move) ?? 'the Host to carry out its next move'
+    return blocked(work, move, at) ?? 'the Host to carry out its next move'
   }
 
   const workspace = (repository: string) => {
@@ -1264,7 +1269,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return buildReport({ views, all, pullRequests })
     },
     workers() {
-      const { states } = rank(workers)
+      const { states } = rank(workers, Date.now())
       return workers.map((worker) => {
         const { state, until } = states[worker.ref]!
         const reading = known.get(worker.ref)?.reading

@@ -614,6 +614,9 @@ worse window decides. Equal headroom goes to the one used least recently, then t
 one registered first. A reading with no `seven_day` window, or whose `seven_day`
 window has no reset time or one that has passed, gives no preference for its week.
 
+One thing comes before all of this: of the idle regular Workers that can take the step, one never asked for it
+comes before one already asked, whatever each runs and whatever headroom each has.
+
 A Worker may offer a capability only as a **stand-by** (`standby` on the Worker port, beside
 `capabilities`; the [website rows](../website/README.md#the-rows) have the setting). A
 stand-by Worker takes a step only when every regular Worker for it is `over`, `signed-out` or
@@ -651,7 +654,7 @@ overloaded or down (`overloaded`: a server fault, a timeout, a failed connection
 command that got no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
 Out of quota makes the Worker `over` whatever its reading said: the reading of the
 result when it has a window at the ceiling, else one full window that resets in
-5 hours. Overloaded makes it `resting` for 10 minutes and keeps its reading. Too long
+5 hours. A window whose reset has already passed is no window at the ceiling here either. Overloaded makes it `resting` for 10 minutes and keeps its reading. Too long
 changes nothing about the Worker: it takes the next step whose text fits. The step is open again and goes to the next Worker that has not tried it, and outside a pool to one
 that ended `quota` or `overloaded` [once more](#waiting-for-a-worker-to-be-back) when it is back;
 after `too-long`, to no Worker of the same [provider](#routing), because every Account of a provider has the same limit.
