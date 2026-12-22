@@ -31,7 +31,7 @@ export interface Turn<Account> {
   account: Account
   mode: string
   text: string
-  /** The step asks for quotations with their addresses, so a short text without any may be no report. */
+  /** The step asks for quotations with their addresses, so a short text without any is no report. */
   asksQuotations: boolean
   signal: AbortSignal
 }

@@ -1,14 +1,12 @@
-/** Which answers of a website are no answer: a short text that only says what the agent is about to do. */
+/** Which answers of a website are no report: a short text without a quotation or an address, whatever it says. */
 import type { WorkerRequest } from '@system/work'
 
-/** The announcements seen had 75 to 169 characters. */
-const ANNOUNCEMENT_LIMIT = 300
-/** Words of a report that found or could open nothing, in English and Vietnamese: an announcement is told by its form, and these keep an honest text of that form. */
-const SAYS_NOTHING = /(?<!\p{L})(?:no|not|none|nothing|nowhere|never|neither|cannot|\p{L}+n['’]t|unable|failed|unavailable|unreachable|inaccessible|empty|blocked|denied|refused|không|chưa|chẳng)(?!\p{L})/iu
+/** The texts seen that were no report had at most 212 characters; the shortest report without a quotation or an address had 1798. */
+const NO_REPORT_LIMIT = 300
 
-/** Whether a text has the form of an announcement: short, without a quotation line or an address, and not saying that something was not found or opened. */
-export const onlyAnnounces = (text: string): boolean =>
-  text.trim().length <= ANNOUNCEMENT_LIMIT && !/^\s*>|https?:\/\//im.test(text) && !SAYS_NOTHING.test(text.normalize('NFC'))
+/** Whether a text has the form of no report: short, without a quotation line or an address. */
+export const isNoReport = (text: string): boolean =>
+  text.trim().length <= NO_REPORT_LIMIT && !/^\s*>|https?:\/\//im.test(text)
 
 /** Whether a step asks for quotations with their `Source:` addresses. One that reads earlier texts writes from those, and may answer in a line. */
 export const asksQuotations = (request: WorkerRequest): boolean =>

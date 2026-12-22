@@ -71,32 +71,35 @@ test('a reply that only announces the work is followed to the answer the side ch
   assert.equal(unfinished.calls().at(-1).command, 'session-delete')
 })
 
-test('an announcement is no report: Muse is waited for beyond settleSeconds, and one that never reports fails for another Account', { timeout: 30_000 }, async t => {
+test('a short text without a quotation or an address is no report where quotations are asked for: Muse is waited for beyond settleSeconds, and one that never reports fails for another Account', { timeout: 90_000 }, async t => {
   const report = 'The limit is 20.\n\n> at most 20 events\n\nSource: https://example.org/limits'
-  await t.test('the report comes late', async t => {
-    const { worker, calls } = setup(t, 'says', {}, { text: 'Opening the two files at that commit to trace the limit.', later: report })
-    const result = await worker.run(request(quoting))
-    assert.equal(result.status, 'succeeded', result.reason)
-    assert.equal(result.text, report)
-    assert.equal(calls().filter(call => call.command === 'send').length, 1)
-  })
+  for (const text of [
+    'Next I check the late/duplicate/no-answer cases.',
+    "Exact line numbers aren't recoverable from the text, so I am checking both in the live GitHub pages.",
+    "Tailscale's site blocked the text fetch, so I'll read its docs in the live browser instead.",
+    "Sorry, I can't help you with this request right now. Is there anything else I can help you with?",
+  ]) {
+    await t.test(`the report comes after: ${text}`, async t => {
+      const { worker, calls } = setup(t, 'says', {}, { text, later: report })
+      const result = await worker.run(request(quoting))
+      assert.equal(result.status, 'succeeded', result.reason)
+      assert.equal(result.text, report)
+      assert.equal(calls().filter(call => call.command === 'send').length, 1)
+    })
+  }
   await t.test('the report never comes', async t => {
-    const { worker, calls } = setup(t, 'says', { waitSeconds: 10 }, { text: 'Tôi sẽ tìm nguồn\ncho câu hỏi này.' })
+    const { worker, calls } = setup(t, 'says', { waitSeconds: 10 }, { text: 'Xin lỗi, tôi không thể giúp bạn với yêu cầu này lúc này.\nTôi có thể giúp gì khác cho bạn không?' })
     const result = await worker.run(request(quoting))
     assert.equal(result.status, 'failed')
     assert.equal(result.unavailable, 'overloaded')
-    assert.equal(result.reason, 'after 10 s Muse had only announced its work: "Tôi sẽ tìm nguồn cho câu hỏi này."; the message was not sent again')
+    assert.equal(result.reason, 'after 10 s Muse had given no report, only: "Xin lỗi, tôi không thể giúp bạn với yêu cầu này lúc này. Tôi có thể giúp gì khác cho bạn không?"; the message was not sent again')
     assert.equal(calls().filter(call => call.command === 'send').length, 1)
     assert.equal(calls().at(-1).command, 'session-delete')
   })
 })
 
-test('a short honest report, and a short answer to a step that asks for no quotation, are answers at once', async t => {
+test('a short report with a quotation or an address, and a short answer to a step that asks for no quotation, are answers at once', async t => {
   for (const [text, over] of [
-    ['I have no way to open sources.', quoting],
-    ['I couldn’t open either page.', quoting],
-    ['Both pages were unavailable.', quoting],
-    ['Tôi không mở được nguồn nào.', quoting],
     ['Read https://example.org/limits: the limit is 20.', quoting],
     ['> at most 20 events', quoting],
     ['Keep the first proposal.', {}],

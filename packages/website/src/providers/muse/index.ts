@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
 import { inNamespace } from '@system/work/processes'
-import { oneLine, onlyAnnounces } from '../../answer.ts'
+import { isNoReport, oneLine } from '../../answer.ts'
 import { WebsiteError } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 
@@ -103,7 +103,7 @@ async function museTurn(o: { credential: string; account: { command: string; wai
       // `send` returns the first finished reply, and Muse, an agent, may first only announce its work
       // ("Synthesizing the three reports…") and answer in a later message. The answer is the last reply
       // once the side chat has stayed quiet for settleSeconds with every reply finished. Muse can be quiet for
-      // longer while it browses, so a last reply that is only an announcement is waited on until the deadline.
+      // longer while it browses, so a last reply that is no report is waited on until the deadline.
       const from = Number(sent.reply.seq ?? 0)
       const pause = Math.min(5, o.account.settleSeconds) * 1000 || 1000
       let answer: Event = { seq: from, message_id: String(sent.reply.message_id ?? ''), payload: { status: 'completed', display_text: first } }
@@ -119,11 +119,11 @@ async function museTurn(o: { credential: string; account: { command: string; wai
         const writing = replies.some(event => !event.payload?.status)
         const last = replies.filter(event => event.payload?.status).at(-1)
         if (last && !writing) answer = last
-        const announced = o.asksQuotations && onlyAnnounces(replyText(answer))
-        if (!writing && !announced && Date.now() - quietSince >= o.account.settleSeconds * 1000) break
+        const noReport = o.asksQuotations && isNoReport(replyText(answer))
+        if (!writing && !noReport && Date.now() - quietSince >= o.account.settleSeconds * 1000) break
         if (Date.now() + pause > deadline) {
           if (writing) throw new WebsiteError(`the reply was still being written after ${o.account.waitSeconds} s; the message was not sent again`, 'overloaded')
-          if (announced) throw new WebsiteError(`after ${o.account.waitSeconds} s Muse had only announced its work: "${oneLine(replyText(answer))}"; the message was not sent again`, 'overloaded')
+          if (noReport) throw new WebsiteError(`after ${o.account.waitSeconds} s Muse had given no report, only: "${oneLine(replyText(answer))}"; the message was not sent again`, 'overloaded')
           break
         }
         await new Promise(resolve => setTimeout(resolve, pause))

@@ -1,5 +1,5 @@
 /** The gemini-website Profile row: one text Worker per explicitly listed website Account. */
-import { oneLine, onlyAnnounces } from '../../answer.ts'
+import { isNoReport, oneLine } from '../../answer.ts'
 import { WebsiteError } from '../../errors.ts'
 import { emptyAnswer } from './protocol.ts'
 import { chatHttp, signedInEmail } from './http.ts'
@@ -25,7 +25,7 @@ const row = websiteRow({
       Object.assign(kept, { model: transcript.answer.model, conversation: transcript.answer.conversationId, text: transcript.answer.text, raw: transcript.raw })
     }
     const besides = kept.text.replace(ACTION_CARD, '')
-    if (besides !== kept.text && onlyAnnounces(besides)) throw new WebsiteError(`Gemini only asked for permission: "${oneLine(kept.text)}"; the request was not repeated`, 'overloaded')
+    if (besides !== kept.text && isNoReport(besides)) throw new WebsiteError(`Gemini only asked for permission: "${oneLine(kept.text)}"; the request was not repeated`, 'overloaded')
   },
 })
 export type GeminiConfig = z.input<typeof row.schema>

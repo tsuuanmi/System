@@ -395,12 +395,12 @@ investigation reports…") and the answer come in a later message, which `send` 
 for. The answer is the side chat's last finished reply after the send, leaving out a message
 the agent pushes of its own (one that names itself as the message it answers). A reply still
 being written when `waitSeconds` ends fails the Attempt as `overloaded`. A last reply that is
-[only an announcement](#when-an-answer-is-no-answer) is not taken after `settleSeconds`: the side
+[no report](#when-an-answer-is-no-answer) is not taken after `settleSeconds`: the side
 chat is read on until a report comes or `waitSeconds` ends.
 
 A refused login (`auth error`, gateway status 401 or 403) reports `signed-out`.
 A gateway status 429 reports the Account's limit as `quota`. A failure that says the service did
-not answer reports `overloaded`: no reply in time, a reply still being written or only an announcement at the
+not answer reports `overloaded`: no reply in time, a reply still being written or no report at the
 deadline, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
 run. Each hands the step to another Worker that offers it, such as a
 [stand-by](../work/README.md#routing); the text is never sent to Muse again. A request
@@ -419,14 +419,16 @@ neither rests nor changes state. The reason gives the size of the text and the l
 
 ## When an answer is no answer
 
-A website agent may end its turn with a text that only says what it is about to do, or asks
-whether it may. Such a text is not a report. The Attempt fails as `overloaded`, with the text in
+A website agent may end its turn with a text that only says what it is about to do, asks
+whether it may, or refuses. Such a text is not a report. The Attempt fails as `overloaded`, with the text in
 its reason: the Account rests and another may take the step. The text is not sent again.
 
-[`onlyAnnounces`](src/answer.ts) tells it by its form: at most 300 characters, no quotation line
-(`>`) and no `http://` or `https://` address. A text of that form that says something was not
-found or could not be opened ("no", "cannot", "unable", "không") is an honest report and passes;
-those words are known in English and Vietnamese only. The form is judged in two places:
+[`isNoReport`](src/answer.ts) tells it by its form alone, whatever its words: at most 300 characters,
+no quotation line (`>`) and no `http://` or `https://` address. Of the 1716 succeeded research reports
+on the operator's Host, read on 2026-12-22, 47 had that form (12 of 375 from Gemini, 35 of 758 from Muse) and
+none was a report: the longest had 212 characters, and the next shortest text without a quotation and
+an address had 1798. A report that found or could open nothing is told the same way, so one of that
+form is handed on too. The form is judged in two places:
 
 - **Gemini**, in every step: the answer holds the address of a card with a button
   (`http://googleusercontent.com/action_card_content/<number>`), and what is left without that
@@ -435,7 +437,7 @@ those words are known in English and Vietnamese only. The form is judged in two 
   text, such as `report` of `research`: the last reply has the form when `waitSeconds` ends. Any
   other step (a synthesis, a sort, a brainstorm) may be answered in a line, so its reply is taken as it is.
 
-An announcement that holds a source's address or one of those words is taken as an answer.
+An announcement that holds a source's address is taken as an answer.
 The other rows do not judge the form.
 
 ## Seen on the live website
