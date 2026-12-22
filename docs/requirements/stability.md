@@ -17,11 +17,51 @@ related: [requirements/purpose, architecture/system-architecture, governance/doc
 
 Engineering is a [product priority](purpose.md), but these cases do not qualify an Engineering deployment or production pipeline. Each such claim needs operational evidence specific to its scope.
 
+## Two levels
+
+| Level | What it claims |
+| --- | --- |
+| Release candidate | One pinned commit that passed gates 1 to 3 and 48 hours of real use without a blocker. |
+| Stable | The same commit after 14 consecutive days of real use without a blocker, accepted at gate 4. |
+
+A fix makes a new commit: repeat the gates it touches and start the window again.
+A new feature makes a new candidate, which passes every gate again. The 14 days
+are a choice for one operator on one machine, not a figure taken from another
+project. A wider environment needs its own window.
+
+A **blocker** is any of these in the qualified workflows:
+
+- a lost record or lost evidence;
+- an external effect that was duplicated or not authorized;
+- a stale Verdict accepted as current;
+- a Host that does not come back by itself after a stop;
+- a required Check that passes and fails on the same commit.
+
 ## Release gates
 
-1. **Pin scope before testing.** Record the candidate, allowed workflows and supported environments. Agree on observation window, sample size, risks and pass criteria; document installation, update, approval and diagnosis.
+1. **Pin scope before testing.** Record the candidate, allowed workflows and supported environments. Agree on observation window, sample size, risks, pass criteria, blockers and who approves; document installation, update, approval and diagnosis. Record the external configuration too: the exact model ID and CLI version of each Worker, not an alias that moves, and for a website that cannot be pinned the date it was tested. When one of them changes, qualify the part it affects again.
 2. **Observe real use.** Count admitted qualification tasks before knowing results. Include representative successes and at least one real failure with its repair, hold or recovery. Claim unattended operation only if it was tested within its authorization.
-3. **Exercise recovery and safety.** Test interruption and restart, update and rollback or a failed update. Disqualifiers include lost records or evidence, stale Verdicts accepted as current, unauthorized or duplicate effects, and blockers in the qualified workflows. Record skipped checks and limitations of test coverage.
+3. **Exercise recovery and safety.** Exercise the [recovery cases](#recovery-cases) on the candidate. A blocker disqualifies it. The sandbox counts only when a process inside it cannot reach the container daemon of the machine, whose socket gives control of the host. Record skipped checks and limitations of test coverage.
 4. **Review the evidence.** Record exact Work, Artifacts and Verdicts, known incidents, interventions, costs and unknowns in a reviewable result. The operator accepts the pinned release, not a moving branch. If only one use case qualifies, name that limit instead of silently broadening the label.
+
+## Recovery cases
+
+After each case, read back the records, the final result and the external
+effects: nothing is lost and nothing is done twice.
+
+- Stop the Host just before and just after it records a finished step.
+- Stop the Host while a Check runs.
+- Read the records of the previous release with the new one.
+- Interrupt an update, and make one fail.
+- Return to the previous release while Works run, then update again.
+- Deliver the same request or signal twice.
+
+## Comparison with a single agent
+
+Ten matched Tasks with three runs on each side are a pilot: they measure how much
+results vary. A claim that one side is better needs a sample size calculated from
+that variation. Without it, the claim covers only the Tasks that were run.
+
+## What does not qualify
 
 A merge into `dev` is not a release to `main`. No candidate qualifies as stable while `verifiers` or `sandbox` is disabled, or while only the single Check of the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase) gates merges. All three conditions must be satisfied before the operator may call a candidate stable; enabling them is not qualification by itself. No candidate is qualified by this document.
