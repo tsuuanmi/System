@@ -1,6 +1,6 @@
 ---
 name: development
-description: Use in this repository when implementing, fixing or refactoring code, from the first read to the pull request to dev. Orders the steps and names the skill or document that owns each one.
+description: Use in this repository when implementing, fixing, refactoring or building code, from the first read to the pull request to dev. Orders the steps and names the skill or document that owns each one.
 ---
 
 # Development
@@ -35,6 +35,10 @@ code around it. A document-only or configuration change goes to step 4.
 
 ## 4. Fast checks, then the Check
 
+There is no build step: Node runs the sources, and `pnpm typecheck` is the compile
+check. A checkout that does not install or run is set up by the
+[setup guide](../../../docs/operations/setup.md).
+
 Fastest first, each green before the next: the changed package's tests, then
 `pnpm typecheck` ([commands](../../project.md#commands)). Repeat steps 3 and 4
 until the Task's acceptance holds, then run the whole Check, `pnpm check`, once on
@@ -47,8 +51,8 @@ installed Host to try it.
 
 ## 5. Documents
 
-Update the canonical home of every fact the change moves, in the same change, and
-run the [documentation checks](../../../docs/governance/bootstrap.md#check-a-change).
+Update the canonical home of every fact the change moves, in the same change, with
+the [`docs`](../docs/SKILL.md) skill.
 
 ## 6. Push and report
 
