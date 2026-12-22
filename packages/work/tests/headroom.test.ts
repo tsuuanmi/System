@@ -16,7 +16,7 @@ const a = (ref: string, used: number, r?: Quota, signedOut = false): Candidate =
 
 test('rankByHeadroom puts a week about to reset first, then orders by the worse window, keeps blind Accounts last and never chooses over or signed-out ones', () => {
   const cases: { name: string; candidates: Candidate[]; order: string[]; states?: Record<string, string> }[] = [
-    { name: 'most headroom wins: a five_hour window gives no preference however soon it resets', candidates: [a('a', 1, reading({ five_hour: [50, later] })), a('b', 2, reading({ five_hour: [10, later] }))], order: ['b', 'a'] },
+    { name: 'most headroom wins: a five_hour window gives no preference however soon it resets', candidates: [a('a', 1, reading({ five_hour: [50, inHours(1)] })), a('b', 2, reading({ five_hour: [10, later] }))], order: ['b', 'a'] },
     { name: 'the worse window decides', candidates: [a('a', 1, reading({ five_hour: [5, later], seven_day: [70, nextWeek] })), a('b', 2, reading({ five_hour: [40, later] }))], order: ['b', 'a'] },
     { name: 'exactly at the ceiling is over', candidates: [a('a', 1, reading({ five_hour: [80, later] })), a('b', 2, reading({ five_hour: [79, later] }))], order: ['b'], states: { a: 'over', b: 'headroom' } },
     { name: 'a blind Account comes after every Account with headroom', candidates: [a('a', 0), a('b', 5, reading({ five_hour: [75, later] }))], order: ['b', 'a'], states: { a: 'blind' } },
