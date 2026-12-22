@@ -55,36 +55,28 @@ Steps, with `<...>` for what differs between machines:
 
 1. **Host from the commit.** Make a worktree of the repository at `<commit>`,
    install its dependencies from the lockfile (`pnpm install --frozen-lockfile`)
-   and make an empty directory `<rehearsal-home>`. Start the Host from the
-   worktree with `SYSTEM_HOME=<rehearsal-home> pnpm host serve` and ask it with
-   `SYSTEM_HOME=<rehearsal-home> pnpm --silent system ...`. The installed Host
-   is not touched.
-2. **Settings.** Write `cordis.patch.yml` in `<rehearsal-home>`:
-   - one scratch repository as the only workspace, made for this rehearsal,
-     with a Check that takes seconds (`node --test`). A Work's ID follows from
-     its request, and its [branch](../../packages/work/README.md#branch-names)
-     (the Task's `branch` with its Work suffix, or `system/<work id>` without it)
-     is made once: on a
-     repository where the same Task was carried from the same commit before,
-     by any Host, the Work fails when its branch is made;
-   - the `credentials` row with `config.path` set to the `.credentials.yaml` of
-     the installed Host home, so the tokens are read where they are. The
-     credentials plugin writes that file only when a Coordinator sets or removes a
-     credential, which System never does;
-   - the Account rows as the installed Host has them, with one difference that
-     lets `--tier` choose the Runtime: the Accounts of one Runtime map only
-     `economy`, those of the other only `standard`.
-3. **Logins in place.** Use the login directories where they are: make
-   `accounts` in `<rehearsal-home>` a link to `accounts` of the installed Host
-   home, and remove the link afterwards. Never copy a token file or a login
-   directory. A Codex login renews its refresh token inside its directory
+   and start a scratch Host in it with one Account of the Runtime to rehearse:
+
+   ```sh
+   pnpm --silent host scratch --accounts <ref> --works <n>
+   ```
+
+   It prints the `home` and the `repository` it made; ask it with
+   `SYSTEM_HOME=<home> pnpm --silent system ...`. The installed Host is not
+   touched. What the scratch Host takes from the installed settings, and what it
+   leaves out, is in the [host package](../../packages/host/README.md#a-scratch-host).
+   `--works` holds the trial to the number of Works the operator agreed to.
+2. **An Account that is free.** The logins and tokens are used where they are,
+   never copied: a Codex login renews its refresh token inside its directory
    ([Runtime](../../packages/runtime/README.md)), so a copy goes stale and can
    sign the original out. A login carries at most its Account's
-   `maxConcurrentAttempts` (default 1) within a Host;
-   Hosts do not know of each other. Rehearse either while the installed Host has
-   no Work running, or give the rehearsal only Accounts the installed Host is not
-   running a Work on at that moment (`system work show` names the Workers of its
-   running Works).
+   `maxConcurrentAttempts` (default 1) within a Host; Hosts do not know of each
+   other. Rehearse either while the installed Host has no Work running, or name
+   only Accounts it is not running a Work on at that moment (`system work show`
+   names the Workers of its running Works).
+3. **One Runtime at a time.** Start one scratch Host for each Runtime, so that
+   each Work runs on the Runtime you mean. A Workflow that needs two Workers or
+   two Providers gets all of their Accounts at once.
 4. **Works.** Submit, and check what each must show:
    - on each Runtime, one `development` Work whose Task can be met: it ends
      `succeeded` with a passing Check and a report that says `met` for each
@@ -99,12 +91,41 @@ Steps, with `<...>` for what differs between machines:
 
    Such a rehearsal, four Works whose Tasks take a Worker seconds, takes about
    three minutes.
-5. **Afterwards.** Stop the rehearsal's Host by its own process ID, remove the
-   `accounts` link, and look for process scopes the run left behind:
+5. **Afterwards.** Stop the scratch Host with Ctrl-C, or SIGTERM to the `pid` it
+   printed: it removes its home and repository. After a SIGKILL, delete
+   `system-scratch-*` in the system temp directory yourself. Look for process
+   scopes the run left behind:
    `systemctl --user list-units --all 'dsh-subprocess-*'`.
 6. **Update path.** When the update path changed, try `system update` and the
    way back on a scratch home as well: the steps are in
    [Update and go back](setup.md#update-and-go-back).
+
+### Open a copy of the store
+
+The boot trial of `system update` uses an empty store, so it does not show that the
+new release reads the records the Host already has. Open a copy of them, on a home
+where nothing can run:
+
+1. Make an empty directory `<copy-home>` and copy the store while the Host serves,
+   with SQLite's own backup (Node 24):
+
+   ```sh
+   node -e 'const { DatabaseSync, backup } = require("node:sqlite"); const [from, to] = process.argv.slice(1); const store = new DatabaseSync(from, { readOnly: true }); backup(store, to).then(() => store.close())' ~/.system/state.sqlite <copy-home>/state.sqlite
+   ```
+
+2. Write `cordis.patch.yml` in `<copy-home>` with `disabled: true` for the row of
+   every Runtime, every website, `checks` and `verifiers`. Copy neither the operator's settings nor the credentials.
+   **A Host continues the unfinished Works of its store**, so with Workers on the copy
+   the same Work would run twice. Take the copy when no Work that changes a
+   repository is unfinished: its last moves need no Worker.
+3. From a worktree at the commit, `SYSTEM_HOME=<copy-home> pnpm host serve`. Then
+   `SYSTEM_HOME=<copy-home> pnpm --silent system host status` is `ready` and counts the Works of the installed
+   Host, and `system work list` and `work show` read them. A Work that was running
+   stays so, with its Attempt under `unconfirmed`.
+4. Stop that Host by its process ID and remove `<copy-home>`.
+
+This reads the records. It does not read the attachments, and it does not show that
+the release before can read what the new one writes.
 
 On a machine, `system update` carries out the switch of step 3 for the Host's own
 code: it boots the new release on a copy of the operator's settings before the

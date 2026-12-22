@@ -46,8 +46,12 @@ function validateSchedules(raw: unknown): Declaration[] {
 }
 
 type Request = Omit<Params<'work.submit'>, 'key'>
-interface Pending { firing: number; file: string; request: Request; retry: boolean }
+interface Pending { firing: number; file: string; request: Request; retry: boolean; missedAt?: string }
+type Trouble = NonNullable<Result<'host.status'>['schedules'][number]['trouble']>[number]
 interface State {
+  settledFiring?: number
+  trouble?: Trouble[]
+  skipped?: { since: string; count: number }
   next: number
   at?: string
   nextAt?: string
@@ -101,6 +105,24 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       throw error
     }
   }
+  function outcome(entry: typeof entries[number]): void {
+    const { state } = entry
+    const last = state.last
+    if (!last || state.settledFiring === last.firing) return
+    const status = io.work.show(last.work)?.status
+    if (status === 'succeeded') {
+      state.trouble = state.trouble?.filter(item => item.kind !== 'failing')
+    } else if (status === 'failed' && (last.retry || (last.retryAsked && !state.pending))) {
+      const previous = state.trouble?.find(item => item.kind === 'failing')
+      const count = (previous?.count ?? 0) + 1
+      state.trouble = [...(state.trouble ?? []).filter(item => item.kind !== 'failing'), {
+        kind: 'failing', since: previous?.since ?? new Date(io.now()).toISOString(), count, work: last.work,
+        message: count === 1 ? '1 consecutive Question failed after its retry.' : `${count} consecutive Questions failed after their retries.`,
+      }]
+    } else return
+    state.settledFiring = last.firing
+    save(entry)
+  }
   async function submit(entry: typeof entries[number]): Promise<void> {
     const { plan, state } = entry
     const pending = state.pending!
@@ -108,6 +130,16 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     try {
       const receipt = await io.work.submit({ ...pending.request, key })
       if (receipt.key !== key) throw new Error(`receipt is for ${receipt.key}, expected ${key}`)
+      if (!pending.retry) {
+        delete state.skipped
+        state.trouble = state.trouble?.filter(item => item.kind !== 'overrun' && item.kind !== 'missed')
+      }
+      if (!pending.retry && pending.missedAt !== undefined) {
+        state.trouble = [...(state.trouble ?? []), {
+          kind: 'missed', since: pending.missedAt, work: receipt.work,
+          message: `Firing due ${pending.missedAt} was made more than one minute late.`,
+        }]
+      }
       state.last = { ...pending, work: receipt.work }
       state.next = pending.firing + 1
       state.lastQuestion = pending.file
@@ -115,8 +147,10 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       delete state.reason
       save(entry)
     } catch (error) {
-      if (error instanceof ApiError && (error.code === 'refused' || error.code === 'invalid_params')) delete state.pending
-      else entry.admissionAfter = io.now() + 60_000
+      if (error instanceof ApiError && (error.code === 'refused' || error.code === 'invalid_params')) {
+        delete state.pending
+        if (pending.retry) outcome(entry)
+      } else entry.admissionAfter = io.now() + 60_000
       throw error
     }
   }
@@ -131,6 +165,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         await submit(entry)
       }
       if (stopped) return
+      outcome(entry)
       if (state.last && !state.last.retry && !state.last.retryAsked && io.work.show(state.last.work)?.status === 'failed') {
         state.last.retryAsked = true
         const { firing, file, request } = state.last
@@ -138,6 +173,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         save(entry)
         await submit(entry)
         if (stopped) return
+        // A retry may have ended already, and the due Firing below replaces it.
+        outcome(entry)
       }
       if (state.nextAt !== undefined && Date.parse(state.nextAt) <= io.now()) {
         try {
@@ -150,12 +187,21 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
             const task: unknown = parse(readFileSync(path, 'utf8'))
             if (!isMap(task)) throw new Error(`${path}: Question must be a YAML map`)
             if (plan.round !== undefined && 'round' in task) throw new Error(`${path}: Question holds round beside the Schedule's round`)
-            state.pending = { firing: state.next, file, retry: false, request: {
+            state.pending = { firing: state.next, file, retry: false, ...(Date.parse(state.nextAt) < servingSince && io.now() - Date.parse(state.nextAt) > 60_000 ? { missedAt: state.nextAt } : {}), request: {
               workflow: plan.workflow, project: plan.project, ...(plan.tier === undefined ? {} : { tier: plan.tier }),
               task: { ...task, ...(plan.round === undefined ? {} : { round: String(plan.round) }) },
             } }
             save(entry)
             await submit(entry)
+          } else {
+            state.skipped ??= { since: state.nextAt, count: 0 }
+            state.skipped.count++
+            if (state.skipped.count >= 2) {
+              state.trouble = [...(state.trouble ?? []).filter(item => item.kind !== 'overrun'), {
+                kind: 'overrun', since: state.skipped.since, count: state.skipped.count, work: state.last.work,
+                message: `${state.skipped.count} consecutive Firings skipped while Work ${state.last.work} runs.`,
+              }]
+            }
           }
         } finally {
           // Consume this due time even on a skipped or refused Firing. A restart never queues missed times.
@@ -180,11 +226,14 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   }
   let timer: NodeJS.Timeout | undefined
   let stopped = false
+  // Only a time that passed before the row served can have been missed.
+  let servingSince = io.now()
   const service: ScheduleService = {
     validate(config) { validateSchedules(config) },
     start() {
       if (timer || !entries.length) return
       stopped = false
+      servingSince = io.now()
       timer = setInterval(() => { void service.tick() }, 1_000)
       timer.unref()
       void service.tick()
@@ -205,6 +254,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       return entries.map(({ plan, state }) => ({ name: plan.name, ...(state.nextAt === undefined ? {} : { nextAt: state.nextAt }),
         ...(state.last === undefined ? {} : { last: { work: state.last.work, status: io.work.show(state.last.work)?.status ?? 'failed', retry: state.last.retry } }),
         ...(state.reason === undefined ? {} : { reason: state.reason }),
+        ...(!state.trouble?.length ? {} : { trouble: state.trouble }),
       }))
     },
   }

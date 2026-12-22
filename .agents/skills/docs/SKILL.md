@@ -1,0 +1,58 @@
+---
+name: docs
+description: Use in this repository when writing, changing, moving or deleting a document, a README, an ADR or a skill, and when a code change moves a fact a document states. Finds the one home of a fact, orders the documentation checks and says how to waive one.
+---
+
+# Documents
+
+Every fact has one home, and the change that moves the fact updates that home. The
+rules are in the [documentation profile](../../../docs/governance/documentation.md);
+this is the order to work in.
+
+## 1. Find the home
+
+`python3 scripts/docs.py trace <path-or-ID>` lists the documents connected to a file
+under `docs/`. For the rest, `grep` the fact's own words across `docs/`,
+`packages/*/README.md`, `AGENTS.md` and `.agents/`.
+
+| The text is | Its home |
+| --- | --- |
+| How a package behaves, its settings and limits | The package's README |
+| How a person or Coordinator does something | `docs/operations/` |
+| A lasting choice and why | The ADR of its area, amended in place with a line under `## Changes` |
+| What was found out, with sources | `docs/research/`, by the [`research`](../research/SKILL.md) skill |
+| The meaning of a term | [GLOSSARY.md](../../../GLOSSARY.md) |
+| The order of steps an agent follows | A skill, which links to the homes above and repeats none of them |
+| A rule every session needs before it starts | [AGENTS.md](../../../AGENTS.md) |
+| Something true of one machine only | The [Memory or the Coordinator notes](../../../AGENTS.md#coordinator-notes), never the repository |
+
+Done when you can name one home. Two that state the same fact is a finding: keep
+one and link to it from the other.
+
+## 2. Write
+
+Describe System as it is now: no history of the change, no plan stated as a
+feature. Use the glossary's words. Say what was run and what was only read. Prefer
+changing a sentence to adding one, and delete what the change made untrue. Never
+edit a generated block by hand: `python3 scripts/docs.py sync` writes it.
+
+A new skill is a directory `.agents/skills/<name>/` with a `SKILL.md`, a link of
+the same name in `.claude/skills/` and a row in
+[which skill when](../../README.md#which-skill-when).
+
+## 3. Check
+
+Commit, then run the [documentation checks](../../../docs/governance/bootstrap.md#check-a-change)
+against `origin/dev`. `pnpm check` does not include them and CI does.
+
+`impact` names a document that covers a path you changed and that you did not touch.
+Read that document. If it is still true, waive it with a trailer in a commit:
+
+```text
+Docs-Unchanged: <path> — <why it is still true>
+```
+
+The checker follows relative links in `docs/`, `README.md` and `AGENTS.md` only. Open each
+link and heading anchor you wrote anywhere else, package READMEs and skills included.
+
+Done when every command exits 0 and each link you wrote opens what it names.

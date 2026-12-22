@@ -80,6 +80,8 @@ For `research`, give Accounts the capabilities `research.investigate` and
 `research.synthesis` whose Workers can open pages: today the website Workers.
 Every provider with an Account that offers `research.investigate` writes one report,
 and at least two must: to add a source or take one away, change that capability, not the Workflow.
+To keep one Account writing the synthesis and have another step in when it cannot, name `research.synthesis`
+under `standby` on the second website Account ([settings](../../packages/website/README.md#the-rows)).
 System grants no extra tools to an Account ([Runtime tools](../../packages/runtime/README.md)).
 Submit with `system work submit --workflow research --task question.yml`.
 The Host refuses `repository` and `ref`. Optionally give `--project <name>`, an

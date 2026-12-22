@@ -30,14 +30,14 @@ const fileSchema = z.object({
 export type WorkflowFile = z.infer<typeof fileSchema>
 
 /** The Workflow a Work pins: each pool expanded over the providers `providersOf` names for its capability, in name order. */
-export function expandPools(file: WorkflowFile, providersOf: (capability: string) => readonly string[]): Workflow {
+export function expandPools(file: WorkflowFile, providersOf: (capability: string, min: number) => readonly string[]): Workflow {
   const members = new Map<string, string[]>()
   const pools: NonNullable<Workflow['pools']> = []
   const steps = file.steps.flatMap((step) => {
     if (step.kind !== 'pool') return [step.kind === 'worker' && step.reads !== undefined ? { ...step, reads: step.reads.flatMap((read) => members.get(read) ?? [read]) } : step]
     const capability = step.steps[0]!.capability
-    const providers = [...new Set(providersOf(capability))].sort()
     const min = step.min ?? 1
+    const providers = [...new Set(providersOf(capability, min))].sort()
     if (providers.length < min) throw new Error(`the pool ${step.id} needs ${min} providers with ${capability}; this Host has ${providers.length}${providers.length ? `: ${providers.join(', ')}` : ''}`)
     const inner = new Set(step.steps.map((one) => one.id))
     members.set(step.id, providers.map((provider) => `${provider}.${step.steps.at(-1)!.id}`))

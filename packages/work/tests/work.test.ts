@@ -18,7 +18,7 @@ import { inertMentions, publicationBody, rendersMention, repositoryPaths, roundC
 import { fold } from '../src/record.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
 import { readState, updateState, writeState } from './fixtures/ghstate.ts'
-import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService } from '../src/index.ts'
+import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService, Worker } from '../src/index.ts'
 
 const profile = resolvePath(import.meta.dirname, 'cordis.yml')
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'system-work-')))
@@ -78,10 +78,11 @@ async function start(slots?: number, listed: string[] = [], publishing = false, 
   unregister = { worker: registerWorker(workerRef), check: registerCheck() }
 }
 
-const registerWorker = (ref = 'fake/1', capabilities = ['develop.implement']) =>
+const registerWorker = (ref = 'fake/1', capabilities = ['develop.implement'], standby?: string[]) =>
   work.registerWorker({
     ref,
     runtime: 'fake',
+    ...(standby === undefined ? {} : { standby }),
     capabilities,
     run: (request) => {
       seen.worker.push(request)
@@ -847,12 +848,13 @@ test('a step goes to the Account with the most headroom, then the Worker used le
 
   // A Worker that can be asked is asked before the first step is routed, and not again within ten minutes.
   let asked = 0
+  let answer: Awaited<ReturnType<NonNullable<Worker['quota']>>> = { quota: reading(5) }
   const third = work.registerWorker({
     ref: 'fake/3',
     runtime: 'fake',
     capabilities: ['develop.implement'],
     run: (request) => succeed(request, 'fake/3'),
-    quota: async () => ({ quota: (asked++, reading(5)) }),
+    quota: async () => (asked++, answer),
   })
   assert.equal(attempts(await run())[0]![0], 'fake/3', 'the asked Worker has the most headroom')
   assert.equal(asked, 1)
@@ -861,6 +863,46 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   t.mock.timers.tick(10 * 60_000 + 1)
   await run()
   assert.equal(asked, 2, 'stale knowledge is asked again')
+
+  // A Worker over the ceiling is asked again after thirty minutes, not sooner, so an early reset is seen days before the announced one.
+  const minutes = (count: number) => t.mock.timers.tick(count * 60_000)
+  const routed = async () => {
+    const before = asked
+    const worker = attempts(await run())[0]![0]
+    const { state, until } = work.workers().find((one) => one.ref === 'fake/3')!
+    return { asked: asked - before, worker, state, until }
+  }
+  const nextWeek = '2026-12-28T00:00:00.000Z'
+  const over = { quota: reading(90, nextWeek) }
+  answer = over
+  minutes(10)
+  assert.deepEqual(await routed(), { asked: 1, worker: 'fake/2', state: 'over', until: nextWeek })
+  answer = { quota: reading(5) }
+  t.mock.timers.tick(30 * 60_000 - 1)
+  assert.deepEqual(await routed(), { asked: 0, worker: 'fake/2', state: 'over', until: nextWeek }, 'knowledge under thirty minutes old is not asked again')
+  t.mock.timers.tick(1)
+  assert.deepEqual(await routed(), { asked: 1, worker: 'fake/3', state: 'headroom', until: undefined }, 'the early reset is seen and the Worker takes the step')
+
+  // Still over, out of quota or no answer: the Worker stays over, and the next question waits another thirty minutes.
+  answer = over
+  minutes(10)
+  assert.equal((await routed()).state, 'over')
+  for (const [still, resets] of [[over, () => nextWeek], [{}, () => nextWeek], [{ unavailable: 'quota' }, () => new Date(Date.now() + 5 * 60 * 60_000).toISOString()]] as const) {
+    answer = still
+    minutes(30)
+    const stays = { worker: 'fake/2', state: 'over', until: resets() }
+    assert.deepEqual(await routed(), { asked: 1, ...stays }, `asked again: ${JSON.stringify(still)}`)
+    assert.deepEqual(await routed(), { asked: 0, ...stays }, `not asked twice: ${JSON.stringify(still)}`)
+  }
+
+  // The window made up for that last answer is asked about after thirty minutes too, and a reset that comes sooner is not waited past.
+  const soon = new Date(Date.now() + 35 * 60_000).toISOString()
+  answer = { quota: reading(90, soon) }
+  minutes(30)
+  assert.deepEqual(await routed(), { asked: 1, worker: 'fake/2', state: 'over', until: soon })
+  answer = { quota: reading(5) }
+  minutes(5)
+  assert.deepEqual(await routed(), { asked: 1, worker: 'fake/3', state: 'headroom', until: undefined }, 'asked as soon as the window has reset')
   third()
 
   // An overloaded answer opens the step for the next Worker, and the Worker rests for ten minutes, keeping its reading.
@@ -1030,6 +1072,75 @@ test('steps of one Work that ask for the same capability are answered by Workers
   assert.deepEqual([one.status, two.status], ['succeeded', 'succeeded'])
   assert.equal(provider(two, 1), 'v')
   pair()
+})
+
+test('a stand-by Worker takes a step only when no regular Worker is left for it', { timeout: 60_000 }, async (t) => {
+  await ctx.fiber.dispose()
+  await start(3)
+  t.after(async () => { await ctx.fiber.dispose(); await start() })
+  unregister.worker()
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-21T00:00:00.000Z') })
+  const succeed = behave.worker
+  const run = async () => finished((await submit()).work)
+  const attempts = (view: WorkView) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.unavailable])
+  // The stand-by is registered first, so neither the last use nor the order of registration favours the regular one.
+  const standby = registerWorker('second/1', ['brainstorm.idea', 'brainstorm.synthesis'], ['develop.implement'])
+
+  const alone = await run()
+  assert.deepEqual([alone.status, attempts(alone)], ['succeeded', [['second/1', undefined]]], 'a capability only a stand-by offers is admitted and carried')
+  assert.deepEqual(work.workers().map((worker) => [worker.capabilities, worker.standby]), [[['brainstorm.idea', 'brainstorm.synthesis'], ['develop.implement']]])
+
+  const regular = registerWorker('first/1')
+  for (const _ of [1, 2, 3]) assert.deepEqual(attempts(await run()), [['first/1', undefined]], 'the regular Worker takes every Work in a row')
+
+  // A busy regular Worker is waited for, though a Slot and the stand-by are free.
+  let release = () => {}
+  const gate = new Promise<void>((open) => { release = open })
+  behave.worker = async (request, ref) => { await gate; return request.produces === 'text' ? { status: 'succeeded', text: 'An idea.' } : succeed(request, ref) }
+  const waited = 'an Account: first/1 runs 1 of 1 Attempts'
+  try {
+    const one = await submit()
+    const two = await submit()
+    await until(() => work.show(two.work)?.waiting !== undefined || seen.worker.some((request) => request.work === two.work))
+    assert.equal(work.show(two.work)?.waiting, waited)
+    const idea = await work.submit({ task: { title: 'Idea', goal: 'Keep the stand-by busy.' }, workflow: 'brainstorm' })
+    await until(() => seen.worker.some((request) => request.work === idea.work))
+    assert.equal(work.show(two.work)?.waiting, waited, 'a busy stand-by is not what the step waits for')
+    release()
+    for (const { work: id } of [one, two]) assert.deepEqual(attempts(await finished(id)), [['first/1', undefined]])
+    await finished(idea.work)
+  } finally { release() }
+
+  for (const [unavailable, state, pause] of [['overloaded', 'resting', 10 * 60_000], ['quota', 'over', 5 * 60 * 60_000], ['signed-out', 'signed-out', 10 * 60_000]] as const) {
+    behave.worker = async (request, ref) => ref === 'first/1' ? { status: 'failed', reason: unavailable, unavailable } : succeed(request, ref)
+    const moved = await run()
+    assert.deepEqual([moved.status, attempts(moved)], ['succeeded', [['first/1', unavailable], ['second/1', undefined]]], 'the same Work goes on with the stand-by')
+    behave.worker = succeed
+    assert.equal(work.workers().find((worker) => worker.ref === 'first/1')!.state, state)
+    assert.deepEqual(attempts(await run()), [['second/1', undefined]], `while the regular Worker is ${state} the stand-by is asked at once`)
+    t.mock.timers.tick(pause + 1)
+    assert.deepEqual(attempts(await run()), [['first/1', undefined]], `no longer ${state}, the regular Worker is chosen again`)
+  }
+  regular(); standby()
+
+  // Two steps with one capability still go to two providers, so the stand-by answers the second.
+  behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}.` })
+  const ideas = [registerWorker('first/1', ['brainstorm.idea', 'brainstorm.synthesis']), registerWorker('second/1', ['other'], ['brainstorm.idea', 'brainstorm.synthesis'])]
+  const brainstorm = await finished((await work.submit({ task: { title: 'Idea', goal: 'Stand by.' }, workflow: 'brainstorm' })).work)
+  assert.deepEqual(brainstorm.steps.map((step) => step.attempts.map((attempt) => attempt.worker)), [['first/1'], ['second/1'], ['first/1']], brainstorm.reason)
+  ideas.forEach((remove) => remove())
+
+  // A pool asks the regular providers, and a stand-by one only when they are fewer than it needs.
+  const rest = ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']
+  const pool = [registerWorker('a/1', ['research.investigate', ...rest]), registerWorker('c/1', ['other'], ['research.investigate'])]
+  const members = async (goal: string) => {
+    const { work: id } = await work.submit({ workflow: 'research', task: { title: 'Question', goal, decides: 'A course', evidence: 'Pages' } })
+    return (await finished(id)).steps.flatMap((step) => step.id.endsWith('.report') ? [step.id] : [])
+  }
+  assert.deepEqual(await members('One regular provider.'), ['a.report', 'c.report'])
+  pool.push(registerWorker('b/1', ['research.investigate']))
+  assert.deepEqual(await members('Two regular providers.'), ['a.report', 'b.report'])
+  pool.forEach((remove) => remove())
 })
 
 test('brainstorm stores three texts, supplies ordered inputs and pinned Project Memory without a repository or Check', async (t) => {

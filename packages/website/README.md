@@ -96,6 +96,7 @@ Its `ref` is `chatgpt-website/<number>`.
 | `accounts[].tokenRef` | DeepSeek and Kimi: credential name holding the website's token. Required. |
 | `accounts[].email` | The email you sign this Account in with. Optional; it is what [`account list`](#which-login-an-account-holds) compares and what it tells you to sign in with again. |
 | `accounts[].capabilities` | Default `[brainstorm.idea, brainstorm.synthesis]` on Gemini, `[brainstorm.idea]` on the other rows. |
+| `accounts[].standby` | Capabilities the Account offers only as a stand-by: it takes such a step when no regular Worker is left for it ([routing](../work/README.md#routing)). Optional, on every row; for example `[research.synthesis]` on a second Account while the first lists it under `capabilities`. An Account naming one capability in both lists, its default `capabilities` included, is refused with the Account named. |
 | `accounts[].models` | Tier (`economy`, `standard`, `frontier`) to a mode. Default `{ standard: <the row's default mode> }`: `auto`, `auto`, `chat`, `k28-instant`. A mapped tier adds `tier.<tier>` to the capabilities. |
 | `maxConcurrentAttempts` | Whole number of at least 1, default 1: how many Attempts the row's Accounts each run at once. It is the Worker's `Worker.concurrency`; a `run` that starts with that many in flight fails as already running. |
 | `accounts[].maxConcurrentAttempts` | The same for one Account; the row's value when unset. Accounts sharing a `cookiesRef` or `tokenRef` share the smallest limit. |
@@ -218,7 +219,7 @@ Attempt time limit aborts it and returns `failed`. Neither repeats the turn.
 Missing cookies, 401/403, an empty Gemini XSRF token and an HTML or Cloudflare (`cf-mitigated`) challenge
 report `signed-out`; a person must sign in again. HTTP 429 and a usage-limit
 error report `quota`. A 5xx from the website (Gemini, ChatGPT, Kimi), the Attempt time limit and a connection that failed (Node's `fetch failed`)
-report `overloaded`: the Worker does not repeat the turn, and the controller may give the
+report `overloaded`, as do the [Muse](#muse) failures that say the service did not answer: the Worker does not repeat the turn, and the controller may give the
 step to another Worker while this one rests. A broken stream does not. The Worker neither solves a challenge nor selects another
 Account; the controller owns routing.
 
@@ -393,10 +394,16 @@ Muse is an agent: its first reply may only announce the work ("Synthesizing the 
 investigation reports…") and the answer come in a later message, which `send` does not wait
 for. The answer is the side chat's last finished reply after the send, leaving out a message
 the agent pushes of its own (one that names itself as the message it answers). A reply still
-being written when `waitSeconds` ends fails the Attempt.
+being written when `waitSeconds` ends fails the Attempt as `overloaded`.
 
-A refused login (`auth error`) reports `signed-out`. A send with no reply in time,
-a gateway fault, or anything else fails the Attempt; nothing is sent again.
+A refused login (`auth error`, gateway status 401 or 403) reports `signed-out`.
+A gateway status 429 reports the Account's limit as `quota`. A failure that says the service did
+not answer reports `overloaded`: no reply in time, a reply still being written at the
+deadline, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
+run. Each hands the step to another Worker that offers it, such as a
+[stand-by](../work/README.md#routing); the text is never sent to Muse again. A request
+refused for itself is a plain failure and ends the Work: arguments the command does not take (`usage:`), a
+gateway 4xx other than 401, 403, 408, 409 and 429, and a text too long to send. So is output that cannot be read.
 Cancelling the Attempt stops the command. A text longer than one command-line
 argument (128 KiB) is refused before anything is sent. Muse acts on whatever apps
 the Account has connected, so an Account for System has none.

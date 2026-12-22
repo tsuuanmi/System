@@ -202,6 +202,13 @@ const scheduleView = z.object({
   nextAt: z.string().optional(),
   last: z.object({ work: id, status: workStatus, retry: z.boolean() }).strict().optional(),
   reason: z.string().optional(),
+  trouble: z.array(z.object({
+    kind: z.enum(['overrun', 'missed', 'failing']),
+    since: z.iso.datetime(),
+    count: z.number().int().positive().optional(),
+    work: id.optional(),
+    message: z.string(),
+  }).strict()).optional(),
 }).strict()
 
 export const operations = {
@@ -306,6 +313,7 @@ export const operations = {
               ref: z.string(),
               runtime: z.string(),
               capabilities: z.array(z.string()),
+              standby: z.array(z.string()).optional().describe('Capabilities it offers only as a stand-by, when no regular Worker is left.'),
               state: workerState,
               quota: quota.optional(),
               until: z.string().optional(),

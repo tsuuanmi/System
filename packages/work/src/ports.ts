@@ -88,6 +88,8 @@ export interface Worker {
   /** Current login values, read when asked. Never throws; unreadable values are omitted. */
   secrets?(): Promise<readonly string[]>
   capabilities: readonly string[]
+  /** Capabilities offered only as a stand-by: a step goes to this Worker when no regular Worker is left for it. */
+  standby?: readonly string[]
   run(request: WorkerRequest): Promise<WorkerResult>
   /**
    * Asks the Account how much quota is used, without an Attempt. It never throws: an Account it cannot read gives `{}`.
