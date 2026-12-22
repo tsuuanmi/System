@@ -18,7 +18,7 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
       if (!view) throw new ApiError('not_found', `this Host holds no Work ${id}`)
       return view
     },
-    'work.list': () => ({ works: work.list() }),
+    'work.list': (params) => work.list(params),
     'work.report': async (params) => {
       const [report, dueTimes] = await Promise.all([work.report(params), ctx.get('schedule')?.history(params)])
       return { ...report, ...(dueTimes === undefined ? {} : { dueTimes }) }

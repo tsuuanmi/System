@@ -13,7 +13,8 @@ disagrees.
 
 Read the [project's notes](../../../docs/operations/coordinator-notes.md), then
 the live state, which wins over the notes: `system host status`, `system work list`,
-the open pull requests. The [MCP tools](../../../packages/mcp/README.md) offer the
+the open pull requests. The list of Works
+[comes in pages](../../../packages/api/README.md#lists-in-pages). The [MCP tools](../../../packages/mcp/README.md) offer the
 same operations. **Not connected** means no Host answers: say so, and never submit a
 Work again to find out.
 

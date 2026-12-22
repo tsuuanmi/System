@@ -114,7 +114,9 @@ A Coordinator can read or reuse the commit through the
 System checks presence and IDs, never the truth of evidence. Text steps
 report no criteria. Records pinned before Task declarations remain readable by
 `work.list` and `work.show`; they need not run. A row of `work.list` names the Work's
-Workflow and, when it has one, its Project.
+Workflow and, when it has one, its Project, and the title of its Task, read from the
+Task Artifact; for a record pinned before Task declarations that is the first line of
+its text.
 
 ## How a Work moves
 
