@@ -5,7 +5,9 @@
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
+import { once } from 'node:events'
 import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer, type AddressInfo } from 'node:net'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
@@ -158,17 +160,24 @@ test("reads: the operator's home, the Host home, the runtime directory and a hid
   process.env.DSH_HOME = hostHome
   t.after(() => (process.env.DSH_HOME = saved))
   const runtime = `/run/user/${userInfo().uid}`
-  const script = [`ls -A "${home}"`, `ls -A "${hostHome}"; cat "${hostHome}/state.sqlite"`, `ls -A ${runtime}`, `ls -A ${dir}; cat ${dir}/secret`, `cat ${dir}/open/ok`].join('; echo ---; ')
+  // A `bin` directly in a hidden root brings back itself, not the root.
+  const path = process.env.PATH
+  mkdirSync(join(dir, 'bin'))
+  process.env.PATH = `${path}:${join(dir, 'bin')}`
+  t.after(() => (process.env.PATH = path))
+  const unnamed = secretDir(t)
+  const script = [`ls -A "${home}"`, `ls -A "${hostHome}"; cat "${hostHome}/state.sqlite"`, `ls -A ${runtime}`, `ls -A ${dir}; cat ${dir}/secret`, `cat ${dir}/open/ok`, `cat ${unnamed}/secret`].join('; echo ---; ')
   const result = await runner({ hide: [dir], readable: [join(dir, 'open')] }).run(request(trees[0]!, check(`{ ${script}; } 2>/dev/null`)))
-  const [homeList = '', host = '', sockets = '', hidden = '', bound = ''] = result.stdout.split('---\n')
+  const [homeList = '', host = '', sockets = '', hidden = '', bound = '', elsewhere = ''] = result.stdout.split('---\n')
 
   const allowed = new Set(toolchainRoots(process.env.PATH, [home]).map((path) => path.slice(home.length + 1).split('/')[0]!))
   assert.deepEqual(homeList.split('\n').filter((name) => name && !allowed.has(name)), [], 'the home lists the toolchain directories only')
   assert.ok(readdirSync(home).some((name) => !allowed.has(name)), 'the real home holds more than the toolchain')
   assert.equal(host, '', 'the Host home is empty, a hidden root the config added does not take the default ones away')
   assert.equal(sockets, '', 'no session bus, service manager or key agent socket')
-  assert.equal(hidden, 'open\n', 'the secret is gone; only the directory bound back is there')
+  assert.equal(hidden, 'bin\nopen\n', 'the secret is gone; only the directories bound back are there')
   assert.equal(bound, 'readable-text')
+  assert.equal(elsewhere, '', 'a directory outside the system directories is hidden without being named')
 })
 
 test('writes: only the checkout, its HOME and a writable path the row names; the repository is read-only, and git works in the checkout', async (t) => {
@@ -181,6 +190,7 @@ test('writes: only the checkout, its HOME and a writable path the row names; the
   const script = [
     `echo x > ${repository}/.git/planted; echo "gitdir=$?"`,
     `echo x > ${outside}; echo "outside=$?"`,
+    `echo "root=$(grep -c '^[^ ]* / [^ ]* ro[, ]' /proc/mounts)"`,
     `echo x > ${leak}; echo "tmp=$?"`,
     `echo x > ${cache}/hit; echo "cache=$?"`,
     'echo x > "$HOME/created"; echo "home=$?"',
@@ -188,16 +198,80 @@ test('writes: only the checkout, its HOME and a writable path the row names; the
     'git rev-parse HEAD; git status --porcelain',
   ].join('\n')
   const result = await runner({ writable: [cache] }).run(request(trees[0]!, check(`{ ${script}\n} 2>/dev/null`)))
-  assert.equal(result.stdout, `gitdir=2\noutside=2\ntmp=0\ncache=0\nhome=0\ncheckout=0\n${trees[0]!.commit}\n M a.txt\n`)
-  assert.ok(!existsSync(join(repository, '.git', 'planted')) && !existsSync(outside))
-  assert.ok(!existsSync(leak), 'the /tmp the Check wrote to was its own')
+  assert.equal(result.stdout, `gitdir=2\noutside=0\nroot=1\ntmp=0\ncache=0\nhome=0\ncheckout=0\n${trees[0]!.commit}\n M a.txt\n`)
+  assert.ok(!existsSync(join(repository, '.git', 'planted')) && !existsSync(outside) && !existsSync(leak), 'the /tmp and /var/tmp the Check wrote to were its own')
   assert.equal(readFileSync(join(cache, 'hit'), 'utf8'), 'x\n')
 })
 
-test('network false leaves the Check without a network interface', async (t) => {
+/** A server of the test's own, closed when the test ends. A NUL byte first in the address makes it an abstract socket. */
+async function listen(t: TestContext, address: string | number): Promise<AddressInfo | string> {
+  const server = createServer((socket) => socket.destroy()).listen(typeof address === 'number' ? { port: address, host: '127.0.0.1' } : { path: address })
+  t.after(() => new Promise((done) => server.close(done)))
+  await once(server, 'listening')
+  return server.address()!
+}
+/** A command that connects to each address in turn and prints one JSON list: true where something answered. */
+const connects = (addresses: (string | number)[]): string => {
+  const code = 'Promise.all(JSON.parse(Buffer.from(process.argv[1],"base64")).map(a=>new Promise(d=>{const s=require("net").connect(typeof a==="number"?{port:a,host:"127.0.0.1"}:{path:a});s.on("connect",()=>{d(true);s.destroy()}).on("error",()=>d(false))}))).then(r=>console.log(JSON.stringify(r)))'
+  return `node -e '${code}' ${Buffer.from(JSON.stringify(addresses)).toString('base64')}`
+}
+
+test('no Unix socket of the machine answers a contained Check, wherever its file is, but one the row names itself', async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  mkdirSync('/run/lock', { recursive: true })
+  const directory = (prefix: string) => {
+    const dir = mkdtempSync(prefix)
+    t.after(() => rmSync(dir, { recursive: true, force: true }))
+    return dir
+  }
+  const run = directory('/run/lock/system-test-')
+  const disk = directory('/var/tmp/system-socket-')
+  const opened = directory('/var/tmp/system-opened-')
+  const alias = join(directory('/var/tmp/system-alias-'), 'link')
+  symlinkSync(opened, alias)
+  const files = [join(run, 's'), join(disk, 's'), join(opened, 's'), join(repository, '.git', 's'), join(disk, 'named')]
+  for (const file of files) await listen(t, file)
+  // Connecting is all that is done to the container daemon of the machine, where there is one.
+  const docker = existsSync('/run/docker.sock') ? ['/run/docker.sock'] : []
+  const closed = [...files.slice(0, 4), join(alias, 's'), ...(existsSync('/var/run/lock') ? [files[0]!.replace('/run/', '/var/run/')] : []), ...docker]
+  const command = check(`${connects([files[4]!, ...closed])}; git rev-parse HEAD`)
+
+  const open = await runner({ sandbox: false }).run(request(trees[0]!, command))
+  assert.deepEqual((JSON.parse(open.stdout.split('\n')[0]!) as boolean[]).slice(0, 6), Array(6).fill(true), 'with the sandbox off every socket of the test answers')
+  const result = await runner({ readable: [opened, alias, files[4]!] }).run(request(trees[0]!, command))
+  const [list = '', head] = result.stdout.split('\n')
+  const answered = JSON.parse(list) as boolean[]
+  assert.deepEqual(closed.filter((_, i) => answered[i + 1]), [], 'sockets that answered')
+  assert.equal(answered[0], true, 'the socket the row names is open')
+  assert.equal(head, trees[0]!.commit, 'what lies beside a closed socket stays readable')
+
+  // A system directory is root's, so this one is a tmpfs of a namespace the test makes: a socket, and a hidden root beside it.
+  const inside = `
+    import { execFileSync } from 'node:child_process'
+    import { mkdirSync, writeFileSync } from 'node:fs'
+    import { createServer } from 'node:net'
+    import { containArgs } from ${JSON.stringify(new URL('../src/contain.ts', import.meta.url).href)}
+    mkdirSync('/usr/src/hidden'); writeFileSync('/usr/src/hidden/secret', ''); writeFileSync('/usr/src/kept', '')
+    const server = createServer().listen('/usr/src/s', () => {
+      const args = containArgs({ hidden: ['/usr/src/hidden', '/var'], readable: [], writable: [], network: true, cwd: '/' })
+      process.stdout.write(execFileSync('bwrap', [...args, 'find', '/usr/src', '/var', '-mindepth', '1']))
+      server.close()
+    })`
+  const seen = execFileSync('bwrap', ['--dev-bind', '/', '/', '--tmpfs', '/usr/src', '--', process.execPath, '--input-type=module', '-e', inside], { encoding: 'utf8', timeout: 30_000 })
+  assert.deepEqual(seen.trim().split('\n').sort(), ['/usr/src/hidden', '/usr/src/kept', '/var/tmp'], 'a system directory without its socket, what is hidden in it stays hidden, and /var has only a private tmp')
+})
+
+test('the shared network keeps name resolution, the loopback address and abstract sockets; network false leaves no interface and closes both', async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
-  const result = await runner({ network: false }).run(request(trees[0]!, check("tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' '")))
-  assert.equal(result.stdout.trim(), 'lo')
+  const abstract = `\0system-test-${RUN}`
+  await listen(t, abstract)
+  const { port } = await listen(t, 0) as AddressInfo
+  const command = check(`${connects([port, abstract])}; tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | sort | head -c 200 >&2; cat /etc/resolv.conf`)
+  const shared = await runner().run(request(trees[0]!, command))
+  assert.equal(shared.stdout, `[true,true]\n${readFileSync('/etc/resolv.conf', 'utf8')}`)
+  const own = await runner({ network: false }).run(request(trees[0]!, command))
+  assert.equal(own.stdout.split('\n')[0], '[false,false]')
+  assert.equal(own.stderr.trim(), 'lo')
 })
 
 test('when the containment, or with the sandbox off the process namespace, cannot be made the runner rejects, and the command never runs', async (t) => {

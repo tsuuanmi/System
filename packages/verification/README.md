@@ -22,7 +22,7 @@ no implementation was copied. The package has no install script.
 
 | Path | What it is |
 | --- | --- |
-| `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). Pure apart from reading the file system for PATH entries. |
+| `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the directories of the root to hide (`dataRoots`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). It only reads: the file system, and the machine's list of Unix sockets. |
 | `src/checks.ts` | The `checks` row and `checkRunner(config, { subprocess })`, which returns the `Checker` of `@system/work`. |
 | `src/index.ts` | The `verifiers` row, registering the citation and engineering Workers through `Worker`. |
 | `src/citations.ts` | Quotation parsing, public-address policy, bounded page fetching and the result block. |
@@ -210,10 +210,10 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 | --- | --- |
 | `sandbox` | Default `false`. `true` runs the Check under bubblewrap's containment; the fields below `env` take effect only then. |
 | `env` | Extra variables for the Check. It may not set `HOME`, `PATH` or `CI`. |
-| `readable` | Absolute paths bound read-only after the hiding. |
-| `writable` | Absolute paths bound read-write, for example a package cache. |
+| `readable` | Absolute paths bound read-only after the hiding. A path that is a Unix socket opens that socket; a socket in a directory named here stays closed. |
+| `writable` | Absolute paths bound read-write, for example a package cache, with every socket in them. |
 | `network` | Default `true`. `false` gives the Check a network namespace with only `lo`. |
-| `hide` | More roots to replace by an empty directory. Always hidden: the operator's home directory, the Host home and the operator's runtime directory (`/run/user/<uid>`: the session bus and key agents). |
+| `hide` | More roots to replace by an empty directory, besides [those always hidden](#what-the-containment-enforces). |
 | `bwrap` | The bubblewrap executable of the containment. Default `bwrap`. |
 
 ## What a run does
@@ -242,10 +242,18 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 
 With `sandbox: true`:
 
-- The whole file system is read-only. `/dev` and `/proc` are fresh mounts, `/tmp` is a private tmpfs.
-- Each hidden root is an empty tmpfs. After that the Check sees again, read-only: the toolchain directories of `PATH` that lie
-  under a hidden root (a `.../bin` entry by its parent, so a Node installation's `lib` comes too), the repository's git common
-  directory (so `git` works in the linked worktree), and `readable`.
+- The whole file system is read-only. `/dev` and `/proc` are fresh mounts, `/tmp` and `/var/tmp` are private and empty.
+- Of the directories in `/`, only those of the installed system stay in view: `/usr`, `/etc`, `/sys`, `/bin`, `/sbin` and
+  `/lib*`. Every other one is hidden, that is, an empty tmpfs: `/run` (and so `/var/run`), `/var`, `/home`, `/root`, `/opt`,
+  `/srv`, `/mnt`, `/snap` and whatever else the machine has there. Hidden too, wherever they are: the operator's home, the
+  Host home, the operator's runtime directory (`XDG_RUNTIME_DIR`) and `hide`. What the Check writes in a hidden directory is
+  its own and ends with it.
+- After that the Check sees again, read-only: the toolchain directories of `PATH` that lie under a hidden root (a `.../bin`
+  entry by its parent, so a Node installation's `lib` comes too), the repository's git common directory (so `git` works in the
+  linked worktree), the file `/etc/resolv.conf` leads to (often in `/run`; names resolve through it) and `readable`.
+- **Unix sockets with a file are closed**, `/run/docker.sock` among them: a read-only mount does not stop a connection, so
+  the file is out of view. Where a directory that stays in view or comes back holds a listening socket, the Check gets
+  that directory with every other entry and without its sockets. Only a socket that `readable` names itself, or one in `writable`, is open.
 - Read-write: the scratch directory (the checkout and the Check's `HOME`) and `writable`.
 - Its own PID namespace; it dies with its parent; the working directory is the checkout.
 
@@ -253,25 +261,58 @@ With `sandbox: false` the Check has its own PID namespace, and none of the rest.
 
 Not enforced:
 
-- The network is open unless `network: false`. A Check that installs dependencies needs it.
-- Everything outside the hidden roots is readable: `/etc`, `/usr`, `/var`, other users' world-readable files. Add other
-  secret locations to `hide`.
-- A `PATH` entry under the home directory makes that toolchain readable again; for `~/.local/bin` only `bin` and `lib`
-  come back, not the data beside them.
-- Abstract Unix sockets of the machine are reachable while the network is shared; `network: false` closes them.
+- With `network: true`, the default, the Check shares the machine's network, and a Check that installs dependencies needs that.
+  Then these local services stay reachable, and one that acts for whoever connects lets the Check act outside its containment:
+  - every TCP and UDP port on the loopback address and on the machine's other addresses, of any user: databases, the
+    printing and name services, SSH, web applications, notebooks, development servers and debuggers, a container daemon that
+    listens on TCP, and the ports containers publish. `ss -tuln` lists them.
+  - every abstract Unix socket, which has no file: some session buses, `multipathd`, `iscsiadm`, an X server, and the locks
+    of the Hosts (`@system-host:...`), which a Check can take while that Host is stopped. `ss -xl | grep @` lists them.
+
+  `network: false` closes both, and with them name resolution and every address outside.
+- A socket in a directory that stays in view or comes back is found in `/proc/net/unix` when the Check starts, by the address it
+  was bound to. Not found there: one bound to a relative path, moved since, made in another network namespace (a container's)
+  or made later in a directory that held none. This leaves nothing open under `/run`, `/var` or another hidden root.
+- `/usr` and `/etc` are readable. Add secret locations in them to `hide`.
+- A `PATH` entry under a hidden root makes that toolchain readable again; for `~/.local/bin` only `bin` and `lib`
+  come back, not the data beside them, and a `bin` directly in a hidden root (`~/bin`) comes back alone.
 - A repository whose objects live elsewhere through `objects/info/alternates` is not handled.
 - It is bubblewrap, not the DSH Sandbox row. Same user, no seccomp filter, no resource limits (memory, CPU, disk).
 - The Check can write to anything in `writable`, and read the whole repository history through the git directory.
 
 ## What a repository's Check needs from the operator
 
-The Check's `HOME` is empty and new on every run, so a package manager downloads everything each time. For this repository
-the default config passes (below). Give a Check a persistent cache with `writable` and `env`:
+A Check that uses more than the system directories, its checkout and the toolchains on `PATH` needs it opened in `readable`:
+
+| The Check uses | Open |
+| --- | --- |
+| Data or a tool outside `/usr` that `PATH` does not name | Its directory, for example `/mnt/<data>`, `/opt/<product>`, `/nix/store` |
+| State of an installed package | Its directory in `/var/lib`, for example `/var/lib/texmf` for TeX |
+| A tool in `~/.local/bin` that reads files beside `bin` and `lib` | That directory, for example `~/.local/share/git-core` as an absolute path |
+| A service with a Unix socket | The socket's own path, as the Check connects to it. Whoever reaches the container daemon's socket controls the machine: opening it ends the containment |
+
+This repository's Check, `corepack pnpm install --frozen-lockfile && node --run check`, passes with this config on a
+machine whose `git` is installed in `~/.local`:
 
 ```yaml
 - id: checks
   name: '@system/verification/checks'
   config:
+    sandbox: true
+    readable: [/home/<operator>/.local/share/git-core]
+```
+
+The path holds the repository templates of that `git`. Without it tests that write a hook into a new repository fail. A `git`
+installed in `/usr` has its templates in view and needs no `readable`; that was not run.
+
+The Check's `HOME` is empty and new on every run, so a package manager downloads everything each time. Give a Check a
+persistent cache with `writable` and `env`; the directory exists before the Check starts:
+
+```yaml
+- id: checks
+  name: '@system/verification/checks'
+  config:
+    sandbox: true
     writable: [/var/tmp/system-check-cache]
     env:
       npm_config_store_dir: /var/tmp/system-check-cache/store
@@ -288,8 +329,8 @@ node --test packages/verification/tests/*.test.ts     # about 10 s
 node --run typecheck
 ```
 
-The tests use `/var/tmp` for directories that must lie outside the Check's private `/tmp`, and a `TMPDIR` of their own.
-When the suite runs inside a Check, give that Check `writable: [/var/tmp]`.
+The tests use `/var/tmp` for directories that must lie outside the Check's private `/tmp`, `/run/lock` for a socket under
+`/run`, and a `TMPDIR` of their own. They connect to `/run/docker.sock` where it exists, and send nothing.
 
 ## Verified
 
@@ -299,11 +340,13 @@ On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4,
   tail, abort and cleanup, the Check row registration. Citation tests cover parsing, public addresses, fetching, Verdicts and Worker registration.
   Engineering tests cover the case file, what counts as measured, the table, a namespace that cannot be made and the
   end of a command's processes.
-- This repository's own Check on commit `9bcacaa`, `corepack pnpm install --frozen-lockfile && node --run check`, with the
-  default config (`{}`): exit 0 in 14.5 s with an empty home (everything downloaded). With the cache config above, 12.7 s
-  the first time and 10.6 s the second; the tests are 6 s of that.
-- Bubblewrap inside bubblewrap works here: this package's own suite, which runs `bwrap` itself, passed inside a Check
-  with `writable: [/var/tmp]`.
+- This repository's own Check under the containment, through `checkRunner`, with the config
+  [above](#what-a-repositorys-check-needs-from-the-operator) and an empty home (everything downloaded): exit 0 in 276 s, 361
+  tests passed and one skipped, the real CLI's, which runs only when asked for. The machine was busy (a load of 250 on 256
+  processors). Another run there exceeded the time limits of two tests, and so did one of them in a run without the containment.
+- With `network: true` a contained command resolved `registry.npmjs.org` and got status 200 from it; with `network: false`
+  neither. The container daemon answered a version request with the sandbox off, and could not be reached with it on.
+- Bubblewrap inside bubblewrap works here: the tests that start `bwrap` themselves passed in that Check.
 
 Not verified: other bubblewrap versions, other kernels, a setuid bubblewrap, a Check that uses a display server or Docker.
 

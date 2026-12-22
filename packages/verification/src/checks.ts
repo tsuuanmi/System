@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
-import { containArgs, probe, resolveBwrap, toolchainRoots } from './contain.ts'
+import { containArgs, dataRoots, probe, resolveBwrap, toolchainRoots } from './contain.ts'
 
 export const name = 'checks'
 export const inject = ['work', 'subprocess']
@@ -23,13 +23,13 @@ export interface ChecksConfig {
   sandbox?: boolean
   /** Extra variables for the Check. It may not set HOME, PATH or CI. */
   env?: Record<string, string>
-  /** Read-only paths, bound back after the hidden roots are emptied. */
+  /** Read-only paths, bound back after the hidden roots are emptied. A socket is opened by naming it. */
   readable?: string[]
   /** Read-write paths, for example a package cache. */
   writable?: string[]
   /** Default true. */
   network?: boolean
-  /** More roots to replace by an empty directory, besides the operator's home, the Host home and the operator's runtime directory. */
+  /** More roots to replace by an empty directory, besides those `hiddenRoots` always hides. */
   hide?: string[]
   /** The bubblewrap executable. Default `bwrap`. */
   bwrap?: string
@@ -137,13 +137,13 @@ exit "$rc"
 const real = (path: string): string => realpathSync(path)
 
 /**
- * The roots to hide, by their real path: the operator's home, the Host home, and the operator's runtime directory, whose
- * sockets (the session bus, the service manager, key agents) would let a command act outside the containment; then the
- * config's own. The config adds to these and cannot take one away.
+ * The roots to hide, by their real path: what the root holds besides the installed system, `/run` with the sockets of the
+ * machine's services among it (whoever reaches the container daemon's can write anywhere); the operator's home, the Host
+ * home and the operator's runtime directory, wherever they are; then the config's own. The config adds to these and cannot
+ * take one away, only bind paths back.
  */
 function hiddenRoots(config: ChecksConfig): string[] {
-  const user = userInfo()
-  const roots = [user.homedir, process.env.DSH_HOME, `/run/user/${user.uid}`, process.env.XDG_RUNTIME_DIR, ...(config.hide ?? [])]
+  const roots = [...dataRoots(), userInfo().homedir, process.env.DSH_HOME, process.env.XDG_RUNTIME_DIR, ...(config.hide ?? [])]
   return [...new Set(roots.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && existsSync(p)).map(real))]
 }
 
@@ -183,9 +183,11 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
       let contained = inNamespace([])
       if (config.sandbox) {
         const hidden = hiddenRoots(config)
+        // Often a symlink into /run; without it no name resolves.
+        const resolver = existsSync('/etc/resolv.conf') ? [real('/etc/resolv.conf')] : []
         const args = containArgs({
           hidden,
-          readable: [...toolchainRoots(path, [...hidden, '/tmp']), common, ...(config.readable ?? [])],
+          readable: [...toolchainRoots(path, [...hidden, '/tmp']), common, ...resolver, ...(config.readable ?? [])],
           writable: [scratch, ...(config.writable ?? [])],
           network: config.network ?? true,
           cwd: worktree,
