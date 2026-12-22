@@ -119,6 +119,9 @@ after(async () => {
   rmSync(scratch, { recursive: true, force: true })
 })
 
+/** Has the controller look again without waiting for a timer: a Worker that offers nothing asked for comes and goes. */
+const wakeLane = () => registerWorker('passing/1', ['other'])()
+
 const taskObject = (goal: string) => ({ title: 'Test Task', goal, acceptance: [{ id: 'add-file', requirement: 'Add the file.' }] })
 const report = { status: 'done' as const, reason: 'done', criteria: [{ id: 'add-file', status: 'met' as const, evidence: 'added.txt:1' }] }
 let serial = 0
@@ -1129,7 +1132,29 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   const resting = work.workers()[1]!
   assert.deepEqual([resting.state, resting.until, resting.quota?.windows.five_hour?.percentUsed], ['resting', new Date(Date.now() + 10 * 60_000).toISOString(), 20])
   behave.worker = async () => ({ status: 'failed', reason: 'the website returned HTTP 502', unavailable: 'overloaded' })
-  assert.match((await run()).reason ?? '', /no Worker is left for develop.implement: fake\/1 \(overloaded\), fake\/2 \(resting after an overloaded answer until 2026-12-21T[0-9:.]+Z\)$/)
+  // With every Worker resting the Work waits for the first one back, holding neither the one Slot nor the Account.
+  minutes(1)
+  const { work: waits } = await submit()
+  const back = `the Worker fake/2 for step implement, until ${resting.until}`
+  await until(() => work.show(waits)!.status !== 'running' || work.show(waits)!.waiting === back)
+  assert.equal(work.show(waits)!.waiting, back, work.show(waits)!.reason)
+  const meanwhile = new Set<string | undefined>()
+  const beside = work.registerWorker({ ref: 'beside/1', login: 'fake/2', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async () => (meanwhile.add(work.show(waits)!.waiting), { status: 'succeeded', text: 'An idea.' }) })
+  assert.equal((await finished((await work.submit({ task: { title: 'Idea', goal: 'Beside a waiting Work.' }, workflow: 'brainstorm' })).work)).status, 'succeeded')
+  beside()
+  assert.deepEqual([work.capacity().slots, [...meanwhile]], [1, [back]], 'while the one Slot is taken the Work still says what it waits for')
+  // Each Worker is asked once more when it is back, and no third time.
+  minutes(9)
+  wakeLane()
+  await until(() => work.show(waits)!.waiting?.startsWith('the Worker fake/1 for step implement') === true)
+  minutes(1)
+  wakeLane()
+  await until(() => work.show(waits)!.waiting?.startsWith('the Worker fake/2 for step implement') === true)
+  minutes(9)
+  wakeLane()
+  const twice = await finished(waits)
+  assert.deepEqual(attempts(twice), ['fake/1', 'fake/2', 'fake/1', 'fake/2'].map((ref) => [ref, 'failed', 'overloaded']))
+  assert.match(twice.reason ?? '', /no Worker is left for develop.implement: fake\/1 \(overloaded\), fake\/2 \(overloaded\)$/)
   t.mock.timers.tick(10 * 60_000 + 1)
   assert.deepEqual(work.workers().map((worker) => worker.state), ['headroom', 'headroom'], 'after their rest the Workers are ranked by their readings again')
 
@@ -1191,6 +1216,109 @@ test('a step goes to the Account with the most headroom, then the Worker used le
       removes.forEach((remove) => remove())
     }
   }
+})
+
+test('a step waits for the first Worker back within 60 minutes of the time it became ready, over a restart too, and fails at once when none is', { timeout: 60_000 }, async (t) => {
+  await ctx.fiber.dispose()
+  await start(2)
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+  t.after(async () => { release(); await ctx.fiber.dispose(); await start() })
+  unregister.worker()
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T00:00:00.000Z') })
+  const succeed = behave.worker
+  const minutes = (count: number) => t.mock.timers.tick(count * 60_000)
+  const inMs = (ms: number) => new Date(Date.now() + ms).toISOString()
+  const reading = (percentUsed: number, resetsAt?: string) => ({ observedAt: inMs(0), windows: { five_hour: { percentUsed, ...(resetsAt === undefined ? {} : { resetsAt }) } } })
+  const quotas: Record<string, ReturnType<typeof reading>> = {}
+  const port = (ref: string, quota: ReturnType<typeof reading>) => {
+    quotas[ref] = quota
+    return work.registerWorker({ ref, runtime: 'fake', capabilities: ['develop.implement'], quota: async () => ({ quota: quotas[ref]! }), run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })) })
+  }
+  const attempts = (view: WorkView) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.unavailable])
+  /** The Work once it waits for this Worker; one that ended instead fails here with its reason. */
+  const waitsFor = async (id: string, ref: string, time: string) => {
+    const said = `the Worker ${ref} for step implement, until ${time}`
+    for (let waited = 0; work.show(id)!.status === 'running' && work.show(id)!.waiting !== said && waited < 5000; waited += 10) await new Promise((done) => setTimeout(done, 10))
+    const { status, waiting, reason } = work.show(id)!
+    assert.deepEqual({ status, waiting, reason }, { status: 'running', waiting: said, reason: undefined })
+  }
+
+  // Over the ceiling: the first reset counts, and a timer of the controller's own starts the step then, also while the
+  // Account that is back later runs an Attempt.
+  const reset = inMs(300)
+  let remove = [port('later/1', reading(90, inMs(30 * 60_000))), port('first/1', reading(90, reset))]
+  const over = (await submit()).work
+  await waitsFor(over, 'first/1', reset)
+  const holder = work.registerWorker({ ref: 'holder/1', login: 'later/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async () => { await gate; return { status: 'succeeded', text: 'An idea.' } } })
+  const held = (await work.submit({ task: { title: 'Idea', goal: 'Hold later/1.' }, workflow: 'brainstorm' })).work
+  await until(() => work.show(held)!.steps[0]!.state === 'running')
+  await waitsFor(over, 'first/1', reset)
+  await new Promise((done) => setTimeout(done, 100))
+  quotas['first/1'] = reading(5)
+  t.mock.timers.tick(300)
+  assert.deepEqual(attempts(await finished(over)), [['first/1', undefined]])
+  assert.equal(work.show(held)!.steps[0]!.state, 'running')
+  release()
+  await finished(held)
+  holder()
+  remove.forEach((one) => one())
+
+  // Back after 60 minutes to the millisecond is waited for, and a stand-by that can take the step now gets it now.
+  const hour = inMs(60 * 60_000)
+  remove = [port('hour/1', reading(90, hour))]
+  const taken = (await submit()).work
+  await waitsFor(taken, 'hour/1', hour)
+  remove.push(registerWorker('standby/1', ['other'], ['develop.implement']))
+  assert.deepEqual(attempts(await finished(taken)), [['standby/1', undefined]])
+  remove.forEach((one) => one())
+
+  // A return after that, or one nobody can say, is not.
+  const late = inMs(60 * 60_000 + 1)
+  remove = [port('late/1', reading(90, late)), port('unknown/1', reading(90))]
+  assert.equal((await finished((await submit()).work)).reason, `step implement failed: no Worker is left for develop.implement: late/1 (over the 80% ceiling until ${late}), unknown/1 (over the 80% ceiling)`)
+  remove.forEach((one) => one())
+
+  // A rest after the wait starts no new hour: it ends 65 minutes after the step became ready.
+  const most = inMs(55 * 60_000)
+  remove = [port('again/1', reading(90, most))]
+  const bounded = (await submit()).work
+  await waitsFor(bounded, 'again/1', most)
+  behave.worker = async () => ({ status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' })
+  quotas['again/1'] = reading(5)
+  minutes(55)
+  wakeLane()
+  const ended = await finished(bounded)
+  assert.deepEqual([ended.reason, attempts(ended)], ['step implement failed: no Worker is left for develop.implement: again/1 (overloaded)', [['again/1', 'overloaded']]])
+  remove.forEach((one) => one())
+
+  // Resting and over at once: back when both have ended.
+  const both = inMs(20 * 60_000)
+  remove = [port('both/1', reading(5))]
+  behave.worker = async () => ({ status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded', quota: reading(90, both) })
+  const twofold = (await submit()).work
+  await waitsFor(twofold, 'both/1', both)
+  behave.worker = succeed
+  quotas['both/1'] = reading(5)
+  minutes(20)
+  wakeLane()
+  assert.deepEqual(attempts(await finished(twofold)), [['both/1', 'overloaded'], ['both/1', undefined]])
+  remove.forEach((one) => one())
+
+  // A restarted Host waits to the same time and dispatches the step once.
+  behave.worker = async () => ({ status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' })
+  const rested = inMs(10 * 60_000)
+  registerWorker('rests/1')
+  const kept = (await submit()).work
+  await waitsFor(kept, 'rests/1', rested)
+  await ctx.fiber.dispose()
+  behave.worker = succeed
+  minutes(5)
+  await start(undefined, [], false, undefined, 'rests/1')
+  await waitsFor(kept, 'rests/1', rested)
+  minutes(5)
+  wakeLane()
+  const resumed = await finished(kept)
+  assert.deepEqual([resumed.status, attempts(resumed)], ['succeeded', [['rests/1', 'overloaded'], ['rests/1', undefined]]], resumed.reason)
 })
 
 test('steps of one Work that ask for the same capability are answered by Workers of different providers, with no fallback to the provider that answered the other', { timeout: 60_000 }, async (t) => {
@@ -2534,7 +2662,7 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
   t.after(registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']))
   const task = (title: string) => ({ title, goal: 'Outside sources', decides: 'A course', evidence: 'Opened pages' })
   type Account = string | (Partial<Worker> & { ref: string; answer?: WorkerResult; joining?: Account[] })
-  const quotaAt = (percentUsed: number): Worker['quota'] => async () => ({ quota: { observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed, resetsAt: new Date(Date.now() + 3_600_000).toISOString() } } } })
+  const quotaAt = (percentUsed: number, resetsIn = 3_600_000): Worker['quota'] => async () => ({ quota: { observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed, resetsAt: new Date(Date.now() + resetsIn).toISOString() } } } })
   const out = (unavailable: 'quota' | 'signed-out' | 'overloaded' | 'too-long'): WorkerResult => ({ status: 'failed', reason: unavailable, unavailable })
   let number = 0
   /** One research over these Accounts: which wrote a report, in name order, what the synthesis read, and which were asked. */
@@ -2612,6 +2740,8 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     const failing = await research(['a/1', 'b/1', { ref: 'c/1', answer: { status: 'failed', reason: 'no page opened' } }], 4)
     succeeded(failing, ['a/1', 'b/1'], /2 missing/)
     assert.deepEqual(failing.asked, ['a/1', 'b/1', 'c/1'])
+    // A lane waits for no Account to be back: the other reports go on.
+    succeeded(await research(['a/1', 'b/1', { ref: 'soon/1', quota: quotaAt(100, 1_800_000) }], 3), ['a/1', 'b/1'], /1 missing/)
   })
   await t.test('a stand-by takes a lane only when no regular Account is left', async () => {
     const standby = { ref: 'z/1', capabilities: ['other'], standby: ['research.investigate'] }

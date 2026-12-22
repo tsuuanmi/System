@@ -303,6 +303,8 @@ export function fold(record: WorkRecord): WorkState {
   if (view.status === 'running') first.workflow.steps.forEach((definition, index) => {
     if (definition.kind !== 'worker' || definition.capability !== 'citations.quote') return
     const quotations = steps[index]!
+    // Only an abandoned step has a reason of its own, and that one stays failed.
+    if (quotations.reason !== undefined) return
     const failures = quotations.attempts.filter((attempt) => attempt.status === 'failed' && attempt.unavailable === undefined)
     const text = steps.find((step) => step.id === definition.reads?.[0])
     if (text === undefined || quotations.attempts.at(-1)?.status !== 'failed' || failures.length !== 1) return
@@ -324,6 +326,9 @@ export const providerOf = (ref: string): string => ref.split('/')[0]!
 export const lanesOf = (workflow: Workflow): { pool: Pool; member: Pool['members'][number] }[] =>
   (workflow.pools ?? []).flatMap((pool) => pool.members.filter((member) => member.lane !== undefined).map((member) => ({ pool, member })))
 
+/** Whether a step belongs to a member of a pool, which goes on without it when it has no Worker left. */
+export const inPool = (workflow: Workflow, step: string): boolean => workflow.pools?.some((pool) => pool.members.some((member) => member.steps.includes(step))) === true
+
 /**
  * The name a later step reads a text under, which the labels of its passages carry. A lane's text goes by who wrote its
  * report, as in `gemini-website/2.report`: no two lanes have one Account, so the name is unique in the Work.
@@ -338,7 +343,7 @@ export type Move =
   | { kind: 'none' }
   /** An Attempt of this step is running in this Host. */
   | { kind: 'wait'; step: string }
-  /** `tried` are the Workers whose Attempt of this step was unavailable, lost or cancelled; none of them is asked again. */
+  /** `tried` are the Workers this step does not ask again: see `triedOf`. */
   | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; tier?: Tier; instructions?: string; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
@@ -383,6 +388,17 @@ function dropped(workflow: Workflow, view: WorkView): { steps: Set<string>; went
 }
 
 /**
+ * The Workers whose Attempt of a step was unavailable, lost or cancelled. Outside a pool, one that was out of quota or
+ * overloaded is among them only after a second such Attempt: until then the step may ask it once more, when it is back.
+ */
+function triedOf(workflow: Workflow, step: StepView): string[] {
+  const away = step.attempts.filter((attempt) => attempt.unavailable === 'quota' || attempt.unavailable === 'overloaded')
+  const onceMore = (attempt: AttemptView) => away.includes(attempt) && !inPool(workflow, step.id) && away.filter((other) => other.worker === attempt.worker).length === 1
+  // A Worker that answered may be asked again, as the one `citations/quote` Worker is.
+  return step.attempts.flatMap((attempt) => ((attempt.unavailable !== undefined || stoppedByHost(attempt)) && !onceMore(attempt) ? (attempt.worker ?? []) : []))
+}
+
+/**
  * What the controller can do now for a Work, in step order. A pure decision: it reads the state and changes nothing.
  * In a Workflow of text steps a step waits only for the steps it reads, so steps that read nothing of each other run at once;
  * in any other Workflow a step waits for the one before. A failed step ends the Work once no other step of it runs, unless
@@ -416,7 +432,7 @@ export function nextMoves(state: WorkState): Move[] {
     const definition = admitted.workflow.steps[index]!
     const reads = definition.kind === 'worker' ? (definition.reads ?? []).filter((read) => !pools.steps.has(read)) : []
     if (prose && !reads.every((read) => view.steps.find((one) => one.id === read)!.state === 'succeeded')) continue
-    // A reopened step retains every Attempt; `tried` names the Workers that were unavailable or stopped.
+    // A reopened step retains every Attempt.
     const attempt = `${view.id}.${step.id}.${step.attempts.length + 1}`
     if (definition.kind === 'worker') {
       const { tier: asked } = admitted
@@ -433,8 +449,7 @@ export function nextMoves(state: WorkState): Move[] {
           inputs: reads.map((step) => ({ step: textName(admitted.workflow, view, step), output: view.steps.find((one) => one.id === step)!.attempts.at(-1)!.output! })),
         }),
         attempt,
-        // A Worker that answered may be asked again, as the one `citations/quote` Worker is.
-        tried: step.attempts.flatMap((earlier) => (earlier.unavailable !== undefined || stoppedByHost(earlier) ? (earlier.worker ?? []) : [])),
+        tried: triedOf(admitted.workflow, step),
       })
       if (prose) continue
       return moves
@@ -456,3 +471,18 @@ export function nextMoves(state: WorkState): Move[] {
 
 /** The first of the moves the controller can make now for a Work. */
 export const nextMove = (state: WorkState): Move => nextMoves(state)[0]!
+
+/**
+ * Since when a step that can start now could: the time of the event after which it was never anything but ready or
+ * running. Its own Attempts that left it open, and events of steps it does not wait for, do not move that time.
+ */
+export function readySince(record: WorkRecord, step: string): string {
+  const [first, ...later] = record.events
+  let since = record.events.at(-1)!.at
+  for (let count = later.length; count >= 0; count--) {
+    const state = fold({ ...record, events: [first, ...later.slice(0, count)] })
+    if (state.view.steps.find((one) => one.id === step)!.state !== 'running' && !nextMoves(state).some((move) => move.kind === 'worker' && move.step === step)) break
+    since = record.events[count]!.at
+  }
+  return since
+}

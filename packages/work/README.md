@@ -321,12 +321,14 @@ ledger. What a record folds to is kept until the record is replaced, and the lis
 running Attempts until a record or the Workers change, so a pass of the lane costs
 what the unfinished Works cost, however many ended Works are stored. `waiting` names
 what is full: `a slot: n of m taken`, `an Account: <login> runs k of k Attempts`, or
-`a Check: k of k running`.
+`a Check: k of k running`; or the Worker a step waits for to be
+[back](#waiting-for-a-worker-to-be-back): `the Worker fake/2 for step implement, until <time>`.
 An earlier Host's unconfirmed Attempt is named when it prevents progress.
 
 No free Slot, full untried capable Accounts, a missing capable Worker, or the full
-Check count means waiting. Exhausted Workers (all over the quota ceiling, signed
-out or already tried) still fail the step.
+Check count means waiting. When every Worker is over the quota ceiling, resting, signed out
+or already tried, the step [waits for one that is back within the hour](#waiting-for-a-worker-to-be-back),
+or fails.
 
 After a restart, a recorded running Worker Attempt remains running and counts
 against the Slots and its login's limit; a Check Attempt counts against `checks`.
@@ -343,10 +345,11 @@ waits for all their outcomes to be recorded, and starts nothing, including no te
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
-and what the Work waits for. A Worker step goes to another capable Worker: every
-Worker already tried for that step remains excluded. Its new Attempt starts from
+and what the Work waits for. A Worker step goes to another capable Worker: the one that
+was stopped is not asked again for that step. Its new Attempt starts from
 the Work's base in its own worktree, using nothing from the ended Attempt. If all
-capable Workers have been tried or are unavailable, the Work fails with
+capable Workers have been tried or are unavailable and none is
+[waited for](#waiting-for-a-worker-to-be-back), the Work fails with
 `no Worker is left for ...`; the reason calls a Worker whose last Attempt of the
 step was `lost` or `cancelled` `stopped with the Host`. While a capable Worker
 that has not been tried for the step is busy, the Work waits for it. A Check runs
@@ -647,23 +650,25 @@ command that got no answer, as its row reports them; the Claude Code Worker repo
 Out of quota makes the Worker `over` whatever its reading said: the reading of the
 result when it has a window at the ceiling, else one full window that resets in
 5 hours. Overloaded makes it `resting` for 10 minutes and keeps its reading. Too long
-changes nothing about the Worker: it takes the next step whose text fits. The step is open again and goes to the next Worker that has not tried it;
+changes nothing about the Worker: it takes the next step whose text fits. The step is open again and goes to the next Worker that has not tried it, and outside a pool to one
+that ended `quota` or `overloaded` [once more](#waiting-for-a-worker-to-be-back) when it is back;
 after `too-long`, to no Worker of the same [provider](#routing), because every Account of a provider has the same limit.
 The Work is not submitted again, and each Attempt stays in the record with its
 Worker. Any other failure of a Worker ends the Work, with one exception: the first time a
 `citations.quote` step that reads a text fails, the step it reads first (the synthesis of `research`) is asked once
 more, of any able Worker, the one that wrote it included, and the step then runs on the new text. A
-second failure of the step ends the Work with that reason; no third text is asked for. A Work
+second failure of the step ends the Work with that reason; no third text is asked for. A step
+of a [pool](#lanes) that is given up for want of a Worker is not opened again: it stays failed. A Work
 that has already ended stays as it ended.
 
-When registered Workers are exhausted and none is busy, the Work fails and
+When registered Workers are exhausted, none is busy and none is waited for, the Work fails and
 its reason names each Worker and why, for example
 `step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`;
 an Attempt that ended overloaded is `(overloaded)`, and a Worker still resting is `(resting after an overloaded answer until <time>)`.
 An Attempt that ended `too-long` is the Worker's own reason in the parentheses, for example
 `muse-website/1 (the text is too long for Muse: 70102 bytes as muse-cli sends it (68626 bytes of UTF-8), at most 64511; nothing was sent)`,
 and another Worker of that provider is `muse-website/2 (the text is too long for muse-website, as muse-website/1 said)`.
-Nothing waits for a reset. With no capable Worker registered the step waits for one.
+With no capable Worker registered the step waits for one.
 A `review` step passes over any Worker whose login wrote the change under review.
 
 Steps of one Work that ask for the same capability are answered by Workers of
@@ -676,7 +681,7 @@ the Work's own Attempts each time, so a restart or a step routed again after
 long as a Worker of a provider that is not taken is registered with everything the
 step asks for; when every such provider is taken, nobody is passed over. There is no
 fallback: whether such a Worker is registered decides, not whether it is free. While
-one is busy the step waits for it and the reason names it; when none is left the Work
+one is busy, or [back within the hour](#waiting-for-a-worker-to-be-back), the step waits for it and `waiting` names it; when none is left the Work
 fails and its reason lists the passed-over Workers as the provider of the step that
 took it, for example `step idea-b failed: no Worker is left for brainstorm.idea: gemini-website/1 (the provider that answered idea-a), chatgpt-website/1 (out of quota)`.
 The first step of a pool's lane follows [its own rule](#lanes) instead.
@@ -684,9 +689,32 @@ A step whose capability no other step of the Work asks for goes to any provider.
 operator puts both steps on one provider by offering the capability on that provider's
 Account rows only.
 Admission asks only whether a Worker with the capabilities, regular or stand-by, is registered. What is
-learned is kept in memory: a Host that restarts asks idle Workers afresh.
+learned is kept in memory, and a Host that restarts asks idle Workers afresh; only a rest is read back, from the
+Attempts in the records that ended overloaded less than 10 minutes ago, by the Worker's `ref`.
 `worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading and, when `over` or `resting`, `until`.
 `account.list` says which login each website Account holds; routing does not use it.
+
+### Waiting for a Worker to be back
+
+When no Worker a step may go to can take it now, regular or stand-by, and one of them is known to be back within
+60 minutes of the time the step became ready, the Work stays `running` and waits for the first one back. An `over`
+Worker is back when its windows have reset, a `resting` one when its rest has ended, and one that is both when both
+have. The Work holds no Slot and no Account meanwhile, and `waiting` names the Worker, the step and the
+time, also while every Slot is taken. A timer
+wakes the controller then. A Worker that can take the step sooner, a stand-by included, gets it at the controller's next pass.
+
+A step is ready from the time everything it needs was there. Its own Attempts that ended `unavailable` or were stopped do not
+move that time, nor does a restart: the record says it. So the time those Attempts ran counts, a rest after the wait
+starts no new hour, and no step waits for a return past that hour. When the first return is later, or nobody can say
+when it is (a window without a reset time, a refused login), the Work fails at once.
+
+A Worker whose Attempt of the step ended `quota` or `overloaded` is asked once more when it is back; after a second
+such Attempt it is not asked again for the step. One that ended `signed-out` or `too-long`, or was stopped, is not asked again.
+
+After a restart the Host waits to the same time when the Worker can be asked its quota, or rests after an Attempt. A
+Worker that is `over` and cannot be asked is `blind` then, and gets the step at once.
+
+A step of a pool does not wait for a return and asks no Worker again: its [lane](#lanes) drops out, and the other reports go on.
 
 ### Lanes
 

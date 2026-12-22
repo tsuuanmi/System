@@ -17,7 +17,7 @@ import { z } from 'zod'
 import { listAccounts } from './accounts.ts'
 import { rankByHeadroom } from './headroom.ts'
 import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
-import { checkSchema, fold, lanesOf, nextMove, nextMoves, providerOf, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
+import { checkSchema, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
 import { report as buildReport, opensPullRequest, type PullRequestState } from './report.ts'
@@ -103,6 +103,8 @@ export const QUOTA_TTL_MS = 10 * 60_000
 const OVER_TTL_MS = 30 * 60_000
 /** How long a Worker whose service answered overloaded takes no step. */
 const REST_MS = 10 * 60_000
+/** How long after a step became ready it may still wait for a Worker that is known to be back. */
+const RETURN_MS = 60 * 60_000
 /** When an Account failed as out of quota and gave no reading with a window at the ceiling: its window is taken as full for this long. */
 const QUOTA_FALLBACK_RESET_MS = 5 * 60 * 60_000
 
@@ -245,6 +247,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const rests = new Map<string, number>()
   const used = new Map<string, number>()
   let turn = 0
+  /** Wakes the lane when the first Worker a step waits for is back, `nextReturn` in milliseconds since the epoch. */
+  let returnTimer: NodeJS.Timeout | undefined
+  let nextReturn = Infinity
   /** Whether the Account a Worker spends is still registered under its ref, by this Worker or by one that replaced it. */
   const registered = (worker: Worker): boolean => workers.some((other) => other.ref === worker.ref && login(other) === login(worker))
   const ceiling = config.quotaCeilingPercent
@@ -318,17 +323,17 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       .map((attempt) => [providerOf(attempt.worker!), `the text is too long for ${providerOf(attempt.worker!)}, as ${attempt.worker} said`]))
     return new Map([...[...takenFrom(work, move, refused)].map(([provider, step]) => [provider, `the provider that answered ${step}`] as const), ...refused])
   }
-  const rank = (list: readonly Worker[]) =>
+  const rank = (list: readonly Worker[], at = Date.now()) =>
     rankByHeadroom(
       list.map((worker) => {
         const entry = known.get(worker.ref)
         // A signed-out mark is believed as long as any knowledge: a Worker that cannot be asked is then tried again.
-        const signedOut = entry !== undefined && entry.signedOut && Date.now() - entry.at < QUOTA_TTL_MS
+        const signedOut = entry !== undefined && entry.signedOut && at - entry.at < QUOTA_TTL_MS
         const restsUntil = rests.get(worker.ref)
         return { ref: worker.ref, signedOut, used: used.get(worker.ref) ?? 0, ...(entry?.reading === undefined ? {} : { reading: entry.reading }), ...(restsUntil === undefined ? {} : { restsUntil }) }
       }),
       ceiling,
-      Date.now(),
+      at,
     )
   /**
    * The Workers that can take a step, best first: a week about to reset, then the most headroom, then blind ones; never one over, signed out, or that already tried.
@@ -339,6 +344,33 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const left = order.filter((ref) => !tried.includes(ref)).map((ref) => workers.find((worker) => worker.ref === ref)!)
     const regular = left.filter((worker) => !standsBy(worker, required))
     return regular.length > 0 ? regular : left
+  }
+
+  /** When a Worker that takes no step now can take one again, by what is known; undefined when nobody can say. */
+  const returnOf = (worker: Worker): number | undefined => {
+    let at = Date.now()
+    for (;;) {
+      const { state, until } = rank([worker], at).states[worker.ref]!
+      if (state === 'headroom' || state === 'blind') return at
+      if (until === undefined) return undefined
+      // A rest can end before the window of the same Account resets.
+      at = Date.parse(until)
+    }
+  }
+  /**
+   * The Worker a step outside a pool waits for when none it may go to can work now: the first one back, unless that is
+   * more than RETURN_MS after the step became ready. The record says when that was, so a restart keeps the bound.
+   */
+  const awaited = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): { ref: string; step: string; at: number } | undefined => {
+    if (inPool(work.admitted.workflow, move.step)) return undefined
+    const barred = barredFor(work, move)
+    const passed = passedOver(work, move)
+    if (candidates(move.capabilities, move.tried, barred, passed).length > 0) return undefined
+    const [first] = capable(move.capabilities, barred, passed)
+      .filter((worker) => !move.tried.includes(worker.ref))
+      .flatMap((worker) => { const at = returnOf(worker); return at === undefined ? [] : [{ ref: worker.ref, step: move.step, at }] })
+      .sort((a, b) => a.at - b.at)
+    return first && first.at <= Date.parse(readySince(table.get(work.view.id)!, move.step)) + RETURN_MS ? first : undefined
   }
 
   /** An Account out of quota is over, whatever its reading said. */
@@ -580,7 +612,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const eligible = capable(move.capabilities, barred, passed).filter(worker => !move.tried.includes(worker.ref))
     if (capable(move.capabilities).length === 0) return `a Worker with ${move.capabilities.join(', ')}: none is registered`
     const best = candidates(move.capabilities, move.tried, barred, passed)
-    if (eligible.some(busy) && best.every(busy)) {
+    if (eligible.some(busy) && best.every(busy) && (best.length > 0 || !awaited(work, move))) {
       const full = new Map((best.length > 0 ? best : eligible.filter(busy)).map(worker => [login(worker), worker]))
       return `an Account: ${[...full.values()].map(worker => {
         const held = loginAttempts(worker)
@@ -625,6 +657,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   /** Inspect unfinished Works in their turn order, dispatching each move that can start. */
   const advance = async (): Promise<boolean> => {
+    nextReturn = Infinity
     for (const work of running()) for (const move of nextMoves(work)) {
       const { id } = work.view
       try {
@@ -659,11 +692,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             launch(work, move, () => runWorker(work, move, worker))
             return true
           }
+          const back = awaited(work, move)
+          if (back) {
+            nextReturn = Math.min(nextReturn, back.at)
+            continue
+          }
           // An untried busy login can become available; exhaustion of idle Workers is not a failure yet.
           if (capable(move.capabilities, barred, passed).some(worker => !move.tried.includes(worker.ref) && busy(worker))) continue
           // The Work ends once its other steps have ended; a pool member's step fails then, and the pool may go on without it.
           if (work.view.steps.some(step => step.state === 'running')) continue
-          const inPool = work.admitted.workflow.pools?.some(pool => pool.members.some(one => one.steps.includes(move.step))) === true
           const step = work.view.steps.find(candidate => candidate.id === move.step)!
           const { states } = rank(capable(move.capabilities))
           const lanes = laneLogins(work, move.step)
@@ -683,7 +720,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             return `${member.ref} (${said?.status === 'lost' || said?.status === 'cancelled' ? 'stopped with the Host' : said ? 'failed' : state})`
           })
           const left = `no Worker is left for ${move.capabilities.join(', ')}: ${each.join(', ')}`
-          await append(id, inPool ? { type: 'abandoned', at: now(), step: move.step, reason: left } : { type: 'terminal', at: now(), status: 'failed', reason: `step ${move.step} failed: ${left}` })
+          await append(id, inPool(work.admitted.workflow, move.step) ? { type: 'abandoned', at: now(), step: move.step, reason: left } : { type: 'terminal', at: now(), status: 'failed', reason: `step ${move.step} failed: ${left}` })
           return true
         }
         if (move.kind === 'check') {
@@ -712,6 +749,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         while (await advance()) {
           while (outcomes.length) await outcomes.shift()!()
         }
+        clearTimeout(returnTimer)
+        if (nextReturn < Infinity && !stopping.signal.aborted) returnTimer = setTimeout(kick, Math.max(0, nextReturn - Date.now())).unref()
       } catch (error) {
         process.stderr.write(`work: the lane stopped: ${message(error)}\n`)
       }
@@ -741,6 +780,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (!executing.has(attempt.id)) return `Attempt ${attempt.id} of an earlier Host is not confirmed stopped`
       return step.kind === 'worker' ? `the Worker ${attempt.worker ?? ''} on step ${step.id}`.replace('  ', ' ') : `the Check "${work.admitted.check!.name}" on ${work.view.candidate?.commit.slice(0, 12)}`
     }
+    // Named before a full Slot: the step could not use one yet.
+    const back = move.kind === 'worker' && !staged ? awaited(work, move) : undefined
+    if (back) return `the Worker ${back.ref} for step ${back.step}, until ${new Date(back.at).toISOString()}`
     return blocked(work, move) ?? 'the Host to carry out its next move'
   }
 
@@ -1239,6 +1281,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     await service.stop()
     await close()
   }, 'work controller')
+  // A rest outlives the Host, read off the Attempts that ended overloaded; anything else is asked afresh.
+  for (const [, record] of table.entries()) for (const event of record.events) {
+    if (event.type !== 'observed' || event.unavailable !== 'overloaded') continue
+    const ended = Date.parse(event.at)
+    const worker = stateOf(record).view.steps.find(step => step.id === event.step)!.attempts.find(attempt => attempt.id === event.attempt)!.worker
+    if (worker !== undefined && ended <= Date.now() && ended + REST_MS > Date.now()) rests.set(worker, Math.max(rests.get(worker) ?? 0, ended + REST_MS))
+  }
   ctx.provide('work', service)
   for (const [, record] of table.entries()) {
     const work = stateOf(record)
