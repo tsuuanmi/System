@@ -221,8 +221,9 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 1. Makes a scratch directory (`system-check-*` under the system temp directory, mode 0700), and a linked worktree of the
    subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit.
 2. With `sandbox: true`: builds the policy, and runs `/bin/true` under the same arguments. If `bwrap` is missing or that fails, the run rejects
-   and the command never runs unconfined. With `sandbox: false` the same trial is made of the process namespace alone, so a
-   bubblewrap that fails gives no Verdict.
+   and the command never runs unconfined. It rejects too when the containment fails at the run itself, after a trial that
+   worked: the script of step 3 makes a file in the scratch directory just before the command, and without it there is no
+   Verdict. With `sandbox: false` the same trial is made of the process namespace alone, so a bubblewrap that fails gives no Verdict.
 3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, in a small script that also waits for every
    process holding the output, inside the containment when the sandbox is on, and else in a
    [process namespace](../runtime/README.md#the-process-namespace) of its own: the Check cannot see or signal a process of
@@ -248,12 +249,15 @@ With `sandbox: true`:
   `/srv`, `/mnt`, `/snap` and whatever else the machine has there. Hidden too, wherever they are: the operator's home, the
   Host home, the operator's runtime directory (`XDG_RUNTIME_DIR`) and `hide`. What the Check writes in a hidden directory is
   its own and ends with it.
-- After that the Check sees again, read-only: the toolchain directories of `PATH` that lie under a hidden root (a `.../bin`
-  entry by its parent, so a Node installation's `lib` comes too), the repository's git common directory (so `git` works in the
-  linked worktree), the file `/etc/resolv.conf` leads to (often in `/run`; names resolve through it) and `readable`.
+- After that the Check sees again, read-only: the toolchain directories of `PATH` that lie under a hidden root (of a `.../bin`
+  entry the `bin` and the `lib`, `lib64` and `libexec` beside it, [no more](#what-a-repositorys-check-needs-from-the-operator)),
+  the repository's git common directory (so `git` works in the linked worktree), the file `/etc/resolv.conf` leads to (often in `/run`; names resolve through it) and `readable`.
 - **Unix sockets with a file are closed**, `/run/docker.sock` among them: a read-only mount does not stop a connection, so
   the file is out of view. Where a directory that stays in view or comes back holds a listening socket, the Check gets
-  that directory with every other entry and without its sockets. Only a socket that `readable` names itself, or one in `writable`, is open.
+  that directory with every other entry and without its sockets, whatever bytes their names hold. A directory that cannot be
+  shown so is refused: the Check does not run, and the error names the directory and what to change. That is one the Host's
+  user cannot list, one with an entry whose name is not UTF-8, and one that takes the entries beside sockets over 200 in all
+  (bubblewrap needed 10 s for 500 on a busy machine). Only a socket that `readable` names itself, or one in `writable`, is open.
 - Read-write: the scratch directory (the checkout and the Check's `HOME`) and `writable`.
 - Its own PID namespace; it dies with its parent; the working directory is the checkout.
 
@@ -273,9 +277,12 @@ Not enforced:
 - A socket in a directory that stays in view or comes back is found in `/proc/net/unix` when the Check starts, by the address it
   was bound to. Not found there: one bound to a relative path, moved since, made in another network namespace (a container's)
   or made later in a directory that held none. This leaves nothing open under `/run`, `/var` or another hidden root.
-- `/usr` and `/etc` are readable. Add secret locations in them to `hide`.
-- A `PATH` entry under a hidden root makes that toolchain readable again; for `~/.local/bin` only `bin` and `lib`
-  come back, not the data beside them, and a `bin` directly in a hidden root (`~/bin`) comes back alone.
+- `/usr` and `/etc` are readable. Add secret locations in them to `hide`. Files directly in `/`, such as a swap file or a
+  disk image, stay in view, as readable as their mode makes them.
+- A named pipe in a directory in view is open: a read-only mount does not stop writing to it, so a service that reads one
+  gets what the Check writes.
+- A `PATH` entry under a hidden root that is not a `bin`, or is a `bin` directly in a hidden root (`~/bin`), comes back as it
+  is, with every file in it.
 - A repository whose objects live elsewhere through `objects/info/alternates` is not handled.
 - It is bubblewrap, not the DSH Sandbox row. Same user, no seccomp filter, no resource limits (memory, CPU, disk).
 - The Check can write to anything in `writable`, and read the whole repository history through the git directory.
@@ -288,7 +295,7 @@ A Check that uses more than the system directories, its checkout and the toolcha
 | --- | --- |
 | Data or a tool outside `/usr` that `PATH` does not name | Its directory, for example `/mnt/<data>`, `/opt/<product>`, `/nix/store` |
 | State of an installed package | Its directory in `/var/lib`, for example `/var/lib/texmf` for TeX |
-| A tool in `~/.local/bin` that reads files beside `bin` and `lib` | That directory, for example `~/.local/share/git-core` as an absolute path |
+| A tool on `PATH` that reads files beside its `bin`, `lib`, `lib64` and `libexec` | Those, as absolute paths: `~/.local/share/git-core`, `pkg` and `src` of a Go installation, `pyvenv.cfg` of a Python environment. Not the whole directory where the tool keeps a login file in it, as `~/.cargo/credentials.toml` |
 | A service with a Unix socket | The socket's own path, as the Check connects to it. Whoever reaches the container daemon's socket controls the machine: opening it ends the containment |
 
 This repository's Check, `corepack pnpm install --frozen-lockfile && node --run check`, passes with this config on a
@@ -329,8 +336,8 @@ node --test packages/verification/tests/*.test.ts     # about 10 s
 node --run typecheck
 ```
 
-The tests use `/var/tmp` for directories that must lie outside the Check's private `/tmp`, `/run/lock` for a socket under
-`/run`, and a `TMPDIR` of their own. They connect to `/run/docker.sock` where it exists, and send nothing.
+The tests use `/var/tmp` for directories that must lie outside the Check's private `/tmp`, a `TMPDIR` of
+their own, and `python3` for a socket whose name is not UTF-8. They connect to `/run/docker.sock` where it exists, and send nothing.
 
 ## Verified
 
@@ -341,9 +348,9 @@ On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4,
   Engineering tests cover the case file, what counts as measured, the table, a namespace that cannot be made and the
   end of a command's processes.
 - This repository's own Check under the containment, through `checkRunner`, with the config
-  [above](#what-a-repositorys-check-needs-from-the-operator) and an empty home (everything downloaded): exit 0 in 276 s, 361
-  tests passed and one skipped, the real CLI's, which runs only when asked for. The machine was busy (a load of 250 on 256
-  processors). Another run there exceeded the time limits of two tests, and so did one of them in a run without the containment.
+  [above](#what-a-repositorys-check-needs-from-the-operator) and an empty home (everything downloaded): exit 0 in 328 s, 362
+  tests passed and one skipped, the real CLI's, which runs only when asked for. The machine was busy (a load of 300 on 256
+  processors). Another run there exceeded the time limits of four tests, as runs without the containment did.
 - With `network: true` a contained command resolved `registry.npmjs.org` and got status 200 from it; with `network: false`
   neither. The container daemon answered a version request with the sandbox off, and could not be reached with it on.
 - Bubblewrap inside bubblewrap works here: the tests that start `bwrap` themselves passed in that Check.

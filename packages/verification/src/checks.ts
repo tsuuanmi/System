@@ -12,7 +12,7 @@ import { execFileSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
-import { containArgs, dataRoots, probe, resolveBwrap, toolchainRoots } from './contain.ts'
+import { ContainmentError, containArgs, dataRoots, probe, resolveBwrap, toolchainRoots } from './contain.ts'
 
 export const name = 'checks'
 export const inject = ['work', 'subprocess']
@@ -93,6 +93,7 @@ export interface CheckRunnerDeps extends Partial<typeof CLOCKS> {
 
 /**
  * How a Check runs: `timeout -s INT -k <kill> <limit> /bin/sh -c <run>` (`$1` kill, `$2` limit, `$3` run).
+ * It makes the file `$4` just before: without that file the containment failed and the Check never started.
  * `timeout` returns when its own child dies, but a wrapper (`corepack pnpm`, `uv run`) dies at the interrupt while the
  * test runner it started goes on printing its summary. So the Check's stdout goes through a fifo to a `cat`, which sees
  * end of file only when every process holding it has exited: after `timeout` returns, the shell waits for that `cat`, at
@@ -104,7 +105,7 @@ const SUPERVISE = `t=$(mktemp -d "$HOME/.system-check.XXXXXX") || exit 125
 trap 'rm -rf "$t"' EXIT
 trap 'exit 143' HUP INT TERM
 d="$t/out"
-mkfifo "$d" || exit 125
+mkfifo "$d" && : >"$4" || exit 125
 exec 3>&1
 cat <"$d" >&3 &
 f=$!
@@ -170,6 +171,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
     chmodSync(scratch, 0o700)
     const worktree = join(scratch, 'work')
     const home = join(scratch, 'home')
+    const begun = join(scratch, 'begun')
     try {
       mkdirSync(home)
       await addWorktree(subject.repository, worktree, subject.commit, attemptEnv)
@@ -215,7 +217,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
       }
       const started = performance.now()
       const handle = deps.subprocess.spawn({
-        argv: [...contained, '/bin/sh', '-c', SUPERVISE, 'system-check', String(clocks.killAfterMs / 1000), String(check.timeoutSeconds), check.run],
+        argv: [...contained, '/bin/sh', '-c', SUPERVISE, 'system-check', String(clocks.killAfterMs / 1000), String(check.timeoutSeconds), check.run, begun],
         cwd: worktree,
         env,
         signal: AbortSignal.any([backstop, signal]),
@@ -226,6 +228,9 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
       // The command's range gets a bounded time to empty; what is still there after that is terminated, never waited for.
       if (!(await handle.waitForExit(AbortSignal.timeout(clocks.drainMs)).catch(() => false))) handle.terminate()
       signal.throwIfAborted()
+      const stderr = handle.collected.stderr?.readFrom(0).text ?? ''
+      // What the policy binds may have changed since the trial.
+      if (config.sandbox && !existsSync(begun)) throw new ContainmentError(`containment is not available: ${bwrap} failed after a trial run that worked (${stderr.trim()}); the Check was not run`)
       return {
         name: check.name,
         run: check.run,
@@ -235,7 +240,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
         timedOut: backstop.aborted || outcome.exitCode === 124,
         durationMs: Math.max(0, Math.round(performance.now() - started)),
         stdout: handle.collected.stdout?.readFrom(0).text ?? '',
-        stderr: handle.collected.stderr?.readFrom(0).text ?? '',
+        stderr,
       }
     } finally {
       unlock(scratch, attemptEnv)

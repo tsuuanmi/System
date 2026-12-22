@@ -3,10 +3,10 @@
  * this file's own, so the scratch directories of the runs are all that is in it and "nothing left" can be counted.
  */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -14,7 +14,7 @@ import { after, before, test, type TestContext } from 'node:test'
 import { git } from '@system/git'
 import type { Check, CheckRequest } from '@system/work'
 import { checkRunner } from '../src/checks.ts'
-import { toolchainRoots } from '../src/contain.ts'
+import { ContainmentError, toolchainRoots } from '../src/contain.ts'
 import { bootTree, makeRepo, makeRepoIn, type Tree } from './support/index.ts'
 
 const tmp = mkdtempSync(join('/var/tmp', 'system-verification-tmp-'))
@@ -216,49 +216,80 @@ const connects = (addresses: (string | number)[]): string => {
   return `node -e '${code}' ${Buffer.from(JSON.stringify(addresses)).toString('base64')}`
 }
 
-test('no Unix socket of the machine answers a contained Check, wherever its file is, but one the row names itself', async (t) => {
+/** A directory of the test's own outside /tmp, removed when the test ends. */
+function directory(t: TestContext, prefix: string): string {
+  const dir = mkdtempSync(prefix)
+  t.after(() => {
+    chmodSync(dir, 0o700)
+    rmSync(dir, { recursive: true, force: true })
+  })
+  return dir
+}
+
+test('no Unix socket of the machine answers a contained Check, wherever its file is and whatever its name, but one the row names itself', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
-  mkdirSync('/run/lock', { recursive: true })
-  const directory = (prefix: string) => {
-    const dir = mkdtempSync(prefix)
-    t.after(() => rmSync(dir, { recursive: true, force: true }))
-    return dir
-  }
-  const run = directory('/run/lock/system-test-')
-  const disk = directory('/var/tmp/system-socket-')
-  const opened = directory('/var/tmp/system-opened-')
-  const alias = join(directory('/var/tmp/system-alias-'), 'link')
+  const disk = directory(t, '/var/tmp/system-socket-')
+  const opened = directory(t, '/var/tmp/system-opened-')
+  const lines = directory(t, '/var/tmp/system-lines-')
+  const bytes = directory(t, '/var/tmp/system-bytes-')
+  const alias = join(directory(t, '/var/tmp/system-alias-'), 'link')
   symlinkSync(opened, alias)
-  const files = [join(run, 's'), join(disk, 's'), join(opened, 's'), join(repository, '.git', 's'), join(disk, 'named')]
+  const files = [join(disk, 'named'), join(disk, 's'), join(opened, 's'), join(repository, '.git', 's'), join(lines, 'a\nb\r\u2028c\n')]
   for (const file of files) await listen(t, file)
+  // Node takes no name that is not UTF-8, to listen or to connect, so what the Check sees in the directory is compared.
+  const python = spawn('python3', ['-c', 'import os,socket,sys; s=socket.socket(socket.AF_UNIX); s.bind(os.fsencode(sys.argv[1])+b"/\\xff"); s.listen(); print(flush=True); sys.stdin.read()', bytes], { stdio: ['pipe', 'pipe', 'inherit'] })
+  t.after(() => python.kill())
+  await once(python.stdout, 'data')
   // Connecting is all that is done to the container daemon of the machine, where there is one.
   const docker = existsSync('/run/docker.sock') ? ['/run/docker.sock'] : []
-  const closed = [...files.slice(0, 4), join(alias, 's'), ...(existsSync('/var/run/lock') ? [files[0]!.replace('/run/', '/var/run/')] : []), ...docker]
-  const command = check(`${connects([files[4]!, ...closed])}; git rev-parse HEAD`)
+  const closed = [...files.slice(1), join(alias, 's'), ...docker]
+  const command = check(`${connects([files[0]!, ...closed])}; git rev-parse HEAD; ls -A ${bytes} | wc -l`)
 
   const open = await runner({ sandbox: false }).run(request(trees[0]!, command))
   assert.deepEqual((JSON.parse(open.stdout.split('\n')[0]!) as boolean[]).slice(0, 6), Array(6).fill(true), 'with the sandbox off every socket of the test answers')
-  const result = await runner({ readable: [opened, alias, files[4]!] }).run(request(trees[0]!, command))
-  const [list = '', head] = result.stdout.split('\n')
+  const result = await runner({ readable: [opened, alias, lines, bytes, files[0]!] }).run(request(trees[0]!, command))
+  const [list = '', head, unprintable] = result.stdout.split('\n')
   const answered = JSON.parse(list) as boolean[]
   assert.deepEqual(closed.filter((_, i) => answered[i + 1]), [], 'sockets that answered')
+  assert.equal(unprintable, '0', 'the socket whose name is not UTF-8 is out of view')
   assert.equal(answered[0], true, 'the socket the row names is open')
   assert.equal(head, trees[0]!.commit, 'what lies beside a closed socket stays readable')
 
-  // A system directory is root's, so this one is a tmpfs of a namespace the test makes: a socket, and a hidden root beside it.
+  // /usr and /run are root's, so these are tmpfs of a namespace the test makes: sockets, and a hidden root that cannot be listed.
   const inside = `
     import { execFileSync } from 'node:child_process'
-    import { mkdirSync, writeFileSync } from 'node:fs'
+    import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs'
     import { createServer } from 'node:net'
-    import { containArgs } from ${JSON.stringify(new URL('../src/contain.ts', import.meta.url).href)}
-    mkdirSync('/usr/src/hidden'); writeFileSync('/usr/src/hidden/secret', ''); writeFileSync('/usr/src/kept', '')
-    const server = createServer().listen('/usr/src/s', () => {
-      const args = containArgs({ hidden: ['/usr/src/hidden', '/var'], readable: [], writable: [], network: true, cwd: '/' })
-      process.stdout.write(execFileSync('bwrap', [...args, 'find', '/usr/src', '/var', '-mindepth', '1']))
-      server.close()
-    })`
-  const seen = execFileSync('bwrap', ['--dev-bind', '/', '/', '--tmpfs', '/usr/src', '--', process.execPath, '--input-type=module', '-e', inside], { encoding: 'utf8', timeout: 30_000 })
-  assert.deepEqual(seen.trim().split('\n').sort(), ['/usr/src/hidden', '/usr/src/kept', '/var/tmp'], 'a system directory without its socket, what is hidden in it stays hidden, and /var has only a private tmp')
+    import { containArgs, dataRoots } from ${JSON.stringify(new URL('../src/contain.ts', import.meta.url).href)}
+    mkdirSync('/usr/src/hidden'); writeFileSync('/usr/src/hidden/secret', ''); writeFileSync('/usr/src/kept', ''); symlinkSync('kept', '/usr/src/link')
+    const servers = ['/usr/src/s', '/usr/src/hidden/s', '/run/s'].map((path) => createServer().listen(path))
+    await Promise.all(servers.map((server) => new Promise((done) => server.on('listening', done))))
+    chmodSync('/usr/src/hidden', 0o311)
+    const args = containArgs({ hidden: ['/usr/src/hidden', ...dataRoots()], readable: [], writable: [], network: true, cwd: '/' })
+    process.stdout.write(execFileSync('bwrap', [...args, 'find', '/usr/src', '/run', '/var', '-mindepth', '1', '-printf', '%p %l\\n']))
+    servers.forEach((server) => server.close())`
+  const seen = execFileSync('bwrap', ['--dev-bind', '/', '/', '--tmpfs', '/usr/src', '--tmpfs', '/run', '--', process.execPath, '--input-type=module', '-e', inside], { encoding: 'utf8', timeout: 30_000 })
+  assert.deepEqual(seen.split('\n').filter(Boolean).sort(), ['/usr/src/hidden ', '/usr/src/kept ', '/usr/src/link kept', '/var/tmp '], 'a system directory without its socket and with its symlink, what is hidden in it stays hidden, /run is empty, and /var has only a private tmp')
+})
+
+test('a directory that cannot be shown without its socket is refused by its name, with what the operator can change', async (t) => {
+  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const cases: [string, (dir: string) => void, RegExp][] = [
+    ['unlisted', (dir) => chmodSync(dir, 0o311), /EACCES/],
+    ['crowded', (dir) => Array.from({ length: 5000 }, (_, i) => writeFileSync(join(dir, `f${i}`), '')), /5001 entries/],
+    ['bytes', (dir) => writeFileSync(Buffer.concat([Buffer.from(`${dir}/`), Buffer.from([0xff])]), ''), /not UTF-8/],
+  ]
+  for (const [name, arrange, why] of cases) {
+    const dir = directory(t, `/var/tmp/system-${name}-`)
+    await listen(t, join(dir, 's'))
+    arrange(dir)
+    await assert.rejects(runner({ readable: [dir] }).run(request(trees[0]!, check('true'))), (error: Error) => {
+      assert.ok(error instanceof ContainmentError, `${name}: ${error.stack}`)
+      assert.match(error.message, why)
+      for (const part of [dir, '`readable`', '`hide`']) assert.ok(error.message.includes(part), `${name}: ${error.message}`)
+      return true
+    })
+  }
 })
 
 test('the shared network keeps name resolution, the loopback address and abstract sockets; network false leaves no interface and closes both', async (t) => {
@@ -283,6 +314,10 @@ test('when the containment, or with the sandbox off the process namespace, canno
   const fake = join(tmp, 'fake-bwrap')
   writeFileSync(fake, '#!/bin/sh\necho "no user namespaces" >&2\nexit 1\n', { mode: 0o755 })
   await assert.rejects(runner({ bwrap: fake }).run(request(trees[0]!, check(`touch ${marker}`))), /trial run .*no user namespaces/)
+  // What a policy binds may go between the trial and the run: bubblewrap then ends with a status a Check could give.
+  const late = join(tmp, 'late-bwrap')
+  writeFileSync(late, '#!/bin/sh\nfor last; do :; done\n[ "$last" = /bin/true ] && exec bwrap "$@"\necho "source path is gone" >&2\nexit 1\n', { mode: 0o755 })
+  await assert.rejects(runner({ bwrap: late }).run(request(trees[0]!, check(`touch ${marker}`))), /containment is not available: .*source path is gone/)
   assert.ok(!existsSync(marker))
   // With the sandbox off, as the row leaves it, the Check still needs its process namespace: a bubblewrap that fails is no Verdict.
   const uncontained = checkRunner({ bwrap: '/nonexistent/bwrap' }, { subprocess: tree.subprocess })
