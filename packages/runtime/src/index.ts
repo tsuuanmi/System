@@ -193,12 +193,24 @@ export const SOCKET_DIRECTORIES = ['/run', join(homedir(), '.docker', 'run'), jo
 
 const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
 
+/** The path without symlinks; as written where nothing can be resolved, such as a directory that does not exist. */
+function resolved(path: string): string {
+  try {
+    return realpathSync(path)
+  } catch {
+    return path
+  }
+}
+
 /**
- * The directories of the sockets that programs hold now, that this user may connect to and that lie in none of `covered`: an
- * editor or a daemon keeps one anywhere in the home. A datagram socket counts too: it never listens, yet takes messages. A
- * socket whose directory holds the home itself cannot be hidden, so it throws.
+ * The directories of the sockets that programs hold now, that this user may connect to and that lie neither in `hidden` nor in
+ * `writable`: an editor or a daemon keeps one anywhere in the home. A datagram socket counts too: it never listens, yet takes
+ * messages. A socket whose directory holds the home itself cannot be hidden, so it throws. A socket's path is compared
+ * resolved, so a writable directory is resolved too. A hidden one is not: where it is a symlink, the directory it leads to is
+ * returned and hidden by its own name.
  */
-export function listeningDirectories(covered: readonly string[]): string[] {
+export function listeningDirectories(hidden: readonly string[], writable: readonly string[]): string[] {
+  const covered = [...hidden, ...writable.map(resolved)]
   const found = new Set<string>()
   for (const line of readFileSync('/proc/net/unix', 'utf8').split('\n').slice(1)) {
     // Num RefCount Protocol Flags Type St Inode Path

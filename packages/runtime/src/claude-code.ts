@@ -126,7 +126,7 @@ function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDo
           allowUnsandboxedCommands: false,
           ...(config.allowNestedNamespaces ? { allowNestedUserNamespaces: true } : {}),
           filesystem: {
-            denyRead: config.allowLocalSockets ? [...hidden, ...listeningDirectories([...hidden, ...writable])] : hidden,
+            denyRead: config.allowLocalSockets ? [...hidden, ...listeningDirectories(hidden, writable)] : hidden,
             ...(config.allowLocalSockets ? { allowRead: PROXY_SOCKETS } : {}),
             allowWrite: writable,
             denyWrite,

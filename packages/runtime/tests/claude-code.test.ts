@@ -1,7 +1,7 @@
 /** The Claude Code Worker against a fake CLI (fixtures/fake-claude.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -128,7 +128,9 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
 
 test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the sockets of /tmp and those that listen elsewhere", BOUND, async (t) => {
   const program = await listening(t)
-  const store = await listening(t)
+  const opened = await listening(t)
+  const store = join(scratch(t), 'store')
+  symlinkSync(opened, store)
   const { repo, worker, instructions, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowNestedNamespaces: true, allowWrite: [store], commandHome: "/srv/a worker's" })
   await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
   const { cwd, env, envFile, settings } = seen()
@@ -136,7 +138,7 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   assert.deepEqual([settings.sandbox.network.allowAllUnixSockets, settings.sandbox.allowNestedUserNamespaces], [true, true])
   // Unix sockets are open or closed as a whole, so what may not be reached is hidden: those of an editor, tmux or ssh are in /tmp.
   for (const path of ['/run', '/tmp', join(homedir(), '.system'), program]) assert.ok(settings.sandbox.filesystem.denyRead.includes(path), `sandboxed commands are denied ${path}`)
-  assert.equal(settings.sandbox.filesystem.denyRead.includes(store), false, 'a socket in a directory that commands may write does not hide it from them')
+  assert.equal(settings.sandbox.filesystem.denyRead.includes(opened), false, 'a socket in a directory that commands may write, here named through a symlink, does not hide it from them')
   // The sandbox reaches its own network proxy through a socket in /tmp, and the worktree stays open to it and to the Read tool.
   assert.deepEqual(settings.sandbox.filesystem.allowRead, ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock'])
   assert.deepEqual(settings.sandbox.filesystem.allowWrite, [cwd, store, "/srv/a worker's"])

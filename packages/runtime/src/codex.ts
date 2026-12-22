@@ -120,7 +120,7 @@ function sandboxArgs(config: Settled, home: string): string[] {
     return ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false', ...roots, ...env]
   }
   const hidden = [...hostHomes(), home, ...SOCKET_DIRECTORIES]
-  const denied = [':slash_tmp', ...hidden, ...listeningDirectories(['/tmp', ...hidden, ...writable])]
+  const denied = [':slash_tmp', ...hidden, ...listeningDirectories(['/tmp', ...hidden], writable)]
   const paths = new Map([...denied.map((path) => [path, 'deny'] as const), ...writable.map((path) => [path, 'write'] as const)])
   const filesystem = [...paths].map(([path, access]) => `${toml(path)}=${toml(access)}`).join(',')
   return [
