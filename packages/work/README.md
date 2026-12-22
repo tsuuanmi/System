@@ -704,6 +704,10 @@ have. The Work holds no Slot and no Account meanwhile, and `waiting` names the W
 time, also while every Slot is taken. A timer
 wakes the controller then. A Worker that can take the step sooner, a stand-by included, gets it at the controller's next pass.
 
+A step outside a pool that a busy Account holds up waits for that Account without this bound, and `waiting` names the Account. The
+timer also wakes the controller at the first known return of another Worker the step may go to, so whichever is free
+first takes it.
+
 A step is ready from the time everything it needs was there. Its own Attempts that ended `unavailable` or were stopped do not
 move that time, nor does a restart: the record says it. So the time those Attempts ran counts, a rest after the wait
 starts no new hour, and no step waits for a return past that hour. When the first return is later, or nobody can say

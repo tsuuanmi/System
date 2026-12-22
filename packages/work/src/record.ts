@@ -221,7 +221,8 @@ export function fold(record: WorkRecord): WorkState {
         attempt.status = unchanged ? 'failed' : event.status
         const reason = unchanged ? 'the Worker finished without changing anything' : event.reason
         if (reason !== undefined) attempt.reason = reason
-        // A Worker that was out of quota or signed out says nothing about the Task: the step is open again, for another Worker.
+        // A Worker that was out of quota or signed out says nothing about the Task: the step is open again, for
+        // another Worker or, outside a pool, once more for one that was out of quota or overloaded, when it is back.
         const open = step.kind === 'worker' && event.status === 'failed' && event.unavailable !== undefined
         if (open) attempt.unavailable = event.unavailable
         if (event.status === 'failed' && event.change !== undefined) attempt.change = event.change

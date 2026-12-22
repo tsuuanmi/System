@@ -1235,13 +1235,13 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
     return work.registerWorker({ ref, runtime: 'fake', capabilities: ['develop.implement'], quota: async () => ({ quota: quotas[ref]! }), run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })) })
   }
   const attempts = (view: WorkView) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.unavailable])
-  /** The Work once it waits for this Worker; one that ended instead fails here with its reason. */
-  const waitsFor = async (id: string, ref: string, time: string) => {
-    const said = `the Worker ${ref} for step implement, until ${time}`
+  /** The Work once it says it waits for this; one that ended instead fails here with its reason. */
+  const says = async (id: string, said: string) => {
     for (let waited = 0; work.show(id)!.status === 'running' && work.show(id)!.waiting !== said && waited < 5000; waited += 10) await new Promise((done) => setTimeout(done, 10))
     const { status, waiting, reason } = work.show(id)!
     assert.deepEqual({ status, waiting, reason }, { status: 'running', waiting: said, reason: undefined })
   }
+  const waitsFor = (id: string, ref: string, time: string) => says(id, `the Worker ${ref} for step implement, until ${time}`)
 
   // Over the ceiling: the first reset counts, and a timer of the controller's own starts the step then, also while the
   // Account that is back later runs an Attempt.
@@ -1249,7 +1249,8 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   let remove = [port('later/1', reading(90, inMs(30 * 60_000))), port('first/1', reading(90, reset))]
   const over = (await submit()).work
   await waitsFor(over, 'first/1', reset)
-  const holder = work.registerWorker({ ref: 'holder/1', login: 'later/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async () => { await gate; return { status: 'succeeded', text: 'An idea.' } } })
+  let looks = 0
+  const holder = work.registerWorker({ ref: 'holder/1', login: 'later/1', runtime: 'fake', get concurrency() { looks += 1; return 1 }, capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async () => { await gate; return { status: 'succeeded', text: 'An idea.' } } })
   const held = (await work.submit({ task: { title: 'Idea', goal: 'Hold later/1.' }, workflow: 'brainstorm' })).work
   await until(() => work.show(held)!.steps[0]!.state === 'running')
   await waitsFor(over, 'first/1', reset)
@@ -1258,7 +1259,35 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   t.mock.timers.tick(300)
   assert.deepEqual(attempts(await finished(over)), [['first/1', undefined]])
   assert.equal(work.show(held)!.steps[0]!.state, 'running')
+
+  // later/1 is back and still busy: another Worker takes the step at its own return, whether the controller read that
+  // return in its last pass or in an earlier one.
+  remove[1]!()
+  minutes(30)
+  const heldUp = async () => {
+    const { work: id } = await submit()
+    await says(id, 'an Account: later/1 runs 1 of 1 Attempts')
+    return id
+  }
+  for (const passes of [1, 2]) {
+    const idle = port('idle/1', reading(90, inMs(300)))
+    const id = await heldUp()
+    if (passes === 2) wakeLane()
+    await new Promise((done) => setTimeout(done, 100))
+    quotas['idle/1'] = reading(5)
+    t.mock.timers.tick(300)
+    assert.deepEqual(attempts(await finished(id)), [['idle/1', undefined]])
+    idle()
+  }
+  // Until a return further off than one timer can be set the controller rests: it looks at no Account again.
+  remove.push(port('month/1', reading(90, inMs(30 * 24 * 60 * 60_000))))
+  const rests = await heldUp()
+  await new Promise((done) => setTimeout(done, 100))
+  const before = looks
+  await new Promise((done) => setTimeout(done, 100))
+  assert.equal(looks, before, 'no pass is started while the step waits')
   release()
+  assert.deepEqual(attempts(await finished(rests)), [['later/1', undefined]])
   await finished(held)
   holder()
   remove.forEach((one) => one())

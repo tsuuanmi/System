@@ -696,6 +696,10 @@ it boots:
 3. It asks systemd which process the unit `system-host` runs. Only when that is
    the Host of this home does it restart anything: it waits until the Host has
    no unfinished Work, points `current` at the new release and restarts the unit.
+   A Work that waits for a Worker to be
+   [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back)
+   is unfinished too, so the update waits for it as well, for up to an hour before
+   its step starts or fails.
 4. The Host must answer `ready` from the new release. When the unit stops, or
    answers from another release, or a minute passes, `current` goes back to the
    release the Host ran before, the unit is restarted again, and the update

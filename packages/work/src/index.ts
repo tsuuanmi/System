@@ -105,6 +105,8 @@ const OVER_TTL_MS = 30 * 60_000
 const REST_MS = 10 * 60_000
 /** How long after a step became ready it may still wait for a Worker that is known to be back. */
 const RETURN_MS = 60 * 60_000
+/** The longest delay a Node timer keeps; it fires at once for a longer one. */
+const TIMER_MAX_MS = 2 ** 31 - 1
 /** When an Account failed as out of quota and gave no reading with a window at the ceiling: its window is taken as full for this long. */
 const QUOTA_FALLBACK_RESET_MS = 5 * 60 * 60_000
 
@@ -247,7 +249,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const rests = new Map<string, number>()
   const used = new Map<string, number>()
   let turn = 0
-  /** Wakes the lane when the first Worker a step waits for is back, `nextReturn` in milliseconds since the epoch. */
+  /** Wakes the lane when the first Worker that may take a waiting step is back, `nextReturn` in milliseconds since the epoch. */
   let returnTimer: NodeJS.Timeout | undefined
   let nextReturn = Infinity
   /** Whether the Account a Worker spends is still registered under its ref, by this Worker or by one that replaced it. */
@@ -357,20 +359,30 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       at = Date.parse(until)
     }
   }
+  /** The untried Workers a step may go to whose return is known, the first one back first. */
+  const returns = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): { worker: Worker; at: number }[] =>
+    capable(move.capabilities, barredFor(work, move), passedOver(work, move))
+      .filter((worker) => !move.tried.includes(worker.ref))
+      .flatMap((worker) => { const at = returnOf(worker); return at === undefined ? [] : [{ worker, at }] })
+      .sort((a, b) => a.at - b.at)
   /**
    * The Worker a step outside a pool waits for when none it may go to can work now: the first one back, unless that is
    * more than RETURN_MS after the step became ready. The record says when that was, so a restart keeps the bound.
    */
   const awaited = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): { ref: string; step: string; at: number } | undefined => {
     if (inPool(work.admitted.workflow, move.step)) return undefined
-    const barred = barredFor(work, move)
-    const passed = passedOver(work, move)
-    if (candidates(move.capabilities, move.tried, barred, passed).length > 0) return undefined
-    const [first] = capable(move.capabilities, barred, passed)
-      .filter((worker) => !move.tried.includes(worker.ref))
-      .flatMap((worker) => { const at = returnOf(worker); return at === undefined ? [] : [{ ref: worker.ref, step: move.step, at }] })
-      .sort((a, b) => a.at - b.at)
-    return first && first.at <= Date.parse(readySince(table.get(work.view.id)!, move.step)) + RETURN_MS ? first : undefined
+    if (candidates(move.capabilities, move.tried, barredFor(work, move), passedOver(work, move)).length > 0) return undefined
+    const [first] = returns(work, move)
+    return first && first.at <= Date.parse(readySince(table.get(work.view.id)!, move.step)) + RETURN_MS ? { ref: first.worker.ref, step: move.step, at: first.at } : undefined
+  }
+  /**
+   * A step outside a pool that a busy Account holds up is looked at again when another of its Workers is back. The end
+   * of an Attempt wakes the lane for a busy one, and a return that has passed wakes nothing.
+   */
+  const wakeAtReturn = (work: WorkState, move: Extract<Move, { kind: 'worker' }>): void => {
+    if (inPool(work.admitted.workflow, move.step)) return
+    const next = returns(work, move).find(({ worker, at }) => at > Date.now() && !busy(worker))
+    if (next) nextReturn = Math.min(nextReturn, next.at)
   }
 
   /** An Account out of quota is over, whatever its reading said. */
@@ -670,7 +682,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           if (publishes) void publish(id).catch(error => process.stderr.write(`work: publishing ${id}: ${message(error)}\n`))
           return true
         }
-        if (blocked(work, move)) continue
+        if (blocked(work, move)) {
+          if (move.kind === 'worker') wakeAtReturn(work, move)
+          continue
+        }
         if (move.kind === 'worker') {
           const barred = barredFor(work, move)
           const before = workers
@@ -698,7 +713,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             continue
           }
           // An untried busy login can become available; exhaustion of idle Workers is not a failure yet.
-          if (capable(move.capabilities, barred, passed).some(worker => !move.tried.includes(worker.ref) && busy(worker))) continue
+          if (capable(move.capabilities, barred, passed).some(worker => !move.tried.includes(worker.ref) && busy(worker))) {
+            wakeAtReturn(work, move)
+            continue
+          }
           // The Work ends once its other steps have ended; a pool member's step fails then, and the pool may go on without it.
           if (work.view.steps.some(step => step.state === 'running')) continue
           const step = work.view.steps.find(candidate => candidate.id === move.step)!
@@ -750,7 +768,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           while (outcomes.length) await outcomes.shift()!()
         }
         clearTimeout(returnTimer)
-        if (nextReturn < Infinity && !stopping.signal.aborted) returnTimer = setTimeout(kick, Math.max(0, nextReturn - Date.now())).unref()
+        if (nextReturn < Infinity && !stopping.signal.aborted) returnTimer = setTimeout(kick, Math.min(TIMER_MAX_MS, Math.max(0, nextReturn - Date.now()))).unref()
       } catch (error) {
         process.stderr.write(`work: the lane stopped: ${message(error)}\n`)
       }
