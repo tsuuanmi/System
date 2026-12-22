@@ -159,7 +159,7 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
         // The length is tested first: a pattern never runs on a long string.
         if (type === 'text/html' && text.length <= 300 && (
           /^(?:Checking your browser before accessing|Request unsuccessful\.\s*Incapsula incident ID:)/i.test(text) ||
-          (!text && body.length <= 1000 && /<script\b[^>]*\bsrc\s*=\s*["']\/_Incapsula_Resource\?/i.test(body))
+          (!text && body.length <= 1000 && /<script\b[^>]*\ssrc\s*=\s*["']\/_Incapsula_Resource\?/i.test(body.replace(/<!--[\s\S]*?(?:-->|$)/g, '')))
         )) return { reason: 'browser check' }
         return { body, text }
       } finally { await agent.destroy() }

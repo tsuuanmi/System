@@ -119,7 +119,8 @@ HTTP errors, timeout, size, content-type, address or redirect refusals are not o
 reason; they do not fail the Attempt. HTML browser-check pages are also not opened, with reason
 `browser check`: at most 300 characters of page text that begins with “Checking your browser before
 accessing” or with “Request unsuccessful.” followed by “Incapsula incident ID:”, or empty page text
-with a body of at most 1000 characters that has a script whose `src` starts with
+with a body of at most 1000 characters that has a script element outside HTML comments
+with an attribute named exactly `src` whose value starts with
 `/_Incapsula_Resource?`. Text signs are case-insensitive.
 The check does not try to pass, wait out or retry these pages. Entailment is not judged.
 
