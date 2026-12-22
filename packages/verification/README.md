@@ -99,9 +99,12 @@ in the connection while the URL's Host and TLS name are preserved. The resolver 
 by package tests is a function argument, never Profile configuration.
 
 A page is read as UTF-8, whatever it declares, when decoding it so replaces no more invalid sequences with U+FFFD than
-it reads characters outside ASCII rightly, so also one in an encoding such as ISO-2022-JP whose bytes are valid UTF-8.
-Any other page is read in the encoding the first value of its `content-type` header names, else, for HTML, in the one a
-`meta` element within its first 1024 bytes declares, passing over a label that is unknown, else as UTF-8 all the same.
+it reads other characters outside ASCII, a U+FFFD that the page itself holds counting as neither; so also one in an
+encoding such as ISO-2022-JP whose bytes are valid UTF-8. Any other page is read in the encoding named by the `charset`
+parameter of its first `content-type` header value, which also gives its media type. When that names none that is known,
+an HTML page is read in the first known encoding declared by the `meta` elements that the HTML parser finds in its first
+1024 bytes, in `charset` or as that parameter of the media type in the `content` of an `http-equiv="Content-Type"`.
+Without a known encoding, or when the one a `meta` element gives is UTF-16, the page is read as UTF-8 all the same.
 
 HTML tags and entities are handled by the page-text parser. Before matching, `‘` and `’` are
 read as `'`, and `“` and `”` as `"`, and then every white space character, backtick, asterisk, pipe

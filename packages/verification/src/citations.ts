@@ -104,39 +104,37 @@ function pageText(body: string): string {
     limits: { maxInputLength: pageSizeLimit },
   }).replace(/\s+/g, ' ').trim()
 }
-/** What the first `meta` element that declares an encoding names, comments aside. */
-function metaCharset(head: string): string | undefined {
-  for (const [, element] of head.matchAll(/<!--[\s\S]*?(?:-->|$)|<meta(?=[\s/])((?:"[^"]*"|'[^']*'|[^"'>])*)>/gi)) {
-    const attributes = new Map<string, string>()
-    for (const [, name, double, single, bare] of element?.matchAll(/([^\s"'/=>]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g) ?? [])
-      if (!attributes.has(name!.toLowerCase())) attributes.set(name!.toLowerCase(), double ?? single ?? bare ?? '')
-    const label = attributes.get('charset') ?? (attributes.get('http-equiv')?.toLowerCase() === 'content-type'
-      ? attributes.get('content')?.match(/charset\s*=\s*["']?([^"';\s]+)/i)?.[1] : undefined)
-    if (label) return label.trim()
-  }
+function charsetOf(type: string): string {
+  try { return new MIMEType(type).params.get('charset') ?? '' } catch { return '' }
+}
+/** The labels the `meta` elements of the HTML declare, in order. */
+function metaCharsets(html: string): string[] {
+  const labels: string[] = []
+  convert(html, {
+    baseElements: { selectors: ['meta'], returnDomByDefault: false },
+    selectors: [{ selector: 'meta', format: 'charset' }],
+    formatters: { charset: ({ attribs }) => {
+      labels.push(attribs.charset ?? (attribs['http-equiv']?.toLowerCase() === 'content-type' ? charsetOf(attribs.content ?? '') : ''))
+    } },
+  })
+  return labels
+}
+function decoderFor(labels: string[]): TextDecoder | undefined {
+  for (const label of labels) try { return new TextDecoder(label, { ignoreBOM: true }) } catch { /* A label nobody knows. */ }
   return undefined
 }
-/** UTF-8 when decoding as UTF-8 replaces no more sequences than it reads characters outside ASCII rightly. Else the
- * first header value's encoding, else the one a `meta` element of an HTML page declares in its first 1024 bytes, a label
- * nobody knows passed over, else UTF-8 with the invalid bytes replaced. */
 function decodePage(bytes: Buffer, contentType: string, html: boolean): string {
   // A declaration can only help: it is not asked about a page that reads as UTF-8.
   const utf8 = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)
-  let balance = 0
+  // A U+FFFD that is in the bytes is no error.
+  let balance = bytes.toString('latin1').split('\xef\xbf\xbd').length - 1
   for (const [character] of utf8.matchAll(/[^\x00-\x7f]/g)) balance += character === '\ufffd' ? -1 : 1
   if (balance >= 0) return utf8
-  const decoderFor = (label: string | null | undefined) => {
-    try { if (label) return new TextDecoder(label, { ignoreBOM: true }) } catch { /* A label nobody knows. */ }
-    return undefined
-  }
-  let decoder: TextDecoder | undefined
-  // A repeated header arrives as one value, its values joined by commas.
-  const first = contentType.match(/^(?:"(?:\\.|[^"\\])*"?|[^,"])*/)![0]
-  try { decoder = decoderFor(new MIMEType(first).params.get('charset')) } catch { /* A header nobody can parse. */ }
+  let decoder = decoderFor([charsetOf(contentType)])
   if (!decoder && html) {
-    const label = metaCharset(bytes.subarray(0, 1024).toString('latin1'))
+    decoder = decoderFor(metaCharsets(bytes.subarray(0, 1024).toString('latin1')))
     // Bytes that spell out a `meta` element are not UTF-16.
-    if (!/^utf-16/i.test(label ?? '')) decoder = decoderFor(label)
+    if (decoder?.encoding.startsWith('utf-16')) return utf8
   }
   return decoder ? decoder.decode(bytes) : utf8
 }
@@ -177,7 +175,9 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           response.body.destroy()
           return { reason: `HTTP ${response.statusCode}` }
         }
-        const type = String(response.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
+        // A repeated header arrives as one value, its values joined by commas; the first governs.
+        const contentType = String(response.headers['content-type'] ?? '').match(/^(?:"(?:\\.|[^"\\])*"?|[^,"])*/)![0]
+        const type = contentType.split(';')[0]!.trim().toLowerCase()
         if (!(type.startsWith('text/') || type === 'application/json' || /^application\/[\w.+-]+\+json$/.test(type))) {
           response.body.destroy()
           return { reason: 'not text' }
@@ -191,7 +191,7 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           if (size > pageSizeLimit) { response.body.destroy(); return { reason: 'page too large' } }
           chunks.push(Buffer.from(chunk))
         }
-        const body = decodePage(Buffer.concat(chunks), String(response.headers['content-type'] ?? ''), type === 'text/html')
+        const body = decodePage(Buffer.concat(chunks), contentType, type === 'text/html')
         const text = type === 'text/html' ? pageText(body) : body.replace(/\s+/g, ' ').trim()
         // The length is tested first: a pattern never runs on a long string.
         if (type === 'text/html' && text.length <= 300 && (
