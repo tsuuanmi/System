@@ -179,11 +179,11 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
   const percent = (worker: Result<'worker.list'>['workers'][number]) => worker.quota?.windows.five_hour?.percentUsed
   const workers = () => (JSON.parse(system(home, 'worker', 'list').stdout) as Result<'worker.list'>).workers.sort((a, b) => a.ref.localeCompare(b.ref))
   const before = workers()
-  assert.deepEqual(before.map((worker: Result<'worker.list'>['workers'][number]) => worker.state), ['blind', 'blind', 'blind', 'blind', 'blind'], 'nothing has been asked yet')
+  assert.deepEqual(before.map((worker: Result<'worker.list'>['workers'][number]) => worker.state), Array(8).fill('blind'), 'nothing has been asked yet')
   const roomy = await run('Add sum first.')
   assert.deepEqual(attempts(roomy), [['claude-code/1', 'succeeded', undefined]], 'the Account with more headroom takes the step')
   const readings = workers()
-  assert.deepEqual(readings.map((worker: Result<'worker.list'>['workers'][number]) => [worker.state, percent(worker)]), [['blind', undefined], ['blind', undefined], ['blind', undefined], ['headroom', 20], ['headroom', 60]], 'both Accounts were asked; programs report no quota')
+  assert.deepEqual(readings.map((worker: Result<'worker.list'>['workers'][number]) => [worker.state, percent(worker)]), [['blind', undefined], ['blind', undefined], ['blind', undefined], ['headroom', 20], ['headroom', 60], ['blind', undefined], ['blind', undefined], ['blind', undefined]], 'both Accounts were asked; programs report no quota')
 
   const first = await run('Add sum with a test.', ['token-one'])
   assert.equal(first.status, 'succeeded', first.reason)
@@ -205,6 +205,9 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
       ['citations/quote', ['citations.quote', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
       ['claude-code/1', ['develop.implement'], 'over'],
       ['claude-code/2', ['develop.implement', 'tier.economy'], 'headroom'],
+      ['engineering/faults', ['engineering.faults', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
+      ['engineering/measure', ['engineering.measure', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
+      ['engineering/verdict', ['engineering.verdict', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
     ],
   )
   assert.deepEqual(attempts(await run('Add sum once more.', ['token-one'])), [['claude-code/2', 'succeeded', undefined]], 'no Attempt is spent on the Account known to be out of quota')
@@ -439,6 +442,58 @@ test('investigate reads the pinned repository and Project Memory, returns text a
   assert.equal(existsSync(join(repo, 'discard.txt')), false)
   assert.equal(git(repo, 'status', '--porcelain'), '')
   assert.deepEqual(readState(join(home, 'github.json')).calls, [])
+})
+
+test('engineering judges a running system by the limits of a case at the pinned commit, whatever its report claims', { timeout: 120_000 }, async t => {
+  const { home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report'] }], 2)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
+  const limit = (id: string) => ({ id, statement: `the ${id} time is short`, unit: 's', max: 10 })
+  mkdirSync(join(repo, 'cases'))
+  writeFileSync(join(repo, 'cases', 'small.yml'), JSON.stringify({ id: 'small', system: 'The Host of this test', limits: ['start', 'stop', 'recover'].map(limit), measure: 'node measure.mjs', faults: 'node faults.mjs' }))
+  // Each command says in its results what it saw of the serving Host and of the window.
+  writeFileSync(join(repo, 'measure.mjs'), "const { SYSTEM_HOME, SYSTEM_SINCE, SYSTEM_UNTIL } = process.env\nconsole.log('reading')\nconsole.log(JSON.stringify({ start: { value: 3, source: `${SYSTEM_HOME} ${SYSTEM_SINCE} ${SYSTEM_UNTIL}` } }))\n")
+  writeFileSync(join(repo, 'faults.mjs'), "import { homedir } from 'node:os'\nconsole.error(JSON.stringify(process.env))\nconsole.log(JSON.stringify({ stop: { value: 11, source: homedir() }, recover: { unknown: 'the fault did not occur' } }))\n")
+  git(repo, 'add', '--all')
+  git(repo, 'commit', '--quiet', '-m', 'a case')
+  const pinned = git(repo, 'rev-parse', 'HEAD')
+  git(repo, 'rm', '--quiet', '-r', 'cases')
+  git(repo, 'commit', '--quiet', '-m', 'remove the case')
+  await serve(t, home)
+  const claim = 'Every limit is met and the case holds.'
+  const receipt = await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, ref: pinned, task: {
+    title: 'Judge the Host', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z', context: `FAKE ${JSON.stringify({ mode: 'text', text: claim })}`,
+  } })
+  const done = await finished(home, receipt.work)
+  assert.equal(done.status, 'succeeded', done.reason)
+  assert.deepEqual(done.steps.map(step => [step.id, step.attempts.map(attempt => attempt.worker)]), [
+    ['measure', ['engineering/measure']], ['faults', ['engineering/faults']], ['report', ['claude-code/1']], ['verdict', ['engineering/verdict']],
+  ])
+  const read = async (artifact: string) => (await call(socketPath(home), 'artifact.read', { artifact })).text
+  const [measured, injected] = await Promise.all(done.steps.slice(0, 2).map(step => read(step.attempts[0]!.output!)))
+  const prompt = await read(done.steps[2]!.attempts[0]!.prompt!)
+  assert.ok(prompt.includes(`Text of step measure:\n${measured}`) && prompt.includes(`Text of step faults:\n${injected}`), 'the report reads both outputs')
+
+  // The command that measures knows the home of the serving Host; the one that injects faults has no path to it.
+  const environment = JSON.parse(JSON.parse(injected!).stderr)
+  assert.deepEqual(Object.entries(environment).filter(([key, value]) => ['SYSTEM_HOME', 'DSH_HOME'].includes(key) || String(value).includes(home)), [])
+  assert.deepEqual([environment.SYSTEM_SINCE, environment.SYSTEM_UNTIL], ['2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'])
+  assert.notEqual(environment.HOME, process.env.HOME, 'a Host started without a home named would use the one under HOME')
+
+  assert.equal(await read(done.result!), `${claim}
+
+---
+Verdict of case small at commit ${pinned}, from 2026-01-01T00:00:00Z to 2026-01-02T00:00:00Z.
+System: The Host of this test
+
+The case does not hold: 1 met, 1 broken, 1 not measured.
+
+| Limit | Value | Source | Result |
+| --- | --- | --- | --- |
+| start: the start time is short (max 10 s) | 3 s | measure: ${home} 2026-01-01T00:00:00Z 2026-01-02T00:00:00Z | met |
+| stop: the stop time is short (max 10 s) | 11 s | faults: ${environment.HOME} | broken |
+| recover: the recover time is short (max 10 s) | measure: gave nothing for it; faults: the fault did not occur | — | not measured |
+
+A program made this table from the outputs of the steps measure and faults; the report above does not change it.`)
 })
 
 test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 120_000 }, async (t) => {

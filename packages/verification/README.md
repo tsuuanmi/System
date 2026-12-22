@@ -1,7 +1,7 @@
 # verification
 
 Runs a repository's one Check on one exact commit and reports what happened. It decides nothing: the Work Controller
-turns the result into a Verdict. The enabled `verifiers` row also checks quotations in research reports through two deterministic Workers. Containment under bubblewrap is there and **off** in the
+turns the result into a Verdict. The enabled `verifiers` row also registers deterministic Workers: three that check and write quotations in research reports, and three that measure and judge the limits of an engineering case. Containment under bubblewrap is there and **off** in the
 Development phase ([ADR-0009](../../docs/decisions/ADR-0009-development-phase.md)): the Check runs as the operator would
 run it, and `sandbox: true` on the row turns the containment on.
 
@@ -24,8 +24,9 @@ no implementation was copied. The package has no install script.
 | --- | --- |
 | `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). Pure apart from reading the file system for PATH entries. |
 | `src/checks.ts` | The `checks` row and `checkRunner(config, { subprocess })`, which returns the `Checker` of `@system/work`. |
-| `src/index.ts` | The `verifiers` row, registering the citation Workers through `Worker`. |
+| `src/index.ts` | The `verifiers` row, registering the citation and engineering Workers through `Worker`. |
 | `src/citations.ts` | Quotation parsing, public-address policy, bounded page fetching and the result block. |
+| `src/engineering.ts` | The case file, its two commands and the table of limits. |
 | `tests/` | Real git repositories in temporary directories, a real `ctx.subprocess` from a small Cordis tree (`tests/support/`) and the real `bwrap`. |
 
 ## Rows
@@ -33,7 +34,7 @@ no implementation was copied. The package has no install script.
 | Row | Module | State |
 | --- | --- | --- |
 | `checks` | `src/checks.ts`, injects `work` and `subprocess` | Registers the runner with `ctx.work.registerCheck` and takes it out when the tree is disposed. |
-| `verifiers` | `src/index.ts`, injects `work` | Enabled, with no configuration; registers `citations/note`, `citations/gate` and `citations/quote` until disposal. |
+| `verifiers` | `src/index.ts`, injects `work` and `subprocess` | Enabled, with no configuration; registers `citations/note`, `citations/gate`, `citations/quote`, `engineering/measure`, `engineering/faults` and `engineering/verdict` until disposal. |
 
 ### Citation Workers
 
@@ -138,6 +139,56 @@ prepares each page once per run.
 
 Only applicable detail lines appear. This block is the Verdict record; `work.show` has no new field.
 
+### Engineering Workers
+
+Three Workers with runtime `engineering` carry the program steps of the
+[`engineering`](../work/README.md#engineering) Workflow: `engineering.measure`, `engineering.faults` and
+`engineering.verdict`. They offer all three `tier.*` capabilities and use no model.
+
+Each reads the case itself from the commit the Work pinned, `cases/<id>.yml`:
+
+```yaml
+id: small                       # the name of the file
+system: The Host of this test   # what is judged, one line
+limits:
+  - id: start
+    statement: the Host starts quickly
+    unit: s
+    max: 10                     # a number under max or under min, one of the two
+measure: node measure.mjs       # one command
+faults: node faults.mjs         # one command
+```
+
+A case that is missing, is no YAML, has an unknown or missing field, repeats a limit ID or gives a limit neither or
+both of `max` and `min` fails the Attempt before any command runs, with a reason that names the file and the field. So
+does a Task whose `since` and `until` are not ISO times with a zone, in that order.
+
+`measure` and `faults` run their command with `/bin/sh -c` in a checkout of the pinned commit:
+
+| The command gets | `measure` | `faults` |
+| --- | --- | --- |
+| `SYSTEM_SINCE`, `SYSTEM_UNTIL` | The window, as the Task gives it | The same |
+| `SYSTEM_HOME` | The home of the serving Host | Unset |
+| `HOME` | The operator's | An empty directory, so a Host started without a home named makes its own there |
+| `PATH` | The Host's | The Host's, without directories in the home of the serving Host |
+| `TMPDIR` | A directory removed after the run | The same |
+
+`LANG` and the Attempt's mark are the only other variables. A command has 30 minutes. When it ends, runs out of time
+or its Attempt is cancelled, every process that carries the mark is ended too ([settlement](#settlement-after-a-restart)),
+and the checkout and its scratch directory are removed. Nothing contains the command: that `measure` only reads, and
+that `faults` leaves the serving Host alone, is for the review of the case to establish.
+
+The last line of a command's stdout is one JSON object that maps a limit ID to
+`{"value": <number>, "source": "<where it was read>"}` or to `{"unknown": "<why it was not measured>"}`. The output of
+the step is JSON: the case, commit, window, command and exit status, `results` with an entry for every limit, and the
+last 8 Ki characters of each stream. In `results` a limit is `unknown`, with the reason, when the command left it out
+or gave anything but a finite number with a source. All of them are when the command failed, ran out of time, printed no
+JSON object on its last line or named a limit the case does not have. None of these fails the step.
+
+`verdict` returns the text of `report` as written, then the table: each limit with its value, source and `met`, `broken`
+or `not measured`. A value equal to its bound is met. When both commands measured a limit, the value that breaks it counts.
+The case holds only when every limit is met. The Work succeeds whatever the table says.
+
 ### `checks` config
 
 Every field is optional; a mistake in one stops the row from mounting and names the field.
@@ -224,6 +275,7 @@ On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4,
 
 - The suite: pass, hidden roots, write and read policy, `git status` in the linked checkout, environment, time-out, output
   tail, abort and cleanup, the Check row registration. Citation tests cover parsing, public addresses, fetching, Verdicts and Worker registration.
+  Engineering tests cover the case file, what counts as measured, the table and the end of a command's processes.
 - This repository's own Check on commit `9bcacaa`, `corepack pnpm install --frozen-lockfile && node --run check`, with the
   default config (`{}`): exit 0 in 14.5 s with an empty home (everything downloaded). With the cache config above, 12.7 s
   the first time and 10.6 s the second; the tests are 6 s of that.

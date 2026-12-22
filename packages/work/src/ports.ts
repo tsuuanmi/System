@@ -4,6 +4,7 @@
  */
 import type { Quota, Tier, Unavailable, WorkerReport } from '@system/api'
 import type { GitTree } from '@system/git'
+import type { Task } from './task.ts'
 
 /** The one Check of a repository, as the operator approved it in the Host Profile. */
 export interface Check {
@@ -20,6 +21,8 @@ export interface WorkerRequest {
   step: string
   /** Task fields under plain headings, in Workflow declaration order. */
   instructions: string
+  /** The same Task by field, for a Worker that is a program. */
+  task?: Task
   /** What the Workflow says of this step, whatever the Task: how such a step is done. */
   stepInstructions?: string
   /** The Project's Memory pinned at admission: facts about it that stay true. Absent when it has none. */

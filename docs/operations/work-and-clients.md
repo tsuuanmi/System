@@ -132,6 +132,31 @@ comment's address; if the pull request was closed, reopen it and run `system wor
 opens no pull request, commits nothing and never merges it: read it for its findings. Its Works are counted under
 `research` in the report and in no pull-request figure.
 
+## Judge a running system
+
+`engineering` answers whether a running system keeps the limits written for it, also when faults are injected.
+
+1. **Write the case and merge it** before the window it will judge, as `cases/<id>.yml`
+   ([format](../../packages/verification/README.md#engineering-workers)). Review its two commands as code that runs
+   as the operator: `measure` may only read the serving Host, and `faults` works on a scratch Host it starts itself.
+2. **Submit** with `system work submit --workflow engineering --repository <workspace> --ref <commit> --task judge.yml`,
+   naming the commit the system runs:
+
+   ```yaml
+   title: Does the system keep its limits
+   case: small
+   since: 2026-01-01T00:00:00Z
+   until: 2026-01-08T00:00:00Z
+   ```
+
+   One Account needs [`engineering.report`](setup.md#let-an-account-explain-an-engineering-result).
+3. **Read the table** at the end of `result`, not the report's words, for what holds. A Work that succeeded can say that
+   the case does not hold. For a limit `not measured`, the table gives the reason; the outputs of `measure` and `faults`
+   hold the end of what each command printed. The report's proposals are for you to turn into Tasks.
+
+A Work whose Host stops during a program step fails, because no second Worker offers that step: submit it again with
+another `--key`.
+
 ## Reopen and decide
 
 | What the record says | What to do |

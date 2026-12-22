@@ -1,0 +1,220 @@
+/**
+ * The program Workers of the `engineering` Workflow. `measure` and `faults` each run one command of a case, a file of
+ * the repository at the pinned commit, in a checkout of that commit; `verdict` compares what they printed with the
+ * limits of the case and appends the table to the report.
+ */
+import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
+import { addWorktree, git, removeWorktree, type GitTree } from '@system/git'
+import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
+import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
+import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, sep } from 'node:path'
+import { parse } from 'yaml'
+import { z } from 'zod'
+import { unlock } from './checks.ts'
+
+const line = z.string().regex(/^[^\r\n]*\S[^\r\n]*$/, 'expected one line of text')
+const caseSchema = z.object({
+  id: line,
+  system: line,
+  limits: z.array(z.object({ id: line, statement: line, unit: line, max: z.number().optional(), min: z.number().optional() }).strict()).min(1),
+  measure: z.string().regex(/\S/, 'expected a command'),
+  faults: z.string().regex(/\S/, 'expected a command'),
+}).strict().superRefine(({ limits }, ctx) => limits.forEach((limit, index) => {
+  if ((limit.max === undefined) === (limit.min === undefined)) ctx.addIssue({ code: 'custom', path: ['limits', index], message: `expected one of max and min, found ${limit.max === undefined ? 'neither' : 'both'}` })
+  if (limits.findIndex(one => one.id === limit.id) !== index) ctx.addIssue({ code: 'custom', path: ['limits', index, 'id'], message: `repeated ID ${limit.id}` })
+}))
+type Case = z.infer<typeof caseSchema>
+type Measurement = { value: number; source: string } | { unknown: string }
+
+const TIMES = z.object({ since: z.iso.datetime({ offset: true, error: 'expected an ISO time, such as 2026-01-31T00:00:00Z' }), until: z.iso.datetime({ offset: true, error: 'expected an ISO time, such as 2026-01-31T00:00:00Z' }) })
+/** The time limit of a command: a backstop for one that hangs, not a budget. */
+const COMMAND_MS = 30 * 60_000
+const GRACE_MS = 5_000
+const STDOUT_BYTES = 64 * 1024
+/** How much of the end of each stream the report's Worker reads. */
+const TAIL_CHARS = 8 * 1024
+
+const one = (text: string) => text.replace(/\s+/g, ' ').trim()
+const message = (error: unknown) => one(error instanceof Error ? error.message : String(error))
+/** A zod path as an operator writes it: `limits[0].max`. */
+const at = (path: readonly PropertyKey[]) => path.map(part => (typeof part === 'number' ? `[${part}]` : `.${String(part)}`)).join('').replace(/^\./, '')
+const issues = (error: z.ZodError) => error.issues.flatMap(issue => issue.code === 'unrecognized_keys'
+  ? issue.keys.map(key => `${at([...issue.path, key])}: unknown field`)
+  : [`${at(issue.path)}: ${issue.message}`]).join('; ')
+
+/** The case and the window a Task names, or an Error that names the file and the field. */
+async function readSubject(request: WorkerRequest): Promise<{ base: GitTree; found: Case; since: string; until: string }> {
+  const { base, task } = request
+  if (!base || !task) throw new Error('an engineering step needs the Task and a pinned commit')
+  const id = String(task.case)
+  if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(id)) throw new Error(`case: ${id} is not the ID of a case, the name of a file in cases/ without .yml`)
+  const times = TIMES.safeParse(task)
+  if (!times.success) throw new Error(issues(times.error))
+  const { since, until } = times.data
+  if (Date.parse(until) <= Date.parse(since)) throw new Error(`until: ${until} is not after since, ${since}`)
+  const file = `cases/${id}.yml`
+  let text: string
+  try {
+    text = await git(base.repository, ['show', `${base.commit}:${file}`], { [ATTEMPT_ENV]: request.attempt })
+  } catch (error) {
+    throw new Error(`${file}: could not be read at the pinned commit: ${message(error)}`)
+  }
+  let data: unknown
+  try {
+    data = parse(text)
+  } catch (error) {
+    throw new Error(`${file}: not valid YAML: ${message(error)}`)
+  }
+  const parsed = caseSchema.safeParse(data)
+  if (!parsed.success) throw new Error(`${file}: ${issues(parsed.error)}`)
+  if (parsed.data.id !== id) throw new Error(`${file}: id: ${parsed.data.id} is not the name of the file`)
+  return { base, found: parsed.data, since, until }
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> => value !== null && typeof value === 'object' && !Array.isArray(value)
+
+/** What a command gave for one limit. Anything but a finite number with its source is unknown. */
+function measurement(given: unknown): Measurement {
+  if (given === undefined) return { unknown: 'gave nothing for it' }
+  if (isObject(given)) {
+    const { value, source, unknown } = given
+    const fields = Object.keys(given).sort().join()
+    if (fields === 'unknown' && typeof unknown === 'string' && unknown.trim()) return { unknown }
+    if (fields === 'source,value' && typeof source === 'string' && source.trim()) return Number.isFinite(value) ? { value: value as number, source } : { unknown: 'gave a value that is not a finite number' }
+  }
+  return { unknown: 'gave something that is not a value with its source, nor a reason' }
+}
+
+/** The measurement of every limit from the last line of a command's stdout; `failure` says why none of it counts. */
+function measurements(limits: Case['limits'], stdout: string, failure: string | undefined): Record<string, Measurement> {
+  let given: unknown
+  try {
+    given = JSON.parse(stdout.trimEnd().split('\n').at(-1)!)
+  } catch {
+    // Not JSON: said below.
+  }
+  let why = failure
+  if (why === undefined && !isObject(given)) why = 'the last line of its output is no JSON object'
+  const strange = why === undefined ? Object.keys(given as object).filter(id => !limits.some(limit => limit.id === id)) : []
+  if (strange.length) why = `names ${strange.join(', ')}, which the case does not have`
+  return Object.fromEntries(limits.map(({ id }) => [id, why === undefined ? measurement(Object.hasOwn(given as object, id) ? (given as Record<string, unknown>)[id] : undefined) : { unknown: why }]))
+}
+
+/**
+ * The environment of a command: the window, and nothing of the Host's but what a program needs to start. `measure` gets
+ * the home of the serving Host. `faults` gets no way to it: an empty HOME, under which a Host started without a home
+ * named makes its own, and a PATH without the serving Host's own commands.
+ */
+function environment(step: 'measure' | 'faults', scratch: string, since: string, until: string, attempt: string): Record<string, string | undefined> {
+  const serving = process.env.DSH_HOME
+  const path = process.env.PATH ?? '/usr/bin:/bin'
+  return {
+    // The subprocess service passes the parent's environment on; an undefined name is taken out.
+    ...Object.fromEntries(Object.keys(process.env).map(key => [key, undefined])),
+    LANG: process.env.LANG,
+    TMPDIR: join(scratch, 'tmp'),
+    SYSTEM_SINCE: since,
+    SYSTEM_UNTIL: until,
+    ...(step === 'measure'
+      ? { PATH: path, HOME: process.env.HOME, SYSTEM_HOME: serving }
+      : { PATH: path.split(':').filter(entry => serving === undefined || !`${entry}${sep}`.startsWith(`${serving}${sep}`)).join(':'), HOME: join(scratch, 'home') }),
+    [ATTEMPT_ENV]: attempt,
+  }
+}
+
+async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 'measure' | 'faults', request: WorkerRequest): Promise<WorkerResult> {
+  const { base, found, since, until } = await readSubject(request)
+  const mark = { [ATTEMPT_ENV]: request.attempt }
+  const scratch = mkdtempSync(join(tmpdir(), 'system-case-'))
+  const worktree = join(scratch, 'work')
+  try {
+    for (const name of ['home', 'tmp']) mkdirSync(join(scratch, name))
+    await addWorktree(base.repository, worktree, base.commit, mark)
+    request.signal.throwIfAborted()
+    const limit = AbortSignal.timeout(limitMs)
+    const handle = subprocess.spawn({
+      argv: ['/bin/sh', '-c', found[step]],
+      cwd: worktree,
+      env: environment(step, scratch, since, until, request.attempt),
+      signal: AbortSignal.any([limit, request.signal]),
+      graceMs: GRACE_MS,
+      stdio: { stdin: 'ignore', stdout: { maxBytes: STDOUT_BYTES }, stderr: { maxBytes: STDOUT_BYTES } },
+    })
+    const { exitCode, signal } = await handle.done
+    const timedOut = limit.aborted
+    // The command has ended: what it started ends too, also what left its process group.
+    const settled = await settleAttempt(request.attempt)
+    if (!(await handle.waitForExit(AbortSignal.timeout(GRACE_MS)).catch(() => false))) handle.terminate()
+    request.signal.throwIfAborted()
+    const stdout = handle.collected.stdout?.readFrom(0).text ?? ''
+    const stderr = handle.collected.stderr?.readFrom(0).text ?? ''
+    const failure = timedOut ? `ran longer than ${limitMs / 1000} s`
+      : exitCode !== 0 ? `ended with ${exitCode === null ? `signal ${signal}` : `exit status ${exitCode}`}`
+        : settled ? undefined : 'left processes that could not be ended'
+    return { status: 'succeeded', text: JSON.stringify({
+      case: found.id, commit: base.commit, since, until, command: found[step], exitCode, timedOut,
+      results: measurements(found.limits, stdout, failure), stdout: stdout.slice(-TAIL_CHARS), stderr: stderr.slice(-TAIL_CHARS),
+    }, undefined, 2) }
+  } finally {
+    unlock(scratch, mark)
+    await removeWorktree(base.repository, worktree, mark)
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+/** A text of a case or a command as one table cell: it can open no other cell and no other row. */
+const cell = (text: string) => one(text).replace(/[\\|]/g, '\\$&')
+
+async function judge(request: WorkerRequest): Promise<WorkerResult> {
+  const { base, found, since, until } = await readSubject(request)
+  const input = (step: string) => {
+    const text = request.inputs?.find(one => one.step === step)?.text
+    if (text === undefined) throw new Error(`the verdict needs the text of the step ${step}`)
+    return text
+  }
+  const outputs = ['measure', 'faults'].map(step => ({ step, results: (JSON.parse(input(step)) as { results: Record<string, unknown> }).results }))
+  const count = { met: 0, broken: 0, 'not measured': 0 }
+  const rows = found.limits.map(({ id, statement, unit, max, min }) => {
+    const given = outputs.map(({ step, results }) => ({ step, ...measurement(results[id]) }))
+    const values = given.filter(one => 'value' in one).map(one => ({ ...one, met: max === undefined ? one.value >= min! : one.value <= max }))
+    // Of two values, the one that breaks the limit counts.
+    const judged = values.find(one => !one.met) ?? values[0]
+    const result = judged === undefined ? 'not measured' : judged.met ? 'met' : 'broken'
+    count[result]++
+    const why = given.map(one => ('unknown' in one ? `${one.step}: ${one.unknown}` : '')).join('; ')
+    return `| ${cell(`${id}: ${statement} (${max === undefined ? `min ${min}` : `max ${max}`} ${unit})`)} | ${cell(judged === undefined ? why : `${judged.value} ${unit}`)} | ${judged === undefined ? '—' : cell(`${judged.step}: ${judged.source}`)} | ${result} |`
+  })
+  return { status: 'succeeded', text: [
+    input('report').trimEnd(),
+    '',
+    '---',
+    `Verdict of case ${found.id} at commit ${base.commit}, from ${since} to ${until}.`,
+    `System: ${found.system}`,
+    '',
+    `The case ${count.met === rows.length ? 'holds' : 'does not hold'}: ${count.met} met, ${count.broken} broken, ${count['not measured']} not measured.`,
+    '',
+    '| Limit | Value | Source | Result |',
+    '| --- | --- | --- | --- |',
+    ...rows,
+    '',
+    'A program made this table from the outputs of the steps measure and faults; the report above does not change it.',
+  ].join('\n') }
+}
+
+/** The time limit is an argument for tests; the Profile has no setting for it. */
+export function engineeringWorkers(subprocess: SubprocessRuntime, limitMs = COMMAND_MS): Worker[] {
+  return (['measure', 'faults', 'verdict'] as const).map(mode => ({
+    ref: `engineering/${mode}`, runtime: 'engineering', capabilities: [`engineering.${mode}`, 'tier.economy', 'tier.standard', 'tier.frontier'],
+    settle: settleAttempt,
+    async run(request) {
+      try {
+        request.signal.throwIfAborted()
+        return await (mode === 'verdict' ? judge(request) : runCommand(subprocess, limitMs, mode, request))
+      } catch (error) {
+        return request.signal.aborted ? { status: 'cancelled', reason: 'cancelled; the step was stopped' } : { status: 'failed', reason: message(error) }
+      }
+    },
+  }))
+}

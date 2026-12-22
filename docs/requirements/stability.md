@@ -12,10 +12,11 @@ related: [requirements/purpose, architecture/system-architecture, governance/doc
 | Use case | Required evidence |
 | --- | --- |
 | Development | A real bugfix, feature or maintenance change; an appropriate regression or negative check where feasible; required checks on the exact candidate and integrated result; authorized delivery. |
+| Engineering | One named running system. Its limits are written and merged before the run, then measured on the pinned version over the agreed window; injected faults show how it recovers. Each limit is met, broken or not measured, and a limit that was not measured is not met. |
 | Research from sources | A report with source provenance and checked citations; review of the exact report states what the evidence establishes and what it does not. |
 | Research by analysis | Versioned code, result and finding; the approved Host reproduces the result using the pinned inputs. Sensitive inputs stay in their approved location. |
 
-Engineering is a [product priority](purpose.md), but these cases do not qualify an Engineering deployment or production pipeline. Each such claim needs operational evidence specific to its scope.
+An Engineering result holds only for the system it names, not for another deployment or a production pipeline.
 
 ## Two levels
 

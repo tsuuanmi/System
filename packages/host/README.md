@@ -42,7 +42,7 @@ removed, and a new one arrives with the package that needs it.
 | `codex` | [`@system/runtime/codex`](../runtime/README.md) | One Codex Worker for each Account the row lists; none without. |
 | `gemini-website` | [`@system/website/gemini`](../website/README.md) | Text steps through the Gemini website, one Worker per listed Account; none without. |
 | `checks` | [`@system/verification/checks`](../verification/README.md) | The Check runner. |
-| `verifiers` | `@system/verification` | Enabled: registers the two [citation Workers](../verification/README.md#citation-workers). |
+| `verifiers` | `@system/verification` | Enabled: registers the [citation](../verification/README.md#citation-workers) and [engineering](../verification/README.md#engineering-workers) Workers. |
 | `schedule` | [`@system/schedule`](../schedule/README.md) | Fires the Schedules declared in settings, with `schedules: []` by default. |
 
 Which rows are enabled in the Development phase, and what enables the rest, is

@@ -1,0 +1,163 @@
+/** The program Workers of the `engineering` Workflow, on real repositories and a real `ctx.subprocess`. */
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readdirSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, test, type TestContext } from 'node:test'
+import { git, type GitTree } from '@system/git'
+import type { WorkerRequest, WorkerResult } from '@system/work'
+import { engineeringWorkers } from '../src/engineering.ts'
+import { bootTree, makeRepo, type Tree } from './support/index.ts'
+
+const tmp = mkdtempSync(join(tmpdir(), 'system-engineering-tests-'))
+process.env.TMPDIR = tmp
+
+let tree: Tree
+before(async () => {
+  tree = await bootTree()
+})
+after(async () => {
+  await tree.dispose()
+  rmSync(tmp, { recursive: true, force: true })
+})
+
+const limit = (id: string, bound: object = { max: 5 }) => ({ id, statement: `${id} stays in bounds`, unit: 'ms', ...bound })
+const caseOf = (fields: object = {}) => ({ id: 'small', system: 'A small system', limits: [limit('delay')], measure: 'echo {}', faults: 'echo {}', ...fields })
+const window = { title: 'Judge the small system', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' }
+/** JSON is a part of YAML, so a case is written as JSON. */
+const repoWith = (t: TestContext, text: string) => makeRepo(t, { 'cases/small.yml': text })
+const run = (step: 'measure' | 'faults' | 'verdict', base: GitTree, more: Partial<WorkerRequest> = {}, limitMs?: number): Promise<WorkerResult> =>
+  engineeringWorkers(tree.subprocess, limitMs).find(worker => worker.ref === `engineering/${step}`)!
+    .run({ work: 'w-1', attempt: `w-1.${step}.${process.pid}`, step, instructions: '', task: window, base, produces: 'text', inputs: [], signal: new AbortController().signal, ...more })
+/** The three program steps on one case, as the Workflow runs them. */
+async function judge(t: TestContext, fields: object, limitMs?: number): Promise<{ text: string; rows: string[][] }> {
+  const base = (await repoWith(t, JSON.stringify(caseOf(fields)))).trees[0]!
+  const inputs = [{ step: 'report', text: 'The report.' }]
+  for (const step of ['measure', 'faults'] as const) {
+    const result = await run(step, base, {}, limitMs)
+    assert.equal(result.status, 'succeeded', result.reason)
+    inputs.push({ step, text: result.text! })
+  }
+  const { status, text = '', reason } = await run('verdict', base, { inputs })
+  assert.equal(status, 'succeeded', reason)
+  return { text, rows: text.split('\n').filter(line => line.startsWith('| ')).slice(2).map(line => line.slice(2, -2).split(/(?<!\\) \| /)) }
+}
+const print = (results: object) => `printf '%s\\n' '${JSON.stringify(results)}'`
+const exists = (pattern: string): boolean => {
+  try {
+    return execFileSync('pgrep', ['-f', pattern], { encoding: 'utf8' }) !== ''
+  } catch {
+    return false
+  }
+}
+async function assertCleaned(repository: string): Promise<void> {
+  assert.deepEqual(readdirSync(tmp).filter(name => name.startsWith('system-case-')), [], 'no scratch directory is left')
+  assert.equal((await git(repository, ['worktree', 'list'])).trim().split('\n').length, 1, 'no worktree is left')
+}
+
+test('a case or a window that does not hold is refused, naming the file and the field, before any command runs', async t => {
+  const marker = join(tmp, 'ran')
+  const commands = { measure: `touch ${marker}`, faults: `touch ${marker}` }
+  const written = (fields: object) => JSON.stringify(caseOf({ ...commands, ...fields }))
+  const refusals: [string, string, RegExp, object?][] = [
+    ['a missing case', written({}), /cases\/absent\.yml/, { case: 'absent' }],
+    ['a case outside cases/', written({}), /case: .*\.\.\/small/, { case: '../small' }],
+    ['no YAML', 'id: [', /cases\/small\.yml: not valid YAML/],
+    ['an unknown field', written({ timeout: 5 }), /cases\/small\.yml: timeout: unknown field/],
+    ['an unknown field of a limit', written({ limits: [{ ...limit('delay'), colour: 'red' }] }), /cases\/small\.yml: limits\[0\]\.colour: unknown field/],
+    ['a repeated limit ID', written({ limits: [limit('delay'), limit('delay')] }), /cases\/small\.yml: limits\[1\]\.id: repeated ID delay/],
+    ['neither bound', written({ limits: [limit('delay', {})] }), /cases\/small\.yml: limits\[0\]: .*max.*min.*neither/],
+    ['both bounds', written({ limits: [limit('delay', { max: 5, min: 1 })] }), /cases\/small\.yml: limits\[0\]: .*max.*min.*both/],
+    ['a bound that is no finite number', written({ limits: [limit('delay')] }).replace('"max":5', '"max":.inf'), /cases\/small\.yml: limits\[0\]\.max: /],
+    ['no command', written({ faults: undefined }), /cases\/small\.yml: faults: /],
+    ['the ID of another case', written({ id: 'large' }), /cases\/small\.yml: id: /],
+    ['a time that is not ISO', written({}), /since: /, { since: 'yesterday' }],
+    ['a window that ends before it starts', written({}), /until: /, { until: '2025-01-01T00:00:00Z' }],
+  ]
+  for (const [what, text, reason, task] of refusals) {
+    const { trees } = await repoWith(t, text)
+    for (const step of ['measure', 'faults', 'verdict'] as const) {
+      const result = await run(step, trees[0]!, { task: { ...window, ...task } })
+      assert.equal(result.status, 'failed', `${what}: ${step}`)
+      assert.match(result.reason!, reason, what)
+      assert.doesNotMatch(result.reason!, /\n/, what)
+    }
+  }
+  assert.equal(existsSync(marker), false, 'no command ran')
+})
+
+test('a limit no command measured is not measured, with the reason, and never met', async t => {
+  const good = { value: 1, source: 'a log' }
+  const cases: [string, string, RegExp][] = [
+    ['an error after good output', `${print({ delay: good })}; echo broke >&2; exit 3`, /exit status 3/],
+    ['a signal', `${print({ delay: good })}; kill -9 $$`, /SIGKILL|exit status/],
+    ['no output', 'true', /no JSON object/],
+    ['no JSON', 'echo fine', /no JSON object/],
+    ['a list', 'echo "[1]"', /no JSON object/],
+    ['JSON that is not the last line', `${print({ delay: good })}; echo done`, /no JSON object/],
+    ['a limit left out', 'echo {}', /measure: gave nothing for it; faults: gave nothing for it/],
+    ['a limit the case does not have', print({ delay: good, other: good }), /names other, which the case does not have/],
+    ['its own reason', print({ delay: { unknown: 'the log is gone' } }), /the log is gone/],
+    ['a value and a reason', print({ delay: { ...good, unknown: 'unsure' } }), /not a value with its source/],
+    ['a value without a source', print({ delay: { value: 1 } }), /not a value with its source/],
+    ['a text for a value', print({ delay: { value: '1', source: 'a log' } }), /not a finite number/],
+    ['null for a value', print({ delay: { value: null, source: 'a log' } }), /not a finite number/],
+    ['a number beyond all numbers', `echo '{"delay":{"value":-1e999,"source":"a log"}}'`, /not a finite number/],
+  ]
+  await Promise.all(cases.map(async ([what, measure, reason]) => {
+    const { rows, text } = await judge(t, { measure })
+    assert.equal(rows.length, 1, what)
+    assert.match(rows[0]![1]!, reason, what)
+    assert.equal(rows[0]![3], 'not measured', what)
+    assert.match(text, /The case does not hold: 0 met, 0 broken, 1 not measured/, what)
+  }))
+  const slow = await judge(t, { measure: `${print({ delay: good })}; sleep 60` }, 300)
+  assert.match(slow.rows[0]![1]!, /ran longer than 0\.3 s/)
+  assert.equal(slow.rows[0]![3], 'not measured')
+})
+
+test('the case holds only when every limit is met, bounds included, whichever command measured it', async t => {
+  const limits = [limit('low', { min: 5 }), limit('high', { max: 5 }), limit('twice', { max: 5 })]
+  const held = await judge(t, {
+    limits,
+    measure: print({ low: { value: 5, source: 'a | b\nc' }, twice: { value: 1, source: 'measured' } }),
+    faults: print({ high: { value: 5, source: 'faults' }, low: { unknown: 'not here' }, twice: { value: 2, source: 'injected' } }),
+  })
+  assert.match(held.text, /^The report\.\n[^]*The case holds: 3 met, 0 broken, 0 not measured/)
+  assert.deepEqual(held.rows, [
+    ['low: low stays in bounds (min 5 ms)', '5 ms', 'measure: a \\| b c', 'met'],
+    ['high: high stays in bounds (max 5 ms)', '5 ms', 'faults: faults', 'met'],
+    ['twice: twice stays in bounds (max 5 ms)', '1 ms', 'measure: measured', 'met'],
+  ])
+  const broken = await judge(t, {
+    limits,
+    measure: print({ low: { value: 4.9, source: 'a' }, high: { value: 5.1, source: 'a' }, twice: { value: 1, source: 'measured' } }),
+    faults: print({ twice: { value: 6, source: 'injected' } }),
+  })
+  assert.match(broken.text, /The case does not hold: 0 met, 3 broken, 0 not measured/)
+  assert.deepEqual(broken.rows.map(row => [row[1], row[3]]), [['4.9 ms', 'broken'], ['5.1 ms', 'broken'], ['6 ms', 'broken']], 'of two values the one that breaks the limit counts')
+})
+
+test('a command and what it started end with it, also when the Attempt is cancelled, and nothing is left', { timeout: 60_000 }, async t => {
+  // A sleep no other process has. `setsid` takes one out of the command's process group.
+  const cancelled = `sleep 97${process.pid}`
+  const left = `sleep 98${process.pid}`
+  const started = join(tmp, 'started')
+  const start = (nap: string) => `setsid ${nap} & ${nap} & echo started > ${started}`
+  // Files left read-only, as a package store does, must not keep the scratch directory.
+  const store = 'mkdir "$HOME/store" && touch "$HOME/store/f" && chmod 555 "$HOME/store"'
+  const { repository, trees } = await repoWith(t, JSON.stringify(caseOf({ measure: `${start(cancelled)}; wait`, faults: `${start(left)}; ${store}; ${print({ delay: { value: 1, source: 'a' } })}` })))
+  const abort = new AbortController()
+  const cancelling = run('measure', trees[0]!, { signal: abort.signal })
+  for (let waited = 0; !existsSync(started) && waited < 5_000; waited += 20) await new Promise(wake => setTimeout(wake, 20))
+  assert.ok(exists(cancelled), 'the command runs')
+  abort.abort()
+  const [stopped, ended] = await Promise.all([cancelling, run('faults', trees[0]!)])
+  assert.equal(stopped.status, 'cancelled')
+  assert.equal(exists(cancelled), false, 'nothing runs after a cancel')
+  assert.equal(ended.status, 'succeeded', ended.reason)
+  assert.deepEqual(JSON.parse(ended.text!).results, { delay: { value: 1, source: 'a' } })
+  assert.equal(exists(left), false, 'nothing runs after the command ended')
+  await assertCleaned(repository)
+})
