@@ -116,21 +116,29 @@ function metaCharset(head: string): string | undefined {
   }
   return undefined
 }
-/** UTF-8 when the bytes are valid UTF-8. Else the header's encoding, else the one a `meta` element of an HTML page
- * declares in its first 1024 bytes, else UTF-8 with the invalid bytes replaced. */
+/** UTF-8 when decoding as UTF-8 replaces no more sequences than it reads characters outside ASCII rightly. Else the
+ * first header value's encoding, else the one a `meta` element of an HTML page declares in its first 1024 bytes, a label
+ * nobody knows passed over, else UTF-8 with the invalid bytes replaced. */
 function decodePage(bytes: Buffer, contentType: string, html: boolean): string {
   // A declaration can only help: it is not asked about a page that reads as UTF-8.
-  try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes) } catch { /* Not UTF-8. */ }
-  let label: string | null | undefined
-  try { label = new MIMEType(contentType).params.get('charset') } catch { /* A header nobody can parse. */ }
-  if (!label && html) {
-    label = metaCharset(bytes.subarray(0, 1024).toString('latin1'))
-    // Bytes that spell out a `meta` element are not UTF-16.
-    if (/^utf-16/i.test(label ?? '')) label = undefined
+  const utf8 = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)
+  let balance = 0
+  for (const [character] of utf8.matchAll(/[^\x00-\x7f]/g)) balance += character === '\ufffd' ? -1 : 1
+  if (balance >= 0) return utf8
+  const decoderFor = (label: string | null | undefined) => {
+    try { if (label) return new TextDecoder(label, { ignoreBOM: true }) } catch { /* A label nobody knows. */ }
+    return undefined
   }
   let decoder: TextDecoder | undefined
-  try { if (label) decoder = new TextDecoder(label, { ignoreBOM: true }) } catch { /* A label nobody knows. */ }
-  return decoder ? decoder.decode(bytes) : bytes.toString('utf8')
+  // A repeated header arrives as one value, its values joined by commas.
+  const first = contentType.match(/^(?:"(?:\\.|[^"\\])*"?|[^,"])*/)![0]
+  try { decoder = decoderFor(new MIMEType(first).params.get('charset')) } catch { /* A header nobody can parse. */ }
+  if (!decoder && html) {
+    const label = metaCharset(bytes.subarray(0, 1024).toString('latin1'))
+    // Bytes that spell out a `meta` element are not UTF-16.
+    if (!/^utf-16/i.test(label ?? '')) decoder = decoderFor(label)
+  }
+  return decoder ? decoder.decode(bytes) : utf8
 }
 function normalize(text: string): string {
   return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[\s`*|[\]]/g, '')

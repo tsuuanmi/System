@@ -91,13 +91,14 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     ['/long-real', `<body>Checking your browser before accessing is a sign.${' Readers of research articles meet it.'.repeat(8)}</body>`, false],
     ['/unclosed-scripts', `<body><!--${'<script '.repeat(32 * 1024)}--></body>`, false],
   ]
-  // Path, content type, bytes of the sentence, the head before it (one byte a character), and whether the sentence is read.
+  // Path, content type (a list is sent as a repeated header), bytes of the sentence, the head before it, whether the sentence
+  // is read, and what follows it. Head and tail are one byte a character.
   const header = 'text/html; charset=windows-1252'
   const meta = '<meta charset="windows-1252">'
   const bom = '\xef\xbb\xbf'
-  // A byte that UTF-8 never has: the page is not valid UTF-8, so what it declares is asked.
-  const stray = '\xff'
-  const encodedPages: [string, string, 'latin1' | 'utf8', string, boolean][] = [
+  // Two bytes that UTF-8 never has, more than the sentence's one `é`: the page is not UTF-8, so what it declares is asked.
+  const stray = '\xff\xff'
+  const encodedPages: [string, string | string[], 'latin1' | 'utf8', string, boolean, string?][] = [
     ['/header', header, 'latin1', '', true],
     ['/quoted-header', 'text/plain; Charset=" ISO-8859-1 "', 'latin1', '', true],
     ['/quoted-parameter', 'text/html; note=";charset=windows-1251"; charset=windows-1252', 'latin1', '', true],
@@ -109,7 +110,14 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     // Only `http-equiv="Content-Type"` makes the words of a `content` attribute a declaration.
     ['/description-meta', 'text/html', 'latin1', `<meta name="description" content="How to set charset=utf-8">${meta}`, true],
     ['/header-before-meta', header, 'latin1', '<meta charset="windows-1251">', true],
-    // Valid UTF-8 is read as UTF-8, whatever it declares.
+    ['/repeated-header', [header, header], 'latin1', meta, true],
+    ['/first-header', [header, 'text/html; charset=windows-1251'], 'latin1', '', true],
+    ['/unknown-label', 'text/html; charset=nobody-knows', 'latin1', meta, true],
+    // Only an HTML page declares its encoding in a `meta` element.
+    ['/meta-text', 'text/plain', 'latin1', meta, false],
+    // UTF-8 is read as UTF-8, whatever it declares, also with no more invalid sequences than other characters outside ASCII.
+    ['/stray-header', 'text/html; charset=ISO-8859-1', 'utf8', '', true, '\xa9'],
+    ['/stray-meta', 'text/html', 'utf8', meta, true, '\xa9'],
     ['/bom-header', 'text/html; charset=ISO-8859-1', 'utf8', bom, true],
     ['/bom-meta', 'text/html', 'utf8', `${bom}${meta}`, true],
     ['/bom-text', 'text/plain; charset=ISO-8859-1', 'utf8', bom, true],
@@ -119,7 +127,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     ['/json-header', 'application/json; charset=iso-8859-1', 'utf8', '', true],
     // With no encoding that is known, a page is read as UTF-8 all the same.
     ['/undeclared', 'text/html', 'utf8', stray, true],
-    ['/unknown-header', 'text/html; charset=nobody-knows', 'utf8', `${meta}${stray}`, true],
+    ['/unknown-header', 'text/html; charset=nobody-knows', 'utf8', stray, true],
     ['/unknown-meta', 'text/html', 'utf8', `<meta charset="nobody-knows">${stray}`, true],
     ['/malformed-header', 'text/not a type; charset=windows-1252', 'utf8', stray, true],
     // A page whose meta element can be read byte by byte is not in UTF-16, whatever it says.
@@ -136,8 +144,9 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     if (browserPage) { res.setHeader('content-type', 'text/html'); res.end(browserPage[1]); return }
     const encodedPage = encodedPages.find(([path]) => path === req.url)
     if (encodedPage) {
-      const [, type, bytes, head] = encodedPage
-      res.setHeader('content-type', type); res.end(Buffer.concat([Buffer.from(head, 'latin1'), Buffer.from('The café is open on Sundays.', bytes)])); return
+      const [, type, bytes, head, , tail = ''] = encodedPage
+      res.setHeader('content-type', type)
+      res.end(Buffer.concat([Buffer.from(head, 'latin1'), Buffer.from('The café is open on Sundays.', bytes), Buffer.from(tail, 'latin1')])); return
     }
     if (req.url === '/slow') return
     if (req.url === '/error') { res.writeHead(503); res.end(); return }
@@ -181,7 +190,7 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     const result = await gate.run(workerRequest(`> The café is open on Sundays.\nSource: ${base}${path}`))
     assert.match(result.text!, read ? /1 found, 0 not found, 0 not opened/ : /0 found, 1 not found, 0 not opened/, path)
   }
-  for (const path of ['/header', '/meta', '/meta-equiv']) {
+  for (const path of ['/header', '/meta', '/meta-equiv', '/repeated-header', '/first-header', '/unknown-label']) {
     const absent = await gate.run(workerRequest(`> The café is closed on Sundays.\nSource: ${base}${path}`))
     assert.match(absent.text!, /0 found, 1 not found, 0 not opened/, path)
   }
