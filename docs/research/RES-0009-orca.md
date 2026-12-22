@@ -27,6 +27,16 @@ a claim that any of these features ships in System.
 | Remote devices and accounts | [Server docs](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/docs/site/content/docs/remote-servers.mdx#L8-L47) keep sessions and provider sign-ins on the server; registering accounts on a headless server is a server-side action. [Mobile](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/docs/site/content/docs/mobile.mdx#L27-L40) reports workspace health and supports account selection and usage. [Pairing and revocation](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/docs/site/content/docs/mobile.mdx#L57-L83) distinguish creation of access from removal. | **Learn** host-local account ownership, distinct caller identity, explicit availability and server-side revocation. Start with read-only Work and authorized Machine/Account status over MCP. Do not copy terminal-wide mobile access or make connection, account selection or caller identity grant provider credentials, repository access or publish rights. |
 | Bots and operator handoff | [Bots](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/README.md#L36-L40) take requests from tools such as Slack, GitHub and Linear. [Security docs](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/docs/site/content/docs/bots/security.mdx#L9-L20) distinguish agent execution on the owner's machine from connector traffic through Orca Cloud. [Result delivery](https://github.com/stablyai/orca/blob/b9eb07e65d682253a746777320767ff1ff1717fc/src/main/bots/bot-run-results.ts#L105-L148) avoids substituting another turn's result when the right one is unavailable. | **Adapt** the intake and evidence pattern, not the relay. Use a stated origin, one request receipt and a Work link; reopen the exact Artifact or Verdict. Treat messages as data, deduplicate delivery, and do not let being allowed to ask grant permission to approve or publish. |
 
+## Findings for System
+
+What a longer source review left to do, read again in System at `6d01317d`. Each row was
+read in the source, not measured or run. A row leaves the table when it is done or refuted.
+
+| ID | Finding | Upstream | Smallest change | Done when |
+| --- | --- | --- | --- | --- |
+| RES-0009/F8 | The Host tests take the [first output of `host serve`](https://github.com/tsuuanmi/System/blob/6d01317dbe75d28a1e727da9d79d024715950e17/packages/host/tests/work.test.ts#L83) as readiness, whatever it says. | None compared. | Wait for the complete startup record. | An unrelated or partial line does not start the test. |
+| RES-0009/F12 | A bounded follow-up that proposes a next question or stops has no measured benefit. It is checkpoint 4 of the [Plan](../../PLAN.md#checkpoints). | Orca's [Look around](https://github.com/stablyai/orca/blob/f8b70d12ba95a79daa6389f0e48c92f6b493cb06/docs/site/content/docs/bots/index.mdx#L133) reads and suggests, and cannot post or change files. | Compare one follow-up on a stored report with ordinary review at the same budget. | Accepted findings, repeated proposals and operator time are recorded for both. |
+
 ## First proof
 
 1. In a disposable repository, start two isolated Attempts at one pinned base.
