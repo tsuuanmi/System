@@ -22,7 +22,7 @@ const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
 /** A step that asks for quotations with their addresses, as `report` of the research Workflow does. */
 const quoting = { stepInstructions: 'Quote each supporting passage on lines beginning with >, then Source: and its address.\nIf you have no way to open sources, say so in the first line.' }
 
-function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { text?: string; later?: string[] } = {}) {
+function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { text?: string; later?: (string | { writing: string })[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'muse-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const log = join(dir, 'calls.jsonl')
@@ -37,12 +37,12 @@ function setup(t: TestContext, behave: string, account: { waitSeconds?: number; 
   return { worker: worker!, calls }
 }
 
-/** Replaces the clock: only a pause moves the time, and it passes at once. Returns the pauses asked for, in seconds. */
-function clock(t: TestContext): number[] {
+/** Replaces the clock: only a pause moves the time, and it passes at once. The first pause also sets it back by `back` seconds. Returns the pauses asked for, in seconds. */
+function clock(t: TestContext, back = 0): number[] {
   const pauses: number[] = []
   let now = Date.now()
   t.mock.method(Date, 'now', () => now)
-  t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => { pauses.push(ms / 1000); now += ms; return setImmediate(done) }) as unknown as typeof setTimeout)
+  t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => { pauses.push(ms / 1000); now += ms - back * 1000; back = 0; return setImmediate(done) }) as unknown as typeof setTimeout)
   return pauses
 }
 
@@ -66,12 +66,12 @@ test('a turn sends once in a side chat of its own, deletes it, sees no process o
   assert.equal(existsSync(send.home), false, 'the private home is removed after the turn')
 })
 
-test('a reply that only announces the work is followed to the answer the side chat ends with, and one never finished fails the Attempt', { timeout: 60_000 }, async t => {
+test('a reply that only announces the work is followed to the answer the side chat ends with, and one never finished fails the Attempt', { timeout: 20_000 }, async t => {
   clock(t)
   const followed = setup(t, 'preamble')
   const result = await followed.worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)
-  assert.equal(result.text, 'One idea from Muse; cookie [redacted] stays out.')
+  assert.equal(result.text, 'One idea from Muse; cookie [redacted] stays out.', 'the last reply, though only the announcement has an address')
   assert.deepEqual(followed.calls().map(call => call.command), ['session-start', 'send', 'history', 'history', 'session-delete'])
   const unfinished = setup(t, 'unfinished', { waitSeconds: 10 })
   const failed = await unfinished.worker.run(request())
@@ -85,14 +85,22 @@ test('a reply that only announces the work is followed to the answer the side ch
 test('a reply that is no report is waited on, read less often after settleSeconds, until a report comes, the side chat was quiet for five minutes or waitSeconds ends', { timeout: 90_000 }, async t => {
   const announcement = 'Next I check the late/duplicate/no-answer cases.'
   const report = 'The limit is 20.\n\n> at most 20 events\n\nSource: https://example.org/limits'
-  await t.test('a report comes, and a closing message after it', async t => {
+  await t.test('two reports come, and a closing message after them', async t => {
     const pauses = clock(t)
-    const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds: 60 }, { text: announcement, later: [report, 'That is the full report. Tell me if you want more detail.'] })
+    const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds: 60 }, { text: announcement, later: ['A first report, https://example.org/draft', report, 'That is the full report. Tell me if you want more detail.'] })
     const result = await worker.run(request(quoting))
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(result.text, report)
-    assert.deepEqual(pauses, [5, 30, 5, 5], 'each message restarts the quiet')
+    assert.deepEqual(pauses, [5, 30, 5, 5, 5], 'each message restarts the quiet')
     assert.equal(calls().filter(call => call.command === 'send').length, 1)
+  })
+  await t.test('a message is written for over five minutes, first without text, and a report comes after it', async t => {
+    const pauses = clock(t, 60)
+    const { worker } = setup(t, 'says', { waitSeconds: 600 }, { text: announcement, later: [...Array(11).fill({ writing: '' }), { writing: 'I am' }, 'I am still checking.', report] })
+    const result = await worker.run(request(quoting))
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.text, report)
+    assert.deepEqual(pauses, [30, 1, ...Array(13).fill(30)], 'a clock set back leaves a pause of 1 s')
   })
   for (const [waitSeconds, waited, expected] of [[400, 305, [5, ...Array(10).fill(30)]], [10, 10, [5, 5]]] as const) {
     await t.test(`no report comes within ${waitSeconds} s`, async t => {

@@ -115,16 +115,17 @@ async function museTurn(o: { credential: string; account: { command: string; wai
       // while there is none, the side chat is read on until it was quiet for NO_REPORT_QUIET_MS or the deadline.
       const from = Number(sent.reply.seq ?? 0)
       let answer: Event = { seq: from, message_id: String(sent.reply.message_id ?? ''), payload: { status: 'completed', display_text: first } }
-      let newest = -1
+      let seen = ''
       let quietSince = Date.now()
       const withoutReport = () => new WebsiteError(`after ${Math.round((Date.now() - sentAt) / 1000)} s Muse had given no report, only: "${oneLine(replyText(answer))}"; the message was not sent again`, 'overloaded')
       for (;;) {
         const events: Event[] = json('history', await run(['history', '--thread', session, '--limit', '20', '--raw'], o.signal))?.chat_events ?? []
         if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
-        const latest = Math.max(-1, ...events.map(event => event.seq ?? 0))
-        if (latest !== newest) { newest = latest; quietSince = Date.now() }
-        const replies = events.filter(event => event.event_name === 'message.assistant' && (event.seq ?? 0) >= from && !pushed(event) && replyText(event))
+        const replies = events.filter(event => event.event_name === 'message.assistant' && (event.seq ?? 0) >= from && !pushed(event) && (replyText(event) || !event.payload?.status))
           .sort((a, b) => (a.seq ?? 0) - (b.seq ?? 0))
+        // A new event of any kind and a change of a reply's status, such as its end, restart the quiet.
+        const now = [Math.max(-1, ...events.map(event => event.seq ?? 0)), ...replies.map(event => event.payload?.status)].join()
+        if (now !== seen) { seen = now; quietSince = Date.now() }
         const writing = replies.some(event => !event.payload?.status)
         // The answer so far stays a candidate: `history` gives the last 20 events, and a report may no longer be among them.
         const finished = [answer, ...replies.filter(event => event.payload?.status)]
@@ -141,7 +142,7 @@ async function museTurn(o: { credential: string; account: { command: string; wai
           if (noReport) throw withoutReport()
           break
         }
-        const pause = settled ? QUIET_READ_MS : Math.min(5, o.account.settleSeconds) * 1000
+        const pause = settled ? QUIET_READ_MS : Math.max(1, Math.min(5, o.account.settleSeconds)) * 1000
         await new Promise(resolve => setTimeout(resolve, Math.min(pause, left)))
       }
       kept.text = replyText(answer)
