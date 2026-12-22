@@ -161,8 +161,8 @@ standard one, else the row's `model`, with the Account's token and config direct
 in an empty directory under `root` that is removed afterwards, limited to 60
 seconds. It gives the reading; `signed-out` for an unset credential or HTTP 401;
 `quota` with the reading for HTTP 429; and nothing for anything else. It costs one
-small turn at the economy model, at most every 10 minutes for each Account while
-Works are routed ([routing](../work/README.md#routing)). The Worker on the
+small turn at the economy model each time routing finds what it knows of the
+Account stale ([routing](../work/README.md#routing)). The Worker on the
 operator's own login is not asked.
 
 The Claude Code Worker's `secrets()` resolves its Account's `tokenRef` at each call

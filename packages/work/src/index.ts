@@ -48,7 +48,7 @@ const configSchema = z
           .strict(),
       )
       .default([]),
-    /** An Account whose quota is used this far (percent, in any window) takes no step until the window resets. */
+    /** An Account whose quota is used this far (percent, in any window) takes no step until the window resets or a later reading is under it. */
     quotaCeilingPercent: z.number().min(1).max(100).default(80),
   })
   .strict()
@@ -87,6 +87,8 @@ function workIdOf(key: string): string {
 /** How long what routing learned about a Worker's quota is fresh. */
 export const SETTLE_INTERVAL_MS = 1_000
 export const QUOTA_TTL_MS = 10 * 60_000
+/** How long what routing learned about a Worker over the ceiling is fresh: a provider can give quota back before the reset it announced, and asking can cost a small prompt. */
+const OVER_TTL_MS = 30 * 60_000
 /** How long a Worker whose service answered overloaded takes no step. */
 const REST_MS = 10 * 60_000
 /** When an Account failed as out of quota and gave no reading with a window at the ceiling: its window is taken as full for this long. */
@@ -263,8 +265,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (!worker.quota) return false
       const entry = known.get(worker.ref)
       if (!entry) return true
-      const { state, until } = rank([worker]).states[worker.ref]!
-      if (state === 'over' && until !== undefined) return now >= Date.parse(until)
+      // The state its knowledge gave when it was learned: a window that has reset since then no longer counts as over now.
+      const { state, until } = rankByHeadroom([{ ref: worker.ref, used: 0, ...entry }], ceiling, entry.at).states[worker.ref]!
+      if (state === 'over') return now - entry.at >= OVER_TTL_MS || (until !== undefined && now >= Date.parse(until))
       return now - entry.at >= QUOTA_TTL_MS
     })
     await Promise.all(
