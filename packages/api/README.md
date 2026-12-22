@@ -13,6 +13,7 @@ generated from this table, so the two always offer the same operations. Built on
 | `host.status` | No | Whether the Host is ready, the rows its Profile mounted, how many Works it holds, and its Schedules with next times, last Work status, retry flag, reason and optional trouble list, plus `settings.pendingRestart` for row edits awaiting a restart and `settings.reason` for a refused settings edit. |
 | `work.submit` | Yes | Admits a Work: `task` (an object matching its Workflow), `workflow` (`development` by default, or `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering`), `tier` (`economy`, `standard` or `frontier`), `reports` (how many reports a `research` asks for), `key`. Development requires `repository`, with optional `ref` (default `HEAD`); its receipt names the exact base. Investigate and engineering also require an approved `repository`, pin `ref` (default `HEAD`) and read its files, with the tree shown as `source` and no base in its receipt. Research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest checks a report given in its Task against its sources. Brainstorm, research, attest and sort refuse `repository` and `ref`, accept an optional approved workspace name as `project` for its Memory, and have no base in their receipts; a `research` Task with `round` needs that `project`, and the Host posts its result on the round's pull request. The same request again returns the same Work with `duplicate: true`. |
 | `work.show` | No | One Work by its ID: status, the tier it was submitted with, what it waits for, its steps and Attempts (including each change Attempt’s criterion `report`), its Project name when pinned, the candidate or text `result`, the Check result, the integration and the events. A prose Work has no repository, base, candidate or Check Verdict; an investigate Work shows the tree it reads as `source`; each Attempt names its text Artifact as `output`, and the last step's output is the Work's `result`, with `integration.state: none`. |
+| `work.wait` | No | A wait of at most 20 seconds for a Work’s ID, status and optional reason; the command line repeats calls up to its own limit. See [waiting](../../docs/operations/work-and-clients.md#wait-for-a-work). |
 | `work.publish` | Yes | Tries the publication of a finished Work again, returning the Work with its publishing outcome: the draft pull request of a candidate that passed its Check, the comment of a review, or the comment of a research Work on the pull request of its round. |
 | `work.list` | No | The Works, newest first, [in pages](#lists-in-pages): of each its ID, `status`, `title` (of its Task), `workflow` (the ID of its Workflow), `project` when it has one, `repository` when it changes one, `admittedAt`, and the `reason` of one that ended with a reason. |
 | `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host, and what became of the due times of each Schedule (`dueTimes`); `since` and `until` (times) bound the period by admission, and nothing is stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
@@ -67,9 +68,11 @@ the code at `_meta["system/errorCode"]`. The command line prints it on stderr.
 | Status | Meaning |
 | --- | --- |
 | 0 | Done. |
-| 1 | The operation failed with any code but `not_connected`. |
+| 1 | The operation failed with any code but `not_connected`. `work wait` ends with `not_answering` only if no call was answered before its limit. |
 | 2 | Usage: the command line cannot send this (an unknown operation or flag, a missing or unusable value). The message names the valid operations or flags. |
-| 3 | Not connected. |
+| 3 | Not connected. A Host that stops ends a waiting command this way. |
+| 4 | The Work being waited for failed. |
+| 5 | The limit of a wait passed while the Work still ran. |
 
 ### Lists in pages
 
@@ -86,8 +89,8 @@ caller that needs every Work.
 
 | File | What it is |
 | --- | --- |
-| `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
-| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
+| `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params, signal?)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
+| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A handler’s abort signal ends when its connection closes or the server stops. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
 In code an error is an `ApiError` with one of the [codes](#errors); the transport
 raises `not_connected` and `not_answering`.

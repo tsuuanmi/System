@@ -17,6 +17,7 @@ const handlers: Handlers = {
   'work.show': ({ work }) => {
     throw new ApiError('not_found', `no Work ${work}`)
   },
+  'work.wait': ({ work }) => ({ id: work, status: 'running' }),
   'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
     'work.list': () => ({ works: [] }),
     'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }),
@@ -38,7 +39,7 @@ async function withHost(t: TestContext): Promise<string> {
 test('initialize tells the client when to use System, which Workflow takes which work and how to read a Work, and tools/list describes every operation from the table', async (t) => {
   const c = await connect(t, await withHost(t))
   assert.equal(c.initialized.serverInfo.name, 'system')
-  for (const phrase of ['work_show', 'work_submit', 'artifact_read', 'unverified', 'not connected', 'system <operation>', 'no candidate and no Check', 'result names the Artifact']) assert.ok(c.initialized.instructions.includes(phrase), phrase)
+  for (const phrase of ['work_wait', 'work_show', 'work_submit', 'artifact_read', 'unverified', 'not connected', 'system <operation>', 'no candidate and no Check', 'result names the Artifact']) assert.ok(c.initialized.instructions.includes(phrase), phrase)
   assert.match(c.initialized.instructions, /^Use System /, 'a client may show only the start, so the choice comes first')
   for (const workflow of operations['work.submit'].params.shape.workflow.unwrap().options) assert.match(c.initialized.instructions, new RegExp(`^- ${workflow}: \\S`, 'm'), `no line says which work goes to ${workflow}`)
   assert.ok(c.initialized.instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${c.initialized.instructions.length}`)

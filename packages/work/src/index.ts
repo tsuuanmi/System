@@ -60,6 +60,7 @@ export interface WorkService extends Registry {
   /** Admit a Work, or find the one this request already admitted. */
   submit(params: Params<'work.submit'>): Promise<Receipt>
   show(id: string): WorkView | undefined
+  wait(id: string, seconds: number, signal?: AbortSignal): Promise<Result<'work.wait'>>
   inspect(id: string): Promise<WorkView | undefined>
   publish(id: string): Promise<WorkView>
   /** A page of the Works, newest first, each with the title of its Task. */
@@ -213,9 +214,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const open = new Set(table.keys())
   /** The running Attempts, kept until a record or the Workers change: the lane asks for them for each Worker and each move. */
   let active: { of: readonly Worker[]; list: ReturnType<typeof listAttempts> } | undefined
+  /** Who waits for the end of a Work: `append` wakes them once that end is recorded. */
+  const waiters = new Map<string, Set<() => void>>()
   const append = async (id: string, event: Exclude<WorkEvent, Admitted>): Promise<void> => {
     await table.update(id, (record) => ({ ...record, events: [...record.events, event] }))
     active = undefined
+    if (event.type === 'terminal') for (const wake of waiters.get(id) ?? []) wake()
   }
   const add = async (record: WorkRecord): Promise<void> => {
     await table.put(record.id, record)
@@ -1121,6 +1125,31 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const done = () => void admitting.delete(admission)
       admission.then(done, done)
       return admission
+    },
+    async wait(id, seconds, signal) {
+      const outcome = (): Result<'work.wait'> => {
+        const work = state(id)
+        if (!work) throw new ApiError('not_found', `this Host holds no Work ${id}`)
+        const { status, reason } = work.view
+        return { id, status, ...(reason === undefined ? {} : { reason }) }
+      }
+      const current = outcome()
+      if (current.status !== 'running' || signal?.aborted || stopping.signal.aborted) return current
+      return new Promise(resolve => {
+        const cancelled = AbortSignal.any([stopping.signal, ...(signal ? [signal] : [])])
+        const listeners = waiters.get(id) ?? new Set<() => void>()
+        waiters.set(id, listeners)
+        const wake = () => {
+          clearTimeout(timer)
+          listeners.delete(wake)
+          if (!listeners.size) waiters.delete(id)
+          cancelled.removeEventListener('abort', wake)
+          resolve(outcome())
+        }
+        const timer = setTimeout(wake, Math.min(seconds, 20) * 1000)
+        listeners.add(wake)
+        cancelled.addEventListener('abort', wake, { once: true })
+      })
     },
     show(id) {
       const work = state(id)
