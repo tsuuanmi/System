@@ -28,14 +28,19 @@ Done when you can name each Work in flight, each pull request and what it waits 
 | A question for a repository's own files | An `investigate` Work |
 | A report written elsewhere, to be checked | An `attest` Work |
 | Ideas or a choice between candidates | A `brainstorm` Work |
+| The pull request of a Work, to be read by a Worker that did not write it | A `review` Work |
 
-Every new change to code or documents goes to a Work, a repair too: you write the
-Task, prove the result and ask the operator for the approvals that are theirs. By
-hand, because no Work can do it yet, you do only:
+Every kind of work with a fitting Workflow goes to System as a Work, whatever its kind,
+a repair too: you write the Task, prove the result and ask the operator for the approvals
+that are theirs. What you do to carry this loop is not such work: reading the live state, a
+diff or a file to write a Task or prove a result, and answering the operator. These stay by
+hand, because no Work can do them yet:
 
 - merging ([step 6](#6-merge)), a release and any step on the installed Host ([`release`](../release/SKILL.md), [setup guide](../../../docs/operations/setup.md));
-- a step with a real Account or login;
-- a change already begun by hand before this rule, which holds from 2026-12-22.
+- a step with a real Account or login.
+
+Other work with no fitting Workflow is also done by hand: write the gap down in
+`HANDOFF.md`, so that a Workflow can be added when the same gap is met twice.
 
 A fix that System itself needs before it can carry any Work may also be made by hand,
 and so may a change the operator agrees to after [repeated failure](#4-follow-it).
