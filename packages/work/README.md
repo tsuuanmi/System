@@ -300,6 +300,9 @@ Checks of Works on the same repository. Branch creation stays inside the
 controller's lane, serializing writes to shared refs. Only that lane appends
 events: it reads the record, chooses, records dispatch, and awaits Worker, Check
 and publishing execution outside the lane. Their outcomes return to the lane.
+An admission creates its record itself, so it does not wait for the lane, which
+may be asking a Worker for its quota. Admissions read repositories and the git
+host side by side and record one at a time, so one key makes one Work.
 Ownership comes from records and active execution in this process, with no second
 ledger. `waiting` names what is full: `a slot: n of m taken`,
 `an Account: <login> runs k of k Attempts`, or `a Check: k of k running`.
