@@ -9,13 +9,13 @@ description: Use before adding, changing or retiring a Schedule or a Question, a
 
 Name what this Topic watches or decides. Keep a watch Topic open while System
 depends on what it watches; close a decision Topic when its decision is taken.
-A Schedule is used in one of two ways:
+Name a Schedule's Question files by where their results go:
 
-- One Topic, its Questions numbered as `NN-slug.yml`. To post its results on a
+- Results that [go to files](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator):
+  `<topic>--<question>.yml`, for one Topic or several.
+- Otherwise one Topic, numbered as `NN-slug.yml`. To post its results on a
   pull request, follow
   [research on a Round](../../../docs/operations/work-and-clients.md#follow-research-on-a-round).
-- Several Topics, its Questions named `<topic>--<question>.yml`, with results
-  that [go to files](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator).
 
 ## Write a research Question
 
@@ -110,7 +110,7 @@ Check the expression first:
 systemd-analyze calendar '<expression>'
 ```
 
-Start research Topics every three hours, offset by an hour so two do not fire
+Start research Schedules every three hours, offset by an hour so two do not fire
 together. Start brainstorm every six hours (`*-*-* 0/6:30:00`): an hourly
 brainstorm repeated itself. Change the cadence when answers show a need,
 not for spare runs.

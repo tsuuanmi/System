@@ -56,8 +56,8 @@ Commit settings and Question changes as described in
 [Keep the Host home under version control](setup.md#keep-the-host-home-under-version-control).
 
 A Schedule is a Coordinator under rules the operator approved beforehand. The
-Host's [`schedule` row](../../packages/schedule/README.md) asks one Topic's Questions
-in order, for one Project, through the same admission as `work.submit`.
+Host's [`schedule` row](../../packages/schedule/README.md) asks one Topic's Questions,
+or those of several Topics, in order, for one Project, through the same admission as `work.submit`.
 
 **Declare.** In `<Host home>/cordis.patch.yml`, set the row's whole configuration:
 
