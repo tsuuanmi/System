@@ -78,8 +78,15 @@ repository at a pinned commit. Both take a Task with required `title` (one line)
 
 For `research`, give Accounts the capabilities `research.investigate` and
 `research.synthesis` whose Workers can open pages: today the website Workers.
-Every provider with an Account that offers `research.investigate` writes one report,
-and at least two must: to add a source or take one away, change that capability, not the Workflow.
+By default every provider with an Account that offers `research.investigate` is asked for one report, and at least two reports are asked for:
+to add a source or take one away, change that capability, not the Workflow. To choose how many reports a research asks
+for, add `--reports <number>`, from 2, or set `reports` in a [Schedule](execution-and-portability.md#schedule-as-a-coordinator).
+Each report comes from another Account, of a provider not used yet as long as one can work, then of one already used; an
+Account that is out of quota, signed out or overloaded is replaced by the next ([how lanes are filled](../../packages/work/README.md#lanes)).
+Asking for more than there are able Accounts does not fail the Work: its `reason` says how many are missing.
+At least two reports by different Accounts are needed: with fewer Accounts the Host refuses the Work, and with fewer
+reports the Work fails and says how many there were. Different providers are preferred, not required: when all reports
+are by one provider, the Work's `reason` and its comment on a [round](#follow-research-on-a-round) say so and name it.
 To keep one Account writing the synthesis and have another step in when it cannot, name `research.synthesis`
 under `standby` on the second website Account ([settings](../../packages/website/README.md#the-rows)).
 System grants no extra tools to an Account ([Runtime tools](../../packages/runtime/README.md)).
@@ -102,7 +109,7 @@ Read either kind's last text Artifact through `work.show`'s `result` and `artifa
 Both reports open with what the sources support for `decides`, then an `Evidence:`
 line (`found`, `partly found` or `not found`), and close with `Findings`: proposals
 resting on supporting passages, or that no change is suggested. No program reads these lines.
-For research, the synthesis reads every provider's report with their citation blocks and
+For research, the synthesis reads every report, named by the Account that wrote it, with its citation block and
 keeps the found passages of the claims it keeps by label; a deterministic `quotations` step writes each
 passage and its address in its place. The deterministic
 [citation Workers](../../packages/verification/README.md#citation-workers) fetch public
@@ -126,7 +133,7 @@ Research on one Topic, asked by a Schedule one Question a Work, is followed on o
 Coordinator opens the round as any pull request to the workspace's base (for example one that holds the topic and its
 Questions) and gives its number as `round` in the Topic's [Schedule settings](execution-and-portability.md#schedule-as-a-coordinator), with `project` naming a workspace that has a
 `pullRequest` destination. Its Questions go in `<Host home>/projects/<project>/schedules/<name>/`; the Host writes the Round into each Task. For a hand submission, put `round` in the submitted Task. The Host refuses a round without either, and a `round` that is not the number of a pull request, written as digits or as a number. When a Work succeeds, the Host posts its stored result as one comment on that pull request: the first
-line names the Work and the research version, the list gives the Artifact IDs of the Task, each step's output and the
+line names the Work and the research version, the list gives the Artifact IDs of the Task, each step's output with who wrote it (a citation note also says whose report it is for) and the
 result, which `system artifact read --artifact <id>` opens on the Host that ran the Work. The comment refers to no issue, pull request or discussion of any project, so it adds nothing to their pages: an address is shown as code, and a short form such as `owner/name#12` makes the Host post the result as written in a fence. A result too long for a comment is cut at a line end after a note that names its Artifact. `work show` gives the
 comment's address; if the pull request was closed, reopen it and run `system work publish --work <id>`. The Host
 opens no pull request, commits nothing and never merges it: read it for its findings. Its Works are counted under
