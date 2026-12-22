@@ -76,8 +76,8 @@ in order, for one Project, through the same admission as `work.submit`.
 
 The Project must be an approved workspace of this Host. `round`, `tier` and `reports` are
 optional; a Round needs the Project's pull request destination, and `reports` is [how many reports](work-and-clients.md#ask-for-research)
-each research asks for. An edited number holds from the next Firing; a retry keeps the number of its first try. Use one Schedule
-per Topic. A Schedule name is unique, 1 to 40 lowercase letters or digits with
+each research asks for. An edited number holds from the next Firing; a retry keeps the number of its first try.
+A Schedule name is unique, 1 to 40 lowercase letters or digits with
 single hyphens. Unknown keys, duplicate names and missing `name`, `project`,
 `workflow` or `at` refuse the row with the Schedule named. Settings are read at
 Host startup and the running Host applies edits to the `schedule` row's config

@@ -7,11 +7,15 @@ description: Use before adding, changing or retiring a Schedule or a Question, a
 
 ## Give the Topic a purpose
 
-Name what this Topic watches or decides. Plan one Schedule and one Round for it.
-Keep a watch Topic open while System depends on what it watches; close a decision
-Topic when its decision is taken. Follow
-[research on a Round](../../../docs/operations/work-and-clients.md#follow-research-on-a-round)
-to connect them.
+Name what this Topic watches or decides. Keep a watch Topic open while System
+depends on what it watches; close a decision Topic when its decision is taken.
+A Schedule is used in one of two ways:
+
+- One Topic, its Questions numbered as `NN-slug.yml`. To post its results on a
+  pull request, follow
+  [research on a Round](../../../docs/operations/work-and-clients.md#follow-research-on-a-round).
+- Several Topics, its Questions named `<topic>--<question>.yml`, with results
+  that [go to files](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator).
 
 ## Write a research Question
 
@@ -44,7 +48,7 @@ Refresh them at each reuse: ten answers can otherwise rest on two-day-old figure
 
 ## Try and order Questions
 
-Use `NN-slug.yml` names to show the sequence; number them by the [rotation rules](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator).
+File names set the sequence, by the [rotation rules](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator).
 Try each new Question once by hand before admitting it to a Schedule
 ([how](../../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)):
 does the answer address the decision, cite the named sources and expose what would
