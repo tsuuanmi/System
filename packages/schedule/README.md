@@ -25,12 +25,11 @@ The Task must be a YAML map. A Schedule's `round` is written into its Task as di
 a file that holds `round` beside the Schedule's is refused for that Firing.
 Without a Schedule round, the Task's own round passes through.
 
-The running Host reads `cordis.patch.yml` every half second and applies changes
-only to the `schedule` row's config: cadence changes, additions and removals need
+The running Host applies changes to the `schedule` row's config from
+`cordis.patch.yml`: cadence changes, additions and removals need
 no restart or command and do not interrupt a running Work. A removed Schedule's
-state file stays in place. Other rows, and changes to a row's identity or lifecycle
-settings, wait for a restart. `host.status.settings.pendingRestart` names those
-rows; `settings.reason` names a refused edit. Invalid YAML or an invalid Schedule
+state file stays in place. The [host package](../host/README.md#edits-while-the-host-serves)
+says which other edits apply live; `host.status.settings.reason` names a refused edit. Invalid YAML or an invalid Schedule
 config leaves the active Schedules running; fixing the file clears the reason.
 If reconciliation fails, the Host restores the active config and restarts its
 Schedules, including when the same service remains mounted.
@@ -99,6 +98,44 @@ and refused admission errors are tried at the next Firing. A successful calendar
 reason; successful admission clears a Question or admission reason. To start over,
 use a new name: an existing name's firing keys still find its Works.
 
+## The Schedule case
+
+[`cases/schedules.yml`](../../cases/schedules.yml) declares the seven limits and
+its commands. Each command installs the dependencies, with the install's output
+on stderr, so it runs in a fresh checkout. From the repository root, after the
+install, run `node packages/schedule/bin/measure.ts` with `SYSTEM_HOME`
+pointing at the serving Host and `SYSTEM_SINCE` and `SYSTEM_UNTIL` holding
+ordered ISO times. Its last stdout line is one JSON object: each limit has
+`value` and `source`, or `unknown` and a reason. It uses only `work.report`
+through the client contract and changes nothing on that Host. It never opens the
+database or creates measurement storage.
+
+| Limit | Measurement |
+| --- | --- |
+| `unanswered` | Percent of ended Questions whose first Work failed and whose retry failed or never existed; at most 2. |
+| `first-failure` | Percent of ended Questions whose first Work failed, including a successful retry; at most 5. |
+| `unreported` | Missed or overrun Firings with no report; at most 0. Unknown: current `host.status` trouble is not a complete period history of Firings and reports. |
+| `duration-p95` | Pooled nearest-rank p95 of Schedule Work admission-to-terminal duration, in minutes; at most 30. Running Works are excluded. |
+| `growth` | Host home growth in GB per day; at most 1. Unknown: the Host keeps no size snapshots at the window boundaries. |
+| `recovery` | Seconds from an unexpected Host kill until ready; at most 60. The faults command returns unknown until the fault exercise exists. |
+| `lost-or-twice` | Schedule Works lost or run twice after that kill; at most 0. The faults command returns unknown until the fault exercise exists. |
+
+The window is an admission cohort, not a historical snapshot: a later call may
+observe a retry settling a Question. The
+[report](../../docs/operations/work-and-clients.md#read-the-report) defines
+cohort and pending counts. With no ended Questions the two percentages are
+unknown, and without ended Schedule Works duration is unknown. The source of
+each percentage, or its reason, states how many Questions ended, how many are
+still pending in the window and how many of those have a failed first Work.
+A pending Question is in neither percentage. A failed first Work without a retry
+counts as ended, failed first and unanswered once a first Work of a later Firing
+of the same Schedule exists, even outside the window; until then it stays pending.
+This includes a retry refused admission, a changed Project or a removed Schedule.
+The duration source states how many ended Works it covers and how many Schedule
+Works still run. With no Host answering all five measurements are unknown.
+Ordinary Works and replays enter none of these figures. `node packages/schedule/bin/faults.ts` is the case's
+placeholder; it performs no fault and returns unknown for both fault limits.
+
 ## Tests
 
 `node --test packages/schedule/tests/schedule.test.ts` controls the clock and
@@ -108,3 +145,6 @@ CLI. That Host carries a Firing to a successful Work of its named Project while
 serving another Schedule's reason. Its settings fixture injects a pre-apply
 reconcile failure, observes that invalid edits stop and reconcile nothing, and
 holds an admission receipt across a cadence edit to check the Work and position.
+
+`tests/measure.test.ts` checks the case and absent-Host output. The real Host
+measurement is exercised in `packages/host/tests/work.test.ts` alongside prose Works.

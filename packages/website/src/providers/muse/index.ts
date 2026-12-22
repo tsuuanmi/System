@@ -14,8 +14,16 @@ import { websiteRow, type Kept } from '../../row.ts'
 export const name = 'muse-website'
 export const inject = ['work', 'credentials']
 
-/** Linux refuses a single argument longer than this, and the text is one argument of `send`. */
-const ARGUMENT_LIMIT = 128 * 1024 - 1
+/**
+ * muse-cli sends a text as one Noise message, of at most 65,535 bytes. Read in muse-cli 0.3.35: `send` writes the
+ * text into JSON with Python's `json.dumps`, then wraps that in an ApplicationRequest, a ServiceFrame, a
+ * ServiceRequest and a NoiseTransportFrame, and splits nothing. Those four messages, built from its descriptor
+ * files around a text, added 291 bytes with the IDs a turn has (node_id 16 characters, session_id 36) and 431
+ * with a node_id of 64 and a session_id of 128. 1,024 bytes are left for them.
+ */
+const SEND_LIMIT = 65_535 - 1024
+/** The bytes a text takes in that JSON: all but printable ASCII is escaped, `é` as `\u00e9`, a newline as `\n`. */
+const sentBytes = (text: string) => text.replace(/[^ -~]|["\\]/g, one => '"\\\b\t\n\f\r'.includes(one) ? '\\n' : '\\u0000').length
 const DELETE_RETRY_MS = 3_000
 /** After login and quota failures are classified, other gateway 4xx refuse the request except timeouts and conflicts. */
 const REQUEST_REFUSED = /^usage:|gateway status=4(?!08|09)\d\d/im
@@ -35,6 +43,7 @@ const row = websiteRow({
 })
 export type MuseConfig = z.input<typeof row.schema>
 export const museWorkers = row.workers
+export const rowWorkers = row.rowWorkers
 export const apply = row.apply
 
 interface Ran { code: number | null; stdout: string; stderr: string }
@@ -49,7 +58,8 @@ const pushed = (event: Event) => {
 }
 
 async function museTurn(o: { credential: string; account: { command: string; waitSeconds: number; settleSeconds: number }; text: string; signal: AbortSignal }, kept: Kept): Promise<void> {
-  if (Buffer.byteLength(o.text) > ARGUMENT_LIMIT) throw new WebsiteError('the prompt is longer than one command-line argument can carry; nothing was sent')
+  const size = sentBytes(o.text)
+  if (size > SEND_LIMIT) throw new WebsiteError(`the text is too long for Muse: ${size} bytes as muse-cli sends it (${Buffer.byteLength(o.text)} bytes of UTF-8), at most ${SEND_LIMIT}; nothing was sent`, 'too-long')
   // The login lives only in a home of this turn, readable by the Host's user alone, and goes with it.
   const home = await mkdtemp(join(tmpdir(), 'system-muse-'))
   try {

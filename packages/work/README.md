@@ -277,8 +277,8 @@ an earlier Host.
 The controller's lane visits unfinished Works oldest first and starts every move
 that can start now. It leaves blocked Works waiting and goes on, even with one
 Slot. When two Works wait for the same resource, the older gets it. Steps of one
-Work remain in sequence. Among available capable Workers it chooses the one whose login runs the fewest Attempts, then the most
-Headroom; it does not wait for a better busy Worker. `Worker.login` names the
+Work remain in sequence. Among available capable Workers it chooses the one whose login runs the fewest Attempts, then by
+[Routing](#routing)'s order; it does not wait for a better busy Worker. `Worker.login` names the
 login, defaulting to the Worker's `ref`. `Worker.concurrency` limits its running
 Attempts, defaulting to 1. Workers sharing a login share the smallest of their
 limits. A full login is not asked for quota. The Runtime rows and the website rows
@@ -335,6 +335,21 @@ The bound is one reopening per step, read from its recorded Attempts. A second
 reason (no Verdict for a Check). Other failures still end the Work. A stored
 terminal event stays terminal. Publishing follows only a successful Work's final
 candidate, once, as described above.
+
+#### Replacing Workers
+
+`replaceWorkers(change)` runs a change that takes Workers out and registers others as
+one step. The Host uses it to apply an [edit of a Worker row](../host/README.md#edits-while-the-host-serves).
+
+- Until the change ends, `worker.list` and admission see the Workers from before it, and a
+  ready Worker step waits: `waiting` is `the Workers: an edit of their settings is being applied`.
+- A running Attempt goes on with the settings it started with, also when its Account is
+  removed. It is recorded, holds its Slot, counts against its login's limit if that login is
+  listed again, and is cancelled when the Host stops.
+- The Quota reading, a rest, a sign-out and the last use are kept for a `ref` that keeps its
+  login, and forgotten for any other. A new login under an old `ref` starts unasked.
+- Publishing goes on refusing text that holds a credential of a removed Account, until the
+  Host restarts, while `secrets()` still finds that credential.
 
 ## Workflows
 
@@ -522,9 +537,16 @@ review is no Verdict.
 
 A Worker step asks for its capability, and for `tier.<name>` as well when the Work
 was submitted with a `tier`. Of the registered Workers that offer all of them, the
-step goes to the one whose login runs the fewest Worker Attempts at that moment (a Check is not counted; Workers that share a login count together), and among those to the one with the most **headroom**: 100 minus the share used of its
-fullest window in the last Quota reading, so the worse window decides. Equal
-headroom goes to the one used least recently, then to the one registered first.
+step goes to the one whose login runs the fewest Worker Attempts at that moment (a Check is not counted; Workers that share a login count together).
+
+Among those, a Worker under the ceiling whose weekly window (`seven_day` in the last
+Quota reading) resets within the next 48 hours comes first, the soonest reset first:
+what is left of a week is lost when it resets, and choosing by what is left alone
+would prefer a week that has just begun. The others, and equal resets, go by the most
+**headroom**: 100 minus the share used of the fullest window in the reading, so the
+worse window decides. Equal headroom goes to the one used least recently, then to the
+one registered first. A reading with no `seven_day` window, or whose `seven_day`
+window has no reset time or one that has passed, gives no preference for its week.
 
 A Worker may offer a capability only as a **stand-by** (`standby` on the Worker port, beside
 `capabilities`; the [website rows](../website/README.md#the-rows) have the setting). A
@@ -557,12 +579,15 @@ stale like any other; a Worker that cannot be asked is taken as signed out for t
 10 minutes and is then tried again. A Worker that cannot say gives no reading and stays blind.
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
-(`quota`), its login is refused (`signed-out`), or the service behind it is
+(`quota`), its login is refused (`signed-out`), the step's text is longer than it can
+send (`too-long`, as the [Muse row](../website/README.md#muse) reports), or the service behind it is
 overloaded or down (`overloaded`: a server fault, a timeout, a failed connection or a client
 command that got no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
 Out of quota makes the Worker `over` whatever its reading said: the reading of the
 result when it has a window at the ceiling, else one full window that resets in
-5 hours. Overloaded makes it `resting` for 10 minutes and keeps its reading. The step is open again and goes to the next Worker that has not tried it.
+5 hours. Overloaded makes it `resting` for 10 minutes and keeps its reading. Too long
+changes nothing about the Worker: it takes the next step whose text fits. The step is open again and goes to the next Worker that has not tried it;
+after `too-long`, to no Worker of the same [provider](#routing), because every Account of a provider has the same limit.
 The Work is not submitted again, and each Attempt stays in the record with its
 Worker. Any other failure of a Worker ends the Work.
 
@@ -570,6 +595,9 @@ When registered Workers are exhausted and none is busy, the Work fails and
 its reason names each Worker and why, for example
 `step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`;
 an Attempt that ended overloaded is `(overloaded)`, and a Worker still resting is `(resting after an overloaded answer until <time>)`.
+An Attempt that ended `too-long` is the Worker's own reason in the parentheses, for example
+`muse-website/1 (the text is too long for Muse: 70102 bytes as muse-cli sends it (68626 bytes of UTF-8), at most 64511; nothing was sent)`,
+and another Worker of that provider is `muse-website/2 (the text is too long for muse-website, as muse-website/1 said)`.
 Nothing waits for a reset. With no capable Worker registered the step waits for one.
 A `review` step passes over any Worker whose login wrote the change under review.
 

@@ -345,10 +345,47 @@ test('brainstorm and research Works store their final texts and supply the earli
   await serve(t, home)
   const client = await connect(t, home)
   const texts = { 'idea-a': 'First proposal.', 'idea-b': 'Second proposal.', synthesis: '# Choose the first\nStart small.' }
-  const submitted = await client.call('work_submit', { workflow: 'brainstorm', task: { title: 'Choose a course.', goal: `Choose a course.\nFAKE ${JSON.stringify({ mode: 'text', texts })}`, context: 'Evaluate costs.', constraints: ['Choose one.'] } })
+  const measure = (since = '2000-01-01T00:00:00Z', until = '2100-01-01T00:00:00Z') => {
+    const run = spawnSync(process.execPath, [resolve('packages/schedule/bin/measure.ts')], {
+      env: { ...environment(home), SYSTEM_SINCE: since, SYSTEM_UNTIL: until }, encoding: 'utf8', timeout: 10_000,
+    })
+    assert.equal(run.status, 0, run.stderr)
+    return JSON.parse(run.stdout.trim().split('\n').at(-1)!)
+  }
+  const empty = measure()
+  for (const id of ['unanswered', 'first-failure', 'duration-p95']) assert.ok(empty[id]?.unknown, id)
+  const submitted = await client.call('work_submit', { key: 'schedule/case/0', workflow: 'brainstorm', task: { title: 'Choose a course.', goal: `Choose a course.\nFAKE ${JSON.stringify({ mode: 'text', texts })}`, context: 'Evaluate costs.', constraints: ['Choose one.'] } })
   assert.equal(submitted.isError, undefined, JSON.stringify(submitted.content))
   const view = await finished(home, submitted.structuredContent.work)
   assert.equal(view.status, 'succeeded', view.reason)
+  for (const [key, mode] of [
+    ['schedule/case/1', 'exit3'], ['schedule/case/1/retry', 'text'],
+    ['schedule/case/2', 'exit3'], ['schedule/case/2/retry', 'exit3'],
+    ['schedule/case/3', 'exit3'], // no retry is recorded: the Question stays pending
+  ]) {
+    const receipt = await call(socketPath(home), 'work.submit', {
+      key, workflow: 'brainstorm', task: { title: key, goal: `FAKE ${JSON.stringify({ mode, texts })}` },
+    })
+    const ended = await finished(home, receipt.work)
+    assert.equal(ended.status, mode === 'text' ? 'succeeded' : 'failed', ended.reason)
+  }
+  const otherSchedule = await call(socketPath(home), 'work.submit', {
+    key: 'schedule/daily-watch/0', workflow: 'brainstorm', task: { title: 'Another Schedule', goal: `FAKE ${JSON.stringify({ mode: 'text', texts })}` },
+  })
+  await finished(home, otherSchedule.work)
+  const measured = measure()
+  for (const id of ['unanswered', 'first-failure']) {
+    assert.equal(measured[id].value, id === 'unanswered' ? 25 : 50, 'percentages use ended Questions summed across Schedules')
+    assert.match(measured[id].source, /work.report/)
+    assert.match(measured[id].source, /4 Questions ended and 1 still pending in the window; 1 failed first Works still pending/)
+  }
+  const cohort = await call(socketPath(home), 'work.report', {})
+  assert.equal(measured['duration-p95'].value, cohort.scheduleDuration.p95Ms! / 60_000, 'duration is measured in minutes')
+  assert.match(measured['duration-p95'].source, /7 ended Works; 0 Schedule Works still running/)
+  assert.match(measured['duration-p95'].source, /work.report/)
+  assert.ok(measured.unreported.unknown && measured.growth.unknown)
+  const outside = measure('1900-01-01T00:00:00Z', '1901-01-01T00:00:00Z')
+  assert.ok(outside.unanswered.unknown && outside['duration-p95'].unknown)
   await assert.rejects(call(socketPath(home), 'work.publish', { work: view.id }), /candidate.*passed/)
   assert.deepEqual([view.candidate, view.check, view.integration], [undefined, undefined, { state: 'none' }])
   assert.ok(view.result)
@@ -796,4 +833,91 @@ test('a backup refuses a damaged attachment and a second run, keeps the newest n
     assert.equal(failed.stdout, '')
     assert.deepEqual(tree(to), kept, 'nothing is added, and every older backup stays')
   }
+})
+
+test('an edit of a Worker row adds, changes and removes Accounts while the Host serves, keeps the running Attempt, and a refused row keeps its Workers', { timeout: 120_000 }, async t => {
+  const one = { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE' }
+  const two = { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO' }
+  const { dir, home, repo } = site(t, [one], 3)
+  const path = join(home, 'cordis.patch.yml')
+  const boot = JSON.parse(readFileSync(path, 'utf8'))
+  const save = (accounts: object[], ...others: object[]) => writeFileSync(path, JSON.stringify([boot[0], { id: 'claude-code', config: { ...boot[1].config, accounts } }, ...others]))
+  const tokens = (...names: string[]) => writeFileSync(join(home, '.credentials.yaml'), `version: 1\nrefs:\n${names.map(name => `  ${name}: value-of-${name}\n`).join('')}`, { mode: 0o600 })
+  tokens('TOKEN_ONE')
+  const child = await serve(t, home)
+  const refs = async () => (await call(socketPath(home), 'worker.list', {})).workers.map(worker => worker.ref).filter(ref => !ref.startsWith('citations/') && !ref.startsWith('program/')).sort()
+  const settings = async () => {
+    const status = await call(socketPath(home), 'host.status', {})
+    assert.equal(status.pid, child.pid)
+    assert.equal(status.ready, true)
+    return status.settings!
+  }
+  async function until(holds: () => Promise<boolean>, what: string) {
+    for (const deadline = Date.now() + 10_000; !(await holds());) {
+      assert.ok(Date.now() < deadline, `${what}: ${JSON.stringify([await refs(), await settings()])}`)
+      await new Promise(done => setTimeout(done, 50))
+    }
+  }
+  const lists = (...wanted: string[]) => async () => JSON.stringify((await refs()).filter(ref => /^(claude-code|codex)\//.test(ref))) === JSON.stringify(wanted)
+  const submit = async (words: string, plan: object) => (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, ...plan }) })).work
+  const show = (work: string) => call(socketPath(home), 'work.show', { work })
+  const started = (file: string) => until(async () => existsSync(join(dir, file)), `${file} was not written`)
+
+  const first = await submit('Outlive the Account.', { until: join(dir, 'release'), out: join(dir, 'first.json') })
+  await started('first.json')
+
+  // An Account whose credential is as new as the Account takes the next step.
+  tokens('TOKEN_ONE', 'TOKEN_TWO')
+  const unset = { ref: 'claude-code/3', tokenRef: 'TOKEN_NONE' }
+  save([one, two, unset])
+  await until(lists('claude-code/1', 'claude-code/2', 'claude-code/3'), 'the new Accounts are not listed')
+  assert.deepEqual(await settings(), { pendingRestart: [] })
+  const second = await submit('Use the new Account.', { out: join(dir, 'second.json') })
+  assert.equal((await finished(home, second)).steps[0]!.attempts[0]!.worker, 'claude-code/2')
+  assert.equal(JSON.parse(readFileSync(join(dir, 'second.json'), 'utf8')).env.CLAUDE_CODE_OAUTH_TOKEN, 'value-of-TOKEN_TWO')
+
+  // Asked for that step, the Account with no stored credential is signed out; an edit of another Account keeps that.
+  const account = async (ref: string) => (await call(socketPath(home), 'worker.list', {})).workers.find(worker => worker.ref === ref)!
+  assert.equal((await account(unset.ref)).state, 'signed-out')
+  save([one, { ...two, models: { economy: 'haiku' } }, unset])
+  await until(async () => (await account(two.ref)).capabilities.includes('tier.economy'), 'the changed Account is not listed')
+  assert.equal((await account(unset.ref)).state, 'signed-out')
+
+  // The Account of the running Attempt leaves, and comes back as full as it was.
+  save([two])
+  await until(lists('claude-code/2'), 'the removed Account is still listed')
+  assert.equal((await show(first)).status, 'running')
+  save([one])
+  await until(lists('claude-code/1'), 'the Account is not listed again')
+  const third = await submit('Wait for the full Account.', {})
+  assert.equal((await show(third)).waiting, 'an Account: claude-code/credential/TOKEN_ONE runs 1 of 1 Attempts')
+
+  // A refused row changes nothing of its own; the good row beside it applies, and the work row waits for a restart.
+  boot[0].config.slots = 4
+  save([one, one], { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'gemini-website', config: { accounts: [{ ref: 'gemini-website/1', cookiesRef: 'COOKIES' }] } })
+  await until(async () => /claude-code.*lists the Account claude-code\/1 twice/.test((await settings()).reason ?? ''), 'the refusal is not reported')
+  assert.deepEqual([await refs(), (await settings()).pendingRestart], [['claude-code/1', 'codex/1', 'gemini-website/1'], ['work']])
+  save([{ ref: 'claude-code/1' }])
+  await until(async () => /claude-code[^]*tokenRef/.test((await settings()).reason ?? ''), 'the missing credential name is not reported')
+  assert.deepEqual(await refs(), ['claude-code/1'])
+  save([one])
+  await until(async () => (await settings()).reason === undefined, 'the fixed file still has a reason')
+  assert.equal((await show(third)).steps[0]!.attempts.length, 0, 'the limit of the Account holds through every edit')
+
+  writeFileSync(join(dir, 'release'), '')
+  for (const work of [first, third]) {
+    const view = await finished(home, work)
+    assert.equal(view.status, 'succeeded', view.reason)
+    assert.deepEqual(view.steps[0]!.attempts.map(attempt => [attempt.worker, attempt.status]), [['claude-code/1', 'succeeded']])
+  }
+
+  // An Attempt on a removed Account is still cancelled with the Host.
+  const last = await submit('Stop with the Host.', { until: join(dir, 'never'), out: join(dir, 'last.json') })
+  await started('last.json')
+  save([two])
+  await until(lists('claude-code/2'), 'the removed Account is still listed')
+  child.kill('SIGTERM')
+  assert.equal(await exited(child), 0)
+  await serve(t, home)
+  assert.equal((await show(last)).steps[0]!.attempts[0]!.status, 'cancelled')
 })

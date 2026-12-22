@@ -76,17 +76,43 @@ test('a refused login, no reply, a failed command and a refused request end the 
     ['429', { unavailable: 'quota', reason: /gateway status=429/, commands: ['session-start', 'send', 'session-delete'] }],
     ['refused', { reason: /gateway status=400/, commands: ['session-start', 'send', 'session-delete'] }],
     ['usage', { reason: /unrecognized arguments/, commands: ['session-start', 'send', 'session-delete'] }],
-    ['ok', { instructions: 'x'.repeat(128 * 1024), reason: /longer than one command-line argument/, commands: [] }],
   ] as const) {
     await t.test(behave, async t => {
       const { worker, calls } = setup(t, behave)
-      const result = await worker.run(request('instructions' in expected ? { instructions: expected.instructions } : {}))
+      const result = await worker.run(request())
       assert.equal(result.status, 'failed', behave)
       assert.equal(result.unavailable, 'unavailable' in expected ? expected.unavailable : undefined, behave)
       if ('reason' in expected) assert.match(result.reason!, expected.reason, behave)
       assert.deepEqual(calls().map(call => call.command), expected.commands, behave)
     })
   }
+})
+
+test('a text is sent up to the limit and refused beyond it before muse-cli is started, counted in the bytes muse-cli sends', { timeout: 20_000 }, async t => {
+  const LIMIT = 64_511
+  // What muse-cli puts in its message: the text as Python's json.dumps writes it, where all but printable ASCII is escaped.
+  const sent = (text: string) => JSON.stringify(text).replace(/[^ -~]/g, '\\u0000').length - 2
+  const { worker, calls } = setup(t, 'ok')
+  await worker.run(request({ instructions: '' }))
+  const around = sent(calls().find(call => call.command === 'send').rest[0])
+  const before = calls().length
+
+  const fits = await worker.run(request({ instructions: 'x'.repeat(LIMIT - around) }))
+  assert.equal(fits.status, 'succeeded', fits.reason)
+  assert.equal(sent(calls().slice(before).find(call => call.command === 'send').rest[0]), LIMIT)
+
+  const started = calls().length
+  for (const [instructions, size] of [
+    ['x'.repeat(LIMIT - around + 1), LIMIT + 1],
+    // Fewer characters and fewer UTF-8 bytes than the limit: each é is 2 bytes of UTF-8 and 6 as sent.
+    ['é'.repeat(11_000), around + 66_000],
+  ] as const) {
+    const result = await worker.run(request({ instructions }))
+    assert.equal(result.status, 'failed')
+    assert.equal(result.unavailable, 'too-long')
+    assert.match(result.reason!, new RegExp(`too long for Muse: ${size} bytes .*at most ${LIMIT}; nothing was sent`))
+  }
+  assert.equal(calls().length, started, 'muse-cli was not started')
 })
 
 test('cancelling the Attempt stops muse-cli and still deletes the side chat', { timeout: 20_000 }, async t => {

@@ -41,7 +41,7 @@ Use ordinary engineering language in prose. Keep the exact System term when refe
 | Runtime | The tool that executes an Attempt, such as a coding-agent CLI or a browser session. |
 | Quota reading | What a Provider says of how much of an Account's limits is used, window by window, and when each resets. It is observed at a time and goes stale. |
 | Provider | Who answers a Worker's steps, such as Google, OpenAI or DeepSeek: the part of the Worker's ref before the slash, as in `gemini-website/2`. Steps of one Work that ask for the same capability are answered by different Providers. |
-| Headroom | How much of an Account's quota is left: what the fullest window of its Quota reading leaves. A step goes to the Account whose login runs the fewest Attempts, and among those to the one with the most. |
+| Headroom | How much of an Account's quota is left: what the fullest window of its Quota reading leaves. A step goes to the Account whose login runs the fewest Attempts, and among those first to one whose week is about to reset, then to the one with the most ([routing](packages/work/README.md#routing)). |
 | Slot | Room on a Host for one Attempt of a Worker to run. The `work` row sets any positive whole number of Slots, default 1; a Check takes none. |
 | Machine | A computer that supplies execution resources to Workers. |
 | Release | One commit of the release branch, installed in a Host home. A Host runs one release at a time; an update moves it to another one and back. |

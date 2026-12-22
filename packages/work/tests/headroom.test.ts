@@ -10,12 +10,14 @@ const reading = (windows: Record<string, [number, string?]>): Quota => ({
   observedAt: new Date(NOW).toISOString(),
   windows: Object.fromEntries(Object.entries(windows).map(([name, [percentUsed, resetsAt]]) => [name, { percentUsed, ...(resetsAt ? { resetsAt } : {}) }])),
 })
+const inHours = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString()
+const nextWeek = inHours(150)
 const a = (ref: string, used: number, r?: Quota, signedOut = false): Candidate => ({ ref, used, signedOut, ...(r ? { reading: r } : {}) })
 
-test('rankByHeadroom orders by the worse window, keeps blind Accounts last and never chooses over or signed-out ones', () => {
+test('rankByHeadroom puts a week about to reset first, then orders by the worse window, keeps blind Accounts last and never chooses over or signed-out ones', () => {
   const cases: { name: string; candidates: Candidate[]; order: string[]; states?: Record<string, string> }[] = [
-    { name: 'most headroom wins', candidates: [a('a', 1, reading({ five_hour: [50, later] })), a('b', 2, reading({ five_hour: [10, later] }))], order: ['b', 'a'] },
-    { name: 'the worse window decides', candidates: [a('a', 1, reading({ five_hour: [5, later], seven_day: [70, later] })), a('b', 2, reading({ five_hour: [40, later] }))], order: ['b', 'a'] },
+    { name: 'most headroom wins: a five_hour window gives no preference however soon it resets', candidates: [a('a', 1, reading({ five_hour: [50, inHours(1)] })), a('b', 2, reading({ five_hour: [10, later] }))], order: ['b', 'a'] },
+    { name: 'the worse window decides', candidates: [a('a', 1, reading({ five_hour: [5, later], seven_day: [70, nextWeek] })), a('b', 2, reading({ five_hour: [40, later] }))], order: ['b', 'a'] },
     { name: 'exactly at the ceiling is over', candidates: [a('a', 1, reading({ five_hour: [80, later] })), a('b', 2, reading({ five_hour: [79, later] }))], order: ['b'], states: { a: 'over', b: 'headroom' } },
     { name: 'a blind Account comes after every Account with headroom', candidates: [a('a', 0), a('b', 5, reading({ five_hour: [75, later] }))], order: ['b', 'a'], states: { a: 'blind' } },
     { name: 'a window past its reset no longer counts', candidates: [a('a', 1, reading({ five_hour: [90, earlier], seven_day: [20, later] })), a('b', 2, reading({ five_hour: [30, later] }))], order: ['a', 'b'] },
@@ -23,6 +25,13 @@ test('rankByHeadroom orders by the worse window, keeps blind Accounts last and n
     { name: 'equal headroom goes to the least recently used, then registration order', candidates: [a('a', 3, reading({ w: [20] })), a('b', 1, reading({ w: [20] })), a('c', 1, reading({ w: [20] }))], order: ['b', 'c', 'a'] },
     { name: 'blind ones go least recently used first', candidates: [a('a', 3), a('b', 1)], order: ['b', 'a'] },
     { name: 'signed-out is never in the order', candidates: [a('a', 0, reading({ w: [1] }), true), a('b', 1)], order: ['b'], states: { a: 'signed-out' } },
+    { name: 'a week that resets within 48 hours goes before more headroom', candidates: [a('a', 1, reading({ seven_day: [2, nextWeek] })), a('b', 2, reading({ five_hour: [7, later], seven_day: [52, inHours(38)] }))], order: ['b', 'a'] },
+    { name: 'of two such weeks the sooner reset goes first', candidates: [a('a', 1, reading({ seven_day: [10, inHours(40)] })), a('b', 2, reading({ seven_day: [60, inHours(12)] }))], order: ['b', 'a'] },
+    { name: 'equal resets go by headroom, then least recently used', candidates: [a('a', 1, reading({ seven_day: [50, inHours(12)] })), a('b', 3, reading({ seven_day: [20, inHours(12)] })), a('c', 2, reading({ seven_day: [20, inHours(12)] }))], order: ['c', 'b', 'a'] },
+    { name: 'exactly 48 hours is within', candidates: [a('a', 1, reading({ seven_day: [10, nextWeek] })), a('b', 2, reading({ seven_day: [50, inHours(48)] }))], order: ['b', 'a'] },
+    { name: 'a week that resets later than 48 hours gives no preference', candidates: [a('a', 1, reading({ seven_day: [50, inHours(49)] })), a('b', 2, reading({ seven_day: [10, nextWeek] }))], order: ['b', 'a'] },
+    { name: 'a week with no reset time gives no preference', candidates: [a('a', 1, reading({ seven_day: [50] })), a('b', 2, reading({ seven_day: [10, nextWeek] }))], order: ['b', 'a'] },
+    { name: 'a week about to reset lifts no window over the ceiling', candidates: [a('a', 1, reading({ seven_day: [80, inHours(1)] })), a('b', 2, reading({ five_hour: [90, later], seven_day: [10, inHours(1)] })), a('c', 3, reading({ seven_day: [70, nextWeek] }))], order: ['c'], states: { a: 'over', b: 'over' } },
   ]
   for (const c of cases) {
     const ranking = rankByHeadroom(c.candidates, 80, NOW)
