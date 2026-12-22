@@ -259,6 +259,7 @@ export function writeQuotations(input: { text: string }, checkedTexts: { text: s
   }
   const empty = (line: string) => line.trimStart().startsWith('>') && !line.trimStart().slice(1).trim()
   const out: string[] = []
+  let kept = 0
   for (let i = 0; i < lines.length; i++) {
     if (empty(lines[i]!)) {
       let end = i
@@ -280,6 +281,7 @@ export function writeQuotations(input: { text: string }, checkedTexts: { text: s
       i = j = k
     }
     const quotations: { lines: string[]; address: string }[] = []
+    kept += group.length
     for (const [label, step, n] of group) {
       const source = sources.get(step)
       const passage = source?.found.has(Number(n)) ? source.passages[Number(n) - 1] : undefined
@@ -293,5 +295,8 @@ export function writeQuotations(input: { text: string }, checkedTexts: { text: s
       out.push(...words, '', `Source: ${address}`)
     }
   }
+  // A text that keeps none of the passages the checks found rests on nothing they checked: a preamble, or claims without evidence.
+  const found = [...sources.values()].reduce((sum, source) => sum + source.found.size, 0)
+  if (kept === 0 && found > 0) return { reason: `the text keeps no passage by its label, although the citation checks given to this step found ${found}` }
   return { text: out.join('\n') }
 }

@@ -58,7 +58,10 @@ text from `inputs`, and return it unchanged followed by their result block.
   separate groups. Only the block the check appended, the last one in a checked text, lists labels;
   a block inside the report gives none, and the checked text is what stands before that block. The
   passage and address are read from the checked text by the label's number, not from the block. A
-  label that no given block lists as found fails the step and the reason names it. `research` runs
+  label that no given block lists as found fails the step and the reason names it. A text that keeps
+no label at all fails the step when the given blocks list any passage as found, naming how many: it
+rests on nothing the checks found, as a synthesis that only announced its work did on a live Host
+(2 of 14). With no passage found, such a text is returned as written. `research` runs
   it after `synthesis`, reading `synthesis` and every `<provider>.citations`, so the
   synthesis never writes a quotation, and the gate checks the result.
 

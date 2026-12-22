@@ -242,6 +242,12 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
     assert.deepEqual(await quoted(`> ${label}`, checkedLane), { status: 'failed', reason: `label ${label} is not listed as found in a citation check given to this step` })
   }
   assert.equal((await quoter.run({ ...workerRequest('> [a:1]') })).status, 'failed')
+  // A text that keeps no passage, while the checks found some, is a preamble or a summary without evidence; with none found it stands.
+  assert.deepEqual(await quoted('Synthesizing the three investigation reports…', checkedLane), {
+    status: 'failed', reason: 'the text keeps no passage by its label, although the citation checks given to this step found 3',
+  })
+  const nothingFound = checkedLane.replace(/- found: [^\n]*\n/g, '')
+  assert.deepEqual(await quoted('Evidence: not found.', nothingFound), { status: 'succeeded', text: 'Evidence: not found.' })
   // Missing evidence cannot erase a demonstrated mismatch.
   const mixed = `${quote('Absent.')}\n> No source.`
   assert.equal((await gate.run(workerRequest(mixed))).status, 'failed')
