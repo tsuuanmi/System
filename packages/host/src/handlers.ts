@@ -19,7 +19,10 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
       return view
     },
     'work.list': (params) => work.list(params),
-    'work.report': (params) => work.report(params),
+    'work.report': async (params) => {
+      const [report, dueTimes] = await Promise.all([work.report(params), ctx.get('schedule')?.history(params)])
+      return { ...report, ...(dueTimes === undefined ? {} : { dueTimes }) }
+    },
     'worker.list': () => ({ workers: work.workers() }),
     'account.list': async () => ({ accounts: await work.accounts() }),
     'artifact.read': async ({ artifact, offset, maxBytes }) => {
