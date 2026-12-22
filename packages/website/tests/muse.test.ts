@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { WorkerRequest } from '@system/work'
+import { asksQuotations, isNoReport } from '../src/answer.ts'
 import { museWorkers } from '../src/providers/muse/index.ts'
 
 const COOKIES = 'hatch_sess=muse-session-0123456789abcdef; datr=device-0123456789abcdef'
@@ -21,19 +22,28 @@ const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
 /** A step that asks for quotations with their addresses, as `report` of the research Workflow does. */
 const quoting = { stepInstructions: 'Quote each supporting passage on lines beginning with >, then Source: and its address.\nIf you have no way to open sources, say so in the first line.' }
 
-function setup(t: TestContext, behave: string, account: { waitSeconds?: number } = {}, says: { text?: string; later?: string } = {}) {
+function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { text?: string; later?: string[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'muse-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const log = join(dir, 'calls.jsonl')
   process.env.MUSE_FAKE = behave
   process.env.MUSE_FAKE_LOG = log
   if (says.text !== undefined) process.env.MUSE_FAKE_TEXT = says.text
-  if (says.later !== undefined) process.env.MUSE_FAKE_LATER = says.later
+  if (says.later !== undefined) process.env.MUSE_FAKE_LATER = JSON.stringify(says.later)
   t.after(() => { for (const name of ['MUSE_FAKE', 'MUSE_FAKE_LOG', 'MUSE_FAKE_TEXT', 'MUSE_FAKE_LATER']) delete process.env[name] })
   const [worker] = museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE_WEBSITE_COOKIES_1', command: FAKE, settleSeconds: 0, ...account }] },
     { credentials: { async resolve(ref) { assert.equal(ref, 'MUSE_WEBSITE_COOKIES_1'); return { value: COOKIES } } } })
   const calls = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   return { worker: worker!, calls }
+}
+
+/** Replaces the clock: only a pause moves the time, and it passes at once. Returns the pauses asked for, in seconds. */
+function clock(t: TestContext): number[] {
+  const pauses: number[] = []
+  let now = Date.now()
+  t.mock.method(Date, 'now', () => now)
+  t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => { pauses.push(ms / 1000); now += ms; return setImmediate(done) }) as unknown as typeof setTimeout)
+  return pauses
 }
 
 test('a turn sends once in a side chat of its own, deletes it, sees no process of the machine, and keeps the login in a private home that is removed', async t => {
@@ -56,7 +66,8 @@ test('a turn sends once in a side chat of its own, deletes it, sees no process o
   assert.equal(existsSync(send.home), false, 'the private home is removed after the turn')
 })
 
-test('a reply that only announces the work is followed to the answer the side chat ends with, and one never finished fails the Attempt', { timeout: 20_000 }, async t => {
+test('a reply that only announces the work is followed to the answer the side chat ends with, and one never finished fails the Attempt', { timeout: 60_000 }, async t => {
+  clock(t)
   const followed = setup(t, 'preamble')
   const result = await followed.worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)
@@ -71,48 +82,44 @@ test('a reply that only announces the work is followed to the answer the side ch
   assert.equal(unfinished.calls().at(-1).command, 'session-delete')
 })
 
-test('a short text without a quotation or an address is no report where quotations are asked for: Muse is waited for beyond settleSeconds, and one that never reports fails for another Account', { timeout: 90_000 }, async t => {
+test('a reply that is no report is waited on, read less often after settleSeconds, until a report comes, the side chat was quiet for five minutes or waitSeconds ends', { timeout: 90_000 }, async t => {
+  const announcement = 'Next I check the late/duplicate/no-answer cases.'
   const report = 'The limit is 20.\n\n> at most 20 events\n\nSource: https://example.org/limits'
-  for (const text of [
-    'Next I check the late/duplicate/no-answer cases.',
-    "Exact line numbers aren't recoverable from the text, so I am checking both in the live GitHub pages.",
-    "Tailscale's site blocked the text fetch, so I'll read its docs in the live browser instead.",
-    "Sorry, I can't help you with this request right now. Is there anything else I can help you with?",
-  ]) {
-    await t.test(`the report comes after: ${text}`, async t => {
-      const { worker, calls } = setup(t, 'says', {}, { text, later: report })
+  await t.test('a report comes, and a closing message after it', async t => {
+    const pauses = clock(t)
+    const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds: 60 }, { text: announcement, later: [report, 'That is the full report. Tell me if you want more detail.'] })
+    const result = await worker.run(request(quoting))
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.text, report)
+    assert.deepEqual(pauses, [5, 30, 5, 5], 'each message restarts the quiet')
+    assert.equal(calls().filter(call => call.command === 'send').length, 1)
+  })
+  for (const [waitSeconds, waited, expected] of [[400, 305, [5, ...Array(10).fill(30)]], [10, 10, [5, 5]]] as const) {
+    await t.test(`no report comes within ${waitSeconds} s`, async t => {
+      const pauses = clock(t)
+      const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds }, { text: 'Xin lỗi, tôi không thể giúp bạn.\nTôi có thể giúp gì khác không?' })
       const result = await worker.run(request(quoting))
-      assert.equal(result.status, 'succeeded', result.reason)
-      assert.equal(result.text, report)
+      assert.equal(result.status, 'failed')
+      assert.equal(result.unavailable, 'overloaded')
+      assert.equal(result.reason, `after ${waited} s Muse had given no report, only: "Xin lỗi, tôi không thể giúp bạn. Tôi có thể giúp gì khác không?"; the message was not sent again`)
+      assert.deepEqual(pauses, expected)
       assert.equal(calls().filter(call => call.command === 'send').length, 1)
+      assert.equal(calls().at(-1).command, 'session-delete')
     })
   }
-  await t.test('the report never comes', async t => {
-    const { worker, calls } = setup(t, 'says', { waitSeconds: 10 }, { text: 'Xin lỗi, tôi không thể giúp bạn với yêu cầu này lúc này.\nTôi có thể giúp gì khác cho bạn không?' })
-    const result = await worker.run(request(quoting))
-    assert.equal(result.status, 'failed')
-    assert.equal(result.unavailable, 'overloaded')
-    assert.equal(result.reason, 'after 10 s Muse had given no report, only: "Xin lỗi, tôi không thể giúp bạn với yêu cầu này lúc này. Tôi có thể giúp gì khác cho bạn không?"; the message was not sent again')
-    assert.equal(calls().filter(call => call.command === 'send').length, 1)
-    assert.equal(calls().at(-1).command, 'session-delete')
-  })
 })
 
-test('a short report with a quotation or an address, and a short answer to a step that asks for no quotation, are answers at once', async t => {
-  for (const [text, over] of [
-    ['Read https://example.org/limits: the limit is 20.', quoting],
-    ['> at most 20 events', quoting],
-    ['Keep the first proposal.', {}],
-    ['The reports agree on the limit.', { ...quoting, inputs: [{ step: 'report', text: 'The limit is 20.' }] }],
-  ] as const) {
-    await t.test(text, async t => {
-      const { worker, calls } = setup(t, 'says', { waitSeconds: 10 }, { text })
-      const result = await worker.run(request({ ...over, inputs: 'inputs' in over ? [...over.inputs] : [] }))
-      assert.equal(result.status, 'succeeded', result.reason)
-      assert.equal(result.text, text)
-      assert.equal(calls().filter(call => call.command === 'history').length, 1, 'it is not waited for')
-    })
-  }
+test('a short text without a quotation or an address is no report, and only a step that asks for quotations and reads no earlier text is judged so', () => {
+  const longest = "I have read the two release pages and the changelog, and the numbers in them do not agree with each other. Next I'll open the repository in the live browser and compare the tagged files before I write the report."
+  assert.equal(longest.length, 212, 'as long as the longest seen')
+  for (const text of [
+    "Exact line numbers aren't recoverable from the text, so I am checking both in the live GitHub pages.",
+    "Sorry, I can't help you with this request right now. Is there anything else I can help you with?",
+    longest,
+  ]) assert.equal(isNoReport(text), true, text)
+  for (const text of ['Read https://example.org/limits: the limit is 20.', 'The limit:\n> at most 20 events']) assert.equal(isNoReport(text), false, text)
+  assert.equal(asksQuotations(request(quoting)), true)
+  assert.equal(asksQuotations(request({ ...quoting, inputs: [{ step: 'report', text: 'The limit is 20.' }] })), false)
 })
 
 test('a refused login, no reply, a failed command and a refused request end the Attempt after at most one send, each in its class, and the side chat is still deleted', async t => {

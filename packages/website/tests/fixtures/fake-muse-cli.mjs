@@ -4,7 +4,7 @@
 // refused (the gateway refuses the request), usage (the command refuses its arguments),
 // 401/403 (the gateway refuses the login), 408/409/429 (a gateway timeout, conflict or Account limit),
 // preamble (the first reply only announces the work; the answer comes as a later message) and unfinished (it never comes).
-// says: the first reply is $MUSE_FAKE_TEXT, and $MUSE_FAKE_LATER, when set, comes as a later message at the third read of the history.
+// says: the first reply is $MUSE_FAKE_TEXT, and the texts of $MUSE_FAKE_LATER, a JSON list, come as later messages, one at each read of the history from the third.
 import { appendFileSync, readdirSync, readFileSync, statSync } from 'node:fs'
 const [command, ...rest] = process.argv.slice(2)
 const mode = process.env.MUSE_FAKE ?? 'ok'
@@ -27,7 +27,7 @@ if (command === 'history') {
   const user = { seq: 8, event_name: 'message.user', payload: { role: 'user', content: 'the step' } }
   const events = mode === 'preamble' ? [user, assistant(9, preamble), reads < 2 ? assistant(10, 'One idea, half', null) : assistant(10, reply)]
     : mode === 'unfinished' ? [user, assistant(9, preamble), assistant(10, 'One idea, half', null)]
-    : [user, assistant(9, reply), ...(process.env.MUSE_FAKE_LATER && reads >= 3 ? [assistant(10, process.env.MUSE_FAKE_LATER)] : [])]
+    : [user, assistant(9, reply), ...JSON.parse(process.env.MUSE_FAKE_LATER ?? '[]').slice(0, Math.max(0, reads - 2)).map((text, i) => assistant(10 + i, text))]
   console.log(JSON.stringify({ chat_events: events.reverse() })); process.exit(0)
 }
 if (command === 'send') {

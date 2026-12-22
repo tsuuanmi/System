@@ -384,7 +384,8 @@ credential there as `~/.config/muse-cli/cookies.txt` (mode 600), and runs
 `muse-cli`, in a [process namespace](../runtime/README.md#the-process-namespace) that ends with the turn or the Host, with that `HOME`, `PATH`, `LANG` and the `MUSE_*` variables only:
 `session-start` opens a side chat, `send <text> --thread <id> --wait <waitSeconds>`
 sends the step's text once and returns the first finished reply,
-`history --thread <id> --limit 20 --raw` is then read until the side chat has stayed quiet for
+`history --thread <id> --limit 20 --raw` is then read, every 5 seconds or, once the side chat has been
+quiet for `settleSeconds`, every 30, until it has stayed quiet for
 `settleSeconds` with no reply still being written, and `session-delete <id>` deletes
 that side chat whatever the end; the home is then removed. The main chat and the
 other side chats are never read or touched. The only mode is `auto`: muse.ai picks
@@ -394,14 +395,19 @@ Muse is an agent: its first reply may only announce the work ("Synthesizing the 
 investigation reports…") and the answer come in a later message, which `send` does not wait
 for. The answer is the side chat's last finished reply after the send, leaving out a message
 the agent pushes of its own (one that names itself as the message it answers). A reply still
-being written when `waitSeconds` ends fails the Attempt as `overloaded`. A last reply that is
-[no report](#when-an-answer-is-no-answer) is not taken after `settleSeconds`: the side
-chat is read on until a report comes or `waitSeconds` ends.
+being written when `waitSeconds` ends fails the Attempt as `overloaded`.
+
+In a step that asks for quotations the answer is the last finished reply that is a report, so a
+closing message after it ("That is the full report.") does not replace it. While every reply is
+[no report](#when-an-answer-is-no-answer), the side chat is read on until a report comes, the side
+chat has been quiet for 5 minutes, or `waitSeconds` ends, whichever is first. Each new message
+restarts the quiet. Without a report the Attempt fails as `overloaded`, and the reason gives the time
+waited since the send.
 
 A refused login (`auth error`, gateway status 401 or 403) reports `signed-out`.
 A gateway status 429 reports the Account's limit as `quota`. A failure that says the service did
-not answer reports `overloaded`: no reply in time, a reply still being written or no report at the
-deadline, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
+not answer reports `overloaded`: no reply in time, a reply still being written at the
+deadline, no report, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
 run. Each hands the step to another Worker that offers it, such as a
 [stand-by](../work/README.md#routing); the text is never sent to Muse again. A request
 refused for itself is a plain failure and ends the Work: arguments the command does not take (`usage:`) and a
@@ -432,10 +438,10 @@ form is handed on too. The form is judged in two places:
 
 - **Gemini**, in every step: the answer holds the address of a card with a button
   (`http://googleusercontent.com/action_card_content/<number>`), and what is left without that
-  address has the form.
+  address has the form. The reason says only that the answer was a card with a button and a short text.
 - **Muse**, in a step whose Workflow instructions ask for `Source:` addresses and that reads no earlier
-  text, such as `report` of `research`: the last reply has the form when `waitSeconds` ends. Any
-  other step (a synthesis, a sort, a brainstorm) may be answered in a line, so its reply is taken as it is.
+  text, such as `report` of `research` and the first step of `attest`: every finished reply has the form when
+  the [wait for a report](#muse) ends. Any other step (a synthesis, a sort, a brainstorm) may be answered in a line, so its reply is taken as it is.
 
 An announcement that holds a source's address is taken as an answer.
 The other rows do not judge the form.
