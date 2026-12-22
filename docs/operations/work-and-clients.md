@@ -110,6 +110,14 @@ Citation matching does not judge entailment or establish acceptance.
 The [Workflow definitions](../../packages/work/README.md#investigate-and-research)
 name the steps of both kinds.
 
+To check a report written elsewhere, such as a Deep Research export from a chat app,
+submit `attest` with the report as `report`:
+`system work submit --workflow attest --task report.yml`, where the Task has `title` and
+`report`, and optionally `decides`, `context` and `constraints`. It uses the same
+`research.investigate` Accounts as `research`, one of them for the Work. Its result lists
+each claim with the passage of its source, says which claims did not hold, and carries the
+citation block; absent words fail it as they fail `research`.
+
 ### Follow research on a round
 
 Research on one Topic, asked by a Schedule one Question a Work, is followed on one pull request: a Round. A Topic that serves a decision is closed when the decision is taken; one that watches something System depends on stays open. A

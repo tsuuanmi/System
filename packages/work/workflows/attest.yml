@@ -1,0 +1,33 @@
+# A report written elsewhere, such as a Deep Research export, given in the Task: one Worker opens its sources and ties
+# each claim to the passage that supports it, and the citation gate checks that every quoted passage is on its page.
+id: attest
+version: 1
+task:
+  title: { kind: line, required: true }
+  report: { kind: text, required: true }
+  decides: { kind: text }
+  context: { kind: text }
+  constraints: { kind: list }
+steps:
+  - id: attest
+    kind: worker
+    capability: research.investigate
+    produces: text
+    instructions: |
+      The Task's report was written elsewhere, by a person or another tool. Check it against its own sources; do not rewrite it.
+      Open, during this run, each source the report cites for a claim. For each claim that rests on a source, write the claim
+      in one sentence, then quote the passage of that source that supports it, word for word, as consecutive Markdown
+      quotation lines beginning with >, followed after at most one empty line by Source: and the http:// or https:// address.
+      Give as Source: the address of the page that holds the quoted words themselves; for a paper, use its full text, not its abstract page.
+      Quote a passage as it stands on the page. Put an empty quotation line (>) between passages that are not next to each other there.
+      When a source you opened does not support the claim, or says something else, say so under the claim and quote what it does say.
+      When you could not open a source, say so under the claim and quote nothing for it.
+      Open with one line per kind: how many claims are supported, contradicted, not supported by their source, not opened, and without a source.
+      If `decides` is given, follow with what the supported claims mean for it, in at most three sentences.
+      End with the claims that are contradicted, not supported or unchecked, each in one line.
+      Never present a source you did not open as read. If you have no way to open sources, say so in the first line.
+  - id: citations
+    kind: worker
+    capability: citations.gate
+    produces: text
+    reads: [attest]
