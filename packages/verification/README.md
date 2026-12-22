@@ -174,25 +174,28 @@ does a Task whose `since` and `until` are not ISO times with a zone, in that ord
 | `PATH` | The Host's | The Host's, without directories in the home of the serving Host |
 | `TMPDIR` | A directory removed after the run | The same |
 
-`LANG` and the Attempt's mark are the only other variables. A command has 30 minutes. When it ends, runs out of time,
-its Attempt is cancelled or the subprocess service fails to wait for it, every process that carries the mark is ended
+`GIT_NO_REPLACE_OBJECTS=1`, so that git in a command shows the pinned commit as it is, `LANG` and the Attempt's mark are
+the only other variables. A command has 30 minutes. When it ends, runs out of time, its Attempt is cancelled or the subprocess service fails to wait for it, every process that carries the mark is ended
 before the step answers ([settlement](#settlement-after-a-restart)), and so is what is left in the range the subprocess
 service follows. Then the checkout and its scratch directory, `system-case-<attempt>` under the system temp directory,
-are removed. After a Host was killed, the next one removes them when it settles the Attempt. Nothing contains the command: that `measure` only reads, and
-that `faults` leaves the serving Host alone, is for the review of the case to establish.
+are removed. After a Host was killed, the next one removes them when it settles the Attempt; what cannot be removed is reported
+on stderr and does not keep the Attempt. Nothing contains the command: that `measure` only reads, and that `faults` leaves the serving Host alone, is for the review of the case to establish.
 
 The last line of a command's stdout is one JSON object that maps a limit ID to
 `{"value": <number>, "source": "<where it was read>"}` or to `{"unknown": "<why it was not measured>"}`. The output of
-the step is JSON: the case, commit, window, command and exit status, `results` with an entry for every limit, and the
-last 8 Ki characters of each stream. In `results` a limit is `unknown`, with the reason, when the command left it out
+the step is JSON: the case, commit, window, command and exit status, `failure` with the reason when the command failed as
+a whole, `results` with an entry for every limit, and the last 8 Ki characters of each stream. In `results` a limit is `unknown`, with the reason, when the command left it out
 or gave anything but a finite number with a source. All of them are when the command failed, ran out of time, left
 processes that could not be ended, printed no JSON object on its last line or named a limit the case does not have. Only
 the last 64 KiB of stdout are kept: when they do not hold the line break before the last line, that line may have been
 cut, and every limit is `unknown` too. None of these fails the step.
 
-`verdict` returns the text of `report` as written, then the table: each limit with its value, source and `met`, `broken`
-or `not measured`. A value equal to its bound is met. When both commands measured a limit, the value that breaks it counts.
-The case holds only when every limit is met. The Work succeeds whatever the table says.
+`verdict` returns its verdict and table first: each limit with its value, source and `met`, `broken` or `not measured`.
+The text of `report` follows as written, under a line that says a Worker wrote it. A value equal to its bound is met.
+When both commands measured a limit, the value that breaks it counts. A command failed as a whole when it did not end
+with exit status 0 in time, left processes that could not be ended, or its last line could not be used; the verdict then
+names it and the reason beside its summary line. The case holds only when every limit is met and neither command failed.
+The Work succeeds whatever the table says.
 
 ### `checks` config
 
@@ -295,9 +298,7 @@ Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by
 its children. Quota reads carry no Attempt mark. The ports implement
 `settle(attempt)` using the shared helper in `work/src/processes.ts`: scan this
 user's `/proc/<pid>/environ`, send TERM to marked processes, then KILL after a
-one-second grace, and confirm only when a fresh scan finds none. The engineering
-Workers then also remove the Attempt's checkout and scratch directory; what cannot
-be removed is reported on stderr and does not keep the Attempt. Only
+one-second grace, and confirm only when a fresh scan finds none. Only
 processes whose environment this user can read are looked at: a process that
 hides its environment from its own user is not seen and never keeps an Attempt
 unconfirmed. Where the processes cannot be listed at all, the answer is false and

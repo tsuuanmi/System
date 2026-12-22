@@ -150,7 +150,7 @@ opens no pull request, commits nothing and never merges it: read it for its find
    ```
 
    One Account needs [`engineering.report`](setup.md#let-an-account-explain-an-engineering-result).
-3. **Read the table** at the end of `result`, not the report's words, for what holds. A Work that succeeded can say that
+3. **Read the table** at the start of `result`, not the report's words, for what holds. A Work that succeeded can say that
    the case does not hold. For a limit `not measured`, the table gives the reason; the outputs of `measure` and `faults`
    hold the end of what each command printed. The report's proposals are for you to turn into Tasks.
 

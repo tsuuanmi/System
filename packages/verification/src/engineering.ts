@@ -1,7 +1,7 @@
 /**
  * The program Workers of the `engineering` Workflow. `measure` and `faults` each run one command of a case, a file of
  * the repository at the pinned commit, in a checkout of that commit; `verdict` compares what they printed with the
- * limits of the case and appends the table to the report.
+ * limits of the case and puts the table before the report.
  */
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, git, removeWorktree, type GitTree } from '@system/git'
@@ -93,8 +93,11 @@ function measurement(given: unknown): Measurement {
   return { unknown: 'gave something that is not a value with its source, nor a reason' }
 }
 
-/** The measurement of every limit from the last line of a command's stdout; `failure` says why none of it counts. */
-function measurements(limits: Case['limits'], stdout: string, failure: string | undefined): Record<string, Measurement> {
+/**
+ * The measurement of every limit from the last line of a command's stdout. `failure` says why none of it counts: the one
+ * given, or what is wrong with that line.
+ */
+function measurements(limits: Case['limits'], stdout: string, failure: string | undefined): { failure: string | undefined; results: Record<string, Measurement> } {
   let given: unknown
   try {
     given = JSON.parse(stdout.trimEnd().split('\n').at(-1)!)
@@ -105,7 +108,7 @@ function measurements(limits: Case['limits'], stdout: string, failure: string | 
   if (why === undefined && !isObject(given)) why = 'the last line of its output is no JSON object'
   const strange = why === undefined ? Object.keys(given as object).filter(id => !limits.some(limit => limit.id === id)) : []
   if (strange.length) why = `names ${strange.join(', ')}, which the case does not have`
-  return Object.fromEntries(limits.map(({ id }) => [id, why === undefined ? measurement(Object.hasOwn(given as object, id) ? (given as Record<string, unknown>)[id] : undefined) : { unknown: why }]))
+  return { failure: why, results: Object.fromEntries(limits.map(({ id }) => [id, why === undefined ? measurement(Object.hasOwn(given as object, id) ? (given as Record<string, unknown>)[id] : undefined) : { unknown: why }])) }
 }
 
 /**
@@ -123,6 +126,8 @@ function environment(step: 'measure' | 'faults', scratch: string, since: string,
     TMPDIR: join(scratch, 'tmp'),
     SYSTEM_SINCE: since,
     SYSTEM_UNTIL: until,
+    // As for the checkout: what a command reads through git is what the pinned commit holds.
+    GIT_NO_REPLACE_OBJECTS: '1',
     ...(step === 'measure'
       ? { PATH: path, HOME: process.env.HOME, SYSTEM_HOME: serving }
       : { PATH: path.split(':').filter(entry => serving === undefined || !`${entry}${sep}`.startsWith(`${serving}${sep}`)).join(':'), HOME: join(scratch, 'home') }),
@@ -197,7 +202,7 @@ async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 
           : lossy && !stdout.trimEnd().includes('\n') ? 'the last line of its output was not kept whole' : undefined
     return { status: 'succeeded', text: JSON.stringify({
       case: found.id, commit: base.commit, since, until, command: found[step], exitCode, timedOut,
-      results: measurements(found.limits, stdout, failure), stdout: stdout.slice(-TAIL_CHARS), stderr: stderr.slice(-TAIL_CHARS),
+      ...measurements(found.limits, stdout, failure), stdout: stdout.slice(-TAIL_CHARS), stderr: stderr.slice(-TAIL_CHARS),
     }, undefined, 2) }
   } finally {
     await removeScratch(request.attempt)
@@ -214,7 +219,7 @@ async function judge(request: WorkerRequest): Promise<WorkerResult> {
     if (text === undefined) throw new Error(`the verdict needs the text of the step ${step}`)
     return text
   }
-  const outputs = ['measure', 'faults'].map(step => ({ step, results: (JSON.parse(input(step)) as { results: Record<string, unknown> }).results }))
+  const outputs = ['measure', 'faults'].map(step => ({ step, ...JSON.parse(input(step)) as { results: Record<string, unknown>; failure?: string } }))
   const count = { met: 0, broken: 0, 'not measured': 0 }
   const rows = found.limits.map(({ id, statement, unit, max, min }) => {
     const given = outputs.map(({ step, results }) => ({ step, ...measurement(results[id]) }))
@@ -226,20 +231,24 @@ async function judge(request: WorkerRequest): Promise<WorkerResult> {
     const why = given.map(one => ('unknown' in one ? `${one.step}: ${one.unknown}` : '')).join('; ')
     return `| ${cell(`${id}: ${statement} (${max === undefined ? `min ${min}` : `max ${max}`} ${unit})`)} | ${cell(judged === undefined ? why : `${judged.value} ${unit}`)} | ${judged === undefined ? '—' : cell(`${judged.step}: ${judged.source}`)} | ${result} |`
   })
+  // A command that failed as a whole may have left out what would break a limit, whatever the other one measured.
+  const failed = outputs.flatMap(({ step, failure }) => (failure === undefined ? [] : [` The ${step} command failed: ${one(failure)}.`]))
   return { status: 'succeeded', text: [
-    input('report').trimEnd(),
-    '',
-    '---',
     `Verdict of case ${found.id} at commit ${base.commit}, from ${since} to ${until}.`,
     `System: ${found.system}`,
     '',
-    `The case ${count.met === rows.length ? 'holds' : 'does not hold'}: ${count.met} met, ${count.broken} broken, ${count['not measured']} not measured.`,
+    `The case ${count.met === rows.length && !failed.length ? 'holds' : 'does not hold'}: ${count.met} met, ${count.broken} broken, ${count['not measured']} not measured.${failed.join('')}`,
     '',
     '| Limit | Value | Source | Result |',
     '| --- | --- | --- | --- |',
     ...rows,
     '',
-    'A program made this table from the outputs of the steps measure and faults; the report above does not change it.',
+    'A program made this table from the outputs of the steps measure and faults; the report below does not change it.',
+    '',
+    '---',
+    'A Worker wrote the report below.',
+    '',
+    input('report'),
   ].join('\n') }
 }
 

@@ -131,7 +131,7 @@ test('the case holds only when every limit is met, bounds included, whichever co
     // More than is kept of the output comes before the last line.
     faults: `head -c 70000 /dev/zero | tr '\\0' x; echo; ${print({ high: { value: 5, source: 'faults' }, low: { unknown: 'not here' }, twice: { value: 2, source: 'injected' } })}`,
   })
-  assert.match(held.text, /^The report\.\n[^]*The case holds: 3 met, 0 broken, 0 not measured/)
+  assert.match(held.text, /^The case holds: 3 met, 0 broken, 0 not measured\.$/m)
   assert.deepEqual(held.rows, [
     ['low: low stays in bounds (min 5 ms)', '5 ms', 'measure: a \\| b c', 'met'],
     ['high: high stays in bounds (max 5 ms)', '5 ms', 'faults: faults', 'met'],
@@ -144,17 +144,27 @@ test('the case holds only when every limit is met, bounds included, whichever co
   })
   assert.match(broken.text, /The case does not hold: 0 met, 3 broken, 0 not measured/)
   assert.deepEqual(broken.rows.map(row => [row[1], row[3]]), [['4.9 ms', 'broken'], ['5.1 ms', 'broken'], ['6 ms', 'broken']], 'of two values the one that breaks the limit counts')
+  // Every limit has a value from the other command, and still the case does not hold.
+  const all = print({ delay: { value: 1, source: 'a' } })
+  for (const [step, other] of [['measure', 'faults'], ['faults', 'measure']] as const) {
+    const failed = await judge(t, { [step]: 'exit 1', [other]: all })
+    assert.match(failed.text, new RegExp(`^The case does not hold: 1 met, 0 broken, 0 not measured\\. The ${step} command failed: ended with exit status 1\\.$`, 'm'))
+  }
 })
 
-test('a replacement ref changes neither the case a step reads nor the files its command runs from', async t => {
+test('a replacement ref changes neither the case a step reads, the files its command runs from nor what git shows it', async t => {
   const files = (max: number, value: number) => ({
-    'cases/small.yml': JSON.stringify(caseOf({ limits: [limit('delay', { max })], measure: 'cat out.json', faults: 'cat out.json' })),
+    'cases/small.yml': JSON.stringify(caseOf({ limits: [limit('delay', { max }), limit('shown', { max })], measure: 'cat out.json', faults: 'git show HEAD:shown.json' })),
     'out.json': JSON.stringify({ delay: { value, source: `the file that says ${value}` } }),
+    'shown.json': JSON.stringify({ shown: { value, source: `the commit that says ${value}` } }),
   })
   const { repository, trees } = await makeRepo(t, files(5, 7), files(500, 8))
   await git(repository, ['update-ref', `refs/replace/${trees[0]!.commit}`, trees[1]!.commit])
   const { rows } = await judgeAt(trees[0]!)
-  assert.deepEqual(rows, [['delay: delay stays in bounds (max 5 ms)', '7 ms', 'measure: the file that says 7', 'broken']])
+  assert.deepEqual(rows, [
+    ['delay: delay stays in bounds (max 5 ms)', '7 ms', 'measure: the file that says 7', 'broken'],
+    ['shown: shown stays in bounds (max 5 ms)', '7 ms', 'faults: the commit that says 7', 'broken'],
+  ])
 })
 
 test('a command and what it started end before the step answers, also when the Attempt is cancelled or waiting for the command fails, and nothing is left', { timeout: 60_000 }, async t => {
@@ -178,9 +188,10 @@ test('a command and what it started end before the step answers, also when the A
   }
   // Files left read-only, as a package store does, must not keep the scratch directory.
   const store = 'mkdir "$HOME/store" && touch "$HOME/store/f" && chmod 555 "$HOME/store"'
+  // A checkout git no longer knows as its own must not keep its registration.
   const { repository, trees } = await repoWith(t, JSON.stringify(caseOf({
     measure: `${start('cancelled')}; wait`,
-    faults: `${start('left')}; env -i ${stubborn(unmarked)} ${store}; ${print({ delay: { value: 1, source: 'a' } })}`,
+    faults: `${start('left')}; env -i ${stubborn(unmarked)} ${store}; rm .git; ${print({ delay: { value: 1, source: 'a' } })}`,
   })))
   const failing = await repoWith(t, JSON.stringify(caseOf({ measure: `${start('failed')}; wait` })))
   /**

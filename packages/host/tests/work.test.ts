@@ -479,10 +479,7 @@ test('engineering judges a running system by the limits of a case at the pinned 
   assert.deepEqual([environment.SYSTEM_SINCE, environment.SYSTEM_UNTIL], ['2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'])
   assert.notEqual(environment.HOME, process.env.HOME, 'a Host started without a home named would use the one under HOME')
 
-  assert.equal(await read(done.result!), `${claim}
-
----
-Verdict of case small at commit ${pinned}, from 2026-01-01T00:00:00Z to 2026-01-02T00:00:00Z.
+  assert.equal(await read(done.result!), `Verdict of case small at commit ${pinned}, from 2026-01-01T00:00:00Z to 2026-01-02T00:00:00Z.
 System: The Host of this test
 
 The case does not hold: 1 met, 1 broken, 1 not measured.
@@ -493,7 +490,12 @@ The case does not hold: 1 met, 1 broken, 1 not measured.
 | stop: the stop time is short (max 10 s) | 11 s | faults: ${environment.HOME} | broken |
 | recover: the recover time is short (max 10 s) | measure: gave nothing for it; faults: the fault did not occur | — | not measured |
 
-A program made this table from the outputs of the steps measure and faults; the report above does not change it.`)
+A program made this table from the outputs of the steps measure and faults; the report below does not change it.
+
+---
+A Worker wrote the report below.
+
+${claim}`)
 })
 
 test('a Host killed while engineering commands run removes their checkouts when it starts again', { timeout: 120_000 }, async t => {

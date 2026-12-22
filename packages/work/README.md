@@ -484,7 +484,7 @@ step reads the repository:
 | `verdict` | `engineering.verdict`, a program | `report`, `measure`, `faults` |
 
 The report explains each number, its cause and the risk that remains, and proposes changes without making any. The
-result is that report followed by a table the report cannot change. The
+result is a table the report cannot change, followed by that report. The
 [engineering Workers](../verification/README.md#engineering-workers) own the format of a case, how its commands run
 and what makes a limit met, broken or not measured.
 

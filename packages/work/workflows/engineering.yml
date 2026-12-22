@@ -34,7 +34,7 @@ steps:
       For a limit that was not measured, say why and what would measure it. Never estimate a number.
       Name a file by its path in the repository and the line. Say what is your inference and what an output or a file shows, and never present a file you did not open as read.
       End with a section headed `Proposals`: the changes you propose to the system, its limits or its measurement, each in a sentence or two with the number it rests on, or the one line that you propose none.
-      A program compares each number with its limit after you and appends the verdict; your words do not change it.
+      A program compares each number with its limit after you and puts the verdict before your report; your words do not change it.
       Do not run the commands of the case. Change nothing that lasts: what you change in your checkout is thrown away. Do not push, comment or open anything.
   - id: verdict
     kind: worker
