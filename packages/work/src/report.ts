@@ -129,9 +129,11 @@ function schedulesOf(input: ReportInput): Report['schedules'] {
         if (!retry || retry.status === 'failed') unanswered++
       } else if (first.status === 'failed') failedPendingQuestions++
     }
+    const failures: Record<string, number> = {}
+    for (const work of members.filter(work => work.status === 'failed')) failures[failureClass(work)] = (failures[failureClass(work)] ?? 0) + 1
     return { name, questionsEnded, firstFailures, unanswered, failedPendingQuestions, pendingQuestions: firsts.length - questionsEnded,
       retries: members.filter(work => scheduleKey(work)![3]).length,
-      running: members.filter(work => work.status === 'running').length, duration: durationsOf(members) }
+      running: members.filter(work => work.status === 'running').length, duration: durationsOf(members), failures }
   })
 }
 

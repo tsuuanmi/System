@@ -43,6 +43,7 @@ test('growth is the bytes of the files made or changed in the window, per day, a
   }
   writeFileSync(join(home, 'before'), Buffer.alloc(5_000_000))
   writeFileSync(join(home, 'log'), Buffer.alloc(300))
+  writeFileSync(join(home, 'state.sqlite'), '')
   mkdirSync(join(elsewhere, 'moved'))
   writeFileSync(join(elsewhere, 'moved', 'old'), Buffer.alloc(900_000))
   await delay(50)
@@ -67,7 +68,13 @@ test('growth is the bytes of the files made or changed in the window, per day, a
   assert.equal(bytes(all, since, until), written + 70_000 + 500, 'a file that grew counts whole, never less than its growth')
   assert.match(all.source, /500 bytes in 1 file.*made before the window.*counted whole.*too much.*deleted after the window ended.*too little/)
   assert.match(all.source, /older files in a directory moved into the home from elsewhere.*too little/, 'the source names what it cannot see')
-  assert.equal(bytes(growth(since, middle), since, middle), written + 500, 'a file made after the window does not count')
+  const earlier = growth(since, middle)
+  assert.equal(bytes(earlier, since, middle), written + 500, 'a file made after the window does not count')
+  assert.match(earlier.source, /70000 bytes in 1 file made after the window ended are skipped/)
+  // As on a copy of a home, restored after the window: its store was made after the window ended.
+  const copied = growth(since - 7_200_000, since - 3_600_000)
+  assert.equal(copied.value, undefined)
+  assert.match(copied.unknown!, /state\.sqlite was made after the window ended.*\d+ bytes in \d+ files made after the window ended are skipped/)
   assert.match(growth(until + 3_600_000, until + 7_200_000).unknown!, /not begun/)
 })
 
@@ -95,4 +102,29 @@ test('unreported is the sum over the Schedules, and unknown when one of them can
   assert.match((await unreported({ works: ['gone'], dueTimes: [a] })).unknown!, /gone.*no state file/)
   assert.match((await unreported({ dueTimes: [{ name: 'a', due: 0, unreported: 0, gaps: [] }] })).unknown!, /no Schedule had a due time/)
   assert.match((await unreported({})).unknown!, /does not report/)
+})
+
+test('the sources of unanswered and first-failure give the counts of each Schedule with a failure and of each class, on one bounded line', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'system-why-'))
+  t.after(() => rmSync(home, { force: true, recursive: true }))
+  const schedule = (name: string, questionsEnded: number, firstFailures: number, unanswered: number, failures?: Record<string, number>) =>
+    ({ name, questionsEnded, firstFailures, unanswered, pendingQuestions: 0, failedPendingQuestions: 0, retries: 0, running: 0, duration: { count: 0 }, ...(failures ? { failures } : {}) })
+  let schedules: object[] = []
+  const served = await serve(socketPath(home), async () => ({ schedules, scheduleDuration: { count: 0 } }))
+  t.after(() => served.close())
+  const measure = async (next: object[]) => {
+    schedules = next
+    const env = { ...process.env, SYSTEM_HOME: home, SYSTEM_SINCE: '2026-12-01T00:00:00Z', SYSTEM_UNTIL: '2026-12-02T00:00:00Z' }
+    const { stdout } = await promisify(execFile)(process.execPath, [join(bin, 'measure.ts')], { env, timeout: 10_000 })
+    return JSON.parse(stdout.trim().split('\n').at(-1)!) as Record<'unanswered' | 'first-failure', { source: string }>
+  }
+  const values = await measure([
+    schedule('a', 4000, 3000, 1000, { 'check-failed': 3000, other: 1000 }),
+    schedule('b', 3, 1, 0, { other: 1 }),
+    schedule('fine', 5, 0, 0, {}),
+  ])
+  assert.match(values.unanswered.source, /; unanswered by Schedule: a 1000 of 4000 ended, b 0 of 3 ended; failed Works of the Schedules by class: check-failed 3000, other 1001$/)
+  assert.match(values['first-failure'].source, /; firstFailures by Schedule: a 3000 of 4000 ended, b 1 of 3 ended; failed Works of the Schedules by class: check-failed 3000, other 1001$/)
+  for (const { source } of Object.values(values).filter(entry => entry.source)) assert.doesNotMatch(source, /\n/)
+  assert.match((await measure([schedule('a', 4, 1, 1)])).unanswered.source, /a 1 of 4 ended; the Host does not report the classes of failure$/)
 })

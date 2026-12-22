@@ -297,6 +297,8 @@ export const operations = {
           name: z.string(), questionsEnded: count, firstFailures: count, unanswered: count, pendingQuestions: count, failedPendingQuestions: count,
           retries: count, running: count,
           duration: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict(),
+          /** The failed Works of the Schedule in the period, retries included, counted by the classes of `failures`; absent from a Host that does not report them. */
+          failures: z.record(z.string(), count).optional(),
         }).strict()),
         /**
          * What became of the due times of the period, one entry for each Schedule the Host has or had, and one named
