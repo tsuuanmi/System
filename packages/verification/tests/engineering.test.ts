@@ -1,0 +1,222 @@
+/** The program Workers of the `engineering` Workflow, on real repositories and a real `ctx.subprocess`. */
+import assert from 'node:assert/strict'
+import { execFileSync } from 'node:child_process'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { after, before, test, type TestContext } from 'node:test'
+import { git, type GitTree } from '@system/git'
+import type { WorkerRequest, WorkerResult } from '@system/work'
+import { engineeringWorkers } from '../src/engineering.ts'
+import { bootTree, makeRepo, type Tree } from './support/index.ts'
+
+const tmp = mkdtempSync(join(tmpdir(), 'system-engineering-tests-'))
+process.env.TMPDIR = tmp
+
+let tree: Tree
+before(async () => {
+  tree = await bootTree()
+})
+after(async () => {
+  await tree.dispose()
+  rmSync(tmp, { recursive: true, force: true })
+})
+
+const limit = (id: string, bound: object = { max: 5 }) => ({ id, statement: `${id} stays in bounds`, unit: 'ms', ...bound })
+const caseOf = (fields: object = {}) => ({ id: 'small', system: 'A small system', limits: [limit('delay')], measure: 'echo {}', faults: 'echo {}', ...fields })
+const window = { title: 'Judge the small system', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' }
+/** JSON is a part of YAML, so a case is written as JSON. */
+const repoWith = (t: TestContext, text: string) => makeRepo(t, { 'cases/small.yml': text })
+let attempts = 0
+const run = (step: 'measure' | 'faults' | 'verdict', base: GitTree, more: Partial<WorkerRequest> = {}, limitMs?: number, subprocess = tree.subprocess): Promise<WorkerResult> =>
+  engineeringWorkers(subprocess, limitMs).find(worker => worker.ref === `engineering/${step}`)!
+    .run({ work: 'w-1', attempt: `w-${process.pid}.${step}.${++attempts}`, step, instructions: '', task: window, base, produces: 'text', inputs: [], signal: new AbortController().signal, ...more })
+/** The three program steps on one case, as the Workflow runs them. */
+async function judge(t: TestContext, fields: object, limitMs?: number): Promise<{ text: string; rows: string[][] }> {
+  return judgeAt((await repoWith(t, JSON.stringify(caseOf(fields)))).trees[0]!, limitMs)
+}
+async function judgeAt(base: GitTree, limitMs?: number): Promise<{ text: string; rows: string[][] }> {
+  const inputs = [{ step: 'report', text: 'The report.' }]
+  for (const step of ['measure', 'faults'] as const) {
+    const result = await run(step, base, {}, limitMs)
+    assert.equal(result.status, 'succeeded', result.reason)
+    inputs.push({ step, text: result.text! })
+  }
+  const { status, text = '', reason } = await run('verdict', base, { inputs })
+  assert.equal(status, 'succeeded', reason)
+  return { text, rows: text.split('\n').filter(line => line.startsWith('| ')).slice(2).map(line => line.slice(2, -2).split(/(?<!\\) \| /)) }
+}
+const print = (results: object) => `printf '%s\\n' '${JSON.stringify(results)}'`
+const exists = (pattern: string): boolean => {
+  try {
+    return execFileSync('pgrep', ['-f', pattern], { encoding: 'utf8' }) !== ''
+  } catch {
+    return false
+  }
+}
+async function assertCleaned(repository: string): Promise<void> {
+  assert.deepEqual(readdirSync(tmp).filter(name => name.startsWith('system-case-')), [], 'no scratch directory is left')
+  assert.equal((await git(repository, ['worktree', 'list'])).trim().split('\n').length, 1, 'no worktree is left')
+}
+
+test('a case or a window that does not hold is refused, naming the file and the field, before any command runs', async t => {
+  const marker = join(tmp, 'ran')
+  const commands = { measure: `touch ${marker}`, faults: `touch ${marker}` }
+  const written = (fields: object) => JSON.stringify(caseOf({ ...commands, ...fields }))
+  const refusals: [string, string, RegExp, object?][] = [
+    ['a missing case', written({}), /cases\/absent\.yml/, { case: 'absent' }],
+    ['a case outside cases/', written({}), /case: .*\.\.\/small/, { case: '../small' }],
+    ['no YAML', 'id: [', /cases\/small\.yml: not valid YAML/],
+    ['an unknown field', written({ timeout: 5 }), /cases\/small\.yml: timeout: unknown field/],
+    ['an unknown field of a limit', written({ limits: [{ ...limit('delay'), colour: 'red' }] }), /cases\/small\.yml: limits\[0\]\.colour: unknown field/],
+    ['a repeated limit ID', written({ limits: [limit('delay'), limit('delay')] }), /cases\/small\.yml: limits\[1\]\.id: repeated ID delay/],
+    ['neither bound', written({ limits: [limit('delay', {})] }), /cases\/small\.yml: limits\[0\]: .*max.*min.*neither/],
+    ['both bounds', written({ limits: [limit('delay', { max: 5, min: 1 })] }), /cases\/small\.yml: limits\[0\]: .*max.*min.*both/],
+    ['a bound that is no finite number', written({ limits: [limit('delay')] }).replace('"max":5', '"max":.inf'), /cases\/small\.yml: limits\[0\]\.max: /],
+    ['no command', written({ faults: undefined }), /cases\/small\.yml: faults: /],
+    ['the ID of another case', written({ id: 'large' }), /cases\/small\.yml: id: /],
+    ['a time that is not ISO', written({}), /since: /, { since: 'yesterday' }],
+    ['a window that ends before it starts', written({}), /until: /, { until: '2025-01-01T00:00:00Z' }],
+  ]
+  for (const [what, text, reason, task] of refusals) {
+    const { trees } = await repoWith(t, text)
+    for (const step of ['measure', 'faults', 'verdict'] as const) {
+      const result = await run(step, trees[0]!, { task: { ...window, ...task } })
+      assert.equal(result.status, 'failed', `${what}: ${step}`)
+      assert.match(result.reason!, reason, what)
+      assert.doesNotMatch(result.reason!, /\n/, what)
+    }
+  }
+  assert.equal(existsSync(marker), false, 'no command ran')
+})
+
+test('a limit no command measured is not measured, with the reason, and never met', async t => {
+  const good = { value: 1, source: 'a log' }
+  const cases: [string, string, RegExp][] = [
+    ['an error after good output', `${print({ delay: good })}; echo broke >&2; exit 3`, /exit status 3/],
+    ['a signal', `${print({ delay: good })}; kill -9 $$`, /SIGKILL|exit status/],
+    ['no output', 'true', /no JSON object/],
+    ['no JSON', 'echo fine', /no JSON object/],
+    ['a list', 'echo "[1]"', /no JSON object/],
+    ['JSON that is not the last line', `${print({ delay: good })}; echo done`, /no JSON object/],
+    ['a last line cut to its valid end', `printf 'INVALID%70000s%s' '' '${JSON.stringify({ delay: good })}'`, /measure: the last line of its output was not kept whole/],
+    ['a limit left out', 'echo {}', /measure: gave nothing for it; faults: gave nothing for it/],
+    ['a limit the case does not have', print({ delay: good, other: good }), /names other, which the case does not have/],
+    ['its own reason', print({ delay: { unknown: 'the log is gone' } }), /the log is gone/],
+    ['a value and a reason', print({ delay: { ...good, unknown: 'unsure' } }), /not a value with its source/],
+    ['a value without a source', print({ delay: { value: 1 } }), /not a value with its source/],
+    ['a text for a value', print({ delay: { value: '1', source: 'a log' } }), /not a finite number/],
+    ['null for a value', print({ delay: { value: null, source: 'a log' } }), /not a finite number/],
+    ['a number beyond all numbers', `echo '{"delay":{"value":-1e999,"source":"a log"}}'`, /not a finite number/],
+  ]
+  await Promise.all(cases.map(async ([what, measure, reason]) => {
+    const { rows, text } = await judge(t, { measure })
+    assert.equal(rows.length, 1, what)
+    assert.match(rows[0]![1]!, reason, what)
+    assert.equal(rows[0]![3], 'not measured', what)
+    assert.match(text, /The case does not hold: 0 met, 0 broken, 1 not measured/, what)
+  }))
+  const outlived = join(tmp, 'outlived')
+  const slow = await judge(t, { measure: `${print({ delay: good })}; sleep 10; touch ${outlived}` }, 300)
+  assert.equal(existsSync(outlived), false, 'the time limit stopped the command')
+  assert.match(slow.rows[0]![1]!, /ran longer than 0\.3 s/)
+  assert.equal(slow.rows[0]![3], 'not measured')
+})
+
+test('the case holds only when every limit is met, bounds included, whichever command measured it', async t => {
+  const limits = [limit('low', { min: 5 }), limit('high', { max: 5 }), limit('twice', { max: 5 })]
+  const held = await judge(t, {
+    limits,
+    measure: print({ low: { value: 5, source: 'a | b\nc' }, twice: { value: 1, source: 'measured' } }),
+    // More than is kept of the output comes before the last line.
+    faults: `head -c 70000 /dev/zero | tr '\\0' x; echo; ${print({ high: { value: 5, source: 'faults' }, low: { unknown: 'not here' }, twice: { value: 2, source: 'injected' } })}`,
+  })
+  assert.match(held.text, /^The case holds: 3 met, 0 broken, 0 not measured\.$/m)
+  assert.deepEqual(held.rows, [
+    ['low: low stays in bounds (min 5 ms)', '5 ms', 'measure: a \\| b c', 'met'],
+    ['high: high stays in bounds (max 5 ms)', '5 ms', 'faults: faults', 'met'],
+    ['twice: twice stays in bounds (max 5 ms)', '1 ms', 'measure: measured', 'met'],
+  ])
+  const broken = await judge(t, {
+    limits,
+    measure: print({ low: { value: 4.9, source: 'a' }, high: { value: 5.1, source: 'a' }, twice: { value: 1, source: 'measured' } }),
+    faults: print({ twice: { value: 6, source: 'injected' } }),
+  })
+  assert.match(broken.text, /The case does not hold: 0 met, 3 broken, 0 not measured/)
+  assert.deepEqual(broken.rows.map(row => [row[1], row[3]]), [['4.9 ms', 'broken'], ['5.1 ms', 'broken'], ['6 ms', 'broken']], 'of two values the one that breaks the limit counts')
+  // Every limit has a value from the other command, and still the case does not hold.
+  const all = print({ delay: { value: 1, source: 'a' } })
+  for (const [step, other] of [['measure', 'faults'], ['faults', 'measure']] as const) {
+    for (const [command, reason] of [
+      ['exit 1', 'ended with exit status 1'],
+      ['echo fine', 'the last line of its output is no JSON object'],
+    ]) {
+      const failed = await judge(t, { [step]: command, [other]: all })
+      assert.match(failed.text, new RegExp(`^The case does not hold: 1 met, 0 broken, 0 not measured\\. The ${step} command failed: ${reason}\\.$`, 'm'))
+    }
+  }
+})
+
+test('a replacement ref changes neither the case a step reads, the files its command runs from nor what git shows it', async t => {
+  const files = (max: number, value: number) => ({
+    'cases/small.yml': JSON.stringify(caseOf({ limits: [limit('delay', { max }), limit('shown', { max })], measure: 'cat out.json', faults: 'git show HEAD:shown.json' })),
+    'out.json': JSON.stringify({ delay: { value, source: `the file that says ${value}` } }),
+    'shown.json': JSON.stringify({ shown: { value, source: `the commit that says ${value}` } }),
+  })
+  const { repository, trees } = await makeRepo(t, files(5, 7), files(500, 8))
+  await git(repository, ['update-ref', `refs/replace/${trees[0]!.commit}`, trees[1]!.commit])
+  const { rows } = await judgeAt(trees[0]!)
+  assert.deepEqual(rows, [
+    ['delay: delay stays in bounds (max 5 ms)', '7 ms', 'measure: the file that says 7', 'broken'],
+    ['shown: shown stays in bounds (max 5 ms)', '7 ms', 'faults: the commit that says 7', 'broken'],
+  ])
+})
+
+test('a command and what it started end before the step answers, also when the Attempt is cancelled or waiting for the command fails, and nothing is left', { timeout: 60_000 }, async t => {
+  // Sleeps no other process has. `setsid` takes one out of the command's process group, and it ignores TERM.
+  const naps = { cancelled: `sleep 97${process.pid}`, left: `sleep 98${process.pid}`, failed: `sleep 99${process.pid}` }
+  const unmarked = `sleep 96${process.pid}`
+  const pids = join(tmp, 'command-pids')
+  t.after(() => {
+    if (!existsSync(pids)) return
+    for (const pid of readFileSync(pids, 'utf8').trim().split('\n').map(Number)) {
+      try { process.kill(pid, 'SIGKILL') } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+      }
+    }
+  })
+  const stubborn = (nap: string) => `sh -c 'trap "" TERM; exec ${nap}' > /dev/null 2>&1 & echo $! >> ${pids};`
+  const start = (what: keyof typeof naps) => `setsid ${stubborn(naps[what])} ${naps[what]} & echo $! >> ${pids}; echo started > ${join(tmp, what)}`
+  const started = async (what: keyof typeof naps) => {
+    for (let waited = 0; !(existsSync(join(tmp, what)) && exists(naps[what])) && waited < 10_000; waited += 20) await new Promise(wake => setTimeout(wake, 20))
+    assert.ok(exists(naps[what]), `the command runs: ${what}`)
+  }
+  // Files left read-only, as a package store does, must not keep the scratch directory.
+  const store = 'mkdir "$HOME/store" && touch "$HOME/store/f" && chmod 555 "$HOME/store"'
+  // A checkout git no longer knows as its own must not keep its registration.
+  const { repository, trees } = await repoWith(t, JSON.stringify(caseOf({
+    measure: `${start('cancelled')}; wait`,
+    faults: `${start('left')}; env -i ${stubborn(unmarked)} ${store}; rm .git; ${print({ delay: { value: 1, source: 'a' } })}`,
+  })))
+  const failing = await repoWith(t, JSON.stringify(caseOf({ measure: `${start('failed')}; wait` })))
+  /**
+   * The subprocess service, losing a command once it runs: it can neither say how it ended nor end it. Where the service
+   * has a systemd scope it ends everything itself, so only here does the settlement of the Attempt show on every machine.
+   */
+  const lost = async () => { throw new Error('the service lost the command') }
+  const broken = { spawn: (spec: Parameters<typeof tree.subprocess.spawn>[0]) => ({ ...tree.subprocess.spawn(spec), done: started('failed').then(lost), waitForExit: lost, terminate() {} }) } as unknown as typeof tree.subprocess
+  const abort = new AbortController()
+  const [stopped, ended, failed] = await Promise.all([
+    run('measure', trees[0]!, { signal: abort.signal }).then(result => ({ ...result, runs: exists(naps.cancelled) })),
+    run('faults', trees[0]!).then(result => ({ ...result, runs: exists(naps.left) || exists(unmarked) })),
+    run('measure', failing.trees[0]!, {}, undefined, broken).then(result => ({ ...result, runs: exists(naps.failed) })),
+    started('cancelled').then(() => abort.abort()),
+  ])
+  assert.deepEqual([stopped.status, stopped.runs], ['cancelled', false], 'nothing runs after a cancel')
+  assert.equal(ended.status, 'succeeded', ended.reason)
+  assert.deepEqual(JSON.parse(ended.text!).results, { delay: { value: 1, source: 'a' } })
+  assert.equal(ended.runs, false, 'nothing runs after the command ended')
+  assert.deepEqual([failed.status, failed.reason, failed.runs], ['failed', 'the service lost the command', false], 'nothing runs after waiting failed')
+  await assertCleaned(repository)
+  await assertCleaned(failing.repository)
+})

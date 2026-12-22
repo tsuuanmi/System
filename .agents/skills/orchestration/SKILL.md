@@ -27,6 +27,7 @@ Done when you can name each Work in flight, each pull request and what it waits 
 | A question for sources on the web | A `research` Work; asked again and again, a [Schedule](../schedule-questions/SKILL.md) |
 | A question for a repository's own files | An `investigate` Work |
 | A report written elsewhere, to be checked | An `attest` Work |
+| Whether a running system keeps its written limits | An `engineering` Work |
 | Ideas or a choice between candidates | A `brainstorm` Work |
 | The pull request of a Work, to be read by a Worker that did not write it | A `review` Work |
 

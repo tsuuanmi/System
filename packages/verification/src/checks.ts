@@ -145,7 +145,7 @@ function hiddenRoots(config: ChecksConfig): string[] {
 }
 
 /** Make everything under `path` writable by its owner so it can be removed (a package store is read-only). Best effort. */
-function unlock(path: string, env: Record<string, string>): void {
+export function unlock(path: string, env: Record<string, string>): void {
   try {
     execFileSync('chmod', ['-R', 'u+rwX', path], { stdio: 'ignore', env })
   } catch {

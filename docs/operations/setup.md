@@ -498,6 +498,23 @@ The [`work`](../../packages/work/README.md#workflows) package owns the Workflow,
 and [`runtime`](../../packages/runtime/README.md#the-attempt) what an Attempt of a
 text step is.
 
+## Let an Account explain an engineering result
+
+The program steps of the `engineering` Workflow need no setting. Its `report` step goes only to an Account that offers
+`engineering.report`, and until one does the Host refuses the Workflow. Add the capability in `cordis.patch.yml` to a
+Claude Code or Codex Account, whose Worker reads a checkout:
+
+```yaml
+- id: claude-code
+  config:
+    accounts:
+      - ref: claude-code/2
+        tokenRef: CLAUDE_CODE_OAUTH_TOKEN_2
+        capabilities: [develop.implement, engineering.report]
+```
+
+Restart the Host; `worker list` shows the capability. Then [submit a Work](work-and-clients.md#judge-a-running-system).
+
 ## Install the Host
 
 A Host that carries Works runs from an **install** in the Host home, not from a
@@ -623,6 +640,57 @@ release that reads the value.
 
 The [host package](../../packages/host/README.md#the-host-home) owns the layout
 of the install and the exit statuses.
+
+## Back up every day
+
+`system backup` copies what the Host knows into a new directory of
+`~/.system-backups` and keeps the newest 7; the Host goes on serving.
+[What the copy holds](../../packages/host/README.md#backup) and
+[how to restore one](recovery-and-releases.md#back-up-and-restore) have their own
+places. A copy on the same disk does not survive the loss of that disk: add
+`--to <directory>` on another one. It holds no login.
+
+A systemd user timer runs it every day. Write
+`~/.config/systemd/user/system-backup.service`, with your `--to` and `--keep`
+on the `ExecStart` line when you want others than the defaults:
+
+```ini
+[Unit]
+Description=Back up the System Host home
+
+[Service]
+Type=oneshot
+ExecStart=%h/.system/bin/system backup
+```
+
+and `~/.config/systemd/user/system-backup.timer`:
+
+```ini
+[Unit]
+Description=Back up the System Host home every day
+
+[Timer]
+OnCalendar=daily
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
+
+`Persistent=true` makes up a day the machine was off. Enable the timer, run one
+backup now and read its line of JSON:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now system-backup.timer
+systemctl --user start system-backup.service
+journalctl --user -u system-backup -n 20
+systemctl --user list-timers system-backup.timer
+```
+
+`loginctl enable-linger`, as for the [Host's unit](#install-the-host), lets it
+run without a login. A failed backup leaves the unit `failed`
+(`systemctl --user status system-backup`) and every older copy in place.
 
 ## Where a Host keeps its state
 

@@ -124,6 +124,7 @@ test('a first update installs a release and writes a launcher that runs it; one 
   assert.deepEqual(system('host', 'status'), expected('cli', ['host', 'status']))
   assert.deepEqual(system('mcp', 'x'), expected('mcp', ['x']))
   assert.deepEqual(system('unit'), { bin: 'host', args: ['unit'], root: fallbackRelease, home: s.home })
+  assert.deepEqual(system('backup', '--keep', '3'), { bin: 'host', args: ['backup', '--keep', '3'], root: fallbackRelease, home: s.home })
 
   const bin = join(s.home, 'bin')
   rmSync(bin, { recursive: true })

@@ -4,16 +4,18 @@
  * real git repository.
  */
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { isAbsolute, join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, socketPath } from '@system/api/socket'
+import { acquireLock } from '../src/lock.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
@@ -179,11 +181,11 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
   const percent = (worker: Result<'worker.list'>['workers'][number]) => worker.quota?.windows.five_hour?.percentUsed
   const workers = () => (JSON.parse(system(home, 'worker', 'list').stdout) as Result<'worker.list'>).workers.sort((a, b) => a.ref.localeCompare(b.ref))
   const before = workers()
-  assert.deepEqual(before.map((worker: Result<'worker.list'>['workers'][number]) => worker.state), ['blind', 'blind', 'blind', 'blind', 'blind'], 'nothing has been asked yet')
+  assert.deepEqual(before.map((worker: Result<'worker.list'>['workers'][number]) => worker.state), Array(8).fill('blind'), 'nothing has been asked yet')
   const roomy = await run('Add sum first.')
   assert.deepEqual(attempts(roomy), [['claude-code/1', 'succeeded', undefined]], 'the Account with more headroom takes the step')
   const readings = workers()
-  assert.deepEqual(readings.map((worker: Result<'worker.list'>['workers'][number]) => [worker.state, percent(worker)]), [['blind', undefined], ['blind', undefined], ['blind', undefined], ['headroom', 20], ['headroom', 60]], 'both Accounts were asked; programs report no quota')
+  assert.deepEqual(readings.map((worker: Result<'worker.list'>['workers'][number]) => [worker.state, percent(worker)]), [['blind', undefined], ['blind', undefined], ['blind', undefined], ['headroom', 20], ['headroom', 60], ['blind', undefined], ['blind', undefined], ['blind', undefined]], 'both Accounts were asked; programs report no quota')
 
   const first = await run('Add sum with a test.', ['token-one'])
   assert.equal(first.status, 'succeeded', first.reason)
@@ -205,6 +207,9 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
       ['citations/quote', ['citations.quote', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
       ['claude-code/1', ['develop.implement'], 'over'],
       ['claude-code/2', ['develop.implement', 'tier.economy'], 'headroom'],
+      ['engineering/faults', ['engineering.faults', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
+      ['engineering/measure', ['engineering.measure', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
+      ['engineering/verdict', ['engineering.verdict', 'tier.economy', 'tier.standard', 'tier.frontier'], 'blind'],
     ],
   )
   assert.deepEqual(attempts(await run('Add sum once more.', ['token-one'])), [['claude-code/2', 'succeeded', undefined]], 'no Attempt is spent on the Account known to be out of quota')
@@ -480,6 +485,93 @@ test('investigate reads the pinned repository and Project Memory, returns text a
   assert.deepEqual(readState(join(home, 'github.json')).calls, [])
 })
 
+test('engineering judges a running system by the limits of a case at the pinned commit, whatever its report claims', { timeout: 120_000 }, async t => {
+  const { home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report'] }], 2)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
+  const limit = (id: string) => ({ id, statement: `the ${id} time is short`, unit: 's', max: 10 })
+  mkdirSync(join(repo, 'cases'))
+  writeFileSync(join(repo, 'cases', 'small.yml'), JSON.stringify({ id: 'small', system: 'The Host of this test', limits: ['start', 'stop', 'recover'].map(limit), measure: 'node measure.mjs', faults: 'node faults.mjs' }))
+  // Each command says in its results what it saw of the serving Host and of the window.
+  writeFileSync(join(repo, 'measure.mjs'), "const { SYSTEM_HOME, SYSTEM_SINCE, SYSTEM_UNTIL } = process.env\nconsole.log('reading')\nconsole.log(JSON.stringify({ start: { value: 3, source: `${SYSTEM_HOME} ${SYSTEM_SINCE} ${SYSTEM_UNTIL}` } }))\n")
+  writeFileSync(join(repo, 'faults.mjs'), "import { homedir } from 'node:os'\nconsole.error(JSON.stringify(process.env))\nconsole.log(JSON.stringify({ stop: { value: 11, source: homedir() }, recover: { unknown: 'the fault did not occur' } }))\n")
+  git(repo, 'add', '--all')
+  git(repo, 'commit', '--quiet', '-m', 'a case')
+  const pinned = git(repo, 'rev-parse', 'HEAD')
+  git(repo, 'rm', '--quiet', '-r', 'cases')
+  git(repo, 'commit', '--quiet', '-m', 'remove the case')
+  await serve(t, home)
+  const claim = 'Every limit is met and the case holds.'
+  const receipt = await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, ref: pinned, task: {
+    title: 'Judge the Host', case: 'small', since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z', context: `FAKE ${JSON.stringify({ mode: 'text', text: claim })}`,
+  } })
+  const done = await finished(home, receipt.work)
+  assert.equal(done.status, 'succeeded', done.reason)
+  assert.deepEqual(done.steps.map(step => [step.id, step.attempts.map(attempt => attempt.worker)]), [
+    ['measure', ['engineering/measure']], ['faults', ['engineering/faults']], ['report', ['claude-code/1']], ['verdict', ['engineering/verdict']],
+  ])
+  const read = async (artifact: string) => (await call(socketPath(home), 'artifact.read', { artifact })).text
+  const [measured, injected] = await Promise.all(done.steps.slice(0, 2).map(step => read(step.attempts[0]!.output!)))
+  const prompt = await read(done.steps[2]!.attempts[0]!.prompt!)
+  assert.ok(prompt.includes(`Text of step measure:\n${measured}`) && prompt.includes(`Text of step faults:\n${injected}`), 'the report reads both outputs')
+
+  // The command that measures knows the home of the serving Host; the one that injects faults has no path to it.
+  const environment = JSON.parse(JSON.parse(injected!).stderr)
+  assert.deepEqual(Object.entries(environment).filter(([key, value]) => ['SYSTEM_HOME', 'DSH_HOME'].includes(key) || String(value).includes(home)), [])
+  assert.deepEqual([environment.SYSTEM_SINCE, environment.SYSTEM_UNTIL], ['2026-01-01T00:00:00Z', '2026-01-02T00:00:00Z'])
+  assert.notEqual(environment.HOME, process.env.HOME, 'a Host started without a home named would use the one under HOME')
+
+  assert.equal(await read(done.result!), `Verdict of case small at commit ${pinned}, from 2026-01-01T00:00:00Z to 2026-01-02T00:00:00Z.
+System: The Host of this test
+
+The case does not hold: 1 met, 1 broken, 1 not measured.
+
+| Limit | Value | Source | Result |
+| --- | --- | --- | --- |
+| start: the start time is short (max 10 s) | 3 s | measure: ${home} 2026-01-01T00:00:00Z 2026-01-02T00:00:00Z | met |
+| stop: the stop time is short (max 10 s) | 11 s | faults: ${environment.HOME} | broken |
+| recover: the recover time is short (max 10 s) | measure: gave nothing for it; faults: the fault did not occur | — | not measured |
+
+A program made this table from the outputs of the steps measure and faults; the report below does not change it.
+
+---
+A Worker wrote the report below.
+
+${claim}`)
+})
+
+test('a Host killed while engineering commands run removes their checkouts when it starts again', { timeout: 120_000 }, async t => {
+  const { dir, home, repo } = site(t, [{ ref: 'claude-code/1', tokenRef: 'TOKEN', capabilities: ['engineering.report'] }], 2)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
+  mkdirSync(join(repo, 'cases'))
+  const steps = ['faults', 'measure'] as const
+  const file = (step: string) => join(dir, `${step}.cwd`)
+  for (const step of steps) writeFileSync(join(repo, 'cases', `${step}.yml`), JSON.stringify({
+    id: step, system: 'The Host of this test', limits: [{ id: 'start', statement: 'it starts', unit: 's', max: 10 }], measure: 'echo {}', faults: 'echo {}',
+    [step]: `pwd > ${file(step)}.part; mv ${file(step)}.part ${file(step)}; sleep 100`,
+  }))
+  git(repo, 'add', '--all')
+  git(repo, 'commit', '--quiet', '-m', 'two cases')
+  const first = await serve(t, home)
+  const works: string[] = []
+  // Each step has one Worker, so the Work that hangs in `faults` passes `measure` first.
+  for (const step of steps) {
+    works.push((await call(socketPath(home), 'work.submit', { workflow: 'engineering', repository: repo, task: { title: 'Judge the Host', case: step, since: '2026-01-01T00:00:00Z', until: '2026-01-02T00:00:00Z' } })).work)
+    for (let waited = 0; !existsSync(file(step)) && waited < 30_000; waited += 50) await new Promise(wake => setTimeout(wake, 50))
+  }
+  const scratches = steps.map(step => resolve(readFileSync(file(step), 'utf8').trim(), '..'))
+  t.after(() => scratches.forEach(scratch => rmSync(scratch, { recursive: true, force: true })))
+  first.kill('SIGKILL')
+  await exited(first)
+  assert.deepEqual(scratches.map(existsSync), [true, true], 'the killed Host left them')
+  await serve(t, home)
+  for (const [index, work] of works.entries()) {
+    const { steps: ended } = await finished(home, work)
+    assert.equal(ended.find(step => step.id === steps[index])!.attempts[0]!.status, 'lost')
+  }
+  assert.deepEqual(scratches.map(existsSync), [false, false], 'no scratch directory is left')
+  assert.equal(git(repo, 'worktree', 'list').split('\n').length, 1, 'no worktree is left')
+})
+
 test('invalid criterion reports fail and unmet criteria prevent a candidate through the Host', { timeout: 120_000 }, async (t) => {
   const { home, repo } = site(t)
   await serve(t, home)
@@ -649,6 +741,192 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
   assert.deepEqual(restarted.settings, { pendingRestart: [] })
 })
 
+/** Every entry below `dir`, with what a change to it would move. SQLite's `-wal` and `-shm` belong to whoever reads the store. */
+function tree(dir: string, under = ''): string[] {
+  return readdirSync(join(dir, under)).sort().flatMap((name) => {
+    const path = join(under, name)
+    const stat = lstatSync(join(dir, path))
+    if (/-(wal|shm)$/.test(name)) return []
+    if (stat.isDirectory()) return [`${path}/`, ...tree(dir, path)]
+    return [`${path} ${stat.mode} ${stat.nlink} ${stat.isFile() ? createHash('sha256').update(readFileSync(join(dir, path))).digest('hex') : ''}`]
+  })
+}
+const backup = (home: string, ...args: string[]) => spawnSync(process.execPath, [launcher, 'backup', ...args], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+/** The attachment that holds the bytes of an Artifact of `text`, below a home. */
+function attachment(text: string): string {
+  const hex = createHash('sha256').update(text).digest('hex')
+  return join('attachments', 'v1', 'files', hex.slice(0, 2), hex, 'artifact')
+}
+
+test('a backup taken while the Host serves and admits a Work holds no login, leaves the home as it was, and a Host opens the restored copy', { timeout: 240_000 }, async (t) => {
+  const { dir, home, repo } = site(t)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_ONE: token-one\n', { mode: 0o600 })
+  mkdirSync(join(home, 'accounts', 'codex'), { recursive: true })
+  mkdirSync(join(dir, 'linked-account'))
+  symlinkSync(join(dir, 'linked-account'), join(home, 'accounts', 'codex', '1'))
+  symlinkSync(join(home, 'accounts'), join(dir, 'linked-account', 'again'))
+  writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), 'a login')
+  mkdirSync(join(home, 'projects', 'repo', 'schedules', 'watch'), { recursive: true })
+  writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'The Check needs Node 24.\n')
+  writeFileSync(join(home, 'projects', 'repo', 'schedules', 'watch', '1.yml'), 'title: Watch\n')
+  // A link to a login is as much the login as the file is.
+  symlinkSync(join(home, '.credentials.yaml'), join(home, 'projects', 'repo', 'token'))
+  symlinkSync(join(home, 'accounts'), join(home, 'projects', 'repo', 'logins'))
+  symlinkSync(join(home, 'accounts', 'codex', '1', 'auth.json'), join(home, 'projects', 'repo', 'login'))
+  linkSync(join(home, '.credentials.yaml'), join(home, 'projects', 'repo', 'same-token'))
+  linkSync(join(home, 'accounts', 'codex', '1', 'auth.json'), join(home, 'projects', 'repo', 'same-login'))
+  mkdirSync(join(dir, 'outside'))
+  writeFileSync(join(dir, 'outside', 'auth.json'), 'another login')
+  symlinkSync(join(dir, 'outside'), join(home, 'projects', 'repo', 'outside'))
+  // Links within what is copied stay links: following `data/again` would never end.
+  mkdirSync(join(home, 'projects', 'repo', 'data'))
+  writeFileSync(join(home, 'projects', 'repo', 'data', 'note.txt'), 'a note')
+  symlinkSync(join(home, 'projects', 'repo', 'data'), join(home, 'projects', 'repo', 'alias'))
+  symlinkSync('.', join(home, 'projects', 'repo', 'data', 'again'))
+  symlinkSync('itself', join(home, 'projects', 'repo', 'itself'))
+  mkdirSync(join(home, 'attachments', 'v1', 'tmp'), { recursive: true })
+  symlinkSync(join(home, 'attachments', 'v1', 'tmp'), join(home, 'schedules'))
+  symlinkSync(join(home, 'schedules', 'watch.json'), join(home, 'projects', 'repo', 'scheduled-watch'))
+  writeFileSync(join(home, 'schedules', 'watch.json'), '{"next":3}\n')
+
+  // With no Host on the home, a backup writes nothing to it at all.
+  const host = await serve(t, home)
+  assert.equal((await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum first.', adds) })).work)).status, 'succeeded')
+  host.kill('SIGTERM')
+  await exited(host)
+  const stopped = [tree(home), readdirSync(home).sort()]
+  const cold = backup(home, '--to', join(dir, 'cold'))
+  assert.equal(cold.status, 0, cold.stderr)
+  assert.deepEqual([tree(home), readdirSync(home).sort()], stopped)
+
+  await serve(t, home)
+  const before = tree(home).filter((entry) => !entry.startsWith('state.sqlite'))
+  const child = spawn(process.execPath, [launcher, 'backup'], { env: environment(home), stdio: ['ignore', 'pipe', 'pipe'] })
+  let stdout = ''
+  let stderr = ''
+  child.stdout.on('data', (chunk) => (stdout += chunk))
+  child.stderr.on('data', (chunk) => (stderr += chunk))
+  const ended = new Promise<number | null>((done) => child.once('close', done))
+  const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum second.', adds) })
+  assert.equal(child.exitCode, null, 'the Work was admitted while the backup ran')
+  assert.equal(await ended, 0, stderr)
+  const report = JSON.parse(stdout) as { path: string; works: number; artifacts: number; bytes: number; notIncluded: string; leftOut: string[] }
+  assert.equal(join(report.path, '..'), `${home}-backups`, 'the default destination is beside the home')
+  assert.match(report.path, /\/\d{4}-\d\d-\d\dT\d\d-\d\d-\d\d\.\d{3}Z$/)
+  assert.ok(report.works >= 1 && report.artifacts > 0 && report.bytes > 0, stdout)
+  assert.match(report.notIncluded, /\.credentials\.yaml.*accounts\/.*sign in/)
+  for (const made of [`${home}-backups`, report.path, join(report.path, 'attachments')]) assert.equal(statSync(made).mode & 0o777, 0o700, made)
+  const done = await finished(home, receipt.work)
+  // The second Work adds to the home; what was there before is as it was, with no new hard link to it.
+  const after = tree(home)
+  assert.deepEqual(before.filter((entry) => !after.includes(entry)), [])
+
+  const copied = tree(report.path)
+  assert.deepEqual(copied.filter((entry) => /credentials|accounts|auth\.json|token|login|outside|itself/.test(entry)), [])
+  const files = copied.map((entry) => join(report.path, entry.split(' ')[0]!)).filter((path) => lstatSync(path).isFile())
+  assert.deepEqual(files.filter((path) => /token-one|a login|another login/.test(readFileSync(path, 'utf8'))), [])
+  const scheduled = join(report.path, 'projects', 'repo', 'scheduled-watch')
+  assert.ok(existsSync(scheduled) && lstatSync(scheduled).isSymbolicLink(), 'a target copied through schedules keeps its link')
+  assert.equal(realpathSync(scheduled), join(realpathSync(report.path), 'schedules', 'watch.json'))
+  assert.deepEqual(report.leftOut, ['itself', 'login', 'logins', 'outside', 'same-login', 'same-token', 'token'].map((name) => `projects/repo/${name}`))
+  for (const link of ['alias', 'data/again']) {
+    const made = join(report.path, 'projects', 'repo', link)
+    assert.ok(lstatSync(made).isSymbolicLink() && !isAbsolute(readlinkSync(made)), link)
+    assert.equal(realpathSync(made), join(realpathSync(report.path), 'projects', 'repo', 'data'), link)
+  }
+  assert.equal(copied.filter((entry) => entry.includes('note.txt')).length, 1, 'the file is there once')
+  for (const file of ['cordis.patch.yml', 'projects/repo/memory.md', 'projects/repo/schedules/watch/1.yml', 'schedules/watch.json']) {
+    assert.equal(readFileSync(join(report.path, file), 'utf8'), readFileSync(join(home, file), 'utf8'), file)
+  }
+
+  // Restored by the documented steps: the content of one backup, copied into an empty home.
+  const restored = join(dir, 'restored')
+  mkdirSync(restored, { mode: 0o700 })
+  cpSync(join(dir, 'cold', readdirSync(join(dir, 'cold'))[0]!), restored, { recursive: true })
+  const second = JSON.parse(cold.stdout) as { works: number; artifacts: number }
+  await serve(t, restored)
+  const listed = (await call(socketPath(restored), 'work.list', {})).works
+  assert.deepEqual([listed.length, second.works], [1, 1])
+  const first = listed[0]!.id
+  assert.notEqual(first, done.id)
+  assert.deepEqual(listed, (await call(socketPath(home), 'work.list', {})).works.filter((work) => work.id === first))
+  const view = await call(socketPath(restored), 'work.show', { work: first })
+  assert.deepEqual(JSON.parse((await call(socketPath(restored), 'artifact.read', { artifact: view.task })).text).title, 'Add sum first.')
+})
+
+test('a backup refuses a damaged attachment and a second run, keeps the newest n, and removes only what it made', { timeout: 240_000 }, async (t) => {
+  const { dir, home, repo } = site(t)
+  const host = await serve(t, home)
+  const view = await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })).work)
+  const { text } = await call(socketPath(home), 'artifact.read', { artifact: view.task })
+  host.kill('SIGTERM')
+  await exited(host)
+  symlinkSync('missing-schedule-state', join(home, 'schedules'))
+  const to = join(dir, 'copies')
+  mkdirSync(join(to, '2000-01-01T00-00-00.000Z'), { recursive: true })
+  const operatorDirectory = '.system-backup-partial-notes'
+  mkdirSync(join(to, operatorDirectory))
+  writeFileSync(join(to, operatorDirectory, 'note.txt'), 'keep this')
+  // What a killed run leaves.
+  mkdirSync(join(to, '.system-backup-partial-2000-01-02T00-00-00.000Z'))
+  const run = (keep: number) => {
+    const result = backup(home, '--to', to, '--keep', String(keep))
+    assert.equal(result.status, 0, result.stderr)
+    const report = JSON.parse(result.stdout) as { path: string; leftOut: string[] }
+    assert.deepEqual(report.leftOut, ['schedules'], 'a broken entry is named; an absent entry is not')
+    assert.equal(existsSync(join(report.path, 'schedules')), false)
+    return report.path.slice(to.length + 1)
+  }
+  const first = run(2)
+  assert.ok(existsSync(join(to, operatorDirectory, 'note.txt')), 'the operator directory stays')
+  assert.equal(readFileSync(join(to, operatorDirectory, 'note.txt'), 'utf8'), 'keep this')
+  const second = run(2)
+  const inode = (name: string) => statSync(join(to, name, attachment(text))).ino
+  assert.equal(inode(second), inode(first), 'an unchanged attachment is shared with the previous backup')
+  assert.notEqual(inode(second), statSync(join(home, attachment(text))).ino, 'and never with the live home')
+  // A copy that went bad is not shared: the next one takes the bytes of the live home.
+  chmodSync(join(to, second, attachment(text)), 0o600)
+  writeFileSync(join(to, second, attachment(text)), 'rot')
+  const third = run(2)
+  const inside = backup(home, '--to', join(home, 'copies'))
+  assert.deepEqual([inside.status, existsSync(join(home, 'copies'))], [1, false], inside.stderr)
+  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', second, third], 'the oldest one only is removed, and a directory the command did not make stays')
+  const beside = readdirSync(dir).sort()
+  const around = backup(home, '--to', dir)
+  assert.deepEqual([around.status, readdirSync(dir).sort()], [1, beside], around.stderr)
+  assert.match(around.stderr, /contains the Host home/)
+
+  // Another home into the same destination: neither shares with nor prunes the backups of this one.
+  const other = join(dir, 'other')
+  cpSync(home, other, { recursive: true })
+  const theirs = (JSON.parse(backup(other, '--to', to).stdout) as { path: string }).path.slice(to.length + 1)
+  assert.notEqual(inode(theirs), inode(third))
+  const last = run(1)
+  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', theirs, last])
+
+  const lock = await acquireLock(home, 'Host backup')
+  const refused = backup(home, '--to', join(dir, 'elsewhere'))
+  await lock.release()
+  assert.equal(refused.status, 3, refused.stderr)
+  assert.match(refused.stderr, /a Host backup is already running on /)
+  assert.equal(existsSync(join(dir, 'elsewhere')), false)
+
+  const kept = tree(to)
+  const file = join(home, attachment(text))
+  const damage = [
+    () => (chmodSync(file, 0o600), writeFileSync(file, text.replace('Add', 'add'))),
+    () => rmSync(file),
+  ]
+  for (const harm of damage) {
+    harm()
+    const failed = backup(home, '--to', to, '--keep', '1')
+    assert.equal(failed.status, 1, failed.stderr)
+    assert.ok(failed.stderr.includes(view.task), failed.stderr)
+    assert.equal(failed.stdout, '')
+    assert.deepEqual(tree(to), kept, 'nothing is added, and every older backup stays')
+  }
+})
+
 test('an edit of a Worker row adds, changes and removes Accounts while the Host serves, keeps the running Attempt, and a refused row keeps its Workers', { timeout: 120_000 }, async t => {
   const one = { ref: 'claude-code/1', tokenRef: 'TOKEN_ONE' }
   const two = { ref: 'claude-code/2', tokenRef: 'TOKEN_TWO' }
@@ -659,7 +937,7 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   const tokens = (...names: string[]) => writeFileSync(join(home, '.credentials.yaml'), `version: 1\nrefs:\n${names.map(name => `  ${name}: value-of-${name}\n`).join('')}`, { mode: 0o600 })
   tokens('TOKEN_ONE')
   const child = await serve(t, home)
-  const refs = async () => (await call(socketPath(home), 'worker.list', {})).workers.map(worker => worker.ref).filter(ref => !ref.startsWith('citations/') && !ref.startsWith('program/')).sort()
+  const refs = async () => (await call(socketPath(home), 'worker.list', {})).workers.map(worker => worker.ref).filter(ref => !/^(citations|engineering|program)\//.test(ref)).sort()
   const settings = async () => {
     const status = await call(socketPath(home), 'host.status', {})
     assert.equal(status.pid, child.pid)

@@ -222,16 +222,16 @@ export const operations = {
   }),
   'work.submit': operation({
     summary:
-      'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers from repository files at a pinned commit; research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest checks a report written elsewhere against its sources. ' +
+      'Admit one Work: Workers produce a repository change with development, or text Artifacts with brainstorm; investigate answers from repository files at a pinned commit; research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest checks a report written elsewhere against its sources; engineering says whether a running system keeps the limits of a case in the repository. ' +
       'The same request, or the same key, returns the Work already admitted instead of a second one.',
     read: false,
     params: z
       .object({
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
         task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
-        workflow: z.enum(['development', 'brainstorm', 'review', 'investigate', 'research', 'attest']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; investigate answers from repository files at a pinned commit; research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest ties the claims of a report written elsewhere to passages of its sources and checks them.'),
+        workflow: z.enum(['development', 'brainstorm', 'review', 'investigate', 'research', 'attest', 'engineering']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; investigate answers from repository files at a pinned commit; research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest ties the claims of a report written elsewhere to passages of its sources and checks them; engineering runs the measure and faults commands of a case, cases/<id>.yml at a pinned commit, and gives each limit as met, broken or not measured.'),
         project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. A research Task with `round` needs it, and its workspace must name a pull request destination: the Host posts the result there. Omit with repository.'),
-        ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development and investigate. It is pinned to a commit at admission.'),
+        ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development, investigate and engineering. It is pinned to a commit at admission.'),
         tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),
         reports: z.number().int().min(1).optional().describe('How many reports a research asks for, each of another Account, preferably of different providers: at least 2. Without one, one for each provider, and at least 2.'),
         replay: slug.optional().describe('Run the Task again as a replay with this label: a Work of its own that is never published and is counted apart by label in the report. The same Task on the same commit with the same label is that Work again.'),

@@ -285,10 +285,11 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.equal((await gate.run(stopped)).status, 'cancelled')
 })
 
-test('the verifiers row registers the three Workers and removes them when disposed', async () => {
+test('the verifiers row registers the citation and engineering Workers and removes them when disposed', async () => {
   const ctx = new Context()
   const registered: Worker[] = []
   await ctx.plugin({ name: 'registry', apply(ctx: Context) {
+    ctx.provide('subprocess', {} as never)
     ctx.provide('work', { registerWorker(worker: Worker) {
       registered.push(worker)
       return () => { registered.splice(registered.indexOf(worker), 1) }
@@ -296,7 +297,7 @@ test('the verifiers row registers the three Workers and removes them when dispos
   } })
   try {
     await ctx.plugin(verifiers)
-    assert.deepEqual(registered.map(worker => worker.ref), ['citations/note', 'citations/gate', 'citations/quote'])
+    assert.deepEqual(registered.map(worker => worker.ref), ['citations/note', 'citations/gate', 'citations/quote', 'engineering/measure', 'engineering/faults', 'engineering/verdict'])
   } finally { await ctx.fiber.dispose() }
   assert.equal(registered.length, 0)
 })
