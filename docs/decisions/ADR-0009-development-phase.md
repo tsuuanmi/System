@@ -56,6 +56,10 @@ disk, the home and the network. That is what lets a Worker install and run a
 repository's toolchain. It is acceptable only because the workspaces hold nothing
 sensitive and only the Host publishes to an explicit workspace destination.
 
+Each Attempt and each Check has a process namespace of its own, sandbox or not, so
+a kill by name in one cannot decide the Verdict of another. It separates
+processes, not files or the network.
+
 What stays is not a boundary: the Host's environment is kept from the Worker and
 the Check, the Read and Edit tools are refused the Host home, an Account's token
 is taken out of the environment of a Worker's commands, and a Worker may not push.
@@ -89,3 +93,6 @@ for qualification order.
   Memory stays local, and the Coordinator keeps review and merge.
 - 2026-12-20: aligned role and client wording with the glossary; no decision changed.
 - 2026-12-20: enabled the `verifiers` row for the citation check, the first Verifier, because a real research report quoted words that were not on the page it cited.
+- 2026-12-22: each Attempt and each Check runs in a process namespace of its own,
+  because a Worker's `pkill` by name ended test files of another Work's Check, which
+  was recorded as failed.

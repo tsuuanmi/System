@@ -77,13 +77,14 @@ Drain and reconcile in-flight Attempts before removing or switching their implem
 The Profile is the configuration that lists the Host's Plugins and says which are
 enabled, as DSH config does. The Development phase is the period while System
 itself is still being built; [ADR-0009](../decisions/ADR-0009-development-phase.md)
-gives the rationale. Three separate rows decide how much is checked and isolated:
+gives the rationale. Three separate rows, and one separation no row turns off, decide how much is checked and isolated:
 
 | Row | Development phase | Enabled when |
 | --- | --- | --- |
 | `checks` | Enabled with one Check: build and tests of the changed part, a few minutes long, blocking the merge | The full set of Checks: before concurrent Workers can submit candidates for the same integration branch; branch updates remain serialized |
 | `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | The first Verifier is built in [Plan step 15](../../PLAN.md); entailment is not judged |
 | `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | Last in this sequence; qualify isolation in the target environment before admitting sensitive Work |
+| No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt and each Check | Always on, with no setting: a command sees and signals only the processes of its own Attempt or Check. It is no file or network containment | From the start; a Host that cannot make one does not start |
 
 "Disabled" is a Profile setting, as in DSH config: the row stays and its plugin is
 not loaded. Nothing is deleted.
@@ -96,7 +97,7 @@ not loaded. Nothing is deleted.
   workspaces with no sensitive data. The sandbox of a Worker's commands and the
   containment of the Check are off; `sandbox: true` on the `claude-code`, `codex`
   and `checks` rows turns each on. With them off both run with the operator's own
-  access, so nothing sensitive may be within reach of a workspace's Work. An
+  access to files and network, so nothing sensitive may be within reach of a workspace's Work. An
   enabled Sandbox row is not evidence that sensitive-data isolation works.
 - **No operator Approval yet.** Every operation of the client contract runs when
   it is called, through MCP or the command line, without a confirmation, a hold

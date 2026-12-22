@@ -1,6 +1,6 @@
 /** The program Workers of the `engineering` Workflow, on real repositories and a real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -157,6 +157,15 @@ test('the case holds only when every limit is met, bounds included, whichever co
   }
 })
 
+test('neither command sees a process of the machine', async t => {
+  // A sleep no other process has, written so that the pattern does not match the shell that looks for it.
+  const outside = spawn('sleep', [`95${process.pid}`])
+  t.after(() => outside.kill())
+  assert.ok(exists(`sleep 95${process.pid}`))
+  const look = `pgrep -f 'sleep [9]5${process.pid}' > /dev/null; printf '{"delay":{"value":%s,"source":"pgrep"}}' $?`
+  for (const command of ['measure', 'faults']) assert.deepEqual((await judge(t, { [command]: look })).rows, [['delay: delay stays in bounds (max 5 ms)', '1 ms', `${command}: pgrep`, 'met']])
+})
+
 test('a replacement ref changes neither the case a step reads, the files its command runs from nor what git shows it', async t => {
   const files = (max: number, value: number) => ({
     'cases/small.yml': JSON.stringify(caseOf({ limits: [limit('delay', { max }), limit('shown', { max })], measure: 'cat out.json', faults: 'git show HEAD:shown.json' })),
@@ -176,17 +185,10 @@ test('a command and what it started end before the step answers, also when the A
   // Sleeps no other process has. `setsid` takes one out of the command's process group, and it ignores TERM.
   const naps = { cancelled: `sleep 97${process.pid}`, left: `sleep 98${process.pid}`, failed: `sleep 99${process.pid}` }
   const unmarked = `sleep 96${process.pid}`
-  const pids = join(tmp, 'command-pids')
-  t.after(() => {
-    if (!existsSync(pids)) return
-    for (const pid of readFileSync(pids, 'utf8').trim().split('\n').map(Number)) {
-      try { process.kill(pid, 'SIGKILL') } catch (error) {
-        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
-      }
-    }
-  })
-  const stubborn = (nap: string) => `sh -c 'trap "" TERM; exec ${nap}' > /dev/null 2>&1 & echo $! >> ${pids};`
-  const start = (what: keyof typeof naps) => `setsid ${stubborn(naps[what])} ${naps[what]} & echo $! >> ${pids}; echo started > ${join(tmp, what)}`
+  // By name: a process of a command knows itself by another ID than the machine does.
+  t.after(() => { for (const nap of [...Object.values(naps), unmarked]) spawnSync('pkill', ['-KILL', '-f', nap]) })
+  const stubborn = (nap: string) => `sh -c 'trap "" TERM; exec ${nap}' > /dev/null 2>&1 &`
+  const start = (what: keyof typeof naps) => `setsid ${stubborn(naps[what])} ${naps[what]} & echo started > ${join(tmp, what)}`
   const started = async (what: keyof typeof naps) => {
     for (let waited = 0; !(existsSync(join(tmp, what)) && exists(naps[what])) && waited < 10_000; waited += 20) await new Promise(wake => setTimeout(wake, 20))
     assert.ok(exists(naps[what]), `the command runs: ${what}`)

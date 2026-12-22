@@ -6,7 +6,7 @@
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { addWorktree, git, removeWorktree, type GitTree } from '@system/git'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
+import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, sep } from 'node:path'
@@ -181,7 +181,7 @@ async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 
     request.signal.throwIfAborted()
     const limit = AbortSignal.timeout(limitMs)
     const handle = subprocess.spawn({
-      argv: ['/bin/sh', '-c', found[step]],
+      argv: inNamespace(['/bin/sh', '-c', found[step]]),
       cwd: worktree,
       env: environment(step, scratch, since, until, request.attempt),
       signal: AbortSignal.any([limit, request.signal]),

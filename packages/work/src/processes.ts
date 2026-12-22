@@ -1,4 +1,5 @@
-/** Process settlement shared by implementations of the Worker's and Check runner's ports. */
+/** The process namespace and the settlement of a command, shared by implementations of the Worker's and Check runner's ports. */
+import { execFile } from 'node:child_process'
 import { readdir, readFile, stat } from 'node:fs/promises'
 import { setTimeout as delay } from 'node:timers/promises'
 
@@ -8,6 +9,34 @@ const GRACE_MS = 1_000
 const KILL_WAIT_MS = 1_000
 /** Scans after the wait for KILL that may still find a process not seen before. */
 const LATE_SCANS = 5
+
+/**
+ * The first process of a namespace. The kernel kills the others when it ends, so what a command leaves behind ends with
+ * it. The kernel also keeps every signal but KILL from it, so a TERM to the whole group ends the command and not this shell.
+ */
+const FIRST = '"$@"; exit $?'
+
+/**
+ * `argv` in a process namespace of its own, made by bubblewrap: it sees and signals only the processes it starts. Files,
+ * network and environment stay as they are. The machine sees every process of it, with its mark.
+ *
+ * bubblewrap stays outside as the parent. A signal to the process group or the systemd scope ends that parent at once
+ * and gives the command its grace, so on an abort the end of the group is the end of the command. A caller that signals
+ * only the process it started passes `--die-with-parent`, and the command has no grace.
+ */
+export const inNamespace = (argv: readonly string[], ...options: '--die-with-parent'[]): string[] =>
+  ['bwrap', '--dev-bind', '/', '/', '--unshare-pid', '--as-pid-1', '--proc', '/proc', ...options, '--', '/bin/sh', '-c', FIRST, 'system-command', ...argv]
+
+/** Rejects, saying why, where this machine cannot make such a namespace: `/bin/true` is run in one. */
+export async function probeNamespace(env: Record<string, string> = {}): Promise<void> {
+  const [bwrap, ...args] = inNamespace(['/bin/true'])
+  await new Promise<void>((resolve, reject) => {
+    execFile(bwrap!, args, { env: { PATH: process.env.PATH, ...env }, timeout: 30_000, killSignal: 'SIGKILL' }, (error, _stdout, stderr) => {
+      if (!error) return resolve()
+      reject(new Error(`no process namespace can be made: a trial run of bubblewrap failed (${stderr.trim() || error.message})`))
+    })
+  })
+}
 
 /** The marked processes among those of this user whose environment can be read. The others are not looked at. */
 async function marked(attempt: string): Promise<number[] | undefined> {

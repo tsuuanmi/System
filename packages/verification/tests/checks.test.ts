@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
@@ -77,26 +77,34 @@ test("a Check runs on the exact commit, not on the repository's working tree, an
 
 test('a command that outlives its limit times out within seconds, and a background child does not keep the run alive', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
-  const started = Date.now()
-  // A background command of a non-interactive shell ignores the interrupt, so it holds the output until the kill delay.
-  const result = await runner({}, { killAfterMs: 1000 }).run(request(trees[0]!, check(`${nap(7)} & ${nap(7)}`, 1)))
-  assert.equal(result.timedOut, true)
-  assert.notEqual(result.exitCode, 0)
-  assert.ok(Date.now() - started < 6_000, `took ${Date.now() - started} ms`)
-  assert.equal(spawnPgrep(nap(7)), '', 'no sleep of the Check is left on the machine')
-  await assertCleaned(repository, 'after a time-out')
+  // With the sandbox, and without it as the row leaves it.
+  for (const sandbox of [true, false]) {
+    const started = Date.now()
+    // A background command of a non-interactive shell ignores the interrupt, so it holds the output until the kill delay.
+    const result = await runner({ sandbox }, { killAfterMs: 1000 }).run(request(trees[0]!, check(`${nap(7)} & ${nap(7)}`, 1)))
+    assert.equal(result.timedOut, true)
+    assert.notEqual(result.exitCode, 0)
+    assert.ok(Date.now() - started < 6_000, `took ${Date.now() - started} ms`)
+    assert.equal(spawnPgrep(nap(7)), '', 'no sleep of the Check is left on the machine')
+    await assertCleaned(repository, 'after a time-out')
+  }
 })
 
-test('an abort during the run stops the command, rejects and cleans up', async (t) => {
+test('an abort during the run stops the command, rejects and cleans up; with the sandbox off the command may clean up first', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
-  const controller = new AbortController()
-  const started = Date.now()
-  const pending = runner().run(request(trees[0]!, check(`${nap(8)} & ${nap(8)}`), controller.signal))
-  setTimeout(() => controller.abort(), 1500)
-  await assert.rejects(pending, (error: Error) => error.name === 'AbortError')
-  assert.ok(Date.now() - started < 10_000)
-  assert.equal(spawnPgrep(nap(8)), '')
-  await assertCleaned(repository, 'after an abort')
+  // A systemd scope sends the command the TERM itself; without one it gets the interrupt of the runner.
+  const cleaned = join(tmp, 'cleaned')
+  for (const sandbox of [true, false]) {
+    const controller = new AbortController()
+    const started = Date.now()
+    const pending = runner({ sandbox }).run(request(trees[0]!, check(`trap 'sleep 1; touch ${cleaned}; exit 1' INT TERM; ${nap(8)} & ${nap(8)}`), controller.signal))
+    setTimeout(() => controller.abort(), 1500)
+    await assert.rejects(pending, (error: Error) => error.name === 'AbortError')
+    assert.ok(Date.now() - started < 10_000)
+    assert.equal(spawnPgrep(nap(8)), '')
+    await assertCleaned(repository, 'after an abort')
+  }
+  assert.ok(existsSync(cleaned), 'the command was told to stop, and had time')
 })
 
 test('the command sees none of the Host environment: its own HOME inside the scratch, the PATH, and the variables the row gives it', async (t) => {
@@ -169,7 +177,7 @@ test('network false leaves the Check without a network interface', async (t) => 
   assert.equal(result.stdout.trim(), 'lo')
 })
 
-test('when the containment cannot be established the runner rejects, and the command never runs; with the sandbox off none is asked for', async (t) => {
+test('when the containment, or with the sandbox off the process namespace, cannot be made the runner rejects, and the command never runs', async (t) => {
   process.env.SYSTEM_TEST_CANARY = 'canary'
   t.after(() => delete process.env.SYSTEM_TEST_CANARY)
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
@@ -179,9 +187,21 @@ test('when the containment cannot be established the runner rejects, and the com
   writeFileSync(fake, '#!/bin/sh\necho "no user namespaces" >&2\nexit 1\n', { mode: 0o755 })
   await assert.rejects(runner({ bwrap: fake }).run(request(trees[0]!, check(`touch ${marker}`))), /trial run .*no user namespaces/)
   assert.ok(!existsSync(marker))
+  // With the sandbox off, as the row leaves it, the Check still needs its process namespace: a bubblewrap that fails is no Verdict.
+  const uncontained = checkRunner({ bwrap: '/nonexistent/bwrap' }, { subprocess: tree.subprocess })
+  const path = process.env.PATH
+  const bin = mkdtempSync(join(tmp, 'bin-'))
+  symlinkSync(fake, join(bin, 'bwrap'))
+  process.env.PATH = `${bin}:${path}`
+  try {
+    await assert.rejects(uncontained.run(request(trees[0]!, check(`touch ${marker}`))), /no process namespace can be made: .*no user namespaces/)
+  } finally {
+    process.env.PATH = path
+  }
+  assert.ok(!existsSync(marker))
   await assertCleaned(repository, 'after a refusal')
-  // With the sandbox off, as the row leaves it: the Check runs as the operator would run it, and bubblewrap is not asked for.
-  const open = await checkRunner({ bwrap: '/nonexistent/bwrap' }, { subprocess: tree.subprocess }).run(request(trees[0]!, check('printf %s "$HOME"; test -z "$SYSTEM_TEST_CANARY"')))
+  // Files, home and network are the operator's then.
+  const open = await uncontained.run(request(trees[0]!, check('printf %s "$HOME"; test -z "$SYSTEM_TEST_CANARY"')))
   assert.deepEqual([open.exitCode, open.stdout], [0, homedir()], "the operator's home, and still none of the Host environment")
 })
 

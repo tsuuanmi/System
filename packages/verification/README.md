@@ -203,22 +203,26 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 
 | Field | Meaning |
 | --- | --- |
-| `sandbox` | Default `false`. `true` runs the Check under bubblewrap; the fields below `env` take effect only then. |
+| `sandbox` | Default `false`. `true` runs the Check under bubblewrap's containment; the fields below `env` take effect only then. |
 | `env` | Extra variables for the Check. It may not set `HOME`, `PATH` or `CI`. |
 | `readable` | Absolute paths bound read-only after the hiding. |
 | `writable` | Absolute paths bound read-write, for example a package cache. |
 | `network` | Default `true`. `false` gives the Check a network namespace with only `lo`. |
 | `hide` | More roots to replace by an empty directory. Always hidden: the operator's home directory, the Host home and the operator's runtime directory (`/run/user/<uid>`: the session bus and key agents). |
-| `bwrap` | The bubblewrap executable. Default `bwrap`. |
+| `bwrap` | The bubblewrap executable of the containment. Default `bwrap`. |
 
 ## What a run does
 
 1. Makes a scratch directory (`system-check-*` under the system temp directory, mode 0700), and a linked worktree of the
    subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit.
 2. With `sandbox: true`: builds the policy, and runs `/bin/true` under the same arguments. If `bwrap` is missing or that fails, the run rejects
-   and the command never runs unconfined.
+   and the command never runs unconfined. With `sandbox: false` the same trial is made of the process namespace alone, so a
+   bubblewrap that fails gives no Verdict.
 3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, in a small script that also waits for every
-   process holding the output, inside bubblewrap when the sandbox is on. The environment is nothing of the Host's, then
+   process holding the output, inside the containment when the sandbox is on, and else in a
+   [process namespace](../runtime/README.md#the-process-namespace) of its own: the Check cannot see or signal a process of
+   an Attempt, of another Check or of the Host, and none of them but the Host can reach it. That is no file or network
+   containment. The commands of a case (`measure`, `faults`) run in one too; `measure` still reads the serving Host over its socket. The environment is nothing of the Host's, then
    `PATH` (the Host's), `HOME` (`<scratch>/home` with the sandbox on, the operator's otherwise), `LANG`, `CI=1`, `SYSTEM_CHECK_NAME` and the config `env`.
 4. Keeps the last 16 KiB of each stream. `timedOut` is true when the backstop (limit + 20 s) fired or the status is 124.
    A command that ignores the interrupt is killed after 10 s with status 137 and is not `timedOut`.
@@ -236,6 +240,8 @@ With `sandbox: true`:
   directory (so `git` works in the linked worktree), and `readable`.
 - Read-write: the scratch directory (the checkout and the Check's `HOME`) and `writable`.
 - Its own PID namespace; it dies with its parent; the working directory is the checkout.
+
+With `sandbox: false` the Check has its own PID namespace, and none of the rest.
 
 Not enforced:
 
@@ -309,7 +315,7 @@ the controller retains ownership and retries.
 
 ### Known limits
 
-A process that clears its environment is invisible to the mark.
+A process that clears its environment is invisible to the mark; it ends with the process namespace it is in.
 Settlement requires Linux `/proc`; without it the answer is false. A process that
 hides its environment from its own user is not seen. This mark is cleanup
 identity, not containment against a hostile process.

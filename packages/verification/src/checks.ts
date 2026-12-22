@@ -1,8 +1,8 @@
-import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
+import { ATTEMPT_ENV, inNamespace, probeNamespace, settleAttempt } from '@system/work/processes'
 /**
  * The `checks` row: the Check runner. It checks one exact commit out into a scratch directory and runs the repository's
- * Check on it under bubblewrap, then removes the checkout and the scratch directory, whatever happened. The process is
- * run by DSH's subprocess service.
+ * Check on it in a process namespace of its own, with the sandbox on under bubblewrap's whole containment, then removes
+ * the checkout and the scratch directory, whatever happened. The process is run by DSH's subprocess service.
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -79,8 +79,11 @@ const CLOCKS = {
   backstopMs: 20_000,
   /** The grace of the whole process group after an abort, before it is killed. */
   graceMs: 5_000,
-  /** How long the output may take to arrive after the command has exited. */
-  drainMs: 5_000,
+  /**
+   * How long the output may take to arrive after the command has exited. Longer than the grace: on an abort bubblewrap
+   * ends first, and the command may use all of its grace before the checkout goes.
+   */
+  drainMs: 6_000,
 }
 const TAIL = 16 * 1024
 
@@ -175,8 +178,9 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
       const common = resolve(worktree, (await git(worktree, ['rev-parse', '--git-common-dir'], attemptEnv)).trim())
 
       const path = process.env.PATH
-      // With the sandbox off the Check runs as the operator would run it: the same disk, home and network.
-      let contained: string[] = []
+      // With the sandbox off the Check runs as the operator would run it: the same disk, home and network. Its
+      // processes are its own either way: a kill by name in another Attempt must not decide its Verdict.
+      let contained = inNamespace([])
       if (config.sandbox) {
         const hidden = hiddenRoots(config)
         const args = containArgs({
@@ -190,6 +194,10 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
         await probe(bwrap, args, attemptEnv)
         signal.throwIfAborted()
         contained = [resolveBwrap(bwrap), ...args]
+      } else {
+        // Without it bubblewrap itself would fail as the Check's command, and that would be a Verdict.
+        await probeNamespace(attemptEnv)
+        signal.throwIfAborted()
       }
 
       const backstop = AbortSignal.timeout(check.timeoutSeconds * 1000 + clocks.backstopMs)
