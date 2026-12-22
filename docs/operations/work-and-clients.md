@@ -228,18 +228,13 @@ time and zone) and the operator's words as they were said.
 
 | Answer to | Recorded in | It names |
 | --- | --- | --- |
-| A merge, outside a batch recorded as below | A signed comment on the pull request: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit the answer covers |
-| A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged |
+| A merge, also of a batch approved at once | A signed comment on each pull request the answer covers: its first line names the role and model, such as `**Coordinator (model name)**` | The head commit of that pull request |
+| A release | A line in `HANDOFF.md` | The commit to be released; for a [batch asked about before its merges](../../.agents/skills/release/SKILL.md#1-ask-once), each pull request with its head commit, and the release commit once they are merged. This line does not replace the comment on each pull request |
 | A standing rule, such as how merges are approved | `coordinator.md` | What the rule covers |
 | Anything else asked once, such as approving a workspace or adding an Account | A line in `HANDOFF.md` | What was asked about |
 
-The `HANDOFF.md` line of a batch asked about before its merges also records the
-answer to those merges: none of its pull requests needs a comment of its own.
-
-The files are the [Coordinator notes](../../AGENTS.md#coordinator-notes). Each
-Project has its own, in `projects/<name>/` of the
-[Host home](../../packages/host/README.md#the-host-home), under the name the
-Project has on the Host. A pull request may be public: quote in the comment only
+The files are a [project's notes](coordinator-notes.md), and each project has
+its own. A pull request may be public: quote in the comment only
 what answers the question and may be published. Rely only on a comment posted from
 the account the Coordinator posts with.
 
@@ -249,7 +244,9 @@ commit or that batch, a standing rule for what it says until the operator change
 it. A yes is not a yes to the next pull request, a later commit or a step it did
 not name, and a no holds the same way. When the head has moved, from a repair or any other push, the
 merge answer no longer covers the pull request: read the new head, then ask again
-and record the new answer, unless a standing rule covers it. A release of a commit
+and record the new answer, unless a standing rule covers it. A pull request the
+operator refused is asked again before any merge, whatever a standing rule
+allows, also after its head has moved. A release of a commit
 the answer does not cover is asked again in the same way. An answer that is not
 recorded as above is asked again.
 
