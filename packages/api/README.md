@@ -99,7 +99,7 @@ doing. Every list in it is `items` and `omitted`, the number left out.
 | `ended` | Counts of the Works that ended since `since`, each counted once as `succeeded`, `failed` or [`notPublished`](#not-published): `submitted` by a Coordinator, and of `schedules` (their key starts with `schedule/`). `failures` groups the failed and the not published ones of both by class and reason, the largest group first; `<work>`, `<commit>`, `<time>`, `<number>` and `<Workers>` (the list after "no Worker is left for ...:") stand where the reasons of a group differ only in those. `latest` holds the last ones a Coordinator submitted, with the pull request (for a review, the one it read) or the result's Artifact. | 10 groups with 3 Work IDs each; 10 latest |
 | `accounts` | The Accounts a Provider limits, those that need attention first: `state` and `until` as in `worker.list`, `used` (the percent of each quota window that has not reset) and `signedOutSince`. The built-in programs are not listed. | 15 |
 | `schedules` | How many there are, and those with a reason or trouble. | 10 |
-| `pullRequests` | For each repository a workspace names as its destination, the `open` pull requests with `checks` (`passed`, `failing`, `pending` or `none`), or `unknown` with the reason. A run of a check that has not finished counts before a finished one of the same name. | 5 repositories; 15 pull requests in all, shared equally |
+| `pullRequests` | For each repository a workspace names as its destination, the `open` pull requests with `checks` (`passed`, `failing`, `pending` or `none`), or `unknown` with the reason. Of a check that was run again the last attempt counts, one that has not finished first. Where its workflow ran more than once for the head, each run counts, except a cancelled one that a later one replaced. | 5 repositories; 15 pull requests in all, shared equally |
 | `operator` | What waits for the operator: signed-out Accounts, refused `settings`, and `asked`, the text under `## Asked of the operator` up to the next heading outside a fenced block, in each Project's [`HANDOFF.md`](../../docs/operations/coordinator-notes.md#the-notes) with the time the file changed. Without that heading or file, or when it cannot be read, `unknown` says that the notes do not tell; `unknown` beside `items` says why the directories of notes could not be listed. | 15 Accounts; 8 Projects, 1,500 bytes each and 4,500 in all, shared equally |
 | `todo` | The work each Project lists in its [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work): [below](#the-work-list). | 8 Projects; 16 items in all, shared equally by those with a list; 30 `unlisted` Works and 15 pull requests |
 
@@ -144,8 +144,8 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   `failures` has the longer one; `because` at 150, `id` and `when` of an item at 40. An email in one is shown as `[email]`, and a busy
   Account by its name, not its login.
 - **The size.** These bounds keep the answer, as the command line prints it, under
-  60 KB with every list full of long Vietnamese texts, one reason for each Schedule
-  and 14 Accounts signed out (`packages/host/tests/status.test.ts`).
+  68 KB with every list full of long Vietnamese texts and every field filled
+  (`packages/host/tests/status.test.ts`).
 - It stores nothing, and asks no Account and no website.
 
 ## What is here

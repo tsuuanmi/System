@@ -1,12 +1,13 @@
 /** The MCP server as a child process on stdio, against a fake Host on a real socket in a temporary home. */
 import assert from 'node:assert/strict'
+import { spawnSync } from 'node:child_process'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { ApiError, operationNames, operations, perform, type Handlers } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
-import { connect } from './support/client.ts'
+import { connect, ENTRY } from './support/client.ts'
 
 const SHA = 'a'.repeat(40)
 const base = { repository: '/repo', commit: SHA, tree: SHA }
@@ -27,9 +28,10 @@ const handlers: Handlers = {
   'artifact.read': () => ({ id: 'a', kind: 'text', bytes: 0, offset: 0, text: '', more: false }),
 }
 
-async function withHost(t: TestContext): Promise<string> {
+/** A Host of a temporary home; `reached` takes the name of each operation that gets to it. */
+async function withHost(t: TestContext, reached: string[] = []): Promise<string> {
   const home = mkdtempSync(join(tmpdir(), 'system-mcp-'))
-  const served = await serve(socketPath(home), (name, params) => perform(handlers, name, params))
+  const served = await serve(socketPath(home), (name, params) => (reached.push(name), perform(handlers, name, params)))
   t.after(async () => {
     await served.close()
     rmSync(home, { recursive: true, force: true })
@@ -74,4 +76,37 @@ test('with no Host running, a call says not connected and not to submit a new Wo
   assert.equal(result.isError, true)
   assert.match(result.content[0].text, /^not connected/)
   assert.match(result.content[0].text, /submit no new Work/i)
+})
+
+test('with --read-only, tools/list holds the operations that change nothing, without account.list, and the instructions say the session cannot submit', async (t) => {
+  const c = await connect(t, await withHost(t), ['--read-only'])
+  assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
+  assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|account_list/, 'no line sends the session to a tool it does not have')
+  const { tools } = (await c.rpc('tools/list')).result
+  assert.deepEqual(
+    tools.map((tool: any) => tool.name).sort(),
+    operationNames.filter((name) => operations[name].read && name !== 'account.list').map((name) => name.replace('.', '_')).sort(),
+  )
+})
+
+test('with --read-only, a call of a tool that is left out is refused and does not reach the Host', async (t) => {
+  const reached: string[] = []
+  const c = await connect(t, await withHost(t, reached), ['--read-only'])
+  for (const name of ['work_submit', 'work_publish', 'account_list']) {
+    const reply = await c.rpc('tools/call', { name, arguments: { work: 'work:1', task: {} } })
+    assert.ok(reply.error !== undefined || reply.result.isError === true, name)
+    assert.match(reply.error?.message ?? reply.result.content[0].text, /not found/, name)
+  }
+  assert.deepEqual(reached, [])
+  await c.call('work_list', {})
+  assert.deepEqual(reached, ['work.list'], 'a tool that is served does reach the Host')
+})
+
+test('an argument the entry does not know ends it with a usage error instead of serving', () => {
+  for (const args of [['--readonly'], ['--read-only', 'extra'], ['--read-only=false'], ['--'], ['--read-only', '--']]) {
+    const run = spawnSync(process.execPath, [ENTRY, ...args], { input: '', encoding: 'utf8', timeout: 60_000 })
+    assert.equal(run.status, 2, `${args.join(' ')}: ${run.stderr}`)
+    assert.match(run.stderr, /usage: system mcp \[--read-only\]/, args.join(' '))
+    assert.equal(run.stdout, '')
+  }
 })

@@ -4,9 +4,9 @@
  * own, sends the step's text there once, reads the reply, and deletes that side chat whatever the end.
  */
 import { execFile } from 'node:child_process'
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { access, constants, mkdir, mkdtemp, open, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, delimiter, join } from 'node:path'
 import { z } from 'zod'
 import { inNamespace } from '@system/work/processes'
 import { isNoReport, oneLine } from '../../answer.ts'
@@ -57,6 +57,52 @@ export const museWorkers = row.workers
 export const rowWorkers = row.rowWorkers
 export const apply = row.apply
 
+/**
+ * Run by muse-cli's own interpreter with `-c`: it reads the text from stdin, puts it after the first argument and runs
+ * the script named before them as `__main__`. `-c` puts the working directory first on the module path, where a script
+ * that is run has its own directory.
+ */
+const LAUNCHER = `import os, sys
+script, first, *rest = sys.argv[1:]
+if sys.path[0] == '':
+    sys.path[0] = os.path.dirname(os.path.realpath(script))
+sys.argv = [script, first, sys.stdin.buffer.read().decode('utf-8'), *rest]
+import runpy
+runpy.run_path(script, run_name='__main__')
+`
+
+/**
+ * The argv that starts `command` with a text read from stdin: every user of the machine can read a command line. It is
+ * followed by the command's arguments, and the text goes after the first of them. It rejects a command whose first line
+ * names no Python interpreter, found as the shell finds it on `path`.
+ */
+export async function textOnStdin(command: string, path: string): Promise<string[]> {
+  const refused = (why: string) => new WebsiteError(`muse-cli cannot be given the text: ${why}; nothing was sent`, 'overloaded')
+  let script: string | undefined
+  for (const candidate of command.includes('/') ? [command] : path.split(delimiter).map(directory => join(directory || '.', command))) {
+    try {
+      if (!(await stat(candidate)).isFile()) continue
+      await access(candidate, constants.X_OK)
+      script = candidate
+      break
+    } catch {}
+  }
+  let head = ''
+  try {
+    const file = await open(script!)
+    try {
+      const { buffer, bytesRead } = await file.read(Buffer.alloc(512), 0, 512, 0)
+      head = buffer.toString('utf8', 0, bytesRead)
+    } finally { await file.close() }
+  } catch { throw refused(`${command} could not be read as an executable file`) }
+  // As Linux reads it: the interpreter, and all that follows it as one argument.
+  const [, interpreter = '', argument] = /^#![ \t]*(\S+)(?:[ \t]+(.*?))?[ \t]*(?:\n|$)/.exec(head) ?? []
+  const python = /^python(\d+(\.\d+)?)?$/
+  const named = basename(interpreter) === 'env' ? python.test(argument ?? '') : python.test(basename(interpreter)) && /^(-[bBdEiIOPqsSuv]+)?$/.test(argument ?? '')
+  if (!named) throw refused(`${command} is not a Python script, its first line names no Python interpreter`)
+  return [interpreter, ...(argument ? [argument] : []), '-c', LAUNCHER, script!]
+}
+
 interface Ran { code: number | null; stdout: string; stderr: string }
 
 /** An assistant message of the side chat, as `history --raw` prints it; a message still being written has no status. */
@@ -78,13 +124,18 @@ async function museTurn(o: { credential: string; account: { command: string; wai
     await writeFile(join(home, '.config', 'muse-cli', 'cookies.txt'), `${o.credential}\n`, { mode: 0o600 })
     const env: Record<string, string> = { HOME: home, PATH: process.env.PATH ?? '/usr/bin:/bin', LANG: process.env.LANG ?? 'C.UTF-8', MUSE_NO_UPDATE_CHECK: '1' }
     for (const [key, value] of Object.entries(process.env)) if (key.startsWith('MUSE_') && value !== undefined) env[key] = value
-    const run = (args: string[], signal: AbortSignal) => new Promise<Ran>(resolve => {
+    // Found before anything is started, so a command that cannot be given the text makes no side chat.
+    const sending = await textOnStdin(o.account.command, env.PATH!)
+    const run = (args: string[], signal: AbortSignal, text?: string) => new Promise<Ran>(resolve => {
       // An abort signals only the process started here, so the end of that one ends the command.
-      const [file, ...argv] = inNamespace([o.account.command, ...args], '--die-with-parent')
-      execFile(file!, argv, { env, signal, maxBuffer: 32 * 1024 * 1024, killSignal: 'SIGTERM' }, (error, stdout, stderr) => {
+      const [file, ...argv] = inNamespace([...(text === undefined ? [o.account.command] : sending), ...args], '--die-with-parent')
+      const child = execFile(file!, argv, { env, signal, maxBuffer: 32 * 1024 * 1024, killSignal: 'SIGTERM' }, (error, stdout, stderr) => {
         const code = error ? (typeof (error as { code?: unknown }).code === 'number' ? (error as { code: number }).code : null) : 0
         resolve({ code, stdout: String(stdout), stderr: String(stderr) })
       })
+      // A command that ends before it read the text says why by its exit status.
+      child.stdin!.on('error', () => {})
+      child.stdin!.end(text)
     })
     const fail = (step: string, ran: Ran): never => {
       kept.raw += `${step}: exit ${ran.code}\n${ran.stderr}\n`
@@ -105,7 +156,7 @@ async function museTurn(o: { credential: string; account: { command: string; wai
       // Sent once: a reply that does not come in time, or a fault after the send, is reported, never repeated.
       const sentAt = Date.now()
       const deadline = sentAt + o.account.waitSeconds * 1000
-      const ran = await run(['send', o.text, '--thread', session, '--wait', String(o.account.waitSeconds)], o.signal)
+      const ran = await run(['send', '--thread', session, '--wait', String(o.account.waitSeconds)], o.signal, o.text)
       if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
       const sent = json('send', ran)
       const first = sent?.reply?.text

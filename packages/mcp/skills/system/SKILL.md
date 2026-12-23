@@ -104,7 +104,8 @@ The Worker does not see this conversation. It has the Task, the Project's Memory
 `goal` says how to sort and the exact form of the answer.
 `round` is a pull request number; it needs a `project` whose workspace has a pull request destination.
 When the Work succeeds, the Host posts its result on that pull request, which may be public.
-`engineering` fits the question whether a running system keeps the limits of `cases/<case>.yml`, from `since` to `until`.
+`engineering` fits the question whether a running system keeps the limits of a case, from `since` to `until`.
+Its `case` is the ID of `cases/<id>.yml`, or the path of the file, `<directories>/cases/<id>.yml`.
 
 - **One whole Task.** Split work only for a reason, such as parts that are independent.
 - **Each criterion is one the Worker can show by itself:** a test, a file and line, a command and what it

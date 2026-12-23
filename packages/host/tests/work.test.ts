@@ -804,11 +804,11 @@ test('status tells in one answer, alike through both routes, what runs and waits
   assert.equal((await finished(home, scheduled)).status, 'failed')
   const opened = await publication(home, await submit('Publish sum.', adds, 'sum/1'))
   setGithub(home, (state) => {
-    // The first run of `check` failed and a later one passed; `lint` still runs in the second pull request. In the last two `check` is queued again: gh gives such a run no start time, or the zero date.
-    const run = (name: string, conclusion: string, startedAt: string) => ({ __typename: 'CheckRun', workflowName: 'CI', name, status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion, startedAt })
-    const passed = [run('check', 'SUCCESS', '2026-12-23T02:00:00Z'), run('check', 'FAILURE', '2026-12-23T01:00:00Z'), { __typename: 'StatusContext', context: 'docs', state: 'SUCCESS' }]
+    // `check` failed first and passed when it was run again; another run of its workflow, which a newer one replaced, was cancelled. `lint` still runs in the second pull request. In the third `check` failed in another run of its workflow, as for another event. In the last two `check` is queued again: gh gives such a run no start time, or the zero date.
+    const run = (name: string, conclusion: string, startedAt: string, id = 1) => ({ __typename: 'CheckRun', workflowName: 'CI', name, status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion, startedAt, detailsUrl: `https://github.com/test/project/actions/runs/${id}/job/${startedAt.length}` })
+    const passed = [run('check', 'CANCELLED', '2026-12-23T00:30:00Z', 2), run('check', 'SUCCESS', '2026-12-23T02:00:00Z'), run('check', 'FAILURE', '2026-12-23T01:00:00Z'), { __typename: 'StatusContext', context: 'docs', state: 'SUCCESS' }]
     state.prs[0].statusCheckRollup = passed
-    for (const [number, more] of [[2, [run('lint', '', '2026-12-23T01:00:00Z')]], [3, [run('lint', 'FAILURE', '2026-12-23T01:00:00Z')]], [4, [{ ...run('check', '', ''), status: 'QUEUED', startedAt: null }]], [5, [{ ...run('check', '', '0001-01-01T00:00:00Z'), status: 'QUEUED' }]]] as const) state.prs.push({ ...state.prs[0], number, title: `Pull request ${number}`, isDraft: false, statusCheckRollup: [...passed, ...more] })
+    for (const [number, more] of [[2, [run('lint', '', '2026-12-23T01:00:00Z')]], [3, [run('check', 'FAILURE', '2026-12-23T01:00:00Z', 3)]], [4, [{ ...run('check', '', ''), status: 'QUEUED', startedAt: null }]], [5, [{ ...run('check', '', '0001-01-01T00:00:00Z'), status: 'QUEUED' }]]] as const) state.prs.push({ ...state.prs[0], number, title: `Pull request ${number}`, isDraft: false, statusCheckRollup: [...passed, ...more] })
     state.prs.push({ ...state.prs[0], number: 6, state: 'MERGED' })
   })
   const release = join(dir, 'release')
@@ -1246,6 +1246,20 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   save([{ ref: 'claude-code/1' }])
   await until(async () => /claude-code[^]*tokenRef/.test((await settings()).reason ?? ''), 'the missing credential name is not reported')
   assert.deepEqual(await refs(), ['claude-code/1'])
+
+  // Every client reads the reason, so it says where the fault is and never shows the email on that line.
+  const rows = `- ${JSON.stringify({ id: 'claude-code', config: { ...boot[1].config, accounts: [one] } })}\n- id: gemini-website\n  config:\n    accounts:\n      - ref: gemini-website/1\n        cookiesRef: COOKIES\n`
+  const email = 'ann.person@example.com'
+  const unparsed = (fault: string) => `cordis.patch.yml: settings refused: host: failed to parse patches: ${fault}`
+  for (const [lines, reason] of [
+    [`        email: "${email}" x\n`, unparsed('UNEXPECTED_TOKEN at line 7, column 41')],
+    [`        email: ${email}\n        email: ${email}\n`, unparsed('DUPLICATE_KEY at line 8, column 9')],
+    [`        ? email:${email}\n`, 'cordis.patch.yml: gemini-website settings refused: the config of the gemini-website row is not valid: ✖ Unrecognized key: "email:<email>"\n  → at accounts[0]'],
+  ] as const) {
+    writeFileSync(path, rows + lines)
+    await until(async () => (await settings()).reason?.includes(reason.split(': ').at(-1)!) === true, `not reported: ${reason}`)
+    assert.equal((await settings()).reason, reason)
+  }
   save([one])
   await until(async () => (await settings()).reason === undefined, 'the fixed file still has a reason')
   assert.equal((await show(third)).steps[0]!.attempts.length, 0, 'the limit of the Account holds through every edit')
