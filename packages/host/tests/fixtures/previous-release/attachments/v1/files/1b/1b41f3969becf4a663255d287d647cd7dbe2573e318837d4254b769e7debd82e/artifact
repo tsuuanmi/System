@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","mcp_servers":[],"plugins":[],"tools":["Bash"]}
+{"type":"result","subtype":"success","is_error":false,"result":"finished","duration_ms":5,"num_turns":2,"total_cost_usd":0.0123,"usage":{"input_tokens":10,"cache_creation_input_tokens":100,"cache_read_input_tokens":1000,"output_tokens":50},"structured_output":{"status":"done","reason":"a proposal","text":"Paint the shed green."}}
