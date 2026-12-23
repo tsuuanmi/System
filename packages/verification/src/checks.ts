@@ -95,7 +95,17 @@ export interface CheckRunnerDeps extends Partial<typeof CLOCKS> {
 }
 
 /**
- * How a Check runs: `timeout -s INT -k <kill> <limit> /bin/sh -c <run>` (`$1` kill, `$2` limit, `$3` run).
+ * What `timeout` starts: a shell that becomes `/bin/sh -c <run>` (`$1` run) once `timeout` waits for it. A signal that reaches
+ * `timeout` after its fork and before it has noted its child ends `timeout` at once, and the Check may send one to its
+ * own group as its first act. `timeout` first sleeps (state `S`) when it waits, and then it has noted the child. Where
+ * its state cannot be read, `grep` fails and the command starts at once. No variable is set, because one the Check's environment has would
+ * change. No single quote may stand in it.
+ */
+const START = `while grep -qvF ") S " "/proc/$PPID/stat"; do sleep 0.01; done 2>/dev/null
+exec /bin/sh -c "$1"`
+
+/**
+ * How a Check runs: `timeout -s INT -k <kill> <limit> /bin/sh -c <run>`, by way of `START` (`$1` kill, `$2` limit, `$3` run).
  * It makes the file `$4` just before: without that file the containment failed and the Check never started.
  * `timeout` returns when its own child dies, but a wrapper (`corepack pnpm`, `uv run`) dies at the interrupt while the
  * test runner it started goes on printing its summary. So the Check's stdout goes through a fifo to a `cat`, which sees
@@ -111,7 +121,7 @@ mkfifo "$d" && : >"$4" || exit 125
 exec 3>&1
 cat <"$d" >&3 &
 f=$!
-timeout -s INT -k "$1" "$2" /bin/sh -c "$3" >"$d" 3>&- &
+timeout -s INT -k "$1" "$2" /bin/sh -c '${START}' system-check "$3" >"$d" 3>&- &
 p=$!
 trap 'kill -s INT "$p" 2>/dev/null' HUP INT TERM
 wait "$p"
