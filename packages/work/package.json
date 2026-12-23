@@ -5,8 +5,8 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
-    "./ports": "./src/ports.ts",
-    "./processes": "./src/processes.ts"
+    "./processes": "./src/processes.ts",
+    "./step-text": "./src/step-text.ts"
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",

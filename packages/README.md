@@ -65,8 +65,7 @@ name with a path only that entry. The general rule of dependency direction is in
 | --- | --- | --- |
 | 0. Contracts and libraries | `api`, `git`, `artifacts` | Nothing of System |
 | 1. The authority | `work` | `api`, `git`, `artifacts` |
-| 2. Implementations of its ports | `runtime`, `verification` | `work` for the port they implement; `api`, `git`, `artifacts` |
-| 2. The same, over a website | `website` | `work` for the port it implements; `api`, `git`, `artifacts`; the pure shared `runtime/prompt` |
+| 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement; `api`, `git`, `artifacts` |
 | 2. Declared submission | `schedule` | `work` for admission and status; `api`, `git`, `artifacts` |
 | 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the rows of layer 2 in the Profile and imports none of their code |
 | Clients, outside the Host | `mcp`, `cli`, `reports` | `api`; they reach a Host through its socket |
