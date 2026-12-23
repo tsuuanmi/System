@@ -1637,6 +1637,7 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   assert.deepEqual(await step('login/1'), [true, 'blind'])
   assert.deepEqual(await step('login/1', { unavailable: 'signed-out' }), [true, 'signed-out', 10])
   spare()
+  assert.equal((await finished((await submit()).work)).status, 'failed', 'no Work waits for a login that only a person renews')
   const { promise: gate, resolve: release } = Promise.withResolvers<void>()
   const busy = add('busy/1')
   try {
