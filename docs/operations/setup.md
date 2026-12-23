@@ -343,7 +343,8 @@ uses your own `~/.codex`.
 
 Use each login in one place. The refresh token changes when the CLI renews it,
 so a copy of `auth.json` left in another directory stops working once the Host
-has used the Account. The [`runtime`](../../packages/runtime/README.md#the-codex-row)
+has used the Account. A Coordinator that shares the login
+[links the file](#connect-a-coordinator) instead. The [`runtime`](../../packages/runtime/README.md#the-codex-row)
 package owns the fields and what was seen with the real CLI.
 
 ### A Muse Account
@@ -638,38 +639,72 @@ In a session of Antigravity CLI 1.6.x on 2026-12-22 with these settings, the
 command `date` and the server's `work_submit` both asked before they ran. In print
 mode, where nobody can answer, both were refused.
 
-**Codex CLI.** No Codex session has coordinated a Work. Registering the server has
-been tried, and `codex mcp get` reads the approval mode below back; a session that
-calls the server, reads the skill or asks before a command or a tool has not.
+**Codex CLI.** What follows was verified as a Coordinator with Codex CLI 0.171.0
+and 0.179.0 on 2026-12-22. Register the server:
 
 ```sh
 codex mcp add system -- ~/.local/bin/system mcp
 ```
 
+Then, in `~/.codex/config.toml`, select a read-only
+[permission profile](https://learn.chatgpt.com/docs/permissions), disable apps
+and plugins, and have the server's tools that are not marked read-only ask first
+([MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)). A login can bring
+connected apps, such as a GitHub app, that act outside the sandbox. The first line
+goes above every table, without a `sandbox_mode` beside it, and the last goes in
+the `[mcp_servers.system]` table that `codex mcp add` wrote
+([keys](https://learn.chatgpt.com/docs/config-file/config-reference)):
+
+```toml
+default_permissions = ":read-only"
+
+[features]
+apps = false
+plugins = false
+
+[mcp_servers.system]
+# keep the lines that are there
+default_tools_approval_mode = "writes"
+```
+
 The skill is for a Coordinator. A Claude Code Worker is offered no personal skill,
 but a Codex Worker is offered those in `~/.agents/skills`
 ([runtime](../../packages/runtime/README.md#known-limits)), so do not link the skill
-there. Instead, tell the Coordinator to read
+there. Instead, name it in `~/.codex/AGENTS.md`, which Codex reads from its own
+home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)):
+tell the Coordinator to read
 `~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to
-System, in your first message or in `~/.codex/AGENTS.md`, which Codex reads from
-its own home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)).
-The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
+System. The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
+
+A dedicated login for the Coordinator keeps it apart from the Workers. To reuse
+the login of a [Codex Account](#a-codex-account) instead, link its `auth.json`,
+never copy it, where `~/.codex` holds none:
+
+```sh
+ln -s ~/.system/accounts/codex/1/auth.json ~/.codex/auth.json
+```
+
+The Coordinator and the Workers of that Account then share its quota, and logging
+out in one signs out the other.
+
+Limits seen:
+
+- In non-interactive `codex exec`, a tool that needs approval, such as
+  `work_submit`, is refused.
+- The read-only sandbox blocks `gh`, so the session cannot inspect or merge a
+  GitHub pull request.
 
 To be asked before a command, mark the project untrusted in `~/.codex/config.toml`
 and set no `approval_policy`, which would override it. Commands then ask unless an
 execution-policy rule allows them, and the project's own `.codex/` configuration is
 not loaded ([approvals](https://learn.chatgpt.com/docs/agent-approvals-security)).
 The setting is one entry for each directory, so add one for each directory you
-coordinate in:
+coordinate in. A session asking before a command has not been tried.
 
 ```toml
 [projects."/path/to/project"]
 trust_level = "untrusted"
 ```
-
-For the server's tools, add `default_tools_approval_mode = "writes"` to the
-`[mcp_servers.system]` table that `codex mcp add` wrote: it asks for the tools that
-are not marked read-only ([MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)).
 
 ## Update and go back
 

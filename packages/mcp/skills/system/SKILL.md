@@ -18,16 +18,21 @@ Host home other than `~/.system` has its own `current`. Each tool is also a comm
 
 ## First, the project's notes
 
-Before anything else, read `HANDOFF.md`, `TODO.md`, `coordinator.md` and `memory.md` in
-`projects/<name>/` of the Host home (`~/.system`): the name the repository's `AGENTS.md` gives, else the one
-"Which directory" in the owner gives.
+Before anything else, read `HANDOFF.md`, `TODO.md`, `coordinator.md` and, if there, `memory.md` in
+`projects/<name>/` of the Host home, with the name that "Which directory" in the owner gives: for an approved
+repository the Project's, before any name in `AGENTS.md`. The home is `SYSTEM_HOME` when set, else `~/.system`
+(`packages/host/README.md`, "The Host home"). The `root` of `system host status` names it only when it is
+`<home>/releases/<commit>`; when `root` is a checkout or `SYSTEM_HOME` is unset in the shell, check the
+configuration of the MCP server or the Host's service before assuming `~/.system`.
 Check what they say is in flight against `work_list` and the pull requests.
 
 Write them as the work moves: after each submitted Work, merge, release and answer of the operator, and before
 you stop. A session can end without warning.
 
-If any of the four is missing (`memory.md` only for an approved repository), or `AGENTS.md` does not point to
-them, follow "Begin in a project" in the owner: it writes what is missing and keeps the rest.
+If `HANDOFF.md`, `TODO.md` or `coordinator.md` is missing, or `AGENTS.md` does not already point sessions to
+`projects/<name>/` in the Host home, follow "Begin in a project" in the owner: it writes what is missing and
+keeps the rest. `memory.md` is optional, and its absence alone is no reason: write it only for an approved
+Project with a fact for its Workers, never a heading alone.
 
 Owner: `docs/operations/coordinator-notes.md`.
 
