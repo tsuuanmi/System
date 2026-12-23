@@ -3,6 +3,7 @@
  * Nothing it computes is stored.
  */
 import type { Result, WorkView } from '@system/api'
+import { providerOf } from './record.ts'
 
 export type Report = Result<'work.report'>
 
@@ -10,7 +11,7 @@ export type Report = Result<'work.report'>
 export type PullRequestState = { state: 'open' | 'closed' } | { state: 'merged'; mergedAt: string } | { state: 'unknown'; reason: string }
 
 /** `endedBy` is the ID of the failed step that ended the Work. */
-type ReportWork = WorkView & { key?: string; endedAt?: string; endedBy?: string }
+type ReportWork = WorkView & { key?: string; dispatchedAt?: string; endedAt?: string; endedBy?: string }
 
 export interface ReportInput {
   /** The Works of the period. */
@@ -25,6 +26,21 @@ export interface ReportInput {
 export const opensPullRequest = (view: WorkView) => view.publication?.number !== undefined && view.repairs === undefined && view.reviews === undefined && !(view.publication.destination !== undefined && view.base === undefined)
 
 const workerAttempts = (view: WorkView) => view.steps.filter((step) => step.kind === 'worker').flatMap((step) => step.attempts)
+
+/** What Attempts used, as their Runtimes reported it: a figure that was not reported is counted as such and not guessed. */
+function spentOn(attempts: ReturnType<typeof workerAttempts>) {
+  const spent = { inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }
+  for (const attempt of attempts) {
+    spent.attempts++
+    if (!attempt.usage) { spent.attemptsWithoutUsage++; continue }
+    spent.inputTokens += attempt.usage.inputTokens ?? 0
+    spent.outputTokens += attempt.usage.outputTokens ?? 0
+    if (attempt.usage.costUsd === undefined) spent.attemptsWithoutCost++
+    spent.costUsd += attempt.usage.costUsd ?? 0
+    spent.durationMs += attempt.usage.durationMs ?? 0
+  }
+  return spent
+}
 
 /** Why a failed Work failed, taken from the structure of its record and not from the words of its reason. */
 export function failureClass(view: WorkView): Exclude<Report['failures'][number]['class'], never> {
@@ -61,19 +77,7 @@ function replaysOf(replays: WorkView[]): Report['replays'] {
   return labels.map((label) => {
     const works = replays.filter((view) => view.replay === label)
     const byStatus = { succeeded: 0, failed: 0, running: 0 }
-    const cost = { count: works.length, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }
-    for (const view of works) {
-      byStatus[view.status]++
-      for (const attempt of workerAttempts(view)) {
-        cost.attempts++
-        if (!attempt.usage) { cost.attemptsWithoutUsage++; continue }
-        cost.inputTokens += attempt.usage.inputTokens ?? 0
-        cost.outputTokens += attempt.usage.outputTokens ?? 0
-        if (attempt.usage.costUsd === undefined) cost.attemptsWithoutCost++
-        cost.costUsd += attempt.usage.costUsd ?? 0
-        cost.durationMs += attempt.usage.durationMs ?? 0
-      }
-    }
+    for (const view of works) byStatus[view.status]++
     return {
       label,
       works: works.length,
@@ -81,7 +85,7 @@ function replaysOf(replays: WorkView[]): Report['replays'] {
       failed: works.filter((view) => view.status === 'failed').map((view) => view.id),
       criteria: criteriaOf(works),
       checksPassed: works.filter((view) => view.check?.verdict === 'pass').length,
-      cost,
+      cost: { count: works.length, ...spentOn(works.flatMap(workerAttempts)) },
     }
   })
 }
@@ -104,12 +108,41 @@ function workersOf(views: WorkView[]): Report['workers'] {
   }))
 }
 
-const scheduleKey = (view: ReportWork) => view.replay === undefined ? /^schedule\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(0|[1-9][0-9]*)(\/retry)?$/.exec(view.key ?? '') : null
+/** The match of the admission key of a Schedule's Work: the name, the Firing and `/retry`. A replay is no Work of a Schedule. */
+export const scheduleKey = (view: { replay?: string; key?: string }) => view.replay === undefined ? /^schedule\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(0|[1-9][0-9]*)(\/retry)?$/.exec(view.key ?? '') : null
 
-function durationsOf(works: ReportWork[]) {
-  const times = works.filter(work => work.status !== 'running' && work.endedAt !== undefined)
-    .map(work => Date.parse(work.endedAt!) - Date.parse(work.admittedAt)).sort((a, b) => a - b)
+/** The statistics of the times from admission to a later moment, over the Works that have one. */
+function timesFromAdmission(works: ReportWork[], moment: (work: ReportWork) => string | undefined) {
+  const times = works.flatMap(work => { const at = moment(work); return at === undefined ? [] : [Date.parse(at) - Date.parse(work.admittedAt)] })
+    .sort((a, b) => a - b)
   return { count: times.length, ...(times.length ? { medianMs: median(times), p95Ms: times[Math.ceil(times.length * 0.95) - 1]!, longestMs: times.at(-1)! } : {}) }
+}
+
+const durationsOf = (works: ReportWork[]) => timesFromAdmission(works, work => work.status === 'running' ? undefined : work.endedAt)
+
+/** The providers of the Workers with which the Host does a step itself: they use no Account's quota. */
+const HOST_PROVIDERS = new Set(['citations', 'engineering'])
+
+function projectWorks(works: ReportWork[]) {
+  const running = works.filter(work => work.status === 'running')
+  const waiting = running.filter(work => !work.steps.some(step => step.attempts.some(attempt => attempt.status === 'running')))
+  return { works: works.length, running: running.length, waiting: waiting.length, toFirstDispatch: timesFromAdmission(works, work => work.dispatchedAt) }
+}
+
+/** One entry for each Project of these Works, by name, and last the one of the Works that name none. */
+function projectsOf(views: ReportWork[]): Report['projects'] {
+  const names = [...new Set(views.map(view => view.project))].sort()
+  return names.map(project => {
+    const works = views.filter(view => view.project === project)
+    const attempts = works.flatMap(workerAttempts).filter(attempt => attempt.worker !== undefined && !HOST_PROVIDERS.has(providerOf(attempt.worker)))
+    const providers = [...new Set(attempts.map(attempt => providerOf(attempt.worker!)))].sort()
+    return {
+      project: project ?? null,
+      direct: projectWorks(works.filter(work => !scheduleKey(work))),
+      scheduled: projectWorks(works.filter(work => scheduleKey(work))),
+      providers: providers.map(provider => ({ provider, ...spentOn(attempts.filter(attempt => providerOf(attempt.worker!) === provider)) })),
+    }
+  })
 }
 
 function schedulesOf(input: ReportInput): Report['schedules'] {
@@ -162,7 +195,8 @@ export function report(input: ReportInput): Report {
 
   const count = { open: 0, closed: 0, merged: 0, mergedWithoutRepair: 0 }
   const unknown: Report['pullRequests']['unknown'] = []
-  const cost = { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }
+  const accepted: ReturnType<typeof workerAttempts> = []
+  let merged = 0
   const times: number[] = []
   for (const { first, repairs, state } of groups) {
     if (!state || state.state === 'unknown') {
@@ -172,16 +206,8 @@ export function report(input: ReportInput): Report {
     count[state.state]++
     if (state.state !== 'merged') continue
     if (repairs.length === 0) count.mergedWithoutRepair++
-    cost.count++
-    for (const attempt of [first, ...repairs].flatMap(workerAttempts)) {
-      cost.attempts++
-      if (!attempt.usage) { cost.attemptsWithoutUsage++; continue }
-      cost.inputTokens += attempt.usage.inputTokens ?? 0
-      cost.outputTokens += attempt.usage.outputTokens ?? 0
-      if (attempt.usage.costUsd === undefined) cost.attemptsWithoutCost++
-      cost.costUsd += attempt.usage.costUsd ?? 0
-      cost.durationMs += attempt.usage.durationMs ?? 0
-    }
+    merged++
+    accepted.push(...[first, ...repairs].flatMap(workerAttempts))
     times.push(Date.parse(state.mergedAt) - Date.parse(first.admittedAt))
   }
   times.sort((a, b) => a - b)
@@ -202,13 +228,14 @@ export function report(input: ReportInput): Report {
   return {
     works: { total: views.length, byWorkflow, byStatus },
     pullRequests: { recorded, open: count.open, merged: count.merged, closed: count.closed, mergedWithoutRepair: count.mergedWithoutRepair, repairWorks, repairsPerPullRequest: recorded === 0 ? 0 : repairWorks / recorded, unknown },
-    acceptedOutcomes: cost,
+    acceptedOutcomes: { count: merged, ...spentOn(accepted) },
     criteria,
     timeToMerge: { count: times.length, ...(times.length === 0 ? {} : { medianMs: median(times), longestMs: times.at(-1)! }) },
     failures,
     workers: workersOf(views),
     schedules: schedulesOf(input),
     scheduleDuration: durationsOf(input.views.filter(work => scheduleKey(work))),
+    projects: projectsOf(views),
     replays,
   }
 }

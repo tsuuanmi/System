@@ -212,6 +212,10 @@ const MAX_WAIT_SECONDS = 31_536_000
 
 const operation = <P extends z.ZodType, R extends z.ZodType>(definition: Operation<P, R>): Operation<P, R> => definition
 
+/** The Works of one kind of a Project in the report, and the Attempts one provider made for it. */
+const projectWorks = z.object({ works: count, running: count, waiting: count, toFirstDispatch: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict() }).strict()
+const providerSpent = z.object({ provider: z.string(), attempts: count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attemptsWithoutUsage: count, attemptsWithoutCost: count }).strict()
+
 /** A declared Schedule's next time and last admitted Work, including a retry. */
 const scheduleView = z.object({
   name: z.string(),
@@ -506,8 +510,8 @@ export const operations = {
   }),
   'work.report': operation({
     summary:
-      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, why Works failed, and which due times of each Schedule were missed or skipped; replays are counted apart, by label. ' +
-      'Computed from the Work records and the git host when asked; nothing is stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
+      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, why Works failed, what each Project ran, has waiting and used, and which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +
+      'Computed when asked from the Work records, the git host and the quota readings the Host keeps for 90 days; the report itself is not stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
     read: true,
     params: z.object({ since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'), until: time.optional().describe('Include Works admitted before this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).') }).strict(),
     result: z
@@ -560,6 +564,19 @@ export const operations = {
         workers: z.array(
           z.object({ worker: z.string(), attempts: count, byStatus: z.record(z.string(), count), unavailable: z.record(z.string(), count), medianDurationMs: z.number().nonnegative().optional() }).strict(),
         ),
+        /** One entry for each Project with Works in the period, `project` null for the Works that name none; absent from a Host that does not report them. */
+        projects: z.array(z.object({ project: z.string().nullable(), direct: projectWorks, scheduled: projectWorks, providers: z.array(providerSpent) }).strict()).optional(),
+        /**
+         * One entry for each Account and each week (`seven_day`) that ended in the period, from the kept quota readings,
+         * and one with only `unknown` for an Account of which no week is known. `percentUsed` and `observedAt` are of the
+         * last reading before the reset, and `lost` is what was left then, in points. `unknown` stands in place of `lost`
+         * and says why. A week reset early has `resetEarlyBy`, the time of the reading that showed it, and no `lost`.
+         * Absent from a Host that does not report them.
+         */
+        weeks: z.array(z.object({
+          account: z.string(), resetsAt: z.string().optional(), percentUsed: z.number().optional(), observedAt: z.string().optional(),
+          lost: z.number().optional(), resetEarlyBy: z.string().optional(), unknown: z.string().optional(),
+        }).strict()).optional(),
         /** Replays of the period, one entry for each label; they are in none of the figures above. */
         replays: z.array(
           z
