@@ -2,7 +2,8 @@ import { ATTEMPT_ENV, inNamespace, probeNamespace, settleAttempt } from '@system
 /**
  * The `checks` row: the Check runner. It checks one exact commit out into a scratch directory and runs the repository's
  * Check on it in a process namespace of its own, with the sandbox on under bubblewrap's whole containment, then removes
- * the checkout and the scratch directory, whatever happened. The process is run by DSH's subprocess service.
+ * the checkout and the scratch directory, whatever happened. The process is run by DSH's subprocess service. How the
+ * Check is held to its limit, and whether it can be contained, depends on the platform (`Platform`).
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -89,6 +90,8 @@ const TAIL = 16 * 1024
 
 export interface CheckRunnerDeps extends Partial<typeof CLOCKS> {
   subprocess: SubprocessRuntime
+  /** Default `process.platform`. */
+  platform?: NodeJS.Platform
 }
 
 /**
@@ -135,6 +138,111 @@ kill -s KILL -- "-$p" 2>/dev/null
 exit "$rc"
 `
 
+/**
+ * The limit on macOS, which has no `timeout`: `$1` kill and `$5` the kill after an abort in seconds, `$2` limit, `$3` run.
+ * It leads a process group of its own, and the Check is in it. At the limit the group gets an interrupt, and if the
+ * command is still there after `<kill>` seconds the whole group is killed: the status is 124 either way
+ * once the limit has passed. Otherwise it is the Check's own, 128 and the number for a signal. A TERM to this process,
+ * which unlike an interrupt a background job does not ignore before `perl` has started, interrupts the group too, and
+ * its kill comes sooner: the subprocess service kills the script's shell after its own grace,
+ * and that does not reach this group. No single quote may stand in it.
+ */
+const LIMIT = `use Time::HiRes qw(alarm);
+my ($kill, $limit, $run, $abort) = @ARGV;
+my $shell = getpgrp;
+setpgrp(0, 0);
+my ($pid, $late, $told);
+my $send = sub {
+  my $signal = shift;
+  local $SIG{$signal} = "IGNORE";
+  kill $signal, $pid;
+  kill "-$signal", $$;
+};
+$SIG{ALRM} = sub {
+  if ($told) {
+    setpgrp(0, $shell);
+    kill "-KILL", $$;
+    exit($late ? 124 : 137);
+  }
+  $late = $told = 1;
+  $send->("INT");
+  alarm $kill;
+};
+for my $signal ("HUP", "INT", "TERM") {
+  $SIG{$signal} = sub { exit 143 unless $pid; $told = 1; $send->("INT"); alarm $abort };
+}
+defined($pid = fork) or exit 125;
+if (!$pid) {
+  $SIG{INT} = $SIG{QUIT} = "DEFAULT";
+  exec "/bin/sh", "-c", $run;
+  exit 126;
+}
+alarm $limit unless $told;
+1 until waitpid($pid, 0) == $pid;
+my $status = $? & 127 ? 128 + ($? & 127) : $? >> 8;
+alarm 0;
+exit($late ? 124 : $status);
+`
+
+/**
+ * `SUPERVISE` with what macOS has: `LIMIT` (`$6`) in place of `timeout`, and a watcher that is one process, so that
+ * ending it leaves no sleep behind. It is ended with KILL: a TERM that arrives before the forked shell has become the
+ * watcher is taken by the trap it inherited, and lost. No namespace is counted on: an abort while the output is waited
+ * for ends the group, the `cat` and the watcher itself, and one that came before that wait ends the group too (`a`).
+ */
+const SUPERVISE_MACOS = `t=$(mktemp -d "$HOME/.system-check.XXXXXX") || exit 125
+trap 'rm -rf "$t"' EXIT
+trap 'exit 143' HUP INT TERM
+d="$t/out"
+mkfifo "$d" && : >"$4" || exit 125
+exec 3>&1
+cat <"$d" >&3 &
+f=$!
+/usr/bin/perl -e "$6" -- "$1" "$2" "$3" "$5" >"$d" 3>&- &
+p=$!
+a= k=
+trap 'a=1; kill -s TERM "$p" 2>/dev/null' HUP INT TERM
+wait "$p" 2>/dev/null
+rc=$?
+while kill -0 "$p" 2>/dev/null; do
+  wait "$p" 2>/dev/null
+  rc=$?
+done
+trap 'kill -s KILL -- "-$p" "$f" $k 2>/dev/null; exit 143' HUP INT TERM
+rm -f "$d"
+if [ "$rc" != 124 ] || [ "$a" ]; then
+  kill -s KILL -- "-$p" 2>/dev/null
+fi
+/usr/bin/perl -e 'select(undef, undef, undef, $ARGV[0]); kill "-KILL", $ARGV[1]; kill "KILL", $ARGV[2]' -- "$1" "$p" "$f" >/dev/null 2>&1 3>&- &
+k=$!
+wait "$f" 2>/dev/null
+kill -s KILL "$k" 2>/dev/null
+wait "$k" 2>/dev/null
+kill -s KILL -- "-$p" 2>/dev/null
+exit "$rc"
+`
+
+/** What a platform decides about a Check: the command that holds it to its limit, and whether it can be contained. */
+interface Platform {
+  /** The argv that runs `run` under the limit, and makes the file `begun` just before. */
+  supervise(check: { run: string; limitSeconds: number; killAfterMs: number; graceMs: number; begun: string }): string[]
+  /** Why `sandbox: true` is refused here. */
+  uncontainable?: string
+}
+
+/** Linux, and whatever is not macOS. */
+const LINUX: Platform = {
+  supervise: ({ run, limitSeconds, killAfterMs, begun }) =>
+    ['/bin/sh', '-c', SUPERVISE, 'system-check', String(killAfterMs / 1000), String(limitSeconds), run, begun],
+}
+
+const MACOS: Platform = {
+  // After an abort the kill comes within the grace of the subprocess service.
+  supervise: ({ run, limitSeconds, killAfterMs, graceMs, begun }) =>
+    ['/bin/sh', '-c', SUPERVISE_MACOS, 'system-check', String(killAfterMs / 1000), String(limitSeconds), run, begun, String(Math.min(killAfterMs, graceMs * 0.8) / 1000), LIMIT],
+  uncontainable: 'sandbox needs bubblewrap, which macOS does not have',
+}
+
 const real = (path: string): string => realpathSync(path)
 
 /**
@@ -162,11 +270,13 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
   const config = parseConfig(rawConfig)
   const clocks = { ...CLOCKS, ...deps }
   const bwrap = config.bwrap ?? 'bwrap'
+  const platform = (deps.platform ?? process.platform) === 'darwin' ? MACOS : LINUX
 
   async function run(request: CheckRequest): Promise<CheckResult> {
     const { subject, check, signal } = request
     const attemptEnv = { [ATTEMPT_ENV]: request.attempt }
     signal.throwIfAborted()
+    if (config.sandbox && platform.uncontainable) throw new ContainmentError(`containment is not available: ${platform.uncontainable}; the Check was not run`)
     const scratch = mkdtempSync(join(tmpdir(), 'system-check-'))
     chmodSync(scratch, 0o700)
     const worktree = join(scratch, 'work')
@@ -217,7 +327,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
       }
       const started = performance.now()
       const handle = deps.subprocess.spawn({
-        argv: [...contained, '/bin/sh', '-c', SUPERVISE, 'system-check', String(clocks.killAfterMs / 1000), String(check.timeoutSeconds), check.run, begun],
+        argv: [...contained, ...platform.supervise({ run: check.run, limitSeconds: check.timeoutSeconds, killAfterMs: clocks.killAfterMs, graceMs: clocks.graceMs, begun })],
         cwd: worktree,
         env,
         signal: AbortSignal.any([backstop, signal]),
