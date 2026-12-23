@@ -20,7 +20,7 @@ limits:
   - id: growth
     statement: Host home growth per day.
     unit: GB/day
-    max: 1
+    max: 5
   - id: recovery
     statement: Time until a Host killed without warning is ready again.
     unit: seconds

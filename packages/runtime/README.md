@@ -1,6 +1,7 @@
 # runtime
 
-Runs one Attempt of a Worker: a git worktree at the pinned base commit, the Claude
+Runs one Attempt of a Worker: a git worktree at the pinned base commit or at the
+files an earlier Attempt of the step left on it, the Claude
 Code CLI or the Codex CLI in it, the result captured as one exact commit, and the
 cleanup. A text step instead runs in an empty directory and returns its text
 without capture. It implements the `Worker` of [`work`](../work/README.md).
@@ -15,12 +16,12 @@ service, which holds the token of each Account; and on
 
 | Path | What it is |
 | --- | --- |
-| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change or for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
+| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit, or of the request's `kept` commit, for a change, one of the base for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `settleIn` ends what a killed Host left of an Attempt ([settlement](#settlement-after-a-restart)). `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out or a Codex overload from any other failure. |
-| `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, without a login, where it is installed. |
+| `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. |
 
 ## The Attempt
 
@@ -30,15 +31,34 @@ that ends normally with a valid final result is captured and pinned even when
 the Worker reports `blocked` or a criterion not met. So is one that is cut off:
 the Worker is [unavailable](../work/README.md#routing) (such as out of quota,
 signed out or overloaded) or reaches the time limit. That Attempt stays failed;
-an unchanged failed Attempt carries no change. Cancelled, invalid-result and
-other CLI failures keep nothing. If capture fails, the reason includes both the
-step failure and the capture failure, and an unavailable Worker stays
-unavailable. Text steps keep no files. The commit's author is `System` and
+one whose files equal the base returns the base as its change, as a success does.
+Invalid-result and other CLI failures keep nothing and carry no
+change. If capture fails, the result carries no change either, the reason
+includes both the step failure and the capture failure, and an unavailable
+Worker stays unavailable. Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
 happens, and [a removal that fails](#when-a-directory-cannot-be-removed) costs the
 result nothing.
+
+A change step whose earlier Attempt was cut off carries that Attempt's commit as
+`kept`. The worktree is then a checkout of it, and the capture is still one commit on
+the base, with the parts of every Worker. The prompt says that an earlier Worker was
+stopped midway, that its files may be half written or wrong, that `git diff <base>`
+shows them, and that this Worker is responsible for the whole result and every
+criterion; it names no provider or Account. When the kept commit cannot be checked
+out, the Attempt starts from the base and its prompt says nothing of earlier files.
+No session of a CLI is continued.
+
+A **cancelled** change Attempt, stopped because the Host stops, keeps what it had
+written too. No process that carries its mark may be left before the files are read.
+Finding that out and the capture have 3 seconds together (`CANCELLED_LIMIT_MS`): the
+Host gives its whole stop 10, a Worker may use 5 of them to end, and 2 are left to
+remove the worktree and record the Attempt. A capture that fails or takes longer leaves
+the Attempt cancelled with no change, and its reason ends with
+`nothing was kept: <why>`. What a killed Host left is
+[settled after the restart](#settlement-after-a-restart).
 
 For a change step, the Worker reads what its Workflow says of the step (for
 `development`: write the test first), then the Task. The prompt tells it to run the tests its change can affect and the typecheck
@@ -383,7 +403,8 @@ the session bus, `tmux`, an editor or an ssh agent run commands or sign for the 
 - The Codex row names a hidden directory by its resolved path, and leaves out one that lies inside another hidden one,
   such as a login inside the Host home, because Codex starts no command with both
   ([seen](#seen-with-the-real-cli-1)). Where `allowWrite` or `commandHome` opens a directory between the two, the inner
-  one is named and stays hidden. A path that is itself hidden stays hidden when `allowWrite` or `commandHome` names it too.
+  one is named and stays hidden. **Known limit**: with one more writable directory around the outer hidden one, no command starts.
+  A path that is itself hidden stays hidden when `allowWrite` or `commandHome` names it too.
 - `allowNestedNamespaces` does not uncover what is hidden: in a user namespace of its own a command
   could not unmount, rebind or remount any of it (tried as below). Claude Code's documentation
   still says to rely on no restriction against a malicious command once it is on.
@@ -758,7 +779,7 @@ profile of `allowLocalSockets`, bubblewrap messages as printed, 2026-12-23:
 - A denied directory inside a writable one inside a denied one: the command starts, the writable one is open and the inner
   denied one is not. `/tmp` named writable beside a denied `:slash_tmp` stays denied.
 
-`real-cli.test.ts` repeats the third and the first half of the fourth. It shows the row only the socket the test itself holds, not
+`real-cli.test.ts` repeats the third and the first half of the fourth, with the login, a stand-in, as `CODEX_HOME`, as in a turn. It shows the row only the socket the test itself holds, not
 those of the machine's other programs, so the limit in the second cannot decide its result.
 
 What a Worker starts with, `codex-cli 0.171.0`, `--model gpt-6-luna`, the sandbox off,
@@ -803,6 +824,32 @@ hides its environment from its own user is not seen and never keeps an Attempt
 unconfirmed. Where the processes cannot be listed at all, the answer is false and
 the controller retains ownership and retries.
 
+Once no process is left, `settleIn` (`src/index.ts`, for both Runtimes) deals with the files
+of the Attempt, by the name the Runtime gives its directory, `<root>/<attempt>`; it never
+looks through the root:
+
+1. **Keep.** The worktree of a change step is captured as one commit on the base and kept
+   under `refs/system/attempts/<attempt>`; a cancelled Attempt's change is kept there
+   too. A Host that stops before it has recorded the change finds it there at the next
+   start. A text step keeps nothing, and an unchanged worktree gives no change.
+2. **Remove.** The worktree, its registration in the repository and the Attempt's directory.
+   This happens also when nothing could be kept.
+
+Each of the two has 30 seconds (`LOST_LIMIT_MS`), because the Attempt holds its Slot
+meanwhile: a capture reads what the Worker changed, which takes seconds even in a large
+repository on a busy machine, and more is a hang. Nothing here makes the answer false. A
+change that could not be kept is a `reason`, `nothing was kept: <why>`:
+
+- the capture failed or took longer than its limit;
+- the directory was gone;
+- the worktree was not whole: the file `turn` in the Attempt's directory is there only from the
+  end of the checkout to the start of the removal, and without it missing files would read
+  as deleted ones;
+- `work` is a directory that is not a worktree of the Work's repository. It is left alone.
+
+Files that could not be removed are named in the Host's standard error, and nothing looks for them again.
+So are those under an earlier `root`, when the row's `root` was changed while the Host was down:
+their Attempt reads as one whose directory was gone.
 
 The Codex Worker's `login` is the resolved login directory. Claude Code uses the
 credential name for a configured Account and `claude-code/operator` for the

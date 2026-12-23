@@ -11,6 +11,7 @@ import { boot } from '@deepseek-ai/dsh-app-boot'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { snapshot } from '@system/git'
 import type { WorkerRequest } from '@system/work'
+import { runAttempt } from '../../src/index.ts'
 
 export const here = resolve(import.meta.dirname, '..')
 export const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs')
@@ -118,6 +119,17 @@ export async function makeRequest(repo: string, over: Partial<Omit<WorkerRequest
 }
 
 export const git = sh
+
+/** What a killed Host leaves of an Attempt: its directory with `files` written, no process, and nobody to clean up. */
+export async function abandoned(root: string, request: WorkerRequest, files: Record<string, string> = {}): Promise<{ dir: string; worktree: string }> {
+  return new Promise((left, fail) => {
+    void runAttempt({ request, root, turn: ({ dir, worktree }) => {
+      for (const [path, text] of Object.entries(files)) writeFileSync(join(worktree, path), text)
+      left({ dir, worktree })
+      return new Promise(() => {})
+    } }).then(({ reason }) => fail(new Error(reason)))
+  })
+}
 
 /** Boots a real Cordis tree from `<name>.yml` beside the tests, in a temporary DSH home outside `/tmp`. */
 export async function bootTree(t: TestContext, file: string, home = scratch(t, 'system-runtime-home-', '/var/tmp')) {
