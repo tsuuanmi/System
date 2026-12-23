@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import type { WorkerRequest } from '@system/work'
-import { asksQuotations, isNoReport } from '../src/answer.ts'
+import { workflows } from '../../work/src/workflows.ts'
+import { asksReport, isNoReport } from '../src/answer.ts'
 import { museWorkers } from '../src/providers/muse/index.ts'
 
 const COOKIES = 'hatch_sess=muse-session-0123456789abcdef; datr=device-0123456789abcdef'
@@ -21,6 +22,12 @@ const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
 
 /** A step that asks for quotations with their addresses, as `report` of the research Workflow does. */
 const quoting = { stepInstructions: 'Quote each supporting passage on lines beginning with >, then Source: and its address.\nIf you have no way to open sources, say so in the first line.' }
+
+/** The synthesis of the research Workflow: it reads the reports and is told to keep their passages by their labels. */
+const synthesis = {
+  stepInstructions: workflows.research!.steps.flatMap(step => step.kind === 'worker' && step.id === 'synthesis' ? [step.instructions!] : [])[0]!,
+  inputs: [{ step: 'gemini-website.report', text: 'The limit is 20.' }],
+}
 
 function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { text?: string; later?: (string | { writing: string })[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'muse-test-'))
@@ -102,6 +109,23 @@ test('a reply that is no report is waited on, read less often after settleSecond
     assert.equal(result.text, report)
     assert.deepEqual(pauses, [30, 1, ...Array(13).fill(30)], 'a clock set back leaves a pause of 1 s')
   })
+  await t.test('the research synthesis is only announced, and comes later', async t => {
+    clock(t)
+    const written = 'The reports support a limit of 20.\n\n> [gemini-website.report:1]'
+    const { worker } = setup(t, 'says', { settleSeconds: 5, waitSeconds: 60 }, { text: 'Synthesizing the three investigation reports…', later: [written] })
+    const result = await worker.run(request(synthesis))
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.text, written)
+  })
+  await t.test('the research synthesis is refused', async t => {
+    clock(t)
+    const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds: 400 }, { text: "Sorry, I can't help you with this request at the moment." })
+    const result = await worker.run(request(synthesis))
+    assert.equal(result.status, 'failed', result.text)
+    assert.equal(result.unavailable, 'overloaded', 'another Worker takes the step')
+    assert.match(result.reason!, /had given no report, only: "Sorry, I can't help you/)
+    assert.equal(calls().filter(call => call.command === 'send').length, 1)
+  })
   for (const [waitSeconds, waited, expected] of [[400, 305, [5, ...Array(10).fill(30)]], [10, 10, [5, 5]]] as const) {
     await t.test(`no report comes within ${waitSeconds} s`, async t => {
       const pauses = clock(t)
@@ -122,6 +146,7 @@ test('a reply written for longer than settleSeconds is taken at the first read a
   const report = 'The limit is 20.\n\n> at most 20 events\n\nSource: https://example.org/limits'
   for (const [name, over, first, last, expected, pauses, waitSeconds] of [
     ['no quotation is asked for', {}, announcement, 'One idea.', 'One idea.', [5, 5, 5, 5, 5], 900],
+    ['an earlier text is read and no passage is kept by its label', { ...quoting, inputs: synthesis.inputs }, announcement, 'No claim is wrong.', 'No claim is wrong.', [5, 5, 5, 5, 5], 900],
     ['the report is there', quoting, report, 'That is the full report.', report, [5, 5, 5, 5, 5], 900],
     ['the reply is the report', quoting, announcement, report, report, [5, 5, 5, 5, 30], 50],
     ['the reply is the report, and 30 s no longer fit before waitSeconds', quoting, announcement, report, report, [5, 5, 5, 5, 5], 25],
@@ -144,7 +169,7 @@ test('a reply written for longer than settleSeconds is taken at the first read a
   })
 })
 
-test('a short text without a quotation or an address is no report, and only a step that asks for quotations and reads no earlier text is judged so', () => {
+test('a short text without a quotation or an address is no report, and only a step that asks for a report is judged so', () => {
   const longest = "I have read the two release pages and the changelog, and the numbers in them do not agree with each other. Next I'll open the repository in the live browser and compare the tagged files before I write the report."
   assert.equal(longest.length, 212, 'as long as the longest seen')
   for (const text of [
@@ -153,8 +178,9 @@ test('a short text without a quotation or an address is no report, and only a st
     longest,
   ]) assert.equal(isNoReport(text), true, text)
   for (const text of ['Read https://example.org/limits: the limit is 20.', 'The limit:\n> at most 20 events']) assert.equal(isNoReport(text), false, text)
-  assert.equal(asksQuotations(request(quoting)), true)
-  assert.equal(asksQuotations(request({ ...quoting, inputs: [{ step: 'report', text: 'The limit is 20.' }] })), false)
+  assert.equal(asksReport(request(quoting)), true)
+  assert.equal(asksReport(request({ ...quoting, inputs: [{ step: 'report', text: 'The limit is 20.' }] })), false)
+  assert.equal(asksReport(request(synthesis)), true)
 })
 
 test('a refused login, no reply, a failed command and a refused request end the Attempt after at most one send, each in its class, and the side chat is still deleted', async t => {
@@ -167,6 +193,9 @@ test('a refused login, no reply, a failed command and a refused request end the 
     ['408', { unavailable: 'overloaded', reason: /gateway status=408/, commands: ['session-start', 'send', 'session-delete'] }],
     ['409', { unavailable: 'overloaded', reason: /gateway status=409/, commands: ['session-start', 'send', 'session-delete'] }],
     ['429', { unavailable: 'quota', reason: /gateway status=429/, commands: ['session-start', 'send', 'session-delete'] }],
+    ['upgrade-429', { unavailable: 'overloaded', reason: /refused the WebSocket connection \(HTTP 429\)/, commands: ['session-start', 'send', 'session-delete'] }],
+    ['upgrade-401', { unavailable: 'signed-out', commands: ['session-start', 'send', 'session-delete'] }],
+    ['upgrade-403', { unavailable: 'signed-out', commands: ['session-start', 'send', 'session-delete'] }],
     ['refused', { reason: /gateway status=400/, commands: ['session-start', 'send', 'session-delete'] }],
     ['usage', { reason: /unrecognized arguments/, commands: ['session-start', 'send', 'session-delete'] }],
   ] as const) {
