@@ -1,6 +1,7 @@
 /** What every website row shares: its config, and one text Worker per listed Account that answers a step with one website turn. */
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
+import type { Tier } from '@system/api'
 import type { Worker, WorkerResult } from '@system/work'
 import { asksReport } from './answer.ts'
 import { websitePrompt } from './prompt.ts'
@@ -54,7 +55,6 @@ export interface RowSpec<Shape extends z.ZodRawShape> {
   email?(login: Pick<Turn<z.infer<z.ZodObject<Shape>>>, 'http' | 'credential' | 'account' | 'signal'>): Promise<string | undefined>
 }
 
-type Tier = 'economy' | 'standard' | 'frontier'
 const ASK_TIMEOUT_MS = 20_000
 interface Account { ref: string; email?: string; capabilities: string[]; standby?: string[]; maxConcurrentAttempts?: number; models: Partial<Record<Tier, string>>; [field: string]: unknown }
 interface Config { maxConcurrentAttempts: number; accounts: Account[]; timeoutMinutes: number }

@@ -1,5 +1,5 @@
 import type { WorkerRequest } from '@system/work'
-import { textStepContent } from '@system/runtime/prompt'
+import { textStepContent } from '@system/work/step-text'
 
 /** A website returns the text directly, without a coding CLI's result envelope. */
 export function websitePrompt(request: WorkerRequest): string {
