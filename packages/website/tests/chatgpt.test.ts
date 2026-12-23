@@ -226,14 +226,17 @@ test('cancellation and an abort before sending both report cancelled and never s
 
 test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed is never sent', { timeout: 300_000 }, async t => {
   const half = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.write('data: ' + JSON.stringify(assistant(['half'])) + '\n\n') }
-  for (const options of [
-    { failTurn: new Error('socket hang up') },
-    { turn: (res: ServerResponse) => { half(res); res.destroy() } },
-    { turn: (res: ServerResponse) => { half(res); res.end() } },
-  ]) {
+  for (const [options, unavailable] of [
+    // A failure that is not the connection's says nothing of the website.
+    [{ failTurn: new Error('a fault of the Worker') }, undefined],
+    [{ turn: (res: ServerResponse) => { half(res); setTimeout(() => res.destroy(), 20) } }, 'overloaded'],
+    [{ turn: (res: ServerResponse) => { half(res); res.end() } }, 'overloaded'],
+    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: [DONE]\n\n') } }, 'overloaded'],
+  ] as const) {
     const { worker, posts } = await setup(t, options)
     const result = await worker.run(request())
     assert.equal(result.status, 'failed', JSON.stringify(options))
+    assert.equal(result.unavailable, unavailable, result.reason)
     assert.equal(posts(), 1, 'the turn reached the transport once')
   }
   const unseeded = await setup(t, { requirements: res => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true } })) } })
@@ -302,7 +305,10 @@ test('the unavailable classes are read from the website', { timeout: 300_000 }, 
     [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ detail: 'sentinel refused the turn' })) } }, 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(429).end('too many requests') }, 'quota'],
     [{ requirements: (res: ServerResponse) => res.writeHead(429).end() }, 'quota'],
-    [{ turn: (res: ServerResponse) => res.writeHead(500).end('{"detail":"account service error, too many retries"}') }, undefined],
+    [{ turn: (res: ServerResponse) => res.writeHead(500).end('{"detail":"account service error, too many retries"}') }, 'overloaded'],
+    [{ turn: (res: ServerResponse) => res.writeHead(502).end('<html>cf-error</html>') }, 'overloaded'],
+    [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":"invalid model"}') }, undefined],
+    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error: 'something went wrong' }) + '\n\ndata: [DONE]\n\n') } }, 'overloaded'],
     [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error: 'usage limit reached' }) + '\n\ndata: [DONE]\n\n') } }, 'quota'],
   ] as const) {
     const { worker } = await setup(t, options)

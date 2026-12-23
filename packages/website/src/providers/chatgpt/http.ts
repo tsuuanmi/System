@@ -7,7 +7,7 @@
  * ../../../LICENSE.chat2api.
  */
 import { Agent } from 'undici'
-import { WebsiteError, serverFault } from '../../errors.ts'
+import { WebsiteError, noAnswer, serverFault } from '../../errors.ts'
 import {
   ChatGPTStream, type ChatAnswer, proofConfig, requirementsToken, answerToken, ProofError, renderCitations,
   unavailableForChatStatus, unavailableForChatError,
@@ -111,8 +111,9 @@ export async function chatgptTurn(
   if (turnRes.status !== 200) {
     const body = await turnRes.text()
     kept.raw += body
-    // A server fault is not read for an Account state: its body can name an account or a limit by chance.
-    const unavailable = unavailableForChatStatus(turnRes.status) ?? (turnRes.status < 500 ? unavailableForChatError(body) : undefined)
+    // A server fault is not read for an Account state: its body can name an account, a limit or a challenge by chance.
+    if (serverFault(turnRes.status)) throw statusError(turnRes.status)
+    const unavailable = unavailableForChatStatus(turnRes.status) ?? unavailableForChatError(body)
     if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
     if (/turnstile|enforcement|unsupported_country|cf-|challenge/i.test(body)) throw challenge()
     throw new WebsiteError(`the website refused the turn with HTTP ${turnRes.status}`)
@@ -123,7 +124,7 @@ export async function chatgptTurn(
     // A 200 that is not a stream is a challenge page or a sentinel refusal (Turnstile/`so`).
     throw challenge()
   }
-  if (!turnRes.body) throw new WebsiteError('the website returned no answer stream')
+  if (!turnRes.body) throw noAnswer('the website returned no answer stream')
 
   const parser = new ChatGPTStream()
   const decoder = new TextDecoder()
@@ -144,9 +145,8 @@ export async function chatgptTurn(
     const unavailable = unavailableForChatError(error)
     if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
   }
-  if (kept.answer.errors.length) throw new WebsiteError('the website reported an error on the turn')
-  if (!kept.answer.completed && !parser.done) throw new WebsiteError('the answer stream ended before the turn completed; the request was not repeated')
-  if (!kept.answer.text.trim()) throw new WebsiteError('the website completed the turn without text')
+  if (kept.answer.errors.length) throw noAnswer('the website reported an error on the turn')
+  if (!kept.answer.completed && !parser.done) throw noAnswer('the answer stream ended before the turn completed; the request was not repeated')
   kept.answer.text = renderCitations(kept.answer.text, kept.answer.sources)
 }
 

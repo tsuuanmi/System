@@ -1,7 +1,7 @@
 /** The deepseek-website Profile row: one text Worker per explicitly listed website Account. */
 import { Agent } from 'undici'
 import { z } from 'zod'
-import { WebsiteError } from '../../errors.ts'
+import { WebsiteError, noAnswer, serverFault } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 import { DeepSeekStream, powHeader, solveChallenge, type Challenge } from './protocol.ts'
 
@@ -58,7 +58,7 @@ async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: s
     const raw = await response.text()
     kept.raw += `${raw}\n`
     let body: any
-    try { body = JSON.parse(raw) } catch { throw new WebsiteError(`the website returned HTTP ${response.status} without JSON`) }
+    try { body = JSON.parse(raw) } catch { throw new WebsiteError(`the website returned HTTP ${response.status} without JSON`, serverFault(response.status)) }
     if (refusedToken(body)) throw signedOut()
     if (response.status !== 200 || body?.code !== 0 || body?.data?.biz_code !== 0) throw refusal(response.status, body)
     return body.data.biz_data
@@ -77,7 +77,7 @@ async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: s
       chat_session_id: session, parent_message_id: null, prompt: o.text, ref_file_ids: [], thinking_enabled: thinking, search_enabled: search,
     }, o.signal, { 'x-ds-pow-response': powHeader(challenge!, answer) })
     if (!/event-stream/i.test(response.headers.get('content-type') ?? '')) await data(response)
-    if (!response.body) throw new WebsiteError('the website returned no answer stream')
+    if (!response.body) throw noAnswer('the website returned no answer stream')
     const stream = new DeepSeekStream()
     const decoder = new TextDecoder()
     const fold = (text: string) => {
@@ -90,10 +90,8 @@ async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: s
     fold(decoder.decode())
     stream.end()
     kept.text = stream.answer
-    // A turn sent too soon after others is refused for a short while: the Account rests, its quota is not used up.
-    if (stream.refused) throw new WebsiteError(`the website refused the turn: ${stream.refused.message}`, stream.refused.reason === 'rate_limit_reached' ? 'overloaded' : undefined)
-    if (!stream.finished) throw new WebsiteError(`the answer stream ended with status ${stream.response.status ?? 'none'}; the request was not repeated`)
-    if (!kept.text.trim()) throw new WebsiteError('the website completed the turn without text')
+    if (stream.refused) throw streamRefusal(stream.refused)
+    if (!stream.finished) throw noAnswer(`the answer stream ended with status ${stream.response.status ?? 'none'}; the request was not repeated`)
   } finally {
     // The website keeps every chat; the Worker removes the one it made, and only that one, whatever the outcome.
     const deleted = await call('/api/v0/chat_session/delete', { chat_session_id: session }, AbortSignal.timeout(10_000))
@@ -104,5 +102,40 @@ async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: s
 
 function refusal(status: number, body: any): WebsiteError {
   const message = [body?.msg, body?.data?.biz_msg].find(value => typeof value === 'string' && value) as string | undefined
-  return new WebsiteError(`the website refused the request (HTTP ${status}${message ? `: ${message.slice(0, 200)}` : ''})`)
+  const reason = `the website refused the request (HTTP ${status}${message ? `: ${message.slice(0, 200)}` : ''})`
+  // The website's codes follow HTTP, also under HTTP 200: 4xxxx names the request as wrong, such as 40301 a proof-of-work.
+  const wrongRequest = (status >= 400 && status < 500) || (body?.code >= 40_000 && body.code < 50_000)
+  return wrongRequest ? new WebsiteError(reason) : noAnswer(reason)
+}
+
+/**
+ * A refusal inside the stream. `rate_limit_reached` is both a used-up limit, which names when it resets, and a turn
+ * sent too soon after others, which names nothing: the Account then only rests.
+ */
+function streamRefusal({ message }: { reason: string; message: string }): WebsiteError {
+  const reason = `the website refused the turn: ${message}`
+  if (!/usage limit reached/i.test(message)) return noAnswer(reason)
+  const now = Date.now()
+  const resetsAt = resetTime(message)
+  const readable = resetsAt !== undefined && resetsAt > now && resetsAt - now <= LONGEST_LIMIT_MS
+  return new WebsiteError(reason, 'quota', readable
+    ? { observedAt: new Date(now).toISOString(), windows: { limit: { percentUsed: 100, resetsAt: new Date(resetsAt).toISOString() } } }
+    : undefined)
+}
+
+const LONGEST_LIMIT_MS = 31 * 24 * 60 * 60_000
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
+/**
+ * The time in "Your limit will reset on Dec 24, 2026 at 01:00.". The website names no zone; the Attempts of
+ * 2026-12-22 showed it is UTC+8. A time written any other way, a named zone included, is not read.
+ */
+function resetTime(message: string): number | undefined {
+  const found = /reset on ([A-Z][a-z]{2}) (\d{1,2}), (\d{4}) at (\d{2}):(\d{2})(?=\.(\s|$)|$)/.exec(message)
+  if (!found) return undefined
+  const [month, day, year, hour, minute] = [MONTHS.indexOf(found[1]!), Number(found[2]), Number(found[3]), Number(found[4]), Number(found[5])]
+  const written = new Date(Date.UTC(year, month, day, hour, minute))
+  // `Date.UTC` rolls a day or an hour that does not exist over into the next one.
+  if (month < 0 || written.getUTCDate() !== day || written.getUTCHours() !== hour || minute > 59) return undefined
+  return written.getTime() - 8 * 60 * 60_000
 }

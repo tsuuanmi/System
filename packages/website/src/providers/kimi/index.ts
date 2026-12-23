@@ -1,7 +1,7 @@
 /** The kimi-website Profile row: one text Worker per explicitly listed website Account. */
 import { Agent } from 'undici'
 import { z } from 'zod'
-import { WebsiteError, serverFault } from '../../errors.ts'
+import { WebsiteError, noAnswer, serverFault } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 import { KimiStream, answerText, emptyKimiAnswer, envelope, unavailableFor } from './protocol.ts'
 
@@ -81,11 +81,12 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
       }),
     })
     if (response.status === 401) throw signedOut()
+    if (response.status === 429) throw new WebsiteError('the Account has reached a website usage limit', 'quota')
     if (response.status !== 200 || !/connect\+json/i.test(response.headers.get('content-type') ?? '')) {
       kept.raw += await response.text()
-      throw new WebsiteError(`the website refused the turn with HTTP ${response.status}`)
+      throw new WebsiteError(`the website refused the turn with HTTP ${response.status}`, serverFault(response.status))
     }
-    if (!response.body) throw new WebsiteError('the website returned no answer stream')
+    if (!response.body) throw noAnswer('the website returned no answer stream')
     const stream = new KimiStream(answer)
     const decoder = new TextDecoder()
     for await (const chunk of response.body) {
@@ -97,9 +98,12 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
       const unavailable = unavailableFor(error.code, error.message)
       if (unavailable) throw unavailable === 'quota' ? new WebsiteError('the Account has reached a website usage limit', 'quota') : signedOut()
     }
-    if (answer.errors.length) throw new WebsiteError(`the website reported an error on the turn: ${answer.errors.map(e => e.code).join(', ')}`)
-    if (!answer.completed) throw new WebsiteError('the answer stream ended before the turn completed; the request was not repeated')
-    if (!kept.text.trim()) throw new WebsiteError('the website completed the turn without text')
+    if (answer.errors.length) {
+      const reason = `the website reported an error on the turn: ${answer.errors.map(e => e.code).join(', ')}`
+      // Connect's codes for a request that is wrong in itself.
+      throw answer.errors.some(e => /^(invalid_argument|out_of_range|unimplemented)$/.test(e.code)) ? new WebsiteError(reason) : noAnswer(reason)
+    }
+    if (!answer.completed) throw noAnswer('the answer stream ended before the turn completed; the request was not repeated')
   } finally {
     // The website keeps every chat; the Worker removes the one it made, and only that one, whatever the outcome.
     if (answer.chatId) {

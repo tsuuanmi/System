@@ -4,8 +4,8 @@
  * License: ../../../LICENSE.agx. Node fetch replaces curl; only the HTTP text route is carried.
  */
 import { Agent } from 'undici'
-import { WebsiteError, serverFault } from '../../errors.ts'
-import { ORIGIN, endpoints, emailFromPage, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isXsrf400, type Answer } from './protocol.ts'
+import { WebsiteError, noAnswer, serverFault } from '../../errors.ts'
+import { ORIGIN, endpoints, emailFromPage, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isWrongRequest, isXsrf400, type Answer } from './protocol.ts'
 
 // Google returns response headers larger than Node fetch's default limit.
 const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
@@ -62,7 +62,7 @@ export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: 
     if (response.status >= 300 && response.status < 400) { await response.body?.cancel(); throw challenge() }
     try { checkStatus(response.status) } catch (error) { await response.body?.cancel(); throw error }
     if (/text\/html/i.test(response.headers.get('content-type') ?? '')) { await response.body?.cancel(); throw challenge() }
-    if (!response.body) throw new WebsiteError('the website returned no answer stream')
+    if (!response.body) throw noAnswer('the website returned no answer stream')
     const parser = new GraphQLStream()
     const decoder = new TextDecoder()
     let started = false
@@ -83,9 +83,11 @@ export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: 
       const unavailable = unavailableForCode(code)
       if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
     }
-    if (kept.answer.errors.length) throw new WebsiteError('the website reported a GraphQL error')
-    if (kept.answer.phase !== 'COMPLETED') throw new WebsiteError('the answer stream ended without a completed turn; the request was not repeated')
-    if (!kept.answer.text.trim()) throw new WebsiteError('the website completed the turn without text')
+    if (kept.answer.errors.length) {
+      const reason = 'the website reported a GraphQL error'
+      throw kept.answer.errors.some(error => isWrongRequest(errorCode(error))) ? new WebsiteError(reason) : noAnswer(reason)
+    }
+    if (kept.answer.phase !== 'COMPLETED') throw noAnswer('the answer stream ended without a completed turn; the request was not repeated')
     return
   }
 }

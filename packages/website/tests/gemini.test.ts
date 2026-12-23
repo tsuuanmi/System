@@ -339,11 +339,15 @@ test('sign-out, challenges and usage limits make the Account unavailable without
 })
 
 test('a sent request is never repeated after a cut stream or 5xx; only XSRF 400 retries once', { timeout: 300_000 }, async t => {
-  for (const kind of ['cut', '5xx', 'xsrf', 'xsrf-twice', 'other-400', 'stopped'] as const) await t.test(kind, async t => {
+  for (const kind of ['cut', 'broken', 'no-text', 'graphql', 'invalid', '5xx', 'xsrf', 'xsrf-twice', 'other-400', 'stopped'] as const) await t.test(kind, async t => {
     const { worker, sent, tokens } = await setup(t, (res, _seen, n) => {
       if (kind === '5xx') res.writeHead(503).end('upstream failed after accepting the request')
       else if (kind === 'other-400') res.writeHead(400).end('invalid query')
       else if (kind === 'cut') res.end(")]}'\n[" + JSON.stringify(frame('RUNNING', 'Partial answer')) + ',{"data":')
+      else if (kind === 'broken') res.write('[' + JSON.stringify(frame('RUNNING', 'Partial answer')) + ',', () => res.destroy())
+      else if (kind === 'no-text') res.end(JSON.stringify([frame('COMPLETED', '')]))
+      else if (kind === 'graphql') res.end(JSON.stringify([{ errors: [{ extensions: { code: 'INTERNAL' } }] }]))
+      else if (kind === 'invalid') res.end(JSON.stringify([{ errors: [{ extensions: { code: 'INVALID_ARGUMENT' } }] }]))
       else if (kind === 'stopped') res.end(JSON.stringify([frame('STOPPED', 'Partial answer')]))
       else if (kind === 'xsrf-twice' || n === 1) res.writeHead(400).end(JSON.stringify({ error: { details: [{ '@type': 'type.googleapis.com/fava.request.XsrfData' }] } }))
       else res.end(JSON.stringify([frame('COMPLETED', 'After refresh', false)]))
@@ -360,7 +364,8 @@ test('a sent request is never repeated after a cut stream or 5xx; only XSRF 400 
     } else {
       assert.equal(result.status, 'failed')
       assert.ok(result.reason)
-      assert.equal(result.unavailable, kind === '5xx' ? 'overloaded' : undefined, 'only a server fault is the service\'s')
+      const refused = ['invalid', 'other-400', 'xsrf-twice'].includes(kind)
+      assert.equal(result.unavailable, refused ? undefined : 'overloaded', `only a refusal of the request is for good: ${result.reason}`)
       if (kind === 'cut' || kind === 'stopped') assert.match(result.log!, /Partial answer/)
     }
     assert.equal(sent.length, kind.startsWith('xsrf') ? 2 : 1)
