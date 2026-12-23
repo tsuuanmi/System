@@ -227,7 +227,7 @@ fields ([runtime](../runtime/README.md#the-codex-row)). The Host looks for exact
 values in the candidate's added lines against the pinned base (the pinned pull request head for a repair), reading every file as
 text and the whole diff regardless of size, and in its commit messages. Removed
 lines alone do not refuse publication. It also checks
-the title and both forms of the body or repair comment before rendering, and the
+the title, each requirement as submitted and both forms of the body or repair comment before rendering, and the
 forms of a review comment before rendering or posting. It guesses at no other secret.
 An unreadable diff or commit message refuses publication. A matching value refuses
 the whole publication: nothing is pushed, created or posted, and no value is masked.
@@ -238,28 +238,38 @@ This check writes no credential to a record, event, Artifact or log; stored Work
 Artifacts and logs are outside its scope.
 
 Bodies and repair comments begin with `System Host: Work <id>`, then the Markdown
-sections Task, Worker's report, Check and Work. Task fields follow the Workflow's
-declared order, with paragraphs and list bullets preserved and criterion IDs
-shown beside requirements. The pull request title supplies the Task title; a
-repair comment includes it first. The Task stays exactly as submitted and must
-be fit to publish. Worker statements are fenced as inert text, with a fence
+sections, each left out with its heading when it has nothing in it:
+
+| Section | Holds |
+| --- | --- |
+| What changes | The Task's goal, then the Worker's summary, marked as its own statement and not a Verdict. A repair comment has its Task's title first; a pull request has it as its title |
+| Acceptance criteria | A table row for each criterion: its ID, the status the Worker reported last and the requirement |
+| Check | One line: its name, Verdict, commit and minutes |
+| Details | Folded, each under a line that says what is inside: the other fields of the Task, the Worker's evidence for each criterion, and the record of the Work |
+
+Where more than one Attempt says something, its step and ID stand beside it. The fields
+of the Task follow the Workflow's declared order, with paragraphs and list bullets
+preserved. The Task must be fit to publish. A field is posted as submitted; one that could
+reach past its place when rendered (a fence left open, an HTML tag or comment outside
+code, or a form where the Host cannot tell) is posted in a fenced block. A requirement
+stands on one line of its cell with its pipes escaped, in a code span where a field would
+be fenced. Worker statements are fenced as inert text, with a fence
 longer than any backtick run in the statement: markup, mentions and issue
 references cannot act on GitHub. Only their paths are mapped from Attempt and
 repository directories to repository paths; other absolute paths are redacted.
 Before the Host opens a pull request or posts a repair comment it asks the git host
 how the text renders (`gh api markdown`, as for a review below), only when it is about to
 post: a pull request or a comment already there asks nothing. If the rendering holds a
-`user-mention` or `team-mention` link, the same text is posted with every field of the
-Task in a fenced block, as submitted, under one sentence saying the fields are shown as
-written because rendered they would notify a user or a team; a Task that notifies nobody
-is posted unchanged. If the render request fails, nothing is posted (the branch may
+`user-mention` or `team-mention` link, folded parts included, the same text is posted with every
+field of the Task in a fenced block and every requirement in a code span, under one sentence before the
+sections saying the fields are shown as written because rendered they would notify a user or a team. If the render request fails, nothing is posted (the branch may
 already be pushed), the outcome is `failed` with the reason, and `work.publish` tries again.
 Memory is excluded: a line of the Memory the Work was given (at least 20 characters
 trimmed, without a leading list marker) that a Worker's report quotes verbatim is posted
 as `[line of the Memory]`; a paraphrase is not caught. The Task's own fields are posted as
-written, and the title is mapped for paths like the body. Check name, Verdict, commit, command and seconds, Work ID,
-Workflow/version, tier, base commit, and each Attempt's Worker and usage (tokens,
-minutes and cost when supplied) complete the record. Statistics use Work records,
+written, and the title is mapped for paths like the body. The record of the Work holds the Work ID,
+Workflow/version, tier, base commit, each Attempt's Worker and usage (tokens,
+minutes and cost when supplied), and the Check's name, Verdict, commit, command, seconds, exit status and output hashes. Statistics use Work records,
 not the published prose.
 
 For a prose Workflow, admission needs a Worker for each capability, but no
