@@ -157,8 +157,9 @@ use a new name: an existing name's firing keys still find its Works.
 
 ## The Schedule case
 
-[`cases/schedules.yml`](../../cases/schedules.yml) declares the seven limits and
-its commands. Each command installs the dependencies, with the install's output
+[`cases/schedules.yml`](cases/schedules.yml) declares the seven limits and
+its commands. A Task of [`engineering`](../work/README.md#engineering) names it by its path,
+`packages/schedule/cases/schedules.yml`. Each command installs the dependencies, with the install's output
 on stderr, so it runs in a fresh checkout. From the repository root, after the
 install, run `node packages/schedule/bin/measure.ts` with `SYSTEM_HOME`
 pointing at the serving Host and `SYSTEM_SINCE` and `SYSTEM_UNTIL` holding

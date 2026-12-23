@@ -11,14 +11,16 @@
 // { "writing": text } in that list is the next message at that read, still being written.
 import { appendFileSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-const [command, ...rest] = process.argv.slice(2)
+// The Python script started as muse-cli gives its own command line and its arguments on stdin, so no command line
+// here holds the text.
+const [sender, command, ...rest] = JSON.parse(readFileSync(0, 'utf8'))
 const directory = dirname(process.argv[1])
 const log = join(directory, 'calls.jsonl')
 const { mode, text, later: messages = [] } = JSON.parse(readFileSync(join(directory, 'behave.json'), 'utf8'))
 const cookies = `${process.env.HOME}/.config/muse-cli/cookies.txt`
 let cookie = null
 try { cookie = { text: readFileSync(cookies, 'utf8'), mode: (statSync(cookies).mode & 0o777).toString(8) } } catch {}
-appendFileSync(log, JSON.stringify({ command, rest, home: process.env.HOME, cookie, processes: readdirSync('/proc').filter(name => /^\d+$/.test(name)).length, env: Object.keys(process.env).sort() }) + '\n')
+appendFileSync(log, JSON.stringify({ command, rest, sender, home: process.env.HOME, cookie, processes: process.platform === 'linux' ? readdirSync('/proc').filter(name => /^\d+$/.test(name)).length : undefined, env: Object.keys(process.env).sort() }) + '\n')
 if (mode === 'auth') { process.stderr.write('auth error: hatch_sess refused\n'); process.exit(2) }
 if (['401', '403'].includes(mode)) { process.stderr.write(`gateway error: gateway status=${mode} payload='{"error":{"code":"unauthorized"}}'\n`); process.exit(3) }
 if (command === 'session-start') { console.log(JSON.stringify({ session_id: 'side-7', title: 'System' }, null, 2)); process.exit(0) }

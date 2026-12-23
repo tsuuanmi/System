@@ -50,17 +50,29 @@ const issues = (error: z.ZodError) => error.issues.flatMap(issue => issue.code =
 /** The environment of the git calls of an Attempt: its mark, and no replacement refs, which would change what the pinned commit holds. */
 const gitEnv = (attempt: string) => ({ [ATTEMPT_ENV]: attempt, GIT_NO_REPLACE_OBJECTS: '1' })
 
+/**
+ * The file and the ID of the case a Task names: by its ID, for a file of `cases/`, or by the path of the file from the
+ * root of the repository.
+ */
+function caseFile(named: string): { file: string; id: string } {
+  const parts = named.includes('/') ? named.split('/') : ['cases', `${named}.yml`]
+  const name = parts.at(-1)!
+  const id = name.slice(0, -'.yml'.length)
+  if (parts.some(part => ['', '.', '..'].includes(part)) || parts.at(-2) !== 'cases' || !name.endsWith('.yml') || !/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(id)) {
+    throw new Error(`case: ${named} is neither the ID of a case, for the file cases/<id>.yml, nor the path of its file from the root of the repository, <directories>/cases/<id>.yml`)
+  }
+  return { file: parts.join('/'), id }
+}
+
 /** The case and the window a Task names, or an Error that names the file and the field. */
 async function readSubject(request: WorkerRequest): Promise<{ base: GitTree; found: Case; since: string; until: string }> {
   const { base, task } = request
   if (!base || !task) throw new Error('an engineering step needs the Task and a pinned commit')
-  const id = String(task.case)
-  if (!/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/.test(id)) throw new Error(`case: ${id} is not the ID of a case, the name of a file in cases/ without .yml`)
+  const { file, id } = caseFile(String(task.case))
   const times = TIMES.safeParse(task)
   if (!times.success) throw new Error(issues(times.error))
   const { since, until } = times.data
   if (Date.parse(until) <= Date.parse(since)) throw new Error(`until: ${until} is not after since, ${since}`)
-  const file = `cases/${id}.yml`
   let text: string
   try {
     text = await git(base.repository, ['show', `${base.commit}:${file}`], gitEnv(request.attempt))

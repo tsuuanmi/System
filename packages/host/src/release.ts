@@ -201,19 +201,22 @@ async function runsHost(service: Service, status: Status): Promise<boolean> {
   return main.pid > 0 && status.pid === main.pid
 }
 
-/** Wait until the Host of the service is ready on `root`; false as soon as the service runs nothing or runs another root, or after the limit. An unknown answer asks again, and is the result when it is the last one, except an answer that names no process after one of this wait named one: its form is known to be read right, so the service runs nothing at that moment. */
-export async function ready(service: Service, home: string, root: string, wait: Sleep): Promise<Known> {
+/** Wait until the Host of the service is ready on `root`; false as soon as the service runs nothing or runs another root, or after the limit, which counts the sleeps and the time `now` says the asks took. An unknown answer asks again, and is the result when it is the last one, except an answer that names no process after one of this wait named one: its form is known to be read right, so the service runs nothing at that moment. */
+export async function ready(service: Service, home: string, root: string, wait: Sleep, now = () => performance.now()): Promise<Known> {
   let came: Known = false
   let named = false
   for (let waited = 0; waited < VERIFY_LIMIT_MS; waited += 500) {
+    const asked = now()
     const main = await service.main()
     came = 'unknown' in main && !(main.unnamed && named) ? main : false
     if ('pid' in main) {
       named = true
       if (main.pid === 0) return false
-      const status = await ask(home, 2000)
+      // The Host was just restarted: whatever is wrong with its answer, it is not ready yet.
+      const status = await ask(home, 2000).catch(() => undefined)
       if (status && status !== 'silent' && status.ready && status.pid === main.pid) return status.root === root
     }
+    waited += now() - asked
     await wait(500)
   }
   return came
@@ -356,7 +359,7 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
         const to = previous ? realpathSync(join(home, 'releases', previous)) : undefined
         const back = to === undefined ? undefined : await restart(service, home, to, wait)
         // A service that can lose its answers is not the one to say what serves now: the Host is.
-        const said = service.lost && back !== true ? await askAgain(home, 3000) : undefined
+        const said = service.lost && back !== true ? await askAgain(home, 3000).catch(() => undefined) : undefined
         throw new UpdateFailed(notUp({ service, commit, to, came, back, status: said === 'silent' ? undefined : said }))
       }
       restarted = true
