@@ -43,7 +43,8 @@ the same name in `.claude/skills/` and a row in
 ## 3. Check
 
 Commit, then run the [documentation checks](../../../docs/governance/bootstrap.md#check-a-change)
-against `origin/dev`. `pnpm check` does not include them and CI does.
+against `origin/dev`. `pnpm check` runs `check` and `sync --check`; CI also runs `impact`,
+on a pull request that touches documents.
 
 `impact` names a document that covers a path you changed and that you did not touch.
 Read that document. If it is still true, waive it with a trailer in a commit:

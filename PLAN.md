@@ -45,10 +45,9 @@ System carries new changes to itself as Works. The [`orchestration`](.agents/ski
 | 3. Measure the benefit | Follow the [comparison protocol](.agents/replay/README.md#measure-the-benefit). Proceed only when the benefit is observable. |
 | 4. Qualify bounded follow-up | On approved, read-only evidence, propose a next question or explicitly stop. Compare with ordinary review at the same budget; record accepted findings, redundant proposals and operator time. This does not authorize starting another Work. |
 
-The steps above run in the Development phase. The events that enable
-`verifiers`, `sandbox` and the full set of Checks are in
-[Component Boundaries](docs/architecture/component-boundaries.md#profile-and-the-development-phase); `verifiers` is
-enabled for citation checks before checkpoint 3.
+The steps above run in the Development phase. The `verifiers` row
+is on; the events that enable the sandbox and the full set of Checks are in
+[Component Boundaries](docs/architecture/component-boundaries.md#profile-and-the-development-phase).
 
 ## Measures
 

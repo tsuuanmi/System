@@ -69,7 +69,7 @@ System should be able to get simpler as AI gets better, instead of accumulating 
 
 ## Development phase
 
-Start with one exact-candidate build-and-test Check for integration. General
+Start with one Check on the exact candidate for integration. General
 Verifiers and the dedicated Sandbox plugin are not required to bootstrap the
 first slice, but the actual execution boundary must still meet the Work's
 isolation and data-access requirements. A passing Check is not acceptance of
