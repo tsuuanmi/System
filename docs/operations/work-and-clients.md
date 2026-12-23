@@ -410,8 +410,9 @@ starts none.
 1. **Let an Account take it.** Give the capability `review.finding` to an Account
    other than the one that writes ([setup](setup.md#ask-for-a-brainstorm)).
 2. **Submit.** Write `review.yml` with `title`, `reviews: <work id>` and optionally
-   `context` (what to look at; after a repair, the last reviewed head and the earlier
-   findings), then
+   `context` (what to look at; after a repair, where
+   [step 5 of the skill](../../.agents/skills/orchestration/SKILL.md#5-prove-the-result)
+   allows it, the last reviewed head and the earlier findings), then
    `system work submit --workflow review --task review.yml`. Give no repository or
    ref. The Host refuses a Work that is unknown, has no recorded pull request or
    whose pull request is not open, and pins the head it reads.
@@ -422,13 +423,15 @@ starts none.
 
 A review informs whoever merges: it says whether each criterion's evidence holds,
 what was run for real, what was broken and what went red, which tests were deleted,
-skipped, loosened or isolated, and ranked findings. It never runs the whole Check, whose
+skipped, loosened or isolated, ranked findings and, apart from them, the faults it judges
+older than the change and not made worse by it. It never runs the whole Check, whose
 recorded Verdict is in its Evidence. It is no Verdict, merges nothing and blocks
 nothing; the Coordinator still decides. It is about the head it read: a later push needs a new review, unless
 [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) counts the
-earlier one. A review after a repair reads what changed since the last reviewed head, the
-code that this touches and whether each earlier finding is closed; it reads the whole
-change when more than half of it is new since then. With
+earlier one. A review whose `context` names the last reviewed head reads what changed since
+then, the code that this touches and whether each earlier finding is closed. It leaves out
+only what a merge of the base brought in without a conflict, and it reads the whole
+change when more than half of it is new since then. Without that head it reads the whole. With
 only the writer's Account offering the capability, the Work fails and says so.
 
 ## Run a recorded Task again

@@ -94,9 +94,12 @@ A Worker's report and a passing Check are not acceptance.
    the test go red ([`lean`](../lean/SKILL.md), [`verify`](../verify/SKILL.md)).
 4. For what is wrong, wait for every review of the head, then submit one repair Task
    that names the Work and holds every finding to repair.
-5. Submit a new `review` Work of the new head. Its `context` names the last reviewed
-   head and the earlier findings, so that it
-   [reads the repair](../../../docs/operations/work-and-clients.md#ask-for-a-review).
+5. Submit new `review` Works of the new head. Only when as many reviews, by as many
+   providers, as [step 6](#6-merge) asks for the present change have each read an earlier
+   head whole, their `context` names the last head that all of them covered and the
+   earlier findings, so that they
+   [read the repair](../../../docs/operations/work-and-clients.md#ask-for-a-review).
+   A review that is still missing gets no such head and reads the whole change.
 
 Do not run the whole Check: the Host ran it on the candidate, and CI runs it on the
 pull request.
@@ -122,23 +125,29 @@ the operator afterwards, with the link. The conditions are:
   too, nor to what all packages share (the root `package.json`, `pnpm-lock.yaml`,
   `pnpm-workspace.yaml`, `tsconfig.json`, `.nvmrc`, `scripts/`, `.github/`). Otherwise
   CI runs again first: closing and reopening the pull request does that without a new
-  head;
+  head. Running a finished run again does not: it
+  [tests the same commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
+  the old join;
 - it has an [independent review](#5-prove-the-result) of that exact head: a `review`
   Work carried by another Account than the one that wrote the change. A change of
   more than 200 lines added or deleted outside tests and documents needs two such
   reviews of its exact head, by Accounts of two providers. A review of an earlier
   commit counts for the head when only merges of `dev` came after it that git makes
   without a conflict ([gate](../../../packages/gate/README.md#what-it-reads));
-- no review of that head names an important finding. A repair and a new review close
-  one, never the Coordinator's own answer; a disputed one goes to the operator. A
-  fault that is older than the change and that the change does not make worse does not
-  hold the pull request: write it down as work of its own;
+- no review that counts for the head names an important finding. A repair and a new
+  review close one, never the Coordinator's own answer; a disputed one goes to the
+  operator. A fault that the review lists as older than the change and not made worse
+  by it does not hold the pull request: write it down as work of its own. When reviews
+  that count differ on that, it is an important finding;
 - it touches nothing that is always asked.
 
-After each merge, read the run of `check` on `dev`. While it is red, merge nothing but
-its repair or revert, and release nothing. When it is red because two pull requests
-that were each green do not work together, even once, tell the operator, and from then
-on CI tests the join with the newest `dev` before every merge.
+After each merge, read the run of `check` on `dev`. While it still goes, merge only a
+pull request that changes other packages than the merges it has not yet proven; a
+release waits for the last run. While it is red, merge nothing but its repair or
+revert, and release nothing. When it is red because two pull requests that were each
+green do not work together, even once, tell the operator and write in the project's
+`coordinator.md` that from then on CI tests the join with the newest `dev` before every
+merge.
 
 Always asked, whatever the size:
 
