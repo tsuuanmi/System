@@ -36,6 +36,8 @@ export interface Turn<Account> {
   /** The step asks for a report, so a short text without a quotation or an address is none. */
   asksReport: boolean
   signal: AbortSignal
+  /** The request's own signal: unlike `signal`, the time limit does not abort it. */
+  cancel: AbortSignal
 }
 
 export interface RowSpec<Shape extends z.ZodRawShape> {
@@ -131,7 +133,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
             if (!value) return { status: 'failed', reason: `the Account has no website ${credentialKind} credential; a person must sign in again`, unavailable: 'signed-out' }
             credential = value
             text = redact(text)
-            await spec.turn({ attempt: request.attempt, http: deps.fetch ?? fetch, credential, account: account as never, mode, text, asksReport: asksReport(request), signal }, kept)
+            await spec.turn({ attempt: request.attempt, http: deps.fetch ?? fetch, credential, account: account as never, mode, text, asksReport: asksReport(request), signal, cancel: request.signal }, kept)
             if (!kept.text.trim()) throw noAnswer('the website completed the turn without text')
             return { ...record(), status: 'succeeded', text: redact(kept.text) }
           } catch (error) {

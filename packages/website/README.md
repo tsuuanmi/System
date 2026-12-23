@@ -445,7 +445,9 @@ run. Each hands the step to another Worker that offers it, such as a
 [stand-by](../work/README.md#routing); the text is never sent to Muse again. A request
 refused for itself is a plain failure and ends the Work: arguments the command does not take (`usage:`) and a
 gateway 4xx other than 401, 403, 408, 409 and 429. So is output that cannot be read.
-Cancelling the Attempt stops the command, or the pause between two reads. The row's `settle` ends what still carries
+Cancelling the Attempt stops the command, or the pause between two reads. From the cancel on, all tries to
+delete the side chat together get at most 15 seconds, a running call included: the side chat may then stay, and
+the log says so. The row's `settle` ends what still carries
 the Attempt's mark, and answers `true` only when no such process is left. Muse acts on whatever apps
 the Account has connected, so an Account for System has none.
 

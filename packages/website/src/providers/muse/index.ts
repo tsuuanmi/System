@@ -7,6 +7,7 @@ import { execFile } from 'node:child_process'
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
 import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
 import { isNoReport, oneLine } from '../../answer.ts'
@@ -27,6 +28,8 @@ const SEND_LIMIT = 65_535 - 1024
 /** The bytes a text takes in that JSON: all but printable ASCII is escaped, `é` as `\u00e9`, a newline as `\n`. */
 const sentBytes = (text: string) => text.replace(/[^ -~]|["\\]/g, one => '"\\\b\t\n\f\r'.includes(one) ? '\\n' : '\\u0000').length
 const DELETE_RETRY_MS = 3_000
+/** What all tries of the delete get together once the Attempt is cancelled: the result is due within 30 s of that. */
+const CANCELLED_DELETE_MS = 15_000
 /**
  * How long the side chat may stay quiet after a reply that is no report. Muse can be quiet for minutes while it browses;
  * after a refusal nothing more comes, and the wait holds the Account.
@@ -69,7 +72,7 @@ const pushed = (event: Event) => {
   return Boolean(target) && target === (event.payload?.message_id || event.message_id)
 }
 
-async function museTurn(o: { attempt: string; credential: string; account: { command: string; waitSeconds: number; settleSeconds: number }; text: string; asksReport: boolean; signal: AbortSignal }, kept: Kept): Promise<void> {
+async function museTurn(o: { attempt: string; credential: string; account: { command: string; waitSeconds: number; settleSeconds: number }; text: string; asksReport: boolean; signal: AbortSignal; cancel: AbortSignal }, kept: Kept): Promise<void> {
   const size = sentBytes(o.text)
   if (size > SEND_LIMIT) throw new WebsiteError(`the text is too long for Muse: ${size} bytes as muse-cli sends it (${Buffer.byteLength(o.text)} bytes of UTF-8), at most ${SEND_LIMIT}; nothing was sent`, 'too-long')
   // The login lives only in a home of this turn, readable by the Host's user alone, and goes with it.
@@ -163,11 +166,21 @@ async function museTurn(o: { attempt: string; credential: string; account: { com
       // Delete the side chat this turn made, and only that one, whatever the end.
       // muse.ai refuses to delete a chat while its reply is still being finished (409 conflict): try again for a minute.
       const until = Date.now() + 60_000
-      let removed = await run(['session-delete', session], AbortSignal.timeout(60_000))
+      // A cancel, before or during the delete, leaves it CANCELLED_DELETE_MS.
+      const givenUp = new AbortController()
+      let limit: NodeJS.Timeout | undefined
+      const cancelled = () => { limit = setTimeout(() => givenUp.abort(), CANCELLED_DELETE_MS) }
+      if (o.cancel.aborted) cancelled()
+      else o.cancel.addEventListener('abort', cancelled, { once: true })
+      const remove = () => run(['session-delete', session], AbortSignal.any([givenUp.signal, AbortSignal.timeout(60_000)]))
+      let removed = await remove()
       while (removed.code !== 0 && /conflict|active message/.test(removed.stderr) && Date.now() < until) {
-        await new Promise(resolve => setTimeout(resolve, DELETE_RETRY_MS))
-        removed = await run(['session-delete', session], AbortSignal.timeout(60_000))
+        await delay(DELETE_RETRY_MS, undefined, { signal: givenUp.signal }).catch(() => {})
+        if (givenUp.signal.aborted) break
+        removed = await remove()
       }
+      clearTimeout(limit)
+      o.cancel.removeEventListener('abort', cancelled)
       kept.raw += `side chat deleted: ${removed.code === 0 ? 'yes' : `no (exit ${removed.code}) ${removed.stderr.trim().split('\n').at(-1) ?? ''}`}\n`
     }
   } finally {

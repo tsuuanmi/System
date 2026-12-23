@@ -6,6 +6,7 @@
 // refused (the gateway refuses the request), usage (the command refuses its arguments),
 // 401/403 (the gateway refuses the login), 408/409/429 (a gateway timeout, conflict or Account limit),
 // upgrade-401/403/429 (the gateway refuses the WebSocket connection with that HTTP status, as muse-cli words it),
+// `remove` there says how a delete behaves: refused (409 each time) or hangs.
 // preamble (the first reply only announces the work; the answer comes as a later message) and unfinished (it never comes).
 // says: the first reply is `text` of behave.json, and the texts of its list `later` come as later messages, one at each read of the history from the third;
 // { "writing": text } in that list is the next message at that read, still being written.
@@ -14,17 +15,21 @@ import { dirname, join } from 'node:path'
 const [command, ...rest] = process.argv.slice(2)
 const directory = dirname(process.argv[1])
 const log = join(directory, 'calls.jsonl')
-const { mode, text, later: messages = [] } = JSON.parse(readFileSync(join(directory, 'behave.json'), 'utf8'))
+const { mode, remove, text, later: messages = [] } = JSON.parse(readFileSync(join(directory, 'behave.json'), 'utf8'))
 const cookies = `${process.env.HOME}/.config/muse-cli/cookies.txt`
 let cookie = null
 try { cookie = { text: readFileSync(cookies, 'utf8'), mode: (statSync(cookies).mode & 0o777).toString(8) } } catch {}
-appendFileSync(log, JSON.stringify({ command, rest, home: process.env.HOME, cookie, processes: readdirSync('/proc').filter(name => /^\d+$/.test(name)).length, env: Object.keys(process.env).sort() }) + '\n')
+appendFileSync(log, JSON.stringify({ command, rest, home: process.env.HOME, cookie, mark: process.env.SYSTEM_ATTEMPT, processes: readdirSync('/proc').filter(name => /^\d+$/.test(name)).length, env: Object.keys(process.env).sort() }) + '\n')
 if (mode === 'auth') { process.stderr.write('auth error: hatch_sess refused\n'); process.exit(2) }
 if (['401', '403'].includes(mode)) { process.stderr.write(`gateway error: gateway status=${mode} payload='{"error":{"code":"unauthorized"}}'\n`); process.exit(3) }
 if (command === 'session-start') { console.log(JSON.stringify({ session_id: 'side-7', title: 'System' }, null, 2)); process.exit(0) }
+const conflict = `gateway error: gateway status=409 payload='{"error":{"code":"conflict","message":"session has an active message and cannot be deleted"}}'\n`
 if (command === 'session-delete' && mode === 'busy' && readFileSync(log, 'utf8').split('\n').filter(line => line.includes('"session-delete"')).length === 1) {
-  process.stderr.write(`gateway error: gateway status=409 payload='{"error":{"code":"conflict","message":"session has an active message and cannot be deleted"}}'\n`); process.exit(3)
+  process.stderr.write(conflict); process.exit(3)
 }
+if (command === 'session-delete' && remove === 'refused') { process.stderr.write(conflict); process.exit(3) }
+// A delete that does not answer ends by itself after two minutes.
+if (command === 'session-delete' && remove === 'hangs') await new Promise(resolve => setTimeout(resolve, 120_000))
 if (command === 'session-delete') { console.log(JSON.stringify({ ok: true })); process.exit(0) }
 const assistant = (seq, text, status = 'completed') => ({ seq, event_name: 'message.assistant', payload: { role: 'assistant', message_id: `m-${seq}`, display_text: text, ...(status ? { status } : {}) } })
 const reply = mode === 'says' ? text : `One idea from Muse; cookie ${cookie?.text.trim()} stays out.`

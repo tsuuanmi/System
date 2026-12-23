@@ -112,14 +112,17 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   request.signal.addEventListener('abort', forward, { once: true })
   let timer: NodeJS.Timeout | undefined
   let timedOut = false
-  const dir = join(root, pathSafe(request.attempt))
-  const worktree = join(dir, 'work')
+  let dir = join(root, pathSafe(request.attempt))
+  let worktree = join(dir, 'work')
   let outcome: TurnOutcome = {}
   const cancelled = (): WorkerResult => ({ ...carry(outcome), status: 'cancelled', reason: 'cancelled; the Worker was stopped' })
   try {
     if (request.signal.aborted) return cancelled()
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
+      // The Attempt runs under the real path of the root.
+      dir = join(realpathSync(root), pathSafe(request.attempt))
+      worktree = join(dir, 'work')
       if (text && !request.base) mkdirSync(worktree)
       else await addWorktree(request.base!.repository, worktree, request.base!.commit, attemptEnv)
     } catch (error) {

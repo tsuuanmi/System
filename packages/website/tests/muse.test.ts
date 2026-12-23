@@ -32,7 +32,7 @@ const synthesis = {
 }
 
 /** The stand-in reads what to do from the directory of the name it is started by, so a case that is cancelled changes nothing another one uses. */
-function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { text?: string; later?: (string | { writing: string })[] } = {}) {
+function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { remove?: 'refused' | 'hangs'; text?: string; later?: (string | { writing: string })[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'muse-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const log = join(dir, 'calls.jsonl')
@@ -79,7 +79,7 @@ test('a turn sends once in a side chat of its own, deletes it, sees no process o
   // On macOS the shell and the system add their own, none of them from the Host.
   const added = process.platform === 'darwin' ? ['SHLVL', '_', '__CF_USER_TEXT_ENCODING'] : []
   assert.deepEqual(send.env.filter((name: string) => !['HOME', 'PATH', 'LANG', 'PWD', 'SYSTEM_ATTEMPT', ...added].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
-  assert.ok(send.env.includes('SYSTEM_ATTEMPT'), 'muse-cli carries the mark of its Attempt')
+  assert.equal(send.mark, request().attempt, 'muse-cli carries the mark of its Attempt')
   assert.ok(send.env.includes('MUSE_OF_THE_HOST'), 'a MUSE_ variable of the Host reaches muse-cli')
   assert.deepEqual(seen.map(call => call.processes), [2, 2, 2, 2], 'muse-cli sees itself and the first process of its namespace')
   assert.equal(existsSync(send.home), false, 'the private home is removed after the turn')
@@ -265,6 +265,29 @@ test('cancelling the Attempt stops muse-cli and still deletes the side chat', { 
   assert.equal(sending(), false, 'no process of the send is left')
   // A send that ended by itself says so here.
   assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'session-delete'], 'the cancel ended the send')
+})
+
+test('once cancelled, the delete of the side chat is given up within the 30 s a cancel may take, between two tries or in one', { timeout: 300_000 }, async t => {
+  const one = casesOf(t)
+  // Side by side: each case waits out the real limit.
+  await Promise.all(([
+    // The cancel comes while `send` hangs, and muse.ai refuses every delete.
+    ['refused', 'slow', 'send'],
+    // The cancel comes while a delete that never answers runs.
+    ['hangs', 'noreply', 'session-delete'],
+  ] as const).map(([remove, behave, during]) => one(remove, async t => {
+    const { worker, calls } = setup(t, behave, {}, { remove })
+    const controller = new AbortController()
+    const running = worker.run(request({ signal: controller.signal }))
+    while (!calls().some(call => call.command === during)) await new Promise(resolve => setTimeout(resolve, 50))
+    const cancelledAt = performance.now()
+    controller.abort()
+    const result = await running
+    const took = Math.round((performance.now() - cancelledAt) / 1000)
+    assert.ok(took < 30, `the cancel took ${took} s`)
+    assert.equal(result.status, 'cancelled', result.reason)
+    assert.match(result.log!, /side chat deleted: no/)
+  })))
 })
 
 test('settle ends a process that carries the mark of the Attempt before it answers true', { timeout: 300_000 }, async t => {

@@ -1,6 +1,6 @@
 /** The Claude Code and Codex Workers under the cases every Worker passes, on the stand-in CLIs. */
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
@@ -84,6 +84,22 @@ test('a Worker whose root cannot be made gives a failed result with a reason, no
     const result = await worker!.run(await makeRequest(makeRepo(t), { attempt: `contract-${randomUUID()}/a-1` }))
     assert.equal(result.status, 'failed', result.reason)
     assert.match(result.reason!, /ENOTDIR/)
+  })
+})
+
+test('a root that is a symbolic link gives the Attempt its real path', async t => {
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  for (const [row, { workers, config }] of Object.entries(rows)) await t.test(row, async t => {
+    const dir = scratch(t)
+    mkdirSync(join(dir, 'real'))
+    symlinkSync(join(dir, 'real'), join(dir, 'link'))
+    const out = join(dir, 'seen.json')
+    const [worker] = workers(await config(t, 'succeeds', join(dir, 'link')), { subprocess })
+    const result = await worker!.run(await makeRequest(makeRepo(t), { attempt: 'a-1', instructions: `Change the README.\nFAKE ${JSON.stringify({ mode: 'edit', out })}` }))
+    assert.equal(result.status, 'succeeded', result.reason)
+    // A working directory is always read back resolved; a file named on the command line is as the Worker gave it.
+    const files = (JSON.parse(readFileSync(out, 'utf8')).argv as string[]).filter(arg => arg.startsWith(`${dir}/`))
+    assert.ok(files.length > 0 && files.every(file => file.startsWith(join(dir, 'real', 'a-1/'))), files.join())
   })
 })
 
