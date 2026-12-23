@@ -2,7 +2,7 @@
 id: ADR-0003
 type: decision
 status: proposed
-date: 2026-12-22
+date: 2026-12-23
 summary: "Keep Work recovery in the Host and Item selection in the Coordinator."
 related: [architecture/system-architecture, operations/recovery-and-releases, RES-0005]
 ---
@@ -47,7 +47,7 @@ The loop that finds gaps in System is the Coordinator's program for the findings
 
 **Stop.** After two pull requests in a row are dropped, the loop opens no new one until the operator answers. One switch turns all of it off.
 
-**Start and review.** The loop may start once this decision is in `dev`. While `dev` takes only bug fixes before a release candidate, what the loop opens stays a draft. After its first 10 pull requests it stays only if at least 7 were merged, at most 1 had the wrong cause and the operator needed under 5 minutes a day.
+**Start and review.** The loop may start once this decision is in `dev`. While `dev` takes only bug fixes before a release candidate, what the loop opens stays a draft and is not merged, also after its first 10 pull requests; for the release candidate of 2027-01-03 that time begins on 2026-12-30. After its first 10 pull requests it stays only if at least 7 were merged, at most 1 had the wrong cause and the operator needed under 5 minutes a day.
 
 ## Consequences
 
@@ -55,7 +55,7 @@ The Host fires declared Schedules and asks systemd only for the next elapse of t
 
 ## Changes
 
-- 2026-12-23: the operator decided that the findings loop may start as soon as this decision is in `dev`, instead of after the release candidate of 2027-01-03; its limits stay.
+- 2026-12-23: the operator decided that the findings loop may start as soon as this decision is in `dev`, instead of after the release candidate of 2027-01-03, so that what it learns is used sooner; its limits stay, and while `dev` takes only bug fixes its pull requests stay drafts.
 - 2026-12-22: the operator decided that the findings loop may start a Work and have a draft pull request opened before asking, within fixed limits, as the one explicit grant beside the rule that a proposal carries no authority.
 - 2026-12-21: the operator decided that the Host fires Schedules declared in its settings, uses systemd for their next elapse, catches up once and asks a failed Question once more, without a planner, queue or ledger.
 - 2026-12-20: aligned role and client wording with the glossary; no decision changed.
