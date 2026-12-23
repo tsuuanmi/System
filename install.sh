@@ -7,6 +7,7 @@ SETUP=https://github.com/tsuuanmi/System/blob/main/docs/operations/setup.md
 NODE_VERSION=24.24.0
 NODE_SHA256_x64=e18f625c59096773a08eabc889e41a9b44a265478ca3ad36441b66f8216dde17
 NODE_SHA256_arm64=1d72b6c0f94bed300f455af7a57c373b1b899cf6768c51176b336a200db5de31
+APPARMOR_BWRAP=/usr/bin/bwrap
 TEMPORARY=()
 
 say() { printf 'install: %s\n' "$*" >&2; }
@@ -72,7 +73,7 @@ namespace_works() {
 
 # Step 3: git, and a bubblewrap that really runs.
 need_packages() {
-  local missing=() why
+  local missing=() why first
   command -v git >/dev/null || missing+=(git)
   command -v bwrap >/dev/null || missing+=(bubblewrap)
   if [[ ${#missing[@]} -gt 0 ]]; then
@@ -88,6 +89,10 @@ need_packages() {
   [[ $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null) == 1 ]] ||
     die "bubblewrap cannot make a process namespace (${why:-it exited with an error}): allow unprivileged user namespaces and run this again."
   # For bubblewrap alone: the restriction stays on for every other program.
+  first=$(command -v bwrap)
+  [[ $first -ef $APPARMOR_BWRAP ]] ||
+    die "the first bwrap on PATH is $first, and the AppArmor profile that allows user namespaces is for /usr/bin/bwrap: remove $first from PATH and run this again."
+  say "with an AppArmor profile, any program of this machine can then make user namespaces through /usr/bin/bwrap, which the restriction otherwise prevents."
   as_root "printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/system-bwrap >/dev/null" \
     "sudo apparmor_parser -r /etc/apparmor.d/system-bwrap"
   why=$(namespace_works 2>&1) || die "bubblewrap still cannot make a process namespace (${why:-it exited with an error}); see $SETUP#when-something-fails."
@@ -118,10 +123,23 @@ launcher_node() {
   NODE=$node
 }
 
+# A run cut between the release and the launcher. Only an update writes the launcher: it is run to the commit current
+# names. With a store a Host has run here, so the command is left to the person.
+repair_launcher() {
+  local commit update=$HOME_DIR/current/packages/host/bin/host.ts
+  commit=$(readlink "$HOME_DIR/current")
+  commit=${commit##*/}
+  [[ ! -e $HOME_DIR/state.sqlite ]] || die "$HOME_DIR/bin/system is missing. Write it with this command, then run this again:
+$(printf 'PATH=%q:"$PATH" SYSTEM_HOME=%q %q %q update --to %q' "${NODE%/*}" "$HOME_DIR" "$NODE" "$update" "$commit")"
+  "$NODE" "$update" update --to "$commit" </dev/null >&2
+}
+
 # Step 5: the first update, run from a clone that is removed again. It finds the origin itself.
 install_release() {
   local clone args=()
   [[ -z $TO ]] || args=(--to "$TO")
+  # A clone that was cut short has no origin/main, and the update would not clone again.
+  git --git-dir="$HOME_DIR/source/.git" rev-parse --verify --quiet 'origin/main^{commit}' >/dev/null 2>&1 || rm -rf -- "$HOME_DIR/source"
   clone=$(mktemp -d)
   TEMPORARY+=("$clone")
   git clone --quiet --depth 1 "$REPOSITORY" "$clone/System" </dev/null
@@ -131,14 +149,59 @@ install_release() {
 
 host_answers() { timeout 10 "$HOME_DIR/bin/system" host status >/dev/null 2>&1 </dev/null; }
 
-# Step 7: the service. A unit file that is there means enable, start and reload nothing: its Host may have been stopped
+# The unit system-host: the file, or one that systemd knows from another directory. UNIT is its path, empty when there
+# is none, and UNIT_TEXT is what it says.
+find_unit() {
+  local file=$HOME/.config/systemd/user/system-host.service
+  UNIT=''
+  if UNIT_TEXT=$(systemctl --user cat system-host 2>/dev/null </dev/null); then
+    UNIT=${UNIT_TEXT%%$'\n'*}
+    UNIT=${UNIT#'# '}
+    [[ ! -e $file && ! -L $file ]] || UNIT=$file
+  elif [[ -e $file || -L $file ]]; then
+    UNIT=$file
+    UNIT_TEXT=$(cat "$file" 2>/dev/null) || true
+  fi
+}
+
+# A unit of another home or of a checkout: waiting for its Host or starting it would help nobody.
+refuse_another_host() {
+  local dir real line runs='it names no command'
+  real=$(cd "$HOME_DIR" 2>/dev/null && pwd -P) || real=$HOME_DIR
+  for dir in "${HOME_DIR%/}" "$real"; do
+    # As a unit line writes it.
+    dir=${dir//\\/\\\\}
+    dir=${dir//\"/\\\"}
+    dir=${dir//\%/%%}
+    dir=${dir//\$/\$\$}
+    [[ $UNIT_TEXT != *"$dir/current/"* ]] || return 0
+  done
+  while IFS= read -r line; do [[ $line != ExecStart=* ]] || runs=$line; done <<<"$UNIT_TEXT"
+  die "$UNIT is there and runs another Host, not the install in $HOME_DIR: $runs
+Nothing was changed. That Host is left to whoever installed it: see $SETUP#install-the-host."
+}
+
+# A Host has served from this install and no unit runs it: it was removed, perhaps because the Host was moved.
+refuse_to_start_again() {
+  local bin unit=$HOME/.config/systemd/user
+  bin=$(printf %q "$HOME_DIR/bin/system")
+  die "$HOME_DIR has served before (it holds a state.sqlite) and has no unit system-host, so nothing was changed.
+To write the unit and start it, in a shell whose PATH finds claude, git and Node 24 ($SETUP#install-the-host):
+  mkdir -p $(printf %q "$unit")
+  $bin unit > $(printf %q "$unit/system-host.service")
+  systemctl --user daemon-reload
+  systemctl --user enable --now system-host
+Do not run these if the Host was moved to another machine: two Hosts would then run on copies of one store."
+}
+
+# Step 7: the service. A unit that is there means enable, start and reload nothing: its Host may have been stopped
 # on purpose. Else linger, then the unit file, written last so that a run cut short before it is finished by the next.
 start_unit() {
   local unit=$HOME/.config/systemd/user/system-host.service path=$PATH user
   user=$(id -un)
   LINGER_OFF=''
-  if [[ -e $unit || -L $unit ]]; then
-    say "$unit is there; it is left as it is, and nothing is enabled or started."
+  if [[ -n $UNIT ]]; then
+    say "$UNIT is there; it is left as it is, and nothing is enabled or started."
     # An active unit whose Host does not answer yet is still starting: await_host waits for it.
     host_answers || systemctl --user is-active --quiet system-host || die "the Host does not answer. To start it: systemctl --user enable --now system-host
 Do not run that if the Host was moved to another machine: two Hosts would then run on copies of one store."
@@ -146,7 +209,9 @@ Do not run that if the Host was moved to another machine: two Hosts would then r
     return
   fi
   # Without linger systemd stops the Host at logout. The install goes on without it.
-  loginctl --no-ask-password enable-linger "$user" </dev/null || ask_root "sudo loginctl enable-linger $user" || LINGER_OFF=$user
+  if loginctl --no-ask-password enable-linger "$user" </dev/null; then say "linger is on for $user, so the Host goes on when you log out."
+  else ask_root "sudo loginctl enable-linger $user" || LINGER_OFF=$user
+  fi
   [[ :$path: == *":$HOME/.local/bin:"* ]] || path=$path:$HOME/.local/bin
   mkdir -p "${unit%/*}"
   TEMPORARY+=("$unit.$$")
@@ -214,6 +279,10 @@ main() {
     die "$HOME_DIR holds a state.sqlite and no install, so its store belongs to a Host installed another way: see $SETUP#install-the-host."
   fi
 
+  find_unit
+  [[ -z $UNIT ]] || refuse_another_host
+  [[ -z $installed || -n $UNIT || ! -e $HOME_DIR/state.sqlite || ! -x $HOME_DIR/bin/system ]] || refuse_to_start_again
+
   need_packages
   # Step 4: a complete install runs on a Node of its own, so nothing is fetched for it.
   if [[ -n $installed && -x $HOME_DIR/bin/system ]]; then launcher_node
@@ -223,9 +292,9 @@ main() {
   fi
   GIVEN_PATH=$PATH
   export SYSTEM_HOME=$HOME_DIR COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH=${NODE%/*}:$PATH
-  [[ -n $installed ]] || install_release
-  [[ -x $HOME_DIR/bin/system ]] ||
-    die "$HOME_DIR/bin/system is missing: run $NODE_DIR/bin/node $HOME_DIR/current/packages/host/bin/host.ts update, then this again."
+  if [[ -z $installed ]]; then install_release
+  elif [[ ! -x $HOME_DIR/bin/system ]]; then repair_launcher
+  fi
 
   # Step 6: system on the person's PATH.
   local link=$HOME/.local/bin/system

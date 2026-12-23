@@ -1,10 +1,11 @@
 /**
  * `install.sh`, piped to bash on a scratch HOME against a scratch origin of fake releases, whose `update` is the real
  * one. The programs that would touch the machine or the network are stand-ins first on PATH and record their calls, and
- * the script runs in a session of its own, so it has no terminal.
+ * the script runs in a session of its own, so it has no terminal unless a test gives it a pseudo-terminal.
  */
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -17,11 +18,14 @@ const script = readFileSync(join(root, 'install.sh'), 'utf8')
 const fixtures = resolve(import.meta.dirname, 'fixtures', 'bin')
 const NODE_VERSION = /NODE_VERSION=(\S+)/.exec(script)![1]!
 
-/** A scratch HOME whose git reads the repository's URL from a scratch origin; `node` puts a Node where the script looks. */
-function machine(t: TestContext, { node = true } = {}) {
+/**
+ * A scratch HOME whose git reads the repository's URL from a scratch origin; `node` puts a Node where the script looks,
+ * and `at` names a SYSTEM_HOME other than the default `~/.system`.
+ */
+function machine(t: TestContext, { node = true, at = '' } = {}) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'system-install-')))
   const user = join(dir, 'user')
-  const home = join(user, '.system')
+  const home = at ? join(dir, at) : join(user, '.system')
   const origin = join(dir, 'origin')
   const bin = join(dir, 'bin')
   const calls = join(dir, 'calls.log')
@@ -37,7 +41,9 @@ function machine(t: TestContext, { node = true } = {}) {
     writeFileSync(join(bin, name), `#!/bin/sh\necho "${name} $*" >> '${calls}'\n${body}\n`)
     chmodSync(join(bin, name), 0o755)
   }
-  standIn('systemctl', `case "$*" in --version) echo 'systemd 245 (245.4)' ;; '--user show-environment') ;; *) exec '${fixtures}/systemctl' "$@" ;; esac`)
+  // Knows no unit of its own: `cat` finds none unless a test says otherwise.
+  const systemctl = (cases = '') => standIn('systemctl', `case "$*" in ${cases} --version) echo 'systemd 245 (245.4)' ;; '--user show-environment') ;; '--user cat system-host') exit 1 ;; *) exec '${fixtures}/systemctl' "$@" ;; esac`)
+  systemctl()
   for (const name of ['systemd-analyze', 'sudo', 'bwrap']) standIn(name)
   // Grants linger, and says so when asked.
   standIn('loginctl', `[ "$1" != show-user ] || echo yes`)
@@ -49,6 +55,7 @@ function machine(t: TestContext, { node = true } = {}) {
     PATH: `${bin}:${fixtures}:/usr/bin:/bin`,
     FAKE_SOCKET_MODULE: resolve(src, '..', '..', 'api', 'src', 'socket.ts'),
     FAKE_HOST_SRC: src,
+    ...(at ? { SYSTEM_HOME: home } : {}),
   }
   t.after(() => {
     try {
@@ -56,7 +63,7 @@ function machine(t: TestContext, { node = true } = {}) {
     } catch {}
     rmSync(dir, { recursive: true, force: true })
   })
-  return { dir, user, home, origin, bin, first, env, standIn, called: () => (existsSync(calls) ? readFileSync(calls, 'utf8') : '') }
+  return { dir, user, home, origin, bin, first, env, standIn, systemctl, called: () => (existsSync(calls) ? readFileSync(calls, 'utf8') : '') }
 }
 
 type Machine = ReturnType<typeof machine>
@@ -80,6 +87,20 @@ function install(m: Machine, args: string[] = [], text = script): Promise<{ stat
   return new Promise((done) => child.on('close', (status) => done({ status, stdout, stderr })))
 }
 
+/** The script piped to bash on a pseudo-terminal (`script` of util-linux), where `answer` is typed at its question. */
+function onTerminal(m: Machine, answer: string, text = script): Promise<{ status: number | null; output: string }> {
+  const file = join(m.dir, 'install.sh')
+  writeFileSync(file, text)
+  const child = spawn('/usr/bin/script', ['-qec', `/bin/bash -s < '${file}'`, '/dev/null'], { env: { ...m.env, SHELL: '/bin/sh' }, cwd: m.dir, timeout: 60_000, killSignal: 'SIGKILL' })
+  let output = ''
+  let answered = false
+  child.stdout.on('data', (chunk) => {
+    output += chunk
+    if (!answered && output.includes('[y/N] ')) answered = child.stdin.write(`${answer}\n`) || true
+  })
+  return new Promise((done) => child.on('close', (status) => done({ status, output })))
+}
+
 /** Every path below `dir`, with what it is. */
 const tree = (dir: string): string[] =>
   readdirSync(dir).sort().flatMap((name) => {
@@ -94,6 +115,12 @@ const stops = `The Host stops when you log out until this has been run: sudo log
 const asked = /this needs these commands/
 
 const unitFile = (m: Machine) => join(m.user, '.config', 'systemd', 'user', 'system-host.service')
+const launcher = (m: Machine) => join(m.home, 'bin', 'system')
+const link = (m: Machine) => join(m.user, '.local', 'bin', 'system')
+/** What the script says of a Host that was moved to another machine. */
+const moved = /moved to another machine: two Hosts would then run on copies of one store/
+/** What the script asks of systemd or loginctl that would start a Host or keep it running. */
+const starts = /systemctl .*(enable|start|daemon-reload)|^loginctl/m
 const current = (m: Machine) => readlinkSync(join(m.home, 'current'))
 const installs = (m: Machine) => readFileSync(join(m.home, 'corepack.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
 
@@ -113,6 +140,7 @@ test('one command installs a serving Host; run again it downloads, updates and r
   assert.equal(release.cwd, join(m.home, 'releases', m.first))
   assert.equal(existsSync(clone.cwd), false, 'the temporary clone is removed')
   assert.doesNotMatch(run.stderr, asked)
+  assert.match(run.stderr, /linger is on for .*log out/)
   assert.doesNotMatch(run.stdout, /log out/)
 
   writeFileSync(unitFile(m), `${unit}# the person's line\n`)
@@ -162,11 +190,99 @@ test('a run after one that ended between the release and the unit finishes witho
   assert.equal(existsSync(unitFile(m)), false)
 
   rmSync(join(m.home, 'no-unit'))
+  // With a store the home has served before, as after its unit was removed: nothing is written or started.
+  writeFileSync(join(m.home, 'state.sqlite'), 'store')
+  const before = m.called().length
+  const served = await install(m)
+  assert.equal(served.status, 1, served.stderr)
+  assert.match(served.stderr, /has served before[^]*bin\/system unit > /)
+  for (const command of [/mkdir -p .*\.config\/systemd\/user\n/, /systemctl --user daemon-reload\n/, /systemctl --user enable --now system-host\n/, /#install-the-host/, moved]) assert.match(served.stderr, command)
+  assert.equal(existsSync(unitFile(m)), false)
+  assert.doesNotMatch(m.called().slice(before), starts)
+
+  // Without one it is an interrupted first run. Something else of the person's is where the link goes.
+  rmSync(join(m.home, 'state.sqlite'))
+  rmSync(link(m))
+  writeFileSync(link(m), "the person's own\n")
   const resumed = await install(m)
   assert.equal(resumed.status, 0, resumed.stderr)
+  assert.equal(readFileSync(link(m), 'utf8'), "the person's own\n")
+  assert.ok(resumed.stderr.includes(`The command is ${launcher(m)}.`), resumed.stderr)
   assert.equal(current(m), `releases/${m.first}`)
   assert.equal(installs(m).length, 2, 'the clone and the one release')
   assert.ok(existsSync(unitFile(m)))
+})
+
+test('a run after one that ended between the release and the launcher writes the launcher and keeps the release', { timeout: 300_000 }, async (t) => {
+  // A home whose path a shell and a unit file both have to quote.
+  const m = machine(t, { at: 'a 100% home' })
+  // The git the Check runs with: an update of a release that is there needs a newer one than /usr/bin may hold.
+  symlinkSync(spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim(), join(m.bin, 'git'))
+  writeFileSync(join(m.home, 'no-unit'), '')
+  await install(m)
+  rmSync(launcher(m))
+  rmSync(join(m.home, 'no-unit'))
+  commit(m.origin)
+
+  // With a store it runs nothing and names the command, which works in a shell that has no corepack.
+  symlinkSync(join(fixtures, 'corepack'), join(m.home, 'node', `v${NODE_VERSION}`, 'bin', 'corepack'))
+  writeFileSync(join(m.home, 'state.sqlite'), 'store')
+  const stored = await install(m)
+  assert.equal(stored.status, 1, stored.stderr)
+  assert.equal(existsSync(launcher(m)), false)
+  const command = /^PATH=.*$/m.exec(stored.stderr)?.[0]
+  assert.ok(command, stored.stderr)
+  const { SYSTEM_HOME: _unset, ...env } = m.env
+  const shell = (line: string) => spawnSync('/bin/bash', ['-c', line], { env: { ...env, PATH: m.bin }, cwd: m.dir, encoding: 'utf8', timeout: 100_000 })
+  assert.notEqual(shell('command -v corepack').status, 0)
+  const pasted = shell(command)
+  assert.equal(pasted.status, 0, pasted.stderr)
+  assert.ok(existsSync(launcher(m)))
+  assert.equal(current(m), `releases/${m.first}`)
+
+  // With none it writes the launcher itself and goes on.
+  rmSync(launcher(m))
+  rmSync(join(m.home, 'state.sqlite'))
+  const resumed = await install(m)
+  assert.equal(resumed.status, 0, resumed.stderr)
+  assert.equal(current(m), `releases/${m.first}`)
+  assert.ok(existsSync(launcher(m)))
+
+  // The unit it wrote is known again as this home's, whatever its quoting.
+  const again = await install(m)
+  assert.equal(again.status, 0, again.stderr)
+})
+
+test("a unit system-host from elsewhere is left alone, and one that runs another Host stops the script at once", { timeout: 300_000 }, async (t) => {
+  // systemd knows a unit of this home from a directory the script does not write to.
+  const elsewhere = machine(t)
+  elsewhere.systemctl(`'--user cat system-host') printf '%s\\n' '# /etc/systemd/user/system-host.service' '[Service]' 'ExecStart="node" "${elsewhere.home}/current/packages/host/bin/host.ts" serve' ;;`)
+  const known = await install(elsewhere)
+  assert.equal(known.status, 1, known.stderr)
+  assert.match(known.stderr, /\/etc\/systemd\/user\/system-host\.service is there[^]*does not answer/)
+  assert.equal(existsSync(unitFile(elsewhere)), false)
+  assert.doesNotMatch(elsewhere.called(), starts)
+
+  const foreign = machine(t)
+  const command = 'ExecStart="/usr/bin/node" "/srv/other/current/packages/host/bin/host.ts" serve'
+  mkdirSync(join(unitFile(foreign), '..'), { recursive: true })
+  writeFileSync(unitFile(foreign), `[Service]\n${command}\n`)
+  const before = tree(foreign.user)
+  const run = await install(foreign)
+  assert.equal(run.status, 1, run.stderr)
+  assert.ok(run.stderr.includes(unitFile(foreign)) && run.stderr.includes(command), run.stderr)
+  assert.deepEqual(tree(foreign.user), before)
+  assert.doesNotMatch(foreign.called(), /is-active|^(loginctl|curl)/m)
+  assert.doesNotMatch(foreign.called(), starts)
+})
+
+test('a clone that was cut short is made again', { timeout: 300_000 }, async (t) => {
+  const m = machine(t)
+  mkdirSync(join(m.home, 'source'))
+  git(join(m.home, 'source'), 'init', '--quiet')
+  const run = await install(m)
+  assert.equal(run.status, 0, run.stderr)
+  assert.equal(current(m), `releases/${m.first}`)
 })
 
 test('Darwin, root and a store without an install are refused, and HOME stays as it was', async (t) => {
@@ -193,18 +309,62 @@ test('a Node whose checksum differs is not unpacked', async (t) => {
   assert.match(run.stderr, /checksum.*differs/)
   assert.match(m.called(), new RegExp(`curl .*https://nodejs\\.org/dist/v${NODE_VERSION}/node-v${NODE_VERSION}-linux-`))
   assert.deepEqual(readdirSync(join(m.home, 'node')), [])
+
+  // With the sum the script names, the archive is unpacked into its place and nothing is left beside it.
+  const name = `node-v${NODE_VERSION}-linux-${process.arch}`
+  mkdirSync(join(m.dir, name, 'bin'), { recursive: true })
+  symlinkSync(process.execPath, join(m.dir, name, 'bin', 'node'))
+  const archive = join(m.dir, `${name}.tar.xz`)
+  assert.equal(spawnSync('tar', ['-cJf', archive, '-C', m.dir, name]).status, 0)
+  m.standIn('curl', `while [ $# -gt 0 ]; do [ "$1" = -o ] && cp '${archive}' "$2"; shift; done`)
+  const sum = createHash('sha256').update(readFileSync(archive)).digest('hex')
+  const good = await install(m, [], script.replace(new RegExp(`(NODE_SHA256_${process.arch}=)\\w+`), `$1${sum}`))
+  assert.equal(good.status, 0, good.stderr)
+  assert.ok(existsSync(join(m.home, 'node', `v${NODE_VERSION}`, 'bin', 'node')))
+  assert.deepEqual(readdirSync(join(m.home, 'node')), [`v${NODE_VERSION}`])
+})
+
+/** The commands that allow user namespaces to bubblewrap where AppArmor restricts them. */
+const profile = `  printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/system-bwrap >/dev/null\n  sudo apparmor_parser -r /etc/apparmor.d/system-bwrap\n`
+
+/** A bubblewrap that fails where AppArmor restricts user namespaces, and the script with it in the place of /usr/bin/bwrap. */
+function restricted(t: TestContext) {
+  const m = machine(t)
+  m.standIn('bwrap', 'exit 1')
+  m.standIn('cat', '[ "$1" = /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && echo 1 || exec /bin/cat "$@"')
+  return { ...m, text: script.replace('APPARMOR_BWRAP=/usr/bin/bwrap\n', `APPARMOR_BWRAP='${join(m.bin, 'bwrap')}'\n`) }
+}
+
+test('on a terminal the sudo commands run after y, and after no other answer', { timeout: 100_000 }, async (t) => {
+  const m = restricted(t)
+  // Reads what is piped to it, as tee does.
+  m.standIn('sudo', '[ "$1" != tee ] || /bin/cat >/dev/null')
+  for (const answer of ['n', '']) {
+    const run = await onTerminal(m, answer, m.text)
+    assert.equal(run.status, 1, run.output)
+    assert.match(run.output, /Run them now\? \[y\/N\] [^]*this command again/)
+    assert.doesNotMatch(m.called(), /^sudo/m)
+  }
+  const yes = await onTerminal(m, 'y', m.text)
+  assert.match(yes.output, /still cannot make a process namespace/)
+  assert.deepEqual(m.called().match(/^sudo .*$/gm)?.sort(), ['sudo apparmor_parser -r /etc/apparmor.d/system-bwrap', 'sudo tee /etc/apparmor.d/system-bwrap'])
 })
 
 test('without a terminal the sudo commands are printed and not run', async (t) => {
-  // A bubblewrap that fails where AppArmor restricts user namespaces.
-  const failing = machine(t)
-  failing.standIn('bwrap', 'exit 1')
-  failing.standIn('cat', '[ "$1" = /proc/sys/kernel/apparmor_restrict_unprivileged_userns ] && echo 1 || exec /bin/cat "$@"')
-  const run = await install(failing)
+  const failing = restricted(t)
+  const run = await install(failing, [], failing.text)
   assert.equal(run.status, 1, run.stderr)
-  assert.ok(run.stderr.includes(`  printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/system-bwrap >/dev/null\n  sudo apparmor_parser -r /etc/apparmor.d/system-bwrap\n`), run.stderr)
+  // What the profile allows is said before the commands that make it.
+  assert.match(run.stderr, /any program of this machine can then make user namespaces through \/usr\/bin\/bwrap, which the restriction otherwise prevents\.[^]*this needs these commands/)
+  assert.ok(run.stderr.includes(profile), run.stderr)
   assert.match(run.stderr, /this command again/)
   assert.doesNotMatch(failing.called(), /^sudo/m)
+
+  // The profile would not reach another bubblewrap, so nothing is asked.
+  const other = await install(failing)
+  assert.equal(other.status, 1, other.stderr)
+  assert.ok(other.stderr.includes(`the first bwrap on PATH is ${join(failing.bin, 'bwrap')}`), other.stderr)
+  assert.doesNotMatch(other.stderr, asked)
 
   // Neither git nor bubblewrap: PATH holds only what the checks need.
   const bare = machine(t)
