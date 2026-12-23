@@ -291,7 +291,8 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime },
 }
 
 async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, request: WorkerRequest, { worktree, dir, signal }: TurnContext, account: Signed): Promise<TurnOutcome> {
-  const text = prompt(request, worktree)
+  // The CLI is run without keeping its sessions, so there is none to go on in.
+  const text = prompt({ ...request, continues: undefined }, worktree)
   if (!existsSync(join(account.home, 'auth.json')))
     return { failure: `the Account ${account.ref} is signed out: run CODEX_HOME=${account.home} codex login --device-auth`, unavailable: 'signed-out', prompt: text }
   config = resolveWritable(config)

@@ -596,6 +596,32 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   await run(one!)
   assert.equal(model(), 'sonnet', 'without a tier, the standard model of the Account')
 
+  // A repair goes on in the session of the Attempt that wrote the change while the CLI keeps it, and else starts its own.
+  const continues = { attempt: 'w-0/a-1', commit: 'c0ffee' }
+  const repair = async () => {
+    const { usage } = await one!.run(await makeRequest(repo, { continues, instructions: `Repair the README.\nFAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
+    const { argv, prompt } = seen()
+    const value = (flag: string) => (argv.includes(flag) ? argv[argv.indexOf(flag) + 1] : undefined)
+    return { resumed: value('--resume'), own: value('--session-id'), forked: argv.includes('--fork-session'), told: prompt.includes('git diff c0ffee HEAD'), used: [usage!.inputTokens, usage!.outputTokens, usage!.costUsd] }
+  }
+  await one!.run(await makeRequest(repo, { attempt: continues.attempt, instructions: `Write.\nFAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
+  const written = seen().argv[seen().argv.indexOf('--session-id') + 1]!
+  assert.match(written, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-8[0-9a-f]{3}-[0-9a-f]{12}$/)
+  const anew = await repair()
+  assert.deepEqual([anew.resumed, anew.forked, anew.told], [undefined, false, false], 'the CLI no longer keeps the session')
+  const kept = join(dir, 'projects', '-tmp-of-the-earlier-attempt')
+  mkdirSync(kept, { recursive: true })
+  writeFileSync(join(kept, `${written}.jsonl`), '{"type":"mode"}\n')
+  assert.equal((await repair()).resumed, undefined, 'a session that does not say what it used is not gone on in')
+  const state = (inputTokens: number, costUSD: number) => JSON.stringify({ type: 'cost-state', modelUsage: { m: { inputTokens, outputTokens: 20, cacheReadInputTokens: 5, costUSD } } })
+  writeFileSync(join(kept, `${written}.jsonl`), `${state(1, 0.001)}\n${state(95, 0.0023)}\n{"type":"mode"}\n`)
+  const went = await repair()
+  assert.deepEqual(went.used.map((n) => Number(n!.toFixed(4))), [1010, 30, 0.01], 'the results of the CLI include what the session used before')
+  assert.deepEqual(went, { resumed: written, own: anew.own, forked: true, told: true, used: went.used })
+  assert.notEqual(anew.own, written)
+  writeFileSync(join(kept, `${anew.own}.jsonl`), '')
+  assert.equal((await repair()).own, undefined, 'the CLI refuses a session ID it already keeps')
+
   const limited = await run(one!, { quotaTokens: ['token-one'] })
   assert.deepEqual([limited.status, limited.unavailable], ['failed', 'quota'])
   const unset = await run(two!)

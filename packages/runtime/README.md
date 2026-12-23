@@ -213,6 +213,22 @@ The Claude Code Worker's `secrets()` resolves its Account's `tokenRef` at each c
 for the [publication check](../work/README.md#how-a-work-moves). It returns no values
 without Accounts or when the credential cannot be read, and never throws.
 
+### Going on in a session
+
+The Claude Code Worker names the CLI's session of each Attempt by a hash of the Attempt's
+ID (`--session-id`), so a later Attempt finds it without a record of it. When a repair names the Attempt it
+[goes on from](../work/README.md#repairs-and-publication-safety), and the Account's `configDir`
+still holds that session, the CLI is run with `--resume` and `--fork-session`: the Worker
+has what it read and decided before, and the earlier session stays as it was. The new
+worktree has another path; the prompt says so, names the commit the Worker left, and asks
+it to check each finding before it acts on it. The sandbox and the settings are those of any Attempt.
+
+The results of such a run include what the session used before. The Worker takes that off,
+by the last `cost-state` line of the kept session, so `usage` is of this Attempt alone.
+Without the session or that line it starts a session of its own, from the Task.
+
+The Codex Worker keeps no sessions (`--ephemeral`) and always starts from the Task.
+
 ## Confinement
 
 The CLI's own sandbox for the Bash tool is **off** in the Development phase

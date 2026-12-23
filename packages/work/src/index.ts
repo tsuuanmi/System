@@ -10,7 +10,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { ApiError, projectName as projectNameSchema, pullRequestDestination, type Params, type Quota, type Receipt, type Unavailable, type Result, type WorkView } from '@system/api'
+import { ApiError, projectName as projectNameSchema, pullRequestDestination, type Params, type Quota, type Receipt, type Unavailable, type Result, type Tier, type WorkView } from '@system/api'
 import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
@@ -19,7 +19,7 @@ import { laterEvent } from './record.ts'
 import { listAccounts } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
 import { places } from './places.ts'
-import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
+import type { Checker, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
@@ -141,6 +141,11 @@ interface Rest {
 }
 /** How long after a step became ready it may still wait for a Worker that is known to be back. */
 const RETURN_MS = 60 * 60_000
+/**
+ * How long after an Attempt its session is worth going on in: the Claude API keeps what a session read for an hour, and
+ * reading a long one again costs more than starting anew. Less than the hour, for the turn that must still reach it.
+ */
+const SESSION_MS = 55 * 60_000
 /** The longest delay a Node timer keeps; it fires at once for a longer one. */
 const TIMER_MAX_MS = 2 ** 31 - 1
 
@@ -548,7 +553,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return { ...result, change: { repository: base.repository, commit: change.commit, tree, parent: base.commit } }
   }
 
-  const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: Worker): Promise<Exclude<WorkEvent, Admitted>> => {
+  const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: Worker, continues?: WorkerRequest['continues']): Promise<Exclude<WorkEvent, Admitted>> => {
     const { id } = work.view
     const task = await artifacts.readText(work.admitted.task)
     if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
@@ -578,6 +583,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         ...(memory === undefined ? {} : { memory: memory.text }),
         ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
         ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: work.admitted.source ?? review?.head, ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: work.admitted.base, check: work.admitted.check }),
+        ...(continues === undefined ? {} : { continues }),
         ...(move.tier === undefined ? {} : { tier: move.tier }),
         signal: stopping.signal,
       }), move.attempt)
@@ -800,14 +806,17 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           if (staged) continue
           if (asked || workers !== before) return true
           const passed = passedOver(work, move, at)
-          // One never asked for the step first, then the login running the fewest Attempts; the sort is stable, so ties keep the order of the ranking.
+          const last = lastWriter(work)
+          const wrote = (worker: Worker) => last !== undefined && last.login === login(worker)
+          // One never asked for the step first, then the login that wrote the change a repair is of, then the login running the fewest Attempts; the sort is stable, so ties keep the order of the ranking.
           const [worker] = candidates(work, move, barred, passed, at).filter(worker => !busy(worker))
             .map(worker => ({ worker, again: Number(askedFor(work, move.step).includes(worker.ref)), running: loginAttempts(worker).length }))
-            .sort((a, b) => a.again - b.again || a.running - b.running)
+            .sort((a, b) => a.again - b.again || Number(wrote(b.worker)) - Number(wrote(a.worker)) || a.running - b.running)
             .map(one => one.worker)
           if (worker) {
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
-            launch(work, move, () => runWorker(work, move, worker))
+            const continues = last && wrote(worker) && askedFor(work, move.step).length === 0 && last.tier === (work.admitted.tier ?? 'standard') && at - last.at < SESSION_MS
+            launch(work, move, () => runWorker(work, move, worker, continues ? { attempt: last.attempt, commit: last.commit } : undefined))
             return true
           }
           const back = awaited(work, move, at)
@@ -931,6 +940,20 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const writersOf = (work: WorkState): string[] => {
     const leftNothing = new Set(table.get(work.view.id)!.events.flatMap(event => event.type === 'observed' && event.change !== undefined && event.change.commit === work.admitted.base?.commit ? event.attempt : []))
     return work.view.steps.flatMap(step => step.kind === 'worker' ? step.attempts.flatMap(attempt => leftNothing.has(attempt.id) ? [] : loginOf(work, attempt) ?? []) : [])
+  }
+
+  /** For a repair: the Attempt that changed the pull request last, before this Work did. */
+  const lastWriter = (work: WorkState): { attempt: string; commit: string; login: string | undefined; tier: Tier; at: number } | undefined => {
+    const root = work.admitted.repair?.work
+    if (root === undefined) return undefined
+    return [...table.entries()].map(([, record]) => stateOf(record))
+      .filter(other => (other.view.id === root || other.admitted.repair?.work === root) && other.view.status === 'succeeded')
+      .flatMap(other => {
+        const end = table.get(other.view.id)!.events.findLast(event => event.type === 'observed' && event.change !== undefined && event.change.commit === other.view.candidate?.commit)
+        const attempt = other.view.steps.flatMap(step => step.attempts).find(one => end?.type === 'observed' && one.id === end.attempt)
+        return end === undefined || attempt === undefined ? [] : [{ attempt: attempt.id, commit: other.view.candidate!.commit, login: loginOf(other, attempt), tier: other.admitted.tier ?? 'standard', at: Date.parse(end.at) }]
+      })
+      .sort((a, b) => a.at - b.at).at(-1)
   }
 
   /** What a review reads: the pull request the Host recorded for a Work, open now, its head and merge base as the remote has them, and the evidence. */

@@ -4,7 +4,7 @@ import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
  * sandbox, and returns what it changed as one commit.
  */
 import { createHash } from 'node:crypto'
-import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -140,6 +140,42 @@ const NAME_CHARS = 9
  * beside the Attempt's directory, named by a hash of the ID: who finds an Attempt that a Host left behind finds this too.
  */
 const temporaryDirectory = (root: string, attempt: string) => join(root, createHash('sha256').update(attempt).digest('hex').slice(0, NAME_CHARS))
+
+/** The CLI's session of an Attempt, named by a hash of the Attempt's ID, so that a later Attempt finds it without a record of it. */
+function sessionOf(attempt: string): string {
+  const hex = createHash('sha256').update(`system.session/v1 ${attempt}`).digest('hex')
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-4${hex.slice(13, 16)}-8${hex.slice(17, 20)}-${hex.slice(20, 32)}`
+}
+
+/** The file in which the CLI keeps a session, in a directory for each working directory; undefined once it is gone. */
+function sessionFile(configDir: string, session: string): string | undefined {
+  const projects = join(configDir, 'projects')
+  return existsSync(projects) ? readdirSync(projects).map((directory) => join(projects, directory, `${session}.jsonl`)).find((path) => existsSync(path)) : undefined
+}
+
+type Usage = NonNullable<ReturnType<typeof totalUsage>>
+
+/** What a kept session has used, as its last `cost-state` line says. The results of a run that goes on in it include that. */
+function usedBy(file: string | undefined): Usage | undefined {
+  const line = file && readFileSync(file, 'utf8').split('\n').findLast((one) => one.includes('"type":"cost-state"'))
+  if (!line) return undefined
+  try {
+    const state = JSON.parse(line) as ClaudeResult
+    return state.modelUsage && totalUsage([state], true)
+  } catch {
+    return undefined
+  }
+}
+
+/** What a run used beyond the session it went on in; unknown when the figures do not hold what was used before. */
+function since(before: Usage | undefined, all: Usage | undefined): Usage | undefined {
+  if (!before || !all) return all
+  const inputTokens = all.inputTokens - before.inputTokens
+  const outputTokens = all.outputTokens - before.outputTokens
+  if (inputTokens < 0 || outputTokens < 0) return undefined
+  const costUsd = all.costUsd === undefined || before.costUsd === undefined ? -1 : all.costUsd - before.costUsd
+  return { inputTokens, outputTokens, ...(costUsd < 0 ? {} : { costUsd }) }
+}
 
 /** The Host's own homes and the CLI's login file, which a Worker never reads. */
 const hostPaths = () => [...hostHomes(), join(homedir(), '.claude', '.credentials.json')]
@@ -318,10 +354,11 @@ function parse(stdout: string, produces?: WorkerRequest['produces']): Parsed {
 }
 
 /** The command line of one run: the prompt is on stdin, not here. */
-function argvFor(command: string, model: string | undefined, settingsFile: string, produces?: WorkerRequest['produces']): string[] {
+function argvFor(command: string, model: string | undefined, settingsFile: string, session: string[], produces?: WorkerRequest['produces']): string[] {
   return [
     command,
     '-p',
+    ...session,
     '--output-format',
     'stream-json',
     '--verbose',
@@ -443,7 +480,15 @@ async function turnOf(
   { worktree, dir, signal }: TurnContext,
   account?: Signed,
 ): Promise<TurnOutcome> {
-  const text = prompt(request, worktree)
+  const configDir = account?.configDir ?? join(homedir(), '.claude')
+  const own = sessionOf(request.attempt)
+  const earlier = request.continues && sessionOf(request.continues.attempt)
+  // Without what the session used before, what this run uses could not be told.
+  const before = earlier === undefined ? undefined : usedBy(sessionFile(configDir, earlier))
+  const goesOn = earlier !== undefined && before !== undefined
+  // A fork: the session of the earlier Attempt stays as it was. The CLI refuses a session ID it already keeps.
+  const session = [...(goesOn ? ['--resume', earlier, '--fork-session'] : []), ...(sessionFile(configDir, own) ? [] : ['--session-id', own])]
+  const text = prompt(goesOn ? request : { ...request, continues: undefined }, worktree)
   // The token is read for each Attempt, so a token the operator replaced is used by the next one.
   const token = account && (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
   if (account && !token) return { failure: `the credential ${account.tokenRef} of the Account ${account.ref} is not set`, unavailable: 'signed-out', prompt: text }
@@ -482,7 +527,7 @@ async function turnOf(
   let outcome: { exitCode: number | null; signal: string | null }
   try {
     handle = spawn(deps.subprocess, {
-      argv: argvFor(config.command, model, settingsFile, request.produces),
+      argv: argvFor(config.command, model, settingsFile, session, request.produces),
       cwd: worktree,
       env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
       stdin: text,
@@ -497,7 +542,7 @@ async function turnOf(
   const log = handle.stdout()
   const durationMs = Date.now() - started
   const parsed = parse(log, request.produces)
-  const usage: WorkerResult['usage'] = { ...parsed.usage, durationMs }
+  const usage: WorkerResult['usage'] = { ...since(before, parsed.usage), durationMs }
   const kept = { log, prompt: text, usage, ...(model === undefined ? {} : { model }), ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null
