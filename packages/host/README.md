@@ -211,7 +211,10 @@ Each live row is validated by its own rules, then replaced through DSH's
 `reconcileProfilePatches` with every other row left as it is. A row that refuses its
 edit goes on with the config it has, and the other rows of the same file still apply.
 `settings.reason` names each refused row and the fault until the file is fixed. A file
-that cannot be read as patches changes nothing. As at a boot, a credential name that
+that cannot be read as patches changes nothing; when it does not parse, the reason gives
+the kind, line and column of the error and none of the file's text. Any other reason can
+repeat a key or a value of the file, with `<email>` in place of an email, because every
+client reads it, the [read-only mode](../mcp/README.md#read-only-mode) included. As at a boot, a credential name that
 `.credentials.yaml` does not hold is no refusal: the Account is listed, and is
 `signed-out` once it is asked. The `credentials` row follows that file itself, so a
 token stored while the Host serves is used by the next Attempt of an Account that

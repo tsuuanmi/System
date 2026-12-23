@@ -178,7 +178,7 @@ no running Work.
 `system host status` names the rows that wait for a restart in
 `settings.pendingRestart`; after a restart that list is empty. Invalid YAML changes
 nothing, a refused row goes on as it was, and `settings.reason` says why until the
-file is fixed.
+file is fixed; for invalid YAML it gives the kind, line and column of the error.
 See [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator)
 and [Add an Account](#add-an-account).
 
@@ -696,7 +696,17 @@ such as Tasks, Worker logs and Check output, goes to the provider of its client.
    ssh-keygen -t ed25519 -f ~/.ssh/system_read -C system-read
    ```
 
-2. **Allow it on the Host's machine**: add one line to `~/.ssh/authorized_keys`,
+2. **Check the installed release** on the Host's machine, before any key is live:
+
+   ```sh
+   ~/.system/bin/system mcp --help </dev/null; echo "exit $?"
+   ```
+
+   A release with the read-only mode prints `usage: system mcp [--read-only]` and
+   `exit 2`. One without it prints only `exit 0`: it ignores its arguments and would
+   serve every tool to the key. [Update](#update-and-go-back) before you go on.
+
+3. **Allow it on the Host's machine**: add one line to `~/.ssh/authorized_keys`,
    with the public key of `system_read.pub`, the absolute path of the launcher
    (`bin/system` in the Host home) and a date after which sshd refuses the key:
 
@@ -710,7 +720,7 @@ such as Tasks, Worker logs and Check output, goes to the provider of its client.
    command runs through your login shell, which must print nothing on such a
    start, or the protocol breaks.
 
-3. **Connect once by hand** from the other device, to accept the Host's key,
+4. **Connect once by hand** from the other device, to accept the Host's key,
    since the clients below cannot answer a question of `ssh`:
 
    ```sh
@@ -719,7 +729,7 @@ such as Tasks, Worker logs and Check output, goes to the provider of its client.
 
    A key with a passphrase has to be in the device's `ssh-agent`.
 
-4. **Register the server on the other device**, in the client you use there:
+5. **Register the server on the other device**, in the client you use there:
 
    ```sh
    # Claude Code
@@ -730,30 +740,59 @@ such as Tasks, Worker logs and Check output, goes to the provider of its client.
    agy mcp add system ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
    ```
 
-5. **Look.** The client lists no tool `work_submit`, `work_publish` or
-   `account_list`. If it does, remove the key's line, then look at its command
-   and at the installed release: a release without the read-only mode ignores
-   `--read-only`.
+6. **Look.** The client lists no tool `work_submit`, `work_publish` or
+   `account_list`. If it does, [revoke the key](#revoke-a-key), then look at its
+   command and repeat step 2.
 
 Before you [go back](#update-and-go-back) to a release without the read-only
-mode, remove the line: such a release serves every tool to the key.
+mode, revoke the key: such a release serves every tool to it.
 
-**Revoke a key** by removing its line from `authorized_keys`. That stops new
-connections, as does the expiry date; an open session goes on until its `sshd`
-process ends. To end the open ones, find each read-only server and the processes
-above it, and end the last `sshd` in that chain (`sshd-session` in newer
-OpenSSH), the one next to the server:
+#### Revoke a key
 
-```sh
-pgrep -af 'mcp\.ts --read-only'   # one line for each open session
-pstree -sp <PID of that line>
-kill <PID of the last sshd shown>
-```
+1. **Remove its line** from `authorized_keys`. That refuses new connections, as
+   the expiry date does. A connection that is already open goes on, and its client
+   can start new sessions over it.
 
-With OpenSSH 8.2, on 2026-12-23, such a line with `restrict` and `command`
-carried the protocol over `ssh -T`, another command asked for with the key was
-not run, and port forwarding was refused. The expiry date, the three
-registrations over SSH and ending a session this way have not been tried.
+2. **End the open connections.** List every SSH connection into your account on
+   the Host's machine, with or without a session:
+
+   ```sh
+   pgrep -u "$USER" -ax 'sshd(-session)?'
+   ```
+
+   The list does not say which key opened a connection. Searching for the server
+   instead (`pgrep -af 'mcp\.ts --read-only'`) finds only sessions: an empty answer
+   does not prove that no connection is open.
+
+   To be sure, end them all. **This also ends your own SSH connections to this
+   machine**, from every device and with every key, the one you type in included,
+   and what runs in them unless it is in `tmux` or alike. An `sshd` you run
+   yourself ends too:
+
+   ```sh
+   pkill -u "$USER" -x 'sshd(-session)?'
+   ```
+
+   To keep a connection you know to be yours, use `kill <PID>` on each of the
+   others instead; `pstree -sp $$` shows the PID of the one you type in.
+
+3. **Look again** with the `pgrep` of step 2, from the machine itself or a new
+   connection: it lists only what you kept or opened since.
+
+Tried by hand on 2026-12-23 with OpenSSH 8.2 and `sshd -i`, which serves one
+connection without a port:
+
+- With such a line, the seven read-only tools were served over `ssh -T`, and
+  another command asked for with the key (`id`) was not run.
+- Forwarding a port, and the Host's Unix socket with `-L`, was refused.
+- A key past its `expiry-time` was refused.
+- After the line was removed, a new connection was refused, but a new session over
+  a connection held open without one (`ssh -M -N`) was still served.
+- The `pgrep` of step 2 listed such a connection without a session, and `kill` on
+  the PIDs it listed ended it. That `sshd` ran as the user; one that the system
+  runs as root, and the `pkill` line, have not been tried.
+
+Not tried: the three registrations over SSH from another machine.
 
 ## Update and go back
 

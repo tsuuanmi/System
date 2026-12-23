@@ -11,7 +11,9 @@ import { createServer } from '../src/index.ts'
 
 function readOnlyFlag(): boolean {
   try {
-    return parseArgs({ options: { 'read-only': { type: 'boolean' } } }).values['read-only'] ?? false
+    const { values, tokens } = parseArgs({ options: { 'read-only': { type: 'boolean' } }, tokens: true })
+    if (tokens.some(({ kind }) => kind === 'option-terminator')) throw new Error("Unknown argument '--'")
+    return values['read-only'] ?? false
   } catch (error) {
     process.stderr.write(`mcp: ${(error as Error).message}\nusage: system mcp [--read-only]\n`)
     process.exit(2)

@@ -1106,6 +1106,20 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
   save([{ ref: 'claude-code/1' }])
   await until(async () => /claude-code[^]*tokenRef/.test((await settings()).reason ?? ''), 'the missing credential name is not reported')
   assert.deepEqual(await refs(), ['claude-code/1'])
+
+  // Every client reads the reason, so it says where the fault is and never shows the email on that line.
+  const rows = `- ${JSON.stringify({ id: 'claude-code', config: { ...boot[1].config, accounts: [one] } })}\n- id: gemini-website\n  config:\n    accounts:\n      - ref: gemini-website/1\n        cookiesRef: COOKIES\n`
+  const email = 'ann.person@example.com'
+  const unparsed = (fault: string) => `cordis.patch.yml: settings refused: host: failed to parse patches: ${fault}`
+  for (const [lines, reason] of [
+    [`        email: "${email}" x\n`, unparsed('UNEXPECTED_TOKEN at line 7, column 41')],
+    [`        email: ${email}\n        email: ${email}\n`, unparsed('DUPLICATE_KEY at line 8, column 9')],
+    [`        ? email:${email}\n`, 'cordis.patch.yml: gemini-website settings refused: the config of the gemini-website row is not valid: ✖ Unrecognized key: "email:<email>"\n  → at accounts[0]'],
+  ] as const) {
+    writeFileSync(path, rows + lines)
+    await until(async () => (await settings()).reason?.includes(reason.split(': ').at(-1)!) === true, `not reported: ${reason}`)
+    assert.equal((await settings()).reason, reason)
+  }
   save([one])
   await until(async () => (await settings()).reason === undefined, 'the fixed file still has a reason')
   assert.equal((await show(third)).steps[0]!.attempts.length, 0, 'the limit of the Account holds through every edit')

@@ -102,7 +102,7 @@ test('with --read-only, a call of a tool that is left out is refused and does no
 })
 
 test('an argument the entry does not know ends it with a usage error instead of serving', () => {
-  for (const args of [['--readonly'], ['--read-only', 'extra'], ['--read-only=false']]) {
+  for (const args of [['--readonly'], ['--read-only', 'extra'], ['--read-only=false'], ['--'], ['--read-only', '--']]) {
     const run = spawnSync(process.execPath, [ENTRY, ...args], { input: '', encoding: 'utf8', timeout: 60_000 })
     assert.equal(run.status, 2, `${args.join(' ')}: ${run.stderr}`)
     assert.match(run.stderr, /usage: system mcp \[--read-only\]/, args.join(' '))
