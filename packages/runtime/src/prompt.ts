@@ -35,7 +35,7 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     'Do not read or change anything outside the working directory.',
     'A command you run may write to the system\'s temporary directory: leave `TMPDIR` as it is.',
     'Run each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.',
-    `Run this Check in your working directory before you report: \`${request.check!.run}\`. Fix your change until it passes. If you cannot make it pass, report the affected criteria as unmet or blocked and say what failed. This is a Preflight; System still runs the Check on the exact candidate, and only that run is a Verdict.`,
+    `Before you report, run the tests your change can affect and the typecheck, where the repository has one, and fix your change until they pass. If you cannot make them pass, report the affected criteria as unmet or blocked and say what failed. Leave the whole Check, \`${request.check!.run}\`, to System: it runs it on the exact candidate, and only that run is a Verdict.`,
     '',
     'End with the structured result: status "done" when the change is complete, or "blocked" with the reason when you cannot complete it.',
     'Include criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository.',
