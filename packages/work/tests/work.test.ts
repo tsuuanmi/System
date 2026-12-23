@@ -21,6 +21,7 @@ import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } 
 import { citationWorkers } from '../../verification/src/index.ts'
 import { inertMentions, publicationBody, rendersMention, repositoryPaths, roundComment } from '../src/publish.ts'
 import { fold, type WorkEvent, type WorkRecord } from '../src/record.ts'
+import { workIdOf } from '../src/index.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
 import { readState, updateState, writeState } from './fixtures/ghstate.ts'
 import { status } from '../../host/src/status.ts'
@@ -410,6 +411,37 @@ test('a Check that could not be run, or that ran on another commit, gives no Ver
   assert.equal(await branch(elsewhere.id), undefined)
 })
 
+test('a Work whose own branch is already there fails with the branch and its commit, before any Attempt or at the integrate move, unless the branch is at its Candidate', async () => {
+  const at = (await head())!
+  const reason = (name: string) => `the branch ${name} already exists at ${at}, and the record of this Host does not say how it was made, as after a backup is restored: read the result on that branch, or send the Task again under another key`
+
+  const early = workIdOf('branch-there/early')
+  await git(repo, ['branch', `system/${early}`, at])
+  const before = await finished((await submit({ key: 'branch-there/early' })).work)
+  assert.deepEqual([before.id, before.status, before.reason], [early, 'failed', reason(`system/${early}`)])
+  assert.deepEqual([before.steps[0]!.attempts, seen.worker.length], [[], 0], 'no Worker was started')
+  assert.equal(await branch(early), at, 'the branch is not moved')
+
+  const name = `fix/there-w${workIdOf('branch-there/late').slice(2, 10)}`
+  behave.check = async (request) => {
+    await git(repo, ['branch', name, at])
+    return passing(request)
+  }
+  const late = await finished((await submit({ key: 'branch-there/late', task: { ...taskObject('Its branch appears during the Check.'), branch: 'fix/there' } })).work)
+  assert.deepEqual([late.status, late.check?.verdict, late.reason], ['failed', 'pass', reason(name)])
+  assert.deepEqual(late.integration, { state: 'pending' }, 'the Work claims no branch it did not make')
+  assert.equal(await resolve(repo, `refs/heads/${name}`), at, 'the branch is not moved')
+
+  // What a Host leaves that died between making the branch and recording it.
+  behave.check = async (request) => {
+    await git(repo, ['branch', `system/${request.work}`, request.subject.commit])
+    return passing(request)
+  }
+  const made = await finished((await submit()).work)
+  assert.equal(made.status, 'succeeded', made.reason)
+  assert.deepEqual(made.integration, { state: 'done', branch: `system/${made.id}` })
+})
+
 test('a ledger write that fails for a moment costs a retry: no outcome is lost, no Work ends for it, and stderr says it once', { timeout: 300_000 }, async t => {
   const written: string[] = []
   const write = process.stderr.write.bind(process.stderr)
@@ -427,10 +459,10 @@ test('a ledger write that fails for a moment costs a retry: no outcome is lost, 
   // An error of the move itself still ends the Work, also when that end is written at the second try.
   t.mock.restoreAll()
   failWrites(t, { terminal: 1 })
-  behave.check = async request => (await git(repo, ['branch', `system/${request.work}`, request.subject.parent!]), passing(request))
+  behave.check = async request => (await git(repo, ['branch', `system/${request.work}/below`, request.subject.parent!]), passing(request))
   const blocked = await finished((await submit()).work)
   assert.equal(blocked.status, 'failed')
-  assert.match(blocked.reason!, /^the Host could not carry out the integrate move: git update-ref .*already exists/)
+  assert.match(blocked.reason!, /^the Host could not carry out the integrate move: git update-ref .*exists; cannot create/)
 })
 
 test('an outcome that does not fit the ledger ends its Attempt failed and is not written again', { timeout: 300_000 }, async t => {
@@ -862,7 +894,7 @@ test('while Workers are replaced a ready step waits, and what is known of an Acc
   }
 })
 
-test('stopping the Host records cancellation without finishing, and the same Work goes on with another Worker', { timeout: 300_000 }, async (t) => {
+test('stopping the Host records cancellation without finishing, also when its git is killed in a move, and the same Work goes on', { timeout: 300_000 }, async (t) => {
   await ctx.fiber.dispose()
   await start(2)
   const done = await finished((await submit({ task: taskObject('Finished before the restart.') })).work)
@@ -976,6 +1008,31 @@ test('stopping the Host records cancellation without finishing, and the same Wor
   await ctx.fiber.dispose()
   await start()
   await finished(admitted)
+
+  // A service stop signals the git child of a move too. This `git` does what it is asked, then waits to be killed.
+  const bin = join(scratch, 'killed-git')
+  const pid = join(bin, 'pid')
+  const path = process.env.PATH
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  mkdirSync(bin)
+  t.after(() => { process.env.PATH = path })
+  for (const call of ['rev-parse --verify --quiet', 'update-ref']) {
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *'${call} refs/heads/system/'*) '${realGit}' "$@"; echo $$ > '${pid}.new'; mv '${pid}.new' '${pid}'; while [ -d '${bin}' ]; do sleep 0.05; done;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 })
+    process.env.PATH = `${bin}:${path}`
+    const { work: cut } = await submit()
+    await until(() => existsSync(pid))
+    const stopped = work.stop()
+    process.kill(Number(readFileSync(pid, 'utf8')), 'SIGTERM')
+    await stopped
+    const left = work.show(cut)!
+    assert.deepEqual([left.status, left.reason], ['running', undefined], `git ${call} killed by the stop ends no Work`)
+    await ctx.fiber.dispose()
+    process.env.PATH = path
+    rmSync(pid)
+    await start()
+    const carried = await finished(cut)
+    assert.deepEqual([carried.status, carried.integration, carried.steps.map(step => step.attempts.length)], ['succeeded', { state: 'done', branch: `system/${cut}` }, [1, 1]], carried.reason)
+  }
 })
 
 test('the controller refuses wrong criterion IDs and keeps failed changes with unmet criteria before the Check', async () => {

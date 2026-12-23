@@ -445,17 +445,49 @@ test('Checks that all come back from a lost machine at once run on the machine o
   assert.ok(!existsSync(overlapped), 'two Checks ran here at once')
 })
 
-test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can', { timeout: 300_000 }, async (t) => {
-  const { home } = site(t)
+test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can, and carries on a Work whose git the same stop killed', { timeout: 300_000 }, async (t) => {
+  const { dir, home, repo } = site(t)
+  // This `git` waits to be killed at the lookup of a Work's branch. A submission after that is answered one second after the kill.
+  const pid = join(dir, 'pid')
+  const asked = join(dir, 'asked')
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  mkdirSync(join(home, 'bin'))
+  writeFileSync(join(home, 'bin', 'git'), `#!/bin/sh
+case "$*" in
+  *' refs/heads/system/'*) if [ ! -e '${pid}' ]; then echo $$ > '${pid}.new'; mv '${pid}.new' '${pid}'; while [ -d '${dir}' ]; do sleep 0.05; done; fi;;
+  *' --show-toplevel') if [ -e '${pid}' ] && [ ! -e '${asked}' ]; then : > '${asked}'; while kill -0 "$(cat '${pid}')" 2>/dev/null; do sleep 0.05; done; sleep 1; fi;;
+esac
+exec '${realGit}' "$@"
+`, { mode: 0o755 })
+  const appears = async (file: string) => {
+    for (let waited = 0; !existsSync(file); waited += 20) {
+      assert.ok(waited < 60_000, `${file} did not appear`)
+      await new Promise((wake) => setTimeout(wake, 20))
+    }
+  }
   const first = await serve(t, home)
   for (const command of ['serve', 'check']) {
     const second = host(home, command)
     assert.equal(second.status, 3, `host ${command}: ${second.stderr}`)
     assert.match(second.stderr, /a Host is already running on /)
   }
+  const { work } = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum with a test.', adds) })
+  await appears(pid)
+  // The Host answers this call before it stops its Works, long after the git child of the lane is gone.
+  const answered = call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum again.', adds) })
+  await appears(asked)
   first.kill('SIGTERM')
+  process.kill(Number(readFileSync(pid, 'utf8')), 'SIGTERM')
+  const { work: late } = await answered
   assert.equal(await exited(first), 0)
   await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
+  const next = await serve(t, home)
+  for (const id of [work, late]) {
+    const view = await finished(home, id)
+    assert.equal(view.status, 'succeeded', view.reason)
+  }
+  next.kill('SIGTERM')
+  assert.equal(await exited(next), 0)
   assert.equal(host(home, 'check').status, 0)
   // A signal sent in the very write of the line that says it listens stops it in order too.
   for (const signal of ['SIGTERM', 'SIGINT']) {

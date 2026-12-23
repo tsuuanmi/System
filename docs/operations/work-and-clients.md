@@ -477,8 +477,8 @@ not its own commit reached the pull request: a repair that failed is still a rep
   (`count`, `medianMs`, `longestMs`).
 - `failures`: the failed Works by class, with their IDs: `criterion-not-met`, `check-failed`,
   `check-no-verdict`, `attempt-lost`, `no-worker` (out of quota, signed out, a text too long, none capable, the writer of the
-  change under review, or the Host could not carry out the move to a Worker: the Worker step is still pending and
-  the record does not tell the two apart), `branch-not-made` (also a Work whose steps all succeeded and that
+  change under review, the Work's own branch already there, or the Host could not carry out the move to a Worker:
+  the Worker step is still pending and the class does not tell them apart), `branch-not-made` (also a Work whose steps all succeeded and that
   produced no candidate), and `other` with its reason. The class is read from the record's
   steps, Attempts and Verdict, not from the words of a reason.
 - `workers`: each Worker, by its ref, that made a Worker Attempt in a Work of the period: `attempts`, `byStatus`

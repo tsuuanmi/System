@@ -98,6 +98,11 @@ export interface WorkService extends Registry {
   facts(): Facts
   counts(): { total: number; running: number }
   capacity(): { slots: number; unconfirmed: string[] }
+  /**
+   * The Host was told to stop: from this turn on no move starts, and one that fails ends no Work, because the signal may
+   * have killed its git too. Admissions and running Attempts go on until `stop()`.
+   */
+  holdMoves(): void
   /** Stop starting moves, cancel every active Attempt, and wait until all their outcomes are recorded. */
   stop(): Promise<void>
 }
@@ -228,6 +233,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   let retired: readonly Worker[] = []
   let checkRunner: Checker | undefined
   const stopping = new AbortController()
+  /** Set by `holdMoves()`: the lane starts no move, and a move that fails is not recorded. */
+  let holding = false
   let pumping: Promise<void> | undefined
   let requested = false
   /** The admissions in progress, which a stop waits for. */
@@ -705,17 +712,43 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
+  /** The name of the branch a Work makes for its candidate. */
+  const ownBranch = async (work: WorkState): Promise<string> => {
+    const { id } = work.view
+    const task = await artifacts.readText(work.admitted.task)
+    if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
+    const requested = (JSON.parse(task.text) as Task).branch
+    return typeof requested === 'string' ? `${requested}-w${id.slice(2, 10)}` : `system/${id}`
+  }
+
+  /**
+   * Why a Work cannot make its branch, when it is there already. Asked before a Worker starts and after `createBranch`
+   * refused, which accepts a branch at the candidate: a Host that died before recording the integration leaves that.
+   * A repair is not looked at: this would look up its own `system/<work id>`, not the branch of its pull request.
+   */
+  const branchThere = async (work: WorkState): Promise<string | undefined> => {
+    if (work.view.integration.state !== 'pending' || work.admitted.repair) return undefined
+    const branch = await ownBranch(work)
+    const commit = await resolve(work.admitted.base!.repository, `refs/heads/${branch}`)
+    return commit === undefined ? undefined : `the branch ${branch} already exists at ${commit}, and the record of this Host does not say how it was made, as after a backup is restored: read the result on that branch, or send the Task again under another key`
+  }
+
   /** Put the candidate on its own branch. This is the integration of the slice, and it happens only behind a passing Check on this exact commit. */
   const integrate = async (work: WorkState, candidate: GitTree): Promise<void> => {
     const { id, check } = work.view
     if (check?.verdict !== 'pass' || check.subject !== candidate.commit) {
       throw new Error(`refusing to integrate ${candidate.commit}: the Check has not passed on it`)
     }
-    const task = await artifacts.readText(work.admitted.task)
-    if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
-    const requested = (JSON.parse(task.text) as Task).branch
-    const branch = typeof requested === 'string' ? `${requested}-w${id.slice(2, 10)}` : `system/${id}`
-    await createBranch(candidate.repository, branch, candidate.commit)
+    const branch = await ownBranch(work)
+    try {
+      await createBranch(candidate.repository, branch, candidate.commit)
+    } catch (error) {
+      const there = await branchThere(work)
+      // A git killed by the stop may have made the branch already: the next Host finds it at the candidate.
+      if (there === undefined || holding) throw error
+      await append(id, { type: 'terminal', at: now(), status: 'failed', reason: there })
+      return
+    }
     await append(id, { type: 'integrated', at: now(), branch, commit: candidate.commit })
   }
 
@@ -826,7 +859,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const { id } = work.view
       const at = Date.now()
       try {
-        if (stopping.signal.aborted || move.kind === 'none' || move.kind === 'wait') continue
+        if (holding || move.kind === 'none' || move.kind === 'wait') continue
         if (move.kind === 'finish') {
           const publishes = move.status === 'succeeded' && (work.admitted.destination || work.admitted.review)
           // The count has no gap: the record is in memory before `append` resolves, `publish` puts its try in `publishing`
@@ -845,7 +878,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           // A lane passes over by what the readings say, so all it may go to are read first.
           const idle = capable(move.capabilities, barred, otherLanes(work, move.step) ? undefined : passedOver(work, move, at)).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
           const asked = await refresh(idle, at)
-          if (stopping.signal.aborted) continue
+          if (holding) continue
           // The Workers are being replaced, and the end of that wakes the lane; or they were while asked, or the answers took time: decide again.
           if (staged) continue
           if (asked || workers !== before) return true
@@ -856,6 +889,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             .sort((a, b) => a.again - b.again || a.running - b.running)
             .map(one => one.worker)
           if (worker) {
+            const there = await branchThere(work)
+            // Looking took time: a Host that stops starts nothing, and Workers may have been replaced meanwhile.
+            if (holding || staged) continue
+            if (workers !== before) return true
+            if (there !== undefined) {
+              await append(id, { type: 'terminal', at: now(), status: 'failed', reason: there })
+              return true
+            }
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
             launch(work, move, () => runWorker(work, move, worker))
             return true
@@ -907,6 +948,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           return true
         }
       } catch (error) {
+        // The stop also signals the git of a move: the next Host decides that move again.
+        if (holding) continue
         // The store failed, not the move: a later pass makes the move again.
         if (error instanceof WriteFailed) throw error
         await append(id, { type: 'terminal', at: now(), status: 'failed', reason: `the Host could not carry out the ${move.kind} move: ${message(error)}` })
@@ -1454,8 +1497,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     capacity() {
       return { slots: config.slots, unconfirmed: unconfirmed().map(one => one.attempt.id) }
     },
+    holdMoves() {
+      holding = true
+    },
     async stop() {
       clearInterval(timer)
+      service.holdMoves()
       stopping.abort(new Error('the Host is stopping'))
       await Promise.allSettled(admitting)
       kick()
