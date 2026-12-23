@@ -130,6 +130,11 @@ export interface CheckRequest {
   subject: GitTree
   check: Check
   signal: AbortSignal
+  /**
+   * Waits for one of the Checks the Host may run at once on its own machine, and gives the function that frees it. A
+   * runner with `elsewhere` calls it before it runs a Check there; for any other runner the controller has counted already.
+   */
+  hostPlace?(signal: AbortSignal): Promise<() => void>
 }
 
 /** What happened when the Check's command ran. The controller turns it into the Check Verdict. */
@@ -145,6 +150,13 @@ export interface CheckResult {
   /** The end of each output stream. */
   stdout: string
   stderr: string
+  /** The name of the other machine it ran on; absent for the Host's own. */
+  machine?: string
+  /** Which other machines were asked before, and why the Check did not end there. */
+  returned?: string
+  /** The end of each output stream of the command on the other machine, when it ended there without a pass. */
+  returnedStdout?: string
+  returnedStderr?: string
 }
 
 /**
@@ -152,6 +164,8 @@ export interface CheckResult {
  * for example when the containment is not available: that is no Verdict, and the controller fails the Attempt.
  */
 export interface Checker {
+  /** How many Checks it runs at once on other machines, besides those of the Host's own. Absent, none. */
+  elsewhere?: number
   /** As a Worker's. */
   settle?(attempt: string, repository?: string): Promise<boolean>
   run(request: CheckRequest): Promise<CheckResult>
