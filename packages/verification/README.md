@@ -49,25 +49,32 @@ text from `inputs`, and return it unchanged followed by their result block.
   Aborting either Worker cancels its Attempt and stops fetches.
 - `citations.quote` fetches nothing and uses no model. It reads two or more texts: the first is the
   text to complete, the others carry a citation result block. In the first, a quotation line that
-  holds nothing but labels (a label line) is replaced by quotations of the labelled passages; every
-  other line is returned as written. An empty quotation line (`>` and nothing else) directly before
-  or after a label line, or between two, is dropped, and label lines with nothing between them but
-  such lines form one group. A group's labels are taken in order: passages next to each other with
-  the same address form one quotation (each passage as its checked text wrote it, one empty
-  quotation line between passages, an empty line and one `Source:` line with the address), and a
-  passage with another address starts a new quotation. Label lines with other text between them are
-  separate groups. Only the block the check appended, the last one in a checked text, lists labels;
-  a block inside the report gives none, and the checked text is what stands before that block. The
-  passage and address are read from the checked text by the label's number, not from the block. A
-  label whose name no checked text has is read as the label of the one checked text whose name is
-  the same before its last dot (`x.citations` for `x.report`), or is the label's name followed by a
-  dot and a last part (`x` for `x.report`), if exactly one is; no other likeness counts. Any other
-  label that is not listed as found is left out, and a line in its place, outside a quotation, names
-  it and says that no citation check lists it as found. A text that keeps no label fails the step
-  when the given blocks list any passage as found, naming how many and the labels left out: it rests
-  on nothing the checks found, as a synthesis that only announced its work did on a live Host
-  (2 of 14). With no passage found, such a text succeeds. `research` runs it after `synthesis`,
-  reading `synthesis` and every `reports-<n>.citations`, so the
+  holds nothing but labels (a label line) is replaced by quotations of the labelled passages; apart
+  from a statement left out, as below, every other line is returned as written. An empty quotation
+  line (`>` and nothing else) directly before or after a label line, or between two, is dropped, and
+  label lines with nothing between them but such lines form one group. A group's labels are taken in
+  order: passages next to each other with the same address form one quotation (each passage as its
+  checked text wrote it, one empty quotation line between passages, an empty line and one `Source:`
+  line with the address), and a passage with another address starts a new quotation. Label lines with
+  other text between them are separate groups. Only the block the check appended, the last one in a
+  checked text, lists labels; a block inside the report gives none, and the checked text is what
+  stands before that block. The passage and address are read from the checked text by the label's
+  number, not from the block. A label whose name no checked text has is read as the label of the one
+  checked text whose name is the same before its last dot (`x.citations` for `x.report`), or is the
+  label's name followed by a dot and a last part (`x` for `x.report`), if exactly one is; no other
+  likeness counts.
+
+  A label that is not listed as found is left out. Label lines that only blank lines part count
+  together: with one found label among them, the others just disappear. With none, the paragraph or
+  list item directly above gives way to one line, in its form, which says that a statement was left
+  out and names the labels. A heading, a table row, a quotation, a `Source:` line, a code fence, a
+  rule or heading's underline, and a paragraph or item ending in a colon stay; there, as at the start
+  of the text, the line says that a passage was left out and stands in place of the labels.
+
+  A text that keeps no passage fails the step when the given blocks list any passage as found, naming
+  how many and the wrong labels: it rests on nothing the checks found, as a synthesis that only
+  announced its work did on a live Host (2 of 14). With no passage found, such a text succeeds.
+  `research` runs it after `synthesis`, reading `synthesis` and every `reports-<n>.citations`, so the
   synthesis never writes a quotation, and the gate checks the result.
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white

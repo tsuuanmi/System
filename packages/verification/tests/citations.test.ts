@@ -342,18 +342,34 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.equal((await quoted('> [lane.report:1]', ownBlock)).status, 'succeeded')
   // A name that can mean only one checked text is read as that one: another last part, or the part before it alone.
   assert.deepEqual(await quoted('> [lane.citations:2]\n> [lane:1]', checkedLane), await quoted('> [lane.report:2]\n> [lane.report:1]', checkedLane))
-  // Every other label that is not listed as found is left out, and named where it stood.
-  const out = (label: string) => `Left out: ${label}, which no citation check lists as found.`
+  // Every other label that is not listed as found just disappears where its statement keeps a passage.
   const wrong = ['[lane.report:3]', '[lane.citations:3]', '[lane:5]', '[lane2.report:1]', '[l.ne:1]', '[other.report:1]']
-  assert.deepEqual(await quoted(`Claim.\n> [lane.report:2] ${wrong.join(' ')} [lane.report:1]\nEnd.`, checkedLane), {
-    status: 'succeeded', text: `Claim.\n\n> Other passage.\n\nSource: ${address}\n\n${wrong.map(out).join('\n\n')}\n\n> First line\n> second line.\n\nSource: ${address}\nEnd.`,
+  const first = `> First line\n> second line.\n\nSource: ${address}`
+  const other = `> Other passage.\n\nSource: ${address}`
+  assert.deepEqual(await quoted(`Claim.\n> [lane.report:2] ${wrong.join(' ')}\n> [lane.report:1]\nEnd.`, checkedLane), {
+    status: 'succeeded', text: `Claim.\n\n> Other passage.\n>\n> First line\n> second line.\n\nSource: ${address}\nEnd.`,
   })
+  assert.equal((await quoted('Claim.\n\n> [lane.report:3]\n\n> [lane.report:2]\nEnd.', checkedLane)).text, `Claim.\n\n${other}\nEnd.`)
   // A name that fits two checked texts means neither, also when the check of one found nothing.
   const sibling = checkedLane.replace(/- found: [^\n]*\n/g, '').replace('of step lane.report,', 'of step lane.other,')
   const two = await quoted('> [lane.report:1]\n> [lane.citations:1]\n> [lane:1]', checkedLane, sibling)
-  assert.equal(two.text, `> First line\n> second line.\n\nSource: ${address}\n\n${out('[lane.citations:1]')}\n\n${out('[lane:1]')}`)
+  assert.equal(two.text, first)
+  // A statement with no good label goes, and one line in its form stands for it. Every other line stays.
+  const one = (...labels: string[]) => `Left out: a statement, as no citation check lists its passage as found (${labels.join(', ')}).`
+  const passage = `Left out: a passage, as no citation check lists it as found ([lane:5]).`
+  const stays = '\n\nKept.\n> [lane.report:1]'
+  const rewritten = async (text: string, expected: string) =>
+    assert.deepEqual(await quoted(text + stays, checkedLane), { status: 'succeeded', text: `${expected}\n\nKept.\n\n${first}` }, text)
+  await rewritten('Before.\n\nA claim over\ntwo lines.\n\n> [lane.report:3]\n>\n\n> [lane:5]\n\nAfter.', `Before.\n\n${one('[lane.report:3]', '[lane:5]')}\n\nAfter.`)
+  await rewritten('- One.\n- Two,\n  on two lines.\n> [lane:5]\n- Three.', `- One.\n- ${one('[lane:5]')}\n- Three.`)
+  // Each statement has its own line, which the text right below it does not take along.
+  await rewritten('A.\n> [lane:5]\nB.\n> [lane:6]', `${one('[lane:5]')}\n${one('[lane:6]')}`)
+  // What is no statement stays, as does a lead-in: a line in place of the labels says so.
+  for (const above of ['Two things:', '- **Two things:**', '## Heading', '| a |\n|---|\n| b |', '> Own words.',
+    'Source: https://source.test/own', '```\ncode\n```', 'Heading\n---']) await rewritten(`${above}\n> [lane:5]`, `${above}\n\n${passage}`)
+  await rewritten('> [lane:5]\nAfter.', `${passage}\nAfter.`)
   // With no label left, while the checks found passages, the step fails and names what it left out.
-  assert.deepEqual(await quoted(`> ${wrong.join(' ')}\n> [lane.report:3]`, checkedLane), {
+  assert.deepEqual(await quoted(`Claim.\n> ${wrong.join(' ')}\n> [lane.report:3]`, checkedLane), {
     status: 'failed', reason: `the text keeps no passage by its label, although the citation checks given to this step found 3; left out as not listed as found: ${wrong.join(', ')}`,
   })
   assert.equal((await quoter.run({ ...workerRequest('> [a:1]') })).status, 'failed')

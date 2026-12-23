@@ -486,8 +486,8 @@ Synthesis reads the reports with citation result blocks, keeps a passage by writ
 (`[gemini-website/2.report:3]`) alone on a quotation line, only for labels a block lists as found, marks unopened
 sources unchecked and adds no claim that no report sources. It never writes the words of a quotation
 or a `Source:` line: `quotations` replaces each label by the passage as its report wrote it and its
-address, leaves out and names a label it cannot read as a found passage
-([how](../verification/README.md#citation-workers)), and fails a synthesis that keeps no passage while the
+address, leaves out what has no label of a found passage and says so in its place
+([which lines go](../verification/README.md#citation-workers)), and fails a synthesis that keeps no passage while the
 checks found some, which asks the synthesis [once more](#routing). Synthesis opens with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
 Words absent from an opened page fail the final gate. The result is its text with
 its citation block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
