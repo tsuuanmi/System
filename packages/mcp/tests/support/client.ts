@@ -4,7 +4,7 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { TestContext } from 'node:test'
 
-const ENTRY = join(import.meta.dirname, '..', '..', 'bin', 'mcp.ts')
+export const ENTRY = join(import.meta.dirname, '..', '..', 'bin', 'mcp.ts')
 
 export interface Client {
   /** Every line the server wrote to stdout. */
@@ -19,9 +19,9 @@ export interface Client {
   close(): void
 }
 
-/** Start the server against the Host of `home` and complete the 2025 handshake. */
-export async function connect(t: TestContext, home: string): Promise<Client> {
-  const child = spawn(process.execPath, [ENTRY], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: 'pipe' })
+/** Start the server with `args` against the Host of `home` and complete the 2025 handshake. */
+export async function connect(t: TestContext, home: string, args: string[] = []): Promise<Client> {
+  const child = spawn(process.execPath, [ENTRY, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: 'pipe' })
   const lines: string[] = []
   const waiting = new Map<number, (message: any) => void>()
   createInterface({ input: child.stdout }).on('line', (line) => {

@@ -1,5 +1,6 @@
 /**
- * The MCP route of the client contract: one tool per operation of the table in `@system/api`, and nothing else.
+ * The MCP route of the client contract: one tool per operation of the table in `@system/api`, and nothing else. In the
+ * read-only mode, only the operations the table marks `read` are served, less those in `WITHHELD`.
  *
  * No tool is named here. The table gives each tool its name (the operation's, with `.` shown as `_`), its description,
  * its input and output schema and its read-only hint, so this route cannot offer an operation the command line lacks.
@@ -11,6 +12,12 @@ import type { z } from 'zod'
 
 /** Carries out one operation on the Host: the result, or a rejection with an `ApiError`. */
 export type CallHost = (name: OperationName, params: unknown) => Promise<unknown>
+
+/** How to read what System holds: the part of the instructions that both modes share. */
+const reading = `Read a Work this way: candidate is the commit the Worker produced and integration.branch is where it sits; check.verdict is the Check Verdict for that exact commit (pass or fail); acceptance "unverified" means no Verifier judged the outcome, so a pass is not a verified result; integration "blocked" means the Check failed and nothing was integrated.
+Each change Attempt has a report with status, reason and criteria: id, status (met, unmet, blocked) and evidence. Any criterion not met blocks the step; an invalid report fails it. The report is the Worker’s statement, not a Verdict; the Host matches IDs and presence without judging evidence. A Task Artifact holds canonical JSON text.
+A Work of a Workflow that changes no repository has no candidate and no Check; result names the Artifact holding its text, read with artifact_read.
+Artifacts named by a Work (the task, the Worker log, the Check output) are read with artifact_read; use offset for a long one.`
 
 /**
  * What a session of any repository knows of System before it looks for a tool. Claude Code shows only the first 4096
@@ -33,11 +40,15 @@ Submit a Work once with work_submit and keep the Work ID. Without an explicit ke
 When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the Accounts, the open pull requests and what waits for the operator. unknown there means not known, never that nothing waits.
 To see a Work again, use work_show with its ID; never submit again to recover one, unless the error of a late work_submit says to send the same request. If a call says "not connected", the Host is not running: say so and stop.
 Use work_wait to wait briefly for an outcome; call it again if running, or use system work wait --work <id> for a longer wait.
-Read a Work this way: candidate is the commit the Worker produced and integration.branch is where it sits; check.verdict is the Check Verdict for that exact commit (pass or fail); acceptance "unverified" means no Verifier judged the outcome, so a pass is not a verified result; integration "blocked" means the Check failed and nothing was integrated.
-Each change Attempt has a report with status, reason and criteria: id, status (met, unmet, blocked) and evidence. Any criterion not met blocks the step; an invalid report fails it. The report is the Worker’s statement, not a Verdict; the Host matches IDs and presence without judging evidence. A Task Artifact holds canonical JSON text.
-A Work of a Workflow that changes no repository has no candidate and no Check; result names the Artifact holding its text, read with artifact_read.
-Artifacts named by a Work (the task, the Worker log, the Check output) are read with artifact_read; use offset for a long one.
+${reading}
 Every tool is also a command: system <operation>, for example system work show --work <id>.`
+
+/** The instructions of the read-only mode, whose session has no tool that starts, publishes or changes anything. */
+const readOnlyInstructions = `This session can read System but cannot submit: no tool here starts, publishes or changes a Work, and none lists Accounts. If the operator wants work done, tell them that this session cannot submit it.
+
+System holds durable Works, each carried by Workers on the operator's Host. Find a Work with work_list and see it with work_show. work_wait waits briefly for one that is running; call it again if it still runs.
+If a call says "not connected", the Host is not running or cannot be reached: say so and stop.
+${reading}`
 
 /** The name an MCP client sees: `work.submit` is `work_submit`. */
 const toolName = (name: string): string => name.replaceAll('.', '_')
@@ -57,10 +68,14 @@ function advertised(params: z.ZodObject) {
   return { '~standard': { ...params['~standard'], validate: (value: unknown) => ({ value }) } }
 }
 
-export function createServer(callHost: CallHost): McpServer {
-  const server = new McpServer({ name: 'system', version: '0.0.0' }, { instructions })
+/** Operations that change nothing and that the read-only mode still leaves out: `account.list` shows the emails of Accounts. */
+const WITHHELD: readonly OperationName[] = ['account.list']
+
+export function createServer(callHost: CallHost, { readOnly = false } = {}): McpServer {
+  const server = new McpServer({ name: 'system', version: '0.0.0' }, { instructions: readOnly ? readOnlyInstructions : instructions })
   for (const name of operationNames) {
     const operation: Operation = operations[name]
+    if (readOnly && (!operation.read || WITHHELD.includes(name))) continue
     server.registerTool(
       toolName(name),
       {

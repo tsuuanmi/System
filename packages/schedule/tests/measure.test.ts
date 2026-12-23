@@ -19,7 +19,7 @@ test('measurement without an answering Host gives reasons, never zero; the case 
   const values = JSON.parse(run.stdout.trim().split('\n').at(-1)!)
   assert.deepEqual(Object.keys(values).sort(), ['duration-p95', 'first-failure', 'growth', 'unanswered', 'unreported'])
   for (const entry of Object.values(values) as Array<{ unknown: string }>) assert.ok(entry.unknown)
-  const specification = parse(readFileSync(resolve('cases/schedules.yml'), 'utf8'))
+  const specification = parse(readFileSync(resolve(import.meta.dirname, '../cases/schedules.yml'), 'utf8'))
   assert.equal(specification.id, 'schedules')
   assert.deepEqual(specification.limits.map((limit: { id: string; max: number }) => [limit.id, limit.max]), [
     ['unanswered', 2], ['first-failure', 5], ['unreported', 0], ['duration-p95', 30], ['growth', 1], ['recovery', 60], ['lost-or-twice', 0],

@@ -533,9 +533,9 @@ pull-request figures of `work.report`.
 
 ### `engineering`
 
-[`engineering.yml`](workflows/engineering.yml), version 1, says whether a running system keeps the limits of a
-**case**, a file `cases/<id>.yml` of the repository at the pinned commit. Its Task requires `title`, `case` (the
-case's ID), `since` and `until` (the window that is judged), each one line, with optional `context` (text). Every
+[`engineering.yml`](workflows/engineering.yml), version 2, says whether a running system keeps the limits of a
+**case**, a file of the repository at the pinned commit. Its Task requires `title`, `case` (the case's ID, for
+`cases/<id>.yml`, or the path of its file, `<directories>/cases/<id>.yml`), `since` and `until` (the window that is judged), each one line, with optional `context` (text). Every
 step reads the repository:
 
 | Step | Capability | Reads |

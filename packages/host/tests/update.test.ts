@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -427,6 +428,13 @@ test('under launchd an update ends the Host for launchd to start the new release
   assert.equal(current(s.home), `releases/${second}`)
   assert.equal((await ask(s.home)).root, join(s.home, 'releases', second), 'the Host answers from the previous release')
 
+  const erring = commit(s.origin, 'error-serve')
+  const refused = await launchdUpdate(s)
+  assert.equal(refused.status, 1, refused.stderr)
+  assert.match(refused.stderr, new RegExp(`did not come up on ${erring}; the update is back on ${second}, and current names ${second} and the Host answers on it`))
+  assert.equal(current(s.home), `releases/${second}`)
+  assert.equal((await ask(s.home)).root, join(s.home, 'releases', second))
+
   assert.deepEqual(launchctlCalls(s.home), ['print system/system-host'], 'nothing that needs root was asked')
   assert.equal(existsSync(join(s.home, 'systemctl.log')), false)
 })
@@ -501,12 +509,55 @@ test('an update that could not restart the Host going back names the release tha
   assert.equal(current(s.home), `releases/${s.first}`)
   assert.equal((await ask(s.home)).root, join(s.home, 'releases', second))
 
+  // The Host that stays on a release which answers with an error: the last ask does not replace the message.
+  const erring = commit(s.origin, 'error-serve')
+  silence(s, '1.[!1] 1.??* 2.*')
+  const errs = await launchdUpdate(s)
+  assert.equal(errs.status, 1, errs.stderr)
+  assert.match(errs.stderr, new RegExp(`could not be confirmed on ${erring}; current names ${second} and the Host does not answer on it; `))
+  assert.equal(current(s.home), `releases/${second}`)
+
+  // The Host of the erring release is ended for one that answers, as an operator would.
+  process.kill(pid(s.home), 'SIGKILL')
+  await startHost(s, true)
   const hung = commit(s.origin, 'hang-serve')
   silence(s, '2.*')
   const hangs = await launchdUpdate(s)
   assert.equal(hangs.status, 1, hangs.stderr)
   assert.match(hangs.stderr, new RegExp(`could not be confirmed on ${hung}; current names ${second} and the Host does not answer on it; .*launchctl said: Could not find`))
   assert.equal(current(s.home), `releases/${second}`)
+})
+
+test('the wait for a restarted Host asks again after an error or a reply it cannot read, and its limit counts the time its asks take', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'system-wait-'))
+  let clock = 0
+  let asks = 0
+  const status = (ready: boolean) => ({ result: { ready, root: '/h/releases/new', pid: 4321, works: { running: 0 } } })
+  const replies: (object | string)[] = ['not JSON', { error: { code: -32601, message: 'unknown' } }, { error: { code: -32603, message: 'internal' } }, status(true)]
+  const host = createServer((socket) => socket.once('data', () => {
+    asks++
+    clock += 2000
+    const reply = replies.shift() ?? status(false)
+    socket.end(`${typeof reply === 'string' ? reply : JSON.stringify(reply)}\n`)
+  }))
+  t.after(() => {
+    host.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+  await new Promise<void>((listening) => host.listen(socketPath(home), listening))
+  const service = serviceFor('linux', {
+    capture: async () => ((clock += 1000), { code: 0, stdout: '4321\n', stderr: '', missing: false }),
+    run: () => assert.fail(),
+    signal: () => assert.fail(),
+    sleep: () => assert.fail(),
+  })
+  const wait = () => ready(service, home, '/h/releases/new', async (ms) => void (clock += ms), () => clock)
+
+  assert.equal(await wait(), true)
+  assert.equal(asks, 4)
+  clock = 0
+  assert.equal(await wait(), false)
+  assert.ok(clock >= 60_000 && clock <= 63_500, `the wait took ${clock} ms, one round is 3500 ms`)
 })
 
 test('under launchd a release that exits at start did not come up whatever the last print of the wait names; it is unconfirmed when that print fails or none names a process', async (t) => {
@@ -527,7 +578,8 @@ test('under launchd a release that exits at start did not come up whatever the l
       signal: () => assert.fail(),
       sleep: () => assert.fail(),
     })
-    const came = await ready(service, home, '/h/releases/new', async (ms) => void (waited += ms))
+    // A clock that stands still: only the sleeps count towards the limit, so the number of prints is exact.
+    const came = await ready(service, home, '/h/releases/new', async (ms) => void (waited += ms), () => 0)
     assert.equal(waited, 60_000, 'the print at 59.5 s was the last')
     return notUp({ service, commit: 'new', to: '/h/releases/old', came, back: true, status: undefined })
   }
