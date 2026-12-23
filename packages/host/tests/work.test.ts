@@ -13,6 +13,7 @@ import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempS
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
+import { DatabaseSync } from 'node:sqlite'
 import { test, type TestContext } from 'node:test'
 import { isDeepStrictEqual } from 'node:util'
 import { ApiError, everyWork, type Result } from '@system/api'
@@ -1387,6 +1388,21 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   assert.deepEqual(JSON.parse((await call(socketPath(restored), 'artifact.read', { artifact: view.task })).text).title, 'Add sum first.')
 })
 
+type StoredRecord = { events: ({ type: string; at: string } & Record<string, unknown>)[] }
+function inStore<T>(home: string, use: (store: DatabaseSync) => T): T {
+  const store = new DatabaseSync(join(home, 'state.sqlite'))
+  try { return use(store) } finally { store.close() }
+}
+const storedRecord = (home: string, work: string) => inStore(home, (store) => JSON.parse(String(store.prepare('SELECT value FROM u_system_work_work WHERE key = ?').get(work)!.value)) as StoredRecord)
+const storeRecord = (home: string, work: string, record: StoredRecord) => inStore(home, (store) => void assert.equal(store.prepare('UPDATE u_system_work_work SET value = ? WHERE key = ?').run(JSON.stringify(record), work).changes, 1))
+/** Every object with one field more. The keys of `workflow.task` are the names of a Task's fields, so that map itself takes none. */
+function withLaterFields(value: unknown, names = false): unknown {
+  if (Array.isArray(value)) return value.map((one) => withLaterFields(one))
+  if (typeof value !== 'object' || value === null) return value
+  const fields = Object.entries(value).map(([key, one]) => [key, withLaterFields(one, key === 'task' && typeof one === 'object')])
+  return Object.fromEntries(names ? fields : [...fields, ['addedLater', 'kept']])
+}
+
 test('a Host opens the store of the previous release: its Works, Attempts, Verdicts and Artifacts read as that release answered, and the Work it left running goes on', { timeout: 300_000 }, async (t) => {
   const { home } = site(t, [{ ref: 'claude-code/3', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }], 1, true)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
@@ -1397,7 +1413,10 @@ test('a Host opens the store of the previous release: its Works, Attempts, Verdi
   const { ended, running, key, pullRequests, artifacts } = JSON.parse(readFileSync(join(store, 'expected.json'), 'utf8')) as { ended: View[]; running: View; key: string; pullRequests: object[]; artifacts: Record<string, { kind: string; text: string }> }
   // The stand-in `gh` holds the pull requests the release left, so that a view reads their state from it.
   updateState(join(home, 'github.json'), (state) => void (state.prs = pullRequests))
-  await serve(t, home)
+  // A newer release wrote fields that no schema here names, on each record, event and object of an ended and of the unfinished Work.
+  const written = [ended[0]!.id, running.id].map((id) => ({ id, record: withLaterFields(storedRecord(home, id)) as StoredRecord }))
+  for (const { id, record } of written) storeRecord(home, id, record)
+  const host = await serve(t, home)
 
   const listed = await everyWork((params) => call(socketPath(home), 'work.list', params))
   assert.deepEqual(listed.map((work) => work.id), [running, ...ended.toReversed()].map((work) => work.id), 'no Work is lost')
@@ -1416,6 +1435,20 @@ test('a Host opens the store of the previous release: its Works, Attempts, Verdi
     [[`${running.id}.synthesis.1`, 'cancelled', 'claude-code/2'], [`${running.id}.synthesis.2`, 'succeeded', 'claude-code/3']],
   ], 'what was finished is not done again')
   assert.equal((await call(socketPath(home), 'artifact.read', { artifact: view.result! })).text, artifacts[ended[2]!.result!]!.text, 'both choices were given the same text')
+
+  // What was read is written back with what the newer release added: the Work went on, and each old event is as it was.
+  host.kill('SIGTERM')
+  await exited(host)
+  for (const { id, record } of written) {
+    const after = storedRecord(home, id)
+    assert.deepEqual({ ...after, events: after.events.slice(0, record.events.length) }, record, id)
+  }
+  assert.ok(storedRecord(home, running.id).events.length > written[1]!.record.events.length, 'the unfinished Work was written again')
+
+  // An event of an unknown type is what an older release may not ignore.
+  const unknown = storedRecord(home, running.id)
+  storeRecord(home, running.id, { ...unknown, events: [...unknown.events, { type: 'later-event', at: unknown.events.at(-1)!.at }] })
+  await assert.rejects(serve(t, home), new RegExp(`the Host exited with 1: [^]*domain 'system_work': stored record '${running.id}' in table 'work' does not match its schema`))
 })
 
 test('a backup refuses a damaged attachment and a second run, keeps the newest n, and removes only what it made', { timeout: 300_000 }, async (t) => {
