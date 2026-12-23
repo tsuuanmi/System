@@ -124,11 +124,12 @@ system todo change --project <name> --id csv-export --remove true
 
 - The file must be there: without any work it is the line `items: []`
   ([Begin in a project](#begin-in-a-project)).
-- Everything that is not of the item stays byte for byte, and an edit by hand made
-  before the call is kept. A comment directly above an item is of that item: it moves
-  and is deleted with it. One directly under an item and farther in than its `-` is of that item too.
-  Leave an empty line around a comment that is of several.
-  A comment inside an item is lost with the field it stands in, when that is changed.
+- Everything that is not of the item stays byte for byte, except an empty line beside
+  its place, and an edit by hand made before the call is kept.
+- A comment directly above an item is of that item, as is one directly under it that is
+  farther in than its `-`: it moves and is deleted with it. Leave an empty line around
+  a comment that is of several. One inside an item is lost with the field it stands in,
+  when that is changed; in an item in braces, `{ ... }`, all are, when any field is.
 - A call cannot change a list whose items are written in brackets, `[{ ... }]`, and
   refuses a change that would break an item, as where one uses the anchor of
   another. It says so; change that by hand.

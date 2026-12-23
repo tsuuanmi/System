@@ -366,9 +366,8 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
       trên hai dòng
     note: "Anh nói: \\"đừng # xoá\\" ${'rất dài '.repeat(40)}"
     # still of folded
-
 `
-  const section = '  # ---- Later ----\n\n'
+  const section = '\n  # ---- Later ----\n\n'
   const quoted = `  - {title: 'Chữ ''trích'': có dấu', id: quoted, when: later} # flow\n`
   const literal = '  # about literal\n  -\n    id: literal\n    title: L\n    when: later\n    waiting: Why? # asked twice\n    works:\n      - w-0000000000000001 # by hand\n    note: |\n      # no comment\n\n        kept\n'
   const end = '\n# the end\n'
@@ -395,7 +394,7 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
 
   // An item takes the comment directly above it along; a comment with an empty line under it stays.
   change({ id: 'literal', before: 'folded' })
-  assert.equal(read(), head + changed + '\n' + shorter + section + done + '# the end\n')
+  assert.equal(read(), head + changed + '\n' + shorter + section + done + end)
   change({ id: 'literal', after: 'quoted' })
   assert.equal(read(), head + shorter + section + done + '\n' + changed + end)
   add({ id: 'last', title: 'L', when: 'never' })
@@ -409,19 +408,33 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
   change({ id: '123', remove: true })
   assert.equal(read(), 'items: [] # none\r\n# end\r\n')
 
-  // A comment that empty lines part from the items is of none, however far in it stands and also when the list becomes empty.
-  const flat = (id: string) => `- id: ${id}\n  title: T\n  when: now\n`
-  todo(home, 'repo', `items:\n${flat('a')}\n  # Later\n\n${flat('b')}`)
-  change({ id: 'a', after: 'b' })
-  assert.equal(read(), `items:\n  # Later\n\n${flat('b')}${flat('a')}\n`)
-  for (const id of ['a', 'b']) change({ id, remove: true })
+  // A comment that an empty line parts from the items is of none: whatever is added, moved and removed around it, also until the list is empty, it stays where it is.
+  const plain = (id: string, mark = '  ') => `${mark}- id: ${id}\n${mark}  title: T\n${mark}  when: now\n`
+  const steps = [
+    () => add({ id: 'n', title: 'T', when: 'now' }), () => change({ id: 'b', after: 'a' }), () => change({ id: 'b', before: 'a' }),
+    ...['b', 'a', 'n'].map((id) => () => change({ id, remove: true })),
+  ]
+  for (const eol of ['\n', '\r\n']) for (const mark of ['', '  ']) for (const far of ['  ', '      ']) {
+    const parts = [`${far}# One\n\n${far}# Two\n\n`, plain('a', mark), `\n${far}# Three\n\n`, plain('b', mark), `\n${far}# Four\n`]
+    for (const first of steps) for (const second of steps) {
+      todo(home, 'repo', `items:\n${parts.join('')}`.replaceAll('\n', eol))
+      for (const step of [first, second, ...steps.slice(3), steps[0]!]) try { step() } catch (error) { assert.equal((error as { code: string }).code, step === steps[0] ? 'refused' : 'not_found') }
+      assert.deepEqual([...read().matchAll(/# (\w+)|- id: (\w)/g)].map(([, comment, id]) => comment ?? id).filter((one) => one !== 'n'), ['One', 'Two', 'Three', 'Four'])
+      change({ id: 'n', remove: true })
+      assert.equal(read().match(/#/g)!.length, 4)
+    }
+  }
+  todo(home, 'repo', 'items:\n  # Of the list:\n  [] # none\n      # under\n')
   add({ id: 'c', title: 'T', when: 'now' })
-  assert.equal(read(), 'items:\n  # Later\n\n  - id: c\n    title: T\n    when: now\n')
-
-  todo(home, 'repo', 'items:\n  # Of the list:\n  []\n')
-  add({ id: 'c', title: 'T', when: 'now' })
+  assert.equal(read(), `items:\n  # Of the list:\n  # none\n\n${plain('c')}\n      # under\n`)
   change({ id: 'c', remove: true })
-  assert.equal(read(), 'items: []\n  # Of the list:\n\n')
+  assert.equal(read(), 'items:\n  # Of the list:\n  # none\n\n  []\n\n      # under\n')
+  todo(home, 'repo', 'items:\n  # Of the list\n  []\n')
+  add({ id: 'c', title: 'T', when: 'now' })
+  assert.equal(read(), `items:\n  # Of the list\n\n${plain('c')}`)
+  // Such a text would be written in a form that no field can follow.
+  add({ id: 'd', title: 'T', when: 'now', note: 'x\n\n' })
+  change({ id: 'd', waiting: 'Why?' })
 
   // An empty line between all items stands beside a new one too.
   const one = (id: string) => `  - id: ${id}\n    title: T\n    when: now\n`
