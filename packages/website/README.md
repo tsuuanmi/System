@@ -364,7 +364,8 @@ full and ends at that time. The website names no time zone; Attempts of 2026-12-
 showed it is UTC+8. A time written another way, past or more than 31 days away gives
 `quota` without a reading. A turn sent too soon after others gets a stream that holds
 only the hint "Messages too frequent", with the same `rate_limit_reached` (seen
-2026-12-22) and no reset: it reports `overloaded`, so the Account rests for 10 minutes.
+2026-12-22) and no reset: it reports `overloaded`, so the Account
+[rests](../work/README.md#how-long-an-account-rests).
 The model the
 stream reports is recorded (`default` in every mode on 2026-12-21). The web
 client's `expert` model is not a mode here: a turn that asked for it was answered
@@ -453,7 +454,7 @@ when no newer event restarted the quiet and no other reply is still being writte
 A refused login (`auth error`, gateway status 401 or 403) reports `signed-out`.
 A gateway status 429 reports the Account's limit as `quota`, except the one `muse-cli` makes when the
 gateway refuses its connection ("Muse's gateway refused the WebSocket connection (HTTP 429)."): that
-is no limit, and reports `overloaded`, so the Account rests 10 minutes. A failure that says the service did
+is no limit, and reports `overloaded`, so the Account [rests](../work/README.md#how-long-an-account-rests). A failure that says the service did
 not answer reports `overloaded`: no reply in time, a reply still being written when the
 wait ends, no report, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
 run. Each hands the step to another Worker that offers it, such as a

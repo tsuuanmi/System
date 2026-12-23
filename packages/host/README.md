@@ -233,22 +233,26 @@ client reads it, the [read-only mode](../mcp/README.md#read-only-mode) included.
 token stored while the Host serves is used by the next Attempt of an Account that
 takes steps.
 
-A login renewed under the same credential name clears no mark: the Host goes on
-believing what it [learned of the Account](../work/README.md#routing), and an edit of
-another Account keeps it.
+A login renewed under the same credential name ends a `signed-out` mark at the next step
+routed, without an edit and without a restart. The exception is Claude Code on your own login, whose login the Host does
+not read: its mark ends with its rest or at a restart of the Host. The Host goes on believing the other
+marks it [learned of the Account](../work/README.md#how-long-an-account-rests), and an
+edit of another Account keeps them.
 
 | Mark | Believed | The Account is asked or tried again |
 | --- | --- | --- |
-| `signed-out` | 10 minutes | By the first step routed to it after that. |
-| `over` (out of quota) | 30 minutes, or until its window resets if that is sooner | By the first step routed to it after that. |
-| `over`, of a Worker that cannot say its quota (the website rows, and Claude Code on your own login) | Until its window resets: 5 hours when the service gave none | By the first step routed to it after that. |
+| `signed-out` | Until its login changes (not seen for Claude Code on your own login), or its [rest](../work/README.md#how-long-an-account-rests) ends if that is sooner | By the first step routed to it after that. |
+| `resting` (an overloaded answer) | Until its rest ends | By the first step routed to it after that. |
+| `over` (out of quota) | 30 minutes, or until its window resets or its rest ends if that is sooner | By the first step routed to it after that. |
+| `over`, of a Worker that cannot say its quota (the website rows, and Claude Code on your own login) | Until its window resets, or its rest ends when the service gave no reset | By the first step routed to it after that. |
 
 Meanwhile a step goes to another capable Account, or waits while one is busy or
 [back within the hour](../work/README.md#waiting-for-a-worker-to-be-back). With
 none left the step fails, and a failed step ends its Work unless a pool can go on
 without it. To clear the mark sooner, remove the Account from its row and add it
 back, as two edits: save the removal, see that `system worker list` no longer names
-the Account, then save it again. A Host restart clears these marks too.
+the Account, then save it again. A Host restart clears `signed-out` and `over` too, and
+keeps `resting`.
 
 The Host stops the Schedules and waits for their pending admissions before it replaces
 the `schedule` row. The Workers of a Worker row are
