@@ -2,11 +2,11 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
-import { git, type GitTree } from '@system/git'
+import { addWorktree, git, type GitTree } from '@system/git'
 import type { WorkerRequest, WorkerResult } from '@system/work'
 import { engineeringWorkers } from '../src/engineering.ts'
 import { bootTree, makeRepo, type Tree } from './support/index.ts'
@@ -244,4 +244,16 @@ test('a command and what it started end before the step answers, also when the A
   assert.deepEqual([failed.status, failed.reason, failed.runs], ['failed', 'the service lost the command', false], 'nothing runs after waiting failed')
   await assertCleaned(repository)
   await assertCleaned(failing.repository)
+})
+
+test('the settlement of an Attempt that an earlier Host left removes its scratch directory, and its registration in the repository it is given', async t => {
+  const { repository, trees } = await repoWith(t, JSON.stringify(caseOf()))
+  for (const worker of engineeringWorkers(tree.subprocess).filter(({ ref }) => ref !== 'engineering/verdict')) {
+    const attempt = `w-${RUN}.left.${++attempts}`
+    const scratch = join(tmp, `system-case-${attempt}`)
+    mkdirSync(scratch)
+    await addWorktree(repository, join(scratch, 'work'), trees[0]!.commit)
+    assert.equal(await worker.settle!(attempt, repository), true)
+    await assertCleaned(repository)
+  }
 })

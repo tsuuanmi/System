@@ -332,7 +332,8 @@ out or already tried) still fail the step.
 After a restart, a recorded running Worker Attempt remains running and counts
 against the Slots and its login's limit; a Check Attempt counts against `checks`.
 The controller asks the
-Worker with the recorded `ref`, or the Check runner, to `settle(attempt)`. A missing
+Worker with the recorded `ref`, or the Check runner, to `settle(attempt, repository)`, with the repository its
+record names as the one the Work changes, or else as the one its text steps read, if any. A missing
 port or method, `false`, or an exception leaves it unconfirmed. It asks at startup,
 port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
 Attempt remains. There is no manual release. Only `true` records it lost and releases

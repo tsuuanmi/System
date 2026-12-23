@@ -147,7 +147,7 @@ async function end(handle: SubprocessHandle, attempt: string): Promise<boolean> 
 
 async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 'measure' | 'faults', request: WorkerRequest): Promise<WorkerResult> {
   const { base, found, since, until } = await readSubject(request)
-  const scratch = makeScratch('case', request.attempt, base.repository)
+  const scratch = makeScratch('case', request.attempt)
   const worktree = join(scratch, 'work')
   try {
     for (const name of ['home', 'tmp']) mkdirSync(join(scratch, name))
@@ -233,7 +233,7 @@ async function judge(request: WorkerRequest): Promise<WorkerResult> {
 export function engineeringWorkers(subprocess: SubprocessRuntime, limitMs = COMMAND_MS): Worker[] {
   return (['measure', 'faults', 'verdict'] as const).map(mode => ({
     ref: `engineering/${mode}`, runtime: 'engineering', capabilities: [`engineering.${mode}`, 'tier.economy', 'tier.standard', 'tier.frontier'],
-    settle: attempt => settleScratch('case', attempt),
+    settle: (attempt, repository) => settleScratch('case', attempt, repository),
     async run(request) {
       try {
         request.signal.throwIfAborted()

@@ -12,7 +12,7 @@ import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { git } from '@system/git'
+import { addWorktree, git } from '@system/git'
 import type { Check, CheckRequest } from '@system/work'
 import { checkRunner } from '../src/checks.ts'
 import { ContainmentError, toolchainRoots } from '../src/contain.ts'
@@ -60,8 +60,8 @@ const spawnPgrep = (pattern: string): string => {
 /** How many processes have exactly this command line. */
 const running = (command: string) => Number(spawnSync('pgrep', ['-fxc', command], { encoding: 'utf8' }).stdout)
 /** Nothing of a run is left: no scratch directory, and the repository has only its own worktree. */
-async function assertCleaned(repository: string, when: string): Promise<void> {
-  assert.deepEqual(scratches(), [], when)
+async function assertCleaned(repository: string, when: string, others: string[] = []): Promise<void> {
+  assert.deepEqual(scratches(), others, when)
   assert.equal((await worktrees(repository)).length, 1, when)
 }
 
@@ -127,7 +127,7 @@ test("an abort during the run stops the command, rejects and cleans up; with the
   assert.ok(existsSync(cleaned), 'the command was told to stop, and had time')
 })
 
-test('settling one Attempt removes its scratch directory and checkout, and leaves those of another running Check alone', async (t) => {
+test('settling one Attempt ends its Check, whose run then removes its scratch directory and checkout, and leaves those of another running Check alone', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const controller = new AbortController()
   const checker = checkRunner({}, { subprocess: tree.subprocess })
@@ -164,13 +164,14 @@ test('a file of the checkout that cannot be deleted is reported, and the registr
   assert.equal((await worktrees(repository)).length, 1)
 })
 
-test('settlement follows no link in the place of the scratch directory, and waits for no fifo in the place of its file `repository`', (t) => {
-  // In a process of its own: a Host that opens the fifo stops as a whole, and only a limit from outside ends it.
-  const settle = (attempt: string) => {
-    const code = `const { checkRunner } = await import(${JSON.stringify(new URL('../src/checks.ts', import.meta.url).href)}); console.log(await checkRunner({}, {}).settle(${JSON.stringify(attempt)}))`
-    const { status, stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+test('settlement follows no link in the place of the scratch directory, runs git in the repository it is given and in none a file there names, and does not wait for one that never answers', async (t) => {
+  // In a process of its own, with a limit from outside: git that waits for ever would keep this one too. `timeout` ends that git with it.
+  const settling = (module: string, call: string) => {
+    const code = `const { checkRunner, settleScratch } = await import(${JSON.stringify(new URL(`../src/${module}.ts`, import.meta.url).href)}); console.log(await ${call})`
+    const { status, stdout, stderr } = spawnSync('timeout', ['-s', 'KILL', '60', process.execPath, '--input-type=module', '-e', code], { encoding: 'utf8' })
     return { status, stdout, stderr }
   }
+  const settle = (...given: string[]) => settling('checks', `checkRunner({}, {}).settle(...${JSON.stringify(given)})`)
   const linked = `a-${RUN}.3`
   const target = mkdtempSync(join(tmp, 'target-'))
   const file = join(target, 'work', 'file')
@@ -185,13 +186,53 @@ test('settlement follows no link in the place of the scratch directory, and wait
   assert.ok(lstatSync(link).isSymbolicLink())
   assert.ok(left.stderr.includes(link), 'the link is reported')
 
-  const piped = `a-${RUN}.4`
-  const scratch = join(tmp, `system-check-${piped}`)
-  mkdirSync(scratch)
+  // Git waits for ever in a repository whose HEAD is a fifo.
+  const silent = mkdtempSync(join(tmp, 'silent-'))
+  await git(silent, ['init', '--quiet'])
+  rmSync(join(silent, '.git', 'HEAD'))
+  execFileSync('mkfifo', [join(silent, '.git', 'HEAD')])
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const named = `a-${RUN}.4`
+  const scratch = join(tmp, `system-check-${named}`)
   t.after(() => rmSync(scratch, { recursive: true, force: true }))
-  execFileSync('mkfifo', [join(scratch, 'repository')])
-  assert.deepEqual(settle(piped), { status: 0, stdout: 'true\n', stderr: '' })
-  assert.ok(!existsSync(scratch))
+  mkdirSync(scratch)
+  await addWorktree(repository, join(scratch, 'work'), trees[0]!.commit)
+  writeFileSync(join(scratch, 'repository'), silent)
+  assert.deepEqual(settle(named, repository), { status: 0, stdout: 'true\n', stderr: '' })
+  await assertCleaned(repository, 'after settlement', [basename(link)])
+
+  mkdirSync(scratch)
+  const late = settling('scratch', `settleScratch('check', ${JSON.stringify(named)}, ${JSON.stringify(silent)}, 500)`)
+  assert.deepEqual([late.status, late.stdout, existsSync(scratch)], [0, 'true\n', false])
+  assert.match(late.stderr, /took longer than 0\.5 s/)
+})
+
+test('a command that deletes its scratch directory, or moves it and puts a link there, keeps its result and leaves no registration, and nothing behind the link is changed', async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  // Git records the real path of a checkout, and cannot find it by another one once the directory is gone.
+  const alias = join(tmp, 'alias')
+  symlinkSync(tmp, alias)
+  process.env.TMPDIR = alias
+  const moved = join(tmp, 'moved')
+  const attempts = [`a-${RUN}.5`, `a-${RUN}.6`] as const
+  const link = join(alias, `system-check-${attempts[1]}`)
+  t.after(() => {
+    process.env.TMPDIR = tmp
+    for (const path of [link, alias, moved]) rmSync(path, { recursive: true, force: true })
+  })
+  const reported: string[] = []
+  t.mock.method(process.stderr, 'write', (text: string) => (reported.push(text), true))
+  const run = async (attempt: string, command: string) => {
+    const { exitCode } = await checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, check(`s=$(dirname "$PWD"); cd /; ${command}`), undefined, attempt))
+    return [exitCode, (await worktrees(repository)).length]
+  }
+  assert.deepEqual(await run(attempts[0], 'rm -rf "$s"'), [0, 1])
+  assert.equal(reported.length, 0, 'nothing was left')
+  assert.deepEqual(await run(attempts[1], `chmod 400 "$s/work/a.txt" && mv "$s" ${moved} && ln -s ${moved} "$s"`), [0, 1])
+  assert.equal(lstatSync(join(moved, 'work', 'a.txt'), { throwIfNoEntry: false })?.mode.toString(8), '100400', 'what the link leads to is as it was')
+  assert.ok(lstatSync(link).isSymbolicLink())
+  assert.equal(reported.length, 1)
+  assert.ok(reported[0]!.includes(link), 'the link is reported')
 })
 
 test('what outlives a Check command has the whole grace of its group to end before it is terminated', async (t) => {

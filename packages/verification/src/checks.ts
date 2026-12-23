@@ -157,7 +157,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
     const { subject, check, signal } = request
     const attemptEnv = { [ATTEMPT_ENV]: request.attempt }
     signal.throwIfAborted()
-    const scratch = makeScratch('check', request.attempt, subject.repository)
+    const scratch = makeScratch('check', request.attempt)
     const worktree = join(scratch, 'work')
     const home = join(scratch, 'home')
     const begun = join(scratch, 'begun')
@@ -236,7 +236,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
     }
   }
 
-  return { run, settle: attempt => settleScratch('check', attempt) }
+  return { run, settle: (attempt, repository) => settleScratch('check', attempt, repository) }
 }
 
 export function apply(ctx: Context, config: unknown): void {

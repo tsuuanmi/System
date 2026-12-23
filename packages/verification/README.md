@@ -250,6 +250,8 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    the reason of the Attempt reads `exit status 137, as of a command ended by SIGKILL`. A command that exits with such a
    status by itself reads the same. `signal` is set only when the signal reached bubblewrap itself.
 5. Removes the worktree (and its registration) and the scratch directory, also after a failure or an abort.
+   The registration goes too when the command deleted or replaced the scratch directory; that changes no result, and
+   [what is in its place](#settlement-after-a-restart) is left and reported on stderr.
    After a Host was killed, the next one [removes them](#settlement-after-a-restart). With the sandbox off a run puts
    nothing of its own in the operator's `HOME`, however it ends. An abort of
    `request.signal` stops the command and rejects with the signal's reason. A checkout that fails or a containment that
@@ -377,7 +379,7 @@ Not verified: other bubblewrap versions, other kernels, a setuid bubblewrap, a C
 
 Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by
 its children. Quota reads carry no Attempt mark. The ports implement
-`settle(attempt)` using the shared helper in `work/src/processes.ts`: scan this
+`settle(attempt, repository?)` using the shared helper in `work/src/processes.ts`: scan this
 user's `/proc/<pid>/environ`, send TERM to marked processes, then KILL after a
 one-second grace, and confirm only when a fresh scan finds none. However long a
 scan takes, a process that outlives its KILL is reported as remaining only by a
@@ -393,10 +395,12 @@ registration in the repository, and the scratch directory, which is named by the
 touched. What cannot be removed is reported on stderr and does not keep the Attempt. When files of the checkout cannot be
 deleted, the registration is removed all the same, and they stay in the scratch directory under `left-<random>`.
 
-A command can write in its scratch directory, so its removal checks what is there. Anything in the place of the scratch
-directory but a directory of the Host's own user, such as a link, is left as it is and reported. The repository is read from
-the file `repository` in it, only when that is a regular file of at most 4096 bytes; without it the directory is
-removed and the registration stays.
+A command can write in its scratch directory, so no file there says where the Host runs git: `repository` is the one the
+Work records, passed by the Work Controller. Without it the directory is removed and no git runs. Git has 30 seconds to
+remove the registration; when it fails or takes longer, that is reported and the rest is removed. The registration goes
+also when the scratch directory is gone. Anything in its place but a directory of the Host's own user, such as a link, is
+left as it is and reported. It is renamed while git runs, because git would delete a checkout behind a link; when
+it cannot be renamed, no git runs and the registration stays.
 
 ### Known limits
 
