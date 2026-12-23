@@ -19,7 +19,7 @@ flowchart LR
     Hold --> Review
 ```
 
-Where useful, System should surface a next step the operator did not think to request: a question supported by the evidence already collected, a check that could disprove it, and a limit on cost or time. Sometimes the useful answer is that there is nothing to pursue. A suggestion is not permission to launch new work.
+Where useful, System should surface a next step the operator did not think to request: a question supported by the evidence already collected, a check that could disprove it, and a limit on cost or time. Sometimes the useful answer is that there is nothing to pursue. A suggestion is not permission to launch new work; the one exception is [the findings loop](../decisions/ADR-0003-host-and-caller.md#the-findings-loop).
 
 ## Reference point
 

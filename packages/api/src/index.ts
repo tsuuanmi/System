@@ -266,6 +266,8 @@ const todoResult = z.object({
   removed: z.literal(true).optional(),
 }).strict()
 
+const sandboxState = z.enum(['on', 'off', 'unknown'])
+
 export const operations = {
   status: operation({
     summary:
@@ -284,6 +286,8 @@ export const operations = {
         /** Attempts of an earlier Host not confirmed stopped. */
         unconfirmed: cutList(z.string()),
         notMounted: cutList(z.string()),
+        /** Whether each of these rows that is mounted runs with its sandbox on now; unknown where another plugin has its place. */
+        sandbox: z.object({ 'claude-code': sandboxState, codex: sandboxState, checks: sandboxState }).partial().strict(),
         settings: z.object({ pendingRestart: cutList(z.string()), reason: z.string().optional() }).strict(),
       }).strict(),
       /** Oldest first. */
@@ -505,7 +509,7 @@ export const operations = {
   }),
   'worker.list': operation({
     summary:
-      'List the Workers ready on this Host, each with what it can do, its state (headroom, blind, over the quota ceiling, signed out, or resting after an overloaded answer), the last quota reading and, when over or resting, until when.',
+      'List the Workers ready on this Host, each with what it can do, its state (headroom, blind, over the quota ceiling, signed out, or resting for 10 minutes), the last quota reading and, when over or resting, until when.',
     read: true,
     params: z.object({}).strict(),
     result: z

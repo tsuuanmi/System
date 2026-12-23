@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
-import { fold, nextMove, recordSchema, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
+import { fold, nextMove, nextMoves, readySince, recordSchema, workflowSchema, type Admitted, type WorkEvent, type WorkRecord } from '../src/record.ts'
 import { expandPools, parseWorkflow, workflows } from '../src/workflows.ts'
 import { failureClass } from '../src/report.ts'
 
@@ -42,9 +42,9 @@ test('each point of a development Work has exactly one next move', () => {
   assert.match(instructions ?? '', /^Write the test first/)
   const implement = { kind: 'worker', step: 'implement', capabilities: ['develop.implement'], instructions }
   assert.deepEqual(move(), { ...implement, attempt: 'w.implement.1', tried: [] })
-  // A Worker that was out of quota leaves the step open for another one; any other failure ends the Work.
+  // A Worker that was out of quota leaves the step open, for another one or for itself once more; any other failure ends the Work.
   const away: Later = { type: 'observed', at, step: 'implement', attempt: 'w.implement.1', status: 'failed', reason: 'out of quota', unavailable: 'quota' }
-  assert.deepEqual(move(dispatched('implement'), away), { ...implement, attempt: 'w.implement.2', tried: ['claude-code/1'] })
+  assert.deepEqual(move(dispatched('implement'), away), { ...implement, attempt: 'w.implement.2', tried: [] })
   assert.deepEqual(move(dispatched('implement'), { ...away, unavailable: undefined }), { kind: 'finish', status: 'failed', reason: 'step implement failed: out of quota' })
   assert.deepEqual(move(dispatched('implement')), { kind: 'wait', step: 'implement' })
   assert.deepEqual(move(dispatched('implement'), observed), { kind: 'check', step: 'check', attempt: 'w.check.1', subject: change })
@@ -149,6 +149,18 @@ test('a prose record carries outputs and ordered reads, then finishes without in
   assert.equal(fold(recordSchema.parse({ id: 'w', events: [admitted] })).view.project, undefined, 'records without a Project still read')
 })
 
+test('a step is ready since the last text it reads was there, whatever its own Attempts and other steps did', () => {
+  const first: Admitted = { type: 'admitted', at: '1', key: 'p', request: 'p', workflow: expandPools(workflows.brainstorm!, () => []), task: 'task' }
+  const ran = (step: string, number: number, times: [string, string], over: object = { status: 'succeeded', output: 'text' }): Later[] => [
+    { type: 'dispatched', at: times[0], step, attempt: `w.${step}.${number}`, worker: 'a/1' },
+    { type: 'observed', at: times[1], step, attempt: `w.${step}.${number}`, ...over } as Later,
+  ]
+  const away = { status: 'failed', unavailable: 'overloaded' }
+  const events = [...ran('idea-b', 1, ['2', '3'], away), ...ran('idea-a', 1, ['4', '5'])]
+  assert.equal(readySince({ id: 'w', events: [first, ...events] }, 'idea-b'), '1')
+  assert.equal(readySince({ id: 'w', events: [first, ...events, ...ran('idea-b', 2, ['6', '7']), ...ran('synthesis', 1, ['8', '9'], away)] }, 'synthesis'), '7')
+})
+
 test('a stored research version 4 keeps its expanded steps, instructions and result', () => {
   const pinned = JSON.parse(readFileSync(new URL('./fixtures/research-v4.json', import.meta.url), 'utf8'))
   const record = recordSchema.parse({ id: 'w', events: [{ type: 'admitted', at, key: 'r', request: 'r', task: 'task', workflow: pinned }] })
@@ -207,6 +219,22 @@ test('a synthesis whose quotations step fails is asked once more, and only once'
     { type: 'attempt-lost', at, step: 'quotations', attempt: `w.quotations.${number}` },
   ])
   assert.deepEqual(asked(...again, ...lost), { kind: 'finish', status: 'failed', reason: 'the Host stopped while the Attempt was running' })
+
+  // In a pool, a step abandoned for want of a Worker after that first failure stays failed, and no Worker is asked again.
+  const pooled = (min: number): Admitted => ({ ...first, workflow: expandPools(parseWorkflow(fileText('pooled', [
+    { id: 'lanes', kind: 'pool', min, steps: [
+      { id: 'report', kind: 'worker', capability: 'x.report', produces: 'text' },
+      { id: 'quotes', kind: 'worker', capability: 'citations.quote', produces: 'text', reads: ['report'] },
+    ] },
+    { id: 'end', kind: 'worker', capability: 'x.end', produces: 'text', reads: ['lanes'] },
+  ]), '/w/pooled.yml'), () => ['a/1', 'b/1'].map(account => ({ account, provider: account.split('/')[0]! })), 2) })
+  const resting: Later[] = [{ type: 'dispatched', at, step: 'lanes-1.quotes', attempt: 'w.lanes-1.quotes.2', worker: 'q/1' }, { type: 'observed', at, step: 'lanes-1.quotes', attempt: 'w.lanes-1.quotes.2', status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' }]
+  const failedOnce = [...['lanes-1.report', 'lanes-2.report', 'lanes-2.quotes'].flatMap((step) => ran(step, 1, `${step}/1`)), ...ran('lanes-1.quotes', 1, 'q/1', 'failed'), ...ran('lanes-1.report', 2, 'a/1'), ...resting]
+  const moves = (min: number, ...events: Later[]) => nextMoves(fold({ id: 'w', events: [pooled(min), ...failedOnce, ...events] })).map((move) => move.kind === 'worker' ? { step: move.step, tried: move.tried } : move)
+  assert.deepEqual(moves(1), [{ step: 'lanes-1.quotes', tried: ['q/1'] }])
+  const abandoned: Later = { type: 'abandoned', at, step: 'lanes-1.quotes', reason: 'no Worker is left' }
+  assert.deepEqual(moves(1, abandoned), [{ step: 'end', tried: [] }])
+  assert.deepEqual(moves(2, abandoned), [{ kind: 'finish', status: 'failed', reason: 'step lanes-1.quotes failed: no Worker is left; the pool lanes needs 2 reports and has 1' }])
 
   // A step that reads nothing has no text to ask for again.
   const alone = workflowSchema.parse({ id: 'quote', version: 1, steps: [{ id: 'quotations', kind: 'worker', capability: 'citations.quote', produces: 'text' }] })
