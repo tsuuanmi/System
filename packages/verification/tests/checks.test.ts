@@ -8,7 +8,8 @@ import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
-import { homedir, userInfo } from 'node:os'
+import { syncBuiltinESMExports } from 'node:module'
+import os, { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -189,6 +190,21 @@ test("reads: the operator's home, the Host home, the runtime directory and a hid
   assert.equal(hidden, 'bin\nopen\n', 'the secret is gone; only the directories bound back are there')
   assert.equal(bound, 'readable-text')
   assert.equal(elsewhere, '', 'a directory outside the system directories is hidden without being named')
+
+  // Those homes lie in directories that are hidden for every Check. In a system directory, which stays in view, only their own
+  // denial hides them. The test cannot make one there, so two that every machine has stand for them.
+  const [inUse, operator] = ['/usr/share', '/etc/pam.d']
+  for (const path of [inUse, operator]) assert.ok(readdirSync(path).length > 0, path)
+  process.env.DSH_HOME = inUse
+  const account = userInfo()
+  t.mock.method(os, 'userInfo', () => ({ ...account, homedir: operator }))
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+  const system = await runner().run(request(trees[0]!, check(`ls -A ${inUse}; echo ---; ls -A ${operator}`)))
+  assert.deepEqual([system.exitCode, system.stdout], [0, '---\n'], "the Host home and the operator's home are hidden wherever they are")
 })
 
 test('writes: only the checkout, its HOME and a writable path the row names; the repository is read-only, and git works in the checkout', async (t) => {
@@ -308,9 +324,14 @@ test('the shared network keeps name resolution, the loopback address and abstrac
   const abstract = `\0system-test-${RUN}`
   await listen(t, abstract)
   const { port } = await listen(t, 0) as AddressInfo
-  const command = check(`${connects([port, abstract])}; tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | sort | head -c 200 >&2; cat /etc/resolv.conf`)
+  // A sandbox around this test can hide the file, and then there is no name resolution to keep.
+  let resolver: string | undefined
+  try {
+    resolver = readFileSync('/etc/resolv.conf', 'utf8')
+  } catch {}
+  const command = check(`${connects([port, abstract])}; tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | sort | head -c 200 >&2${resolver === undefined ? '' : '; cat /etc/resolv.conf'}`)
   const shared = await runner().run(request(trees[0]!, command))
-  assert.equal(shared.stdout, `[true,true]\n${readFileSync('/etc/resolv.conf', 'utf8')}`)
+  assert.equal(shared.stdout, `[true,true]\n${resolver ?? ''}`)
   const own = await runner({ network: false }).run(request(trees[0]!, command))
   assert.equal(own.stdout.split('\n')[0], '[false,false]')
   assert.equal(own.stderr.trim(), 'lo')

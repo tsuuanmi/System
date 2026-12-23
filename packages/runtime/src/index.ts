@@ -196,7 +196,8 @@ export function hostHomes(): string[] {
  */
 export const SOCKET_DIRECTORIES = ['/run', join(homedir(), '.docker', 'run'), join(homedir(), '.docker', 'desktop')]
 
-const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
+/** Whether `path` is `directory` or lies in it, as written. */
+export const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
 
 /** The path without symlinks; as written where nothing can be resolved, such as a directory that does not exist. */
 function resolved(path: string): string {

@@ -22,7 +22,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 const gh = (args: string[]): Promise<string> => ghRun(['pr', ...args])
 
 /** With `limitMs`, a `gh` that has not answered by then is killed and the error says so. */
-async function ghRun(args: string[], input?: string, limitMs?: number): Promise<string> {
+export async function ghRun(args: string[], input?: string, limitMs?: number): Promise<string> {
   try {
     const call = run('gh', args, { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: limitMs ?? 20_000, killSignal: limitMs === undefined ? 'SIGTERM' : 'SIGKILL', maxBuffer: 4 * 1024 * 1024 })
     // A `gh` that exits before it reads closes the pipe: the write then fails with EPIPE, and the exit status is the answer.

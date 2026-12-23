@@ -91,8 +91,8 @@ test('with 300 ended Works, 40 failed for different reasons and the others not p
     todo(home, `p${n}`, JSON.stringify({ items: Array.from({ length: 30 }, (_, i) => ({ id: `${i}-${'x'.repeat(100)}`, title: long, when: 'w'.repeat(100), ...(i < 20 ? {} : { waiting: long }) })) }))
   }
   for (const [n, repository] of repositories.entries()) repositoryAt(join(home, 'repositories', `${n}`), repository)
-  const pull = (n: number) => ({ number: 1000 + n, title: long, url: `https://github.com/test/project/pull/${1000 + n}`, state: 'OPEN', isDraft: false })
-  const github = githubOf(t, home, { repositories, prs: Array.from({ length: 100 }, (_, n) => pull(n)) })
+  const pulls = (from: number, to: number) => repositories.flatMap((repository) => Array.from({ length: to - from }, (_, n) => ({ repository, number: 1000 + from + n, title: long, url: `https://github.com/${repository}/pull/${1000 + from + n}`, state: 'OPEN', isDraft: false })))
+  const github = githubOf(t, home, { repositories, prs: pulls(0, 100) })
 
   const answer = await answerOf(sources)
   const bytes = Buffer.byteLength(JSON.stringify(answer, null, 2))
@@ -115,7 +115,7 @@ test('with 300 ended Works, 40 failed for different reasons and the others not p
   for (const { text, omitted } of answer.operator.asked.items) assert.equal([...text!].length + omitted!, long.trim().length)
 
   // More are open than the call reads.
-  updateState(github, (state) => { for (let n = 100; n < 150; n++) state.prs.push(pull(n)) })
+  updateState(github, (state) => { state.prs.push(...pulls(100, 150)) })
   const { items: [first] } = (await answerOf(sources)).pullRequests
   assert.deepEqual([first!.open!.omitted, first!.open!.atLeast], [98, true], 'the number left out is a lower bound')
 })

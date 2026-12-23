@@ -4,13 +4,13 @@
  * real git repository.
  */
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, randomInt } from 'node:crypto'
 import { createServer } from 'node:http'
 import { connect as socketConnect, type AddressInfo } from 'node:net'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test, type TestContext } from 'node:test'
 import { ApiError, everyWork, type Result } from '@system/api'
@@ -355,34 +355,53 @@ test('a home has one Host: a second one does not start, and SIGTERM stops the fi
 
 test('host scratch serves only the Accounts named, on a home and a repository of its own, admits the Works allowed and leaves nothing behind', { timeout: 300_000 }, async (t) => {
   const account = (n: number) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })
-  const { home, repo } = site(t, [account(2), account(3)])
+  const { dir, home, repo } = site(t, [account(2), account(3)])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_2: stand-in\n', { mode: 0o600 })
   mkdirSync(join(home, 'accounts', 'claude-code', '2'), { recursive: true })
   writeFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'kept')
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   const schedules = [{ name: 'watch', project: 'repo', workflow: 'research', at: '*-*-* *:*:00' }]
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'schedule', config: { schedules } }]))
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'schedule', config: { schedules } }].map((row) => (row.id === 'claude-code' ? { ...row, config: { ...row.config, sandbox: true } } : row))))
+  // A user ID of six digits, the longest the root allows for, that nobody has here: the sandbox names a directory for it.
+  let uid: number
+  do uid = randomInt(100_000, 1_000_000)
+  while (existsSync(`/tmp/claude-${uid}`))
+  t.after(() => rmSync(`/tmp/claude-${uid}`, { recursive: true, force: true }))
+  const asUser = ['--import', `data:text/javascript,process.getuid = () => ${uid}`]
+  // Not the test's own temporary directory, which can be too long for the sandbox.
+  const temp = process.env.TMPDIR
+  t.after(() => {
+    if (temp === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = temp
+  })
+  process.env.TMPDIR = '/var/tmp'
 
   const unknown = spawnSync(process.execPath, [launcher, 'scratch', '--accounts', 'claude-code/9'], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
   assert.deepEqual([unknown.status, unknown.stderr], [1, 'host scratch: the settings list no Account claude-code/9; they list claude-code/2, claude-code/3, codex/1\n'])
 
   let line = ''
-  const child = await serve(t, home, ['scratch', '--accounts', 'claude-code/2', '--works', '1'], (heard) => (line = heard))
+  const child = await serve(t, home, ['scratch', '--accounts', 'claude-code/2', '--works', '1'], (heard) => (line = heard), asUser)
   const scratch = JSON.parse(line) as { home: string; repository: string }
   const socket = socketPath(scratch.home)
   const { workers } = await call(socket, 'worker.list', {})
   assert.deepEqual(workers.map((worker) => worker.ref).filter((ref) => /^(claude-code|codex)/.test(ref)), ['claude-code/2'])
   assert.deepEqual((await call(socket, 'host.status', {})).schedules, [])
 
-  const first = { repository: scratch.repository, task: task('Add sum with a test.', adds) }
+  const seen = join(dir, 'seen.json')
+  const mode = join(dir, 'mode')
+  const looks = { out: seen, run: ['sh', '-c', `stat -c %a "$(dirname "$CLAUDE_CODE_TMPDIR")" > '${mode}'`], ran: `${mode}.ran` }
+  const first = { repository: scratch.repository, task: task('Add sum with a test.', { ...adds, ...looks }) }
   const { work } = await call(socket, 'work.submit', first)
   const view = await finished(scratch.home, work)
   assert.deepEqual([view.status, view.steps[0]!.attempts[0]!.worker, view.check?.verdict], ['succeeded', 'claude-code/2', 'pass'], view.reason)
+  const { env, settings: given } = JSON.parse(readFileSync(seen, 'utf8'))
+  const root = dirname(env.CLAUDE_CODE_TMPDIR)
+  assert.deepEqual([given.sandbox.enabled, readFileSync(mode, 'utf8')], [true, '700\n'], 'the sandbox is on, and the root of the Attempts is for this user alone')
   await assert.rejects(call(socket, 'work.submit', { ...first, task: task('Add another.', adds) }), /this scratch Host admits 1 Work/)
 
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0)
-  assert.deepEqual([existsSync(scratch.home), existsSync(scratch.repository)], [false, false])
+  assert.deepEqual([existsSync(dirname(scratch.home)), existsSync(root)], [false, false])
 
   await serve(t, home, ['scratch', '--accounts', 'codex/1'], (heard) => (line = heard))
   const other = await call(socketPath(JSON.parse(line).home), 'worker.list', {})
@@ -813,8 +832,8 @@ test('status tells in one answer, alike through both routes, what runs and waits
     [opened.id, 'Publish sum.', 'succeeded', opened.publication!.url], [failed[1], 'Add sum again.', 'failed', undefined], [failed[0], 'Add sum.', 'failed', undefined],
   ])
   assert.deepEqual(status.accounts.items, [{ account: 'claude-code/1', state: 'blind', used: {} }], 'a built-in program is no Account')
-  assert.deepEqual(status.pullRequests.items.map(({ repository, open }) => [repository, open?.items.map(({ number, draft, checks }) => [number, draft, checks])]), [['test/project', [[1, true, 'passed'], [2, false, 'pending'], [3, false, 'failing'], [4, false, 'pending'], [5, false, 'pending']]]])
-  assert.equal(status.pullRequests.items[0]!.open!.items[0]!.title, 'Publish sum.')
+  assert.deepEqual(status.pullRequests.items.map(({ repository, open }) => [repository, open?.items.map(({ number, draft, checks }) => [number, draft, checks])]), [['test/project', [[5, false, 'pending'], [4, false, 'pending'], [3, false, 'failing'], [2, false, 'pending'], [1, true, 'passed']]]])
+  assert.equal(status.pullRequests.items[0]!.open!.items.at(-1)!.title, 'Publish sum.')
 
   const idle = { id: 'idle', title: 'Do nothing yet', when: 'later', state: 'to do', because: 'nothing is linked' }
   const sum = { id: 'sum', title: 'Have a sum', when: 'soon' }
