@@ -104,7 +104,7 @@ export interface Worker {
   account?: { email?: string; ask?(signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean }> }
   /** Maximum simultaneous Attempts for this login; absent means one. Shared logins use the smallest limit. */
   concurrency?: number
-  /** End processes left by an earlier Host; true only when no process of the Attempt is left. */
+  /** End processes left by an earlier Host; true only when none remain. */
   settle?(attempt: string): Promise<boolean>
   /** Current login values, read when asked. Never throws; unreadable values are omitted. */
   secrets?(): Promise<readonly string[]>
