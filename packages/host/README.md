@@ -19,6 +19,8 @@ only the plugins the Profile names are installed.
 | `src/index.ts` | The readiness report: the state of every row the Loader mounted; and which rows run with their sandbox on. |
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
 | `src/status.ts` | The answer of [`status`](../api/README.md#the-status): from the rows' services, the notes in the Host home and the git host. |
+| `src/todo.ts` | Reads the [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) of a Project for `status`, and gives each item its state. |
+| `src/todo-edit.ts` | Changes that file for [`todo.add` and `todo.change`](../api/README.md#the-operations-of-the-work-list). |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
 | `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
 | `src/lock.ts` | The [locks](#locks) of a home: `Host`, `Host update` and `Host backup`. |
@@ -26,7 +28,7 @@ only the plugins the Profile names are installed.
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
 | `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
 | `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
-| `tests/` | `awake.test.ts` runs `serve` as if on macOS, with a stand-in for `caffeinate`; `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `lock.test.ts` holds a lock against a second process; `service.test.ts` drives launchd's side of an update through stand-in commands and a clock; `readiness.test.ts` covers the report alone; `status.test.ts` the bounds of `status`, and what it must not hide; `layers.test.ts` holds the imports of every package to the [table of layers](../README.md#layers); `work.test.ts` is the whole path of a Work through a real `host serve`, `host backup` on its home, and a Host on the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release), and `store.test.ts` holds that store to every kind of record. |
+| `tests/` | `awake.test.ts` runs `serve` as if on macOS, with a stand-in for `caffeinate`; `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `lock.test.ts` holds a lock against a second process; `service.test.ts` drives launchd's side of an update through stand-in commands and a clock; `readiness.test.ts` covers the report alone; `status.test.ts` the bounds of `status`, what it must not hide, and what an edit of a work list leaves as it was; `layers.test.ts` holds the imports of every package to the [table of layers](../README.md#layers); `work.test.ts` is the whole path of a Work through a real `host serve`, `host backup` on its home, and a Host on the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release), and `store.test.ts` holds that store to every kind of record. |
 
 ## Locks
 
@@ -177,8 +179,11 @@ the home alone. `projects/<name>/` is where the people and sessions that work on
 project keep its `memory.md` (facts that stay true), which the Host reads at
 admission and gives to every Worker of a Work on that Project. The
 [other notes](../../docs/operations/coordinator-notes.md) a coordinator keeps beside
-it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md`. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. A Host never writes under
-`projects/`.
+it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md` and `TODO.yml`. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. Under
+`projects/` a Host writes one file, the `TODO.yml` of a Project, and only when a
+Coordinator calls `todo.add` or `todo.change`: it writes a new file beside it,
+`TODO.yml.new`, and renames that into place with the same mode, so a write that is cut
+off leaves the earlier file whole. It keeps no copy and does not run git in the home.
 
 An operator's own settings go in `cordis.patch.yml` in the Host home, a list of
 patches over the Profile in DSH's patch format:
@@ -228,22 +233,26 @@ client reads it, the [read-only mode](../mcp/README.md#read-only-mode) included.
 token stored while the Host serves is used by the next Attempt of an Account that
 takes steps.
 
-A login renewed under the same credential name clears no mark: the Host goes on
-believing what it [learned of the Account](../work/README.md#routing), and an edit of
-another Account keeps it.
+A login renewed under the same credential name ends a `signed-out` mark at the next step
+routed, without an edit and without a restart. The exception is Claude Code on your own login, whose login the Host does
+not read: its mark ends with its rest or at a restart of the Host. The Host goes on believing the other
+marks it [learned of the Account](../work/README.md#how-long-an-account-rests), and an
+edit of another Account keeps them.
 
 | Mark | Believed | The Account is asked or tried again |
 | --- | --- | --- |
-| `signed-out` | 10 minutes | By the first step routed to it after that. |
-| `over` (out of quota) | 30 minutes, or until its window resets if that is sooner | By the first step routed to it after that. |
-| `over`, of a Worker that cannot say its quota (the website rows, and Claude Code on your own login) | Until its window resets: 5 hours when the service gave none | By the first step routed to it after that. |
+| `signed-out` | Until its login changes (not seen for Claude Code on your own login), or its [rest](../work/README.md#how-long-an-account-rests) ends if that is sooner | By the first step routed to it after that. |
+| `resting` (an overloaded answer) | Until its rest ends | By the first step routed to it after that. |
+| `over` (out of quota) | 30 minutes, or until its window resets or its rest ends if that is sooner | By the first step routed to it after that. |
+| `over`, of a Worker that cannot say its quota (the website rows, and Claude Code on your own login) | Until its window resets, or its rest ends when the service gave no reset | By the first step routed to it after that. |
 
 Meanwhile a step goes to another capable Account, or waits while one is busy or
 [back within the hour](../work/README.md#waiting-for-a-worker-to-be-back). With
 none left the step fails, and a failed step ends its Work unless a pool can go on
 without it. To clear the mark sooner, remove the Account from its row and add it
 back, as two edits: save the removal, see that `system worker list` no longer names
-the Account, then save it again. A Host restart clears these marks too.
+the Account, then save it again. A Host restart clears `signed-out` and `over` too, and
+keeps `resting`.
 
 The Host stops the Schedules and waits for their pending admissions before it replaces
 the `schedule` row. The Workers of a Worker row are

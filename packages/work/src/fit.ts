@@ -32,6 +32,10 @@ const checkResult = z.object({
   durationMs: z.number().max(Number.MAX_SAFE_INTEGER),
   stdout: z.string(),
   stderr: z.string(),
+  machine: text,
+  returned: text,
+  returnedStdout: text,
+  returnedStderr: text,
 })
 
 type Issues = readonly z.core.$ZodIssue[]
