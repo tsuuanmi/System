@@ -184,7 +184,7 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
   const share = (utilization: number) => ({ status: 'allowed', resetsAt: 4_102_444_800, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization, resetsAt: 4_102_444_800, status: 'allowed' } } })
   const rates = { 'token-one': share(0.2), 'token-two': share(0.6) }
   for (const n of [1, 2]) writeFileSync(join(home, 'accounts', 'claude-code', String(n), 'fake-plan.json'), JSON.stringify({ mode: 'noop', rates }))
-  const run = async (words: string, failing: string[] = []) => finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, out, rates, quotaTokens: failing }) })).work)
+  const run = async (words: string, failing: string[] = []) => finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, out, rates: { ...rates, ...Object.fromEntries(failing.map((token) => [token, share(1)])) }, quotaTokens: failing }) })).work)
   const attempts = (view: Result<'work.show'>) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.status, attempt.unavailable])
 
   const percent = (worker: Result<'worker.list'>['workers'][number]) => worker.quota?.windows.five_hour?.percentUsed
@@ -203,6 +203,9 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
     ['claude-code/2', 'succeeded', undefined],
   ])
   assert.match(first.steps[0]!.attempts[0]!.reason ?? '', /out of quota or rate limited/)
+  assert.equal(first.steps[0]!.attempts[1]!.startedFrom, first.steps[0]!.attempts[0]!.change!.commit)
+  assert.equal(git(repo, 'rev-list', '--parents', '-1', first.candidate!.commit), `${first.candidate!.commit} ${first.base!.commit}`)
+  assert.deepEqual(git(repo, 'diff', '--name-only', first.base!.commit, first.candidate!.commit).split('\n').filter((path) => /^(half\.txt|sum\.mjs)$/.test(path)), ['half.txt', 'sum.mjs'], 'the candidate holds the part of both Workers')
   assert.equal(first.integration.branch, `system/${first.id}`, 'the Work a second Account finished is checked and integrated like any other')
   const { env } = JSON.parse(readFileSync(out, 'utf8'))
   assert.deepEqual([env.CLAUDE_CODE_OAUTH_TOKEN, env.CLAUDE_CONFIG_DIR], ['token-two', join(home, 'accounts', 'claude-code', '2')])
@@ -275,9 +278,14 @@ test('a Host killed under a running Attempt settles it, replaces its Account in 
     [`${receipt.work}.implement.2`, 'claude-code/2', 'succeeded'],
   ])
   assert.equal(view.steps[0]!.attempts[0]!.reason, 'the Host stopped while the Attempt was running')
+  const kept = view.steps[0]!.attempts[0]!.change!
+  assert.equal(git(repo, 'show', `${kept.commit}:half.txt`), 'interrupted edit', 'the lost Attempt keeps what its Worker had written')
+  assert.equal(kept.parent, receipt.base!.commit)
+  assert.deepEqual([existsSync(resolve(interruptedDirectory, '..')), git(repo, 'worktree', 'list').split('\n').length], [false, 1], 'the directory of the lost Attempt and its registration are gone')
   assert.notEqual(JSON.parse(readFileSync(out, 'utf8')).cwd, interruptedDirectory)
   assert.equal(view.candidate!.parent, receipt.base!.commit)
-  assert.ok(!git(repo, 'ls-tree', '--name-only', view.candidate!.commit).split('\n').includes('half.txt'), 'the replacement starts from the base, without the interrupted edit')
+  assert.equal(view.steps[0]!.attempts[1]!.startedFrom, kept.commit)
+  assert.deepEqual(git(repo, 'diff', '--name-only', view.base!.commit, view.candidate!.commit).split('\n').filter((path) => /^(half\.txt|sum\.mjs)$/.test(path)), ['half.txt', 'sum.mjs'], 'the replacement goes on from the interrupted edit')
   assert.equal(view.check!.subject, view.candidate!.commit)
   assert.equal(view.publication!.attempts.length, 1)
   assert.equal(view.publication!.attempts[0]!.outcome, 'opened')
@@ -465,13 +473,15 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   writeFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'kept')
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   const schedules = [{ name: 'watch', project: 'repo', workflow: 'research', at: '*-*-* *:*:00' }]
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'schedule', config: { schedules } }].map((row) => (row.id === 'claude-code' ? { ...row, config: { ...row.config, sandbox: true } } : row))))
+  // A row refuses it on macOS. The rest of the test does not need it.
+  const sandbox = process.platform !== 'darwin'
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'schedule', config: { schedules } }].map((row) => (row.id === 'claude-code' ? { ...row, config: { ...row.config, sandbox } } : row))))
   // A user ID of six digits, the longest the root allows for, that nobody has here: the sandbox names a directory for it.
   let uid: number
   do uid = randomInt(100_000, 1_000_000)
   while (existsSync(`/tmp/claude-${uid}`))
   t.after(() => rmSync(`/tmp/claude-${uid}`, { recursive: true, force: true }))
-  const asUser = ['--import', `data:text/javascript,process.getuid = () => ${uid}`]
+  const asUser = sandbox ? ['--import', `data:text/javascript,process.getuid = () => ${uid}`] : []
   // Not the test's own temporary directory, which can be too long for the sandbox.
   const temp = process.env.TMPDIR
   t.after(() => {
@@ -493,15 +503,17 @@ test('host scratch serves only the Accounts named, on a home and a repository of
 
   const seen = join(dir, 'seen.json')
   const mode = join(dir, 'mode')
-  const looks = { out: seen, run: ['sh', '-c', `stat -c %a "$(dirname "$CLAUDE_CODE_TMPDIR")" > '${mode}'`], ran: `${mode}.ran` }
+  const looks = { out: seen, run: [process.execPath, '-e', `fs.writeFileSync(${JSON.stringify(mode)}, (fs.statSync('../..').mode & 0o7777).toString(8))`], ran: `${mode}.ran` }
   const first = { repository: scratch.repository, task: task('Add sum with a test.', { ...adds, ...looks }) }
   const { work } = await call(socket, 'work.submit', first)
   const view = await finished(scratch.home, work)
   assert.deepEqual([view.status, view.steps[0]!.attempts[0]!.worker, view.check?.verdict], ['succeeded', 'claude-code/2', 'pass'], view.reason)
-  const { env, settings: given } = JSON.parse(readFileSync(seen, 'utf8'))
-  const root = dirname(env.CLAUDE_CODE_TMPDIR)
+  const { cwd, env, settings: given } = JSON.parse(readFileSync(seen, 'utf8'))
+  // An Attempt works in <root>/<Attempt>/work.
+  const root = dirname(dirname(cwd))
   assert.equal(scratch.attempts, root, 'the line that names the home names the root of the Attempts')
-  assert.deepEqual([given.sandbox.enabled, readFileSync(mode, 'utf8')], [true, '700\n'], 'the sandbox is on, and the root of the Attempts is for this user alone')
+  assert.equal(readFileSync(mode, 'utf8'), '700', 'the root of the Attempts is for this user alone')
+  assert.deepEqual([given.sandbox.enabled, env.CLAUDE_CODE_TMPDIR && dirname(env.CLAUDE_CODE_TMPDIR)], sandbox ? [true, root] : [false, undefined], 'the sandbox is as set, its temporary directory in that root')
   await assert.rejects(call(socket, 'work.submit', { ...first, task: task('Add another.', adds) }), /this scratch Host admits 1 Work/)
 
   child.kill('SIGTERM')
@@ -532,7 +544,9 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   assert.deepEqual([(await closed)[0], kept.map(existsSync)], [0, [true, true]], stderr)
   const named = stderr.split('\n').filter((each) => each.startsWith('host scratch: removing '))
   assert.deepEqual(named.map((each) => each.slice('host scratch: removing '.length).split(': ')[0]), kept, `each that stays is named: ${stderr}`)
-  assert.ok(named.every((each) => /EACCES|permission denied/i.test(each)), stderr)
+  // On macOS Node says what stands in the way of the directory, not why that stays.
+  const why = process.platform === 'darwin' ? /ENOTEMPTY/ : /EACCES|permission denied/i
+  assert.ok(named.every((each) => why.test(each)), stderr)
 
   assert.equal(readFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'utf8'), 'kept', 'the logins are used in place')
   assert.deepEqual([existsSync(join(home, 'state.sqlite')), git(repo, 'branch', '--list', 'system/*')], [false, ''], 'the installed home and its workspace are untouched')
@@ -666,6 +680,11 @@ test('brainstorm and research Works store their final texts and supply the earli
       assert.ok(text.includes('decides:\nWhether to adopt the first course.') && text.includes('evidence:\nA quoted page that states the cost.'))
     }
     assert.match(prompt, /Open it with[^]*`decides`[^]*Evidence:[^]*found[^]*partly found[^]*not found[^]*Findings/)
+    const shown = JSON.parse(system(home, 'research', 'show', '--work', done.id).stdout)
+    assert.deepEqual([shown.title, shown.question.decides, shown.answeredBy, shown.result], [asked.title, asked.decides, [first, second], done.result])
+    const { results } = JSON.parse(system(home, 'research', 'list', '--text', 'left out').stdout)
+    assert.deepEqual(results.map(({ work }: { work: string }) => work), [done.id])
+    assert.deepEqual((await client.call('research_list', { text: 'left out' })).structuredContent, { results })
   }
   assert.equal(fetched, 0, 'a real Host never connects to the local page')
 })
@@ -965,7 +984,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   const idle = { id: 'idle', title: 'Do nothing yet', when: 'later', state: 'to do', because: 'nothing is linked' }
   const sum = { id: 'sum', title: 'Have a sum', when: 'soon' }
   assert.deepEqual(status.todo, {
-    items: [{ project: 'repo', list: { items: [{ ...sum, state: 'in progress', because: '#1 is open' }, idle], omitted: 0, doneEarlier: 0 } }], omitted: 0,
+    items: [{ project: 'repo', list: { items: [{ ...sum, state: 'in progress', because: '#1 is open' }, idle], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } }], omitted: 0,
     unlisted: { works: { items: [running, waiting], omitted: 0 }, pullRequests: { items: [5, 4, 3, 2].map((number) => `test/project#${number}`), omitted: 0 } },
   })
 
@@ -1023,7 +1042,7 @@ test('a Coordinator adds, changes, moves and removes items of the work list thro
   assert.equal((await viaMcp('todo_change', { id: 'three', waiting: 'Why?', before: 'one' })).item.state, 'waiting')
   assert.deepEqual(await listed(), ['three: waiting', 'one: to do', 'two: done'])
   viaCommand('change', '--id', 'three', '--waiting', '', '--after', 'two')
-  assert.deepEqual(await listed(), ['one: to do', 'two: done', 'three: to do'])
+  assert.deepEqual(await listed(), ['one: to do', 'three: to do', 'two: done'], 'what is done stands last')
   assert.equal((await viaMcp('todo_change', { id: 'two', remove: true })).removed, true)
   viaCommand('change', '--id', 'one', '--remove', 'true')
   assert.deepEqual(await listed(), ['three: to do'])
@@ -1503,15 +1522,17 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
     assert.deepEqual(view.steps[0]!.attempts.map(attempt => [attempt.worker, attempt.status]), [['claude-code/1', 'succeeded']])
   }
 
-  // An Attempt on a removed Account is still cancelled with the Host.
-  const last = await submit('Stop with the Host.', { until: join(dir, 'never'), out: join(dir, 'last.json') })
-  await started('last.json')
+  // An Attempt on a removed Account is still cancelled with the Host, and keeps its change.
+  const last = await submit('Stop with the Host.', { mode: 'hang', pids: join(dir, 'last.pids') })
+  await started('last.pids')
   save([two])
   await until(lists('claude-code/2'), 'the removed Account is still listed')
   child.kill('SIGTERM')
-  assert.equal(await exited(child), 0)
+  assert.equal(await exited(child), 0, 'the Host stops within its limit, past which it exits 1')
   await serve(t, home)
-  assert.equal((await show(last)).steps[0]!.attempts[0]!.status, 'cancelled')
+  const stopped = (await show(last)).steps[0]!.attempts[0]!
+  assert.equal(stopped.status, 'cancelled')
+  assert.equal(git(repo, 'show', `${stopped.change!.commit}:half.txt`), 'interrupted edit', 'the cancelled Attempt keeps what its Worker had written')
 })
 
 test('work wait follows a running Work through repeated calls, returns only its outcome, and keeps exit statuses', { timeout: 300_000 }, async (t) => {

@@ -30,8 +30,9 @@ In the commands, `<public key>` is the one line of `~/.ssh/system-machine.pub`,
   power cut, until a person who may unlock its disk types their password: until then no key
   login, no Tailscale and no launchd job. They type it at the machine or, from macOS 26 on
   with Remote Login on, in `ssh <their account>@<its address on the local network>`, which
-  then closes the connection (`man apple_ssh_and_filevault`). The account made here cannot
-  unlock it (`sysadminctl -secureTokenStatus system`). The operator decides whether this is
+  then closes the connection (`man apple_ssh_and_filevault`); the list of step 2 did not
+  refuse it. The account made here cannot unlock the disk: once it exists,
+  `sysadminctl -secureTokenStatus system` says `DISABLED`. The operator decides whether this is
   acceptable; do not advise turning FileVault off.
 - **A Mac whose Remote Login is already on** serves somebody. The operator says who, so
   that step 2 takes nobody's way in.
@@ -215,8 +216,8 @@ On 2026-12-23, from a Linux Host's machine with Tailscale in userspace mode:
 A Host with a scratch home ran on that Mac as a [launchd job](../../packages/host/README.md#under-launchd-on-macos).
 The tests passed there but for those of `install.sh`, which refuses macOS. After a restart
 with FileVault on, its owner typed their password over SSH from a laptop on the same
-network, though step 2 lets only `system` in: the disk opened, the Host started within
-2 seconds, and the owner's desktop and Tailscale came back by themselves. The app of
+network, though step 2 lets only `system` in: the owner was logged in again with
+nobody at the machine, and the Host and Tailscale started within 3 seconds of that. The app of
 Tailscale does [not run before a login](https://tailscale.com/kb/1065/macos-variants). On a
 macOS 15 machine of GitHub `sysadminctl` made and deleted the account. Of [Undo](#undo) on Linux only `deluser`
 ran, on the workstation, for another account made the same way: it was gone and its home was still there. Its other steps, and Remote Login off,

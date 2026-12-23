@@ -111,11 +111,29 @@ one. A failed Attempt's captured commit is returned as `change` on that Attempt,
 never as the Work's candidate: no Check, branch or pull request follows it.
 The Runtime keeps a change after a valid final result, including blocked
 or unmet criteria, and from a cut-off Attempt: an unavailable Worker (such as
-out of quota, signed out or overloaded) or the time limit. Cancelled and `lost`
-Attempts (the Host stopped or was killed), invalid results and other CLI failures
-keep nothing, and a failed Attempt that changed nothing has no commit. The next
-Worker of an open step starts from the Work's base, not from a kept change. A
+out of quota, signed out or overloaded) or the time limit. A `cancelled` or `lost`
+Attempt (the Host stopped or was killed) keeps the files it had written as `change`
+in the same way, when they can be captured [in time](#slots-ownership-and-restart).
+Invalid results and other CLI failures
+keep nothing, and a failed Attempt whose files equal the base shows no commit: its event
+in the record names the Work's base as its change, and an event without a change
+does not say whether anything was changed. A
 capture failure is kept alongside the step's failure reason.
+
+The next Worker of an open step starts from the files of the step's latest
+earlier Attempt that kept a change, whatever its provider, and from the Work's
+base when none did. The kept commit goes to the Runtime as `kept` beside the
+unchanged `base`, and the result is one commit on that base, whoever wrote which
+part. Every one of these Attempts counts its login as a writer of the change, so none
+of them [reviews it](#review), except one whose recorded change is the base itself.
+`work.show` names the commit as `startedFrom` on the
+Attempt that was given it, read off the earlier Attempts and not stored. When that
+commit can no longer be checked out, the
+[Runtime](../runtime/README.md#the-attempt) starts from the base instead: the record
+does not say so, and the Attempt's stored prompt then says nothing of an earlier Worker.
+`startedFrom` also appears on Attempts of releases before this one, which kept changes but started every Attempt from the
+base; their prompts tell. A continuing Attempt that is cut off before it changes anything keeps the earlier files as a commit
+of its own, and one that undid them all keeps none, so the Attempt after it starts from the earlier commit again.
 A Coordinator can read or reuse the commit through the
 [recovery procedure](../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
 System checks presence and IDs, never the truth of evidence. Text steps
@@ -325,6 +343,11 @@ names the machine (`machine`), or why the Check came back (`returned`) and the A
 controller's lane, serializing writes to shared refs. Only that lane appends
 events: it reads the record, chooses, records dispatch, and awaits Worker, Check
 and publishing execution outside the lane. Their outcomes return to the lane.
+A write to the ledger that fails ends no Work and loses no outcome of an Attempt: the lane makes it
+again one second later, until it succeeds, and stderr names the Work once. An outcome that does not fit
+the ledger is not written again; it ends its Attempt failed.
+The outcome of a publication is written once: when that write fails, `work.publish` fails, the record does not say
+that this try was made, and calling it again is safe.
 An admission creates its record itself, so it does not wait for the lane, which
 may be asking a Worker for its quota. Admissions read repositories and the git
 host side by side and record one at a time, so one key makes one Work.
@@ -346,22 +369,31 @@ After a restart, a recorded running Worker Attempt remains running and counts
 against the Slots and its login's limit; a Check Attempt counts
 against `checks`, as one on the Host's own machine: the record does not say where it ran.
 The controller asks the
-Worker with the recorded `ref`, or the Check runner, to `settle(attempt, repository)`, with the repository its
+Worker with the recorded `ref` to `settle(attempt, ended)`, with the Work, the step and the commit the
+Attempt was made on, or the Check runner to `settle(attempt, repository)`, with the repository its
 record names as the one the Work changes, or else as the one its text steps read, if any. A missing
-port or method, `false`, or an exception leaves it unconfirmed. It asks at startup,
+port or method, `false` or any other answer not named below, or an exception leaves it unconfirmed. It asks at startup,
 port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
-Attempt remains. There is no manual release. Only `true` records it lost and releases
-its resources. A Host with one Slot therefore waits until an orphaned Worker Attempt
+Attempt remains. There is no manual release. Only two answers record it lost and release
+its resources: `true`, or what the Attempt left, which a Worker captures and removes once
+no process remains. Its `change` is recorded on `attempt-lost`, for a change step only; its `reason` says
+why nothing could be kept and follows the reason of the Attempt. The controller touches no worktree itself.
+Both Runtimes give the capture 30 seconds and the removal 30 more, then answer without a change, so a Slot is held
+at most a minute longer ([settlement](../runtime/README.md#settlement-after-a-restart)). An answer that comes
+while the Host stops is not recorded; the next Host asks again and gets the same change. A Host with one Slot therefore waits until an orphaned Worker Attempt
 is confirmed stopped. The confirmation looks at the processes whose environment
 it can read; a process that hides its environment from its own user is not seen
-and never keeps an Attempt unconfirmed. Stopping the Host cancels every active Attempt,
+and never keeps an Attempt unconfirmed. Stopping the Host cancels every active Attempt, whose Runtime
+has 3 seconds to keep its change ([the Attempt](../runtime/README.md#the-attempt)),
 waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
+While the ledger cannot be written that wait goes on, and the Host's stop limit ends it.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
 and what the Work waits for. A Worker step goes to another capable Worker: the one that
-was stopped is not asked again for that step. Its new Attempt starts from
-the Work's base in its own worktree, using nothing from the ended Attempt. If all
+was stopped is not asked again for that step. Its new Attempt has its own
+worktree and [starts from](#the-task-and-criterion-report) the latest change an earlier Attempt of the step
+kept, the ended one included. If all
 capable Workers have been tried or are unavailable and none is
 [waited for](#waiting-for-a-worker-to-be-back), the Work fails with
 `no Worker is left for ...`; the reason calls a Worker whose last Attempt of the
@@ -390,6 +422,8 @@ taken whole in its JSON form, which is what is checked, used and written to the 
   change, report and text are not kept; its log and prompt are.
 - A Check result that does not fit gives no Verdict, with a reason that names the field. A
   duration in fractions of a millisecond fits and is rounded.
+- What an Attempt of an earlier Host [left](#slots-ownership-and-restart) and does not fit is dropped. The Attempt
+  is lost all the same, without a change, and its reason says so.
 
 The ledger checks each new event and each admission again as it writes it, and refuses one that
 does not fit, also in its JSON form; the events already stored are not checked again.
@@ -616,8 +650,13 @@ the head, the merge base and the `git diff` command between them; the Check comm
 of the workspace. This evidence is an Artifact pinned at admission
 (`WorkerRequest.evidence`), and the worktree is at the head.
 
-**Independence.** The step goes only to a Worker whose login wrote no Attempt of the
-reviewed Work or of its repairs. When none is registered or left, the Work fails and
+**Independence.** The step goes only to a Worker whose login is no writer of the
+reviewed Work or of its repairs. A login is a writer when it made an Attempt of a Worker
+step there, unless each such Attempt is recorded to have left nothing: it ended, and the
+change in its record is the Work's base. A report or a partial answer alone is not
+writing. An Attempt that is running, cancelled or `lost`, that kept a change, or
+whose record names no change (also one whose change could not be captured) makes its
+login a writer, whatever its status. When no Worker is registered or left, the Work fails and
 its reason names each Worker, a writer as `(wrote the change under review)`.
 
 **The comment.** When the Work ended `succeeded`, the Host posts its text as one
@@ -673,8 +712,9 @@ are used, and admission accepts the Work. What a pool does with them is under [L
 
 Each Worker is in one state. `headroom`: a reading under the ceiling. `over`: a
 window at or over the ceiling (exactly at it is over), until the latest of those
-windows resets or a later reading is under the ceiling. `signed-out`: its login was refused. `resting`: less than 10 minutes ago its service answered
-overloaded, or [out of quota until a time that had passed](#routing), until those 10 minutes end. `blind`: no reading. A window
+windows resets or a later reading is under the ceiling. After a failure of the Account that names no end it
+[rests](#how-long-an-account-rests), and its state then gives the reason: `resting` after an overloaded answer, `over` when
+out of quota, `signed-out` when its login was refused. `blind`: no reading. A window
 whose reset has passed no longer counts, and a reading with no window left is no
 reading. Blind Workers come after every Worker with headroom, the one used least
 recently first. A Worker that is `over`, `signed-out` or `resting` is never chosen. The ceiling
@@ -685,21 +725,17 @@ and from asking the Worker (`quota` on the Worker port). Before a step is routed
 each capable Worker that can be asked and whose knowledge is stale is asked, all at
 once. Knowledge is fresh for 10 minutes; that of an `over` Worker for 30 minutes, or
 until its window resets if that is sooner, because a provider can give quota back
-before the reset it announced; a Worker never asked is stale. A resting Worker is not asked before its rest ends. An answer under the
+before the reset it announced; a Worker never asked is stale. A `resting` Worker is not asked before its rest ends. An answer under the
 ceiling makes an `over` Worker `headroom` at once; one still over, out of quota or
-missing keeps it `over` for the next 30 minutes. A signed-out mark is asked again when
-stale like any other; a Worker that cannot be asked is taken as signed out for those
-10 minutes and is then tried again. A Worker that cannot say gives no reading and stays blind.
+missing keeps it `over` for the next 30 minutes. A signed-out Worker is not asked
+before its rest ends. A Worker that cannot say gives no reading and stays blind.
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
 (`quota`), its login is refused (`signed-out`), the step's text is longer than it can
 send (`too-long`, as the [Muse row](../website/README.md#muse) reports), or the service behind it is
 overloaded or down (`overloaded`: a server fault, a timeout, a failed connection, or a website or client
 command that gave no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
-Out of quota, as the end of an Attempt or as the answer to a question, makes the Worker `over` until the window at the
-ceiling that came with it resets, else until one already known does. When what came with it names only a window at the
-ceiling whose reset has already passed, and none is known, the Worker is `resting` for 10 minutes instead: the service
-lags behind. With neither, one full window that resets in 5 hours is assumed. Overloaded makes it `resting` for 10 minutes and keeps its reading. Too long
+Each but the third makes the Account [rest](#how-long-an-account-rests). Too long
 changes nothing about the Worker: it takes the next step whose text fits. The step is open again and goes to the next Worker that has not tried it, and outside a pool to one
 that ended `quota` or `overloaded` [once more](#waiting-for-a-worker-to-be-back) when it is back;
 after `too-long`, to no Worker of the same [provider](#routing), because every Account of a provider has the same limit.
@@ -745,17 +781,48 @@ A step whose capability no other step of the Work asks for goes to any provider.
 operator puts both steps on one provider by offering the capability on that provider's
 Account rows only.
 Admission asks only whether a Worker with the capabilities, regular or stand-by, is registered. What is
-learned is kept in memory, and a Host that restarts asks idle Workers afresh; only a rest is read back, from the
-Attempts in the records that ended overloaded less than 10 minutes ago, by the Worker's `ref`.
-`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading and, when `over` or `resting`, `until`.
+learned is kept in memory, and a Host that restarts asks idle Workers afresh; only the row of failures and a rest after an
+overloaded answer are read back, from the Attempts in the records, by the Worker's `ref`. A signed-out Worker is tried
+once after a restart, because its login may be new.
+The records do not say whether a failure after `quota` had a named end, so after a restart it rests nobody, and an overloaded
+answer of an Attempt that ran beside it rests the Account.
+`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading and, when `over`, `resting` or `signed-out`, `until` if the end is known.
 `account.list` says which login each website Account holds; routing does not use it.
+
+### How long an Account rests
+
+One rule holds for every provider and for `overloaded`, `quota` and `signed-out` alike. A failure that names no end rests
+the Account 10 minutes, and each further failure in a row twice as long as the one before: 20, 40, 80 and at most 160
+minutes. The reasons count together. A success starts the rule again at 10 minutes.
+
+- **A named end is kept.** A `quota` failure is `over` until the reset its reading gives, when a window at the ceiling has
+  a reset in the future; when its own reading names none, the last one that does counts. It is one failure of the row. A window whose reset has
+  passed, or that gives none, names no end.
+- **Attempts that ran at once fail once.** An Attempt that began before the last failure was seen adds nothing to the
+  row. It starts a rest of the same length when the last one has ended, and otherwise leaves its end as it is.
+- **What says nothing of the Account changes nothing.** An Attempt that ended `too-long`, was cancelled or failed for the
+  Task's own reason neither lengthens nor ends a rest.
+- **A reading ends a rest after `quota`.** A Worker that can be asked is asked during that rest too, as any `over` one,
+  and a reading then says its state. So does the reading an Attempt brings, when it was taken after the failure. An answer that
+  it is still out of quota is a further failure. A reading older than the last failure changes nothing of its rest.
+  While what is known names a return, a full window with a reset in the future, such a reading is also left out of what is
+  known, whether the Attempt that brings it ended well, `too-long` or `overloaded`; after `signed-out` it is kept.
+- **Another login ends a rest after `signed-out`**, and so does an Attempt that ended well after it. Before each pass of the lane the login values of such a Worker
+  (`secrets` on the Worker port) are compared with those the refused Attempt began with, by a digest kept in memory only.
+  Values that cannot be read are no other login; when those the Attempt began with could not be read, any that can be are another.
+  A login that changes again without a success since is tried after 10 minutes: a command can change its login each time it is
+  refused. A Worker that shows no values, Claude Code on the operator's own login, ends its rest only by its end or a success. The reading of the refused login is dropped, so the Account is `blind` until it is read again: one that can be asked is asked
+  before it gets a step.
+
+Neither a reading nor another login ends the row: only a success does. Of Attempts that ran at once, a named end shortens only
+an unnamed rest after `quota`: an Account that rests after an overloaded answer or a refused login goes on resting.
 
 ### Waiting for a Worker to be back
 
 When no Worker a step may go to can take it now, regular or stand-by, and one of them is known to be back within
 60 minutes of the time the step became ready, the Work stays `running` and waits for the first one back. An `over`
-Worker is back when its windows have reset, a `resting` one when its rest has ended, and one that is both when both
-have. The Work holds no Slot and no Account meanwhile, and `waiting` names the Worker, the step and the
+Worker is back when its windows have reset or, when no reset is known, when its rest has ended; a `resting` one when its
+rest has ended, and one that is both when both have. The Work holds no Slot and no Account meanwhile, and `waiting` names the Worker, the step and the
 time, also while every Slot is taken. A timer
 wakes the controller then. A Worker that can take the step sooner, a stand-by included, gets it at the controller's next pass.
 
@@ -766,23 +833,22 @@ first takes it.
 A step is ready from the time everything it needs was there. Its own Attempts that ended `unavailable` or were stopped do not
 move that time, nor does a restart: the record says it. So the time those Attempts ran counts, a rest after the wait
 starts no new hour, and no step waits for a return past that hour. When the first return is later, or nobody can say
-when it is (a window without a reset time, a refused login), the Work fails at once.
+when it is (a window without a reset time, a refused login, which only a person renews), the Work fails at once.
 
 A Worker whose Attempt of the step ended `quota` or `overloaded` is asked once more when it is back; after a second
 such Attempt it is not asked again for the step. One that ended `signed-out` or `too-long`, or was stopped, is not asked again.
 
 A restart keeps the wait, in whatever order the Workers register, and what the record says: the time the step became ready, the Attempts that count against a second try, and a
-rest, read back from the Attempts that ended `overloaded`. The rest of what [Routing](#routing) learned is lost. The Claude
+rest after an overloaded answer with the row of failures, read back from the Attempts. The rest of what [Routing](#routing) learned is lost. The Claude
 Code Worker of a listed Account and the Codex Worker can be asked their quota (`quota` on the Worker port); the Claude Code
 Worker on the operator's own login and the website Workers cannot. After the start:
 
 - A Worker of either kind that rests after an overloaded Attempt rests until the same time.
 - A Worker that can be asked is asked before the step is routed, and its answer counts, not what was known before.
   Over the ceiling with the same reset, it is waited for to the same time; under the ceiling, it gets the step at once.
-  `quota` with no window at the ceiling is taken as full for 5 hours, which is past the hour; with one whose reset has
-  passed it rests for 10 minutes. With no answer it is
+  `quota` with no window at the ceiling [rests](#how-long-an-account-rests) it. With no answer it is
   `blind` and gets the step like a Worker that cannot be asked.
-- A Worker that cannot be asked and was `over`, or rested after an Attempt out of quota, is `blind`, and gets the step at once, or when its rest ends. If its
+- A Worker that cannot be asked and was `over`, or rested after an Attempt out of quota, is `blind`, and gets the step at once. If its
   Account is still out of quota, the Attempt ends `quota` and counts like any other. When the step already had a
   `quota` or `overloaded` Attempt of that Worker, this was its second try: the Worker is not asked again, and the Work
   can fail before the time it waited for.

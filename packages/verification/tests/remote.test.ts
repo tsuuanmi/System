@@ -5,13 +5,14 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomInt } from 'node:crypto'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { git, type GitTree } from '@system/git'
-import type { Check, CheckRequest } from '@system/work'
-import { checkRunner } from '../src/checks.ts'
+import type { Check, Checker, CheckRequest } from '@system/work'
+import { apply, checkRunner } from '../src/checks.ts'
+import { resolveBwrap } from '../src/contain.ts'
 import { splitMachines, withMachines, type Machine } from '../src/remote.ts'
 import { bootTree, makeRepo, type Tree } from './support/index.ts'
 
@@ -118,7 +119,14 @@ async function until(done: () => boolean, what: string): Promise<void> {
   for (const end = Date.now() + 120_000; !done(); await delay(50)) if (Date.now() > end) assert.fail(`${what} did not happen`)
 }
 /** The runner with the other machine before it, on short clocks where a test waits for one to run out. */
-const runner = (machines: Machine[], clocks: Parameters<typeof withMachines>[3] = {}, env = {}) => withMachines(checkRunner({ env }, { subprocess: tree.subprocess }), machines, env, { askMs: 50, askMostMs: 200, partingMs: 60_000, ...clocks })
+const runner = (machines: Machine[], clocks: Parameters<typeof withMachines>[3] = {}, env = {}) => withMachines(checkRunner({ env }, { subprocess: tree.subprocess }), machines, { env, sandbox: undefined }, { askMs: 50, askMostMs: 200, partingMs: 60_000, ...clocks })
+/** What the `checks` row registers for `config`. */
+function row(config: object): Checker {
+  let registered: Checker | undefined
+  const work = { registerCheck: (checker: Checker) => void (registered = checker) }
+  apply({ subprocess: tree.subprocess, work, effect: (register: () => void) => register() } as unknown as Parameters<typeof apply>[0], config)
+  return registered!
+}
 /** Prints where it runs, and leaves a line for each run. */
 const where = (file: string) => `echo ran >> ${file}; case $SYSTEM_ATTEMPT in *.*) echo here;; *) echo elsewhere;; esac`
 const runs = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').length : 0)
@@ -177,11 +185,12 @@ if (process.argv[2] === 'run') {
   const sleeping = () => Number(spawnSync('pgrep', ['-fxc', nap], { encoding: 'utf8' }).stdout)
   await until(() => sleeping() === 2, 'the start of the Check')
   assert.equal(other.ask({ request: 'status', attempt: long.attempt }).state, 'running')
-  // A second stop at the same time ends the git of the first.
-  const cut = join(other.dir, 'cut')
-  mkdirSync(cut)
-  writeFileSync(join(cut, 'git'), `#!/bin/sh\ncase "$*" in *'worktree remove'*) exit 1;; esac\nPATH='${path}' exec git "$@"\n`, { mode: 0o755 })
-  assert.match(other.ask({ request: 'stop', attempt: long.attempt }, { PATH: `${cut}:${path}` }).refused, /is still registered/)
+  // What is registered cannot be removed, as when a second stop at the same time ends the git of the first.
+  const [registered] = readdirSync(join(other.kept, 'repositories', 'repo.git', 'worktrees'), { withFileTypes: true }).map((entry) => join(entry.parentPath, entry.name))
+  chmodSync(registered!, 0o500)
+  const refusal = other.ask({ request: 'stop', attempt: long.attempt }).refused
+  chmodSync(registered!, 0o700)
+  assert.match(refusal, /is still registered/)
   assert.deepEqual(other.ask({ request: 'stop', attempt: long.attempt }), { state: 'stopped' })
   assert.equal(sleeping(), 0)
   await other.assertClean('after a stop in the middle')
@@ -306,7 +315,7 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
   // The last field: the result is one of this Check, so what the command printed there is kept.
   const cases: [string, object, RegExp, true?][] = [
     ['away', { hello: 'down' }, /^other: it could not be reached$/],
-    ['another protocol', { hello: { patch: { protocol: 2 } } }, /speaks protocol 2, and this Host 1$/],
+    ['another protocol', { hello: { patch: { protocol: 1 } } }, /speaks protocol 1, and this Host 2$/],
     ['another platform', { hello: { patch: { platform: 'plan9-mips' } } }, /is plan9-mips, and this Host linux-/],
     ['another git', { hello: { patch: { git: 'git version 1.9.5' } } }, /has git 1\.9\.5, and this Host \d+\.\d+/],
     ['another Node', { hello: { patch: { node: 'v1.2.3' } } }, /has Node v1\.2\.3, and this Host v\d+\./],
@@ -361,6 +370,58 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
   assert.ok(performance.now() - began < 45_000, 'the wait is not longer for a large bundle')
 })
 
+test("with the sandbox on a Check elsewhere is contained there: it sees what its machine's own `readable` opens and nothing else of that home, no path of the row applies there, and `network` does", LINUX, async (t) => {
+  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const other = elsewhere(t)
+  const [own, readable, writable] = ['own', 'readable', 'writable'].map((name) => join(other.home, name))
+  for (const dir of [own!, readable!, writable!]) {
+    mkdirSync(dir)
+    writeFileSync(join(dir, 'file'), 'opened\n')
+  }
+  const secret = join(other.home, 'secret')
+  writeFileSync(secret, 'secret\n')
+  const look = check(`for path in ${secret} ${readable} ${writable} /usr/bin/env ${own}/file; do test -e $path && echo $path; done; touch ${own}/file 2>/dev/null && echo written; git show HEAD:a.txt; readlink /proc/self/ns/net`)
+  const machines = [{ ...other.machine, readable: [own] }]
+  const seen = ['/usr/bin/env', `${own}/file`, 'one']
+  const network = readlinkSync('/proc/self/ns/net')
+  // On the Host's machine this bubblewrap would refuse, and /usr/bin would be empty.
+  const closed = await row({ machines, sandbox: true, network: false, readable: [readable], writable: [writable], hide: ['/usr/bin'], bwrap: '/nonexistent/bwrap' }).run(request(trees[0]!, look))
+  assert.deepEqual([closed.machine, closed.returned, closed.exitCode], ['other', undefined, 0])
+  const lines = closed.stdout.trim().split('\n')
+  assert.deepEqual(lines.slice(0, -1), seen)
+  assert.notEqual(lines.at(-1), network, 'network false holds there')
+  const open = await row({ machines, sandbox: true }).run(request(trees[0]!, look))
+  assert.deepEqual([open.machine, open.stdout.trim().split('\n')], ['other', [...seen, network]])
+  await other.assertClean('after contained Checks')
+})
+
+test('a machine that cannot contain a Check, or whose program is of the earlier protocol, takes none that needs the sandbox: it runs contained here, and the record says why', LINUX, async (t) => {
+  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const bwrap = resolveBwrap('bwrap')
+  // It makes a process namespace, as a Check without the sandbox needs, and no containment.
+  const weak = mkdtempSync(join(bin, 'weak-'))
+  writeFileSync(join(weak, 'bwrap'), `#!/bin/sh\ncase " $* " in *' --tmpfs '*) echo 'no containment on this machine' >&2; exit 1;; esac\nexec ${bwrap} "$@"\n`, { mode: 0o755 })
+  const before = process.env.PATH
+  t.after(() => (process.env.PATH = before))
+  const cases: [string, { path?: string; readable?: string[]; faults?: object }, RegExp][] = [
+    ['no containment', { path: `${weak}:${before}` }, /^other: it cannot run a Check: containment is not available: .*no containment on this machine/],
+    ['a path that is not there', { readable: ['/nonexistent/templates'] }, /^other: it cannot run a Check: containment is not available: .*\/nonexistent\/templates/],
+    // What the program of protocol 1 answers.
+    ['the earlier protocol', { faults: { hello: { answer: '{"refused":"the request is not valid: : Unrecognized key: \\"sandbox\\""}' } } }, /^other: it does not take the hello of protocol 2: the request is not valid/],
+  ]
+  for (const [name, { path: there, readable, faults }, why] of cases) {
+    const other = elsewhere(t)
+    other.faults(faults)
+    const secret = join(other.home, 'secret')
+    writeFileSync(secret, 'secret\n')
+    process.env.PATH = there ?? before
+    const result = await row({ machines: [{ ...other.machine, ...(readable && { readable }) }], sandbox: true, bwrap }).run(request(trees[0]!, check(`test -e ${secret} && echo uncontained; case $SYSTEM_ATTEMPT in *.*) echo here;; esac`)))
+    assert.deepEqual([result.stdout, result.machine], ['here\n', undefined], name)
+    assert.match(result.returned ?? '', why, name)
+    assert.deepEqual(other.calls().map((call) => call.request), ['hello'], name)
+  }
+})
+
 test('an abort stops the Check elsewhere; after a restart the settlement does too, and holds nobody up when the machine is away; what still stays there goes at a later hello', LINUX, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const other = elsewhere(t)
@@ -382,7 +443,7 @@ test('an abort stops the Check elsewhere; after a restart the settlement does to
   assert.equal(await runner([other.machine]).settle!(start.attempt), true)
   await other.assertClean('after a settlement')
   let given: unknown[] = []
-  await withMachines({ run: () => assert.fail('no Check'), settle: async (...asked) => Boolean(given = asked) }, [], {}).settle!('an Attempt', '/a repository')
+  await withMachines({ run: () => assert.fail('no Check'), settle: async (...asked) => Boolean(given = asked) }, [], { env: {}, sandbox: undefined }).settle!('an Attempt', '/a repository')
   assert.deepEqual(given, ['an Attempt', '/a repository'], "the Host's own runner removes the registration of the checkout there")
 
   // The machine goes down in the middle of two Checks, and no Host asks for them again.
@@ -406,14 +467,14 @@ test('an abort stops the Check elsewhere; after a restart the settlement does to
   await other.assertClean('after the hello')
 })
 
-test('a mistake in the machines of the checks row is refused with the name of the field, and so is the sandbox with them', () => {
+test('a mistake in the machines of the checks row is refused with the name of the field', () => {
   const bad: [object, RegExp][] = [
     [{ machines: 'other' }, /machines: /],
     [{ machines: [{ ...machine, ssh: '-oProxyCommand=true' }] }, /machines\.0\.ssh: must be one ssh destination/],
     [{ machines: [{ ...machine, checkout: 'System' }] }, /machines\.0\.checkout: must be an absolute path/],
     [{ machines: [{ ...machine, checks: 0 }] }, /machines\.0\.checks: /],
     [{ machines: [machine, machine] }, /machines must have distinct names/],
-    [{ machines: [machine], sandbox: true }, /machines cannot be used with sandbox: true/],
+    [{ machines: [{ ...machine, readable: ['/data', 'templates'] }] }, /machines\.0\.readable\.1: must be an absolute path/],
   ]
   for (const [config, message] of bad) assert.throws(() => splitMachines(config), message)
 })

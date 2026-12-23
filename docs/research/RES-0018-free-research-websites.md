@@ -4,7 +4,7 @@ type: research
 status: active
 date: 2026-12-21
 summary: Map free consumer research websites, maintained website-quota clients and whether OmniRoute can replace direct provider adapters without transferring System control.
-related: [ADR-0006, RES-0007, RES-0013, architecture/component-boundaries]
+related: [ADR-0006, RES-0013, architecture/component-boundaries]
 ---
 
 # Free-first research websites and open-source website-quota clients
@@ -376,8 +376,8 @@ today:
 
 | Concern | System today | OmniRoute, by its documents | Candidate |
 | --- | --- | --- | --- |
-| Quota of a website Account | No reading: the website rows have no `quota`, so routing keeps them blind; a quota failure counts as one full window that resets in 5 hours. | Usage and limits per connection, and live used and remaining free-tier tokens on its dashboard; for a Web Cookie provider that reports no usage, an estimate of about four characters per token. | A reading from OmniRoute could answer the Worker port's `quota`, where it is the provider's own limit; an estimate stays marked as one, never a reading. |
-| State after a failure | `signed-out` and `over`, known for 10 minutes. | Connection cooldown with exponential backoff, circuit breaker, model lockout; banned, expired and out-of-credit as terminal states. | Finer states, mapped onto `over` and `signed-out`. |
+| Quota of a website Account | No reading: the website rows have no `quota`, so routing keeps them blind; a quota failure makes the Account [rest](../../packages/work/README.md#how-long-an-account-rests). | Usage and limits per connection, and live used and remaining free-tier tokens on its dashboard; for a Web Cookie provider that reports no usage, an estimate of about four characters per token. | A reading from OmniRoute could answer the Worker port's `quota`, where it is the provider's own limit; an estimate stays marked as one, never a reading. |
+| State after a failure | `signed-out`, `over` and `resting`, for a rest that doubles at each failure in a row. | Connection cooldown with exponential backoff, circuit breaker, model lockout; banned, expired and out-of-credit as terminal states. | Finer states, mapped onto `over` and `signed-out`. |
 | Session renewal | None: a person signs in again and replaces the credential. | Provider protocol and session renewal (see the table above). | Fewer operator interventions, if measured. |
 | Choice among Accounts | Work's routing: fewest running Attempts, then a week about to reset, then most headroom. | 22 routing strategies, combos with fallback. | Stays System's: a second chooser would be a second scheduler and could move to another Account to get around a limit ([Account isolation](#account-isolation-a-critical-caveat)). |
 | Credential storage | The Host home's credentials file, resolved anew for every Attempt. | Encrypted fields in its SQLite store. | A second credential boundary (see [What remains System-owned](#what-remains-system-owned)). |
