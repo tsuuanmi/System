@@ -41,14 +41,14 @@ const run = (step: 'measure' | 'faults' | 'verdict', base: GitTree, more: Partia
 async function judge(t: TestContext, fields: object, limitMs?: number): Promise<{ text: string; rows: string[][] }> {
   return judgeAt((await repoWith(t, JSON.stringify(caseOf(fields)))).trees[0]!, limitMs)
 }
-async function judgeAt(base: GitTree, limitMs?: number): Promise<{ text: string; rows: string[][] }> {
+async function judgeAt(base: GitTree, limitMs?: number, task: Record<string, string> = window): Promise<{ text: string; rows: string[][] }> {
   const inputs = [{ step: 'report', text: 'The report.' }]
   for (const step of ['measure', 'faults'] as const) {
-    const result = await run(step, base, {}, limitMs)
+    const result = await run(step, base, { task }, limitMs)
     assert.equal(result.status, 'succeeded', result.reason)
     inputs.push({ step, text: result.text! })
   }
-  const { status, text = '', reason } = await run('verdict', base, { inputs })
+  const { status, text = '', reason } = await run('verdict', base, { inputs, task })
   assert.equal(status, 'succeeded', reason)
   return { text, rows: text.split('\n').filter(line => line.startsWith('| ')).slice(2).map(line => line.slice(2, -2).split(/(?<!\\) \| /)) }
 }
@@ -67,6 +67,10 @@ test('a case or a window that does not hold is refused, naming the file and the 
   const refusals: [string, string, RegExp, object?][] = [
     ['a missing case', written({}), /cases\/absent\.yml/, { case: 'absent' }],
     ['a case outside cases/', written({}), /case: .*\.\.\/small/, { case: '../small' }],
+    ...['packages/../cases/small.yml', './cases/small.yml', 'packages//cases/small.yml', '/packages/x/cases/small.yml', 'packages/x/small.yml', 'packages/x/cases/small.json']
+      .map((path): [string, string, RegExp, object] => [`the path ${path}`, written({}), /^case: .* cases\/<id>\.yml.* <directories>\/cases\/<id>\.yml/, { case: path }]),
+    // The root has a case of this name, which is not read instead.
+    ['a missing path', written({}), /^packages\/x\/cases\/small\.yml: could not be read/, { case: 'packages/x/cases/small.yml' }],
     ['no YAML', 'id: [', /cases\/small\.yml: not valid YAML/],
     ['an unknown field', written({ timeout: 5 }), /cases\/small\.yml: timeout: unknown field/],
     ['an unknown field of a limit', written({ limits: [{ ...limit('delay'), colour: 'red' }] }), /cases\/small\.yml: limits\[0\]\.colour: unknown field/],
@@ -156,6 +160,17 @@ test('the case holds only when every limit is met, bounds included, whichever co
       assert.match(failed.text, new RegExp(`^The case does not hold: 1 met, 0 broken, 0 not measured\\. The ${step} command failed: ${reason}\\.$`, 'm'))
     }
   }
+})
+
+test('a Task that names the path of a case file has that file read at the pinned commit, not one of the same ID in cases/', async t => {
+  const value = print({ delay: { value: 1, source: 'a' } })
+  const { trees } = await makeRepo(t, {
+    'cases/small.yml': JSON.stringify(caseOf({ system: 'The system of the root' })),
+    'packages/x/cases/small.yml': JSON.stringify(caseOf({ system: 'The system of package x', measure: value })),
+  })
+  const { text } = await judgeAt(trees[0]!, undefined, { ...window, case: 'packages/x/cases/small.yml' })
+  assert.match(text, /^System: The system of package x$/m)
+  assert.match(text, /^The case holds: 1 met, 0 broken, 0 not measured\.$/m)
 })
 
 test('neither command sees a process of the machine', { skip: process.platform === 'darwin' && 'a process namespace needs Linux' }, async t => {
