@@ -226,6 +226,8 @@ const failureClass = z.enum(['criterion-not-met', 'check-failed', 'check-no-verd
 /** Each ended Work is counted once: one that succeeded and whose last publication attempt failed is `notPublished`. */
 const endedCount = z.object({ succeeded: count, failed: count, notPublished: count }).strict()
 
+const sandboxState = z.enum(['on', 'off', 'unknown'])
+
 export const operations = {
   status: operation({
     summary:
@@ -244,6 +246,8 @@ export const operations = {
         /** Attempts of an earlier Host not confirmed stopped. */
         unconfirmed: cutList(z.string()),
         notMounted: cutList(z.string()),
+        /** Whether each of these rows that is mounted runs with its sandbox on now; unknown where another plugin has its place. */
+        sandbox: z.object({ 'claude-code': sandboxState, codex: sandboxState, checks: sandboxState }).partial().strict(),
         settings: z.object({ pendingRestart: cutList(z.string()), reason: z.string().optional() }).strict(),
       }).strict(),
       /** Oldest first. */

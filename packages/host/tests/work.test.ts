@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test, type TestContext } from 'node:test'
+import { isDeepStrictEqual } from 'node:util'
 import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, request, socketPath } from '@system/api/socket'
@@ -863,7 +864,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   /** The answer without its two clocks. */
   const still = (one: Result<'status'>) => ({ ...one, at: '', ended: { ...one.ended, since: '' } })
   assert.deepEqual(still(JSON.parse(command.stdout)), still(status))
-  assert.deepEqual(status.host, { ready: true, release: realpathSync(resolve(import.meta.dirname, '..', '..', '..')), slots: 2, unconfirmed: { items: [], omitted: 0 }, notMounted: { items: [], omitted: 0 }, settings: { pendingRestart: { items: [], omitted: 0 } } })
+  assert.deepEqual(status.host, { ready: true, release: realpathSync(resolve(import.meta.dirname, '..', '..', '..')), slots: 2, unconfirmed: { items: [], omitted: 0 }, notMounted: { items: [], omitted: 0 }, sandbox: { 'claude-code': 'off', codex: 'off', checks: 'off' }, settings: { pendingRestart: { items: [], omitted: 0 } } })
 
   assert.deepEqual(status.running.items.map(({ id, title, workflow, project, waiting }) => ({ id, title, workflow, project, waiting })), [
     { id: running, title: 'Stay at work.', workflow: 'development', project: 'repo', waiting: 'the Worker claude-code/1 on step implement' },
@@ -988,6 +989,32 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
   const restarted = await call(socketPath(home), 'host.status', {})
   assert.equal(restarted.slots, 3)
   assert.deepEqual(restarted.settings, { pendingRestart: [] })
+})
+
+test('the one line of the setup guide turns the sandbox of both Worker rows on while the Host serves and that of the Checks at the restart, and status shows what each runs with', { timeout: 300_000, skip: process.platform === 'darwin' && 'macOS refuses the sandbox' }, async t => {
+  const { home } = site(t)
+  const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/setup.md'), 'utf8')
+  const example = /^## Turn the sandbox on or off\n[^]*?```yaml\n([^]*?)```/m.exec(guide)![1]!.replace(/^ {3}/gm, '')
+  const line = 'sandbox: &sandbox true'
+  assert.equal(example.split(line).length, 2, 'the example has the one line')
+  const path = join(home, 'cordis.patch.yml')
+  writeFileSync(path, example.replace(line, 'sandbox: &sandbox false'))
+  const shown = async () => {
+    const { sandbox, settings } = (await call(socketPath(home), 'status', {})).host
+    return { sandbox, pendingRestart: settings.pendingRestart.items, reason: settings.reason }
+  }
+  const child = await serve(t, home)
+  assert.deepEqual(await shown(), { sandbox: { 'claude-code': 'off', codex: 'off', checks: 'off' }, pendingRestart: [], reason: undefined })
+
+  writeFileSync(path, example)
+  const live = { sandbox: { 'claude-code': 'on', codex: 'on', checks: 'off' }, pendingRestart: ['checks'], reason: undefined }
+  for (const deadline = Date.now() + 60_000; !isDeepStrictEqual(await shown(), live) && Date.now() < deadline;) await new Promise(done => setTimeout(done, 50))
+  assert.deepEqual(await shown(), live)
+
+  child.kill('SIGTERM')
+  assert.equal(await exited(child), 0)
+  await serve(t, home)
+  assert.deepEqual(await shown(), { sandbox: { 'claude-code': 'on', codex: 'on', checks: 'on' }, pendingRestart: [], reason: undefined })
 })
 
 /** Every entry below `dir`, with what a change to it would move. SQLite's `-wal` and `-shm` belong to whoever reads the store. */
