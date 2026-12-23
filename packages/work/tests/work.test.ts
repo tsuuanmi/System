@@ -1073,7 +1073,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   const succeed = behave.worker
   const attempts = (view: WorkView) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.status, attempt.unavailable])
   const run = async (over: Partial<Input<'work.submit'>> = {}) => finished((await submit(over)).work)
-  const reading = (percentUsed: number, resetsAt = '2026-12-21T05:00:00.000Z') => ({ observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed, resetsAt } } })
+  const reading = (percentUsed: number, resetsAt = '2026-12-21T06:00:00.000Z') => ({ observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed, resetsAt } } })
 
   const untiered = [await run(), await run()]
   assert.equal(new Set(untiered.map((view) => attempts(view)[0]![0])).size, 2, 'two Works in a row use two Workers')
@@ -1158,7 +1158,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   minutes(5)
   assert.deepEqual(await routed(), { asked: 1, worker: 'probed/1', state: 'headroom', until: undefined }, 'asked as soon as the window has reset')
 
-  // `status` names an Account whose probe said signed out until a later probe or Attempt of it succeeds, also once its state has expired.
+  // `status` names an Account whose probe said signed out until a later probe or Attempt of it succeeds, also once its rest is over.
   const signedOut = async () => {
     const host = { home, root: home, readiness: { ready: true, rows: [] }, settings: { pendingRestart: [] }, schedules: [], work }
     return [work.workers().find((one) => one.ref === 'probed/1')!.state, (await status(host, 24)).operator.signedOut.items.map(({ account, since }) => [account, since])]
@@ -1170,12 +1170,12 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.equal((await routed()).worker, 'fake/2')
   assert.deepEqual(await signedOut(), ['signed-out', named])
   minutes(11)
-  assert.deepEqual(await signedOut(), ['blind', named], 'the state has expired, and nobody signed in')
+  assert.deepEqual(await signedOut(), ['blind', named], 'the rest is over, and nobody signed in')
   await routed()
   assert.deepEqual(await signedOut(), ['signed-out', named], 'the time is of the first probe that said so')
   answer = {}
-  minutes(11)
-  await routed()
+  minutes(21)
+  assert.equal((await routed()).asked, 1)
   assert.deepEqual((await signedOut())[1], named, 'a probe without an answer shows no sign-in')
   answer = { ...over, unavailable: 'quota' }
   minutes(11)

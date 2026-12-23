@@ -446,15 +446,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const until = named ? at : rested ? before.until : at + REST_MS * 2 ** Math.min(failures - 1, REST_DOUBLINGS)
     rests.set(ref, { state: REST_STATE[failure], began: at, until, failures, login: begun.login })
   }
-  /** A success ends the row of failures: the next rest is the shortest again. */
+  /** A success ends the row of failures: the next rest is the shortest again. It also shows a login that works. */
   const succeeded = (ref: string): void => {
     const last = rests.get(ref)
-    if (last) rests.set(ref, { ...last, failures: 0 })
+    if (last) rests.set(ref, { ...last, failures: 0, ...(last.state === 'signed-out' ? { until: Math.min(last.until, Date.now()) } : {}) })
   }
   const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }): void => {
     const at = Date.now()
     const before = known.get(ref)?.reading
-    let reading = found.quota ?? before
+    // The reading of a login that was refused says nothing of the one that comes after it.
+    let reading = found.quota ?? (found.unavailable === 'signed-out' ? undefined : before)
     if (ofAccount(found.unavailable)) {
       const full = (one: Quota | undefined) => countingWindows(one, at).filter((window) => window.percentUsed >= ceiling)
       const names = (one: Quota | undefined) => found.unavailable === 'quota' && full(one).some((window) => window.resetsAt !== undefined)
