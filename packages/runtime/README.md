@@ -49,7 +49,8 @@ stopped midway, that its files may be half written or wrong, that `git diff <bas
 shows them, and that this Worker is responsible for the whole result and every
 criterion; it names no provider or Account. When the kept commit cannot be checked
 out, the Attempt starts from the base and its prompt says nothing of earlier files.
-No session of a CLI is continued.
+A session of a CLI is continued only by a repair
+that goes back to the login that wrote the change ([Going on in a session](#going-on-in-a-session)).
 
 A **cancelled** change Attempt, stopped because the Host stops, keeps what it had
 written too. No process that carries its mark may be left before the files are read.
