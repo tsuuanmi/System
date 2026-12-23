@@ -309,7 +309,7 @@ test("with the sandbox on, the CLI is given a private temporary directory of the
 })
 
 for (const digits of [4, 10]) {
-  test(`with the sandbox on, the directory the CLI makes for a user ID of ${digits} digits has a path of 44 bytes at most, or the Attempt fails before the CLI starts`, BOUND, async (t) => {
+  test(`with the sandbox on, the directory the CLI makes for a user ID of ${digits} digits has a path of 44 bytes at most, or the Attempt fails before the CLI starts`, SANDBOXED, async (t) => {
     const most = 44 - '/claude-'.length - digits - '/123456789'.length
     const { repo, subprocess, instructions, seen, out } = await setup(t)
     const uid = sharedDirectory(t, digits).slice('/tmp/claude-'.length)
