@@ -379,7 +379,7 @@ as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
 4. To fix what review found, submit a new development Task with `repairs: <work id>`
    naming the Work that owns the pull request. Omit `ref`: the Host fetches and pins
    its remote head, including human commits. A passed repair pushes to that branch
-   and posts one comment with its own Task and evidence. Submitted at the same tier within the hour,
+   and posts one comment with its own Task and evidence. Started at the same tier soon after the change,
    it can [go on in the session](../../packages/work/README.md#repairs-and-publication-safety) of the Worker that wrote the change. If the branch moved after
    admission, a plain push is refused; submit a new repair. Nothing is forced.
 5. When the check named `check` has passed and no conversation is open, and either

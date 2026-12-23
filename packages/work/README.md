@@ -351,8 +351,8 @@ submitted it.
 
 Steps of one Work run in sequence, except text steps that read nothing of each other
 ([Workflows](#workflows)). Among available capable Workers the controller
-chooses the one whose login runs the fewest Attempts, then by [Routing](#routing)'s
-order; it does not wait for a better busy Worker. `Worker.login` names the
+chooses by [Routing](#routing)'s order, where a repair prefers the login that wrote the
+change and else the login running the fewest Attempts goes first; it does not wait for a better busy Worker. `Worker.login` names the
 login, defaulting to the Worker's `ref`. `Worker.concurrency` limits its running
 Attempts, defaulting to 1. Workers sharing a login share the smallest of their
 limits. A full login is not asked for quota. The Runtime rows and the website rows
