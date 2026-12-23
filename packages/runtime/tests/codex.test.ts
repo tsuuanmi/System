@@ -41,7 +41,8 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, allowWrite: ['/store'], commandHome: '/srv/worker' })
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
   const criteria = [{ id: 'readme-edited', status: 'met', evidence: 'README.md:1' }]
-  const result = await run({ mode: 'edit', criteria }, { tier: 'economy' })
+  // A directory left without write permission is removed like the rest.
+  const result = await run({ mode: 'edit', criteria, run: ['sh', '-c', 'mkdir ro && touch ro/f && chmod 500 ro'] }, { tier: 'economy' })
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.summary, 'edited README')
   assert.equal(result.model, 'small', 'the model passed to the CLI is reported')
@@ -50,6 +51,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.deepEqual(result.report?.criteria, criteria)
   const change = result.change!
   assert.equal(git(repo, 'show', `${change.commit}:README.md`), 'edited by the worker\n')
+  assert.equal(git(repo, 'show', `${change.commit}:ro/f`), '')
   assert.equal(git(repo, 'rev-parse', `${change.commit}^`).trim(), change.parent)
   assert.equal(git(repo, 'log', '-1', '--format=%an|%ae', change.commit).trim(), 'System|system@localhost')
   assert.deepEqual({ ...result.usage, durationMs: 0 }, { inputTokens: 13463, outputTokens: 19, durationMs: 0 })
