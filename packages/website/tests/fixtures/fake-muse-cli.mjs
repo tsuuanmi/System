@@ -1,9 +1,12 @@
 #!/usr/bin/env node
 // A stand-in for muse-cli: answers session-start, send and session-delete as the real one prints them,
-// history --raw, and appends each call to $MUSE_FAKE_LOG. MUSE_FAKE says how to behave: ok, auth, noreply, slow, gateway, busy,
+// history --raw, and appends each call to $MUSE_FAKE_LOG. MUSE_FAKE says how to behave: ok, auth, noreply, gateway, busy,
+// slow (a send that nothing stops ends by itself after two minutes, and appends that it did),
 // refused (the gateway refuses the request), usage (the command refuses its arguments),
 // 401/403 (the gateway refuses the login), 408/409/429 (a gateway timeout, conflict or Account limit),
 // preamble (the first reply only announces the work; the answer comes as a later message) and unfinished (it never comes).
+// says: the first reply is $MUSE_FAKE_TEXT, and the texts of $MUSE_FAKE_LATER, a JSON list, come as later messages, one at each read of the history from the third;
+// { "writing": text } in that list is the next message at that read, still being written.
 import { appendFileSync, readdirSync, readFileSync, statSync } from 'node:fs'
 const [command, ...rest] = process.argv.slice(2)
 const mode = process.env.MUSE_FAKE ?? 'ok'
@@ -19,14 +22,15 @@ if (command === 'session-delete' && mode === 'busy' && readFileSync(process.env.
 }
 if (command === 'session-delete') { console.log(JSON.stringify({ ok: true })); process.exit(0) }
 const assistant = (seq, text, status = 'completed') => ({ seq, event_name: 'message.assistant', payload: { role: 'assistant', message_id: `m-${seq}`, display_text: text, ...(status ? { status } : {}) } })
-const reply = `One idea from Muse; cookie ${cookie?.text.trim()} stays out.`
-const preamble = 'Synthesizing the three investigation reports…'
+const reply = mode === 'says' ? process.env.MUSE_FAKE_TEXT : `One idea from Muse; cookie ${cookie?.text.trim()} stays out.`
+const preamble = 'Synthesizing the three reports on https://example.org…'
 if (command === 'history') {
   const reads = readFileSync(process.env.MUSE_FAKE_LOG, 'utf8').split('\n').filter(line => line.includes('"history"')).length
+  const later = JSON.parse(process.env.MUSE_FAKE_LATER ?? '[]').slice(0, Math.max(0, reads - 2))
   const user = { seq: 8, event_name: 'message.user', payload: { role: 'user', content: 'the step' } }
   const events = mode === 'preamble' ? [user, assistant(9, preamble), reads < 2 ? assistant(10, 'One idea, half', null) : assistant(10, reply)]
     : mode === 'unfinished' ? [user, assistant(9, preamble), assistant(10, 'One idea, half', null)]
-    : [user, assistant(9, reply)]
+    : [user, assistant(9, reply), ...later.filter((one, i) => typeof one === 'string' || i === later.length - 1).map((one, i) => typeof one === 'string' ? assistant(10 + i, one) : assistant(10 + i, one.writing, null))]
   console.log(JSON.stringify({ chat_events: events.reverse() })); process.exit(0)
 }
 if (command === 'send') {
@@ -35,6 +39,6 @@ if (command === 'send') {
   if (mode === 'refused') { process.stderr.write(`gateway error: gateway status=400 payload='{"error":{"code":"invalid"}}'\n`); process.exit(3) }
   if (mode === 'usage') { process.stderr.write('usage: muse-cli send [-h] text\nmuse-cli: error: unrecognized arguments: --thread\n'); process.exit(2) }
   if (mode === 'noreply') { console.log(JSON.stringify({ sent: true, stream: 's-1' })); process.exit(0) }
-  if (mode === 'slow') { setTimeout(() => {}, 60_000); process.on('SIGTERM', () => process.exit(143)); }
+  if (mode === 'slow') { setTimeout(() => appendFileSync(process.env.MUSE_FAKE_LOG, JSON.stringify({ command: 'send ended by itself' }) + '\n'), 120_000); process.on('SIGTERM', () => process.exit(143)); }
   else { console.log(JSON.stringify({ sent: true, stream: 's-1', reply: { seq: 9, role: 'assistant', message_id: 'm-9', text: ['preamble', 'unfinished'].includes(mode) ? preamble : reply } }, null, 2)); process.exit(0) }
 }

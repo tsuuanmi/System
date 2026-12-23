@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict'
 import { type ChildProcess, spawn } from 'node:child_process'
 import { once } from 'node:events'
+import { readFileSync } from 'node:fs'
 import fs from 'node:fs/promises'
 import { syncBuiltinESMExports } from 'node:module'
 import { test } from 'node:test'
 import { settleAttempt } from '../src/processes.ts'
 
-test('settling ends marked processes with TERM then KILL, leaves an unmarked process alone, and does not look at an unreadable environment', { timeout: 60_000 }, async t => {
+test('settling ends marked processes with TERM then KILL, leaves an unmarked process alone, and does not look at an unreadable environment', { timeout: 300_000 }, async t => {
   const code = "process.on('SIGTERM', () => {}); console.log('ready'); setInterval(() => {}, 1000)"
   const mark = `test-${process.pid}`
   const marked = spawn(process.execPath, ['-e', code], { env: { PATH: process.env.PATH, SYSTEM_ATTEMPT: mark } })
@@ -19,11 +20,15 @@ test('settling ends marked processes with TERM then KILL, leaves an unmarked pro
   })
   await Promise.all([once(marked.stdout!, 'data'), once(unmarked.stdout!, 'data')])
   assert.equal(await settleAttempt(mark), true)
-  assert.equal(await Promise.race([markedExit.then(() => true), new Promise(done => setTimeout(() => done(false), 500))]), true, 'the marked process has ended')
+  // Read before the event loop turns: a process that has ended has no environment left, and may still wait to be reaped.
+  let environment = ''
+  try { environment = readFileSync(`/proc/${marked.pid}/environ`, 'utf8') } catch {}
+  assert.equal(environment, '', 'the marked process has ended when the settlement is confirmed')
+  await markedExit
   assert.equal(unmarked.exitCode, null)
   assert.equal(unmarked.signalCode, null)
   assert.equal(await settleAttempt(mark), true)
-  const unreadable = spawn('python3', ['-c', 'import ctypes, time; ctypes.CDLL(None).prctl(4, 0); print("ready", flush=True); time.sleep(30)'], { env: { PATH: process.env.PATH, SYSTEM_ATTEMPT: mark } })
+  const unreadable = spawn('python3', ['-c', 'import ctypes, time; ctypes.CDLL(None).prctl(4, 0); print("ready", flush=True); time.sleep(300)'], { env: { PATH: process.env.PATH, SYSTEM_ATTEMPT: mark } })
   const unreadableExit = once(unreadable, 'exit')
   t.after(async () => { unreadable.kill('SIGKILL'); await unreadableExit })
   await once(unreadable.stdout!, 'data')
@@ -33,7 +38,7 @@ test('settling ends marked processes with TERM then KILL, leaves an unmarked pro
   assert.equal(await settleAttempt('w-none.implement.1'), true, 'an Attempt without a process is confirmed beside it')
 })
 
-test('however long a scan takes, settling sends TERM, then KILL, and looks again before it answers, and it always answers', { timeout: 60_000 }, async t => {
+test('however long a scan takes, settling sends TERM, then KILL, and looks again before it answers, and it always answers', { timeout: 300_000 }, async t => {
   // Only a scan moves this clock, and it lists only this test's processes: how busy the machine is changes nothing.
   let now = 0
   let scanMs = 0

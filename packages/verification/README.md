@@ -98,6 +98,14 @@ unspecified and special-purpose ranges are refused in IPv4 and IPv6. The checked
 in the connection while the URL's Host and TLS name are preserved. The resolver replacement used
 by package tests is a function argument, never Profile configuration.
 
+A page is read as UTF-8, whatever it declares, when decoding it so replaces no more invalid sequences with U+FFFD than
+it reads other characters outside ASCII, a U+FFFD that the page itself holds counting as neither; so also one in an
+encoding such as ISO-2022-JP whose bytes are valid UTF-8. Any other page is read in the encoding named by the `charset`
+parameter of its first `content-type` header value, which also gives its media type. When that names none that is known,
+an HTML page is read in the first known encoding declared by the `meta` elements that the HTML parser finds in its first
+1024 bytes, in `charset` or as that parameter of the media type in the `content` of an `http-equiv="Content-Type"`.
+Without a known encoding, or when the one a `meta` element gives is UTF-16, the page is read as UTF-8 all the same.
+
 HTML tags and entities are handled by the page-text parser. Before matching, `‘` and `’` are
 read as `'`, and `“` and `”` as `"`, and then every white space character, backtick, asterisk, pipe
 and square bracket is removed, in the quotation, page text and body as served.

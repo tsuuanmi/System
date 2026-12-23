@@ -3,7 +3,7 @@
  * this file's own, so the scratch directories of the runs are all that is in it and "nothing left" can be counted.
  */
 import assert from 'node:assert/strict'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
@@ -11,6 +11,7 @@ import { createServer, type AddressInfo } from 'node:net'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { git } from '@system/git'
 import type { Check, CheckRequest } from '@system/work'
 import { checkRunner } from '../src/checks.ts'
@@ -56,6 +57,8 @@ const spawnPgrep = (pattern: string): string => {
     return ''
   }
 }
+/** How many processes have exactly this command line. */
+const running = (command: string) => Number(spawnSync('pgrep', ['-fxc', command], { encoding: 'utf8' }).stdout)
 /** Nothing of a run is left: no scratch directory, and the repository has only its own worktree. */
 async function assertCleaned(repository: string, when: string): Promise<void> {
   assert.deepEqual(scratches(), [], when)
@@ -79,16 +82,20 @@ test("a Check runs on the exact commit, not on the repository's working tree, an
   await assertCleaned(repository, 'after a fail')
 })
 
-test('a command that outlives its limit times out within seconds, and a background child does not keep the run alive', async (t) => {
+test('a command that outlives its limit times out, with the limit and the kill delay it was given, and a background child does not keep the run alive', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   // With the sandbox, and without it as the row leaves it.
   for (const sandbox of [true, false]) {
-    const started = Date.now()
     // A background command of a non-interactive shell ignores the interrupt, so it holds the output until the kill delay.
-    const result = await runner({ sandbox }, { killAfterMs: 1000 }).run(request(trees[0]!, check(`${nap(7)} & ${nap(7)}`, 1)))
-    assert.equal(result.timedOut, true)
-    assert.notEqual(result.exitCode, 0)
-    assert.ok(Date.now() - started < 6_000, `took ${Date.now() - started} ms`)
+    // Neither sleep ends by itself, and the backstop, which also ends a run, gives another status than the limit: 124 says
+    // that the limit ended the command and the kill delay the background one.
+    const result = await runner({ sandbox }, { killAfterMs: 10_000, backstopMs: 240_000 }).run(request(trees[0]!, check(`tr '\\0' ' ' < /proc/$PPID/cmdline; ${nap(7)} & ${nap(7)}`, 1)))
+    assert.deepEqual([result.timedOut, result.exitCode], [true, 124])
+    // The command prints its parent, the `timeout` that holds it to both: seconds, whatever the machine takes to run it.
+    assert.match(result.stdout, /^timeout -s INT -k 10 1 /)
+    // The wait for the background sleep has the same delay, and only its length shows it: 11 s with the limit. A tenfold
+    // delay is over the bound, and a slow machine has 49 s to spare.
+    assert.ok(result.durationMs < 60_000, `the background child was ended after the kill delay: the run took ${result.durationMs} ms`)
     assert.equal(spawnPgrep(nap(7)), '', 'no sleep of the Check is left on the machine')
     await assertCleaned(repository, 'after a time-out')
   }
@@ -98,13 +105,16 @@ test('an abort during the run stops the command, rejects and cleans up; with the
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   // A systemd scope sends the command the TERM itself; without one it gets the interrupt of the runner.
   const cleaned = join(tmp, 'cleaned')
+  const LIMIT_S = 120
   for (const sandbox of [true, false]) {
     const controller = new AbortController()
-    const started = Date.now()
-    const pending = runner({ sandbox }).run(request(trees[0]!, check(`trap 'sleep 1; touch ${cleaned}; exit 1' INT TERM; ${nap(8)} & ${nap(8)}`), controller.signal))
-    setTimeout(() => controller.abort(), 1500)
+    const pending = runner({ sandbox }).run(request(trees[0]!, check(`trap 'sleep 1; touch ${cleaned}; exit 1' INT TERM; ${nap(8)} & ${nap(8)}`, LIMIT_S), controller.signal))
+    // The command set its trap before the sleeps, so both of them say that it runs.
+    while (running(nap(8)) < 2) await delay(20, undefined, { signal: t.signal })
+    const aborted = Date.now()
+    controller.abort()
     await assert.rejects(pending, (error: Error) => error.name === 'AbortError')
-    assert.ok(Date.now() - started < 10_000)
+    assert.ok(Date.now() - aborted < LIMIT_S * 1000, 'the abort ended the command, not its limit')
     assert.equal(spawnPgrep(nap(8)), '')
     await assertCleaned(repository, 'after an abort')
   }

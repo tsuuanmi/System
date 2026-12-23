@@ -6,7 +6,7 @@
  * the event lines of `codex exec --json` and writes the file of `-o`, as CLI 0.171.0 did.
  */
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 const argv = process.argv.slice(2)
@@ -21,7 +21,9 @@ else await exec()
 async function appServer() {
   const home = process.env.CODEX_HOME
   const plan = JSON.parse(readFileSync(`${home}/app-server.json`, 'utf8'))
-  writeFileSync(`${home}/app-server-seen.json`, JSON.stringify({ argv, codexHome: home, pid: process.pid, canary: process.env.SYSTEM_TEST_CANARY, attempt: process.env.SYSTEM_ATTEMPT }))
+  // By a rename, so that whoever waits for the file never meets half of it.
+  writeFileSync(`${home}/app-server-seen.json.part`, JSON.stringify({ argv, codexHome: home, pid: process.pid, canary: process.env.SYSTEM_TEST_CANARY, attempt: process.env.SYSTEM_ATTEMPT }))
+  renameSync(`${home}/app-server-seen.json.part`, `${home}/app-server-seen.json`)
   const reply = (message) => process.stdout.write(`${JSON.stringify(message)}\n`)
   let initialized = false
   for await (const text of createInterface({ input: process.stdin })) {

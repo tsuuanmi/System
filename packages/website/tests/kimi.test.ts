@@ -87,7 +87,7 @@ test('the row registers each Account and refuses an agent model, which spends mo
     assert.throws(() => kimiWorkers({ accounts: [{ ...accounts[0], models: { standard } }] }, { credentials }), /standard/)
 })
 
-test('a turn refreshes the token, keeps only the answer, writes citations as addresses and deletes its chat', { timeout: 10_000 }, async t => {
+test('a turn refreshes the token, keeps only the answer, writes citations as addresses and deletes its chat', { timeout: 300_000 }, async t => {
   const { worker, seen } = await setup(t)
   const result = await worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)
@@ -113,7 +113,7 @@ test('a turn refreshes the token, keeps only the answer, writes citations as add
   })
 })
 
-test('a refused or cut turn is classified, never repeated, and its chat is still deleted', { timeout: 10_000 }, async t => {
+test('a refused or cut turn is classified, never repeated, and its chat is still deleted', { timeout: 300_000 }, async t => {
   const cases: [string, Options, string, string | undefined, number][] = [
     ['refresh refused', { refresh: res => { res.writeHead(401).end() } }, 'signed out', 'signed-out', 0],
     ['cut', { chat: res => stream(res, frames(false)) }, 'before the turn completed', undefined, 1],

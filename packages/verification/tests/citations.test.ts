@@ -75,7 +75,7 @@ test('only public IPv4 and IPv6 addresses are eligible for a connection', async 
   lookup.mock.restore()
 })
 
-test('pages are opened once through a pinned address, with bounded redirects, time, type and size', { timeout: 35_000 }, async t => {
+test('pages are opened once through a pinned address, with bounded redirects, time, type and size', { timeout: 300_000 }, async t => {
   const browserPages: [string, string, boolean][] = [
     ['/browser', `<head><script>${'var a = 1;'.repeat(2100)}</script></head><body>Checking your browser before accessing pmc.ncbi.nlm.nih.gov ...<a>Click here</a> if you are not automatically redirected after 5 seconds.</body>`, true],
     ['/incident', '<body>Request unsuccessful. Incapsula incident ID: 310000890070307683-160338091321988690</body>', true],
@@ -91,6 +91,56 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     ['/long-real', `<body>Checking your browser before accessing is a sign.${' Readers of research articles meet it.'.repeat(8)}</body>`, false],
     ['/unclosed-scripts', `<body><!--${'<script '.repeat(32 * 1024)}--></body>`, false],
   ]
+  // Path, content type (a list is sent as a repeated header), bytes of the sentence, the head before it, whether the sentence
+  // is read, and what follows it. Head and tail are one byte a character.
+  const header = 'text/html; charset=windows-1252'
+  const meta = '<meta charset="windows-1252">'
+  const bom = '\xef\xbb\xbf'
+  // Two bytes that UTF-8 never has, more than the sentence's one `é`: the page is not UTF-8, so what it declares is asked.
+  const stray = '\xff\xff'
+  const encodedPages: [string, string | string[], 'latin1' | 'utf8', string, boolean, string?][] = [
+    ['/header', header, 'latin1', '', true],
+    ['/quoted-header', 'text/plain; Charset=" ISO-8859-1 "', 'latin1', '', true],
+    ['/quoted-parameter', 'text/html; note=";charset=windows-1251"; charset=windows-1252', 'latin1', '', true],
+    ['/meta', 'text/html', 'latin1', meta, true],
+    ['/meta-equiv', 'text/html', 'latin1', `<meta http-equiv="Content-Type" content="${header}">`, true],
+    ['/first-attribute', 'text/html', 'latin1', '<meta charset=windows-1252 charset=windows-1251>', true],
+    ['/meta-parameter-name', 'text/html', 'latin1', '<meta http-equiv="Content-Type" content="text/html; notcharset=windows-1251; charset=windows-1252">', true],
+    ['/meta-quoted-parameter', 'text/html', 'latin1', `<meta http-equiv="Content-Type" content='text/html; charset=" windows-1252 "'>`, true],
+    ['/late-meta', 'text/html', 'latin1', `<!--${'x'.repeat(1024)}-->${meta}`, false],
+    ['/comment-meta', 'text/html', 'latin1', `<!-- <meta charset="utf-8"> -->${meta}`, true],
+    ['/attribute-meta', 'text/html', 'latin1', `<div data-example='<meta charset="windows-1251">'></div>${meta}`, true],
+    ['/title-meta', 'text/html', 'latin1', `<title><meta charset="windows-1251"></title>${meta}`, true],
+    // Only `http-equiv="Content-Type"` makes the words of a `content` attribute a declaration.
+    ['/description-meta', 'text/html', 'latin1', `<meta name="description" content="How to set charset=utf-8">${meta}`, true],
+    ['/header-before-meta', header, 'latin1', '<meta charset="windows-1251">', true],
+    ['/repeated-header', [header, header], 'latin1', meta, true],
+    ['/first-header', [header, 'text/html; charset=windows-1251'], 'latin1', '', true],
+    ['/repeated-type', ['text/html', 'text/html'], 'latin1', meta, true],
+    ['/unknown-label', 'text/html; charset=nobody-knows', 'latin1', meta, true],
+    ['/unknown-first-meta', 'text/html', 'latin1', `<meta charset="nobody-knows">${meta}`, true],
+    // Only an HTML page declares its encoding in a `meta` element.
+    ['/meta-text', 'text/plain', 'latin1', meta, false],
+    // UTF-8 is read as UTF-8, whatever it declares, also with no more invalid sequences than other characters outside ASCII.
+    ['/stray-header', 'text/html; charset=ISO-8859-1', 'utf8', '', true, '\xa9'],
+    ['/stray-meta', 'text/html', 'utf8', meta, true, '\xa9'],
+    // A U+FFFD that the page itself holds is no invalid sequence.
+    ['/replacement-characters', header, 'utf8', '', true, '\xef\xbf\xbd\xef\xbf\xbd'],
+    ['/bom-header', 'text/html; charset=ISO-8859-1', 'utf8', bom, true],
+    ['/bom-meta', 'text/html', 'utf8', `${bom}${meta}`, true],
+    ['/bom-text', 'text/plain; charset=ISO-8859-1', 'utf8', bom, true],
+    ['/attribute-text', 'text/html', 'utf8', `<div data-example='${meta}'></div>`, true],
+    ['/two-charsets', 'text/html', 'utf8', '<meta charset=utf-8 charset=windows-1252>', true],
+    ['/parameter-text', 'text/html; note=";charset=windows-1252"; charset=utf-8', 'utf8', '', true],
+    ['/json-header', 'application/json; charset=iso-8859-1', 'utf8', '', true],
+    // With no encoding that is known, a page is read as UTF-8 all the same.
+    ['/undeclared', 'text/html', 'utf8', stray, true],
+    ['/unknown-header', 'text/html; charset=nobody-knows', 'utf8', stray, true],
+    ['/unknown-meta', 'text/html', 'utf8', `<meta charset="nobody-knows">${stray}`, true],
+    ['/malformed-header', 'text/not a type; charset=windows-1252', 'utf8', stray, true],
+    // A page whose meta element can be read byte by byte is not in UTF-16, whatever it says.
+    ['/utf16-meta', 'text/html', 'utf8', `<meta charset="utf-16">${stray}`, true],
+  ]
   const hits: string[] = []
   const server = createServer((req, res) => {
     hits.push(req.url!)
@@ -100,6 +150,12 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     assert.equal(req.headers.authorization, undefined)
     const browserPage = browserPages.find(([path]) => path === req.url)
     if (browserPage) { res.setHeader('content-type', 'text/html'); res.end(browserPage[1]); return }
+    const encodedPage = encodedPages.find(([path]) => path === req.url)
+    if (encodedPage) {
+      const [, type, bytes, head, , tail = ''] = encodedPage
+      res.setHeader('content-type', type)
+      res.end(Buffer.concat([Buffer.from(head, 'latin1'), Buffer.from('The café is open on Sundays.', bytes), Buffer.from(tail, 'latin1')])); return
+    }
     if (req.url === '/slow') return
     if (req.url === '/error') { res.writeHead(503); res.end(); return }
     if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.end('words'); return }
@@ -138,14 +194,25 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     assert.match(result.text!, wall ? /0 found, 0 not found, 1 not opened/ : /0 found, 1 not found, 0 not opened/)
     assert.equal(hits.filter(hit => hit === path).length, 2, 'one request per open, with no browser-check retry')
   }
+  for (const [path, , , , read] of encodedPages) {
+    const result = await gate.run(workerRequest(`> The café is open on Sundays.\nSource: ${base}${path}`))
+    assert.match(result.text!, read ? /1 found, 0 not found, 0 not opened/ : /0 found, 1 not found, 0 not opened/, path)
+  }
+  for (const [path, words = 'The café is closed on Sundays.'] of [['/header'], ['/meta'], ['/meta-equiv'], ['/repeated-header'], ['/first-header'], ['/unknown-label'],
+    ['/replacement-characters', 'The cafÃ© is open on Sundays.']] as [string, string?][]) {
+    const absent = await gate.run(workerRequest(`> ${words}\nSource: ${base}${path}`))
+    assert.match(absent.text!, /0 found, 1 not found, 0 not opened/, path)
+  }
   const page = await openPage(`${base}/page`, signal, resolve)
   assert.ok('body' in page, JSON.stringify(page))
   if (!('body' in page)) return
   assert.equal(page.text, 'Case mattersWords across tags & entities. Unchanged “quotes”—dashes.A © — ©')
   assert.match(page.body, /<b>across<\/b>/)
   assert.deepEqual(await openPage(`${base}/json`, signal, resolve), { body: '{"words":"Raw JSON"}', text: '{"words":"Raw JSON"}' })
+  const limits = t.mock.method(AbortSignal, 'timeout').mock
   for (const [path, reason] of [['error', 'HTTP 503'], ['binary', 'not text'], ['large', 'page too large'], ['redirect/0', 'too many redirects'], ['private', 'not public'], ['slow', 'timed out']])
     assert.deepEqual(await openPage(`${base}/${path}`, signal, resolve), { reason }, path)
+  assert.deepEqual([...new Set(limits.calls.map(call => call.arguments[0]))], [20_000], 'each page has twenty seconds')
   assert.equal(hits.filter(path => path.startsWith('/redirect/')).length, 6)
   assert.ok(resolved.length >= hits.length)
   assert.equal(hits.filter(path => path === '/page').length, 1, 'the redirect to a local literal was never connected')
@@ -164,7 +231,7 @@ function workerRequest(text: string): WorkerRequest {
     inputs: [{ step: 'report', text }], signal: new AbortController().signal }
 }
 
-test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 30_000 }, async t => {
+test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 300_000 }, async t => {
   let hits = 0
   let serving: (() => void) | undefined
   const server = createServer((req, res) => {

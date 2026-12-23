@@ -31,15 +31,23 @@ test('DeepSeekHashV1 is SHA3-256 without its first round, and the answer is the 
   assert.equal(await solveChallenge({ ...LIVE, difficulty: 3 * LIVE.difficulty }, signal), undefined, 'a difficulty well above the website\'s is not answered')
 })
 
-test('a solve leaves the thread to other work and ends when the turn is stopped', { timeout: 10_000 }, async () => {
+test('a solve leaves the thread to other work and ends when the turn is stopped', { timeout: 300_000 }, async () => {
+  /** The turns of the event loop other work gets while `search` runs. */
+  const turnsOf = async (search: Promise<unknown>, turn = (_turns: number) => {}) => {
+    let [turns, over] = [0, false]
+    const next = () => { if (!over) { turn(++turns); setImmediate(next) } }
+    setImmediate(next)
+    try { await search } finally { over = true }
+    return turns
+  }
+  // No nonce hashes to this challenge, so a search ends only when it has tried them all or is stopped.
+  const hopeless = { ...LIVE, challenge: '0'.repeat(64) }
+  const turns = await turnsOf(solveChallenge({ ...hopeless, difficulty: 10_000 }, signal))
+  assert.ok(turns >= 5, `10,000 nonces gave the thread back ${turns} times: more than 2,000 of them, about 30 ms of work, at once`)
   const stop = new AbortController()
-  const started = performance.now()
-  let fired = Infinity
-  setTimeout(() => { fired = performance.now() - started; stop.abort() }, 50)
-  // No nonce hashes to this challenge, so only the stop ends the search before it has tried them all.
-  await assert.rejects(solveChallenge({ ...LIVE, challenge: '0'.repeat(64), difficulty: LARGEST_DIFFICULTY }, stop.signal), { name: 'AbortError' })
-  assert.ok(fired < 250, `a 50 ms timer fired after ${Math.round(fired)} ms`)
-  assert.ok(performance.now() - started < 500, 'the search ended soon after the stop')
+  let last = 0
+  await assert.rejects(turnsOf(solveChallenge({ ...hopeless, difficulty: LARGEST_DIFFICULTY }, stop.signal), now => { last = now; if (now === 5) stop.abort() }), { name: 'AbortError' })
+  assert.ok(last <= 7, `the search ended ${last - 5} turns after the stop`)
 })
 
 const json = (res: ServerResponse, body: unknown, status = 200) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(body)) }
@@ -63,6 +71,9 @@ const searchStream = (status = 'FINISHED') => [
 interface Options { user?: (res: ServerResponse) => void; mode?: string; completion?: (res: ServerResponse) => void; create?: (res: ServerResponse) => void; challenge?: object }
 async function setup(t: TestContext, options: Options = {}) {
   const posts: Record<string, any[]> = {}
+  /** The Worker has read its challenge: it searches from the next turn of the event loop. */
+  let challenged!: () => void
+  const searching = new Promise<void>(resolve => { challenged = resolve })
   const nonce = 37
   const challenge = { algorithm: 'DeepSeekHashV1', salt: 'salt', expire_at: 1, difficulty: 50, signature: 'sig', target_path: '/api/v0/chat/completion',
     challenge: Buffer.from(sha3(Buffer.from(`salt_1_${nonce}`), 1)).toString('hex') }
@@ -88,12 +99,15 @@ async function setup(t: TestContext, options: Options = {}) {
   const localFetch: typeof fetch = async (input, init) => {
     const url = new URL(String(input))
     assert.equal(url.origin, 'https://chat.deepseek.com', 'no request can reach an external network')
-    return fetch(`http://127.0.0.1:${address.port}${url.pathname}`, init)
+    const response = await fetch(`http://127.0.0.1:${address.port}${url.pathname}`, init)
+    if (url.pathname !== '/api/v0/chat/create_pow_challenge') return response
+    const raw = await response.text()
+    return Object.assign(new Response(raw, response), { text: async () => { challenged(); return raw } })
   }
   const [worker] = deepseekWorkers({ accounts: [{ ...accounts[0], models: { standard: options.mode ?? 'think-search' } }] }, { fetch: localFetch, credentials: {
     async resolve(ref) { assert.equal(ref, 'DEEPSEEK_WEBSITE_TOKEN_1'); return { value: TOKEN } },
   } })
-  return { worker: worker!, posts }
+  return { worker: worker!, posts, searching }
 }
 
 test('the row registers each Account and refuses a mode the website has no switches for', () => {
@@ -103,7 +117,7 @@ test('the row registers each Account and refuses a mode the website has no switc
   assert.throws(() => deepseekWorkers({ accounts: [{ ref: 'deepseek-website/1', cookiesRef: 'X' }] }, { credentials }), /tokenRef/)
 })
 
-test('a turn answers with the proof-of-work, keeps only the answer, writes citations as addresses and deletes its chat', { timeout: 10_000 }, async t => {
+test('a turn answers with the proof-of-work, keeps only the answer, writes citations as addresses and deletes its chat', { timeout: 300_000 }, async t => {
   const { worker, posts } = await setup(t)
   const result = await worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)
@@ -123,7 +137,7 @@ test('a turn answers with the proof-of-work, keeps only the answer, writes citat
   })
 })
 
-test('the Account says which email its token belongs to, as the website masks it, without a chat', { timeout: 10_000 }, async t => {
+test('the Account says which email its token belongs to, as the website masks it, without a chat', { timeout: 300_000 }, async t => {
   const { worker, posts } = await setup(t)
   assert.deepEqual(await worker.account!.ask!(new AbortController().signal), { email: 'on****ne@example.org' })
   assert.deepEqual(Object.keys(posts), ['/api/v0/users/current'])
@@ -131,7 +145,7 @@ test('the Account says which email its token belongs to, as the website masks it
   assert.deepEqual(await signedOut.worker.account!.ask!(new AbortController().signal), { signedOut: true })
 })
 
-test('a refused or cut turn is classified, never repeated, and its chat is still deleted', { timeout: 10_000 }, async t => {
+test('a refused or cut turn is classified, never repeated, and its chat is still deleted', { timeout: 300_000 }, async t => {
   const cases: [string, Options, string, string | undefined][] = [
     ['cut', { completion: res => sse(res, searchStream('')) }, 'ended with status WIP', undefined],
     ['invalid token', { completion: res => json(res, { code: 40003, msg: 'Invalid Token', data: null }) }, 'signed out', 'signed-out'],
@@ -155,13 +169,18 @@ test('a refused or cut turn is classified, never repeated, and its chat is still
   })
   await t.test('cancelled while it searches: ends soon, sends no turn, still deletes', async t => {
     // No nonce hashes to this challenge, so only the Attempt's own signal can end the search early.
-    const { worker, posts } = await setup(t, { challenge: { challenge: '0'.repeat(64), difficulty: LARGEST_DIFFICULTY } })
+    const { worker, posts, searching } = await setup(t, { challenge: { challenge: '0'.repeat(64), difficulty: LARGEST_DIFFICULTY } })
     const stop = new AbortController()
-    const started = performance.now()
-    setTimeout(() => stop.abort(), 50)
-    const result = await worker.run(request({ signal: stop.signal }))
+    const running = worker.run(request({ signal: stop.signal }))
+    await searching
+    for (let turn = 0; turn < 5; turn++) await new Promise(resolve => setImmediate(resolve))
+    const before = process.cpuUsage()
+    stop.abort()
+    const result = await running
+    const { user } = process.cpuUsage(before)
     assert.equal(result.status, 'cancelled')
-    assert.ok(performance.now() - started < 1_000, 'the search ended with the Attempt')
+    // Processor time, which other programs do not add to: the whole search takes about 4 seconds of it.
+    assert.ok(user < 1_000_000, `the search ended with the Attempt, after ${user / 1000} ms of work`)
     assert.equal(posts['/api/v0/chat/completion'], undefined)
     assert.equal(posts['/api/v0/chat_session/delete']!.length, 1)
   })

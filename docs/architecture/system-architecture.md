@@ -169,10 +169,11 @@ Work does not prove its entire Intent.
   which policy and whether it was a human confirmation or standing
   delegation. Enforce credentials, data locality and egress outside
   untrusted Workers and candidate code; a worktree is not a sandbox.
-- **Development phase.** The [Profile rule](component-boundaries.md#profile-and-the-development-phase)
-  limits the approved scope while the DSH Sandbox is disabled. Containment of
-  the Worker and executable Check commands still matters; a successful build
-  does not qualify isolation.
+- **Development phase.** Workers and Checks run without a sandbox, with the
+  operator's own access, only in approved workspaces that hold nothing sensitive
+  ([Profile](component-boundaries.md#profile-and-the-development-phase)). A
+  successful build does not qualify isolation, which is proven before sensitive
+  Work.
 
 ## Stack and reuse
 
@@ -198,7 +199,7 @@ qualification.
 | Composition, plugin lifecycle, Profile | Cordis and DSH app boot | The choice of Plugins in the Host's Profile; loading one grants no authority. |
 | Durable storage | DSH storage on SQLite | The Work ledger, its transitions and receipts. |
 | Starting and supervising processes | DSH subprocess | Attempt records, retries and reattachment. |
-| Isolation of execution | DSH local Sandbox (the `sandbox` row) when qualified; approved containment for the first slice | Require effective isolation for the Worker and candidate Check. |
+| Isolation of execution | DSH local Sandbox (the `sandbox` row) when qualified; off in the Development phase ([ADR-0009](../decisions/ADR-0009-development-phase.md)) | Prove isolation of the Worker and candidate Check before sensitive Work. |
 | Credentials | DSH credentials | Which Account a Worker may use; credentials are never Artifacts. |
 | Attachments, atomic writes, output retention, command line | DSH helper packages | Only the wiring. |
 | Config schema | schemastery, zod | The schemas of Tasks, Workflows and client operations. |
