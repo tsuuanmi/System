@@ -1239,6 +1239,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   // Every capable Worker over past the hour, or signed out: the Work fails and the reason names each.
   behave.worker = async (_request, ref) => (ref === 'fake/1' ? { status: 'failed', reason: 'out of quota', unavailable: 'quota', quota: reading(100, new Date(Date.now() + 2 * 60 * 60_000).toISOString()) } : { status: 'failed', reason: 'signed out', unavailable: 'signed-out' })
   const none = await run()
+  assert.equal(none.status, 'failed')
   assert.match(none.reason ?? '', /^step implement failed: no Worker is left for develop.implement: fake\/1 \(out of quota\), fake\/2 \(over the 80% ceiling until 2026-12-21T[0-9:.]+Z\)$/)
   minutes(6 * 60)
   assert.deepEqual(attempts(await run()).map((attempt) => attempt[2]).sort(), ['quota', 'signed-out'], 'past the reset and the rest both are chosen again')
@@ -1835,6 +1836,19 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   await step('turning/1')
   assert.equal(asked, 3, 'the next one after ten minutes')
   remove()
+
+  // A login renewed while the refused Attempt ran is asked for its quota before it gets a step.
+  login = ['the login of the refused Attempt']
+  remove = add('renewed/1', { secrets: async () => login, quota: async () => (login.includes('the renewed login') ? { quota: reading(95, 60) } : {}) })
+  behave.worker = async (request, ref) => {
+    if (ref !== 'renewed/1') return succeed(request, ref)
+    login = ['the renewed login']
+    return { status: 'failed', reason: 'as told', unavailable: 'signed-out' }
+  }
+  await finished((await submit()).work)
+  minutes(5)
+  assert.deepEqual(await step('renewed/1'), [false, 'over', 60])
+  remove()
   spare()
 
   // A restart reads the rest and the row off the records; a signed-out Account is tried once, because its login may be new.
@@ -1850,7 +1864,7 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
     await ctx.fiber.dispose()
     await start(4, [], false, undefined, 'idle/1', ['other'])
     registerWorker('spare/1', ['other'], ['develop.implement'])
-    add('kept/1', { concurrency: 2 })
+    add('kept/1', { concurrency: 3 })
   }
   await restart()
   assert.deepEqual(await step('kept/1'), [false, 'resting', 35])
@@ -1878,6 +1892,17 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
     minutes(20)
     await step('kept/1')
   }
+  // So it is when a success between them ended the mark of a refused login.
+  end = await together('kept/1', 3)
+  minutes(1)
+  await end(0, { unavailable: 'signed-out' })
+  minutes(1)
+  await end(1, { status: 'succeeded' })
+  minutes(1)
+  assert.deepEqual(await end(2, { unavailable: 'overloaded' }), ['resting', 10])
+  minutes(2)
+  await restart()
+  assert.deepEqual(marked('kept/1'), ['resting', 8])
 })
 
 test('steps of one Work that ask for the same capability are answered by Workers of different providers, with no fallback to the provider that answered the other', { timeout: 300_000 }, async (t) => {

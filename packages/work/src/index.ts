@@ -486,7 +486,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const last = rests.get(worker.ref)
       if (last?.state !== 'signed-out' || last.until <= Date.now() || (last.renewed !== undefined && Date.now() - last.renewed < REST_MS)) continue
       const held = await loginDigest(worker)
-      if (held !== undefined && held !== last.login && rests.get(worker.ref) === last) rests.set(worker.ref, { ...last, until: Date.now(), renewed: Date.now() })
+      if (held === undefined || held === last.login || rests.get(worker.ref) !== last) continue
+      rests.set(worker.ref, { ...last, until: Date.now(), renewed: Date.now() })
+      // What is known is of the refused login: the new one is asked before it gets a step.
+      known.delete(worker.ref)
     }
   }
 
