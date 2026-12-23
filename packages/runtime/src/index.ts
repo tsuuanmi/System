@@ -1,17 +1,17 @@
-import { ATTEMPT_ENV, inNamespace } from '@system/work/processes'
 /**
  * One Attempt of a Worker, whatever the Runtime: one turn in a worktree or an empty directory,
  * the change captured as one exact commit or the text returned, and the cleanup. Also the process helper, over DSH's
  * subprocess service, and the environment every Worker is started with.
  */
 import { spawn as start } from 'node:child_process'
-import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { chmod, open, readdir, type FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { addWorktree, captureTree, IDENTITY, pin, removeWorktree } from '@system/git'
-import type { WorkerRequest, WorkerResult } from '@system/work'
+import { addWorktree, captureTree, git, type GitTree, hasWorktree, IDENTITY, pin, removeWorktree, resolve, toplevel } from '@system/git'
+import type { EndedAttempt, Left, WorkerRequest, WorkerResult } from '@system/work'
+import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
 import { workerReport, type WorkerReport } from '@system/api'
 import { z } from 'zod'
 
@@ -161,17 +161,131 @@ export async function removeDirectory(path: string, attempt: string, source: str
 }
 
 /**
+ * How long the change of a cancelled Attempt may take. The Host gives its whole stop 10 seconds, and a Worker may use 5 of
+ * them to end: this leaves 2 to remove the worktree and record the Attempt.
+ */
+const CANCELLED_LIMIT_MS = 3_000
+/**
+ * How long the change of a lost Attempt may take, and then the removal of its files. The Attempt holds its Slot meanwhile.
+ * A capture reads what the Worker changed, seconds even in a large repository on a busy machine; more than this is a hang.
+ */
+const LOST_LIMIT_MS = 30_000
+
+/** What `run` gives, or a failure once the time is up, also when `run` does not heed its signal. */
+async function limited<T>(ms: number, run: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  const stopper = new AbortController()
+  let timer: NodeJS.Timeout | undefined
+  try {
+    return await Promise.race([
+      run(stopper.signal),
+      new Promise<never>((_, fail) => {
+        timer = setTimeout(() => {
+          fail(new Error(`it took longer than ${describe(ms)}`))
+          stopper.abort()
+        }, ms)
+      }),
+    ])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+/** Where an Attempt is. `turn` is a file that is there while the worktree is whole: from the end of its checkout to the start of its removal. */
+function placeOf(root: string, attempt: string) {
+  const dir = join(root, pathSafe(attempt))
+  return { dir, worktree: join(dir, 'work'), turn: join(dir, 'turn'), env: { [ATTEMPT_ENV]: attempt } }
+}
+type Place = ReturnType<typeof placeOf>
+
+const commitMessage = ({ work, step }: EndedAttempt, attempt: string) => `system: ${step} of ${work}\n\nWork: ${work}\nAttempt: ${attempt}`
+
+/** The ref that keeps the change of an Attempt stopped with its Host, named by the Attempt so that a later Host finds a change no Host recorded. */
+const stoppedRef = (attempt: string) => `refs/system/attempts/${pathSafe(attempt)}`
+
+/** The change kept before under the ref of the Attempt, if any. */
+async function keptChange(attempt: string, { repository, commit: base }: GitTree): Promise<GitTree | undefined> {
+  const ref = stoppedRef(attempt)
+  const commit = await resolve(repository, ref)
+  const tree = commit && (await resolve(repository, commit, 'tree'))
+  return commit && tree && (await resolve(repository, `${commit}^`)) === base ? { repository, commit, tree, parent: base } : undefined
+}
+
+/** Capture and keep the files of a stopped Attempt; nothing when it changed nothing. No process of the Attempt may be left. */
+async function captureStopped(attempt: string, ended: EndedAttempt, { dir, worktree, turn, env }: Place, signal: AbortSignal): Promise<GitTree | undefined> {
+  const { repository, commit: base } = ended.base!
+  if (!existsSync(dir)) throw new Error('its directory was gone')
+  if (!existsSync(turn)) throw new Error('its worktree was not marked whole: its checkout or removal was under way, or an older release made it')
+  // Without its own `.git`, git would capture a repository around the worktree, and through a link one somewhere else.
+  if ((await toplevel(worktree)) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
+  const change = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal)
+  if (change.commit === base) return undefined
+  await git(repository, ['update-ref', stoppedRef(attempt), change.commit], env, { signal })
+  return change
+}
+
+/** Remove what an Attempt left: its worktree, the registration of it in the repository, and its directory. It never throws. */
+async function clear({ dir, worktree, turn, env }: Place, attempt: string, base: GitTree | undefined): Promise<void> {
+  // Nothing is removed through a link: the link itself goes with the directory.
+  const linked = [dir, worktree].some(path => {
+    try { return lstatSync(path).isSymbolicLink() } catch { return false }
+  })
+  try {
+    // First: from here on the worktree is not whole.
+    if (!linked) rmSync(turn, { force: true })
+  } catch { /* A command took the write access to its directory; the removal below gives it back. */ }
+  if (base && !linked) await removeWorktree(base.repository, worktree, env)
+  await removeDirectory(dir, attempt, 'runtime', 'directory')
+  // git keeps the registration of a worktree it may not look into or that lost its `.git` file; with the directory gone it takes it out.
+  if (base) await removeWorktree(base.repository, worktree, env)
+}
+
+/**
+ * End what a killed Host left of an Attempt in `root`: its processes, then its files. False while a process may remain;
+ * after that nothing makes it wait or fail: a change that cannot be kept in time is a `reason`, and files that cannot be
+ * removed are reported. A `work` directory that is not a worktree of the repository is left alone.
+ */
+export async function settleIn(root: string, attempt: string, ended: EndedAttempt): Promise<false | Left> {
+  if (!(await settleAttempt(attempt))) return false
+  const place = placeOf(resolved(root), attempt)
+  const { base } = ended
+  const text = ended.produces === 'text'
+  let ours = base === undefined
+  let left: Left = {}
+  try {
+    const change = await limited(LOST_LIMIT_MS, async (signal) => {
+      if (!base) return undefined
+      const kept = text ? undefined : await keptChange(attempt, base)
+      ours = (await hasWorktree(base.repository, place.worktree, place.env, signal)) || !existsSync(place.worktree)
+      if (text || kept) return kept
+      if (!ours) throw new Error(`${place.worktree} is not a worktree of ${base.repository}`)
+      return captureStopped(attempt, ended, place, signal)
+    })
+    if (change) left = { change }
+  } catch (error) {
+    if (!text) left = { reason: `nothing was kept: ${clip(message(error))}` }
+  }
+  try {
+    if (!ours) throw new Error('it is not known to be a worktree of the repository')
+    await limited(LOST_LIMIT_MS, () => clear(place, attempt, base))
+  } catch (error) {
+    process.stderr.write(`runtime: ${place.dir} of the lost Attempt ${attempt} is left: ${message(error)}\n`)
+  }
+  return left
+}
+
+/**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
  * failure, then success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
- * the Worker was unavailable and when it reached the time limit; one whose files equal the base then returns it, so a
- * result without a change never says that nothing was changed. It never throws: whatever goes
+ * the Worker was unavailable and when it reached the time limit; one whose files equal the base then returns its base, so a
+ * failed result without a change never says that nothing was changed. A cancelled one keeps it when that takes no longer than its limit. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
  * the Attempt directory are removed whatever happens; one that cannot be removed costs the result nothing.
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const { root } = o
   let { request } = o
-  const attemptEnv = { [ATTEMPT_ENV]: request.attempt }
+  let place = placeOf(root, request.attempt)
+  let { dir, worktree, env: attemptEnv } = place
   const text = request.produces === 'text'
   const stopper = new AbortController()
   const forward = () => stopper.abort()
@@ -179,17 +293,28 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   request.signal.addEventListener('abort', forward, { once: true })
   let timer: NodeJS.Timeout | undefined
   let timedOut = false
-  let dir = join(root, pathSafe(request.attempt))
-  let worktree = join(dir, 'work')
   let outcome: TurnOutcome = {}
   const cancelled = (): WorkerResult => ({ ...carry(outcome), status: 'cancelled', reason: 'cancelled; the Worker was stopped' })
+  const cancelledTurn = async (): Promise<WorkerResult> => {
+    if (text) return cancelled()
+    try {
+      const change = await limited(CANCELLED_LIMIT_MS, async (signal) => {
+        if (!(await settleAttempt(request.attempt))) throw new Error('a process of the Attempt may still run')
+        signal.throwIfAborted()
+        return captureStopped(request.attempt, request, place, signal)
+      })
+      return { ...cancelled(), ...(change ? { change } : {}) }
+    } catch (error) {
+      return { ...cancelled(), reason: `${cancelled().reason}; nothing was kept: ${clip(message(error))}` }
+    }
+  }
   try {
     if (request.signal.aborted) return cancelled()
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
       // The Attempt runs under the real path of the root.
-      dir = join(realpathSync(root), pathSafe(request.attempt))
-      worktree = join(dir, 'work')
+      place = placeOf(realpathSync(root), request.attempt)
+      ;({ dir, worktree, env: attemptEnv } = place)
       if (text && !request.base) mkdirSync(worktree)
       else {
         const { repository, commit } = request.base!
@@ -201,6 +326,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
           return add(commit)
         })
       }
+      writeFileSync(place.turn, '')
     } catch (error) {
       return { status: 'failed', reason: `could not prepare the ${text && !request.base ? 'working directory' : 'worktree'}: ${message(error)}` }
     }
@@ -220,7 +346,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       // The time limit measures the turn, not the capture after it.
       clearTimeout(timer)
     }
-    if (request.signal.aborted) return cancelled()
+    if (request.signal.aborted) return await cancelledTurn()
     if (timedOut) failure = `attempt timed out after ${describe(o.timeoutMs!)}`
     else if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker is blocked'
     // The time limit says nothing about the Worker's availability, whatever the turn said as it was stopped.
@@ -231,8 +357,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     if (text) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
     try {
       const { repository, commit } = request.base!
-      const subject = request.step
-      const change = await captureTree(repository, worktree, commit, `system: ${subject} of ${request.work}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`, attemptEnv)
+      const change = await captureTree(repository, worktree, commit, commitMessage(request, request.attempt), attemptEnv)
       await pin(repository, change.commit, attemptEnv)
       if (failure !== undefined) return { ...failed(failure), change }
       return { ...carry(outcome), status: 'succeeded', change }
@@ -242,10 +367,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   } finally {
     clearTimeout(timer)
     request.signal.removeEventListener('abort', forward)
-    if (request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
-    await removeDirectory(dir, request.attempt, 'runtime', 'directory')
-    // git keeps the registration of a worktree it may not look into or that lost its `.git` file; with the directory gone it takes it out.
-    if (request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
+    await clear(place, request.attempt, request.base)
   }
 }
 

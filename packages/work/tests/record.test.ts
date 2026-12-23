@@ -76,6 +76,11 @@ test('a stop of the Host opens each step once, keeps the Check subject, and leav
       assert.equal(state.view.steps.find(one => one.id === step)!.attempts[0]!.status, first)
       assert.equal(state.view.check, undefined)
       assert.deepEqual(nextMove(state), expected)
+      if (step === 'implement') {
+        const { candidate, steps } = fold(work(dispatched(step), { ...ended(first, 1), change, reason: 'why' } as Later)).view
+        const { change: kept, reason } = steps[0]!.attempts[0]!
+        assert.deepEqual([candidate, kept, reason], [undefined, change, first === 'lost' ? 'the Host stopped while the Attempt was running; why' : 'why'], 'a kept change is on its Attempt and never the candidate')
+      }
       // A terminal event on a stored Work still decides, even if its step could reopen.
       assert.deepEqual(move(...events, { type: 'terminal', at, status: 'failed', reason: 'recorded failure' }), { kind: 'none' })
       const second: Later = { ...dispatched(step), attempt: `w.${step}.2`, ...(step === 'implement' ? { worker: 'claude-code/2' } : {}) }

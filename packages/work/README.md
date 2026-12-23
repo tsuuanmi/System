@@ -111,8 +111,10 @@ one. A failed Attempt's captured commit is returned as `change` on that Attempt,
 never as the Work's candidate: no Check, branch or pull request follows it.
 The Runtime keeps a change after a valid final result, including blocked
 or unmet criteria, and from a cut-off Attempt: an unavailable Worker (such as
-out of quota, signed out or overloaded) or the time limit. Cancelled and `lost`
-Attempts (the Host stopped or was killed), invalid results and other CLI failures
+out of quota, signed out or overloaded) or the time limit. A `cancelled` or `lost`
+Attempt (the Host stopped or was killed) keeps the files it had written as `change`
+in the same way, when they can be captured [in time](#slots-ownership-and-restart).
+Invalid results and other CLI failures
 keep nothing, and a failed Attempt whose files equal the base shows no commit: its event
 in the record names the Work's base as its change, and an event without a change
 does not say whether anything was changed. A
@@ -123,7 +125,8 @@ earlier Attempt that kept a change, whatever its provider, and from the Work's
 base when none did. The kept commit goes to the Runtime as `kept` beside the
 unchanged `base`, and the result is one commit on that base, whoever wrote which
 part. Every one of these Attempts counts its login as a writer of the change, so none
-of them [reviews it](#review). `work.show` names the commit as `startedFrom` on the
+of them [reviews it](#review), except one whose recorded change is the base itself.
+`work.show` names the commit as `startedFrom` on the
 Attempt that was given it, read off the earlier Attempts and not stored. When that
 commit can no longer be checked out, the
 [Runtime](../runtime/README.md#the-attempt) starts from the base instead: the record
@@ -361,15 +364,22 @@ After a restart, a recorded running Worker Attempt remains running and counts
 against the Slots and its login's limit; a Check Attempt counts
 against `checks`, as one on the Host's own machine: the record does not say where it ran.
 The controller asks the
-Worker with the recorded `ref`, or the Check runner, to `settle(attempt, repository)`, with the repository its
+Worker with the recorded `ref` to `settle(attempt, ended)`, with the Work, the step and the commit the
+Attempt was made on, or the Check runner to `settle(attempt, repository)`, with the repository its
 record names as the one the Work changes, or else as the one its text steps read, if any. A missing
-port or method, `false`, or an exception leaves it unconfirmed. It asks at startup,
+port or method, `false` or any other answer not named below, or an exception leaves it unconfirmed. It asks at startup,
 port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
-Attempt remains. There is no manual release. Only `true` records it lost and releases
-its resources. A Host with one Slot therefore waits until an orphaned Worker Attempt
+Attempt remains. There is no manual release. Only two answers record it lost and release
+its resources: `true`, or what the Attempt left, which a Worker captures and removes once
+no process remains. Its `change` is recorded on `attempt-lost`, for a change step only; its `reason` says
+why nothing could be kept and follows the reason of the Attempt. The controller touches no worktree itself.
+Both Runtimes give the capture 30 seconds and the removal 30 more, then answer without a change, so a Slot is held
+at most a minute longer ([settlement](../runtime/README.md#settlement-after-a-restart)). An answer that comes
+while the Host stops is not recorded; the next Host asks again and gets the same change. A Host with one Slot therefore waits until an orphaned Worker Attempt
 is confirmed stopped. The confirmation looks at the processes whose environment
 it can read; a process that hides its environment from its own user is not seen
-and never keeps an Attempt unconfirmed. Stopping the Host cancels every active Attempt,
+and never keeps an Attempt unconfirmed. Stopping the Host cancels every active Attempt, whose Runtime
+has 3 seconds to keep its change ([the Attempt](../runtime/README.md#the-attempt)),
 waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
@@ -377,7 +387,7 @@ with the same ID; after restart, `work.show` names the ended Attempt, its reason
 and what the Work waits for. A Worker step goes to another capable Worker: the one that
 was stopped is not asked again for that step. Its new Attempt has its own
 worktree and [starts from](#the-task-and-criterion-report) the latest change an earlier Attempt of the step
-kept; a `lost` or `cancelled` one keeps none. If all
+kept, the ended one included. If all
 capable Workers have been tried or are unavailable and none is
 [waited for](#waiting-for-a-worker-to-be-back), the Work fails with
 `no Worker is left for ...`; the reason calls a Worker whose last Attempt of the
@@ -406,6 +416,8 @@ taken whole in its JSON form, which is what is checked, used and written to the 
   change, report and text are not kept; its log and prompt are.
 - A Check result that does not fit gives no Verdict, with a reason that names the field. A
   duration in fractions of a millisecond fits and is rounded.
+- What an Attempt of an earlier Host [left](#slots-ownership-and-restart) and does not fit is dropped. The Attempt
+  is lost all the same, without a change, and its reason says so.
 
 The ledger checks each new event and each admission again as it writes it, and refuses one that
 does not fit, also in its JSON form; the events already stored are not checked again.

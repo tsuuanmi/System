@@ -995,24 +995,32 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
     if (slots === 3) assert.match(work.show(loginWork.work)?.waiting ?? '', new RegExp(`Account: shared runs 2 of 2 Attempts.*${attempt}.*earlier Host`))
     assert.equal(aliasRuns, 0)
     assert.equal(aliasQuotas, 0)
-    let mode: 'false' | 'throw' | 'true' = 'false'
+    let mode: 'false' | 'throw' | 'nothing' | 'true' = 'false'
     let asked = 0
+    let told: unknown
     const noSettle = work.registerWorker({ ref: 'missing', login: 'shared', concurrency: slots === 3 ? 2 : 1, runtime: 'fake', capabilities: [], run: async () => { throw new Error('never') } })
     assert.deepEqual(work.capacity().unconfirmed.sort(), held.slice().sort(), 'a port without settle holds its Attempt')
     noSettle()
-    const port = work.registerWorker({ ref: 'missing', login: 'shared', concurrency: slots === 3 ? 2 : 1, runtime: 'fake', capabilities: [], run: async () => { throw new Error('never redispatch') }, settle: async () => { asked++; if (mode === 'throw') throw new Error('unconfirmed'); return mode === 'true' } })
+    const port = work.registerWorker({ ref: 'missing', login: 'shared', concurrency: slots === 3 ? 2 : 1, runtime: 'fake', capabilities: [], run: async () => { throw new Error('never redispatch') }, settle: async (_, ended) => { asked++; told = ended; if (mode === 'throw') throw new Error('unconfirmed'); if (mode === 'nothing') return undefined as never; return mode === 'true' && (slots === 1 ? { reason: 'nothing was kept: a reason' } : { change: { commit: 'no commit' } } as object) } })
     await until(() => asked >= 1)
     assert.equal(work.show(orphan)?.steps[0]?.attempts[0]?.status, 'running', 'false keeps the Attempt')
     mode = 'throw'
     await until(() => asked >= 2)
     assert.equal(work.show(orphan)?.steps[0]?.attempts[0]?.status, 'running', 'throw keeps the Attempt')
     assert.equal(work.show(orphan)?.steps[0]?.attempts.length, 1)
+    mode = 'nothing'
+    const before = asked
+    // One more ask than there are Attempts: an Attempt was asked about again after it had answered nothing.
+    await until(() => asked > before + held.length)
     mode = 'true'
     const lost = await finished(orphan)
     assert.equal(lost.status, 'succeeded', lost.reason)
     assert.deepEqual(lost.steps[0]!.attempts.map(one => [one.id, one.worker, one.status]), [
       [attempt, 'missing', 'lost'], [`${orphan}.implement.2`, 'fake/1', 'succeeded'],
     ])
+    assert.match(lost.steps[0]!.attempts[0]!.reason!, slots === 1 ? /^the Host stopped while the Attempt was running; nothing was kept: a reason$/ : /; nothing was kept: the Worker answered with what does not fit: change\./)
+    assert.equal(lost.steps[0]!.attempts[0]!.change, undefined)
+    if (slots === 1) assert.deepEqual(told, { work: orphan, step: 'implement', base: baseline.base }, 'the port is told what the Attempt was made on')
     if (slots === 3) {
       const lostExtra = await finished(extra)
       assert.equal(lostExtra.steps[0]?.attempts[0]?.status, 'lost')
@@ -1076,6 +1084,22 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   assert.equal(lostCheck.check?.subject, baseline.candidate!.commit)
   assert.deepEqual(lostCheck.steps[1]!.attempts.map(one => [one.id, one.status]), [[checkAttempt, 'lost'], [`${checkOrphan}.check.2`, 'succeeded']])
   await Promise.all([finished(besideCheck.work), finished(sameRepository.work)])
+
+  // A text Attempt: its port is told so, and a change it answered with all the same is not recorded.
+  registerWorker('independent', ['brainstorm.idea', 'brainstorm.synthesis'])
+  const prose = await work.submit({ workflow: 'brainstorm', task: { title: 'An orphan text', goal: 'Prose' } })
+  const { events: [asText] } = ctx.storageDomain.get('system_work')!.table('work').get(prose.work)! as import('../src/record.ts').WorkRecord
+  const textAttempt = 'orphan-text.idea-a.1'
+  await ctx.storageDomain.get('system_work')!.table('work').put('orphan-text', { id: 'orphan-text', events: [
+    { ...asText, at: '2020-01-01T00:00:00.000Z', key: 'orphan-text', request: 'orphan-text' },
+    { type: 'dispatched', at: '2020-01-01T00:00:01.000Z', step: 'idea-a', attempt: textAttempt, worker: 'prose' },
+  ] })
+  await ctx.fiber.dispose()
+  await start(2)
+  let told: unknown
+  work.registerWorker({ ref: 'prose', runtime: 'fake', capabilities: [], run: async () => { throw new Error('never redispatch') }, settle: async (_, ended) => { told = ended; return { change: baseline.candidate! } } })
+  await until(() => work.show('orphan-text')?.steps[0]?.attempts[0]?.status === 'lost')
+  assert.deepEqual([told, work.show('orphan-text')!.steps[0]!.attempts[0]!.change], [{ work: 'orphan-text', step: 'idea-a', produces: 'text' }, undefined])
   await ctx.fiber.dispose()
   await start()
 })
