@@ -165,7 +165,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.equal(Object.hasOwn(JSON.parse(flag('--json-schema')!), '$schema'), false)
   assert.doesNotMatch(prompt, /Run this Check/)
   assert.match(prompt, /Before you report, run the tests your change can affect and the typecheck/)
-  assert.match(prompt, /Leave the whole Check, `pnpm check`, to System: it runs it on the exact candidate, and only that run is a Verdict\./)
+  assert.match(prompt, /Do not run the whole Check, `pnpm check`, unless that command is the only way to run the tests: System runs it on the exact candidate, and only that run is a Verdict\./)
   assert.match(prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(prompt, /unmet.*blocked/)
   assert.match(prompt, /Name a file by its path in the repository\./)
