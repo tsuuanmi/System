@@ -171,6 +171,9 @@ export interface WorkState {
 const stoppedByHost = (attempt: AttemptView) => attempt.status === 'lost' || attempt.status === 'cancelled'
 const opensAfterStop = (step: StepView) => step.attempts.filter(stoppedByHost).length === 1
 
+/** The commit the next Attempt of a step starts from instead of the base: the change of its latest Attempt that kept one. */
+const keptBy = (step: StepView): string | undefined => step.attempts.findLast((attempt) => attempt.change !== undefined)?.change!.commit
+
 const short = (commit: string) => commit.slice(0, 12)
 
 /** Read the state of a Work off its events. */
@@ -210,8 +213,9 @@ export function fold(record: WorkRecord): WorkState {
       case 'dispatched': {
         const step = steps.find((candidate) => candidate.id === event.step)
         if (!step) throw new Error(`the record of Work ${record.id} dispatches step ${event.step}, which its Workflow does not have`)
+        const kept = keptBy(step)
         step.state = 'running'
-        step.attempts.push({ id: event.attempt, status: 'running', ...(event.worker === undefined ? {} : { worker: event.worker }) })
+        step.attempts.push({ id: event.attempt, status: 'running', ...(event.worker === undefined ? {} : { worker: event.worker }), ...(kept === undefined ? {} : { startedFrom: kept }) })
         break
       }
       case 'observed': {
@@ -345,7 +349,7 @@ export type Move =
   /** An Attempt of this step is running in this Host. */
   | { kind: 'wait'; step: string }
   /** `tried` are the Workers this step does not ask again: see `triedOf`. */
-  | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; tier?: Tier; instructions?: string; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; attempt: string; tried: string[] }
+  | { kind: 'worker'; step: string; capabilities: string[]; provider?: string; tier?: Tier; instructions?: string; produces?: 'text'; repository?: 'read'; inputs?: { step: string; output: string }[]; kept?: string; attempt: string; tried: string[] }
   | { kind: 'check'; step: string; attempt: string; subject: GitTree }
   | { kind: 'integrate'; candidate: GitTree }
   | { kind: 'finish'; status: 'succeeded' | 'failed'; reason?: string }
@@ -441,6 +445,7 @@ export function nextMoves(state: WorkState): Move[] {
     const attempt = `${view.id}.${step.id}.${step.attempts.length + 1}`
     if (definition.kind === 'worker') {
       const { tier: asked } = admitted
+      const kept = keptBy(step)
       moves.push({
         kind: 'worker',
         step: step.id,
@@ -453,6 +458,7 @@ export function nextMoves(state: WorkState): Move[] {
           ...(definition.repository === undefined ? {} : { repository: definition.repository }),
           inputs: reads.map((step) => ({ step: textName(admitted.workflow, view, step), output: view.steps.find((one) => one.id === step)!.attempts.at(-1)!.output! })),
         }),
+        ...(kept === undefined ? {} : { kept }),
         attempt,
         tried: triedOf(admitted.workflow, step),
       })

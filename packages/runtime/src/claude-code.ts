@@ -339,7 +339,7 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
     run(request) {
       mkdirSync(config.root, { recursive: true, mode: 0o700 })
       const root = realpathSync(config.root)
-      return runAttempt({ request, root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, request, turn, account) })
+      return runAttempt({ request, root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, account) })
     },
     ...(account ? { quota: (signal: AbortSignal) => quotaOf(config, deps, account, signal) } : {}),
   })
@@ -394,8 +394,7 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime; c
 async function turnOf(
   config: Settled,
   deps: { subprocess: SubprocessRuntime; credentials?: Credentials },
-  request: WorkerRequest,
-  { worktree, dir, signal }: TurnContext,
+  { request, worktree, dir, signal }: TurnContext,
   account?: Signed,
 ): Promise<TurnOutcome> {
   const text = prompt(request, worktree)

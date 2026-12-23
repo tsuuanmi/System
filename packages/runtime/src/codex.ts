@@ -9,7 +9,7 @@ import { createInterface } from 'node:readline'
 import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
+import type { Worker, WorkerResult } from '@system/work'
 import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolveWritable, runAttempt, SOCKET_DIRECTORIES, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
@@ -198,7 +198,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
       run(request) {
         mkdirSync(config.root, { recursive: true, mode: 0o700 })
         const root = realpathSync(config.root)
-        return runAttempt({ request, root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, request, turn, signed) })
+        return runAttempt({ request, root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, signed) })
       },
       quota: (signal) => quotaOf(config, deps, signed, signal),
     }
@@ -276,7 +276,7 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime },
   }
 }
 
-async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, request: WorkerRequest, { worktree, dir, signal }: TurnContext, account: Signed): Promise<TurnOutcome> {
+async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, { request, worktree, dir, signal }: TurnContext, account: Signed): Promise<TurnOutcome> {
   const text = prompt(request, worktree)
   if (!existsSync(join(account.home, 'auth.json')))
     return { failure: `the Account ${account.ref} is signed out: run CODEX_HOME=${account.home} codex login --device-auth`, unavailable: 'signed-out', prompt: text }

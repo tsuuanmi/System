@@ -201,6 +201,9 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
     ['claude-code/2', 'succeeded', undefined],
   ])
   assert.match(first.steps[0]!.attempts[0]!.reason ?? '', /out of quota or rate limited/)
+  assert.equal(first.steps[0]!.attempts[1]!.startedFrom, first.steps[0]!.attempts[0]!.change!.commit)
+  assert.equal(git(repo, 'rev-list', '--parents', '-1', first.candidate!.commit), `${first.candidate!.commit} ${first.base!.commit}`)
+  assert.deepEqual(git(repo, 'diff', '--name-only', first.base!.commit, first.candidate!.commit).split('\n').filter((path) => /^(half\.txt|sum\.mjs)$/.test(path)), ['half.txt', 'sum.mjs'], 'the candidate holds the part of both Workers')
   assert.equal(first.integration.branch, `system/${first.id}`, 'the Work a second Account finished is checked and integrated like any other')
   const { env } = JSON.parse(readFileSync(out, 'utf8'))
   assert.deepEqual([env.CLAUDE_CODE_OAUTH_TOKEN, env.CLAUDE_CONFIG_DIR], ['token-two', join(home, 'accounts', 'claude-code', '2')])

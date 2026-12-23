@@ -1,6 +1,7 @@
 # runtime
 
-Runs one Attempt of a Worker: a git worktree at the pinned base commit, the Claude
+Runs one Attempt of a Worker: a git worktree at the pinned base commit or at the
+files an earlier Attempt of the step left on it, the Claude
 Code CLI or the Codex CLI in it, the result captured as one exact commit, and the
 cleanup. A text step instead runs in an empty directory and returns its text
 without capture. It implements the `Worker` of [`work`](../work/README.md).
@@ -15,7 +16,7 @@ service, which holds the token of each Account; and on
 
 | Path | What it is |
 | --- | --- |
-| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change or for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
+| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit, or of the request's `kept` commit, for a change, one of the base for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure shared prompt, exported as `@system/runtime/prompt` and re-exported by `index.ts`; the CLI and website Workers use it without sharing their execution code. |
@@ -38,6 +39,15 @@ its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
 happens.
+
+A change step whose earlier Attempt was cut off carries that Attempt's commit as
+`kept`. The worktree is then a checkout of it, and the capture is still one commit on
+the base, with the parts of every Worker. The prompt says that an earlier Worker was
+stopped midway, that its files may be half written or wrong, that `git diff <base>`
+shows them, and that this Worker is responsible for the whole result and every
+criterion; it names no provider or Account. When the kept commit cannot be checked
+out, the Attempt starts from the base and its prompt says nothing of earlier files.
+No session of a CLI is continued.
 
 For a change step, the Worker reads what its Workflow says of the step (for
 `development`: write the test first), then the Task. The prompt names the workspace Check command and tells it to run that command

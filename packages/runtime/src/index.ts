@@ -47,6 +47,8 @@ export function finalResult(value: unknown, produces?: WorkerRequest['produces']
 
 /** What a turn is given. */
 export interface TurnContext {
+  /** The request as it is carried out: without `kept` when the Attempt starts from the base. */
+  request: WorkerRequest
   /** The Worker's working directory: a detached checkout for a change or for a text step that names a repository (never captured), an empty directory for any other text. */
   worktree: string
   /** The Attempt's own directory, outside the worktree, for files the Runtime needs and the Worker must not capture. */
@@ -103,7 +105,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * the Attempt directory are removed whatever happens.
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
-  const { request, root } = o
+  const { root } = o
+  let { request } = o
   const attemptEnv = { [ATTEMPT_ENV]: request.attempt }
   const text = request.produces === 'text'
   const stopper = new AbortController()
@@ -121,7 +124,16 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
       if (text && !request.base) mkdirSync(worktree)
-      else await addWorktree(request.base!.repository, worktree, request.base!.commit, attemptEnv)
+      else {
+        const { repository, commit } = request.base!
+        const add = (from: string) => addWorktree(repository, worktree, from, attemptEnv)
+        if (request.kept === undefined) await add(commit)
+        else await add(request.kept).catch(() => {
+          const { kept: _, ...rest } = request
+          request = rest
+          return add(commit)
+        })
+      }
     } catch (error) {
       return { status: 'failed', reason: `could not prepare the ${text && !request.base ? 'working directory' : 'worktree'}: ${message(error)}` }
     }
@@ -133,7 +145,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
           forward()
         }, o.timeoutMs)
       try {
-        outcome = await o.turn({ worktree, dir, signal: stopper.signal })
+        outcome = await o.turn({ request, worktree, dir, signal: stopper.signal })
         failure = outcome.failure
       } catch (error) {
         failure = `the Worker could not be run: ${message(error)}`

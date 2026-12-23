@@ -17,7 +17,7 @@ safe to repeat just because no response arrived.
 |---|---|
 | Client disconnected | Reconnect to the same authority and follow the same Work ID from the last observed cursor. |
 | Host unavailable or stalled | Distinguish endpoint failure from slow Work, record the release and environment, and inspect redacted diagnostics before restarting. |
-| Attempt interrupted by a Host stop | Follow the same Work ID. The Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources. A lost or cancelled Attempt reopens its step once, using another Worker from the Work's base or repeating the Check on the same candidate. A second such interruption of that step fails the Work. Inspect its reason rather than submitting the Task again for the first interruption. |
+| Attempt interrupted by a Host stop | Follow the same Work ID. The Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources. A lost or cancelled Attempt reopens its step once, using another Worker, which starts from the latest change an earlier Attempt of the step kept or else from the Work's base, or repeating the Check on the same candidate. A second such interruption of that step fails the Work. Inspect its reason rather than submitting the Task again for the first interruption. |
 | External effect outcome unknown | Reconcile with the receiving system and recorded effect identity before retrying. No duplicate publish, merge or notification. |
 | Check inconclusive or Gate held | Compare the exact candidate and base, inspect the recorded reason and evidence, and leave approval to the authorized operator. Do not count a skipped or unavailable check as pass. |
 
