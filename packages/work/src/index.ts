@@ -59,11 +59,14 @@ const configSchema = z
   .strict()
 export type Config = z.input<typeof configSchema>
 
+/** When a quota probe last gave a reading, and when one first said signed out after the last probe or Attempt that succeeded. */
+export interface Probed { readAt?: string; signedOutAt?: string }
+
 export interface Facts {
-  /** Every Work with its events, in no order; `title` reads the Task. */
-  works: { view: WorkView; events: readonly WorkEvent[]; title(): Promise<string | undefined> }[]
-  /** The Workers that spend an Account, with its login. A Worker without a login is a program. */
-  accounts: { ref: string; login: string }[]
+  /** Every Work with its events, in no order; `publishing` while a try to publish it goes on; `title` reads the Task. */
+  works: { view: WorkView; events: readonly WorkEvent[]; publishing: boolean; title(): Promise<string | undefined> }[]
+  /** The Workers that spend an Account, with its login and what quota probes said of it since the Host started. A Worker without a login is a program. */
+  accounts: ({ ref: string; login: string } & Probed)[]
   projects: { name: string; path: string; pullRequest?: { remote: string; base: string } | undefined }[]
 }
 
@@ -254,6 +257,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   /** What routing last learned of each Worker, by its ref, and when. In memory: a restart asks every Worker afresh. */
   const known = new Map<string, { reading?: Quota; signedOut: boolean; at: number }>()
+  /** What the quota probes said of each Worker's sign-in, by its ref: unlike `known` it does not expire, and routing does not read it. In memory. */
+  const probed = new Map<string, Probed>()
   /** Until when each Worker rests after an overloaded answer, in milliseconds since the epoch. */
   const rests = new Map<string, number>()
   const used = new Map<string, number>()
@@ -380,15 +385,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   /** Ask each Worker that can say how much quota is used and whose knowledge is stale, all at once. */
   const refresh = async (list: readonly Worker[]): Promise<void> => {
-    const now = Date.now()
+    const asked = Date.now()
     const stale = list.filter((worker) => {
       if (!worker.quota) return false
       const entry = known.get(worker.ref)
       if (!entry) return true
       // The state its knowledge gave when it was learned: a window that has reset since then no longer counts as over now.
       const { state, until } = rankByHeadroom([{ ref: worker.ref, used: 0, ...entry }], ceiling, entry.at).states[worker.ref]!
-      if (state === 'over') return now - entry.at >= OVER_TTL_MS || (until !== undefined && now >= Date.parse(until))
-      return now - entry.at >= QUOTA_TTL_MS
+      if (state === 'over') return asked - entry.at >= OVER_TTL_MS || (until !== undefined && asked >= Date.parse(until))
+      return asked - entry.at >= QUOTA_TTL_MS
     })
     await Promise.all(
       stale.map(async (worker) => {
@@ -401,6 +406,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (!registered(worker) || stopping.signal.aborted) return
         if (found.quota === undefined && found.unavailable === undefined) known.set(worker.ref, { ...known.get(worker.ref), signedOut: known.get(worker.ref)?.signedOut ?? false, at: Date.now() })
         else learn(worker.ref, found)
+        if (found.unavailable === 'signed-out') probed.set(worker.ref, { signedOutAt: now(), ...probed.get(worker.ref) })
+        else if (found.quota !== undefined) probed.set(worker.ref, { readAt: now() })
       }),
     )
   }
@@ -486,6 +493,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     const away = result.status === 'failed' ? result.unavailable : undefined
     if (registered(worker)) used.set(worker.ref, ++turn)
+    if (registered(worker) && result.status === 'succeeded') probed.delete(worker.ref)
     if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) })
     const log = await keep('worker-log', result.log === undefined ? undefined : boundedLog(result.log), id, move.attempt)
     const prompt = await keep('worker-prompt', result.prompt, id, move.attempt)
@@ -1105,6 +1113,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         workers = workers.filter((other) => other !== worker)
         known.delete(worker.ref)
         used.delete(worker.ref)
+        probed.delete(worker.ref)
       }
     },
     async replaceWorkers(change) {
@@ -1117,7 +1126,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         workers = staged
         staged = undefined
         const gone = before.filter((worker) => !registered(worker))
-        for (const { ref } of gone) for (const learned of [known, used, rests]) learned.delete(ref)
+        for (const { ref } of gone) for (const learned of [known, used, rests, probed]) learned.delete(ref)
         retired = [...retired, ...gone]
         settleRequested = true
         kick()
@@ -1226,9 +1235,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       return {
         works: [...table.entries()].map(([, record]) => {
           const work = stateOf(record)
-          return { view: work.view, events: record.events, title: () => titleOf(work) }
+          return { view: work.view, events: record.events, publishing: publishing.has(work.view.id), title: () => titleOf(work) }
         }),
-        accounts: workers.flatMap(({ ref, login }) => (login === undefined ? [] : [{ ref, login }])),
+        accounts: workers.flatMap(({ ref, login }) => (login === undefined ? [] : [{ ref, login, ...probed.get(ref) }])),
         projects: config.workspaces.map((workspace) => ({ name: projectName(workspace), path: workspace.path, pullRequest: workspace.pullRequest })),
       }
     },

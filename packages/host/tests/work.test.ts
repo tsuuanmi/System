@@ -764,7 +764,9 @@ test('a review by another Account reads the pull request of a Work at its head a
 test('status tells in one answer, alike through both routes, what runs and waits, what failed and why, the pull requests and what the notes say was asked; without the git host the rest stands', { timeout: 300_000 }, async t => {
   const { dir, home, repo } = site(t, [], 2, true)
   for (const project of ['repo', 'other']) mkdirSync(join(home, 'projects', project), { recursive: true })
-  writeFileSync(join(home, 'projects', 'repo', 'HANDOFF.md'), `# Handoff: repo\n\n## Asked of the operator\n- Merge #1? ops@example.com asked - no answer yet\n${'x'.repeat(2000)}\n\n## Next step\nNOT ASKED\n`)
+  // A shell comment in a fenced block looks like a heading; so does the heading asked for, in a template.
+  const fenced = '- Run this?\n  ```sh\n# build it\n  ```\n~~~~md\n## Next step\n~~~\n## Asked of the operator\n~~~~\n'
+  writeFileSync(join(home, 'projects', 'repo', 'HANDOFF.md'), `# Handoff: repo\n\n## Asked of the operator\n- Merge #1? ops@example.com asked - no answer yet\n${fenced}${'x'.repeat(2000)}\n\n## Next step\nNOT ASKED\n`)
   writeFileSync(join(home, 'projects', 'other', 'HANDOFF.md'), '# Handoff: other\n\n## Next step\nGo on.\n')
   await serve(t, home)
   const submit = async (words: string, plan: object, key?: string) => (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, plan), ...(key === undefined ? {} : { key }) })).work
@@ -775,12 +777,12 @@ test('status tells in one answer, alike through both routes, what runs and waits
   assert.equal((await finished(home, scheduled)).status, 'failed')
   const opened = await publication(home, await submit('Publish sum.', adds))
   setGithub(home, (state) => {
-    // The first run of `check` failed and a later one passed; `lint` still runs in the second pull request.
+    // The first run of `check` failed and a later one passed; `lint` still runs in the second pull request. In the last two `check` is queued again: gh gives such a run no start time, or the zero date.
     const run = (name: string, conclusion: string, startedAt: string) => ({ __typename: 'CheckRun', workflowName: 'CI', name, status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion, startedAt })
     const passed = [run('check', 'SUCCESS', '2026-12-23T02:00:00Z'), run('check', 'FAILURE', '2026-12-23T01:00:00Z'), { __typename: 'StatusContext', context: 'docs', state: 'SUCCESS' }]
     state.prs[0].statusCheckRollup = passed
-    for (const [number, more] of [[2, [run('lint', '', '2026-12-23T01:00:00Z')]], [3, [run('lint', 'FAILURE', '2026-12-23T01:00:00Z')]]] as const) state.prs.push({ ...state.prs[0], number, title: `Pull request ${number}`, isDraft: false, statusCheckRollup: [...passed, ...more] })
-    state.prs.push({ ...state.prs[0], number: 4, state: 'MERGED' })
+    for (const [number, more] of [[2, [run('lint', '', '2026-12-23T01:00:00Z')]], [3, [run('lint', 'FAILURE', '2026-12-23T01:00:00Z')]], [4, [{ ...run('check', '', ''), status: 'QUEUED', startedAt: null }]], [5, [{ ...run('check', '', '0001-01-01T00:00:00Z'), status: 'QUEUED' }]]] as const) state.prs.push({ ...state.prs[0], number, title: `Pull request ${number}`, isDraft: false, statusCheckRollup: [...passed, ...more] })
+    state.prs.push({ ...state.prs[0], number: 6, state: 'MERGED' })
   })
   const release = join(dir, 'release')
   const running = await submit('Stay at work.', { ...adds, until: release })
@@ -788,12 +790,13 @@ test('status tells in one answer, alike through both routes, what runs and waits
   const waiting = await submit('Wait for the Account.', { ...adds, until: release })
 
   const client = await connect(t, home)
-  const status: Result<'status'> = (await client.call('status', {})).structuredContent
+  const status: Result<'status'> = (await client.call('status', { hours: 2 })).structuredContent
+  assert.equal(Date.parse(status.at) - Date.parse(status.ended.since), 2 * 3_600_000)
   const command = system(home, 'status')
   assert.equal(command.status, 0, command.stderr)
-  const moving = { at: '', ended: 0 }
-  assert.deepEqual({ ...JSON.parse(command.stdout), ...moving }, { ...status, ...moving })
-  assert.deepEqual(JSON.parse(command.stdout).ended.failures, status.ended.failures)
+  /** The answer without its two clocks. */
+  const still = (one: Result<'status'>) => ({ ...one, at: '', ended: { ...one.ended, since: '' } })
+  assert.deepEqual(still(JSON.parse(command.stdout)), still(status))
   assert.deepEqual(status.host, { ready: true, release: realpathSync(resolve(import.meta.dirname, '..', '..', '..')), slots: 2, unconfirmed: { items: [], omitted: 0 }, notMounted: { items: [], omitted: 0 }, settings: { pendingRestart: { items: [], omitted: 0 } } })
 
   assert.deepEqual(status.running.items.map(({ id, title, workflow, project, waiting }) => ({ id, title, workflow, project, waiting })), [
@@ -801,20 +804,20 @@ test('status tells in one answer, alike through both routes, what runs and waits
     // The login the controller names is not shown: the Account is.
     { id: waiting, title: 'Wait for the Account.', workflow: 'development', project: 'repo', waiting: 'an Account: claude-code/1 runs 1 of 1 Attempts' },
   ])
-  assert.deepEqual([status.ended.submitted, status.ended.schedules], [{ succeeded: 1, failed: 2 }, { succeeded: 0, failed: 1 }])
+  assert.deepEqual([status.ended.submitted, status.ended.schedules], [{ succeeded: 1, failed: 2, notPublished: 0 }, { succeeded: 0, failed: 1, notPublished: 0 }])
   assert.deepEqual(status.ended.failures.items.map((group) => [group.class, group.count, group.works.items]), [['check-failed', 2, failed.toReversed()], ['criterion-not-met', 1, [scheduled]]])
   assert.equal(status.ended.failures.items[0]!.reason, 'the Check "tests" failed on <commit> (exit status 1); integration is blocked')
   assert.deepEqual(status.ended.latest.items.map(({ id, title, status, pullRequest }) => [id, title, status, pullRequest]), [
     [opened.id, 'Publish sum.', 'succeeded', opened.publication!.url], [failed[1], 'Add sum again.', 'failed', undefined], [failed[0], 'Add sum.', 'failed', undefined],
   ])
   assert.deepEqual(status.accounts.items, [{ account: 'claude-code/1', state: 'blind', used: {} }], 'a built-in program is no Account')
-  assert.deepEqual(status.pullRequests.items.map(({ repository, open }) => [repository, open?.items.map(({ number, draft, checks }) => [number, draft, checks])]), [['test/project', [[1, true, 'passed'], [2, false, 'pending'], [3, false, 'failing']]]])
+  assert.deepEqual(status.pullRequests.items.map(({ repository, open }) => [repository, open?.items.map(({ number, draft, checks }) => [number, draft, checks])]), [['test/project', [[1, true, 'passed'], [2, false, 'pending'], [3, false, 'failing'], [4, false, 'pending'], [5, false, 'pending']]]])
   assert.equal(status.pullRequests.items[0]!.open!.items[0]!.title, 'Publish sum.')
 
   const asked = new Map(status.operator.asked.items.map((one) => [one.project, one]))
-  assert.ok(asked.get('repo')!.text!.startsWith('- Merge #1? [email] asked - no answer yet\nxxx'), asked.get('repo')!.text)
+  assert.ok(asked.get('repo')!.text!.startsWith(`- Merge #1? [email] asked - no answer yet\n${fenced}xxx`), asked.get('repo')!.text)
   assert.equal(asked.get('repo')!.text!.length, 1500)
-  assert.equal(asked.get('repo')!.omitted, '- Merge #1? [email] asked - no answer yet\n'.length + 2000 - 1500)
+  assert.equal(asked.get('repo')!.omitted, `- Merge #1? [email] asked - no answer yet\n${fenced}`.length + 2000 - 1500, 'the text ends at the next heading outside a fenced block')
   assert.equal(asked.get('repo')!.changedAt, statSync(join(home, 'projects', 'repo', 'HANDOFF.md')).mtime.toISOString())
   assert.match(asked.get('other')!.unknown!, /do not tell/)
   assert.equal(asked.get('other')!.text, undefined)
@@ -823,7 +826,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
     setGithub(home, (state) => { state.mode = mode })
     const without = await call(socketPath(home), 'status', {})
     assert.match(without.pullRequests.items[0]!.unknown!, why)
-    assert.deepEqual({ ...without, ...moving, pullRequests: 0 }, { ...status, ...moving, pullRequests: 0 }, 'every other part stands')
+    assert.deepEqual({ ...still(without), pullRequests: 0 }, { ...still(status), pullRequests: 0 }, 'every other part stands')
   }
   setGithub(home, (state) => { delete state.mode })
   writeFileSync(release, '')
@@ -889,6 +892,7 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
     return value
   }
   await until(s => s.schedules[0]?.nextAt === '2998-01-01T00:00:00.000Z', 'initial calendar lookup')
+  assert.equal((await call(socketPath(home), 'status', {})).schedules.total, 1)
   const marker = join(home, 'worker-started.json')
   const release = join(home, 'worker-may-end')
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: task('Keep working during settings edits.', { ...adds, until: release, out: marker }) })

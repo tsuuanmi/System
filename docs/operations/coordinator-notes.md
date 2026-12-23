@@ -37,10 +37,10 @@ Two files stand beside them:
   `HANDOFF.md`.
 
 The Host reads one part of `HANDOFF.md`: [`status`](../../packages/api/README.md#the-status)
-shows a Coordinator the text under `## Asked of the operator`, up to 1,500
-characters, as what waits for the operator. Keep the heading as it is in the
-[template](#templates), also when nothing is asked, and put what is still open
-first. Without it `status` says that the notes do not tell.
+shows a Coordinator the text under `## Asked of the operator`, up to 1,500 bytes
+and less with more than three Projects, as what waits for the operator. Keep the
+heading as it is in the [template](#templates), also when nothing is asked, and put
+what is still open first. Without it `status` says that the notes do not tell.
 
 The rules for all of them:
 

@@ -33,7 +33,7 @@ if (args[0] === 'api' && args[1] === 'markdown') {
   process.stdout.write(`<p>${html}</p>\n`)
   process.exit(0)
 }
-if (flag('--repo') !== 'test/project') fail('an explicit --repo test/project is required')
+if (!(state.repositories ?? ['test/project']).includes(flag('--repo'))) fail('an explicit --repo test/project is required')
 const head = branch => spawnSync('git', ['--git-dir', state.remote, 'rev-parse', '--verify', `refs/heads/${branch}`], { encoding: 'utf8' })
 const select = value => Object.fromEntries(flag('--json').split(',').map(key => [key, value[key]]))
 const command = args[1]
@@ -46,7 +46,7 @@ if (state.mode === 'signed-out') fail('To get started with GitHub CLI, please ru
 if (state.mode === 'unreachable') fail('could not reach github.com')
 if (state.mode === 'hang') await new Promise(done => setTimeout(done, 300_000))
 if (command === 'list') {
-  process.stdout.write(JSON.stringify(state.prs.filter(pr => (flag('--head') === undefined || pr.headRefName === flag('--head')) && ((flag('--state') ?? 'open') === 'all' || pr.state.toLowerCase() === (flag('--state') ?? 'open'))).slice(0, Number(flag('--limit') ?? 30)).map(pr => select({ statusCheckRollup: [], ...pr, headRefOid: head(pr.headRefName).stdout.trim() || pr.headRefOid }))))
+  process.stdout.write(JSON.stringify(state.prs.filter(pr => (flag('--head') === undefined || pr.headRefName === flag('--head')) && ((flag('--state') ?? 'open') === 'all' || pr.state.toLowerCase() === (flag('--state') ?? 'open'))).slice(0, Number(flag('--limit') ?? 30)).map(pr => select({ statusCheckRollup: [], ...pr, ...(flag('--json').includes('headRefOid') ? { headRefOid: head(pr.headRefName).stdout.trim() || pr.headRefOid } : {}) }))))
 } else if (command === 'create') {
   if (state.mode === 'crash-create') { process.kill(process.ppid, 'SIGKILL'); process.exit(1) }
   if (state.mode === 'fail-create') fail('opening failed')

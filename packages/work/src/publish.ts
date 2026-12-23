@@ -220,25 +220,34 @@ export async function readPullRequest(repository: string, number: number, commen
 /** A check run has `status` and `conclusion`; a commit status has `context` and `state`. */
 const checkSchema = z.object({ name: z.string().nullish(), workflowName: z.string().nullish(), context: z.string().nullish(), status: z.string().nullish(), conclusion: z.string().nullish(), state: z.string().nullish(), startedAt: z.string().nullish() })
 const openSchema = z.array(z.object({ number: z.number().int().positive(), title: z.string(), url: z.string(), isDraft: z.boolean(), statusCheckRollup: z.array(checkSchema).nullable() }))
+const READ = 101
 export interface OpenPullRequest { number: number; title: string; url: string; draft: boolean; checks: 'passed' | 'failing' | 'pending' | 'none' }
 
-/** What the checks of a head say together. Of a check that ran more than once, the run started last counts. */
+const outcomeOf = (check: z.infer<typeof checkSchema>) => check.conclusion || check.state || 'PENDING'
+const unfinished = (check: z.infer<typeof checkSchema>) => ['PENDING', 'EXPECTED'].includes(outcomeOf(check))
+
+/**
+ * What the checks of a head say together. Of a check that ran more than once, a run that has not finished counts, else the
+ * one started last: gh gives a queued run no start time, or the zero date.
+ */
 function checksOf(rollup: z.infer<typeof checkSchema>[]): OpenPullRequest['checks'] {
   const latest = new Map<string, z.infer<typeof checkSchema>>()
   for (const check of rollup) {
     const name = `${check.workflowName ?? ''}/${check.name ?? check.context}`
-    if ((check.startedAt ?? '') >= (latest.get(name)?.startedAt ?? '')) latest.set(name, check)
+    const other = latest.get(name)
+    if (!other || (unfinished(check) === unfinished(other) ? (check.startedAt ?? '') >= (other.startedAt ?? '') : unfinished(check))) latest.set(name, check)
   }
-  const outcomes = [...latest.values()].map((check) => check.conclusion || check.state || 'PENDING')
+  const outcomes = [...latest.values()].map(outcomeOf)
   if (outcomes.some((outcome) => ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(outcome))) return 'failing'
   if (outcomes.some((outcome) => !['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(outcome))) return 'pending'
   return outcomes.length === 0 ? 'none' : 'passed'
 }
 
-/** The newest 100 open pull requests of a repository, by one `gh` call that has 10 seconds. */
-export async function openPullRequests(repository: string): Promise<OpenPullRequest[]> {
-  const answer = await ghRun(['pr', 'list', '--repo', repository, '--state', 'open', '--limit', '100', '--json', 'number,title,url,isDraft,statusCheckRollup'], undefined, 10_000)
-  return openSchema.parse(JSON.parse(answer)).map(({ number, title, url, isDraft, statusCheckRollup }) => ({ number, title, url, draft: isDraft, checks: checksOf(statusCheckRollup ?? []) }))
+/** The newest 101 open pull requests of a repository, by one `gh` call that has 10 seconds: with 101, `more` may be open than were read. */
+export async function openPullRequests(repository: string): Promise<{ read: OpenPullRequest[]; more: boolean }> {
+  const answer = await ghRun(['pr', 'list', '--repo', repository, '--state', 'open', '--limit', String(READ), '--json', 'number,title,url,isDraft,statusCheckRollup'], undefined, 10_000)
+  const read = openSchema.parse(JSON.parse(answer)).map(({ number, title, url, isDraft, statusCheckRollup }) => ({ number, title, url, draft: isDraft, checks: checksOf(statusCheckRollup ?? []) }))
+  return { read, more: read.length === READ }
 }
 
 async function withBody<T>(body: string, use: (file: string) => Promise<T>): Promise<T> {
