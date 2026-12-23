@@ -157,7 +157,7 @@ export class DeepSeekStream {
     let frame: any
     try { frame = JSON.parse(line.slice(5)) } catch { return }
     if (this.event === 'ready') { if (typeof frame?.model_type === 'string') this.modelType = frame.model_type; return }
-    if (this.event === 'hint' && frame?.type === 'error') { this.refused = { reason: String(frame.finish_reason ?? ''), message: String(frame.content ?? '').slice(0, 200) }; return }
+    if (this.event === 'hint' && frame?.type === 'error') { this.refused = { reason: String(frame.finish_reason ?? ''), message: String(frame.content ?? '') }; return }
     if (this.event || typeof frame !== 'object' || frame === null || !('v' in frame)) return
     if (typeof frame.p === 'string') { this.path = frame.p; this.op = typeof frame.o === 'string' ? frame.o : 'SET' }
     if (this.path === undefined) {

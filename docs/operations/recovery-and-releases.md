@@ -113,7 +113,10 @@ Schedules.
 6. **Bring by hand** what [a backup does not hold](../../packages/host/README.md#backup):
    `reports.yml`, your units and timers, and anything else you put in the home.
    Copy the repositories to the **same paths**: Works and the settings name
-   absolute paths.
+   absolute paths. The settings also name Accounts' commands (`command`, such as
+   a Muse Account's `muse-cli`) and may open directories to Checks (`readable`,
+   `writable`). Have each at its path, or correct it in `cordis.patch.yml` after
+   step 7, which restores that file, and before the start.
 7. **Restore** with [steps 1 to 3](#back-up-and-restore), signing in to every
    Account again.
 8. **Size the new Host:** `slots` and `checks` on the `work` row
@@ -124,14 +127,18 @@ Schedules.
    each with about 4 GB each.
 9. **Start** with [steps 4 and 5](#back-up-and-restore) and set up the
    [backup timer](setup.md#back-up-every-day) and your other timers.
-10. **Put the Schedules back**, last, by restoring the commented list on the new
-    Host. A Schedule whose time has passed fires once.
+10. **Put the Schedules back**, last: in the new Host's `cordis.patch.yml`,
+    replace `schedules: []` with the commented list, uncommented. Two `schedules`
+    keys are refused, and a stopped Host would not boot. Check that `schedules` in
+    `system host status` names them and no `settings.reason` refuses the edit. A
+    Schedule whose time has passed fires once.
 
 To give the move up, stop and disable the new Host and its timers. On the old
-one, put the Schedules back and run `systemctl --user enable --now` on
-`system-host`, `system-backup.timer` and each other timer you disabled. Once the
-new Host has carried Works, the old store does not know them: going back would
-lose or repeat them.
+one, replace `schedules: []` with the commented list as in step 10, run
+`systemctl --user enable --now` on `system-host`, `system-backup.timer` and each
+other timer you disabled, then check the status as there. Once the new Host
+has carried Works, the old store does not know them: going back would lose or
+repeat them.
 
 ### What has been tried
 
@@ -220,11 +227,41 @@ Steps, with `<...>` for what differs between machines:
    way back on a scratch home as well: the steps are in
    [Update and go back](setup.md#update-and-go-back).
 
+### Remake the store of the previous release
+
+`packages/host/tests/fixtures/previous-release` holds a store with invented records and
+what the release that wrote it answers on it. A test of
+[`work.test.ts`](../../packages/host/tests/work.test.ts) boots a Host of the checkout on a
+copy, compares both and lets the unfinished Work go on.
+
+**When:** after each `system update` that stays, in the next pull request to `dev`, so
+that the test opens the records of the release the next one replaces. From the repository
+root, with the full commit that `root` in `system host status` ends in:
+
+```sh
+node packages/host/tests/fixtures/previous-release/make.ts <commit>
+```
+
+It runs that commit in a worktree and a home of its own with stand-in Workers and touches
+no installed Host. Commit all it wrote. When the test is red on a change, the change cannot read the installed release's
+records: do not remake the store to turn it green. The one other cause is a change of only the
+plan format that the stand-in `packages/runtime/tests/fixtures/fake-claude.mjs` reads, which the
+unfinished Work carries in its Task: then let the stand-in read the stored format as well.
+
+**What the test does not show:**
+
+- the records only other Works leave: a pull request, a review, a repair, research with its
+  pool, an Attempt lost with a killed Host or refused for quota, a Schedule's state;
+- a store of real size, or one that several releases wrote. That is what
+  [a copy of the store](#open-a-copy-of-the-store) is opened for before a release;
+- that the previous release can read what this one writes.
+
 ### Open a copy of the store
 
 The boot trial of `system update` uses an empty store, so it does not show that the
-new release reads the records the Host already has. Open a copy of them, on a home
-where nothing can run:
+new release reads the records the Host already has. The Check shows part of it: one test
+opens [a small store the previous release wrote](#remake-the-store-of-the-previous-release).
+Open a copy of the Host's own records, on a home where nothing can run:
 
 1. Make an empty directory `<copy-home>` and copy the store while the Host serves,
    with SQLite's own backup (Node 24):

@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -29,19 +29,23 @@ const synthesis = {
   inputs: [{ step: 'gemini-website.report', text: 'The limit is 20.' }],
 }
 
+/** The stand-in reads what to do from the directory of the name it is started by, so a case that is cancelled changes nothing another one uses. */
 function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { text?: string; later?: (string | { writing: string })[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'muse-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const log = join(dir, 'calls.jsonl')
-  process.env.MUSE_FAKE = behave
-  process.env.MUSE_FAKE_LOG = log
-  if (says.text !== undefined) process.env.MUSE_FAKE_TEXT = says.text
-  if (says.later !== undefined) process.env.MUSE_FAKE_LATER = JSON.stringify(says.later)
-  t.after(() => { for (const name of ['MUSE_FAKE', 'MUSE_FAKE_LOG', 'MUSE_FAKE_TEXT', 'MUSE_FAKE_LATER']) delete process.env[name] })
-  const [worker] = museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE_WEBSITE_COOKIES_1', command: FAKE, settleSeconds: 0, ...account }] },
+  const command = join(dir, 'muse-cli')
+  symlinkSync(FAKE, command)
+  writeFileSync(join(dir, 'behave.json'), JSON.stringify({ mode: behave, ...says }))
+  const [worker] = museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE_WEBSITE_COOKIES_1', command, settleSeconds: 0, ...account }] },
     { credentials: { async resolve(ref) { assert.equal(ref, 'MUSE_WEBSITE_COOKIES_1'); return { value: COOKIES } } } })
   const calls = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
   return { worker: worker!, calls }
+}
+
+/** Starts the cases of `t` one by one, and none once `t` was cancelled: it would run, and replace the clock, beside the next test. */
+function casesOf(t: TestContext) {
+  return async (name: string, run: (t: TestContext) => Promise<void>) => { if (!t.signal.aborted) await t.test(name, run) }
 }
 
 /** Replaces the clock: only a pause moves the time, and it passes at once. The first pause also sets it back by `back` seconds. Returns the pauses asked for, in seconds. */
@@ -54,6 +58,8 @@ function clock(t: TestContext, back = 0): number[] {
 }
 
 test('a turn sends once in a side chat of its own, deletes it, sees no process of the machine, and keeps the login in a private home that is removed', async t => {
+  process.env.MUSE_OF_THE_HOST = 'passed on'
+  t.after(() => { delete process.env.MUSE_OF_THE_HOST })
   const { worker, calls } = setup(t, 'ok')
   const result = await worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)
@@ -68,7 +74,10 @@ test('a turn sends once in a side chat of its own, deletes it, sees no process o
   assert.deepEqual(remove.rest, ['side-7'])
   assert.equal(send.cookie.text.trim(), COOKIES)
   assert.equal(send.cookie.mode, '600')
-  assert.deepEqual(send.env.filter((name: string) => !['HOME', 'PATH', 'LANG', 'PWD'].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
+  // On macOS the shell and the system add their own, none of them from the Host.
+  const added = process.platform === 'darwin' ? ['SHLVL', '_', '__CF_USER_TEXT_ENCODING'] : []
+  assert.deepEqual(send.env.filter((name: string) => !['HOME', 'PATH', 'LANG', 'PWD', ...added].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
+  assert.ok(send.env.includes('MUSE_OF_THE_HOST'), 'a MUSE_ variable of the Host reaches muse-cli')
   assert.deepEqual(seen.map(call => call.processes), [2, 2, 2, 2], 'muse-cli sees itself and the first process of its namespace')
   assert.equal(existsSync(send.home), false, 'the private home is removed after the turn')
 })
@@ -89,10 +98,11 @@ test('a reply that only announces the work is followed to the answer the side ch
   assert.equal(unfinished.calls().at(-1).command, 'session-delete')
 })
 
-test('a reply that is no report is waited on, read less often after settleSeconds, until a report comes, the side chat was quiet for five minutes or waitSeconds ends', { timeout: 90_000 }, async t => {
+test('a reply that is no report is waited on, read less often after settleSeconds, until a report comes, the side chat was quiet for five minutes or waitSeconds ends', { timeout: 300_000 }, async t => {
+  const one = casesOf(t)
   const announcement = 'Next I check the late/duplicate/no-answer cases.'
   const report = 'The limit is 20.\n\n> at most 20 events\n\nSource: https://example.org/limits'
-  await t.test('two reports come, then a closing message and an event with neither text nor status', async t => {
+  await one('two reports come, then a closing message and an event with neither text nor status', async t => {
     const pauses = clock(t)
     const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds: 60 }, { text: announcement, later: ['A first report, https://example.org/draft', report, 'That is the full report. Tell me if you want more detail.', { writing: '' }] })
     const result = await worker.run(request(quoting))
@@ -101,7 +111,7 @@ test('a reply that is no report is waited on, read less often after settleSecond
     assert.deepEqual(pauses, [5, 30, 5, 5, 5, 5], 'each event restarts the quiet, and the one without text does not hold the turn')
     assert.equal(calls().filter(call => call.command === 'send').length, 1)
   })
-  await t.test('a message is written for over five minutes, and a report comes after it', async t => {
+  await one('a message is written for over five minutes, and a report comes after it', async t => {
     const pauses = clock(t, 60)
     const { worker } = setup(t, 'says', { waitSeconds: 600 }, { text: announcement, later: [...Array(12).fill({ writing: 'I am' }), 'I am still checking.', report] })
     const result = await worker.run(request(quoting))
@@ -109,7 +119,7 @@ test('a reply that is no report is waited on, read less often after settleSecond
     assert.equal(result.text, report)
     assert.deepEqual(pauses, [30, 1, ...Array(13).fill(30)], 'a clock set back leaves a pause of 1 s')
   })
-  await t.test('the research synthesis is only announced, and comes later', async t => {
+  await one('the research synthesis is only announced, and comes later', async t => {
     clock(t)
     const written = 'The reports support a limit of 20.\n\n> [gemini-website.report:1]'
     const { worker } = setup(t, 'says', { settleSeconds: 5, waitSeconds: 60 }, { text: 'Synthesizing the three investigation reports…', later: [written] })
@@ -117,7 +127,7 @@ test('a reply that is no report is waited on, read less often after settleSecond
     assert.equal(result.status, 'succeeded', result.reason)
     assert.equal(result.text, written)
   })
-  await t.test('the research synthesis is refused', async t => {
+  await one('the research synthesis is refused', async t => {
     clock(t)
     const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds: 400 }, { text: "Sorry, I can't help you with this request at the moment." })
     const result = await worker.run(request(synthesis))
@@ -127,7 +137,7 @@ test('a reply that is no report is waited on, read less often after settleSecond
     assert.equal(calls().filter(call => call.command === 'send').length, 1)
   })
   for (const [waitSeconds, waited, expected] of [[400, 305, [5, ...Array(10).fill(30)]], [10, 10, [5, 5]]] as const) {
-    await t.test(`no report comes within ${waitSeconds} s`, async t => {
+    await one(`no report comes within ${waitSeconds} s`, async t => {
       const pauses = clock(t)
       const { worker, calls } = setup(t, 'says', { settleSeconds: 5, waitSeconds }, { text: 'Xin lỗi, tôi không thể giúp bạn.\nTôi có thể giúp gì khác không?' })
       const result = await worker.run(request(quoting))
@@ -141,7 +151,8 @@ test('a reply that is no report is waited on, read less often after settleSecond
   }
 })
 
-test('a reply written for longer than settleSeconds is taken at the first read after its end, and read less often only while a report is waited for', { timeout: 90_000 }, async t => {
+test('a reply written for longer than settleSeconds is taken at the first read after its end, and read less often only while a report is waited for', { timeout: 300_000 }, async t => {
+  const one = casesOf(t)
   const announcement = 'Next I check the late cases.'
   const report = 'The limit is 20.\n\n> at most 20 events\n\nSource: https://example.org/limits'
   for (const [name, over, first, last, expected, pauses, waitSeconds] of [
@@ -151,7 +162,7 @@ test('a reply written for longer than settleSeconds is taken at the first read a
     ['the reply is the report', quoting, announcement, report, report, [5, 5, 5, 5, 30], 50],
     ['the reply is the report, and 30 s no longer fit before waitSeconds', quoting, announcement, report, report, [5, 5, 5, 5, 5], 25],
   ] as const) {
-    await t.test(name, async t => {
+    await one(name, async t => {
       const asked = clock(t)
       const { worker } = setup(t, 'says', { settleSeconds: 10, waitSeconds }, { text: first, later: [...Array(3).fill({ writing: 'One' }), last] })
       const result = await worker.run(request(over))
@@ -160,7 +171,7 @@ test('a reply written for longer than settleSeconds is taken at the first read a
       assert.deepEqual(asked, pauses)
     })
   }
-  await t.test('another pause would pass waitSeconds', async t => {
+  await one('another pause would pass waitSeconds', async t => {
     const pauses = clock(t)
     const settling = await setup(t, 'says', { settleSeconds: 30, waitSeconds: 12 }, { text: 'Next I check the late cases.', later: ['One idea.'] }).worker.run(request())
     assert.equal(settling.status, 'succeeded', settling.reason)

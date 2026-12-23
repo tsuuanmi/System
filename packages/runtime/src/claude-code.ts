@@ -42,6 +42,8 @@ const accountSchema = z
     maxConcurrentAttempts: z.number().int().min(1).optional(),
     /** The steps this Account may take. */
     capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
+    /** The steps it takes only when no regular Worker is left for them. */
+    standby: z.array(z.string().min(1)).min(1).optional(),
   })
   .strict()
 
@@ -336,6 +338,7 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
       } catch { return [] }
     },
     capabilities,
+    ...(account?.standby === undefined ? {} : { standby: account.standby }),
     run(request) {
       mkdirSync(config.root, { recursive: true, mode: 0o700 })
       const root = realpathSync(config.root)
@@ -348,6 +351,10 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
   const refs = config.accounts.map((account) => account.ref)
   const twice = refs.find((ref, index) => refs.indexOf(ref) !== index)
   if (twice !== undefined) throw new Error(`the config of the claude-code row lists the Account ${twice} twice`)
+  for (const { ref, capabilities, standby } of config.accounts) {
+    const both = standby?.find((capability) => capabilities.includes(capability))
+    if (both !== undefined) throw new Error(`the config of the claude-code row: the Account ${ref} names ${both} in both capabilities and standby`)
+  }
   return config.accounts.map((account) => {
     const given = account.configDir ?? account.ref
     const dir = isAbsolute(given) ? given : join(hostHome(), 'accounts', given)
