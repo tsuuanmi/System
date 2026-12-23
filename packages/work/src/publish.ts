@@ -21,7 +21,7 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 
 const gh = (args: string[]): Promise<string> => ghRun(['pr', ...args])
 
-async function ghRun(args: string[], input?: string): Promise<string> {
+export async function ghRun(args: string[], input?: string): Promise<string> {
   try {
     const call = run('gh', args, { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: 20_000, maxBuffer: 4 * 1024 * 1024 })
     // A `gh` that exits before it reads closes the pipe: the write then fails with EPIPE, and the exit status is the answer.
