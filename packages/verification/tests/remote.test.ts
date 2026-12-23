@@ -58,9 +58,19 @@ function elsewhere(t: TestContext) {
       return false
     }
   })
+  const killAll = () => {
+    for (const pid of marked()) {
+      try {
+        process.kill(Number(pid), 'SIGKILL')
+      } catch (error) {
+        // The end of one ends others.
+        if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+      }
+    }
+  }
   t.after(() => {
     // A test that failed half way leaves nothing running either.
-    for (const pid of marked()) process.kill(Number(pid), 'SIGKILL')
+    killAll()
     rmSync(dir, { recursive: true, force: true })
   })
   const log = join(bin, `${host}.log`)
@@ -75,6 +85,7 @@ function elsewhere(t: TestContext) {
     dir,
     kept,
     marked,
+    killAll,
     faults,
     calls: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { request: string; attempt?: string; options: string[]; sent: string[]; bundle?: string }) : []),
     /** The program as ssh starts it. */
@@ -363,7 +374,7 @@ test('an abort stops the Check elsewhere; after a restart the settlement does to
   const [old, recent] = ['old', 'recent'].map((name) => ({ ...start, attempt: `${start.attempt}.${name}` }))
   for (const one of [old!, recent!]) other.ask(one)
   await until(() => runs(ran) === 4, 'both Checks')
-  for (const pid of other.marked()) process.kill(Number(pid), 'SIGKILL')
+  other.killAll()
   // Their limit is ten minutes.
   hours(1.5, join(other.kept, 'attempts', old!.attempt, 'request.json'))
   hours(1, join(other.kept, 'attempts', recent!.attempt, 'request.json'))
