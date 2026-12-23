@@ -10,6 +10,7 @@
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
     "@deepseek-ai/dsh-subprocess": "catalog:",
+    "@deepseek-ai/dsh-subprocess-local": "catalog:",
     "@system/git": "workspace:*",
     "@system/work": "workspace:*",
     "undici": "catalog:",
@@ -19,7 +20,6 @@
   },
   "devDependencies": {
     "@deepseek-ai/dsh-app-boot": "catalog:",
-    "@deepseek-ai/dsh-subprocess-local": "catalog:",
     "@types/html-to-text": "catalog:"
   }
 }

@@ -349,6 +349,94 @@ test('a command of an Attempt and of a Check that kills by name reaches no proce
   assert.deepEqual([existsSync(resolve(checkout, '..')), checkouts()], [false, []], 'no scratch directory of the lost Check is left, and no registration of its checkout')
 })
 
+/** Names another machine on the `checks` row of `home`: another home of this one, reached through a stand-in for `ssh`. */
+function elsewhere(dir: string, home: string, checks: number, faults: object = {}): { home: string; calls: () => { request: string }[] } {
+  const other = join(dir, 'elsewhere')
+  mkdirSync(other)
+  mkdirSync(join(home, 'bin'), { recursive: true })
+  symlinkSync(resolve(import.meta.dirname, '../../verification/tests/fixtures/ssh.mjs'), join(home, 'bin', 'ssh'))
+  writeFileSync(join(home, 'bin', 'host.json'), JSON.stringify({ home: other, faults }))
+  const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
+  settings.push({ id: 'checks', config: { machines: [{ name: 'other', ssh: 'checks@host', checkout: resolve(import.meta.dirname, '..', '..', '..'), node: process.execPath, checks }] } })
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
+  const log = join(home, 'bin', 'host.log')
+  return { home: other, calls: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line)) : []) }
+}
+/** Makes `run` the Check of the workspace. */
+function checkWith(home: string, run: string, timeoutSeconds = 120): void {
+  const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
+  settings[0].config.workspaces[0].check = { name: 'tests', run, timeoutSeconds }
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
+}
+
+test('a pass on another machine is the Verdict of a Work; a Check that fails or times out there gets its Verdict from a run on the machine of the Host, and the record says why and leads to the end of what the command printed there', { timeout: 300_000, skip: process.platform !== 'linux' && 'Checks on other machines need Linux' }, async (t) => {
+  const there = (run: string) => `case $SYSTEM_ATTEMPT in *.*) ;; *) ${run};; esac; echo fine`
+  const scripts = { passing: 'cat README.md; echo warned >&2', failing: 'echo wrong; exit 3', late: 'echo begun; sleep 600', 'failing there': there('seq 9999; echo broken; echo because >&2; exit 128'), 'late there': there('echo begun; sleep 600') }
+  const outcomes = async (named: boolean) => {
+    const { dir, home, repo } = site(t)
+    checkWith(home, 'sh check.sh', 15)
+    const other = named ? elsewhere(dir, home, 5) : undefined
+    await serve(t, home)
+    const ran = (name: string) => join(dir, `ran ${name}`)
+    const works = await Promise.all(Object.entries(scripts).map(async ([name, script]) => [name, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(`Be ${name}.`, { mode: 'write', files: { 'check.sh': `echo ran >> '${ran(name)}'; ${script}` } }) })).work] as const))
+    const seen = await Promise.all(works.map(async ([name, work]) => {
+      const view = await finished(home, work)
+      assert.ok(view.check, view.reason)
+      assert.equal(view.check.subject, view.candidate!.commit)
+      const { verdict, exitCode, timedOut, stdout, stderr, machine, returned, returnedStdout, returnedStderr } = view.check
+      const text = async (artifact?: string) => (artifact === undefined ? '' : (await call(socketPath(home), 'artifact.read', { artifact })).text)
+      const printed = await Promise.all([returnedStdout, returnedStderr].map(async (artifact) => {
+        const kept = artifact && (await text(artifact))
+        assert.ok((kept ?? '').length <= 16 * 1024, 'the output from there is bounded')
+        return kept?.trimEnd().split('\n').at(-1)
+      }))
+      return { verdict: [name, view.status, verdict, exitCode, timedOut, await text(stdout), await text(stderr)], place: [name, machine, returned, readFileSync(ran(name), 'utf8').trim().split('\n').length, ...printed] }
+    }))
+    if (other) {
+      // A failure there is not waited for to be removed.
+      const left = () => readdirSync(join(other.home, '.system-checks', 'attempts'))
+      for (const end = Date.now() + 60_000; left().length && Date.now() < end; ) await new Promise((wake) => setTimeout(wake, 50))
+      assert.deepEqual(left(), [], 'nothing of the Attempts is left there')
+    }
+    return { verdicts: seen.map((one) => one.verdict), places: seen.map((one) => one.place) }
+  }
+  const [shared, alone] = await Promise.all([outcomes(true), outcomes(false)])
+  assert.deepEqual(shared.verdicts, [
+    ['passing', 'succeeded', 'pass', 0, false, 'A repository for the tests.\n', 'warned\n'],
+    ['failing', 'failed', 'fail', 3, false, 'wrong\n', ''],
+    ['late', 'failed', 'fail', 124, true, 'begun\n', ''],
+    ['failing there', 'succeeded', 'pass', 0, false, 'fine\n', ''],
+    ['late there', 'succeeded', 'pass', 0, false, 'fine\n', ''],
+  ])
+  assert.deepEqual(shared.verdicts, alone.verdicts)
+  const late = 'other: the command did not pass there: it timed out after 15 s, exit status 124'
+  assert.deepEqual(shared.places, [
+    ['passing', 'other', undefined, 1, undefined, undefined],
+    ['failing', undefined, 'other: the command did not pass there: exit status 3', 2, 'wrong', ''],
+    ['late', undefined, late, 2, 'begun', ''],
+    ['failing there', undefined, 'other: the command did not pass there: exit status 128', 2, 'broken', 'because'],
+    ['late there', undefined, late, 2, 'begun', ''],
+  ])
+  assert.deepEqual(alone.places, Object.keys(scripts).map((name) => [name, undefined, undefined, 1, undefined, undefined]))
+})
+
+test('Checks that all come back from a lost machine at once run on the machine of the Host within its own limit, and no Work fails', { timeout: 300_000, skip: process.platform !== 'linux' && 'Checks on other machines need Linux' }, async (t) => {
+  const { dir, home, repo } = site(t)
+  // No answer until three Checks have asked: one place here and three there.
+  const other = elsewhere(dir, home, 3, { hello: { gather: 3 } })
+  const [running, overlapped] = [join(dir, 'running'), join(dir, 'overlapped')]
+  checkWith(home, `mkdir ${running} || touch ${overlapped}; sleep 2; rmdir ${running}`)
+  await serve(t, home)
+  const works = await Promise.all([1, 2, 3].map(async (n) => (await call(socketPath(home), 'work.submit', { repository: repo, task: task(`Come back ${n}.`, adds) })).work))
+  for (const work of works) {
+    const view = await finished(home, work)
+    assert.deepEqual([view.status, view.check?.verdict, view.check?.machine, view.check?.returned], ['succeeded', 'pass', undefined, 'other: it could not be reached'], view.reason)
+    assert.equal(view.steps[1]!.attempts.length, 1)
+  }
+  assert.equal(other.calls().filter((call) => call.request === 'gathered').length, 3, 'the three Checks were with the other machine at once')
+  assert.ok(!existsSync(overlapped), 'two Checks ran here at once')
+})
+
 test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can', { timeout: 300_000 }, async (t) => {
   const { home } = site(t)
   const first = await serve(t, home)
@@ -377,13 +465,15 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   writeFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'kept')
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   const schedules = [{ name: 'watch', project: 'repo', workflow: 'research', at: '*-*-* *:*:00' }]
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'schedule', config: { schedules } }].map((row) => (row.id === 'claude-code' ? { ...row, config: { ...row.config, sandbox: true } } : row))))
+  // A row refuses it on macOS. The rest of the test does not need it.
+  const sandbox = process.platform !== 'darwin'
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'schedule', config: { schedules } }].map((row) => (row.id === 'claude-code' ? { ...row, config: { ...row.config, sandbox } } : row))))
   // A user ID of six digits, the longest the root allows for, that nobody has here: the sandbox names a directory for it.
   let uid: number
   do uid = randomInt(100_000, 1_000_000)
   while (existsSync(`/tmp/claude-${uid}`))
   t.after(() => rmSync(`/tmp/claude-${uid}`, { recursive: true, force: true }))
-  const asUser = ['--import', `data:text/javascript,process.getuid = () => ${uid}`]
+  const asUser = sandbox ? ['--import', `data:text/javascript,process.getuid = () => ${uid}`] : []
   // Not the test's own temporary directory, which can be too long for the sandbox.
   const temp = process.env.TMPDIR
   t.after(() => {
@@ -405,15 +495,17 @@ test('host scratch serves only the Accounts named, on a home and a repository of
 
   const seen = join(dir, 'seen.json')
   const mode = join(dir, 'mode')
-  const looks = { out: seen, run: ['sh', '-c', `stat -c %a "$(dirname "$CLAUDE_CODE_TMPDIR")" > '${mode}'`], ran: `${mode}.ran` }
+  const looks = { out: seen, run: [process.execPath, '-e', `fs.writeFileSync(${JSON.stringify(mode)}, (fs.statSync('../..').mode & 0o7777).toString(8))`], ran: `${mode}.ran` }
   const first = { repository: scratch.repository, task: task('Add sum with a test.', { ...adds, ...looks }) }
   const { work } = await call(socket, 'work.submit', first)
   const view = await finished(scratch.home, work)
   assert.deepEqual([view.status, view.steps[0]!.attempts[0]!.worker, view.check?.verdict], ['succeeded', 'claude-code/2', 'pass'], view.reason)
-  const { env, settings: given } = JSON.parse(readFileSync(seen, 'utf8'))
-  const root = dirname(env.CLAUDE_CODE_TMPDIR)
+  const { cwd, env, settings: given } = JSON.parse(readFileSync(seen, 'utf8'))
+  // An Attempt works in <root>/<Attempt>/work.
+  const root = dirname(dirname(cwd))
   assert.equal(scratch.attempts, root, 'the line that names the home names the root of the Attempts')
-  assert.deepEqual([given.sandbox.enabled, readFileSync(mode, 'utf8')], [true, '700\n'], 'the sandbox is on, and the root of the Attempts is for this user alone')
+  assert.equal(readFileSync(mode, 'utf8'), '700', 'the root of the Attempts is for this user alone')
+  assert.deepEqual([given.sandbox.enabled, env.CLAUDE_CODE_TMPDIR && dirname(env.CLAUDE_CODE_TMPDIR)], sandbox ? [true, root] : [false, undefined], 'the sandbox is as set, its temporary directory in that root')
   await assert.rejects(call(socket, 'work.submit', { ...first, task: task('Add another.', adds) }), /this scratch Host admits 1 Work/)
 
   child.kill('SIGTERM')
@@ -444,7 +536,9 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   assert.deepEqual([(await closed)[0], kept.map(existsSync)], [0, [true, true]], stderr)
   const named = stderr.split('\n').filter((each) => each.startsWith('host scratch: removing '))
   assert.deepEqual(named.map((each) => each.slice('host scratch: removing '.length).split(': ')[0]), kept, `each that stays is named: ${stderr}`)
-  assert.ok(named.every((each) => /EACCES|permission denied/i.test(each)), stderr)
+  // On macOS Node says what stands in the way of the directory, not why that stays.
+  const why = process.platform === 'darwin' ? /ENOTEMPTY/ : /EACCES|permission denied/i
+  assert.ok(named.every((each) => why.test(each)), stderr)
 
   assert.equal(readFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'utf8'), 'kept', 'the logins are used in place')
   assert.deepEqual([existsSync(join(home, 'state.sqlite')), git(repo, 'branch', '--list', 'system/*')], [false, ''], 'the installed home and its workspace are untouched')
