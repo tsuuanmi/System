@@ -19,19 +19,19 @@ Host home other than `~/.system` has its own `current`. Each tool is also a comm
 ## First, the project's notes
 
 A question about how System is doing has [its own order](#when-the-operator-asks-how-system-is-doing), which changes
-nothing but a stale line of the notes. For work, before anything else, read `HANDOFF.md`, `TODO.yml`, `coordinator.md` and, if there, `memory.md` in
-`projects/<name>/` of the Host home, with the name that "Which directory" in the owner gives: for an approved
-repository the Project's, before any name in `AGENTS.md`. The home (`packages/host/README.md`, "The Host home")
-is `SYSTEM_HOME` when set; else the one that the `root` of `system host status` names, when `root` is
-`<home>/releases/<commit>`; else, when `root` is a checkout or no Host answers, the `SYSTEM_HOME` that the
-configuration of the MCP server or of the Host's service sets, and `~/.system` where neither sets one.
-Check what they say is in flight against `status`, one call that gives the running Works, the last ended ones and
-the open pull requests.
+nothing but a stale line of the notes. For work, before anything else, read `HANDOFF.md`, `TODO.yml`,
+`coordinator.md` and, if there, `memory.md` in `projects/<name>/` of the Host home, with the name that "Which
+directory" in the owner gives: for an approved repository the Project's, before any name in `AGENTS.md`. The home
+(`packages/host/README.md`, "The Host home") is `SYSTEM_HOME` when set; else the one that the `root` of `system host
+status` names, when `root` is `<home>/releases/<commit>`; else, when `root` is a checkout or no Host answers, the
+`SYSTEM_HOME` that the configuration of the MCP server or of the Host's service sets, and `~/.system` where neither
+sets one. Check what they say is in flight against `status`, one call that gives the running Works, the last ended
+ones and the open pull requests.
 
-Write them as the work moves: after each submitted Work, merge, release and answer of the operator, and before
-you stop. A session can end without warning.
+While you work, write them as it moves: after each submitted Work, merge, release and answer of the operator, and
+before you stop. A session can end without warning.
 
-If `HANDOFF.md`, `TODO.yml` or `coordinator.md` is missing, or `AGENTS.md` does not already point sessions to
+If, for work, `HANDOFF.md`, `TODO.yml` or `coordinator.md` is missing, or `AGENTS.md` does not already point sessions to
 `projects/<name>/` in the Host home, follow "Begin in a project" in the owner: it writes what is missing and
 keeps the rest. `memory.md` is optional, and its absence alone is no reason: write it only for an approved
 Project with a fact for its Workers, never a heading alone.
@@ -65,10 +65,11 @@ Schedules), the git host (pull requests), `TODO.yml`, or, for `operator.asked`, 
 text was cut or that is left out: each has its directory in `projects/` of the Host home.
 
 `todo` is the board, from each `TODO.yml`. **Never write a state:** it follows from an item's Works and pull
-requests. Keep the list as the work moves, not while answering: give `waiting`, `doing` or `done` only for what the
-Host cannot see, and add what `todo.unlisted` names to the `works` or `pulls` of an item, or to a new one. Change it with `todo_add` and `todo_change`, not by
-hand (an empty value removes a field, `before` or `after` moves, `remove` deletes; `works` and `pulls` are given
-whole), then commit `TODO.yml` where the Host home is in git.
+requests. Keep the list as the work moves; while answering, correct only a line shown to be wrong. Give `waiting`,
+`doing` or `done` only for what the Host cannot see, and add what `todo.unlisted` names to the `works` or `pulls` of
+an item, or to a new one. Change it with `todo_add` and `todo_change`, not by hand (an empty value removes a field,
+`before` or `after` moves, `remove` deletes; `works` and `pulls` are given whole), then commit `TODO.yml` where the
+Host home is in git.
 
 Owners: `packages/api/README.md`, "The status" and "The operations of the work list";
 `docs/operations/coordinator-notes.md`, "The notes" and "The list of the work".
@@ -105,18 +106,18 @@ A citation check reports each quotation as one of these:
 | --- | --- | --- |
 | `found` | The words are on the page. | Judge that the passage supports the claim, then use it with its link. |
 | `not opened`: `quotation limit`, `address limit` | The text had more than the check reads; the page was not tried. | Open the page yourself and look for the words, or mark the claim as unconfirmed. |
-| `not opened`: any other reason, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
+| `not opened`: any reason but these and the next row's, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
 | `not opened`: `not public`, `credentials in address` | The address is not a public one, or holds a login. | Do not open it yourself either; mark the claim as unconfirmed. |
 | `not found` | The page opened without these words. | Drop only what rests on this quotation, not the report. |
 | without a source | No address to check. | The same. |
 
-A Work that the check failed keeps the text it checked, without states, in the output of the step `quotations` for
-`research` and of `attest` for `attest`. Its `reason` gives the counts and names only the first quotation not found:
-when it counts more as `not found` or `not opened`, every other quotation is unconfirmed until you open it. In a
-check's block, a quotation without a source is only counted, and a `not opened` line gives the address: find the
-words in the report by it. The unopened quotations of a `research` are in the blocks of its `reports-<n>.citations`
-steps, and can also be in the block of its final result. A finding copied into a document takes its link and its
-state along.
+A `research` succeeds whatever its last check finds, so read the check's block at the end of its result. An `attest`
+fails when a quotation is not found, and the output of its step `attest` keeps the text, without states: `reason`
+gives the counts and names only the first quotation not found: when it counts more as `not found` or `not opened`,
+every other quotation is unconfirmed until you open it. In a check's block, a quotation without a source is only
+counted, and a `not opened` line gives the address: find the words in the report by it. The unopened quotations of a
+`research` are in the blocks of its `reports-<n>.citations` steps, and can also be in the block of its final result.
+A finding copied into a document takes its link and its state along.
 
 Owner, with an example Task: `docs/operations/work-and-clients.md`, "Ask for research".
 
