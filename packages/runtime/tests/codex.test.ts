@@ -130,7 +130,7 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
   assert.match(badExit.reason!, /the Worker is blocked: the schema is missing/)
   const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
-  assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
+  assert.deepEqual([blockedNoChange.status, blockedNoChange.change?.commit], ['failed', base])
   const quota = await failed("You've hit your usage limit. Try again later.")
   assert.deepEqual([quota.status, quota.unavailable], ['failed', 'quota'])
   assert.equal(git(repo, 'show', `${quota.change!.commit}:half.txt`), 'interrupted edit\n', 'what a cut-off Worker wrote is kept')
