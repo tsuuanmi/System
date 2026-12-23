@@ -119,8 +119,8 @@ to that home before starting.
 1. **Before approving.** Approving a workspace lets Workers run commands in its
    worktrees, and the Host run its Check. With the sandbox off, the default, those
    have the operator's disk, home and network access.
-   [With it on](#turn-the-sandbox-on-or-off) they have less, and can still read
-   most of the disk. The Host opens draft pull requests to the destination its row names.
+   [With it on](#turn-the-sandbox-on-or-off) they have less, and a Worker's command
+   can still read most of the disk. The Host opens draft pull requests to the destination its row names.
    Approve only a workspace holding nothing sensitive
    ([ADR-0009](../decisions/ADR-0009-development-phase.md)). The Task and the
    Project's Memory reach every Worker of the Work, including a website Worker:
@@ -282,7 +282,8 @@ is read only below its anchor, so keep the `checks` row above them.
    says. Without the directory every Attempt fails and names `commandHome`; a boot does
    not look for it. macOS refuses the sandbox in all three: leave it off there.
 
-2. **The rows.** These settings carry this repository's own Works and Check. A patch's
+2. **The rows.** These settings carry this repository's own Works and Check, although
+   [the whole suite does not pass in the Codex sandbox](../../packages/runtime/README.md#work-on-this-repository-in-the-sandbox). A patch's
    `config` replaces the whole row config, so keep the `accounts` and the other fields
    your rows have:
 
@@ -309,12 +310,13 @@ is read only below its anchor, so keep the `checks` row above them.
        commandHome: /home/me/system-worker
    ```
 
-   Put your user ID (`id -u`) for `<uid>`: pnpm keeps its lock in that directory.
+   Put your user ID (`id -u`) for `<uid>`: pnpm keeps its lock in that directory. Make it
+   when it is not there, as after `/tmp` was emptied: the row does not.
    `readable` is for a `git` installed in the home; leave it out for one in `/usr`.
    The `root` of `claude-code` [must be short](../../packages/runtime/README.md#temporary-directories).
    That of `codex` is outside `/tmp`, which is hidden from its commands: a store under
-   a root there cannot sync its parent directory. In `/var/tmp`, as here, a command can
-   also write the directories of other Codex Attempts, because `allowWrite` opens it.
+   a root there cannot sync its parent directory. `allowWrite` opens `/var/tmp` to both
+   CLIs, so a command of either can write the directories of Codex Attempts there.
    The fields are in the tables of the
    [`claude-code`](../../packages/runtime/README.md#the-row),
    [`codex`](../../packages/runtime/README.md#the-codex-row) and
@@ -337,10 +339,10 @@ With the sandbox on:
 
 | | A Worker's command | The Check |
 | --- | --- | --- |
-| Writes | The worktree, its temporary directory, `allowWrite` and `commandHome`; not your home or `/etc` | Its checkout, its own empty home and temporary directories, and `writable` |
-| Reads | Not the Host home, the Account's login or, with `allowLocalSockets`, `/tmp`; **most of the disk stays readable** | Not your home, the Host home or any directory in `/` but the system's, except what [is opened again](../../packages/verification/README.md#what-the-containment-enforces) |
+| Writes | The worktree, its temporary directory, `allowWrite`, `commandHome` and, for Claude Code, the objects of the repository's git directory, wherever it is; else not your home or `/etc` | Its checkout, its own empty home and temporary directories, and `writable` |
+| Reads | Not the Host home or the Account's login, nor, with `allowLocalSockets`, `/tmp`. **Codex without `allowLocalSockets` is denied no read: the Host home and the logins stay readable**, so the example sets it for this too. **Most of the disk stays readable** | Not your home, the Host home or any directory in `/` but the system's, except what [is opened again](../../packages/verification/README.md#what-the-containment-enforces) |
 | Network | Claude Code: only `allowedDomains`. Codex: none, so a package that is not in the store cannot be installed | Open, unless `network` is `false` |
-| Sockets of the machine, such as Docker's | Hidden | Hidden, unless `readable` or `writable` opens one |
+| Sockets of the machine, such as Docker's | Hidden; from Codex only with `allowLocalSockets`, and without it a connection is refused | Hidden, unless `readable` or `writable` opens one |
 
 What stays reachable is in the known limits of the
 [Workers](../../packages/runtime/README.md#known-limits) and of the

@@ -439,7 +439,8 @@ HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
   leaves there, such as a changed package, runs in the next one's sandbox. Use it for nothing else.
 
 A real Claude Code 2.1.354 Worker on its own Host, under full machine load, 2026-12-22,
-with the options above, the default root and the CLI's own choice of temporary directory:
+with `sandbox: true`, `allowLocalSockets: true`, `allowNestedNamespaces: true`, `allowWrite: [/var/tmp]`,
+`commandHome`, the default root and the CLI's own choice of temporary directory:
 `corepack pnpm install --frozen-lockfile` used the named store, downloaded nothing and exited 0
 in 2 s; `node --test 'packages/*/tests/*.test.ts'` reported 374 pass, 0 fail and 1 skipped
 (the opt-in real-CLI test), in 363 s. Commands had the command home as `HOME` and no login
@@ -610,7 +611,8 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 
 Not verified: that the env file removes the token itself and not only a stand-in
 variable, the wording of a five-hour limit (the weekly one was seen),
-`allowedDomains` with a real domain in the real CLI, macOS.
+`allowedDomains` with a real domain in the real CLI (set in the runs of 2026-12-23, whose install passed from a
+filled store: no download was seen), macOS.
 
 ## The Codex row
 
