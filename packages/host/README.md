@@ -290,7 +290,8 @@ on success; progress and errors go to stderr. The update never writes a unit fil
 
 The steps above name systemd, which keeps the Host on Linux. On macOS `host unit`
 and `host update` speak to launchd instead, and differ only as follows. Neither
-installs anything or asks for root.
+installs anything or asks for root. How a Mac is reached from another machine, and what has been
+tried on one, is in [Add another machine](../../docs/operations/add-a-machine.md).
 
 `host unit` prints a LaunchDaemon for `/Library/LaunchDaemons`, because a
 LaunchAgent starts only when the person logs in. Its `Label` is `system-host`,
