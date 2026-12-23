@@ -311,7 +311,7 @@ test('the inside part ends the command, its job and itself when its socket is re
       return socket.on('error', () => {})
     })
     const tools = { ...here.tools, perl: join(here.root, 'perl'), launchctl: join(here.root, 'launchctl') }
-    const argv = [process.execPath, join(import.meta.dirname, '../bin/macos-namespace.ts'), 'inside', JSON.stringify({ tools, label, directory, record })]
+    const argv = [process.execPath, join(import.meta.dirname, '../bin/macos-namespace.ts'), 'inside', JSON.stringify({ tools, profile: 'signals', label, directory, record })]
     const plist = join(directory, 'job.plist')
     const log = join(here.root, 'log')
     writeFileSync(plist, `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>Label</key><string>${label}</string><key>ProgramArguments</key><array>${argv.map(one => `<string>${one}</string>`).join('')}</array><key>LimitLoadToSessionType</key><string>Background</string><key>RunAtLoad</key><true/><key>StandardErrorPath</key><string>${join(directory, 'log')}</string></dict></plist>`, { mode: 0o600 })
@@ -474,7 +474,7 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   assert.deepEqual([naming.exitCode, naming.signalCode], [null, null])
 })
 
-test('a trial run says which program fails where no such job can be made', BOUND, async t => {
+test('a trial run says which program fails where no such job can be made, and a command whose caller names no profile needs no sandbox-exec', BOUND, async t => {
   const here = macosHere(t)
   await probeNamespace({}, here.platform)
   for (const [tool, path, reason] of [['launchctl', '/usr/bin/false', /bootstrap failed: exit status 1/], ['sandboxExec', '/no/sandbox-exec', /\/no\/sandbox-exec/], ['perl', '/usr/bin/false', /\/usr\/bin\/false failed/]] as const) {
@@ -484,6 +484,8 @@ test('a trial run says which program fails where no such job can be made', BOUND
       return true
     })
   }
+  const without = macosPlatform({ tools: { ...here.tools, sandboxExec: '/no/sandbox-exec' }, records: here.records })
+  await probeNamespace({}, { ...without, argv: argv => without.argv(argv, [{ profile: 'none' }]) })
   assert.equal(existsSync(here.records), false, 'a trial of the Host itself records nothing')
 })
 

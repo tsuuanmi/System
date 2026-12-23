@@ -5,10 +5,11 @@ import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
-import { abandoned, bootTree, fakeCodex, git, interpose, listening, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
+import { claudeCodeWorkers } from '../src/claude-code.ts'
+import { abandoned, bootTree, fakeCodex, git, interpose, listening, mac, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
-/** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
+/** What these tests look for in the arguments of the sandbox is Linux's; "on macOS" below asks for the other. */
 const sandbox = process.platform !== 'darwin'
 const SANDBOXED = { ...BOUND, skip: !sandbox && "the CLI's sandbox needs Linux here" }
 
@@ -210,11 +211,10 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.throws(() => codexWorkers({ accounts: [{ ...standing, capabilities: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
   assert.throws(() => codexWorkers({ accounts: [{ ...account, standby: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
   assert.throws(() => codexWorkers({ accounts: [{ ...standing, standby: [] }] }, { subprocess }), /standby/)
-  const real = process.platform
-  t.mock.property(process, 'platform', 'darwin')
-  assert.throws(() => codexWorkers({ sandbox: true }, { subprocess }), /on macOS a command already runs under sandbox-exec[^]*sandbox/)
-  t.mock.restoreAll()
-  if (real === 'darwin') return t.diagnostic('the options of the sandbox need Linux')
+  assert.throws(() => codexWorkers({ sandbox: true, allowLocalSockets: true }, { subprocess, platform: 'darwin' }), /macOS[^]*allowLocalSockets/)
+  // A denial that nothing would hold is not taken in silence.
+  for (const [platform, on] of [['linux', true], ['linux', false], ['darwin', false]] as const) assert.throws(() => codexWorkers({ sandbox: on, denyRead: ['/secrets'] }, { subprocess, platform }), /denyRead/, `${platform}, sandbox ${on}`)
+  if (!sandbox) return t.diagnostic('the options of the sandbox need Linux')
   const { run, seen } = await setup(t, { sandbox: true, allowWrite: ['/store'], commandHome: alias })
   await run({ mode: 'noop' })
   assert.equal(seen().argv[seen().argv.indexOf('-s') + 1], 'workspace-write')
@@ -295,6 +295,40 @@ test('the permission profile names a denied path inside another only where a wri
     'the outer one also named writable, by its other name': { ...tmp, [hostHome]: 'deny' },
     'the inner one also named writable': { ...tmp, [hostHome]: 'deny' },
   })
+})
+
+test('on macOS with the sandbox on, the CLI runs in its job without sandbox-exec, and its commands under a profile that hides every login, the Host homes, denyRead and /tmp', BOUND, async (t) => {
+  const repo = makeRepo(t)
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  const homes = quietHostHomes(t)
+  const { machine, confined } = mac(t)
+  const place = () => scratch(t, undefined, '/var/tmp')
+  const [home, other, configDir, secret, commandHome, root] = [place(), place(), place(), place(), place(), place()]
+  const linked = join(scratch(t), 'linked')
+  symlinkSync(secret, linked)
+  claudeCodeWorkers({ accounts: [{ ref: 'claude-code/1', tokenRef: 'TOKEN', configDir }] }, { subprocess, credentials: { resolve: async () => undefined } })
+  writeFileSync(join(home, 'auth.json'), '{"tokens":{"access_token":"made-up-access-token-1234"}}')
+  const out = join(scratch(t), 'seen.json')
+  const run = async (config: CodexConfig) => {
+    const [worker] = codexWorkers({ command: fakeCodex, root, commandHome, accounts: [{ ref: 'codex/1', home }, { ref: 'codex/2', home: other }], ...config }, { subprocess, ...machine })
+    const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
+    assert.equal(result.status, 'succeeded', result.reason)
+    return JSON.parse(readFileSync(out, 'utf8'))
+  }
+  const { argv, cwd, env } = await run({ sandbox: true, denyRead: [linked] })
+  assert.equal(confined(), 0)
+  assert.equal(argv.includes('-s'), false, 'a sandbox mode would win over the profile')
+  const [selected, profile, ...rest] = overrides(argv)
+  assert.deepEqual([selected, rest], ['default_permissions="system"', [`shell_environment_policy.set={HOME="${commandHome}"}`]])
+  assert.match(profile!, /^permissions\.system=\{extends=":workspace",.*,network=\{enabled=false\}\}$/)
+  const paths = access(argv)
+  for (const path of [':slash_tmp', ...homes, home, other, configDir, secret]) assert.equal(paths[path], 'deny', path)
+  assert.deepEqual([paths[commandHome], paths['/run']], ['write', undefined])
+  assert.deepEqual([env.CODEX_HOME, env.TMPDIR], [home, join(dirname(cwd), 'tmp')])
+  assert.doesNotMatch(JSON.stringify(env), /made-up/)
+
+  const off = await run({})
+  assert.deepEqual([confined(), off.argv[off.argv.indexOf('-s') + 1], overrides(off.argv)], [1, 'danger-full-access', []])
 })
 
 /** What `quota` reads: the stand-in answers `app-server` from `app-server.json` in the Account's home. */

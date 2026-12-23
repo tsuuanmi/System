@@ -11,7 +11,7 @@ import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import type { Platform } from './processes.ts'
+import type { Platform, Profile } from './processes.ts'
 
 /** By their full path: a `PATH` may hold others of these names, with other options. */
 export const TOOLS = {
@@ -227,7 +227,10 @@ async function marked(tools: Tools, mark: string): Promise<number[]> {
 export function macos(given?: Settings): Platform {
   const settings = (): Settings => given ?? { tools: TOOLS, records: join(process.env.DSH_HOME ?? join(homedir(), '.system'), 'namespaces') }
   return {
-    argv: (argv, options) => [process.execPath, PROGRAM, 'outside', JSON.stringify({ ...settings(), ...(options.includes('--die-with-parent') ? { parent: process.pid } : {}) }), ...argv],
+    argv(argv, options) {
+      const profile: Profile = options.find(option => typeof option === 'object')?.profile ?? 'signals'
+      return [process.execPath, PROGRAM, 'outside', JSON.stringify({ ...settings(), profile, ...(options.includes('--die-with-parent') ? { parent: process.pid } : {}) }), ...argv]
+    },
     // macOS has no /bin/true; the shell that runs the command has its own.
     trial: 'true',
     failure: 'no launchd job can be made for a command: a trial run failed',

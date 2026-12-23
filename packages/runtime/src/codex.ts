@@ -3,14 +3,14 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  * The Profile row `codex`: one Worker for each Codex Account it lists, each running the Codex CLI (`codex exec`) in the
  * Attempt's worktree and returning what it changed as one commit.
  */
-import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
 import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolved, resolveWritable, runAttempt, sandboxSetting, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHomes, listeningDirectories, loginDirectories, loginValues, NO_LOCAL_SOCKETS, openLogin, prompt, resolved, resolveWritable, runAttempt, seatbelt, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Machine, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -46,11 +46,13 @@ const configSchema = z
     timeoutMinutes: z.number().positive().max(Math.floor((2 ** 31 - 1) / 60_000)).default(60),
     /** Where Attempt directories go. */
     root: absolute.default(join(tmpdir(), 'system-attempts')),
-    /** The CLI's own sandbox. Off in the Development phase (ADR-0009): `danger-full-access`; true: `workspace-write`. */
-    sandbox: sandboxSetting,
+    /** The CLI's own sandbox. Off in the Development phase (ADR-0009): `danger-full-access`; true: `workspace-write`, or on macOS a permission profile. */
+    sandbox: z.boolean().default(false),
+    /** Paths the Worker's commands may not read, besides the Host homes and the logins. Only on macOS with the sandbox on. */
+    denyRead: z.array(absolute).default([]),
     /** Paths the Worker's commands may write besides the worktree, for example a package manager's store. */
     allowWrite: z.array(absolute).default([]),
-    /** The Worker's commands may open Unix sockets and loopback ports, in a network of their own. The directories that hold the machine's sockets are hidden, `/tmp` too. */
+    /** The Worker's commands may open Unix sockets and loopback ports, in a network of their own. The directories that hold the machine's sockets are hidden, `/tmp` too. Refused on macOS with the sandbox on. */
     allowLocalSockets: z.boolean().default(false),
     /** The `HOME` of the Worker's commands, which they may write. The operator makes the directory. Absent: the operator's home, read-only. */
     commandHome: absolute.optional(),
@@ -63,6 +65,10 @@ const configSchema = z
 export type CodexConfig = z.input<typeof configSchema>
 type Settled = z.output<typeof configSchema>
 type Signed = Settled['accounts'][number] & { home: string }
+
+export interface Deps extends Machine {
+  subprocess: SubprocessRuntime
+}
 
 /** What the CLI's `--json` stream said. */
 interface Parsed {
@@ -117,18 +123,22 @@ const toml = (value: string | string[]) => JSON.stringify(value)
  * path inside a denied one, or one that is a symlink, no command starts. So denied paths are resolved, and one inside another
  * is left out, unless a writable path between them opens it again: there the CLI can deny it, and must. A path both denied
  * and writable is denied. With one more writable directory around the outer denied one no command starts.
+ *
+ * On macOS there is always such a profile, because `workspace-write` denies no read: it hides every login, the Host homes,
+ * `denyRead` and `/tmp`, where the launchd jobs of the machine's commands have their files, and gives no network, so no socket.
  */
-function sandboxArgs(config: Settled, home: string): string[] {
+function sandboxArgs(config: Settled, home: string, machine: Machine): string[] {
   if (!config.sandbox) return ['-s', 'danger-full-access']
   const writable = [...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
   const env = config.commandHome === undefined ? [] : ['-c', `shell_environment_policy.set={HOME=${toml(config.commandHome)}}`]
-  if (!config.allowLocalSockets) {
+  const onMac = seatbelt(config, machine)
+  if (!config.allowLocalSockets && !onMac) {
     const roots = writable.length === 0 ? [] : ['-c', `sandbox_workspace_write.writable_roots=${toml(writable)}`]
     return ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false', ...roots, ...env]
   }
   const tmp = resolved('/tmp')
-  const hidden = [tmp, ...[...hostHomes(), home, ...SOCKET_DIRECTORIES].map(resolved)]
-  const denied = [...hidden, ...listeningDirectories(hidden, writable)]
+  const hidden = [tmp, ...[...hostHomes(), home, ...(onMac ? [...loginDirectories(), ...config.denyRead] : SOCKET_DIRECTORIES)].map(resolved)]
+  const denied = onMac ? hidden : [...hidden, ...listeningDirectories(hidden, writable)]
   const opened = writable.filter((path) => !denied.includes(path))
   const covers = (outer: string, path: string) => outer !== path && within(path, outer) && !opened.some((open) => within(path, open) && within(open, outer))
   const named = denied.filter((path) => !denied.some((outer) => covers(outer, path)))
@@ -136,14 +146,14 @@ function sandboxArgs(config: Settled, home: string): string[] {
   const filesystem = [...paths].map(([path, access]) => `${toml(path)}=${toml(access)}`).join(',')
   return [
     '-c', 'default_permissions="system"',
-    '-c', 'features.network_proxy=true',
-    '-c', `permissions.system={extends=":workspace",filesystem={${filesystem}},network={enabled=true,dangerously_allow_all_unix_sockets=true}}`,
+    ...(onMac ? [] : ['-c', 'features.network_proxy=true']),
+    '-c', `permissions.system={extends=":workspace",filesystem={${filesystem}},network={${onMac ? 'enabled=false' : 'enabled=true,dangerously_allow_all_unix_sockets=true'}}}`,
     ...env,
   ]
 }
 
 /** The command line of one run: the prompt is on stdin (`-`), not here. */
-function argvFor(config: Settled, home: string, model: string | undefined, worktree: string, schemaFile: string, resultFile: string): string[] {
+function argvFor(config: Settled, machine: Machine, home: string, model: string | undefined, worktree: string, schemaFile: string, resultFile: string): string[] {
   return [
     config.command,
     'exec',
@@ -157,7 +167,7 @@ function argvFor(config: Settled, home: string, model: string | undefined, workt
     '--disable',
     'plugins',
     ...(model ? ['-m', model] : []),
-    ...sandboxArgs(config, home),
+    ...sandboxArgs(config, home, machine),
     '-C',
     worktree,
     '--output-schema',
@@ -169,8 +179,13 @@ function argvFor(config: Settled, home: string, model: string | undefined, workt
 }
 
 /** The Workers of the row, one for each Account. `deps.subprocess` is the DSH service. */
-export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRuntime }): Worker[] {
-  const parsed = configSchema.safeParse(input ?? {})
+export function codexWorkers(input: unknown, deps: Deps): Worker[] {
+  const parsed = configSchema.superRefine((config, ctx) => {
+    const refuse = (field: string, message: string) => ctx.addIssue({ code: 'custom', path: [field], message })
+    const onMac = seatbelt(config, deps)
+    if (onMac && config.allowLocalSockets) refuse('allowLocalSockets', NO_LOCAL_SOCKETS)
+    if (!onMac && config.denyRead.length > 0) refuse('denyRead', 'it is held only on macOS with the sandbox on: leave it out')
+  }).safeParse(input ?? {})
   if (!parsed.success) throw new Error(`the config of the codex row is not valid: ${z.prettifyError(parsed.error)}`)
   const config = parsed.data
   const refs = config.accounts.map((account) => account.ref)
@@ -181,10 +196,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
     if (both !== undefined) throw new Error(`the config of the codex row: the Account ${ref} names ${both} in both capabilities and standby`)
   }
   return config.accounts.map((account) => {
-    const given = account.home ?? account.ref
-    const dir = isAbsolute(given) ? given : join(hostHome(), 'accounts', given)
-    mkdirSync(dir, { recursive: true, mode: 0o700 })
-    const signed: Signed = { ...account, home: realpathSync(dir) }
+    const signed: Signed = { ...account, home: openLogin(account.home ?? account.ref) }
     const tiers = TIERS.filter((tier) => account.models[tier] !== undefined).map((tier) => `tier.${tier}`)
     return {
       ref: account.ref,
@@ -192,23 +204,8 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
       concurrency: account.maxConcurrentAttempts ?? config.maxConcurrentAttempts,
       login: signed.home,
       settle: (attempt, ended) => settleIn(config.root, attempt, ended),
-      async secrets() {
-        try {
-          const pending: unknown[] = [JSON.parse(readFileSync(join(signed.home, 'auth.json'), 'utf8'))]
-          const values: string[] = []
-          while (pending.length) {
-            const value = pending.shift()
-            if (typeof value === 'string' && value.length >= 20) values.push(value)
-            else if (value && typeof value === 'object') {
-              // oauth_provenance is public and the same for every login; last_refresh is a time.
-              for (const [key, child] of Object.entries(value)) {
-                if (key !== 'oauth_provenance' && key !== 'last_refresh') pending.push(child)
-              }
-            }
-          }
-          return values
-        } catch { return [] }
-      },
+      // oauth_provenance is public and the same for every login; last_refresh is a time.
+      secrets: async () => loginValues(join(signed.home, 'auth.json'), ['oauth_provenance', 'last_refresh']),
       capabilities: [...account.capabilities, ...tiers],
       ...(account.standby === undefined ? {} : { standby: account.standby }),
       run(request) {
@@ -243,7 +240,7 @@ function readWindows(result: unknown): Quota['windows'] {
  * process is ended once the answer is read, on abort and after `QUOTA_TIMEOUT_MS`. Only the two windows are kept. It never
  * throws; what it cannot read is `{}`.
  */
-async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime }, account: Signed, signal: AbortSignal): Promise<{ quota?: Quota; unavailable?: NonNullable<WorkerResult['unavailable']> }> {
+async function quotaOf(config: Settled, deps: Deps, account: Signed, signal: AbortSignal): Promise<{ quota?: Quota; unavailable?: NonNullable<WorkerResult['unavailable']> }> {
   if (!existsSync(join(account.home, 'auth.json'))) return { unavailable: 'signed-out' }
   const stop = new AbortController()
   const ended = AbortSignal.any([signal, stop.signal, AbortSignal.timeout(QUOTA_TIMEOUT_MS)])
@@ -290,7 +287,7 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime },
   }
 }
 
-async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, { request, worktree, dir, signal }: TurnContext, account: Signed): Promise<TurnOutcome> {
+async function turnOf(config: Settled, deps: Deps, { request, worktree, dir, signal }: TurnContext, account: Signed): Promise<TurnOutcome> {
   const text = prompt(request, worktree)
   if (!existsSync(join(account.home, 'auth.json')))
     return { failure: `the Account ${account.ref} is signed out: run CODEX_HOME=${account.home} codex login --device-auth`, unavailable: 'signed-out', prompt: text }
@@ -301,16 +298,18 @@ async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, 
   writeFileSync(schemaFile, request.produces === 'text' ? TEXT_FINAL_RESULT_SCHEMA : FINAL_RESULT_SCHEMA, { mode: 0o600 })
   // The profile hides `/tmp`, so commands get a temporary directory of the Attempt, which `:workspace` lets them write.
   const temporary: Record<string, string> = {}
-  if (config.sandbox && config.allowLocalSockets) mkdirSync((temporary.TMPDIR = join(dir, 'tmp')), { mode: 0o700 })
+  if (config.sandbox && (config.allowLocalSockets || seatbelt(config, deps))) mkdirSync((temporary.TMPDIR = join(dir, 'tmp')), { mode: 0o700 })
   const started = Date.now()
   const handle = (() => {
     try {
       return spawn(deps.subprocess, {
-        argv: argvFor(config, account.home, model, worktree, schemaFile, resultFile),
+        argv: argvFor(config, deps, account.home, model, worktree, schemaFile, resultFile),
         cwd: worktree,
         env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, CODEX_HOME: account.home, ...temporary },
         stdin: text,
         signal,
+        profile: config.sandbox ? 'none' : 'signals',
+        namespace: deps.namespace,
       })
     } catch (error) {
       throw new Error(`could not start ${config.command}: ${error instanceof Error ? error.message : String(error)}`)

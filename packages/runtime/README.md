@@ -164,12 +164,12 @@ row should have.
 | `model` | the CLI's default | `--model`, where an Account maps no model. |
 | `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. With the sandbox on its path must be short: [Temporary directories](#temporary-directories). |
-| `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement). `true` is [refused on macOS](#in-place-of-the-namespace-on-macos). |
+| `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement); another one [on macOS](#the-sandbox-on-macos). |
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home. |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. A symlink is resolved; the CLI skips a path that does not exist, without a word. |
 | `allowedDomains` | `[]` | With the sandbox on: domains its commands may reach. None: no network. |
-| `allowLocalSockets` | `false` | With the sandbox on: its commands may open and use Unix sockets. `/tmp` is then hidden too: [Sockets](#sockets-in-the-sandbox). |
-| `allowNestedNamespaces` | `false` | With the sandbox on: its commands may make user namespaces, as a bubblewrap of their own does. |
+| `allowLocalSockets` | `false` | With the sandbox on: its commands may open and use Unix sockets. `/tmp` is then hidden too: [Sockets](#sockets-in-the-sandbox). [Refused on macOS](#the-sandbox-on-macos). |
+| `allowNestedNamespaces` | `false` | With the sandbox on: its commands may make user namespaces, as a bubblewrap of their own does. [Refused on macOS](#the-sandbox-on-macos). |
 | `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory: without it the Attempt fails and names `commandHome`. |
 | `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins to run on, one Worker each: [Accounts](#accounts). |
@@ -178,15 +178,15 @@ row should have.
 
 An Account is one login of the CLI other than the operator's own. Both Runtime
 rows pass its `maxConcurrentAttempts` as `Worker.concurrency`. Workers sharing
-one login share the smallest limit: Claude Code identifies it by `tokenRef`, Codex
-by the resolved `home`. The operator's own Claude Code login stays at one Attempt,
+one login share the smallest limit: Claude Code identifies it by `tokenRef`, or by the
+resolved `configDir` where there is none, Codex by the resolved `home`. The operator's own Claude Code login stays at one Attempt,
 regardless of the row's default. Host Slots also bound Worker Attempts; Checks use
 the separate `work.checks` limit ([controller](../work/README.md#slots-ownership-and-restart)).
 
 | Field | Default | Meaning |
 | --- | --- | --- |
 | `ref` | required | `claude-code/<number>`: how a Work record and `worker.list` name the Worker. |
-| `tokenRef` | required | The name under which the credentials service holds the login's token. |
+| `tokenRef` | required | The name under which the credentials service holds the login's token. On macOS with the sandbox on it is refused: the login is [a file in `configDir`](#the-sandbox-on-macos). |
 | `models` | `{}` | The model of each tier: `economy`, `standard`, `frontier`. The Worker offers `tier.<name>` for each tier mapped, and a Work submitted with a tier goes only to a Worker that offers it. Without a tier the Worker runs `standard`, else the row's `model`. |
 | `capabilities` | `[develop.implement]` | The steps the Account may take. |
 | `standby` | none | Capabilities the Account offers only as a stand-by: it takes such a step when no regular Worker is left for it ([routing](../work/README.md#routing)). An Account naming one capability in both lists, its default `capabilities` included, is refused with the Account named. |
@@ -230,7 +230,9 @@ operator's own login is not asked.
 
 The Claude Code Worker's `secrets()` resolves its Account's `tokenRef` at each call
 for the [publication check](../work/README.md#how-a-work-moves). It returns no values
-without Accounts or when the credential cannot be read, and never throws.
+without Accounts or when the credential cannot be read, and never throws. Without a
+`tokenRef` it reads the [login file](#the-sandbox-on-macos), and returns every string of at
+least 20 characters in it but the names of scopes, subscription and tier.
 
 ## Confinement
 
@@ -329,9 +331,13 @@ session or an emptied environment.
   directory and its environment over a Unix socket. The environment is in no file, no
   property list and no argument list. The streams have a socket each.
 - The inside part runs the command under `sandbox-exec`, with a profile that lets it
-  signal its own children and nothing else. **A command sees every process of the machine**,
+  signal its own children and nothing else. The caller names the profile (`Profile` in
+  `work/src/processes.ts`): `signals`, this one, is the default, and `none` starts the
+  command without `sandbox-exec`, for a CLI with [its own sandbox on](#the-sandbox-on-macos).
+  **A command sees every process of the machine**,
   so process IDs do not repeat there.
-- **A command can read the environment of the Host user's other processes** (`ps -E`):
+- **A command can read the environment of the Host user's other processes** (`ps -E`, or
+  `sysctl` `kern.procargs2`, which no rule of a `sandbox-exec` profile stops):
   the Host's, and those of other Attempts and Checks, with any login or token in them. On
   Linux it sees only the processes of its own namespace.
 - When the command ends, the inside part kills what is left in the coalition and looks
@@ -356,8 +362,6 @@ session or an emptied environment.
   Attempt and what still has its mark, removes the jobs, and answers false when `ps`,
   `perl`, `sysctl` or `launchctl` fails. A record from before a restart of the machine
   is dropped, because the number of its coalition means nothing any more.
-- `sandbox: true` is refused on the `claude-code` and `codex` rows: macOS allows no
-  `sandbox-exec` inside another.
 
 Known limits there:
 
@@ -370,6 +374,53 @@ Known limits there:
   makes, is in another coalition and does not end with it.
 - A website turn has no mark and no record. When both parts of its job are killed at
   once, no later Host finds what `muse-cli` left.
+
+### The sandbox on macOS
+
+`sandbox: true` turns on the CLI's own sandbox there too, which is Seatbelt. macOS starts no
+sandbox inside another, so the CLI itself runs in its job without `sandbox-exec`, and its
+sandbox is what keeps a command from signalling a process outside.
+
+**No login is in an environment**, because every command of the user can read it there,
+sandboxed or not.
+
+- **Claude Code**: `tokenRef` is refused and named. The CLI signs in with `.credentials.json` in the
+  Account's `configDir`, made there by the operator
+  ([how](../../docs/operations/setup.md#a-claude-code-account-for-the-sandbox-on-macos)). Without that file
+  the Account is `signed-out` before the CLI starts. The CLI puts a login in the Keychain where it
+  can and in the file where the Keychain refuses, as over SSH
+  ([authentication](https://code.claude.com/docs/en/authentication)); a login in the Keychain does not count,
+  because no setting here hides it.
+- **Codex**: the login is `auth.json` in `home`, as on Linux.
+
+What the settings of each CLI deny its commands:
+
+| | Claude Code | Codex |
+| --- | --- | --- |
+| Reads | The Host homes, the login directory of every Account of both rows, the operator's `~/.claude/.credentials.json` and `denyRead`, each as written and by its real path | The same homes and login directories, `denyRead` and `/tmp`, by their real paths. It takes a permission profile on every run, because `-s workspace-write` denies no read |
+| Writes | All but the worktree, `allowWrite`, `commandHome`, the Attempt's temporary directory and the git directory [as on Linux](#confinement). `/private/tmp/claude-<uid>`, which all sessions share, is always denied | All but the worktree, `allowWrite`, `commandHome` and a `TMPDIR` of the Attempt |
+| Network | All but `allowedDomains` | All |
+| Sockets | Unix sockets and listening on a loopback port | All |
+
+- `allowLocalSockets` is refused with the sandbox on: a command has no network of its own there, so its
+  sockets would be the machine's. The tests of this repository, which need them, do not pass inside.
+- `allowNestedNamespaces` is refused with the sandbox on: there are no namespaces. `/run` is not named.
+- `commandHome` holds as on Linux.
+- **The path of the CLI's own temporary directory has at most 40 bytes**, worked out from the [44 of
+  Linux](#temporary-directories) and a socket path that is 4 bytes shorter, not measured. `/private` counts. The
+  default `root`, under `/var/folders`, is too long for Claude Code: set `/tmp/sw`. Keep that of `codex` out of
+  `/tmp`, which is hidden from its commands.
+
+**What it does not hide**: every process of the machine and its environment, so a token that another program of the
+user has there, or a Check or a row with the sandbox off, can be read; most of the disk, as on Linux; and the
+Keychain, of which it is not known what a command can ask.
+
+**Not yet run on a Mac with a real login.** On GitHub's macOS 15 and 26, 2026-12-23, with made-up logins and no turn
+of a CLI: a sandbox inside `sandbox-exec` failed with `sandbox_apply: Operation not permitted`. `codex sandbox`, with a
+profile that extends `:workspace` and denies a directory, and Claude Code's `@anthropic-ai/sandbox-runtime` with
+`denyRead` refused a login file, also through a symlink, a write outside, every domain not allowed, a signal to a
+process outside and `launchctl submit`; the second did so in a launchd job too. The rows' own settings and arguments
+are tested on Linux, with stand-ins for the CLIs and the programs of macOS.
 
 ### Sockets in the sandbox
 
@@ -524,7 +575,7 @@ only.
 **What stays reachable.** Reading most of the disk, other projects included ([Known
 limits](#known-limits)), and without `allowLocalSockets` the [shared directory](#temporary-directories)
 of the Claude Code sessions; writing `/var/tmp` and the command home; a socket anywhere that is not
-hidden and that the operator may open, so name its directory in `denyRead` (the Codex row has no such field);
+hidden and that the operator may open, so name its directory in `denyRead` (the Codex row takes none on Linux);
 a socket created after the row scans the machine's sockets, one bound to a relative path, which does
 not say where it is, or one with a line break in its path, which the scan cannot read, can also
 escape that scan. The CLI itself
@@ -633,7 +684,7 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 Not verified: that the env file removes the token itself and not only a stand-in
 variable, the wording of a five-hour limit (the weekly one was seen),
 `allowedDomains` with a real domain in the real CLI (set in the runs of 2026-12-23, whose install passed from a
-filled store: no download was seen), macOS.
+filled store: no download was seen), and [the sandbox on macOS](#the-sandbox-on-macos).
 
 ## The Codex row
 
@@ -677,9 +728,10 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | `command` | `codex` | The CLI. |
 | `timeoutMinutes` | `60` | The backstop for one Attempt. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. |
-| `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write` without network access, which also refuses every socket. |
+| `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write` without network access, which also refuses every socket; on macOS [a permission profile](#the-sandbox-on-macos). |
+| `denyRead` | `[]` | Absolute paths its commands may not read, besides the Host homes and the logins. Only [on macOS](#the-sandbox-on-macos) with the sandbox on; refused elsewhere, where nothing would hold it. |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
-| `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. A permission profile takes the place of `-s`: it extends `:workspace` and denies the [directories of the machine's sockets](#sockets-in-the-sandbox), the Account's `home` and `/tmp`, naming only the outermost of them. |
+| `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. A permission profile takes the place of `-s`: it extends `:workspace` and denies the [directories of the machine's sockets](#sockets-in-the-sandbox), the Account's `home` and `/tmp`, naming only the outermost of them. [Refused on macOS](#the-sandbox-on-macos). |
 | `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory: without it the Attempt fails and names `commandHome`. |
 | `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins, one Worker each. |
@@ -702,7 +754,7 @@ reads what is in `auth.json` only for `secrets()`, above.
 One run: `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config
 --disable apps --disable plugins [-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> -`,
 with the prompt on stdin and `workerEnv()` plus `CODEX_HOME` as the environment; `<sandbox>` is `-s`
-or, with `allowLocalSockets`, the `-c` overrides of a permission profile. The
+or, with `allowLocalSockets` or on macOS, the `-c` overrides of a permission profile. The
 schema and the result file are in the Attempt directory, so they are not captured. The
 result is the content of the `-o` file once a turn completed; `blocked` fails the
 Attempt. Usage is `input_tokens` and `output_tokens` summed over every
