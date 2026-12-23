@@ -180,7 +180,8 @@ async function stop(attempt: string) {
       }
       await removeScratch('check', mark(attempt), repository)
       // Another stop at the same time ends the git of this one. What it leaves is known only by the directories here.
-      if ((await git(repository, ['worktree', 'list', '--porcelain', '-z'])).includes(`worktree ${temporary(attempt)}/`)) throw new Error(`the checkout of Attempt ${attempt} is still registered`)
+      const own = `worktree ${join(temporary(attempt), `system-check-${mark(attempt)}`, 'work')}`
+      if ((await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').includes(own)) throw new Error(`the checkout of Attempt ${attempt} is still registered`)
     }
     rmSync(temporary(attempt), { recursive: true, force: true })
   }

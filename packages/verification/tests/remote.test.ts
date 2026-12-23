@@ -186,6 +186,13 @@ if (process.argv[2] === 'run') {
   assert.equal(sleeping(), 0)
   await other.assertClean('after a stop in the middle')
 
+  // A checkout that the command registered beside its own is nothing a stop waits for.
+  const extra = { ...start, attempt: `${attempt}.extra`, check: check('git worktree add --quiet --detach extra HEAD', 600) }
+  other.ask(extra)
+  await until(() => other.ask({ request: 'status', attempt: extra.attempt }).state === 'done', 'the Check')
+  assert.deepEqual(other.ask({ request: 'fetch', attempt: extra.attempt }).result?.exitCode, 0)
+  assert.deepEqual(other.ask({ request: 'stop', attempt: extra.attempt }), { state: 'stopped' })
+  await git(join(other.kept, 'repositories', 'repo.git'), ['worktree', 'prune'])
   const overtaken = { ...start, attempt: `${attempt}.overtaken` }
   assert.deepEqual(other.ask({ request: 'stop', attempt: overtaken.attempt }), { state: 'stopped' })
   assert.match(other.ask(overtaken).refused, /was stopped/)
