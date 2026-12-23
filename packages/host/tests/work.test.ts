@@ -761,7 +761,7 @@ test('a review by another Account reads the pull request of a Work at its head a
   assert.equal(existsSync(join(repo, 'discard.txt')), false)
 })
 
-test('settings apply Schedule cadence live without restarting the Host or its Work', { timeout: 300_000 }, async t => {
+test('settings apply Schedule cadence live without restarting the Host or its Work', { timeout: 300_000, skip: process.platform === 'darwin' && 'needs Linux: it stands in for systemd-analyze, which macOS does not ask' }, async t => {
   const { home, repo } = site(t)
   mkdirSync(join(home, 'bin'))
   writeFileSync(join(home, 'bin', 'systemd-analyze'), `#!${process.execPath}

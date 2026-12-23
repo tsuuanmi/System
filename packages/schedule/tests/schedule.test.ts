@@ -806,7 +806,7 @@ test('the record is kept for 31 days and at most 1000 entries, and a period befo
   assert.deepEqual([entry!.unknown, entry!.gaps.length, entry!.gapsOmitted], [undefined, 100, 900], 'the newest are shown')
 })
 
-test('the real Profile fires Schedules, refuses invalid edits before stopping, recovers a failed reload and drains a pending Firing', { timeout: 300_000 }, async t => {
+test('the real Profile fires Schedules, refuses invalid edits before stopping, recovers a failed reload and drains a pending Firing', { timeout: 300_000, skip: process.platform === 'darwin' && 'needs Linux: it stands in for systemd-analyze, which macOS does not ask' }, async t => {
   let stopHost: (() => Promise<void>) | undefined
   // Stop the Host before deleting files that its active rows may still use.
   t.after(() => stopHost?.())
