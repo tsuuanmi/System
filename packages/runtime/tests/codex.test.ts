@@ -1,12 +1,11 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
-import { bootTree, fakeCodex, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
+import { bootTree, fakeCodex, git, listening, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
@@ -218,13 +217,14 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.deepEqual(overrides(seen().argv), ['sandbox_workspace_write.network_access=false', `sandbox_workspace_write.writable_roots=["/store","${home}"]`, `shell_environment_policy.set={HOME="${home}"}`])
 })
 
-test("with the sandbox on, allowLocalSockets runs commands under a permission profile that hides the machine's sockets", SANDBOXED, async (t) => {
+test("with the sandbox on, allowLocalSockets runs commands under a permission profile that hides the Host homes and the machine's sockets", SANDBOXED, async (t) => {
   const program = await listening(t)
   const opened = await listening(t)
   const store = join(scratch(t), 'store')
   symlinkSync(opened, store)
   const commandHome = scratch(t)
   const { home, run, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowWrite: [store, '/absent'], commandHome })
+  const homes = quietHostHomes(t)
   await run({ mode: 'noop' })
   const { argv, cwd, env } = seen()
   assert.equal(argv.includes('-s'), false, 'a sandbox mode would win over the profile')
@@ -232,7 +232,7 @@ test("with the sandbox on, allowLocalSockets runs commands under a permission pr
   assert.equal(env.TMPDIR, tmp, 'a temporary directory of the Attempt, because /tmp is hidden')
   const [selected, proxy, profile, ...rest] = overrides(argv)
   assert.deepEqual([selected, proxy, rest], ['default_permissions="system"', 'features.network_proxy=true', [`shell_environment_policy.set={HOME="${commandHome}"}`]])
-  for (const part of ['extends=":workspace"', '"/run"="deny"', '":slash_tmp"="deny"', `"${join(homedir(), '.system')}"="deny"`, `"${home}"="deny"`, `"${program}"="deny"`, `"${opened}"="write"`, `"${commandHome}"="write"`, '"/absent"="write"', 'network={enabled=true,dangerously_allow_all_unix_sockets=true}']) assert.ok(profile!.includes(part), part)
+  for (const part of ['extends=":workspace"', '"/run"="deny"', '":slash_tmp"="deny"', ...homes.map((path) => `"${path}"="deny"`), `"${home}"="deny"`, `"${program}"="deny"`, `"${opened}"="write"`, `"${commandHome}"="write"`, '"/absent"="write"', 'network={enabled=true,dangerously_allow_all_unix_sockets=true}']) assert.ok(profile!.includes(part), part)
   assert.equal(profile!.includes(`"${opened}"="deny"`), false, 'a socket in a directory that commands may write, here named through a symlink, does not hide it from them')
 })
 
