@@ -64,6 +64,23 @@ async function host(t: TestContext, table: Handlers = handlers()): Promise<strin
   return path
 }
 
+/** One raw line on a connection of its own, and the reply to it. */
+function send(path: string, line: string): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(path)
+    let text = ''
+    socket.setEncoding('utf8')
+    socket.on('data', (chunk: string) => {
+      text += chunk
+      if (!text.includes('\n')) return
+      socket.destroy()
+      resolve(JSON.parse(text))
+    })
+    socket.on('error', reject)
+    socket.write(`${line}\n`)
+  })
+}
+
 const code = (expected: string) => (error: unknown) => error instanceof ApiError && error.code === expected
 
 test('a call reaches its handler with the defaults filled in, and the result comes back', async (t) => {
@@ -120,6 +137,26 @@ test('parameters that do not fit the contract never reach the handler', async (t
   const bounds = ['2026-12-01', '2026-12-01T00:00:00Z', '2026-12-01T08:30:00+07:00', '2026-12-01T00:00:00.000Z']
   for (const bound of bounds) for (const key of ['since', 'until']) await call(path, 'work.report', { [key]: bound })
   assert.deepEqual(seen, bounds.flatMap((bound) => [{ since: bound }, { until: bound }]))
+
+  // A line that is JSON but no request object is an invalid request, and the Host goes on serving.
+  for (const line of ['null', '5', '"host.status"', '[]']) {
+    assert.deepEqual(await send(path, line), { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'a request needs an id and a method' } }, line)
+  }
+  await call(path, 'host.status', {})
+})
+
+test('an unexpected error while a request is answered closes that connection and leaves the Host serving', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'system-api-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const path = socketPath(home)
+  // A thrown `null` has no message to read, so building the error reply fails too.
+  const served = await serve(path, async (name) => {
+    if (name === 'work.list') throw null
+    return 'served'
+  })
+  t.after(() => served.close())
+  await assert.rejects(request(path, 'work.list', {}), code('not_connected'))
+  assert.equal(await request(path, 'host.status', {}), 'served')
 })
 
 test('an error keeps its code across the socket: unknown operation, not found, and a handler that throws', async (t) => {

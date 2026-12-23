@@ -53,13 +53,13 @@ export async function serve(path: string, handle: (operation: string, params: un
   const answer = async (socket: Socket, line: string, signal: AbortSignal): Promise<void> => {
     let requestId: number | string | null = null
     const reply = (body: object) => void socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: requestId, ...body })}\n`)
-    let request: { id?: unknown; method?: unknown; params?: unknown }
+    let request: { id?: unknown; method?: unknown; params?: unknown } | null
     try {
       request = JSON.parse(line) as typeof request
     } catch {
       return reply({ error: { code: -32700, message: 'the request is not JSON' } })
     }
-    if ((typeof request.id !== 'number' && typeof request.id !== 'string') || typeof request.method !== 'string') {
+    if ((typeof request?.id !== 'number' && typeof request?.id !== 'string') || typeof request.method !== 'string') {
       return reply({ error: { code: -32600, message: 'a request needs an id and a method' } })
     }
     requestId = request.id
@@ -82,7 +82,8 @@ export async function serve(path: string, handle: (operation: string, params: un
         const line = buffered.subarray(0, end).toString('utf8')
         buffered = buffered.subarray(end + 1)
         if (stopping || !line.trim()) continue
-        const work = answer(socket, line, signal).finally(() => inflight.delete(work))
+        // Whatever `answer` throws ends this connection, so its caller is not left waiting, and never the process.
+        const work: Promise<void> = answer(socket, line, signal).catch(() => void socket.destroy()).finally(() => inflight.delete(work))
         inflight.add(work)
       }
       if (buffered.length > MAX_FRAME) {
