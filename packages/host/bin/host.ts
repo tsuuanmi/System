@@ -199,4 +199,4 @@ process.on('SIGINT', () => void stop())
 process.off('SIGTERM', interrupted)
 process.off('SIGINT', interrupted)
 // Only now, with the handlers in place: a program that waits for this line may end the Host at once.
-process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository } : {}) })}\n`)
+process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository, attempts: scratch.attempts } : {}) })}\n`)

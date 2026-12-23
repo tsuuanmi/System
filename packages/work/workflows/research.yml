@@ -1,5 +1,5 @@
 id: research
-version: 9
+version: 10
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -64,8 +64,9 @@ steps:
     capability: citations.quote
     produces: text
     reads: [synthesis, reports]
+  # A page may answer differently than it did for the checks of the reports: that is told to the reader, not failed.
   - id: citations
     kind: worker
-    capability: citations.gate
+    capability: citations.note
     produces: text
-    reads: [quotations]
+    reads: [quotations, reports]
