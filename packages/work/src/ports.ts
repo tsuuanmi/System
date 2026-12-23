@@ -36,23 +36,27 @@ export interface WorkerRequest {
   /** A prose step returns text and reads the full texts of the named earlier steps, in order. */
   produces?: 'text' | 'change'
   inputs?: { step: string; text: string }[]
-  /** Aborted when the Attempt must stop: the Host is stopping. */
   /** The tier the Work asks for; absent, the Worker uses its standard model. */
   tier?: Tier
+  /**
+   * Aborted when the Attempt must stop: the Host is stopping. Aborted before `run` or while the command or website is
+   * answering, the result is `cancelled`; after a complete answer, `run` may return that answer. Either way it returns
+   * within 30 s, and no process of the Attempt is left.
+   */
   signal: AbortSignal
 }
 
-
+/** `report`, `usage`, `quota`, `unavailable` and `change` each fit their schema in `@system/api`, whatever the status. */
 export interface WorkerResult {
   status: 'succeeded' | 'failed' | 'cancelled'
-  /** The validated final result of a change step, including a blocked one. */
+  /** The validated final result of a change step, including a blocked one. Required when a change step succeeds. */
   report?: WorkerReport
   /**
    * The captured change: one commit on `base` holding the worktree as the Worker left it. Required when a change step succeeds.
    * A Worker that changed nothing returns `base` itself here; the controller decides what that means.
    */
   change?: GitTree
-  /** The full output of a step that produces a text. */
+  /** The full output of a step that produces a text. Required when a text step succeeds; the controller fails a blank one. */
   text?: string
   /** Why the Attempt failed or was cancelled, in one line a Coordinator can act on. */
   reason?: string
@@ -63,15 +67,29 @@ export interface WorkerResult {
   /** What the Worker printed, and the prompt it was given; the controller stores both as Artifacts. */
   log?: string
   prompt?: string
-  /** What the Runtime reported the Attempt used. A figure it did not report is left out, never guessed. */
   /** The Quota reading the Runtime reported during the Attempt, whether it succeeded or failed. */
   quota?: Quota
+  /** What the Runtime reported the Attempt used. A figure it did not report is left out, never guessed. */
   usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number; durationMs?: number }
   /** The model the Runtime passed to its CLI; absent when it passed none. */
   model?: string
 }
 
-/** A Worker never throws for a failed Attempt: it returns `failed` with a reason. */
+/**
+ * The cases of `tests/support/worker-contract.ts` hold the following rules, which the types cannot state, for the Claude
+ * Code and Codex Workers and the five website Workers, on stand-ins of their commands and websites:
+ * - `run` resolves to a result, also when the command or website fails, refuses or is not there. It is then `failed`,
+ *   and for a refusal for want of quota `unavailable` is `quota`.
+ * - Every `failed` result has a `reason` that is not blank, and every result fits the schemas named on `WorkerResult`.
+ * - A successful text step has text; a successful change step has a report and a change on `base`.
+ * - A signal aborted before `run`, or while the command or website is answering, gives `cancelled`. After a complete answer,
+ *   `run` may return that answer. The cases allow 30 s either way.
+ * - No process of the Attempt is alive when `run` answers, after success, failure or cancel.
+ * - The Worker has `settle`. It answers `true` with no process of the Attempt alive, also for the Attempt of a Host that
+ *   died, where the Worker starts processes.
+ * The citation and engineering Workers of `packages/verification` run under none of these cases, and the cases hold
+ * nothing of `secrets`, `quota` or `account`.
+ */
 export interface Worker {
   /** Names the Worker in records, for example `claude-code/1`; the part before the slash is its provider. */
   ref: string
@@ -96,6 +114,7 @@ export interface Worker {
   capabilities: readonly string[]
   /** Capabilities offered only as a stand-by: a step goes to this Worker when no regular Worker is left for it. */
   standby?: readonly string[]
+  /** Never throws or rejects: a failed Attempt is a `failed` result with a reason. */
   run(request: WorkerRequest): Promise<WorkerResult>
   /**
    * Asks the Account how much quota is used, without an Attempt. It never throws: an Account it cannot read gives `{}`.
