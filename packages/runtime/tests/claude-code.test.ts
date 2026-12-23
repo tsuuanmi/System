@@ -1,18 +1,19 @@
 /** The Claude Code Worker against a fake CLI (fixtures/fake-claude.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn as startProcess, spawnSync } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { addWorktree } from '@system/git'
 import type { Worker } from '@system/work'
 import { removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
-import { bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
+import { abandoned, bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
@@ -800,7 +801,49 @@ process.exit(child.status ?? 1)
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'nothing is left of any of them')
 })
 
-test('aborting the request while the CLI runs is cancelled promptly, kills its whole process group and cleans up', BOUND, async (t) => {
+test('an Attempt goes on from the files cut-off ones left and is one commit on the base with every part, or starts from the base when they are gone', BOUND, async (t) => {
+  const { repo, root, worker, instructions } = await setup(t)
+  const base = (await makeRequest(repo)).base.commit
+  const cutOff = async (attempt: string, kept: string | undefined, act: (worktree: string) => void) => {
+    const result = await runAttempt({
+      root,
+      request: await makeRequest(repo, { attempt, ...(kept === undefined ? {} : { kept }) }),
+      turn: async ({ worktree }) => (act(worktree), { failure: 'out of quota', unavailable: 'quota' }),
+    })
+    return result.change!.commit
+  }
+  const first = await cutOff('a-1', undefined, (worktree) => {
+    rmSync(join(worktree, 'src', 'a.txt'))
+    writeFileSync(join(worktree, 'first.txt'), 'first part\n')
+  })
+  let found: boolean[] = []
+  const second = await cutOff('a-2', first, (worktree) => {
+    found = ['src/a.txt', 'first.txt'].map((path) => existsSync(join(worktree, path)))
+    writeFileSync(join(worktree, 'second.txt'), 'second part\n')
+  })
+  assert.deepEqual(found, [false, true], 'the deletion and the new file are in the worktree')
+  const plan = instructions({ mode: 'edit' })
+  const finish = async (kept?: string) => {
+    const result = await worker.run(await makeRequest(repo, { attempt: 'a-3', instructions: plan, ...(kept === undefined ? {} : { kept }) }))
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(git(repo, 'rev-list', '--parents', '-1', result.change!.commit).trim(), `${result.change!.commit} ${base}`)
+    return { prompt: result.prompt!, files: git(repo, 'ls-tree', '-r', '--name-only', result.change!.commit).trim().split('\n') }
+  }
+  const continued = await finish(second)
+  assert.deepEqual(continued.files, ['README.md', 'first.txt', 'new.txt', 'second.txt'])
+  for (const part of [new RegExp(`git checkout of commit ${second}`), /earlier Worker.*stopped midway/, /half written or wrong/, new RegExp(`git diff ${base}`), /responsible for the whole result and every acceptance criterion/]) assert.match(continued.prompt, part)
+
+  const plain = await finish()
+  assert.doesNotMatch(plain.prompt, /earlier Worker/)
+  // The commit is not in the repository, or its files are not.
+  const damaged = git(repo, 'commit-tree', `${second}^{tree}`, '-p', base, '-m', 'damaged').trim()
+  const blob = git(repo, 'rev-parse', `${second}:second.txt`).trim()
+  rmSync(join(repo, '.git', 'objects', blob.slice(0, 2), blob.slice(2)))
+  for (const gone of ['f'.repeat(40), damaged]) assert.deepEqual(await finish(gone), plain, 'neither the result nor the prompt knows of earlier files')
+  assert.deepEqual([worktrees(repo), readdirSync(root)], [1, []])
+})
+
+test('aborting the request while the CLI runs is cancelled promptly, kills its whole process group, keeps what it wrote and cleans up', BOUND, async (t) => {
   const { repo, root, worker, instructions } = await setup(t)
   const pids = join(scratch(t), 'pids.json')
   const controller = new AbortController()
@@ -810,10 +853,128 @@ test('aborting the request while the CLI runs is cancelled promptly, kills its w
   const aborted = Date.now()
   controller.abort()
   const result = await running
-  assert.deepEqual([result.status, result.change], ['cancelled', undefined])
+  assert.deepEqual([result.status, result.reason], ['cancelled', 'cancelled; the Worker was stopped'])
+  assert.equal(git(repo, 'show', `${result.change?.commit}:half.txt`), 'interrupted edit\n')
   assert.ok(Date.now() - aborted < 15_000, 'stops within the grace period')
   assert.deepEqual([runs(root), runs(pids)], [false, false])
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+})
+
+test('a cancelled Attempt is captured only once no process of it is left, and a capture that takes too long is given up', BOUND, async (t) => {
+  const repo = makeRepo(t)
+  const root = scratch(t)
+  /** A turn that ends on the abort and leaves a process of the Attempt, which still writes when it is told to end. */
+  const cancel = async (attempt: string) => {
+    const controller = new AbortController()
+    const request = await makeRequest(repo, { attempt, signal: controller.signal })
+    return runAttempt({ root, request, turn: async ({ worktree, dir }) => {
+      const ready = join(dir, 'ready')
+      const child = startProcess('sh', ['-c', `trap 'trap "" TERM; sleep 0.3; echo last > last.txt; exit' TERM; : > "$1"; while :; do sleep 0.05; done`, 'sh', ready], { cwd: worktree, env: { ...process.env, SYSTEM_ATTEMPT: attempt }, stdio: 'ignore' })
+      t.after(() => child.kill('SIGKILL'))
+      while (!existsSync(ready)) await delay(20, undefined, { signal: t.signal })
+      controller.abort()
+      return {}
+    } })
+  }
+  const kept = await cancel('w-1.implement.1')
+  assert.ok(kept.change, `a change is kept: ${kept.reason}`)
+  assert.equal(git(repo, 'show', `${kept.change.commit}:last.txt`), 'last\n')
+
+  // The base as its change would say that the Attempt is known to have left nothing, and let its login review the Work.
+  const controller = new AbortController()
+  const untouched = await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w-1.implement.3', signal: controller.signal }), turn: async () => { controller.abort(); return {} } })
+  assert.deepEqual([untouched.status, untouched.change, untouched.reason], ['cancelled', undefined, 'cancelled; the Worker was stopped'])
+
+  // Git asks this filter for the content of every file it captures.
+  git(repo, 'config', 'filter.slow.clean', 'sleep 20; cat')
+  writeFileSync(join(repo, '.git', 'info', 'attributes'), '*.txt filter=slow\n')
+  const slow = await cancel('w-1.implement.2')
+  assert.deepEqual([slow.status, slow.change, slow.reason], ['cancelled', undefined, 'cancelled; the Worker was stopped; nothing was kept: it took longer than 3 s'])
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+})
+
+test('settling an Attempt of a killed Host keeps its change and removes what it left, and nothing it finds keeps the Attempt', BOUND, async (t) => {
+  const { repo, root, worker } = await setup(t)
+  const settle = async (attempt: string, damage: (left: { dir: string; worktree: string }) => void = () => {}, over: { produces?: 'text' } = {}) => {
+    const request = await makeRequest(repo, { attempt, ...over })
+    damage(await abandoned(root, request, { 'half.txt': 'interrupted edit\n' }))
+    const left = await worker.settle!(attempt, request)
+    assert.ok(typeof left === 'object', `what ${attempt} left is told`)
+    return { request, ...left }
+  }
+  const clean = (what: string) => assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], what)
+
+  // Records whether the Attempt is still marked whole when git is asked to remove its worktree.
+  const bin = scratch(t)
+  const marked = join(bin, 'marked')
+  const path = process.env.PATH
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" worktree remove "*) for last; do :; done; test -e "\${last%/*}/turn"; echo $? >> '${marked}';; esac\nexec '${real}' "$@"\n`, { mode: 0o755 })
+  process.env.PATH = `${bin}:${path}`
+  t.after(() => { process.env.PATH = path })
+  const lost = await settle('w.implement.1')
+  process.env.PATH = path
+  assert.equal(readFileSync(marked, 'utf8'), '1\n1\n', 'the mark goes before the first file of the worktree does')
+  assert.equal(git(repo, 'show', `${lost.change?.commit}:half.txt`), 'interrupted edit\n')
+  assert.deepEqual([lost.change!.parent, lost.reason], [lost.request.base.commit, undefined])
+  clean('the worktree, its registration and the directory are gone')
+  assert.deepEqual(await worker.settle!(lost.request.attempt, lost.request), { change: lost.change }, 'a Host that stopped before it recorded the answer gets it again')
+  assert.equal(git(repo, 'branch', '--format=%(refname)').trim(), 'refs/heads/main')
+
+  const text = await settle('w.review.1', undefined, { produces: 'text' })
+  assert.deepEqual([text.change, text.reason], [undefined, undefined], 'a text step keeps nothing')
+  clean('a text step leaves nothing')
+
+  const missing = await settle('w.implement.2', ({ dir }) => rmSync(dir, { recursive: true }))
+  assert.deepEqual([missing.change, missing.reason], [undefined, 'nothing was kept: its directory was gone'])
+  clean('the registration of a missing worktree is removed')
+
+  const broken = await settle('w.implement.3', ({ dir, worktree }) => {
+    rmSync(join(worktree, '.git'))
+    git(dir, 'init', '-q')
+  })
+  assert.equal(broken.change, undefined)
+  assert.match(broken.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'the repository around it is not captured')
+  clean('a worktree that cannot be captured is removed')
+
+  for (const [attempt, part] of [['w.implement.7', 'dir'], ['w.implement.8', 'worktree']] as const) {
+    const outside = join(scratch(t), 'outside')
+    const linked = await settle(attempt, (left) => {
+      renameSync(left[part], outside)
+      symlinkSync(outside, left[part])
+    })
+    assert.equal(linked.change, undefined)
+    assert.match(linked.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'a link out of the directory of the Attempt is not followed')
+    const files = part === 'dir' ? ['turn', 'work/half.txt'] : ['half.txt']
+    assert.deepEqual(files.filter((file) => !existsSync(join(outside, file))), [], 'nor is a file removed through it')
+    clean('the link itself is removed')
+  }
+
+  // The files are checked out one by one: a tree of half of them would read as a change that deletes the others.
+  const half = await makeRequest(repo, { attempt: 'w.implement.4' })
+  await addWorktree(repo, join(root, half.attempt, 'work'), half.base.commit)
+  rmSync(join(root, half.attempt, 'work', 'README.md'))
+  assert.deepEqual(await worker.settle!(half.attempt, half), { reason: 'nothing was kept: its worktree was not marked whole: its checkout or removal was under way, or an older release made it' })
+  clean('a worktree still being made is removed')
+
+  // The limit is 30 seconds; here it comes after one.
+  const { setTimeout: set } = globalThis
+  const limits = t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => set(act, ms === 30_000 ? 1_000 : ms, ...rest)) as typeof setTimeout)
+  git(repo, 'config', 'filter.slow.clean', 'sleep 20; cat')
+  writeFileSync(join(repo, '.git', 'info', 'attributes'), 'half.txt filter=slow\n')
+  const slow = await settle('w.implement.5')
+  assert.deepEqual([slow.change, slow.reason], [undefined, 'nothing was kept: it took longer than 30 s'])
+  limits.mock.restore()
+  clean('a worktree whose capture took too long is removed')
+
+  // Another repository under the name of the Attempt is not the Attempt's.
+  const foreign = join(root, 'w.implement.6', 'work')
+  mkdirSync(foreign, { recursive: true })
+  git(foreign, 'init', '-q')
+  writeFileSync(join(foreign, 'precious.txt'), 'not ours\n')
+  const other = await worker.settle!('w.implement.6', await makeRequest(repo, { attempt: 'w.implement.6' }))
+  assert.deepEqual(other, { reason: `nothing was kept: ${foreign} is not a worktree of ${repo}` })
+  assert.ok(existsSync(join(foreign, 'precious.txt')), 'and is left alone')
 })
 
 test('the time limit fails the Attempt with a reason that says it timed out, and kills the CLI', BOUND, async (t) => {

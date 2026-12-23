@@ -1,4 +1,4 @@
-import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
+import { ATTEMPT_ENV } from '@system/work/processes'
 /**
  * The Profile row `codex`: one Worker for each Codex Account it lists, each running the Codex CLI (`codex exec`) in the
  * Attempt's worktree and returning what it changed as one commit.
@@ -9,8 +9,8 @@ import { createInterface } from 'node:readline'
 import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolved, resolveWritable, runAttempt, sandboxSetting, SOCKET_DIRECTORIES, spawn, within, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import type { Worker, WorkerResult } from '@system/work'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolved, resolveWritable, runAttempt, sandboxSetting, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -191,7 +191,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
       runtime: 'codex',
       concurrency: account.maxConcurrentAttempts ?? config.maxConcurrentAttempts,
       login: signed.home,
-      settle: (attempt) => settleAttempt(attempt),
+      settle: (attempt, ended) => settleIn(config.root, attempt, ended),
       async secrets() {
         try {
           const pending: unknown[] = [JSON.parse(readFileSync(join(signed.home, 'auth.json'), 'utf8'))]
@@ -212,7 +212,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
       capabilities: [...account.capabilities, ...tiers],
       ...(account.standby === undefined ? {} : { standby: account.standby }),
       run(request) {
-        return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, request, turn, signed) })
+        return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, signed) })
       },
       quota: (signal) => quotaOf(config, deps, signed, signal),
     }
@@ -290,7 +290,7 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime },
   }
 }
 
-async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, request: WorkerRequest, { worktree, dir, signal }: TurnContext, account: Signed): Promise<TurnOutcome> {
+async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, { request, worktree, dir, signal }: TurnContext, account: Signed): Promise<TurnOutcome> {
   // The CLI is run without keeping its sessions, so there is none to go on in.
   const text = prompt({ ...request, continues: undefined }, worktree)
   if (!existsSync(join(account.home, 'auth.json')))

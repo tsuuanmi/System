@@ -35,7 +35,11 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     request.instructions,
     '',
     `Your working directory is ${worktree}.`,
-    `It is a git checkout of commit ${request.base!.commit}. Make your changes there and leave them in the working tree: System captures the working tree as one commit.`,
+    `It is a git checkout of commit ${request.kept ?? request.base!.commit}. Make your changes there and leave them in the working tree: System captures the working tree as one commit.`,
+    ...(request.kept === undefined ? [] : [
+      `An earlier Worker of this step was stopped midway, and its files are in the working tree, as commit ${request.kept} on the base commit ${request.base!.commit}. They may be half written or wrong. See them with \`git diff ${request.base!.commit}\` before you go on.`,
+      'You are responsible for the whole result and every acceptance criterion, whoever wrote which part: keep, correct or remove what you find.',
+    ]),
     'Committing is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.',
     '',
     'Do not read or change anything outside the working directory.',

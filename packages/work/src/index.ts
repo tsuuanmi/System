@@ -14,12 +14,12 @@ import { ApiError, projectName as projectNameSchema, pullRequestDestination, typ
 import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
-import { fitCheckResult, fitFigures, fitWorkerResult, mustFit } from './fit.ts'
+import { fitCheckResult, fitFigures, fitLeft, fitWorkerResult, mustFit } from './fit.ts'
 import { laterEvent } from './record.ts'
 import { listAccounts } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
+import type { Checker, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 import { places } from './places.ts'
-import type { Checker, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
@@ -31,7 +31,7 @@ export { countingWindows } from './headroom.ts'
 export { destinationRepository, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
 export { failureClass } from './report.ts'
 export { reportsRefusal } from './workflows.ts'
-export type { Check, Checker, CheckRequest, CheckResult, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
+export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 
 export const name = 'work'
 export const inject = ['storageDomain', 'artifacts']
@@ -465,11 +465,18 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }, read = begun.at): void => {
     const at = Date.now()
     const before = known.get(ref)?.reading
+    const full = (one: Quota | undefined) => countingWindows(one, at).filter((window) => window.percentUsed >= ceiling)
+    const returns = (one: Quota | undefined) => full(one).some((window) => window.resetsAt !== undefined)
+    // A reading taken before the last failure does not replace one that names a return. A quota failure settles that below.
+    const failed = rests.get(ref)
+    if (found.quota !== undefined && found.unavailable !== 'quota' && found.unavailable !== 'signed-out' && failed !== undefined && failed.state !== 'signed-out' && read < failed.began && returns(before)) {
+      if (found.unavailable === undefined) return
+      found = { unavailable: found.unavailable }
+    }
     // The reading of a login that was refused says nothing of the one that comes after it.
     let reading = found.quota ?? (found.unavailable === 'signed-out' ? undefined : before)
     if (ofAccount(found.unavailable)) {
-      const full = (one: Quota | undefined) => countingWindows(one, at).filter((window) => window.percentUsed >= ceiling)
-      const names = (one: Quota | undefined) => found.unavailable === 'quota' && full(one).some((window) => window.resetsAt !== undefined)
+      const names = (one: Quota | undefined) => found.unavailable === 'quota' && returns(one)
       // An answer that names no return does not end one that is known.
       if (!names(reading) && names(before)) reading = before
       const named = names(reading)
@@ -553,6 +560,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return { ...result, change: { repository: base.repository, commit: change.commit, tree, parent: base.commit } }
   }
 
+  /** The commit a Worker step is given: the Work's base for a change, what it reads for a text step that names a repository. */
+  const baseOf = ({ admitted }: WorkState, step: { produces?: 'text' | 'change'; repository?: 'read' }): GitTree | undefined =>
+    step.produces !== 'text' ? admitted.base : step.repository === 'read' ? admitted.source ?? admitted.review?.head : undefined
+
   const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: Worker, continues?: WorkerRequest['continues']): Promise<Exclude<WorkEvent, Admitted>> => {
     const { id } = work.view
     const task = await artifacts.readText(work.admitted.task)
@@ -582,7 +593,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         task: structured,
         ...(memory === undefined ? {} : { memory: memory.text }),
         ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
-        ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: work.admitted.source ?? review?.head, ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: work.admitted.base, check: work.admitted.check }),
+        ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: baseOf(work, move), ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: baseOf(work, move), check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
         ...(continues === undefined ? {} : { continues }),
         ...(move.tier === undefined ? {} : { tier: move.tier }),
         signal: stopping.signal,
@@ -760,12 +771,22 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     for (const one of unconfirmed()) {
       const { attempt, step, work } = one
       if (settling.has(attempt.id)) continue
-      const port = step.kind === 'check' ? checkRunner : workers.find(worker => worker.ref === attempt.worker)
-      if (!port?.settle) continue
+      const definition = work.admitted.workflow.steps.find(({ id }) => id === step.id)!
+      const text = definition.kind === 'worker' && definition.produces === 'text'
+      const base = definition.kind === 'worker' ? baseOf(work, definition) : undefined
+      const worker = workers.find(worker => worker.ref === attempt.worker)
+      const ask = definition.kind === 'check'
+        ? checkRunner?.settle && (() => checkRunner!.settle!(attempt.id, work.admitted.repository ?? work.admitted.source?.repository))
+        : worker?.settle && (() => worker.settle!(attempt.id, { work: work.view.id, step: step.id, ...(text ? { produces: 'text' as const } : {}), ...(base === undefined ? {} : { base }) }))
+      if (!ask) continue
       settling.add(attempt.id)
-      void Promise.resolve().then(() => port.settle!(attempt.id, work.admitted.repository ?? work.admitted.source?.repository)).then(stopped => {
-        if (stopped === true && !stopping.signal.aborted) outcomes.push(async () => {
-          await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id })
+      void Promise.resolve().then<boolean | Left>(ask).then(answer => {
+        // An answer that comes as the Host stops is not recorded: the next Host asks again.
+        // Only `true` and an object confirm that no process is left; anything else a port answers does not.
+        const confirmed = answer === true || (typeof answer === 'object' && answer !== null)
+        if (confirmed && !stopping.signal.aborted) outcomes.push(async () => {
+          const { change, reason } = answer === true ? {} as Left : fitLeft(answer)
+          await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id, ...(text || change === undefined ? {} : { change }), ...(reason === undefined ? {} : { reason }) })
         })
       }).catch(() => {}).finally(() => {
         settling.delete(attempt.id)

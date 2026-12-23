@@ -245,7 +245,7 @@ async function judge(request: WorkerRequest): Promise<WorkerResult> {
 export function engineeringWorkers(subprocess: SubprocessRuntime, limitMs = COMMAND_MS): Worker[] {
   return (['measure', 'faults', 'verdict'] as const).map(mode => ({
     ref: `engineering/${mode}`, runtime: 'engineering', capabilities: [`engineering.${mode}`, 'tier.economy', 'tier.standard', 'tier.frontier'],
-    settle: (attempt, repository) => settleScratch('case', attempt, repository),
+    settle: (attempt, { base }) => settleScratch('case', attempt, base?.repository),
     async run(request) {
       try {
         request.signal.throwIfAborted()
