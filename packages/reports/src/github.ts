@@ -34,9 +34,12 @@ export class Repository {
     return this.#api(method, `repos/${this.name}${path && `/${path}`}`, body)
   }
 
-  /** The log of one job of GitHub Actions, as plain text. The ID of a job is that of its check run. */
+  /**
+   * The log of one job of GitHub Actions, as plain text. The ID of a job is that of its check run. A log holds terminal
+   * escape sequences, which `gh` refuses to print without the flag; no other read passes it, so a `gh` without it still serves them.
+   */
   log(job: number): Promise<string> {
-    return this.#gh('GET', `repos/${this.name}/actions/jobs/${job}/logs`)
+    return this.#gh('GET', `repos/${this.name}/actions/jobs/${job}/logs`, undefined, ['--allow-escape-sequences'])
   }
 
   async #api(method: string, address: string, body?: unknown): Promise<unknown> {
@@ -48,8 +51,8 @@ export class Repository {
     }
   }
 
-  async #gh(method: string, address: string, body?: unknown): Promise<string> {
-    const call = run('gh', ['api', '--method', method, address, ...(body === undefined ? [] : ['--input', '-'])], { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: 60_000, maxBuffer: 256 * 1024 * 1024 })
+  async #gh(method: string, address: string, body?: unknown, flags: string[] = []): Promise<string> {
+    const call = run('gh', ['api', '--method', method, address, ...flags, ...(body === undefined ? [] : ['--input', '-'])], { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: 60_000, maxBuffer: 256 * 1024 * 1024 })
     // A `gh` that exits before it reads closes the pipe: its exit status is the answer.
     call.child.stdin?.on('error', () => {})
     call.child.stdin?.end(body === undefined ? undefined : JSON.stringify(body))

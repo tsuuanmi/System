@@ -65,16 +65,17 @@ async function checked(repository: Repository, head: string): Promise<{ red: str
   return { red, ...(check === undefined ? {} : { check }) }
 }
 
-/**
- * The line of the checkout that names the commit a run of a pull request tests: GitHub's merge of its head into the base.
- * The first such line is the checkout's own, which runs before any code of the repository.
- */
+/** Where the part of a step begins in the log of a job. The other groups in it are opened by the step itself. */
+const STEP = /^\S+Z (?=##\[group\]Run )/m
+/** The line of the checkout that names the commit a run of a pull request tests: GitHub's merge of its head into the base. */
 const CHECKOUT = /^\S+Z HEAD is now at [0-9a-f]+ Merge ([0-9a-f]{40}) into ([0-9a-f]{40})\r?$/m
 
 /** The commit of the base that the run of `check` merged the head with, as its log says. */
 async function testedBase(repository: Repository, job: number, head: string): Promise<string> {
-  const [, merged, base] = CHECKOUT.exec(await repository.log(job)) ?? []
-  if (!base) throw new Error(`the log of its job ${job} names no merge commit`)
+  // The first checkout runs before any code of the repository, and what a later step prints is not the checkout's.
+  const part = (await repository.log(job)).split(STEP).find(step => step.startsWith('##[group]Run actions/checkout@'))
+  const [, merged, base] = CHECKOUT.exec(part ?? '') ?? []
+  if (!base) throw new Error(`the log of its job ${job} names no merge commit in the part of actions/checkout`)
   if (merged !== head) throw new Error(`the log of its job ${job} names a merge of another head, ${merged}`)
   return base
 }

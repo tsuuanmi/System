@@ -64,9 +64,15 @@ ${['zod@4.6.6', 'yaml@2.9.1', ...packages].map(key => `  '${key}':\n    resoluti
   yaml@2.9.1: {}
 ${more}`
 
-/** The log of a job as `actions/checkout` writes it for a pull request: its first lines name the merge commit it tests. */
-const checkedOut = (head: string, base: string) => ['Run actions/checkout@v7', "Note: switching to 'refs/remotes/pull/7/merge'.", `HEAD is now at 1a2b3c4 Merge ${head} into ${base}`, 'Run pnpm check']
-  .map(one => `2026-12-01T00:00:00.0000000Z ${one}\r\n`).join('')
+/** Lines of the log of a job, each with its time as GitHub writes it. */
+const logged = (...lines: string[]) => lines.map(one => `2026-12-01T00:00:00.0000000Z ${one}\r\n`).join('')
+const merging = (head: string, base: string) => `HEAD is now at 1a2b3c4 Merge ${head} into ${base}`
+/** The part of the log that `actions/checkout` writes for a pull request, with a group of its own, and the last line it writes there. */
+const checkout = (last: string) => logged('##[group]Run actions/checkout@v7', '##[endgroup]', '##[group]Checking out the ref', "Note: switching to 'refs/remotes/pull/7/merge'.", last, '##[endgroup]')
+/** The part of a later step, whose command the runner colours. */
+const step = (...lines: string[]) => logged('##[group]Run pnpm check', '\u001b[36;1mpnpm check\u001b[0m', '##[endgroup]', ...lines)
+/** The log of a job that tested the merge of `head` into `base`. */
+const checkedOut = (head: string, base: string) => checkout(merging(head, base)) + step()
 
 /** A check run as GitHub lists one: a newer run has a higher ID, and one that has not ended has no conclusion. */
 const ran = (id: number, name: string, conclusion: string | null = 'success') => ({ id, name, status: conclusion === null ? 'in_progress' : 'completed', conclusion })
@@ -115,6 +121,8 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     statuses: [] as { context: string; state: string }[],
     threads: [{ isResolved: true, path: 'README.md' }],
     logs: {} as Record<string, string>,
+    /** Whether `gh` knows the flag that lets a log with escape sequences through. */
+    allows: true,
   }
   const save = () => writeFileSync(state, JSON.stringify(github))
   save()
@@ -157,7 +165,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     /** The head of the pull request moves to `sha`. */
     at: (sha: string) => { github.pull.head.sha = sha; git(remote, ['update-ref', 'refs/heads/topic', sha]); save() },
     /** A commit on `dev`. */
-    advance: (files: Record<string, string>): string => {
+    advance: (files: Files): string => {
       const next = commit([tipOf(remote, 'dev')!], files)
       git(remote, ['update-ref', 'refs/heads/dev', next])
       return next
@@ -428,6 +436,11 @@ describe('the command', () => {
       const named = path.startsWith('packages/') ? 'packages/api' : path
       await answers(here, 'not-yet', new RegExp(`missing: the run of \\\`check\\\` tested the join with dev ${before}, .*changed ${named.replaceAll('.', '\\.')}$`))
     }
+    // A file that dev moves out of a package of the change is one that package lost.
+    const before = tipOf(here.remote, 'dev')!
+    tested(before)
+    here.advance({ 'packages/api/tests/a.test.ts': undefined, 'packages/web/tests/a.test.ts': BASE['packages/api/tests/a.test.ts'] })
+    await answers(here, 'not-yet', new RegExp(`tested the join with dev ${before}, .*changed packages/api$`))
     // Since the first run, dev has had all of them: each is named once.
     tested(here.base)
     await answers(here, 'not-yet', /changed \.github\/workflows\/check\.yml, \.nvmrc, package\.json, packages\/api, pnpm-lock\.yaml, pnpm-workspace\.yaml, scripts\/docs\.py, tsconfig\.json$/)
@@ -444,14 +457,21 @@ describe('the command', () => {
     }
     // No log, as when GitHub has removed it.
     await untold(undefined, /HTTP 404/)
-    await untold('2026-12-01T00:00:00.0000000Z Run pnpm check\n', /names no merge commit/)
-    // Only the first such line is the checkout's: what a test prints later is not read.
-    await untold(checkedOut('a'.repeat(40), here.base) + checkedOut(here.head, here.base), /of another head, a{40}/)
+    // What a later step prints is not the checkout's, whether the checkout names no merge commit, did not run or names another head.
+    const later = step(merging(here.head, here.base))
+    await untold(checkout('HEAD is now at 1a2b3c4 a commit') + later, /names no merge commit/)
+    await untold(later, /names no merge commit/)
+    await untold(checkedOut('a'.repeat(40), here.base) + later, /of another head, a{40}/)
+    // The line in the middle of another, with its time.
+    await untold(checkout(`Note: ${logged(merging(here.head, here.base)).trimEnd()}`), /names no merge commit/)
     const side = here.commit([here.base], { 'side.md': 'side\n' })
     git(here.remote, ['update-ref', 'refs/heads/side', side])
     here.local('fetch', '--quiet', 'origin')
     await untold(checkedOut(here.head, side), new RegExp(`${side}, which is not a commit of dev`))
     await untold(checkedOut(here.head, 'b'.repeat(40)), /b{40}, which is not a commit of dev/)
+    // An older `gh`: only the read of the log fails.
+    here.github.allows = false
+    await untold(checkedOut(here.head, here.base), /unknown flag: --allow-escape-sequences/)
   })
 
   test('of several runs of one check only the newest counts, wherever it is in the list', { timeout: LIMIT }, async t => {

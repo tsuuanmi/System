@@ -76,14 +76,22 @@ that needed a conflict solved or was edited by hand, and any other commit, ends 
 
 A run of a pull request tests GitHub's
 [merge of the head into the base](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request)
-as it was then. `actions/checkout` writes it to the log of the job as
-`HEAD is now at <commit> Merge <head> into <base>`, and the command takes `<base>` from the
-first such line of the newest run of `check`: the checkout runs before any code of the
-repository. So it reads the commit the run had, not one guessed from a time, also when a
+as it was then. `actions/checkout` writes it to the log of the job as the line
+`<time>Z HEAD is now at <commit> Merge <head> into <base>`, and the command takes `<base>`
+from that line of the newest run of `check`. It reads only the checkout's part of the log,
+which begins with the first `##[group]Run actions/checkout@<version>` and ends before the next
+`##[group]Run `, where the next step begins; other groups between them are the checkout's own.
+The checkout runs before any code of the repository, so no test or script can write the line
+there. So the command reads the commit the run had, not one guessed from a time, also when a
 finished run was run again. It cannot be told, and the answer is `not-yet` with that reason,
-when the log cannot be read (GitHub removes old logs), has no such line, names another
-head, or names a base that is not a commit of `dev`. A head that holds the newest `dev`
-needs no log.
+when the log cannot be read (GitHub removes old logs), has no such part, has no such line in
+it, names another head, or names a base that is not a commit of `dev`. A head that holds the
+newest `dev` needs no log.
+
+A real log holds terminal escape sequences, and `gh` 2.102.0, with which this was seen,
+refuses to print it without `--allow-escape-sequences`, also into a pipe. The command passes
+that flag for the log alone. With a `gh` that does not know the flag the log cannot be read,
+and the reason holds the message of `gh`.
 
 `ask` is answered when the evidence is there and any of these holds:
 
