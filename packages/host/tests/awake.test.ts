@@ -25,7 +25,8 @@ function machine(t: TestContext, platform: string, script = STAND_IN) {
   writeFileSync(caffeinate, script, { mode: 0o755 })
   const { SYSTEM_HOME: _system, DSH_HOME: _dsh, ...rest } = process.env
   const env = { ...rest, SYSTEM_HOME: home, FAKE_PLATFORM: platform, FAKE_CAFFEINATE: caffeinate }
-  const started = () => (existsSync(`${caffeinate}.log`) ? readFileSync(`${caffeinate}.log`, 'utf8').trim().split('\n') : [])
+  // Only whole lines: the shell creates the log before it writes the line.
+  const started = () => (existsSync(`${caffeinate}.log`) ? readFileSync(`${caffeinate}.log`, 'utf8').split('\n').slice(0, -1) : [])
   return { home, caffeinate, env, started }
 }
 
