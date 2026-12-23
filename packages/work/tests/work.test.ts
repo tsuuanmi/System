@@ -2503,7 +2503,9 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   assert.deepEqual(result.criteria, { declared: 2, met: 2, worksWithoutReport: 0 }, 'the two first Works; the repair is no first Work')
   assert.equal(result.timeToMerge.longestMs, Date.parse('2026-12-05T00:00:00Z') - Date.parse(second.admittedAt))
   // Bounds: a Work is in the period by its admission time.
+  const unasked = calls()
   assert.deepEqual((await work.report({ ...period, since: repair.admittedAt })).works.byWorkflow, { development: 1 })
+  assert.equal(calls() - unasked, 0, 'the git host is read only for the pull requests of the period, and this one holds none')
   assert.equal((await work.report({ ...period, until: repair.admittedAt })).works.total, result.works.total - 1, 'the end of the period is excluded')
   assert.equal((await work.report({ until: '2000-01-01T00:00:00Z' })).works.total, 0)
 
@@ -2514,9 +2516,7 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   assert.deepEqual(cut.pullRequests, { recorded: 2, open: 0, merged: 2, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([cut.acceptedOutcomes.count, cut.acceptedOutcomes.inputTokens], [2, 21], 'the repair costs into the accepted outcome of the first Work')
   // A repair in the period whose first Work is before it is in the Works and in no group.
-  const viewedBefore = calls()
   const late = await work.report({ since: second.admittedAt, until: period.until })
-  assert.equal(calls() - viewedBefore, 1, 'the git host is read only for the pull requests of the period')
   assert.equal(late.works.total, 2)
   assert.deepEqual([late.pullRequests.recorded, late.pullRequests.repairWorks, late.pullRequests.unknown], [1, 0, []])
   // A pull request the git host gives as closed is closed, and no accepted outcome.
