@@ -113,7 +113,10 @@ Schedules.
 6. **Bring by hand** what [a backup does not hold](../../packages/host/README.md#backup):
    `reports.yml`, your units and timers, and anything else you put in the home.
    Copy the repositories to the **same paths**: Works and the settings name
-   absolute paths.
+   absolute paths. The settings also name Accounts' commands (`command`, such as
+   a Muse Account's `muse-cli`) and may open directories to Checks (`readable`,
+   `writable`). Have each at its path, or correct it in `cordis.patch.yml` after
+   step 7, which restores that file, and before the start.
 7. **Restore** with [steps 1 to 3](#back-up-and-restore), signing in to every
    Account again.
 8. **Size the new Host:** `slots` and `checks` on the `work` row
@@ -124,14 +127,18 @@ Schedules.
    each with about 4 GB each.
 9. **Start** with [steps 4 and 5](#back-up-and-restore) and set up the
    [backup timer](setup.md#back-up-every-day) and your other timers.
-10. **Put the Schedules back**, last, by restoring the commented list on the new
-    Host. A Schedule whose time has passed fires once.
+10. **Put the Schedules back**, last: in the new Host's `cordis.patch.yml`,
+    replace `schedules: []` with the commented list, uncommented. Two `schedules`
+    keys are refused, and a stopped Host would not boot. Check that `schedules` in
+    `system host status` names them and no `settings.reason` refuses the edit. A
+    Schedule whose time has passed fires once.
 
 To give the move up, stop and disable the new Host and its timers. On the old
-one, put the Schedules back and run `systemctl --user enable --now` on
-`system-host`, `system-backup.timer` and each other timer you disabled. Once the
-new Host has carried Works, the old store does not know them: going back would
-lose or repeat them.
+one, replace `schedules: []` with the commented list as in step 10, run
+`systemctl --user enable --now` on `system-host`, `system-backup.timer` and each
+other timer you disabled, then check the status as there. Once the new Host
+has carried Works, the old store does not know them: going back would lose or
+repeat them.
 
 ### What has been tried
 
