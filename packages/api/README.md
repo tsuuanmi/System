@@ -123,7 +123,7 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
 - `unlisted` names the running Works a Coordinator submitted, and the open pull
   requests, that belong to no item. Those of a Project whose list is `unknown` are
   left out. Its `unknown` names the repositories whose open pull requests were not
-  read.
+  read, and `atLeast` says that more are open than were read.
 
 - <a id="not-published"></a>**`notPublished`**: the Work succeeded and its last
   publication attempt failed, a review whose comment was not posted among them. It

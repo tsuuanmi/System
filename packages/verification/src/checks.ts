@@ -1,4 +1,4 @@
-import { ATTEMPT_ENV, inNamespace, probeNamespace, settleAttempt } from '@system/work/processes'
+import { ATTEMPT_ENV, inNamespace, probeNamespace } from '@system/work/processes'
 /**
  * The `checks` row: the Check runner. It checks one exact commit out into a scratch directory and runs the repository's
  * Check on it in a process namespace of its own, with the sandbox on under bubblewrap's whole containment, then removes
@@ -6,13 +6,13 @@ import { ATTEMPT_ENV, inNamespace, probeNamespace, settleAttempt } from '@system
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { addWorktree, git, removeWorktree } from '@system/git'
+import { addWorktree, git } from '@system/git'
 import type { Checker, CheckRequest, CheckResult } from '@system/work'
-import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir, userInfo } from 'node:os'
+import { existsSync, mkdirSync, realpathSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { ContainmentError, containArgs, dataRoots, probe, resolveBwrap, toolchainRoots } from './contain.ts'
+import { makeScratch, removeScratch, settleScratch } from './scratch.ts'
 
 export const name = 'checks'
 export const inject = ['work', 'subprocess']
@@ -99,12 +99,11 @@ export interface CheckRunnerDeps extends Partial<typeof CLOCKS> {
  * end of file only when every process holding it has exited: after `timeout` returns, the shell waits for that `cat`, at
  * most `<kill>` seconds, and then kills what is left (the Check's process group). A Check that did not time out has its
  * group killed first, so nothing is waited for. An abort reaches the shell as SIGTERM and is passed on as an interrupt.
- * The shell exits with `timeout`'s status. The fifo lies in a directory `mktemp` made in HOME and removed when the shell ends.
+ * The shell exits with `timeout`'s status. The fifo lies beside `$4`, in the scratch directory of the Check, which the Host
+ * removes: a shell killed with its namespace leaves nothing elsewhere.
  */
-const SUPERVISE = `t=$(mktemp -d "$HOME/.system-check.XXXXXX") || exit 125
-trap 'rm -rf "$t"' EXIT
-trap 'exit 143' HUP INT TERM
-d="$t/out"
+const SUPERVISE = `trap 'exit 143' HUP INT TERM
+d="$4.out"
 mkfifo "$d" && : >"$4" || exit 125
 exec 3>&1
 cat <"$d" >&3 &
@@ -148,15 +147,6 @@ function hiddenRoots(config: ChecksConfig): string[] {
   return [...new Set(roots.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && existsSync(p)).map(real))]
 }
 
-/** Make everything under `path` writable by its owner so it can be removed (a package store is read-only). Best effort. */
-export function unlock(path: string, env: Record<string, string>): void {
-  try {
-    execFileSync('chmod', ['-R', 'u+rwX', path], { stdio: 'ignore', env })
-  } catch {
-    // Nothing to do; the removal reports what is left.
-  }
-}
-
 /** The Check runner of one row. Its config is validated here, so a mistake fails when the row is mounted. */
 export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker {
   const config = parseConfig(rawConfig)
@@ -167,8 +157,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
     const { subject, check, signal } = request
     const attemptEnv = { [ATTEMPT_ENV]: request.attempt }
     signal.throwIfAborted()
-    const scratch = mkdtempSync(join(tmpdir(), 'system-check-'))
-    chmodSync(scratch, 0o700)
+    const scratch = makeScratch('check', request.attempt)
     const worktree = join(scratch, 'work')
     const home = join(scratch, 'home')
     const begun = join(scratch, 'begun')
@@ -243,13 +232,11 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
         stderr,
       }
     } finally {
-      unlock(scratch, attemptEnv)
-      await removeWorktree(subject.repository, worktree, attemptEnv)
-      rmSync(scratch, { recursive: true, force: true })
+      await removeScratch('check', request.attempt, subject.repository)
     }
   }
 
-  return { run, settle: settleAttempt }
+  return { run, settle: (attempt, repository) => settleScratch('check', attempt, repository) }
 }
 
 export function apply(ctx: Context, config: unknown): void {

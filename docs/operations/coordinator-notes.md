@@ -93,10 +93,13 @@ Work of the item other than a review published it, or when it is in `pulls`.
 
 | State | When |
 | --- | --- |
-| done | `done` is set. Or, without `more`, the item has pull requests, all are merged and none of its Works runs. |
+| done | None of its Works runs and none of its pull requests is open, and `done` is set. Or, without `more`, it has pull requests, all are merged, and its last Work did not fail or stay unpublished after the last merge. |
 | waiting | `waiting` is set. |
 | in progress | One of its Works runs, one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
-| to do | Everything else. When its last Work failed, `status` names it. |
+| to do | Everything else. |
+
+When its last Work failed or its result was not published, `status` names that Work,
+also while something else of the item goes on.
 
 A pull request closed without a merge keeps its item from being done: set `done`,
 or take its number out of `pulls`. A review of a Work of the item is not its last
@@ -124,8 +127,10 @@ system todo change --project <name> --id csv-export --remove true
 - Everything that is not of the item stays byte for byte, and an edit by hand made
   before the call is kept. A comment directly above an item is of that item: it moves
   and is deleted with it. Leave an empty line under a comment that is of several.
-- A call cannot change a list whose items are written in brackets, `[{ ... }]`, or
-  one where an item uses the anchor of another. It says so; change that by hand.
+  A comment inside an item is lost with the field it stands in, when that is changed.
+- A call cannot change a list whose items are written in brackets, `[{ ... }]`, and
+  refuses a change that would break an item, as where one uses the anchor of
+  another. It says so; change that by hand.
 - The Host runs no git in its home. Commit the file as the other notes, where the
   home is [under version control](setup.md#keep-the-host-home-under-version-control).
 
