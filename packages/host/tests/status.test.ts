@@ -125,6 +125,13 @@ test('with 300 ended Works, 120 failed for 40 different reasons and the others n
   assert.deepEqual(answer.pullRequests.items.map(({ open }) => [open?.items.length, open?.omitted, open?.atLeast]), repositories.map(() => [3, 97, undefined]))
   for (const { text, omitted } of answer.operator.asked.items) assert.equal([...text!].length + omitted!, long.trim().length)
 
+  // Short items fill the room to its end, where a wrong count of their bytes shows.
+  for (let n = 0; n < 10; n++) todo(home, `p${n}`, JSON.stringify({ items: Array.from({ length: 30 }, (_, i) => ({ id: `${i}`, title: 'T', when: 'soon' })) }))
+  const short = await answerOf(sources)
+  const filled = Buffer.byteLength(JSON.stringify(short, null, 2))
+  assert.ok(short.todo.items.some(({ list }) => list!.omittedNotDone > 0) && filled < 68 * 1024, `the answer has ${filled} bytes`)
+  assert.ok(filled > 67 * 1024, `the items leave room unused: the answer has ${filled} bytes`)
+
   // More are open than the call reads.
   updateState(github, (state) => { state.prs.push(...pulls(100, 150)) })
   const more = await answerOf(sources)

@@ -266,8 +266,8 @@ function fill(queues: Queue[], room: number): void {
         const row = rows[n]
         if (row === undefined) continue
         const text = JSON.stringify(row, null, 2)
-        // In the answer each of its lines is indented by 10 spaces, and a comma and a line break end it.
-        room -= Buffer.byteLength(text) + 10 * text.split('\n').length + 2
+        // In the answer each of its lines is indented by 12 spaces, and a comma and a line break end it.
+        room -= Buffer.byteLength(text) + 12 * text.split('\n').length + 2
         if (room < 0 || left-- === 0) return
         list.items.push(row)
         list.omitted--
