@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -35,13 +35,18 @@ function setup(t: TestContext, behave: string, account: { waitSeconds?: number; 
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const log = join(dir, 'calls.jsonl')
   const command = join(dir, 'muse-cli')
-  // muse-cli is a Python script, so the stand-in is started as one, with a module beside it as an installed script may have.
+  // muse-cli is a Python script, so the stand-in is started as one, installed as a script may be: the command is a
+  // link to it, and a module is beside the link's target. That module tells the stand-in the command line of the
+  // Python process, which is gone once node replaces it.
   symlinkSync(FAKE, join(dir, 'stand-in'))
-  writeFileSync(command, '#!/usr/bin/env python3\nimport beside\n', { mode: 0o755 })
-  writeFileSync(join(dir, 'beside.py'), [
+  const installed = join(dir, 'installed')
+  mkdirSync(installed)
+  writeFileSync(join(installed, 'muse-cli'), '#!/usr/bin/env python3\nimport beside\n', { mode: 0o755 })
+  symlinkSync(join(installed, 'muse-cli'), command)
+  writeFileSync(join(installed, 'beside.py'), [
     'import json, os, sys, tempfile',
     'given = tempfile.TemporaryFile()',
-    'given.write(json.dumps(sys.argv[1:]).encode())',
+    "given.write(json.dumps([open('/proc/self/cmdline', 'rb').read().decode(), *sys.argv[1:]]).encode())",
     'given.seek(0)',
     'os.dup2(given.fileno(), 0)',
     `os.execv(${JSON.stringify(process.execPath)}, ['node', ${JSON.stringify(join(dir, 'stand-in'))}])`,
@@ -299,7 +304,7 @@ test('a command that cannot be given the text on stdin fails the Attempt with a 
 })
 
 test('cancelling the Attempt stops muse-cli and still deletes the side chat', { timeout: 300_000 }, async t => {
-  const { worker, calls, dir } = setup(t, 'slow')
+  const { worker, calls, command, dir } = setup(t, 'slow')
   const controller = new AbortController()
   const instructions = `Name one idea ${process.pid}-${Date.now()}.`
   const sending = () => spawnSync('pgrep', ['-f', '--', dir]).status === 0
@@ -308,10 +313,13 @@ test('cancelling the Attempt stops muse-cli and still deletes the side chat', { 
   assert.equal(sending(), true)
   // Read while the send waits, and judged after it is stopped, so a failure does not leave it waiting.
   const readable = commandLines().filter(line => line.includes(instructions.slice(-12)))
+  const { sender } = calls().find(call => call.command === 'send')
   controller.abort()
   const result = await running
   assert.equal(result.status, 'cancelled')
   assert.deepEqual(readable, [], 'no user of the machine reads the text')
+  assert.ok(sender.includes(command), 'the command line of the process that runs muse-cli was seen')
+  assert.equal(sender.includes(instructions.slice(-12)), false, 'and it does not hold the text')
   assert.ok(calls().find(call => call.command === 'send').rest[0].includes(instructions), 'and the command has it')
   assert.equal(sending(), false, 'no process of the send is left')
   // A send that ended by itself says so here.

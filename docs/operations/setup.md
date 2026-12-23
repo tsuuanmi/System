@@ -364,6 +364,10 @@ one ([the row](../../packages/website/README.md#muse)).
 
    `uv tool install muse-cli` installs the command alone.
 
+   The Account's `command` must be a readable Python script, not a shell wrapper or a
+   compiled program: `head -n 1 ~/.local/bin/muse-cli` shows a first line that names a
+   Python interpreter ([which lines are taken, and why](../../packages/website/README.md#the-text-is-not-on-a-command-line)).
+
 2. **Store the login.** Signed in at https://muse.ai/, copy the `Cookie` header of a
    request to `muse.ai` from the browser's developer tools (it holds `hatch_sess`)
    and store it in `.credentials.yaml` under a name you choose, such as
