@@ -190,8 +190,8 @@ pages separately and append a Verdict block bound to the report text. Absent wor
 on an opened page fail `research`; unopened pages leave quotations unchecked.
 Citation matching does not judge entailment or establish acceptance.
 The pages a report quoted and the check did not open are listed in that report's own
-block, the output of its `citations` step; a Work that the gate failed keeps the
-text it checked as an earlier step's output.
+block, the output of its `reports-<n>.citations` step; a Work that the gate failed
+keeps the text it checked as an earlier step's output, without the gate's block.
 The [Workflow definitions](../../packages/work/README.md#investigate-and-research)
 name the steps of both kinds.
 

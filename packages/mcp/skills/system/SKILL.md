@@ -40,19 +40,21 @@ Owner: `docs/operations/coordinator-notes.md`.
 
 | Situation | Action |
 | --- | --- |
-| One fact with an obvious official page | Open that page yourself. |
+| A single fact that an official page states, also one that a document rests on | Open the page yourself, also for several such facts. |
+| A single fact without such a page, or how something outside the project behaves | Search yourself first; a `research` Work when sources disagree or none settles it. |
 | The project's own code or data | Read it here; an `investigate` Work only for an approved repository. |
-| A comparison, a choice, a claim that a decision or document rests on, or sources that disagree | A `research` Work. |
-| A report written elsewhere, such as a chat app's research export | An `attest` Work. |
-| The same question over time | A Schedule (`docs/operations/execution-and-portability.md`, "Schedule as a coordinator"). |
+| A comparison, a choice that needs facts from outside, or a claim that several sources must support | A `research` Work. |
+| Ideas, or a choice between candidates from what is already known | A `brainstorm` Work. |
+| A report written elsewhere, such as a chat app's research export | An `attest` Work; a long report can pass the check's limits. |
+| The same question over time | A Schedule. It changes the Host's settings, so ask the operator first (`docs/operations/execution-and-portability.md`, "Schedule as a Coordinator"). |
 
 A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets.
 What must stay on the machine is read on the machine, and the question is asked in general terms.
 
-To ask with a Work, in order:
+To ask with a `research` or `investigate` Work, in order:
 
 1. Look for an earlier result: the notes, the project's documents, `work_list`.
-2. Ask one question a Work, with the reason for it in one sentence.
+2. Ask one question a Work: with several, the check does not reach the later ones once its limits are used up.
 3. Say in the Task what the answer decides, what counts as evidence, and "at most 15 quotations, those that carry
    the decision", or about that many.
 4. Go on with other work while it runs.
@@ -67,10 +69,14 @@ A citation check reports each quotation as one of these:
 | `found` | The words are on the page. | Judge that the passage supports the claim, then use it with its link. |
 | `not opened`: `quotation limit`, `address limit` | The text had more than the check reads; the page was not tried. | Open the page yourself and look for the words, or mark the claim as unconfirmed. |
 | `not opened`: any other reason, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
-| `not found` | The page opened without these words. | Drop only what rests on this quotation, not the report, also when the Work failed for it. |
+| `not found` | The page opened without these words. | Drop only what rests on this quotation, not the report. |
 | without a source | No address to check. | The same. |
 
-A finding copied into a document takes its link and its state along.
+A Work that the check failed keeps the text it checked, without states. Its `reason` gives the counts and names only
+the first quotation not found: when it counts more as `not found` or `not opened`, every other quotation is
+unconfirmed until you open it. In a check's block, a quotation without a source is only counted, and a `not opened`
+line gives the address: find the words in the report by it. The unopened pages of a `research` are in the blocks of
+its `reports-<n>.citations` steps. A finding copied into a document takes its link and its state along.
 
 Owner, with an example Task: `docs/operations/work-and-clients.md`, "Ask for research".
 
