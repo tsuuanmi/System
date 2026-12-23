@@ -803,11 +803,11 @@ test('status tells in one answer, alike through both routes, what runs and waits
   assert.equal((await finished(home, scheduled)).status, 'failed')
   const opened = await publication(home, await submit('Publish sum.', adds))
   setGithub(home, (state) => {
-    // The first run of `check` failed and a later one passed; `lint` still runs in the second pull request. In the last two `check` is queued again: gh gives such a run no start time, or the zero date.
-    const run = (name: string, conclusion: string, startedAt: string) => ({ __typename: 'CheckRun', workflowName: 'CI', name, status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion, startedAt })
-    const passed = [run('check', 'SUCCESS', '2026-12-23T02:00:00Z'), run('check', 'FAILURE', '2026-12-23T01:00:00Z'), { __typename: 'StatusContext', context: 'docs', state: 'SUCCESS' }]
+    // `check` failed first and passed when it was run again; another run of its workflow, which a newer one replaced, was cancelled. `lint` still runs in the second pull request. In the third `check` failed in another run of its workflow, as for another event. In the last two `check` is queued again: gh gives such a run no start time, or the zero date.
+    const run = (name: string, conclusion: string, startedAt: string, id = 1) => ({ __typename: 'CheckRun', workflowName: 'CI', name, status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion, startedAt, detailsUrl: `https://github.com/test/project/actions/runs/${id}/job/${startedAt.length}` })
+    const passed = [run('check', 'CANCELLED', '2026-12-23T00:30:00Z', 2), run('check', 'SUCCESS', '2026-12-23T02:00:00Z'), run('check', 'FAILURE', '2026-12-23T01:00:00Z'), { __typename: 'StatusContext', context: 'docs', state: 'SUCCESS' }]
     state.prs[0].statusCheckRollup = passed
-    for (const [number, more] of [[2, [run('lint', '', '2026-12-23T01:00:00Z')]], [3, [run('lint', 'FAILURE', '2026-12-23T01:00:00Z')]], [4, [{ ...run('check', '', ''), status: 'QUEUED', startedAt: null }]], [5, [{ ...run('check', '', '0001-01-01T00:00:00Z'), status: 'QUEUED' }]]] as const) state.prs.push({ ...state.prs[0], number, title: `Pull request ${number}`, isDraft: false, statusCheckRollup: [...passed, ...more] })
+    for (const [number, more] of [[2, [run('lint', '', '2026-12-23T01:00:00Z')]], [3, [run('check', 'FAILURE', '2026-12-23T01:00:00Z', 3)]], [4, [{ ...run('check', '', ''), status: 'QUEUED', startedAt: null }]], [5, [{ ...run('check', '', '0001-01-01T00:00:00Z'), status: 'QUEUED' }]]] as const) state.prs.push({ ...state.prs[0], number, title: `Pull request ${number}`, isDraft: false, statusCheckRollup: [...passed, ...more] })
     state.prs.push({ ...state.prs[0], number: 6, state: 'MERGED' })
   })
   const release = join(dir, 'release')

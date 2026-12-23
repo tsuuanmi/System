@@ -114,7 +114,7 @@ test('with 300 ended Works, 40 failed for different reasons and the others not p
 test('a publication that failed or goes on is not read as fine, failures that differ in numbers or in the Workers left are one group, and no text shows an email', async (t) => {
   const review = { review: { work: 'w-1', number: 7, url: 'https://github.com/test/project/pull/7', repository: 'test/project', head: { repository: '/r', commit, tree: commit }, mergeBase: commit, evidence: 'e', writers: [] } }
   const failedPost = (ago: number) => ({ type: 'published', at: at(ago), outcome: 'failed', reason: 'gh said ops@example.com is signed out' })
-  const none = (list: string) => ({ status: 'failed' as const, reason: `step idea failed: no Worker is left for x, tier.economy: ${list}` })
+  const none = (list: string) => ({ status: 'failed' as const, reason: `step idea failed: no Worker is left for x, tier.economy: ${list}; the pool ideas needs 2 reports and has 1` })
   const kept = (n: number) => ({ status: 'failed' as const, reason: `the text keeps no passage by its label, although the citation checks given to step 2 found ${n}` })
   const publishing = { ...record(8, { status: 'succeeded' }), publishing: true }
   const works = [
@@ -134,7 +134,7 @@ test('a publication that failed or goes on is not read as fine, failures that di
   const id = (n: number) => works[n - 1]!.view.id
   assert.deepEqual(ended.failures.items.map(({ class: kind, reason, works }) => [kind, reason, works.items]), [
     ['not-published', 'gh said [email] is signed out', [id(1), id(2)]],
-    ['no-worker', 'step idea failed: no Worker is left for x, tier.economy: <Workers>', [id(4), id(5)]],
+    ['no-worker', 'step idea failed: no Worker is left for x, tier.economy: <Workers>; the pool ideas needs 2 reports and has 1', [id(4), id(5)]],
     ['no-worker', 'the text keeps no passage by its label, although the citation checks given to step 2 found <number>', [id(6), id(7)]],
   ])
   assert.deepEqual(ended.latest.items.slice(0, 3).map(({ id, title, status, reason }) => [id, title, status, reason]), [

@@ -66,8 +66,8 @@ const sameReason = (reason: string) =>
     .replace(/\b(?:[0-9a-f]{40}|[0-9a-f]{12})\b/g, '<commit>')
     .replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, '<time>')
 
-/** What may differ between two failures of one group: the Workers listed after "no Worker is left for ...:", which end the reason, and each number. */
-const VARIES = /(?<=no Worker is left for [^:]*: )(?<workers>.+)|\d+(?:[.,]\d+)*/gs
+/** What may differ between two failures of one group: the Workers listed after "no Worker is left for ...:", and each number. */
+const VARIES = /(?<=no Worker is left for [^:]*: )(?<workers>.+?)(?=; the pool |$)|\d+(?:[.,]\d+)*/gs
 const variantsOf = (reason: string) => [...reason.matchAll(VARIES)].map(({ 0: text, groups }) => ({ text, name: groups?.workers === undefined ? '<number>' : '<Workers>' }))
 
 /** The Works that ended since then. One that succeeded and whose last publication attempt failed is not published, and counts from that attempt. */
