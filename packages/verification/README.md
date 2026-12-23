@@ -146,9 +146,12 @@ Measured on Node 24, a changelog page of 8 MiB fits into 256 MiB of heap; `x<br>
 the hungriest pages tried, needs more than 768 and fits into 1,024. A lower limit is not a safer one:
 V8 can end the whole process when a thread runs out, as it did in 1 of 5 runs of that page with 512 MiB.
 A V8 heap flag on the Host's command, such as `--max-old-space-size`, replaces the limit of the thread.
+The search for the nearest words of absent passages runs in the Host's process and holds it for some seconds on the worst
+pages: with 8 MiB of short words and 40 absent passages the longest stall was about 8 s on a loaded machine, against about
+4 s without the search.
 
 Each opened page's text and body are normalised once
-per run; only those matching forms are retained in the run's page map. Only HTTP(S), text and
+per run and compared with all its quotations at once; the run's page map retains only the passages it does not hold. Only HTTP(S), text and
 JSON content types are accepted. Encoded bodies are not opened; the request asks for identity
 encoding. The request uses `System-citations/1`, with no cookie or credentials; addresses containing
 credentials are refused. Before each connection, including up to five redirects, all resolved
@@ -198,7 +201,7 @@ The output Artifact appends this block, using the earlier step's ID and SHA-256 
 Citation check (citations, version 5) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
 <n> quotations: <a> found, <b> not found, <c> not opened, <d> without a source.
 - found: [<step id>:<n>] "<first words, at most 80 characters>"
-- not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>
+- not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>[; nearest on the page: "<words of the page, at most 200 characters>"[ (the quotation goes on, and its further words differ from the page)]]
 - not opened: <address> (<reason>)
 The passages not found or not opened here were found by an earlier citation check of this Work.
 This check shows the words are on the page, not that the report's claim follows from them.
@@ -206,7 +209,16 @@ This check shows the words are on the page, not that the report's claim follows 
 
 A passage's label is `[<step id>:<n>]`: `n` counts passages from 1 over all quotations of the
 checked text in reading order. Every passage found on an opened page has a `found` line, including
-those of a quotation with another passage absent; every absent one has a `not found` line. Version 5
+those of a quotation with another passage absent; every absent one has a `not found` line.
+For the first 40 absent passages of a check, that line also shows the nearest words of the page text when a place there
+has at least 70% of the passage's words (of a longer passage, its first 200) in the same order, marks and case aside.
+The search takes the first stretch of the page, as long as those words, that shares most words with them in any order, and
+looks for the order only there and up to that length before and after it. So a place with the words in order can stay
+unfound when a jumbled copy of them comes first.
+Spaces and dashes part words; `"` is written as `'`, and control and format characters are taken out. When the line cuts
+the passage and its words from the cut on are not those of the page at that place, marks and case aside, the note in
+parentheses says so, whatever differs before the cut. An uncut passage gets no note. No nearest words does not prove a
+quotation invented, and the Verdict is the same either way. Version 5
 adds these labels and the per-passage lines. Version 4 adds quoted-line markers and Markdown links as matching alternatives, omits
 MathML annotations from page text, raises the shared fetch/parser limit to 8 MiB, and
 prepares each page once per run.
