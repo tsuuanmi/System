@@ -159,7 +159,11 @@ test('research.show gives each field of a result, and each passage with its sour
   assert.deepEqual([question, conclusion, evidence, missing], [{}, 'Take it.', 'partly found', '`cost` is missing.'], 'an old Task is plain text')
   assert.deepEqual(findings, ['Do the first.', 'Do the second It is cheap.'], 'no introduction, no notice of the Host, nothing of the next section')
   assert.deepEqual(citations.map(({ quote, state }) => [quote, state]), [['Words on the page.', 'found'], ['Words nobody has.', 'not found']])
-  for (const line of ['Evidence: **not found**', '`Evidence:` `not found`', '**Evidence**: Not found —', '**Evidence:** **not found**.']) {
+  const section = (text: string) => readResult(`Yes.\n\n## Findings\n\n${text}`).findings
+  assert.deepEqual(section('Do A, as the page says:\n\n> Words.\n\nSource: https://example.org/\n\nLeft out: a passage, as no citation check lists it as found ([r:9]).\n\nDo B.'), ['Do A, as the page says:', 'Do B.'], 'a claim that leads into its quotation is no introduction')
+  assert.deepEqual(section('- Do A.\n\nLeft out: a quotation no citation check found.\n\n- Do B.'), ['Do A.', 'Do B.'])
+  assert.deepEqual(section('Do A.\n\nDo B.\n\n### Large\n\n1. Do C.\n2. Do D.\n\n### Do E\n\nIt is cheap.'), ['Do A.', 'Do B.', 'Do C.', 'Do D.', 'Do E It is cheap.'], 'a heading over a list is no finding')
+  for (const line of ['Evidence: _not found_', 'Evidence: **not found**', '`Evidence:` `not found`', '**Evidence**: Not found —', '**Evidence:** **not found**.']) {
     const read = readResult(`Use A.\n\n${line}`)
     assert.deepEqual([read.conclusion, read.evidence, read.missing], ['Use A.', 'not found', undefined], line)
   }

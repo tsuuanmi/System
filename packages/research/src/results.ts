@@ -31,9 +31,9 @@ const AT_ONCE = 32
 const isQuotation = (line: string) => line.trimStart().startsWith('>')
 const isHeading = (line: string) => /^#{1,6}\s/.test(line)
 /** The label, the verdict or both can stand in emphasis or backticks. */
-const EVIDENCE = /^[*_`]*Evidence[*_`]*:[*_`]*\s*[*_`]*(partly found|not found|found)\b[*_`]*[.,:;]?[*_`]*[\s—–:;,.-]*(.*)$/i
-/** What the Host writes in place of a statement whose quotation no check found. */
-const LEFT_OUT = /^Left out: a statement, as /
+const EVIDENCE = /^[*_`]*Evidence[*_`]*:[*_`]*\s*[*_`]*(partly found|not found|found)(?![a-z])[*_`]*[.,:;]?[*_`]*[\s—–:;,.-]*(.*)$/i
+/** What the Host writes in place of a statement or a quotation that no check found, as an item of a list or alone. */
+const LEFT_OUT = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?Left out: a (?:statement|passage|quotation)\b/
 
 /** The lines without quotations and their `Source:` lines. */
 const prose = (lines: string[]) => lines.filter((line) => !isQuotation(line) && !line.trimStart().startsWith('Source:'))
@@ -87,6 +87,26 @@ function citationsOf(body: string, block: string): Shown['citations'] {
   }).filter(({ quote }) => quote)
 }
 
+/**
+ * The findings of their section. In the part before a heading below it and in the part of each such heading: one for each
+ * item of its list; without a list, one for each paragraph, or one for the heading with its text.
+ */
+function findingsOf(lines: string[]): string[] {
+  const parts: string[][] = [[]]
+  for (const line of lines) {
+    if (isHeading(line)) parts.push([line])
+    else if (!LEFT_OUT.test(line)) parts.at(-1)!.push(line)
+  }
+  return parts.flatMap((part) => {
+    const title = part.find(isHeading)
+    const text = joined(title === undefined ? part : part.slice(1))
+    const [before, ...items] = text.split(/^(?:[-*+]|\d+[.)])\s+/m)
+    // What leads into a list is no finding of its own.
+    if (items.length > 0) return before!.trim().endsWith(':') ? items : [...before!.split(/\n\n/), ...items]
+    return title === undefined ? text.split(/\n\n/) : [`${title.replace(/^#+/, '')}\n${text}`]
+  }).map((finding) => finding.replace(/\s+/g, ' ').trim()).filter(Boolean)
+}
+
 /** What a final text says, field by field. */
 export function readResult(text: string): Pick<Shown, 'conclusion' | 'evidence' | 'missing' | 'findings' | 'citations'> {
   const at = text.lastIndexOf('\n\n---\nCitation check (')
@@ -101,13 +121,8 @@ export function readResult(text: string): Pick<Shown, 'conclusion' | 'evidence' 
   const heading = lines.findLastIndex((line) => /^#{1,6}\s+(?:\d+[.)]\s+)?[*_]*Findings\b/i.test(line))
   const after = heading < 0 ? [] : lines.slice(heading + 1)
   const depth = (line: string) => /^#*/.exec(line)![0].length
-  // A heading below it belongs to it, and starts a finding as an item of a list does.
   const next = after.findIndex((line) => isHeading(line) && depth(line) <= depth(lines[heading]!))
-  // One finding a list item; a section without a list is one for each paragraph.
-  const section = joined((next < 0 ? after : after.slice(0, next)).map((line) => (isHeading(line) ? line.replace(/^#+/, '-') : line)))
-  const item = /^(?:[-*+]|\d+[.)])\s+/m
-  const findings = section.split(item.test(section) ? /^(?:[-*+]|\d+[.)])\s+/m : /\n\n/).map((finding) => finding.replace(/\s+/g, ' ').trim())
-    .filter((finding, index, all) => finding && !LEFT_OUT.test(finding) && !(index === 0 && all.length > 1 && finding.endsWith(':')))
+  const findings = heading < 0 ? [] : findingsOf(next < 0 ? after : after.slice(0, next))
   return {
     ...(conclusion ? { conclusion } : {}),
     ...(found === undefined ? {} : { evidence: found.toLowerCase() as NonNullable<Shown['evidence']> }),
