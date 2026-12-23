@@ -191,8 +191,14 @@ acceptance.
    quoted words on the page and does not judge whether they support the claim; nothing checks the quotations
    of `investigate`.
 2. **Ask for a `review` Work** when the Work has an open pull request. An Account that did not write the
-   change reads it and posts one comment. A later push needs a new review.
-3. **Repair the original Work that owns the pull request:** a `development` Task with `repairs: <original work id>`
+   change reads it, breaks code to try its tests, and posts one comment. Try a new test yourself only when no
+   review did. Leave the whole Check to the Host and CI; in a workspace without CI, run the Check on the join
+   with the base before the merge. A later push needs a new review, unless it is only a merge of the base that git
+   made without a conflict. Once as many reviews, by as many providers, as the merge needs have read the change
+   whole, the `context` of the next names the last head they all covered and the earlier findings: it reads what
+   changed since, not the whole again. A fault that the reviewer lists as older than the change and not made
+   worse by it is work of its own; when reviews differ on that, it is an important finding.
+3. **Repair the original Work that owns the pull request**, once for the findings of all reviews of the head: a `development` Task with `repairs: <original work id>`
    and the same `repository`, without `ref` or `branch`, even when the last change was itself a repair. Say
    what is wrong and how you saw it. It adds a commit to the same pull request.
    Without a pull request, submit a new Task: use the existing branch as `ref`; if the Check failed, use
