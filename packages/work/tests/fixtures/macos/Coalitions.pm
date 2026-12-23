@@ -9,6 +9,9 @@ for my $file (glob "$ENV{COALITIONS}/*.job $ENV{COALITIONS}/*.removed") {
     $keepers{$1} = 1 if <$in> =~ /"keeper": (\d+)/;
 }
 
+my $unreadable = 0;
+if (open my $in, '<', "$ENV{COALITIONS}/unreadable") { $unreadable = <$in> + 0 }
+
 sub parent {
     open my $in, '<', "/proc/$_[0]/stat" or return;
     my $line = <$in> // return;
@@ -21,6 +24,7 @@ BEGIN {
     *CORE::GLOBAL::syscall = sub {
         die "not the call that asks for a coalition: @_[0 .. 4], $_[6]\n" unless "@_[0, 1, 3, 4, 6]" eq '336 2 20 1 64' && length $_[5] == 64;
         my $pid = $_[2];
+        if ($pid == $unreadable) { $! = 1; return -1 }
         my $parent = parent($pid);
         unless (defined $parent) { $! = 3; return -1 }
         while ($parent && !$keepers{$parent}) { $parent = parent($parent) }

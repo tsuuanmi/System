@@ -275,10 +275,16 @@ session or an emptied environment.
   so process IDs do not repeat there.
 - When the command ends, the inside part kills what is left in the coalition and looks
   again until only itself is there. Then the exit status goes out, with the same numbers
-  as on Linux. The outside part removes the job and the directory.
+  as on Linux. The outside part removes the job and the directory. When a look at the
+  coalition fails, the run ends at once with 125, without the rest of the output, which a
+  process that is left may hold open.
 - TERM, INT and HUP to the outside part reach the command's process group, which has its
   grace. When either part is killed, the other ends the command and removes the job.
   After a KILL of the outside part that takes a moment longer than the end of its group.
+  The directory and the job are made and removed by a shell in a session of its own, which
+  goes on when the outside part is killed meanwhile.
+  A signal that comes before the command has started ends the run with 128 and its number,
+  and the command does not run.
 - `namespaces/` in the Host home holds a record of each running job of an Attempt: its
   label, its directory, its coalition and the boot session. The
   [settlement](#settlement-after-a-restart) ends the coalitions recorded for the

@@ -9,8 +9,9 @@ import { codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { bootTree, fakeCodex, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
-/** For a test with `sandbox: true`, which a row refuses on macOS. */
-const SANDBOXED = { ...BOUND, skip: process.platform === 'darwin' && "the CLI's sandbox needs Linux here" }
+/** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
+const sandbox = process.platform !== 'darwin'
+const SANDBOXED = { ...BOUND, skip: !sandbox && "the CLI's sandbox needs Linux here" }
 
 async function setup(t: TestContext, config: CodexConfig = {}, signedIn = true) {
   const repo = makeRepo(t)
@@ -307,8 +308,8 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
 })
 const quotaSeen2 = (home: string) => readFileSync(join(home, 'app-server-seen.json'), 'utf8')
 
-test('a text step runs in an empty directory and returns the text from the final output file', SANDBOXED, async (t) => {
-  const { root, run, seen } = await setup(t, { sandbox: true })
+test('a text step runs in an empty directory and returns the text from the final output file', BOUND, async (t) => {
+  const { root, run, seen } = await setup(t, { sandbox })
   const result = await run({ mode: 'text', text: '# Recommendation', reason: 'a course' }, {
     produces: 'text', base: undefined, check: undefined, step: 'synthesis',
     memory: 'Prefer small experiments.', stepInstructions: 'Combine the proposals.',
@@ -319,7 +320,7 @@ test('a text step runs in an empty directory and returns the text from the final
   assert.deepEqual([observed.entries, observed.git], [[], false])
   const flag = (name: string) => observed.argv[observed.argv.indexOf(name) + 1]
   assert.equal(flag('-C'), observed.cwd)
-  assert.equal(flag('-s'), 'workspace-write')
+  assert.equal(flag('-s'), sandbox ? 'workspace-write' : 'danger-full-access')
   assert.equal(observed.cwd, join(root, 'w-1_a-1', 'work'))
   let previous = -1
   for (const part of ['Step: synthesis', 'Combine the proposals.', 'Prefer small experiments.', 'Change the README.', 'Text of step idea-a:\nFirst proposal.', 'Text of step idea-b:\nSecond proposal.']) {

@@ -13,8 +13,9 @@ import { vendorFailure } from '../src/vendor-text.ts'
 import { bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
-/** For a test with `sandbox: true`, which a row refuses on macOS. */
-const SANDBOXED = { ...BOUND, skip: process.platform === 'darwin' && "the CLI's sandbox needs Linux here" }
+/** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
+const sandbox = process.platform !== 'darwin'
+const SANDBOXED = { ...BOUND, skip: !sandbox && "the CLI's sandbox needs Linux here" }
 
 interface Seen {
   argv: string[]
@@ -508,8 +509,8 @@ test('a mistake in the config of the row is refused with the name of the field',
   assert.throws(make({ accounts: [{ ...standing, standby: [] }] }), /standby/)
 })
 
-test('a text step runs in an empty directory, reads its inputs, returns its text and cleans up', SANDBOXED, async (t) => {
-  const { root, worker, instructions, seen } = await setup(t, { sandbox: true })
+test('a text step runs in an empty directory, reads its inputs, returns its text and cleans up', BOUND, async (t) => {
+  const { root, worker, instructions, seen } = await setup(t, { sandbox })
   const run = (plan: Record<string, unknown>) => worker.run({
     work: 'prose', attempt: 'prose.synthesis.1', step: 'synthesis', produces: 'text',
     stepInstructions: 'Combine the proposals.', memory: 'Prefer small experiments.',
@@ -537,8 +538,8 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   assert.deepEqual(schema.required, ['status', 'reason', 'text'])
   assert.equal(schema.additionalProperties, false)
   assert.equal(Object.hasOwn(schema, '$schema'), false)
-  assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [])
-  assert.equal(observed.settings.sandbox.enabled, true)
+  if (sandbox) assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [])
+  assert.equal(observed.settings.sandbox.enabled, sandbox)
   assert.deepEqual(readdirSync(root), [])
 
   const missing = await run({ mode: 'noop' })
@@ -550,8 +551,8 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   assert.deepEqual(readdirSync(root), [])
 })
 
-test('a text step that names a repository runs in a checkout of its commit, is given the evidence, and throws away what it writes', SANDBOXED, async (t) => {
-  const { repo, root, worker, instructions, seen } = await setup(t, { sandbox: true })
+test('a text step that names a repository runs in a checkout of its commit, is given the evidence, and throws away what it writes', BOUND, async (t) => {
+  const { repo, root, worker, instructions, seen } = await setup(t, { sandbox })
   const branches = git(repo, 'branch', '--list')
   const request = await makeRequest(repo, { step: 'review', attempt: 'w-2.review.1', produces: 'text', evidence: 'Head you read: the-head\nPull request: #7', instructions: instructions({ mode: 'text', text: 'A review.' }, 'Review it.') })
   delete (request as { check?: unknown }).check
@@ -564,7 +565,7 @@ test('a text step that names a repository runs in a checkout of its commit, is g
   assert.match(observed.prompt, new RegExp(`git checkout of commit ${request.base.commit}; what you change there is thrown away`))
   assert.match(observed.prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(observed.prompt, /Evidence:\nHead you read: the-head\nPull request: #7/)
-  assert.ok(observed.settings.sandbox.filesystem.denyWrite.length > 0, "the repository's git directory is guarded as for a change")
+  if (sandbox) assert.ok(observed.settings.sandbox.filesystem.denyWrite.length > 0, "the repository's git directory is guarded as for a change")
   assert.deepEqual([worktrees(repo), git(repo, 'status', '--short', '--untracked-files=all'), git(repo, 'branch', '--list'), existsSync(join(repo, 'discard.txt')), readdirSync(root)], [1, '', branches, false, []])
   assert.equal(git(repo, 'rev-parse', 'HEAD').trim(), request.base.commit)
 })

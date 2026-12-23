@@ -8,7 +8,7 @@ The coalition of a job is what descends from its keeper, a process that takes in
 subreaper), so that a child leaves it by no fork, session or environment, as on macOS. Each refuses what the real one
 refuses, as far as the code could meet it. Not shown: sandbox-exec here stops no signal and allows a second one inside.
 
-A file `fail-<name>` makes that program fail.
+A file `fail-<name>` makes that program fail. A file `unreadable` holds the ID of a process whose coalition is refused.
 """
 import ctypes, json, os, plistlib, resource, signal, stat, subprocess, sys, time
 

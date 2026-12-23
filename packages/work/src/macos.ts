@@ -6,7 +6,7 @@
  * `../bin/macos-namespace.ts` runs the command. This file is what it shares with the Host: the programs of macOS, the look
  * at a coalition, the records in the Host home from which a later Host settles, and the settlement's part of the platform.
  */
-import { execFile } from 'node:child_process'
+import { spawn, type ChildProcess } from 'node:child_process'
 import { readdirSync, readFileSync, rmSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -26,7 +26,7 @@ export type Tools = typeof TOOLS
 /** What the programs of macOS get as their environment: nothing of the Host's or of a command's. */
 export const TOOL_ENV = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LC_ALL: 'C' }
 const TOOL_MS = 30_000
-/** How long a coalition may take to be empty, and launchd to remove a job. */
+/** How long a coalition may take to be empty. */
 const GONE_MS = 10_000
 const PROGRAM = join(import.meta.dirname, '..', 'bin', 'macos-namespace.ts')
 
@@ -47,12 +47,25 @@ export interface Job {
   coalition?: string
 }
 
-/** Run one of the programs. `code` is null when it did not run to an end of its own. */
+/**
+ * Run one of the programs, in a session of its own: a signal to the group of the caller is the caller's to answer, and
+ * does not end what it asks. `code` is null when it did not run to an end of its own.
+ */
 export function run(file: string, args: readonly string[]): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise(resolve => {
-    execFile(file, args, { env: TOOL_ENV, cwd: '/', timeout: TOOL_MS, killSignal: 'SIGKILL', maxBuffer: 256 * 1024 * 1024 }, (error, stdout, stderr) => {
-      resolve({ code: !error ? 0 : typeof error.code === 'number' ? error.code : null, stdout, stderr: stderr.trim() || (typeof error?.code === 'number' ? `exit status ${error.code}` : error?.message ?? '') })
-    })
+    const child = spawn(file, args, { detached: true, stdio: ['ignore', 'pipe', 'pipe'], cwd: '/', env: TOOL_ENV })
+    let stdout = ''
+    let stderr = ''
+    child.stdout.setEncoding('utf8').on('data', chunk => { stdout += chunk })
+    child.stderr.setEncoding('utf8').on('data', chunk => { stderr += chunk })
+    // With what it started, which may hold its streams.
+    const late = setTimeout(() => { try { process.kill(-child.pid!, 'SIGKILL') } catch {} }, TOOL_MS)
+    const end = (code: number | null, why: string) => {
+      clearTimeout(late)
+      resolve({ code, stdout, stderr: stderr.trim() || why })
+    }
+    child.on('error', error => end(null, error.message))
+    child.on('close', (code, signal) => end(code, signal ? `ended by ${signal}` : `exit status ${code}`))
   })
 }
 
@@ -94,33 +107,69 @@ export async function look(tools: Tools, coalitions: readonly string[]): Promise
   return { own: own!, pids: pids.map(Number) }
 }
 
-/** Kill what is in a coalition, but `spare`, until a look finds nothing. Rejects when that cannot be said. */
+/**
+ * Kill what is in a coalition, but `spare`, until a look finds nothing. Rejects when that cannot be said, and when a
+ * process refuses its KILL, once all the others have got theirs.
+ */
 export async function emptyCoalition(tools: Tools, coalition: string, spare?: number): Promise<void> {
   const until = Date.now() + GONE_MS
   for (;;) {
     const pids = (await look(tools, [coalition])).pids.filter(pid => pid !== spare)
     if (!pids.length) return
     if (Date.now() > until) throw new Error(`the processes ${pids.join(', ')} are still there after their KILL`)
+    let refused: unknown
     for (const pid of pids) {
       try { process.kill(pid, 'SIGKILL') }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error }
+      catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') refused ??= error }
     }
+    if (refused) throw refused
     await delay(10)
   }
 }
 
 export const domain = () => `user/${process.getuid!()}`
 
-/** Remove a job, or find it removed: launchctl says 3 or 113 of a job that is not there. */
-export async function removeJob(tools: Tools, label: string): Promise<void> {
-  const until = Date.now() + GONE_MS
-  for (;;) {
-    const { code, stderr } = await run(tools.launchctl, ['bootout', `${domain()}/${label}`])
-    if (code === 0 || code === 3 || code === 113) return
-    // 36 and 37 are of a removal that is still under way.
-    if ((code !== 36 && code !== 37) || Date.now() > until) throw new Error(`${tools.launchctl} bootout failed: ${stderr}`)
-    await delay(100)
-  }
+/**
+ * Run a shell script in a session of its own: it goes on to its end when the caller, or the caller's group, is killed. So
+ * it says nothing before it has done its work, and what it says may find no reader. `ended` rejects with what it said.
+ */
+export function apart(script: string, args: readonly string[]): { child: ChildProcess; ended: Promise<void> } {
+  const child = spawn('/bin/sh', ['-c', script, 'system-job', ...args], { detached: true, stdio: 'pipe', cwd: '/', env: TOOL_ENV })
+  for (const stream of child.stdio) stream?.on('error', () => {})
+  let said = ''
+  child.stderr!.on('data', chunk => { said += chunk })
+  const ended = new Promise<void>((resolve, reject) => {
+    const late = setTimeout(() => reject(new Error(`no end after ${TOOL_MS / 1000} s`)), TOOL_MS)
+    child.on('error', error => { clearTimeout(late); reject(error) })
+    child.on('close', code => {
+      clearTimeout(late)
+      if (code === 0) resolve()
+      else reject(new Error(said.trim() || `exit status ${code}`))
+    })
+  })
+  ended.catch(() => {})
+  return { child, ended }
+}
+
+/**
+ * launchctl says 3 or 113 of a job that is not there, and 36 or 37 of a removal that is still under way. The record goes
+ * last, and only when the job is gone.
+ */
+const REMOVE = `
+n=0
+while said=$("$1" bootout "$2" 2>&1); code=$?; [ $code = 36 ] || [ $code = 37 ]; do
+  [ $n -lt 100 ] || break
+  n=$((n + 1)); sleep 0.1
+done
+rm -rf -- "$3"
+case $code in 0|3|113) [ -z "$4" ] || rm -f -- "$4" "$4.new"; exit 0;; esac
+[ -z "$said" ] || echo "$said" >&2
+exit $code`
+
+/** Remove a job, or find it removed, then its directory and the record that is named. Goes on when the caller is killed. */
+export async function removeJob(tools: Tools, { label, directory }: Pick<Job, 'label' | 'directory'>, record = ''): Promise<void> {
+  try { await apart(REMOVE, [tools.launchctl, `${domain()}/${label}`, directory, record]).ended }
+  catch (error) { throw new Error(`${tools.launchctl} bootout failed: ${(error as Error).message}`) }
 }
 
 /** The start of the machine, by its own ID. `kern.boottime` moves when the clock is set, and a live job would then read as an old one. */
@@ -199,7 +248,7 @@ export function macos(given?: Settings): Platform {
         if (!jobs.length) return true
         const boot = await bootSession(tools)
         for (const { path, job } of jobs) {
-          if (job.boot === boot) await removeJob(tools, job.label)
+          if (job.boot === boot) await removeJob(tools, job)
           rmSync(job.directory, { recursive: true, force: true })
           rmSync(path, { force: true })
         }
