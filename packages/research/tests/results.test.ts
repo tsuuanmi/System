@@ -163,6 +163,10 @@ test('research.show gives each field of a result, and each passage with its sour
   assert.deepEqual(section('Do A, as the page says:\n\n> Words.\n\nSource: https://example.org/\n\nLeft out: a passage, as no citation check lists it as found ([r:9]).\n\nDo B.'), ['Do A, as the page says:', 'Do B.'], 'a claim that leads into its quotation is no introduction')
   assert.deepEqual(section('- Do A.\n\nLeft out: a quotation no citation check found.\n\n- Do B.'), ['Do A.', 'Do B.'])
   assert.deepEqual(section('Do A.\n\nDo B.\n\n### Large\n\n1. Do C.\n2. Do D.\n\n### Do E\n\nIt is cheap.'), ['Do A.', 'Do B.', 'Do C.', 'Do D.', 'Do E It is cheap.'], 'a heading over a list is no finding')
+  assert.deepEqual(section('Do A.\n\nRaise it, as the page\nsays:\n\n> Words.\n\nTwo smaller\nones:\n- Do B:\n  now.\n- Do C.'), ['Do A.', 'Raise it, as the page says:', 'Do B: now.', 'Do C.'], 'only what leads into the list goes')
+  assert.deepEqual(section('It suggests:\n\nDo A.\n\nSay it, as the page has it:\n\nLeft out: a passage, as no citation check lists it as found ([r:9]).'), ['Do A.', 'Say it, as the page has it:'])
+  assert.deepEqual(section('Raise it, as the title says:'), ['Raise it, as the title says:'])
+  assert.deepEqual(section('It suggests:\n\n- Left out: a statement, as it rests on a quotation no citation check found.\n\n### Large\n\n#### Do B\n\nIt is short.\n\n- It is safe.'), ['Do B It is short.', 'It is safe.'], 'a heading without words of its own is no finding')
   for (const line of ['Evidence: _not found_', 'Evidence: **not found**', '`Evidence:` `not found`', '**Evidence**: Not found —', '**Evidence:** **not found**.']) {
     const read = readResult(`Use A.\n\n${line}`)
     assert.deepEqual([read.conclusion, read.evidence, read.missing], ['Use A.', 'not found', undefined], line)

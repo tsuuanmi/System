@@ -35,6 +35,10 @@ const EVIDENCE = /^[*_`]*Evidence[*_`]*:[*_`]*\s*[*_`]*(partly found|not found|f
 /** What the Host writes in place of a statement or a quotation that no check found, as an item of a list or alone. */
 const LEFT_OUT = /^\s*(?:(?:[-*+]|\d+[.)])\s+)?Left out: a (?:statement|passage|quotation)\b/
 
+/** The start of an item of a list. */
+const ITEM = /^(?:[-*+]|\d+[.)])\s+/
+const ITEMS = new RegExp(ITEM.source, 'm')
+
 /** The lines without quotations and their `Source:` lines. */
 const prose = (lines: string[]) => lines.filter((line) => !isQuotation(line) && !line.trimStart().startsWith('Source:'))
 const joined = (lines: string[]) => prose(lines).join('\n').replace(/\n{2,}/g, '\n\n').trim()
@@ -87,23 +91,43 @@ function citationsOf(body: string, block: string): Shown['citations'] {
   }).filter(({ quote }) => quote)
 }
 
+/** Whether the paragraph that ends at this line only leads into what follows: it ends in a colon, and no quotation is next. */
+function leadsOn(lines: string[], end: number): boolean {
+  if (!/:[*_]*\s*$/.test(lines[end]!)) return false
+  const next = lines.slice(end + 1).find((line) => line.trim())
+  // The Host's notice stands where the quotation was.
+  return next !== undefined && !isQuotation(next) && !/^\s*Left out: a (?:passage|quotation)\b/.test(next)
+}
+
+/** The lines of a section without the Host's notices and without each paragraph that only leads into a list or the next one. */
+function proposals(lines: string[]): string[] {
+  const kept: string[] = []
+  for (let i = 0; i < lines.length; i++) {
+    const start = i
+    if (/^[^\s>#]/.test(lines[i]!) && !ITEM.test(lines[i]!)) {
+      while (i + 1 < lines.length && /^[^\s>#]/.test(lines[i + 1]!) && !ITEM.test(lines[i + 1]!)) i++
+      if (leadsOn(lines, i)) continue
+    }
+    kept.push(...lines.slice(start, i + 1).filter((line) => !LEFT_OUT.test(line)))
+  }
+  return kept
+}
+
 /**
- * The findings of their section. In the part before a heading below it and in the part of each such heading: one for each
- * item of its list; without a list, one for each paragraph, or one for the heading with its text.
+ * The findings of their section: each item of a list and each paragraph. Below a heading of its own the text before a
+ * list is one, with the heading; a heading without such text is none.
  */
 function findingsOf(lines: string[]): string[] {
   const parts: string[][] = [[]]
-  for (const line of lines) {
+  for (const line of proposals(lines)) {
     if (isHeading(line)) parts.push([line])
-    else if (!LEFT_OUT.test(line)) parts.at(-1)!.push(line)
+    else parts.at(-1)!.push(line)
   }
   return parts.flatMap((part) => {
     const title = part.find(isHeading)
-    const text = joined(title === undefined ? part : part.slice(1))
-    const [before, ...items] = text.split(/^(?:[-*+]|\d+[.)])\s+/m)
-    // What leads into a list is no finding of its own.
-    if (items.length > 0) return before!.trim().endsWith(':') ? items : [...before!.split(/\n\n/), ...items]
-    return title === undefined ? text.split(/\n\n/) : [`${title.replace(/^#+/, '')}\n${text}`]
+    const [before, ...items] = joined(title === undefined ? part : part.slice(1)).split(ITEMS)
+    if (title === undefined) return [...before!.split(/\n\n/), ...items]
+    return before!.trim() ? [`${title.replace(/^#+/, '')}\n${before}`, ...items] : items
   }).map((finding) => finding.replace(/\s+/g, ' ').trim()).filter(Boolean)
 }
 
