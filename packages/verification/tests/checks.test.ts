@@ -47,8 +47,8 @@ function secretDir(t: TestContext): string {
   return dir
 }
 
-/** A sleep no other process has: its length carries a number of this run. A process ID would repeat in another namespace. */
-const RUN = randomInt(1e8, 1e9)
+/** A sleep no other process has: its length carries a number of this run. A process ID would repeat in another namespace. macOS's sleep takes at most 2147483647 s. */
+const RUN = randomInt(1e7, 1e8)
 const nap = (seconds: number) => `sleep ${seconds}${RUN}`
 const spawnPgrep = (pattern: string): string => {
   try {
@@ -92,7 +92,8 @@ test('a command that outlives its limit times out, with the limit and the kill d
     const result = await runner({ sandbox }, { killAfterMs: 10_000, backstopMs: 240_000 }).run(request(trees[0]!, check(`tr '\\0' ' ' < /proc/$PPID/cmdline; ${nap(7)} & ${nap(7)}`, 1)))
     assert.deepEqual([result.timedOut, result.exitCode], [true, 124])
     // The command prints its parent, the `timeout` that holds it to both: seconds, whatever the machine takes to run it.
-    assert.match(result.stdout, /^timeout -s INT -k 10 1 /)
+    // Only Linux has the /proc that shows it.
+    if (process.platform !== 'darwin') assert.match(result.stdout, /^timeout -s INT -k 10 1 /)
     // The wait for the background sleep has the same delay, and only its length shows it: 11 s with the limit. A tenfold
     // delay is over the bound, and a slow machine has 49 s to spare.
     assert.ok(result.durationMs < 60_000, `the background child was ended after the kill delay: the run took ${result.durationMs} ms`)
