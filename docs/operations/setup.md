@@ -550,11 +550,11 @@ installs that commit instead of the head of `main`.
 
 | Topic | Behaviour |
 | --- | --- |
-| Which machines | Linux on x86_64 or aarch64, with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. |
-| Node | Its own, checked against a SHA-256 sum in the script, in `node/` of the Host home. The machine's Node is not used. |
-| sudo | Only to install a missing git or bubblewrap, and, where Ubuntu's AppArmor restricts user namespaces, to allow them to `/usr/bin/bwrap` alone. It prints the commands and runs them after your `y`; without a terminal it prints them and stops. |
+| Which machines | Linux on x86_64 or aarch64 (macOS is not supported yet), with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. |
+| Node | Its own, checked against a SHA-256 sum in the script, in `node/` of the Host home. The machine's Node is not used. A complete install (`current` and `bin/system`) runs on the Node its launcher names, and none is downloaded. |
+| sudo | Only to install a missing git or bubblewrap, and, where Ubuntu's AppArmor restricts user namespaces, to allow them to `/usr/bin/bwrap` alone. With `apt-get`, it reads the package lists first. It prints the commands and runs them after your `y`; without a terminal it prints them and stops. |
 | What it does not do | It signs in no Account and restores no store. It refuses a home that holds a `state.sqlite` and no install. |
-| Running it again | It finishes what an earlier run left. It never updates or moves an install, replaces a unit file or restarts a serving Host; [update](#update-and-go-back) does the first. |
+| Running it again | It finishes what an earlier run left. It never updates or moves an install, replaces a unit file or restarts a serving Host; [update](#update-and-go-back) does the first. Where the unit file is there, it enables, starts and reloads nothing. If that Host does not answer, it prints `systemctl --user enable --now system-host` and exits 1. Do not run that command when the Host was moved to another machine: two Hosts would run on copies of one store. |
 
 How far it has been run: its tests use stand-ins for systemd, sudo, curl and
 bubblewrap, and one run on an x86_64 machine installed the released code into a

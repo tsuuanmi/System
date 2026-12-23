@@ -26,7 +26,7 @@ EOF
 check_machine() {
   local os version
   os=$(uname -s)
-  [[ $os != Darwin ]] || die "this is macOS, and the Host needs Linux: run this in a Linux virtual machine."
+  [[ $os != Darwin ]] || die "this is macOS, which is not supported yet: the Host needs Linux."
   [[ $os == Linux ]] || die "this is $os, and the Host needs Linux: run this on a Linux machine."
   case $(uname -m) in
     x86_64) ARCH=x64 ;;
@@ -67,7 +67,8 @@ need_packages() {
   command -v git >/dev/null || missing+=(git)
   command -v bwrap >/dev/null || missing+=(bubblewrap)
   if [[ ${#missing[@]} -gt 0 ]]; then
-    if command -v apt-get >/dev/null; then as_root "sudo apt-get install -y ${missing[*]}"
+    # A new image has empty package lists, so apt-get reads them first.
+    if command -v apt-get >/dev/null; then as_root "sudo apt-get update" "sudo apt-get install -y ${missing[*]}"
     elif command -v dnf >/dev/null; then as_root "sudo dnf install -y ${missing[*]}"
     elif command -v pacman >/dev/null; then as_root "sudo pacman -S --needed --noconfirm ${missing[*]}"
     elif command -v zypper >/dev/null; then as_root "sudo zypper --non-interactive install ${missing[*]}"
@@ -83,7 +84,7 @@ need_packages() {
   why=$(namespace_works 2>&1) || die "bubblewrap still cannot make a process namespace (${why:-it exited with an error}); see $SETUP#when-something-fails."
 }
 
-# Step 4: the Host's own Node, unpacked beside its place and renamed, so no half of one is ever used.
+# The Host's own Node, unpacked beside its place and renamed, so no half of one is ever used.
 need_node() {
   NODE_DIR=$HOME_DIR/node/v$NODE_VERSION
   [[ ! -x $NODE_DIR/bin/node ]] || return 0
@@ -100,6 +101,14 @@ need_node() {
   mv "$unpack/$name" "$NODE_DIR"
 }
 
+# The Node of a complete install, as its launcher names it.
+launcher_node() {
+  local line node=''
+  line=$(grep -m1 '^node=' "$HOME_DIR/bin/system") && eval "$line" && [[ -x $node ]] ||
+    die "$HOME_DIR/bin/system names no Node that runs: see $SETUP#when-something-fails."
+  NODE=$node
+}
+
 # Step 5: the first update, run from a clone that is removed again. It finds the origin itself.
 install_release() {
   local clone args=()
@@ -111,18 +120,25 @@ install_release() {
   node "$clone/System/packages/host/bin/host.ts" update "${args[@]}" </dev/null >&2
 }
 
-# Step 7: the unit, unless there is one, then the service.
+host_answers() { timeout 10 "$HOME_DIR/bin/system" host status >/dev/null 2>&1 </dev/null; }
+
+# Step 7: the service. A unit file that is there means enable, start and reload nothing: its Host may have been stopped
+# on purpose. Else linger, then the unit file, written last so that a run cut short before it is finished by the next.
 start_unit() {
   local unit=$HOME/.config/systemd/user/system-host.service path=$PATH
+  LINGER_REFUSED=''
   if [[ -e $unit || -L $unit ]]; then
-    say "$unit is there; it is left as it is."
-  else
-    [[ :$path: == *":$HOME/.local/bin:"* ]] || path=$path:$HOME/.local/bin
-    mkdir -p "${unit%/*}"
-    TEMPORARY+=("$unit.$$")
-    PATH=$path "$HOME_DIR/bin/system" unit >"$unit.$$"
-    mv "$unit.$$" "$unit"
+    say "$unit is there; it is left as it is, and nothing is enabled or started."
+    host_answers || die "the Host does not answer. To start it: systemctl --user enable --now system-host
+Do not run that if the Host was moved to another machine: two Hosts would then run on copies of one store."
+    return
   fi
+  loginctl --no-ask-password enable-linger "$(id -un)" </dev/null || LINGER_REFUSED=1
+  [[ :$path: == *":$HOME/.local/bin:"* ]] || path=$path:$HOME/.local/bin
+  mkdir -p "${unit%/*}"
+  TEMPORARY+=("$unit.$$")
+  PATH=$path "$HOME_DIR/bin/system" unit >"$unit.$$"
+  mv "$unit.$$" "$unit"
   systemctl --user daemon-reload
   systemctl --user enable --now system-host
 }
@@ -186,9 +202,14 @@ main() {
   fi
 
   need_packages
-  need_node
+  # Step 4: a complete install runs on a Node of its own, so nothing is fetched for it.
+  if [[ -n $installed && -x $HOME_DIR/bin/system ]]; then launcher_node
+  else
+    need_node
+    NODE=$NODE_DIR/bin/node
+  fi
   GIVEN_PATH=$PATH
-  export SYSTEM_HOME=$HOME_DIR COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH=$NODE_DIR/bin:$PATH
+  export SYSTEM_HOME=$HOME_DIR COREPACK_ENABLE_DOWNLOAD_PROMPT=0 PATH=${NODE%/*}:$PATH
   [[ -n $installed ]] || install_release
   [[ -x $HOME_DIR/bin/system ]] ||
     die "$HOME_DIR/bin/system is missing: run $NODE_DIR/bin/node $HOME_DIR/current/packages/host/bin/host.ts update, then this again."
@@ -203,8 +224,6 @@ main() {
   fi
 
   start_unit
-  LINGER_REFUSED=''
-  loginctl --no-ask-password enable-linger "$(id -un)" </dev/null || LINGER_REFUSED=1
   await_host
   list_what_is_left
 }

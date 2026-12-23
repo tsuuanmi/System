@@ -9,6 +9,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync,
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { launcherText } from '../src/release.ts'
 import { commit, git } from './fixtures/origin.ts'
 
 const root = resolve(import.meta.dirname, '..', '..', '..')
@@ -58,6 +59,14 @@ function machine(t: TestContext, { node = true } = {}) {
 
 type Machine = ReturnType<typeof machine>
 
+const alive = (pid: number) => {
+  try {
+    return process.kill(pid, 0)
+  } catch {
+    return false
+  }
+}
+
 /** `bash -s -- <args> < install.sh`, detached from any terminal. */
 function install(m: Machine, args: string[] = [], text = script): Promise<{ status: number | null; stdout: string; stderr: string }> {
   const child = spawn('/bin/bash', ['-s', '--', ...args], { env: m.env, cwd: m.dir, detached: true, timeout: 200_000, killSignal: 'SIGKILL' })
@@ -82,7 +91,7 @@ const unitFile = (m: Machine) => join(m.user, '.config', 'systemd', 'user', 'sys
 const current = (m: Machine) => readlinkSync(join(m.home, 'current'))
 const installs = (m: Machine) => readFileSync(join(m.home, 'corepack.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
 
-test('one command installs a serving Host and lists what is left; run again it updates and restarts nothing', { timeout: 300_000 }, async (t) => {
+test('one command installs a serving Host; run again it downloads, updates and restarts nothing, and leaves a stopped Host stopped', { timeout: 300_000 }, async (t) => {
   const m = machine(t)
   const run = await install(m)
   assert.equal(run.status, 0, run.stderr)
@@ -90,7 +99,7 @@ test('one command installs a serving Host and lists what is left; run again it u
   const unit = readFileSync(unitFile(m), 'utf8')
   assert.match(unit, /ExecStart=.*" serve\n/)
   assert.match(unit, new RegExp(`Environment="PATH=.*:${m.user}/\\.local/bin[:"]`))
-  assert.match(m.called(), /systemctl --user daemon-reload\nsystemctl --user enable --now system-host\nloginctl .*enable-linger/)
+  assert.match(m.called(), /loginctl .*enable-linger.*\nsystemctl --user daemon-reload\nsystemctl --user enable --now system-host\n/)
   assert.equal(readlinkSync(join(m.user, '.local', 'bin', 'system')), join(m.home, 'bin', 'system'))
   for (const left of [/claude/i, /gh auth login/, /#add-an-account/, /#add-a-project/, /#connect-a-coordinator/, /#back-up-every-day/, /\.local\/bin.*PATH/, /time zone/i]) assert.match(run.stdout, left)
   const [clone, release] = installs(m)
@@ -101,11 +110,26 @@ test('one command installs a serving Host and lists what is left; run again it u
   writeFileSync(unitFile(m), `${unit}# the person's line\n`)
   const served = readFileSync(join(m.home, 'host.pid'), 'utf8')
   commit(m.origin)
+  // The install is complete and its launcher names its own Node: there is nothing to fetch.
+  rmSync(join(m.home, 'node'), { recursive: true })
+  writeFileSync(join(m.home, 'bin', 'system'), launcherText(m.home, process.execPath))
   const again = await install(m)
   assert.equal(again.status, 0, again.stderr)
+  assert.doesNotMatch(m.called(), /^curl/m)
+  assert.equal(existsSync(join(m.home, 'node')), false)
   assert.equal(current(m), `releases/${m.first}`)
   assert.equal(readFileSync(unitFile(m), 'utf8'), `${unit}# the person's line\n`)
   assert.doesNotMatch(m.called(), /systemctl .*(restart|stop)/)
+  assert.equal(readFileSync(join(m.home, 'host.pid'), 'utf8'), served)
+
+  // Its operator stopped it, as on a machine the Host was moved away from.
+  process.kill(Number(served), 'SIGTERM')
+  while (alive(Number(served))) await new Promise((done) => setTimeout(done, 50))
+  const before = m.called().length
+  const stopped = await install(m)
+  assert.equal(stopped.status, 1, stopped.stderr)
+  assert.match(stopped.stderr, /does not answer[^]*systemctl --user enable --now system-host[^]*moved to another machine/)
+  assert.doesNotMatch(m.called().slice(before), /systemctl .*(enable|start|daemon-reload)|^loginctl/m)
   assert.equal(readFileSync(join(m.home, 'host.pid'), 'utf8'), served)
 })
 
@@ -128,7 +152,7 @@ test('a run after one that ended between the release and the unit finishes witho
 
 test('Darwin, root and a store without an install are refused, and HOME stays as it was', async (t) => {
   const cases: [RegExp, (m: Machine) => void][] = [
-    [/macOS.*Linux virtual machine/, (m) => m.standIn('uname', '[ "$1" = -s ] && echo Darwin || echo arm64')],
+    [/^(?![^]*virtual)[^]*macOS.*not supported yet/, (m) => m.standIn('uname', '[ "$1" = -s ] && echo Darwin || echo arm64')],
     [/root/, (m) => m.standIn('id', 'echo 0')],
     [/state\.sqlite.*setup\.md/, (m) => (mkdirSync(m.home, { recursive: true }), writeFileSync(join(m.home, 'state.sqlite'), 'store'))],
   ]
@@ -171,7 +195,7 @@ test('without a terminal the sudo commands are printed and not run', async (t) =
   bare.env.PATH = bare.bin
   const missing = await install(bare)
   assert.equal(missing.status, 1, missing.stderr)
-  assert.ok(missing.stderr.includes('  sudo apt-get install -y git bubblewrap\n'), missing.stderr)
+  assert.ok(missing.stderr.includes('  sudo apt-get update\n  sudo apt-get install -y git bubblewrap\n'), missing.stderr)
   assert.doesNotMatch(bare.called(), /^(sudo|apt-get)/m)
 })
 
