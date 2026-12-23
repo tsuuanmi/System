@@ -134,6 +134,21 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   const other = await failed('the model exploded')
   assert.deepEqual([other.reason, other.unavailable], ['the model exploded', undefined])
 
+  // The service's failures leave the Task and the Account alone; the last status of the retries says whose a refusal is.
+  for (const [message, unavailable] of [
+    ['Selected model is at capacity. Please try a different model.', 'overloaded'],
+    ["We're currently experiencing high demand, which may cause temporary errors.", 'overloaded'],
+    ['stream disconnected before completion: stream closed before response.completed', 'overloaded'],
+    ['exceeded retry limit, last status: 503 Service Unavailable', 'overloaded'],
+    ['exceeded retry limit, last status: 429 Too Many Requests', 'quota'],
+    ['exceeded retry limit, last status: 401 Unauthorized', 'signed-out'],
+    ['stream disconnected before completion: Incomplete response returned, reason: content_filter', undefined],
+  ] as const) {
+    const result = await failed(message)
+    assert.deepEqual([result.status, result.unavailable], ['failed', unavailable], message)
+    assert.ok(result.reason!.endsWith(message), message)
+  }
+
   const recovered = await run({ mode: 'errorthendone' })
   assert.deepEqual([recovered.status, recovered.summary], ['succeeded', 'recovered'])
 
