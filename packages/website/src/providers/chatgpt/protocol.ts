@@ -181,7 +181,7 @@ export function unavailableForChatStatus(status: number): 'signed-out' | 'quota'
 /** Whether a stream or body error names a usage limit rather than a sign-in fault. */
 export function unavailableForChatError(message: string): 'signed-out' | 'quota' | undefined {
   const lower = message.toLowerCase()
-  if (/usage|rate limit|too many|quota|limit reached|exceeded/.test(lower)) return 'quota'
+  if (/usage|rate limit|too many|quota|limit (?:reached|exceeded)|exceeded [^.]*limit/.test(lower)) return 'quota'
   if (/token_expired|token_invalidated|unauthorized|not signed|deactivated|forbidden/.test(lower)) return 'signed-out'
   return undefined
 }

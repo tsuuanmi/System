@@ -262,7 +262,7 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime },
     send({ id: 1, method: 'account/rateLimits/read' })
     const reply = await answer(1)
     if (reply.error) {
-      const kind = vendorFailure(String(reply.error.message ?? ''))
+      const kind = vendorFailure(String(reply.error.message ?? ''), 'codex')
       return kind === 'quota' || kind === 'signed-out' ? { unavailable: kind } : {}
     }
     const windows = readWindows(reply.result)
@@ -316,9 +316,9 @@ async function turnOf(config: Settled, deps: { subprocess: SubprocessRuntime }, 
   const status = outcome.signal ? `was killed by ${outcome.signal}` : `exited with status ${outcome.exitCode}`
   const ended = clip(`${config.command} ${exited ? status : 'completed no turn'}${stderr ? `: ${stderr.slice(-300)}` : ''}`)
   if (parsed.failure !== undefined) {
-    const kind = vendorFailure(parsed.failure)
-    // Out of quota or signed out is about the login, not the Task: the controller may ask another Worker.
-    const unavailable = kind === 'quota' || kind === 'signed-out' ? { unavailable: kind } : {}
+    const kind = vendorFailure(parsed.failure, 'codex')
+    // Out of quota, signed out or overloaded is not about the Task: the controller may ask another Worker.
+    const unavailable = kind === 'quota' || kind === 'signed-out' || kind === 'overloaded' ? { unavailable: kind } : {}
     return { ...kept, ...unavailable, failure: clip(kind ? `${vendorPhrase(kind, 'codex')}: ${parsed.failure}` : parsed.failure) }
   }
   if (parsed.turns === 0) return { ...kept, failure: ended }

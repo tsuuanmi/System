@@ -1,7 +1,7 @@
 /**
  * THE VENDOR-TEXT EXCEPTION. Where a vendor CLI (Claude Code, Codex) offers no machine-readable error (a code, an HTTP status, a typed
  * event) its message is read here, and nowhere else; a reword by the vendor is fixed in this one file. The result is a
- * phrase for the Attempt's reason and, for a quota or a sign-out, the `unavailable` of the `WorkerResult`.
+ * phrase for the Attempt's reason and, for a quota, a sign-out or an overload, the `unavailable` of the `WorkerResult`.
  */
 
 /**
@@ -25,20 +25,28 @@ const TOOLCHAIN =
 /** The CLI refused the model name it was given. */
 const ADAPTER = /invalid model selection/i
 
-export type VendorFailure = 'quota' | 'signed-out' | 'toolchain' | 'adapter'
+/**
+ * Codex's words for a service that is overloaded, down or cut the connection: it reports no HTTP status of its own. An
+ * incomplete response (a content filter, an output limit) is about the Task. Claude Code is not read for these: its row has the status of a 5xx.
+ */
+const CODEX_OVERLOADED =
+  /selected model is at capacity|we['’]re currently experiencing high demand|stream disconnected before completion(?!.*incomplete response returned)|(?:exceeded retry limit, last status:?|unexpected status) 5\d\d\b|^connection failed:|^request timed out$|^error while reading the server response:/is
+
+export type VendorFailure = 'quota' | 'signed-out' | 'overloaded' | 'toolchain' | 'adapter'
+
+/** The CLIs whose failures are read here. */
+export type Cli = 'claude' | 'codex'
 
 /** The kind of failure a CLI message states, or undefined when it names none of them. */
-export function vendorFailure(text: string | undefined): VendorFailure | undefined {
+export function vendorFailure(text: string | undefined, cli?: Cli): VendorFailure | undefined {
   const message = text ?? ''
   if (QUOTA_LIMITED.test(message)) return 'quota'
   if (SIGNED_OUT.test(message)) return 'signed-out'
+  if (cli === 'codex' && CODEX_OVERLOADED.test(message)) return 'overloaded'
   if (TOOLCHAIN.test(message)) return 'toolchain'
   if (ADAPTER.test(message)) return 'adapter'
   return undefined
 }
-
-/** The CLIs whose failures are read here. */
-export type Cli = 'claude' | 'codex'
 
 const CLI_NAME: Record<Cli, string> = { claude: 'Claude Code', codex: 'Codex' }
 const SIGN_IN: Record<Cli, string> = { claude: 'run `claude` and log in', codex: 'run `codex login --device-auth` with the Account\'s CODEX_HOME' }
@@ -48,6 +56,7 @@ export function vendorPhrase(kind: VendorFailure, cli: Cli): string {
   const name = CLI_NAME[cli]
   if (kind === 'quota') return `${name} is out of quota or rate limited`
   if (kind === 'signed-out') return `${name} is signed out (${SIGN_IN[cli]})`
+  if (kind === 'overloaded') return `${name} is overloaded or down`
   if (kind === 'toolchain') return 'the sandbox lacks a toolchain the repository needs'
   return `${name} refused the model name`
 }
