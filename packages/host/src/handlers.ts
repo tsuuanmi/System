@@ -6,15 +6,19 @@ import type {} from '@system/artifacts'
 import type {} from '@system/work'
 import type {} from '@system/schedule'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
-import { status } from './status.ts'
+import { itemState, status } from './status.ts'
+import { addItem, changeItem, type Edited } from './todo-edit.ts'
 
 /** `root` is the directory the Host's code runs from: a checkout, or a release of the install. */
 export function handlers(ctx: Context, root: string, settings: () => NonNullable<Result<'host.status'>['settings']>): Handlers {
   const { work, artifacts } = ctx
   const loader = () => ctx.get('loader') as LoaderView | undefined
+  const stated = async (project: string, { item, ...edited }: Edited) => ({ ...edited, item: { ...item, ...(await itemState(work.facts(), project, item)) } })
   return {
     status: ({ hours }) => status({ home: hostHome(), root, readiness: readiness(loader()), sandbox: sandboxes(loader()), settings: settings(), schedules: ctx.get('schedule')?.status() ?? [], work }, hours),
     'host.status': () => ({ ...readiness(loader()), root, pid: process.pid, works: work.counts(), schedules: ctx.get('schedule')?.status() ?? [], settings: settings(), ...work.capacity() }),
+    'todo.add': (params) => stated(params.project, addItem(hostHome(), params)),
+    'todo.change': (params) => stated(params.project, changeItem(hostHome(), params)),
     'work.submit': (params) => work.submit(params),
     'work.publish': ({ work: id }) => work.publish(id),
     'work.show': async ({ work: id }) => {
