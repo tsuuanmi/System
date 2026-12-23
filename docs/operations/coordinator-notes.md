@@ -30,7 +30,8 @@ Two files stand beside them:
 
 - **`TODO.yml`** is the one list of the work, in order of priority, in
   [a form the Host reads](#the-list-of-the-work). Change it when work appears or
-  changes its place. `HANDOFF.md` points to it and does not repeat it.
+  changes its place, by [one call](#change-the-list). `HANDOFF.md` points to it
+  and does not repeat it.
 - **`HANDOFF-history.md`** takes the older entries. When `HANDOFF.md` grows past
   about a page, move them there. A new session need not read it, so an answer of
   the operator that still holds, such as a refused workspace or Account, stays in
@@ -63,7 +64,8 @@ The rules for all the notes:
 
 `TODO.yml` says what the work is, and [`status`](../../packages/api/README.md#the-status)
 says how each item stands: its state follows from its Works and pull requests, so
-nobody writes one. The Host reads the file at each call and never writes it.
+nobody writes one. The Host reads the file at each call, keeps no copy, and writes
+it only when a Coordinator [asks for a change](#change-the-list).
 
 | Field of an item | Holds |
 | --- | --- |
@@ -111,6 +113,32 @@ An item is shown for 7 days after its last merge or the start (UTC) of its `done
 date, whichever is later (with a `done` date, also after its last Work failed or was
 not published), and then only counted. Remove it from the file when you no longer want
 it counted.
+
+### Change the list
+
+`todo_add` and `todo_change` ([what they take](../../packages/api/README.md#the-operations-of-the-work-list))
+change one item in one call; `system help todo add` lists the flags.
+
+```sh
+system todo add --project <name> --id csv-export --title "Exports open in a spreadsheet" --when now
+system todo change --project <name> --id csv-export --waiting "Which separator?"
+system todo change --project <name> --id csv-export --waiting "" --before <another id>
+system todo change --project <name> --id csv-export --remove true
+```
+
+- The file must be there: without any work it is the line `items: []`
+  ([Begin in a project](#begin-in-a-project)).
+- Everything that is not of the item stays byte for byte, except an empty line beside
+  its place, and an edit by hand made before the call is kept.
+- A comment directly above an item is of that item, as is one directly under it that is
+  farther in than its `-`: it moves and is deleted with it. Leave an empty line around
+  a comment that is of several. One inside an item is lost with the field it stands in,
+  when that is changed; in an item in braces, `{ ... }`, all are, when any field is.
+- A call cannot change a list whose items are written in brackets, `[{ ... }]`, and
+  refuses a change that would break an item, as where one uses the anchor of
+  another. It says so; change that by hand.
+- The Host runs no git in its home. Commit the file as the other notes, where the
+  home is [under version control](setup.md#keep-the-host-home-under-version-control).
 
 ## Which directory
 

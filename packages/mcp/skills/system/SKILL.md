@@ -55,10 +55,15 @@ also when nothing is asked.
 
 `todo` is the board: what each Project lists in `TODO.yml` as to do, in progress, waiting or done, and `because`
 says what that rests on. **Never write a state**, in the file or elsewhere: it follows from the Works and pull
-requests of the item. Write the items, and `waiting`, `doing` or `done` only for what the Host cannot see. What
-`todo.unlisted` names belongs to no item: add its Work ID to `works` or its number to `pulls` of one, or a new item.
+requests of the item. Give `waiting`, `doing` or `done` only for what the Host cannot see. What `todo.unlisted` names
+belongs to no item: add its Work ID to `works` or its number to `pulls` of one, or a new item.
 
-Owner: `packages/api/README.md`, "The status", and `docs/operations/coordinator-notes.md`, "The list of the work".
+Change the list with one call, not by hand: `todo_add` adds an item, and `todo_change` sets its fields (an empty value
+removes one), moves it with `before` or `after`, or deletes it with `remove`. `works` and `pulls` are given whole, with
+the ones already there. Then commit `TODO.yml`, as the other notes, where the Host home is kept in git: the Host does not.
+
+Owner: `packages/api/README.md`, "The status" and "The operations of the work list", and
+`docs/operations/coordinator-notes.md`, "The list of the work".
 
 ## Look something up
 

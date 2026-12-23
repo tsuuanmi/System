@@ -1,7 +1,7 @@
 /** What `status` makes of more than a test can carry through a Host: the Works are records folded as the Host folds them. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -9,6 +9,7 @@ import { operations } from '@system/api'
 import { fold, recordSchema } from '../../work/src/record.ts'
 import { updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { status, type Sources } from '../src/status.ts'
+import { addItem, changeItem } from '../src/todo-edit.ts'
 
 const HOUR = 3_600_000
 const commit = 'c'.repeat(40)
@@ -60,7 +61,7 @@ function githubOf(t: TestContext, home: string, state: object): string {
   process.env.FAKE_GH_STATE = github
   return github
 }
-function todo(home: string, project: string, text: string): void {
+function todo(home: string, project: string, text: string | Buffer): void {
   mkdirSync(join(home, 'projects', project), { recursive: true })
   writeFileSync(join(home, 'projects', project, 'TODO.yml'), text)
 }
@@ -360,5 +361,109 @@ test('a TODO.yml that cannot be used is unknown with the path of what is wrong, 
     assert.equal(listOf(answer).list, undefined)
     assert.deepEqual(listOf(answer, 'bare'), { project: 'bare', none: true })
     assert.equal(answer.ended.submitted.succeeded, 1)
+  }
+})
+
+test('an edit of the list changes the lines of its item alone: comments, folded and quoted texts, field order and long lines of the others stay byte for byte, and a form it cannot keep is refused', (t) => {
+  const { home } = sourcesOf(t, [])
+  const read = () => readFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'utf8')
+  const add = (fields: object) => addItem(home, operations['todo.add'].params.parse({ project: 'repo', ...fields }))
+  const change = (fields: object) => changeItem(home, operations['todo.change'].params.parse({ project: 'repo', ...fields }))
+  const head = '# Việc của dự án, theo thứ tự.\nitems:\n'
+  const folded = `  # The operator, 2026-12-20: "làm trước Tết"
+  - when: now   # field order is ours
+    id: folded
+    title: >-
+      Một việc dài
+      trên hai dòng
+    note: "Anh nói: \\"đừng # xoá\\" ${'rất dài '.repeat(40)}"
+    # still of folded
+`
+  const section = '\n  # ---- Later ----\n\n'
+  const quoted = `  - {title: 'Chữ ''trích'': có dấu', id: quoted, when: later} # flow\n`
+  const literal = '  # about literal\n  -\n    id: literal\n    title: L\n    when: later\n    waiting: Why? # asked twice\n    works:\n      - w-0000000000000001 # by hand\n    note: |\n      # no comment\n\n        kept\n'
+  const end = '\n# the end\n'
+  todo(home, 'repo', head + folded + section + quoted + literal + end)
+
+  add({ id: 'new', title: 'Hỏi: "ai?" # hôm nay', when: 'now', note: 'one\n\n # two\n' })
+  const added = '  - id: new\n    title: \'Hỏi: "ai?" # hôm nay\'\n    when: now\n    note: |\n      one\n\n       # two\n'
+  assert.equal(read(), head + folded + added + section + quoted + literal + end, 'after the last item with the same when')
+  change({ id: 'new', remove: true })
+  assert.equal(read(), head + folded + section + quoted + literal + end)
+
+  // Each field is set where it stands, added after the others, or removed; what is beside it stays.
+  change({ id: 'literal', waiting: 'One?\nTwo?' })
+  assert.ok(read().includes('    waiting: "One?\\nTwo?" # asked twice\n'))
+  change({ id: 'literal', waiting: '', doing: 'By hand', works: ['w-0000000000000002'], pulls: [3], more: true, title: 'Dài '.repeat(60) })
+  const changed = `  # about literal\n  -\n    id: literal\n    title: ${'Dài '.repeat(60).trim()}\n    when: later\n    works: [w-0000000000000002] # by hand\n    note: |\n      # no comment\n\n        kept\n    pulls: [3]\n    doing: By hand\n    more: true\n`
+  assert.equal(read(), head + folded + section + quoted + changed + end)
+  change({ id: 'folded', when: 'soon', note: '' })
+  const shorter = folded.replace('when: now ', 'when: soon ').replace(/ {4}note: .*\n/, '')
+  assert.equal(read(), head + shorter + section + quoted + changed + end)
+  change({ id: 'quoted', done: '2026-12-23' })
+  const done = `  - { title: "Chữ 'trích': có dấu", id: quoted, when: later, done: "2026-12-23" } # flow\n`
+  assert.equal(read(), head + shorter + section + done + changed + end)
+
+  // An item takes the comment directly above it along; a comment with an empty line under it stays.
+  change({ id: 'literal', before: 'folded' })
+  assert.equal(read(), head + changed + '\n' + shorter + section + done + end)
+  change({ id: 'literal', after: 'quoted' })
+  assert.equal(read(), head + shorter + section + done + '\n' + changed + end)
+  add({ id: 'last', title: 'L', when: 'never' })
+  change({ id: 'last', remove: true })
+  assert.equal(read(), head + shorter + section + done + '\n' + changed + end)
+
+  // The list may be empty, and end without a line break or with those of Windows.
+  todo(home, 'repo', 'items: [] # none\r\n# end')
+  add({ id: '123', title: 'null', when: 'now' })
+  assert.equal(read(), 'items: # none\r\n  - id: "123"\r\n    title: "null"\r\n    when: now\r\n# end\r\n')
+  change({ id: '123', remove: true })
+  assert.equal(read(), 'items: [] # none\r\n# end\r\n')
+
+  // A comment that an empty line parts from the items is of none: whatever is added, moved and removed around it, also until the list is empty, it stays where it is.
+  const plain = (id: string, mark = '  ') => `${mark}- id: ${id}\n${mark}  title: T\n${mark}  when: now\n`
+  const steps = [
+    () => add({ id: 'n', title: 'T', when: 'now' }), () => change({ id: 'b', after: 'a' }), () => change({ id: 'b', before: 'a' }),
+    ...['b', 'a', 'n'].map((id) => () => change({ id, remove: true })),
+  ]
+  for (const eol of ['\n', '\r\n']) for (const mark of ['', '  ']) for (const far of ['  ', '      ']) {
+    const parts = [`${far}# One\n\n${far}# Two\n\n`, plain('a', mark), `\n${far}# Three\n\n`, plain('b', mark), `\n${far}# Four\n`]
+    for (const first of steps) for (const second of steps) {
+      todo(home, 'repo', `items:\n${parts.join('')}`.replaceAll('\n', eol))
+      for (const step of [first, second, ...steps.slice(3), steps[0]!]) try { step() } catch (error) { assert.equal((error as { code: string }).code, step === steps[0] ? 'refused' : 'not_found') }
+      assert.deepEqual([...read().matchAll(/# (\w+)|- id: (\w)/g)].map(([, comment, id]) => comment ?? id).filter((one) => one !== 'n'), ['One', 'Two', 'Three', 'Four'])
+      change({ id: 'n', remove: true })
+      assert.equal(read().match(/#/g)!.length, 4)
+    }
+  }
+  todo(home, 'repo', 'items:\n  # Of the list:\n  [] # none\n      # under\n')
+  add({ id: 'c', title: 'T', when: 'now' })
+  assert.equal(read(), `items:\n  # Of the list:\n  # none\n\n${plain('c')}\n      # under\n`)
+  change({ id: 'c', remove: true })
+  assert.equal(read(), 'items:\n  # Of the list:\n  # none\n\n  []\n\n      # under\n')
+  todo(home, 'repo', 'items:\n  # Of the list\n  []\n')
+  add({ id: 'c', title: 'T', when: 'now' })
+  assert.equal(read(), `items:\n  # Of the list\n\n${plain('c')}`)
+  // Such a text would be written in a form that no field can follow.
+  add({ id: 'd', title: 'T', when: 'now', note: 'x\n\n' })
+  change({ id: 'd', waiting: 'Why?' })
+
+  // An empty line between all items stands beside a new one too.
+  const one = (id: string) => `  - id: ${id}\n    title: T\n    when: now\n`
+  todo(home, 'repo', `items:\n${one('a').replace('- ', '- doing: X\n    ')}\n${one('b')}`)
+  change({ id: 'a', doing: '' })
+  add({ id: 'd', title: 'T', when: 'now' })
+  add({ id: 'c', title: 'T', when: 'now', before: 'd' })
+  assert.equal(read(), `items:\n${['a', 'b', 'c', 'd'].map(one).join('\n')}`)
+
+  for (const [text, why] of [
+    ['items: [{ id: a, title: T, when: now }]\n', /TODO\.yml: items is written in brackets/],
+    // Without `a` the title of `c` would silently be that of `b`.
+    ['items:\n  - { id: b, title: &t B, when: now }\n  - { id: a, title: &t A, when: now }\n  - { id: c, title: *t, when: now }\n', /TODO\.yml .* by hand/],
+    [Buffer.from('items: [] # Vi\xeat\n', 'latin1'), /TODO\.yml is not UTF-8/],
+  ] as const) {
+    todo(home, 'repo', text)
+    assert.throws(() => change({ id: 'a', remove: true }), why)
+    assert.deepEqual(readFileSync(join(home, 'projects', 'repo', 'TODO.yml')), Buffer.from(text))
   }
 })

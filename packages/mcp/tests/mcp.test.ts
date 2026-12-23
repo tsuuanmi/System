@@ -15,6 +15,8 @@ const base = { repository: '/repo', commit: SHA, tree: SHA }
 const handlers: Handlers = {
   status: () => { throw new ApiError('refused', 'not asked here') },
   'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
+  'todo.add': () => { throw new ApiError('refused', 'not asked here') },
+  'todo.change': () => { throw new ApiError('refused', 'not asked here') },
   'work.submit': () => ({ work: 'work:1', status: 'running', base, key: 'k', duplicate: false }),
   'work.show': ({ work }) => {
     throw new ApiError('not_found', `no Work ${work}`)

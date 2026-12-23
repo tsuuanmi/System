@@ -9,7 +9,7 @@ import { git } from '@system/git'
 import { countingWindows, destinationRepository, failureClass, openPullRequests, pullRequestStates, type Facts, type PullRequestState, type WorkService } from '@system/work'
 import type { Readiness } from './index.ts'
 import { inRelease } from './release.ts'
-import { linkedTo, nameOf, readList, runs, stateOf, type Lookup, type Stated } from './todo.ts'
+import { linkedTo, nameOf, readList, runs, stateOf, type Item, type Linked, type Lookup, type Stated } from './todo.ts'
 
 type Status = Result<'status'>
 type Work = Facts['works'][number]
@@ -227,20 +227,37 @@ async function containsOf(root: string): Promise<(repository: string, commit: st
   }
 }
 
+const oldestFirst = ({ works }: Facts) => works.toSorted((a, b) => Date.parse(a.view.admittedAt) - Date.parse(b.view.admittedAt))
+/** Where the pull request numbers of a list count; without a destination, a text that names the Project. */
+const repositoryOf = (destinations: Awaited<ReturnType<typeof destinationsOf>>, project: string) => destinations.get(project)?.repository ?? `the Project ${project}, which has no destination,`
+const wantedOf = (pulls: Linked['pulls']) => {
+  const wanted = new Map<string, Set<number>>()
+  for (const { repository, number } of pulls) wanted.set(repository, (wanted.get(repository) ?? new Set()).add(number))
+  return wanted
+}
+
+/** The state of one item, as `status` gives it. The git host is asked only when the item has pull requests. */
+export async function itemState(facts: Facts, project: string, item: Item): Promise<Pick<Stated, 'state' | 'because'>> {
+  const destinations = await destinationsOf(facts.projects.filter(({ name }) => name === project))
+  const repository = repositoryOf(destinations, project)
+  const linked = linkedTo(item, project, oldestFirst(facts), repository)
+  const { lookup } = await gitHostOf(linked.pulls.length === 0 ? new Map() : destinations, wantedOf(linked.pulls))
+  const { state, because } = stateOf(item, linked, repository, lookup)
+  return { state, because }
+}
+
 /** The work each Project lists, with the states that follow from its Works and pull requests, and what no list names. */
 async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promise<Pick<Status, 'pullRequests' | 'todo'>> {
   const destinations = await destinationsOf(facts.projects)
-  const works = facts.works.toSorted((a, b) => Date.parse(a.view.admittedAt) - Date.parse(b.view.admittedAt))
+  const works = oldestFirst(facts)
   const { names, unknown } = projectsOf(home, facts.projects, 'TODO.yml')
   const lists = names.map((project) => {
     const read = readList(home, project)
-    const repository = destinations.get(project)?.repository ?? `the Project ${project}, which has no destination,`
+    const repository = repositoryOf(destinations, project)
     return { project, repository, ...('items' in read ? { items: read.items.map((item) => ({ item, linked: linkedTo(item, project, works, repository) })) } : read) }
   })
   const linked = lists.flatMap((one) => ('items' in one ? one.items.map((item) => item.linked) : []))
-  const wanted = new Map<string, Set<number>>()
-  for (const { repository, number } of linked.flatMap(({ pulls }) => pulls)) wanted.set(repository, (wanted.get(repository) ?? new Set()).add(number))
-  const [host, contains] = await Promise.all([gitHostOf(destinations, wanted), linked.some(({ pulls }) => pulls.length > 0) ? containsOf(root) : () => 'unknown' as const])
+  const [host, contains] = await Promise.all([gitHostOf(destinations, wantedOf(linked.flatMap(({ pulls }) => pulls))), linked.some(({ pulls }) => pulls.length > 0) ? containsOf(root) : () => 'unknown' as const])
 
   const releasedOf = ({ merged }: Stated): { released?: 'yes' | 'no' | 'unknown' } => {
     if (!merged?.length) return {}
