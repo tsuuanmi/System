@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import test from 'node:test'
 import { operations } from '@system/api'
 import type { Facts } from '@system/work'
-import { listResearch, showResearch, type Fields, type Handled, type Store } from '../src/results.ts'
+import { listResearch, readResult, showResearch, type Fields, type Handled, type Store } from '../src/results.ts'
 
 type Work = Facts['works'][number]
 
@@ -58,6 +58,38 @@ const texts = new Map([
   ['full', FULL],
   ['plain', `${'Ký tự '.repeat(100)}\n\n## Findings\n\nThe answer suggests no change.`],
   ['short', 'Yes.\n\n## Why\n\nIt fits.'],
+  ['shapes', `Take it.
+
+**Evidence: partly found.** \`cost\` is missing.
+
+>
+
+A stray mark is numbered too.
+
+> Words on the page.
+
+> Words nobody has.
+
+## 3. Findings
+
+Two changes follow:
+
+1. Do the first.
+2. Left out: a statement, as no citation check lists its passage as found ([r:9]).
+
+### Do the second
+
+It is cheap.
+
+## Annex
+
+- Not a finding.
+
+---
+Citation check (citations, version 5) of step quotations, sha256 ab: fail
+- found: [quotations:2] "Words on the page."
+- not found: [quotations:3] "Words nobody has."`],
+  ['words', 'Find it, in plain words.'],
   ['task', JSON.stringify({ title: 'Which number first?', goal: 'Find it.', decides: 'The status line.', evidence: 'A document.' })],
 ])
 const artifacts = { readText: async (id: string) => (texts.has(id) ? { id, kind: 'text', bytes: 0, offset: 0, text: texts.get(id)!, more: false } : undefined) }
@@ -120,6 +152,17 @@ test('research.show gives each field of a result, and each passage with its sour
   const failed = await showResearch(works, artifacts, store, 'w-4')
   assert.deepEqual([failed.reason, failed.conclusion, failed.findings, failed.citations], ['no Worker is left', undefined, [], []])
   assert.equal((await showResearch([work('w-6', 6, { result: 'short' })], artifacts, store, 'w-6')).conclusion, 'Yes.', 'without a line of evidence the first section ends it')
+  const shapes = work('w-7', 7, { result: 'shapes' })
+  shapes.view.task = 'words'
+  delete (shapes.events[0] as { workflow: { task?: object } }).workflow.task
+  const { question, conclusion, evidence, missing, findings, citations } = await showResearch([shapes], artifacts, keeping(), 'w-7')
+  assert.deepEqual([question, conclusion, evidence, missing], [{}, 'Take it.', 'partly found', '`cost` is missing.'], 'an old Task is plain text')
+  assert.deepEqual(findings, ['Do the first.', 'Do the second It is cheap.'], 'no introduction, no notice of the Host, nothing of the next section')
+  assert.deepEqual(citations.map(({ quote, state }) => [quote, state]), [['Words on the page.', 'found'], ['Words nobody has.', 'not found']])
+  for (const line of ['Evidence: **not found**', '`Evidence:` `not found`', '**Evidence**: Not found —', '**Evidence:** **not found**.']) {
+    const read = readResult(`Use A.\n\n${line}`)
+    assert.deepEqual([read.conclusion, read.evidence, read.missing], ['Use A.', 'not found', undefined], line)
+  }
   await assert.rejects(showResearch(works, artifacts, store, 'w-3'), /refused|not research/)
   await assert.rejects(showResearch(works, artifacts, store, 'w-9'), /holds no Work w-9/)
 })

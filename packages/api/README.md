@@ -96,7 +96,7 @@ parsed. In code, `everyWork` follows the pages for a
 caller that needs every Work.
 
 `research.list` pages the same way, 20 at a time without a `limit` and at most 100.
-Send the same filters with `after`: the ID must be of a result that fits them.
+Send the same filters with `after`: the ID must be of a result that fits them, `text` aside.
 
 ### A research result
 
@@ -111,8 +111,8 @@ Work, whenever it ended. The final text itself is the Artifact
 | `answeredBy` | The Workers whose report steps succeeded. |
 | `conclusion` | The prose before the `Evidence:` line or the first section. The list cuts it to 400 characters. |
 | `evidence`, `missing` | The `Evidence:` line of the synthesis: `found`, `partly found` or `not found`, and what it says beside. Absent when the text has no such line in English. |
-| `findings` | The items of the last section headed `Findings`. They are a Worker's proposals, not facts. A sentence that nothing should change counts as one. |
-| `citations` | One for each passage of a quotation, in order: `quote`, `source` and `state`, which is what the last citation check says: `found`, `not found`, `not opened` (with the `reason`), or `unchecked` where it does not number the passage. `found` says that the words are on the page, not that the claim follows from them. |
+| `findings` | The items of the last section headed `Findings`. They are a Worker's proposals, not facts. A sentence that nothing should change counts as one; a statement that the Host left out does not. |
+| `citations` | One for each passage of a quotation, in order: `quote`, `source` and `state`, which is what the last citation check says: `found`, `not found`, `not opened` (with the `reason`), or `unchecked` where it does not name the passage, as in the checks up to version 4 of `citations`. `found` says that the words are on the page, not that the claim follows from them. |
 | `handled`, `overdue` | The mark `research.change` recorded; or, on a result that succeeded and has none, that it has waited longer than the row's `overdueDays`. |
 
 ### The status
