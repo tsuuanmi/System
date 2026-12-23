@@ -193,6 +193,9 @@ test('a refused login, no reply, a failed command and a refused request end the 
     ['408', { unavailable: 'overloaded', reason: /gateway status=408/, commands: ['session-start', 'send', 'session-delete'] }],
     ['409', { unavailable: 'overloaded', reason: /gateway status=409/, commands: ['session-start', 'send', 'session-delete'] }],
     ['429', { unavailable: 'quota', reason: /gateway status=429/, commands: ['session-start', 'send', 'session-delete'] }],
+    ['upgrade-429', { unavailable: 'overloaded', reason: /refused the WebSocket connection \(HTTP 429\)/, commands: ['session-start', 'send', 'session-delete'] }],
+    ['upgrade-401', { unavailable: 'signed-out', commands: ['session-start', 'send', 'session-delete'] }],
+    ['upgrade-403', { unavailable: 'signed-out', commands: ['session-start', 'send', 'session-delete'] }],
     ['refused', { reason: /gateway status=400/, commands: ['session-start', 'send', 'session-delete'] }],
     ['usage', { reason: /unrecognized arguments/, commands: ['session-start', 'send', 'session-delete'] }],
   ] as const) {
