@@ -4,16 +4,15 @@
  * limits of the case and puts the table before the report.
  */
 import type { SubprocessHandle, SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { addWorktree, git, removeWorktree, type GitTree } from '@system/git'
+import { addWorktree, git, type GitTree } from '@system/git'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
 import { ATTEMPT_ENV, exitStatus, inNamespace, probeNamespace, settleAttempt } from '@system/work/processes'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdirSync } from 'node:fs'
 import { join, sep } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { parse } from 'yaml'
 import { z } from 'zod'
-import { unlock } from './checks.ts'
+import { makeScratch, removeScratch, settleScratch } from './scratch.ts'
 
 const line = z.string().regex(/^[^\r\n]*\S[^\r\n]*$/, 'expected one line of text')
 const caseSchema = z.object({
@@ -135,29 +134,6 @@ function environment(step: 'measure' | 'faults', scratch: string, since: string,
   }
 }
 
-/** The scratch directory of an Attempt, named by it so that a later Host finds it. */
-const scratchOf = (attempt: string) => join(tmpdir(), `system-case-${attempt}`)
-
-/** Remove what an Attempt left: its checkout, with the registration in the repository it names, and its scratch directory. */
-async function removeScratch(attempt: string): Promise<void> {
-  const scratch = scratchOf(attempt)
-  if (!existsSync(scratch)) return
-  unlock(scratch, gitEnv(attempt))
-  // The files first: git does not remove a registration whose checkout is there and damaged.
-  rmSync(join(scratch, 'work'), { recursive: true, force: true })
-  const named = join(scratch, 'repository')
-  if (existsSync(named)) await removeWorktree(readFileSync(named, 'utf8'), join(scratch, 'work'), gitEnv(attempt))
-  // The directory last: it is what a later Host starts from.
-  rmSync(scratch, { recursive: true, force: true })
-}
-
-/** End what an earlier Host left of an Attempt. What cannot be removed is reported and does not keep the Attempt. */
-async function settle(attempt: string): Promise<boolean> {
-  if (!(await settleAttempt(attempt))) return false
-  await removeScratch(attempt).catch(error => process.stderr.write(`engineering: removing ${scratchOf(attempt)}: ${message(error)}\n`))
-  return true
-}
-
 /** End a command and what it started: by the Attempt's mark, also outside its process group, then in what the subprocess service follows. */
 async function end(handle: SubprocessHandle, attempt: string): Promise<boolean> {
   let settled = await settleAttempt(attempt)
@@ -171,11 +147,9 @@ async function end(handle: SubprocessHandle, attempt: string): Promise<boolean> 
 
 async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 'measure' | 'faults', request: WorkerRequest): Promise<WorkerResult> {
   const { base, found, since, until } = await readSubject(request)
-  const scratch = scratchOf(request.attempt)
+  const scratch = makeScratch('case', request.attempt, base.repository)
   const worktree = join(scratch, 'work')
-  mkdirSync(scratch, { mode: 0o700 })
   try {
-    writeFileSync(join(scratch, 'repository'), base.repository)
     for (const name of ['home', 'tmp']) mkdirSync(join(scratch, name))
     await addWorktree(base.repository, worktree, base.commit, gitEnv(request.attempt))
     // Without it bubblewrap itself would fail as the command, and its exit status would be read as the command's.
@@ -208,7 +182,7 @@ async function runCommand(subprocess: SubprocessRuntime, limitMs: number, step: 
       ...measurements(found.limits, stdout, failure), stdout: stdout.slice(-TAIL_CHARS), stderr: stderr.slice(-TAIL_CHARS),
     }, undefined, 2) }
   } finally {
-    await removeScratch(request.attempt)
+    await removeScratch('case', request.attempt, base.repository)
   }
 }
 
@@ -259,7 +233,7 @@ async function judge(request: WorkerRequest): Promise<WorkerResult> {
 export function engineeringWorkers(subprocess: SubprocessRuntime, limitMs = COMMAND_MS): Worker[] {
   return (['measure', 'faults', 'verdict'] as const).map(mode => ({
     ref: `engineering/${mode}`, runtime: 'engineering', capabilities: [`engineering.${mode}`, 'tier.economy', 'tier.standard', 'tier.frontier'],
-    settle,
+    settle: attempt => settleScratch('case', attempt),
     async run(request) {
       try {
         request.signal.throwIfAborted()

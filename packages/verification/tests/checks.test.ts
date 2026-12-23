@@ -33,7 +33,7 @@ after(async () => {
 const check = (run: string, timeoutSeconds = 60): Check => ({ name: 'unit', run, timeoutSeconds })
 /** A runner with the sandbox on: what these tests are about. It is off unless the row says otherwise. */
 const runner = (config: Record<string, unknown> = {}, deps: Record<string, number> = {}) => checkRunner({ sandbox: true, ...config }, { subprocess: tree.subprocess, ...deps })
-const request = (subject: CheckRequest['subject'], c: Check, signal = new AbortController().signal): CheckRequest => ({ work: 'w-1', attempt: 'a-1', subject, check: c, signal })
+const request = (subject: CheckRequest['subject'], c: Check, signal = new AbortController().signal, attempt = 'a-1'): CheckRequest => ({ work: 'w-1', attempt, subject, check: c, signal })
 const scratches = () => readdirSync(tmp).filter((name) => name.startsWith('system-check-'))
 const worktrees = async (repository: string) => (await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').filter((l) => l.startsWith('worktree '))
 
@@ -101,8 +101,11 @@ test('a command that outlives its limit times out, with the limit and the kill d
   }
 })
 
-test('an abort during the run stops the command, rejects and cleans up; with the sandbox off the command may clean up first', async (t) => {
+test("an abort during the run stops the command, rejects and cleans up; with the sandbox off the command may clean up first, and the operator's home holds nothing of the run at any time", async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const saved = process.env.HOME
+  const home = (process.env.HOME = mkdtempSync(join(tmp, 'operator-home-')))
+  t.after(() => (process.env.HOME = saved))
   // A systemd scope sends the command the TERM itself; without one it gets the interrupt of the runner.
   const cleaned = join(tmp, 'cleaned')
   const LIMIT_S = 120
@@ -111,14 +114,33 @@ test('an abort during the run stops the command, rejects and cleans up; with the
     const pending = runner({ sandbox }).run(request(trees[0]!, check(`trap 'sleep 1; touch ${cleaned}; exit 1' INT TERM; ${nap(8)} & ${nap(8)}`, LIMIT_S), controller.signal))
     // The command set its trap before the sleeps, so both of them say that it runs.
     while (running(nap(8)) < 2) await delay(20, undefined, { signal: t.signal })
+    // Whatever ends the run, also a kill that leaves it no time to clean up, there is nothing in the home to leave.
+    assert.deepEqual(readdirSync(home), [], 'while the Check runs')
     const aborted = Date.now()
     controller.abort()
     await assert.rejects(pending, (error: Error) => error.name === 'AbortError')
     assert.ok(Date.now() - aborted < LIMIT_S * 1000, 'the abort ended the command, not its limit')
     assert.equal(spawnPgrep(nap(8)), '')
     await assertCleaned(repository, 'after an abort')
+    assert.deepEqual(readdirSync(home), [], 'after an abort')
   }
   assert.ok(existsSync(cleaned), 'the command was told to stop, and had time')
+})
+
+test('settling one Attempt removes its scratch directory and checkout, and leaves those of another running Check alone', async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const controller = new AbortController()
+  const checker = checkRunner({}, { subprocess: tree.subprocess })
+  // The ID of the one begins with the ID of the other.
+  const [ended, kept] = [[9, 'a-1'], [10, 'a-10']].map(([seconds, attempt]) => checker.run(request(trees[0]!, check(nap(seconds as number)), controller.signal, attempt as string)).catch((error: Error) => error))
+  while (running(nap(9)) < 1 || running(nap(10)) < 1) await delay(20, undefined, { signal: t.signal })
+  assert.equal(await checker.settle!('a-1'), true)
+  assert.deepEqual([scratches(), running(nap(9)), running(nap(10))], [['system-check-a-10'], 0, 1])
+  await ended
+  assert.deepEqual((await worktrees(repository)).slice(1), [`worktree ${join(tmp, 'system-check-a-10', 'work')}`])
+  controller.abort()
+  assert.equal((await kept as Error).name, 'AbortError')
+  await assertCleaned(repository, 'after both ended')
 })
 
 test('what outlives a Check command has the whole grace of its group to end before it is terminated', async (t) => {
