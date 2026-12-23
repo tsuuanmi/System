@@ -60,11 +60,11 @@ the Attempt cancelled with no change, and its reason ends with
 [settled after the restart](#settlement-after-a-restart).
 
 For a change step, the Worker reads what its Workflow says of the step (for
-`development`: write the test first), then the Task. The prompt names the workspace Check command and tells it to run that command
-in its working directory before reporting, fixing the change until it passes.
-When it cannot, it reports the affected criteria as unmet or blocked and says
-what failed. This is a Preflight: the Host still runs the Check on the exact
-candidate, and only that run is a Verdict. Workers never push. It ends with a
+`development`: write the test first), then the Task. The prompt tells it to run the tests its change can affect and the typecheck
+before reporting, fixing the change until they pass. When it cannot, it reports
+the affected criteria as unmet or blocked and says what failed. This is a
+Preflight. The prompt names the workspace Check command as the one to leave to the
+Host, which runs it on the exact candidate, and only that run is a Verdict. Workers never push. It ends with a
 structured result with `status` (`done` or `blocked`), `reason` and `criteria`.
 Each criterion entry holds its `id`, `status` (`met`, `unmet`, `blocked`) and
 nonempty `evidence`. Evidence for `met` names a test, a file and line, or a command

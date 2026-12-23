@@ -169,7 +169,7 @@ test('a Work runs its Worker, then the Check on the exact candidate, and only th
   assert.equal(view.steps[0]!.attempts[0]!.change, undefined, 'successful changes remain on the candidate')
   assert.equal(view.project, 'named')
   assert.equal(view.waiting, undefined)
-  assert.deepEqual(view.workflow, { id: 'development', version: 5 })
+  assert.deepEqual(view.workflow, { id: 'development', version: 6 })
   assert.deepEqual(view.base, receipt.base)
   assert.deepEqual(
     view.steps.map((step) => [step.id, step.kind, step.state, step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])]),
@@ -1674,7 +1674,9 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
 test('failures in a row rest an Account 10 minutes, twice as long each time up to 160, whatever the reason, and an end the service named, a reading with room or a new login ends that sooner', { timeout: 300_000 }, async (t) => {
   await ctx.fiber.dispose()
   await start(4)
-  t.after(async () => { await ctx.fiber.dispose(); await start() })
+  let ends: ((result: Partial<WorkerResult>) => void)[] = []
+  // A failed assertion must not leave the Host waiting for the Attempts that are still open.
+  t.after(async () => { ends.forEach((done) => done({})); await ctx.fiber.dispose(); await start() })
   unregister.worker()
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-14T00:00:00.000Z') })
   const succeed = behave.worker
@@ -1731,9 +1733,6 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
 
   // Attempts that ran at once and failed are one failure, whenever each ended; none lengthens a rest begun after its start.
   remove = add('beside/1', { concurrency: 5 })
-  let ends: ((result: Partial<WorkerResult>) => void)[] = []
-  // A failed assertion must not leave the Host waiting for them.
-  t.after(() => ends.forEach((done) => done({})))
   /** Start `count` Attempts of one Account at once. The function given back ends one of them and says how the Account is marked. */
   const together = async (ref: string, count: number) => {
     ends = []
@@ -1913,17 +1912,25 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
     minutes(20)
     await step('kept/1')
   }
-  // So it is when a success between them ended the mark of a refused login.
+  // So it is when a success between them ended the mark of a refused login; they end in another order than they began.
   end = await together('kept/1', 3)
   minutes(1)
-  await end(0, { unavailable: 'signed-out' })
+  await end(2, { unavailable: 'signed-out' })
   minutes(1)
   await end(1, { status: 'succeeded' })
   minutes(1)
-  assert.deepEqual(await end(2, { unavailable: 'overloaded' }), ['resting', 10])
+  assert.deepEqual(await end(0, { unavailable: 'overloaded' }), ['resting', 10])
   minutes(2)
   await restart()
   assert.deepEqual(marked('kept/1'), ['resting', 8])
+  // An overloaded answer beside a refused login starts no rest of its own, so the login is tried after a restart.
+  minutes(8)
+  end = await together('kept/1', 2)
+  await end(0, { unavailable: 'signed-out' })
+  minutes(1)
+  assert.deepEqual(await end(1, { unavailable: 'overloaded' }), ['signed-out', 19])
+  await restart()
+  assert.deepEqual(marked('kept/1'), ['blind'])
 })
 
 test('steps of one Work that ask for the same capability are answered by Workers of different providers, with no fallback to the provider that answered the other', { timeout: 300_000 }, async (t) => {

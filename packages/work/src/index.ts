@@ -27,7 +27,7 @@ import { pullRequestStates } from './pull-requests.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
 export { countingWindows } from './headroom.ts'
-export { destinationRepository, openPullRequests } from './publish.ts'
+export { destinationRepository, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
 export { failureClass } from './report.ts'
 export { reportsRefusal } from './workflows.ts'
 export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
@@ -454,9 +454,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     rests.set(ref, { state: REST_STATE[failure], began: at, until, failures, login: begun.login, renewed: before?.renewed })
   }
   /** A success ends the row of failures: the next rest is the shortest again. It also shows a login that works. */
-  const succeeded = (ref: string): void => {
+  const succeeded = (ref: string, at = Date.now()): void => {
     const last = rests.get(ref)
-    if (last) rests.set(ref, { ...last, failures: 0, renewed: undefined, ...(last.state === 'signed-out' ? { until: Math.min(last.until, Date.now()) } : {}) })
+    if (last) rests.set(ref, { ...last, failures: 0, renewed: undefined, ...(last.state === 'signed-out' ? { until: Math.min(last.until, at) } : {}) })
   }
   /** Take in what an Attempt or a question found. `read` is when its reading was taken: for a question, at the latest when it was asked. */
   const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }, read = begun.at): void => {
@@ -1427,10 +1427,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     })
   })
   for (const { ref, begun, at, status, unavailable } of ended.filter(({ at }) => at <= Date.now()).sort((a, b) => a.at - b.at)) {
-    if (status === 'succeeded') succeeded(ref)
-    // The record does not say whether a quota failure had a named end. Only an overloaded one rests again, so each other just counts.
-    else if (ofAccount(unavailable)) rest(ref, unavailable, begun, at, unavailable !== 'overloaded')
+    if (status === 'succeeded') succeeded(ref, at)
+    // The record does not say whether a quota failure had a named end, so it counts and rests nobody.
+    else if (ofAccount(unavailable)) rest(ref, unavailable, begun, at, unavailable === 'quota')
   }
+  for (const [ref, last] of rests) if (last.state === 'signed-out') rests.set(ref, { ...last, until: last.began })
   ctx.provide('work', service)
   for (const [, record] of table.entries()) {
     const work = stateOf(record)

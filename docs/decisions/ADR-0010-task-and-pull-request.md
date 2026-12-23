@@ -121,12 +121,16 @@ approved workspace. The Host records the version of the schema itself.
   a comment review: every session acts under the operator's GitHub account, and
   GitHub lets no account approve its own pull request. A comment an agent writes
   begins with a line that names its role and its model, so a comment without that
-  line is the operator's. A Coordinator posts its own proof of the tests there as
-  well. A review is about the head it read: a commit added later has not been
-  reviewed. The Host does not read comments.
+  line is the operator's. A Coordinator posts there what it
+  proved itself. A review is about the head it read: a commit added later has not been
+  reviewed, except a merge of `dev` that the
+  [merge rule](../../.agents/skills/orchestration/SKILL.md#6-merge) names. The
+  reviewer, not the Coordinator, says whether a fault is older than the change and not
+  made worse by it. The Host does not read comments.
 - **A Coordinator merges, and the Host never does.** GitHub protects `dev`: the
   check named `check` must pass, every conversation must be resolved, and the rule
   holds for administrators too. So an open comment of any reader holds the merge.
+  CI tests the join with `dev`, not the Coordinator.
 - **Three records stay distinct.** The Check Verdict is the Host's evidence for
   the exact candidate. The required check is GitHub's gate on the merge. The merge
   is the Coordinator's acceptance on the operator's behalf: a Work counts as
@@ -194,9 +198,11 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
   looks for that marker before posting, including after a lost answer.
 - Publishing the draft is the first external Effect, without Approval for the
   reasons in [ADR-0009](ADR-0009-development-phase.md). Workers never push.
-- Workers run the workspace Check before reporting and fix failures, or report
-  affected criteria as unmet or blocked with the failure. This Preflight is not
-  the Host's exact-candidate Verdict and causes no automatic second Attempt.
+- Workers run the tests their change can affect and the typecheck before reporting and
+  fix failures, or report affected criteria as unmet or blocked with the failure. This
+  Preflight is not the Host's exact-candidate Verdict and causes no automatic second
+  Attempt. For a Work the whole Check runs on the Host and in CI and in no other step,
+  unless its command is the only way to run the tests, because repeating it in the others caught nothing more.
 - This supersedes the Item part of [ADR-0007](ADR-0007-version-items-and-repository-policy.md):
   Item versions, the Item schema, Claims, the derived Item states and unattended
   Item admissions. Its repository policy stands. It also replaces the milestones
@@ -216,6 +222,10 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-23: the whole Check of a candidate is the Host's and the join with `dev` is CI's;
+  a Worker, a reviewer and a Coordinator run only what their step needs, and a review
+  after a repair reads the repair, once the reviews the merge rule asks for have read the
+  change whole.
 - 2026-12-20: Configure Account concurrency, Host Slots and concurrent Checks;
   allow Works of one repository side by side while serializing shared ref writes,
   so many Tasks can progress together without releasing unconfirmed Attempts.
