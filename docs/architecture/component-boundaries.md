@@ -117,12 +117,20 @@ Checks.
 <a id="full-checks-condition"></a>The full set of Checks is turned on once all three hold:
 
 1. The `verifiers` row is enabled.
-2. The sandbox is on for the commands of every Worker that runs a CLI and for the Check:
-   `sandbox: true` on the `claude-code`, `codex` and `checks` rows.
-3. That sandbox is verified in the target environment by real runs: a real Worker of each
-   such CLI carried a `development` Work from Task to a passing Check with it on, and a
-   process inside cannot reach what the sandbox must refuse, the container daemon of the
-   machine included ([why](../requirements/stability.md#release-gates)).
+2. The sandbox is on for the commands of the Claude Code and Codex Workers, which change
+   repositories, and for the Check: `sandbox: true` on the `claude-code`, `codex` and
+   `checks` rows. The condition does not depend on the DSH `sandbox` row.
+3. That sandbox is verified in the target environment by real runs: a real Claude Code Worker
+   and a real Codex Worker each carried a `development` Work from Task to a passing Check with
+   it on, and these, tried from a command of each Worker and from the Check, fail:
+   - reading the Host home, where the Accounts' login files are by default (asked of a Codex
+     command only where the `codex` row sets
+     [`allowLocalSockets`](../../packages/runtime/README.md#sockets-in-the-sandbox): without
+     it, its sandbox allows the read);
+   - leaving a file on the machine outside the checkout, the temporary directories and the
+     directories opened for it;
+   - connecting to the Unix socket of the machine's container daemon
+     ([why](../requirements/stability.md#release-gates)).
 
 What is off is off to keep development fast, not because it is
 unwanted: a [stable release](../requirements/stability.md) has every one of them on.
