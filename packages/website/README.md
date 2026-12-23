@@ -403,14 +403,14 @@ text is not a reply: it is never the answer, and it does not hold the turn, whet
 Each new event of the side chat restarts the quiet; more text in a reply still being written, and its
 end, do not. So a reply written for longer than `settleSeconds` is taken at the first read after its end.
 
-In a step that asks for quotations the answer is the last finished reply that is a report, so a
+In a step that [asks for a report](#when-an-answer-is-no-answer) the answer is the last finished reply that is a report, so a
 closing message after it ("That is the full report.") does not replace it. While every reply is
 [no report](#when-an-answer-is-no-answer), the side chat is read on until a report comes, the side
 chat has been quiet for 5 minutes with no reply still being written, or the wait for
 the answer ends, whichever is first. Without a report the Attempt fails as `overloaded`, and the reason gives the time
 waited since the send.
 
-Two rules act only while a report is waited for, that is in a step that asks for quotations as long as
+Two rules act only while a report is waited for, that is in a step that asks for one as long as
 no finished reply is a report: the first text of a reply and a change of its status, such as its end,
 restart the quiet too, and once the side chat has been quiet for `settleSeconds` it is read every 30
 seconds, or as often as before once 30 seconds no longer fit before `waitSeconds`. A report that ends then is therefore seen up to 30 seconds later, and is taken at that read
@@ -451,9 +451,12 @@ form is handed on too. The form is judged in two places:
 - **Gemini**, in every step: the answer holds the address of a card with a button
   (`http://googleusercontent.com/action_card_content/<number>`), and what is left without that
   address has the form. The reason says only that the answer was a card with a button and a short text.
-- **Muse**, in a step whose Workflow instructions ask for `Source:` addresses and that reads no earlier
-  text, such as `report` of `research` and the first step of `attest`: every finished reply has the form when
-  the [wait for a report](#muse) ends. Any other step (a synthesis, a sort, a brainstorm) may be answered in a line, so its reply is taken as it is.
+- **Muse**, in a step that asks for a report: every finished reply has the form when the
+  [wait for a report](#muse) ends. A step asks for a report when its Workflow instructions
+  ask for `Source:` addresses and it reads no earlier text, such as `report` of `research` and the first
+  step of `attest`, or when it reads earlier texts and its instructions tell it to keep passages "by its
+  label", as `synthesis` of `research` does. Any other step (a check of a report, a sort, a brainstorm and
+  its synthesis) may be answered in a line, so its reply is taken as it is.
 
 An announcement that holds a source's address is taken as an answer.
 The other rows do not judge the form.

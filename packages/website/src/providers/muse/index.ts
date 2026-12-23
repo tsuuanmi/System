@@ -66,7 +66,7 @@ const pushed = (event: Event) => {
   return Boolean(target) && target === (event.payload?.message_id || event.message_id)
 }
 
-async function museTurn(o: { credential: string; account: { command: string; waitSeconds: number; settleSeconds: number }; text: string; asksQuotations: boolean; signal: AbortSignal }, kept: Kept): Promise<void> {
+async function museTurn(o: { credential: string; account: { command: string; waitSeconds: number; settleSeconds: number }; text: string; asksReport: boolean; signal: AbortSignal }, kept: Kept): Promise<void> {
   const size = sentBytes(o.text)
   if (size > SEND_LIMIT) throw new WebsiteError(`the text is too long for Muse: ${size} bytes as muse-cli sends it (${Buffer.byteLength(o.text)} bytes of UTF-8), at most ${SEND_LIMIT}; nothing was sent`, 'too-long')
   // The login lives only in a home of this turn, readable by the Host's user alone, and goes with it.
@@ -110,7 +110,7 @@ async function museTurn(o: { credential: string; account: { command: string; wai
       if (typeof first !== 'string' || !first.trim()) throw new WebsiteError(`no reply came within ${o.account.waitSeconds} s; the message was not sent again`, 'overloaded')
       // `send` returns the first finished reply, and Muse, an agent, may first only announce its work
       // ("Synthesizing the three reports…") and answer in a later message. The answer is the last reply
-      // once the side chat has stayed quiet for settleSeconds with every reply finished. Where quotations are
+      // once the side chat has stayed quiet for settleSeconds with every reply finished. Where a report is
       // asked for, it is the last reply that is a report, so a closing message after it does not replace it;
       // while there is none, the side chat is read on until it was quiet for NO_REPORT_QUIET_MS or the deadline.
       const from = Number(sent.reply.seq ?? 0)
@@ -128,9 +128,9 @@ async function museTurn(o: { credential: string; account: { command: string; wai
         const writing = replies.some(event => !event.payload?.status)
         // The answer so far stays a candidate: `history` gives the last 20 events, and a report may no longer be among them.
         const finished = [answer, ...replies.filter(event => event.payload?.status)]
-        const report = o.asksQuotations ? finished.findLast(event => !isNoReport(replyText(event))) : undefined
+        const report = o.asksReport ? finished.findLast(event => !isNoReport(replyText(event))) : undefined
         answer = report ?? finished.at(-1)!
-        const noReport = o.asksQuotations && !report
+        const noReport = o.asksReport && !report
         // A new event of any kind restarts the quiet; while a report is waited for, so does a change of a reply's status, such as its end.
         const latest = Math.max(-1, ...events.map(event => event.seq ?? 0))
         const nowStatuses = replies.map(event => event.payload?.status).join()
