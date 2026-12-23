@@ -384,9 +384,12 @@ credential there as `~/.config/muse-cli/cookies.txt` (mode 600), and runs
 `muse-cli`, in a [process namespace](../runtime/README.md#the-process-namespace) that ends with the turn or the Host, with that `HOME`, `PATH`, `LANG` and the `MUSE_*` variables only:
 `session-start` opens a side chat, `send <text> --thread <id> --wait <waitSeconds>`
 sends the step's text once and returns the first finished reply,
-`history --thread <id> --limit 20 --raw` is then read until the side chat has stayed quiet for
+`history --thread <id> --limit 20 --raw` is then read, every 5 seconds (or every `settleSeconds`
+when that is shorter, at least 1), until it has stayed quiet for
 `settleSeconds` with no reply still being written, and `session-delete <id>` deletes
-that side chat whatever the end; the home is then removed. The main chat and the
+that side chat whatever the end; the home is then removed. The wait for the answer ends at the
+last read from which the next pause would pass `waitSeconds` after the send, so up to one pause
+earlier than `waitSeconds`; a finished reply that is still settling is then the answer. The main chat and the
 other side chats are never read or touched. The only mode is `auto`: muse.ai picks
 the model.
 
@@ -394,12 +397,29 @@ Muse is an agent: its first reply may only announce the work ("Synthesizing the 
 investigation reports…") and the answer come in a later message, which `send` does not wait
 for. The answer is the side chat's last finished reply after the send, leaving out a message
 the agent pushes of its own (one that names itself as the message it answers). A reply still
-being written when `waitSeconds` ends fails the Attempt as `overloaded`.
+being written when that wait ends fails the Attempt as `overloaded`, and the reason gives the time waited since the send. An assistant event without
+text is not a reply: it is never the answer, and it does not hold the turn, whether it has a status or not.
+
+Each new event of the side chat restarts the quiet; more text in a reply still being written, and its
+end, do not. So a reply written for longer than `settleSeconds` is taken at the first read after its end.
+
+In a step that asks for quotations the answer is the last finished reply that is a report, so a
+closing message after it ("That is the full report.") does not replace it. While every reply is
+[no report](#when-an-answer-is-no-answer), the side chat is read on until a report comes, the side
+chat has been quiet for 5 minutes with no reply still being written, or the wait for
+the answer ends, whichever is first. Without a report the Attempt fails as `overloaded`, and the reason gives the time
+waited since the send.
+
+Two rules act only while a report is waited for, that is in a step that asks for quotations as long as
+no finished reply is a report: the first text of a reply and a change of its status, such as its end,
+restart the quiet too, and once the side chat has been quiet for `settleSeconds` it is read every 30
+seconds, or as often as before once 30 seconds no longer fit before `waitSeconds`. A report that ends then is therefore seen up to 30 seconds later, and is taken at that read
+when no newer event restarted the quiet and no other reply is still being written.
 
 A refused login (`auth error`, gateway status 401 or 403) reports `signed-out`.
 A gateway status 429 reports the Account's limit as `quota`. A failure that says the service did
-not answer reports `overloaded`: no reply in time, a reply still being written at the
-deadline, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
+not answer reports `overloaded`: no reply in time, a reply still being written when the
+wait ends, no report, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
 run. Each hands the step to another Worker that offers it, such as a
 [stand-by](../work/README.md#routing); the text is never sent to Muse again. A request
 refused for itself is a plain failure and ends the Work: arguments the command does not take (`usage:`) and a
@@ -414,6 +434,29 @@ a newline or a quote takes 2 bytes, `é` or `中` 6, an emoji 12. A text over 64
 such bytes is refused before `muse-cli` is started, as `too-long`: the step goes to
 a Worker of another provider that offers it, a stand-by included, and the Account
 neither rests nor changes state. The reason gives the size of the text and the limit.
+
+## When an answer is no answer
+
+A website agent may end its turn with a text that only says what it is about to do, asks
+whether it may, or refuses. Such a text is not a report. The Attempt fails as `overloaded`, with the text in
+its reason: the Account rests and another may take the step. The text is not sent again.
+
+[`isNoReport`](src/answer.ts) tells it by its form alone, whatever its words: at most 300 characters,
+no quotation line (`>`) and no `http://` or `https://` address. Of the 1716 succeeded research reports
+on the operator's Host, read on 2026-12-22, 47 had that form (12 of 375 from Gemini, 35 of 758 from Muse) and
+none was a report: the longest had 212 characters, and the next shortest text without a quotation and
+an address had 1798. A report that found or could open nothing is told the same way, so one of that
+form is handed on too. The form is judged in two places:
+
+- **Gemini**, in every step: the answer holds the address of a card with a button
+  (`http://googleusercontent.com/action_card_content/<number>`), and what is left without that
+  address has the form. The reason says only that the answer was a card with a button and a short text.
+- **Muse**, in a step whose Workflow instructions ask for `Source:` addresses and that reads no earlier
+  text, such as `report` of `research` and the first step of `attest`: every finished reply has the form when
+  the [wait for a report](#muse) ends. Any other step (a synthesis, a sort, a brainstorm) may be answered in a line, so its reply is taken as it is.
+
+An announcement that holds a source's address is taken as an answer.
+The other rows do not judge the form.
 
 ## Seen on the live website
 
