@@ -77,6 +77,7 @@ function send(path: string, line: string): Promise<unknown> {
       resolve(JSON.parse(text))
     })
     socket.on('error', reject)
+    socket.on('close', () => reject(new Error(`the connection closed with no reply to ${line}`)))
     socket.write(`${line}\n`)
   })
 }
@@ -145,17 +146,34 @@ test('parameters that do not fit the contract never reach the handler', async (t
   await call(path, 'host.status', {})
 })
 
-test('an unexpected error while a request is answered closes that connection and leaves the Host serving', async (t) => {
+test('an unexpected error while a request is answered is written to stderr, closes only that connection and leaves the Host serving', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const path = socketPath(home)
-  // A thrown `null` has no message to read, so building the error reply fails too.
+  let entered!: () => void
+  let release!: () => void
+  const started = new Promise<void>((resolve) => { entered = resolve })
+  const held = new Promise<void>((resolve) => { release = resolve })
   const served = await serve(path, async (name) => {
-    if (name === 'work.list') throw null
+    // The message cannot be read, so building the error reply fails too.
+    if (name === 'work.list') throw { get message(): string { throw new Error('the reply cannot be built') } }
+    if (name === 'work.wait') {
+      entered()
+      await held
+    }
     return 'served'
   })
   t.after(() => served.close())
-  await assert.rejects(request(path, 'work.list', {}), code('not_connected'))
+  const other = request(path, 'work.wait', {})
+  await started
+  const written: string[] = []
+  const stderr = t.mock.method(process.stderr, 'write', (chunk: string) => { written.push(chunk); return true })
+  await assert.rejects(request(path, 'work.list', { secret: 'not-for-the-log' }), code('not_connected'))
+  stderr.mock.restore()
+  assert.match(written.join(''), /the reply cannot be built/)
+  assert.doesNotMatch(written.join(''), /not-for-the-log/)
+  release()
+  assert.equal(await other, 'served')
   assert.equal(await request(path, 'host.status', {}), 'served')
 })
 
@@ -164,6 +182,10 @@ test('an error keeps its code across the socket: unknown operation, not found, a
   await assert.rejects(request(path, 'work.destroy', {}), code('unknown_operation'))
   await assert.rejects(call(path, 'work.show', { work: 'work:2' }), (error: unknown) => code('not_found')(error) && /no Work work:2/.test((error as Error).message))
   await assert.rejects(call(path, 'artifact.read', { artifact: 'sha256:x' }), (error: unknown) => code('internal')(error) && /on fire/.test((error as Error).message))
+  for (const thrown of [null, undefined]) {
+    const nothing = await host(t, { ...handlers(), 'work.list': () => { throw thrown } })
+    await assert.rejects(call(nothing, 'work.list', {}), (error: unknown) => code('internal')(error) && (error as Error).message === `the request failed with ${thrown}`, String(thrown))
+  }
 })
 
 test('a result that does not fit the contract is an internal error, not a reply', async (t) => {

@@ -6,6 +6,7 @@ import { lstatSync, rmSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { inspect } from 'node:util'
 import { ApiError, type ErrorCode, type Input, type OperationName, type Result } from './index.ts'
 
 /** A line longer than this is refused on either side; a long Artifact is read in parts. */
@@ -67,7 +68,8 @@ export async function serve(path: string, handle: (operation: string, params: un
       reply({ result: (await handle(request.method, request.params, signal)) ?? null })
     } catch (error) {
       const code = error instanceof ApiError && error.code in CODES ? CODES[error.code as keyof typeof CODES] : CODES.internal
-      reply({ error: { code, message: (error as Error).message } })
+      // `null` and `undefined` have no `message` to read.
+      reply({ error: { code, message: error == null ? `the request failed with ${error}` : (error as Error).message } })
     }
   }
 
@@ -82,8 +84,14 @@ export async function serve(path: string, handle: (operation: string, params: un
         const line = buffered.subarray(0, end).toString('utf8')
         buffered = buffered.subarray(end + 1)
         if (stopping || !line.trim()) continue
-        // Whatever `answer` throws ends this connection, so its caller is not left waiting, and never the process.
-        const work: Promise<void> = answer(socket, line, signal).catch(() => void socket.destroy()).finally(() => inflight.delete(work))
+        // Whatever `answer` throws is written to stderr, without the request, and ends this connection, so its caller is
+        // not left waiting. It never ends the process.
+        const work: Promise<void> = answer(socket, line, signal)
+          .catch((error: unknown) => {
+            socket.destroy()
+            process.stderr.write(`api: answering a request failed: ${error instanceof Error ? error.stack : inspect(error, { depth: 0 })}\n`)
+          })
+          .finally(() => inflight.delete(work))
         inflight.add(work)
       }
       if (buffered.length > MAX_FRAME) {
