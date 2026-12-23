@@ -935,6 +935,33 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   assert.deepEqual(JSON.parse((await call(socketPath(restored), 'artifact.read', { artifact: view.task })).text).title, 'Add sum first.')
 })
 
+test('a Host opens the store of the previous release: its Works, Attempts, Verdicts and Artifacts read as that release answered, and the Work it left running goes on', { timeout: 300_000 }, async (t) => {
+  const { home } = site(t, [{ ref: 'claude-code/3', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }])
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
+  // Made by `make.ts` beside it, which also wrote down what the release answered before it stopped.
+  const store = resolve(import.meta.dirname, 'fixtures', 'previous-release')
+  for (const name of ['state.sqlite', 'attachments']) cpSync(join(store, name), join(home, name), { recursive: true })
+  type View = Result<'work.show'>
+  const { ended, running, texts } = JSON.parse(readFileSync(join(store, 'expected.json'), 'utf8')) as { ended: View[]; running: View; texts: Record<string, string> }
+  await serve(t, home)
+
+  const listed = await everyWork((params) => call(socketPath(home), 'work.list', params))
+  assert.deepEqual(listed.map((work) => work.id), [running, ...ended.toReversed()].map((work) => work.id), 'no Work is lost')
+  // A view may say more than the release did, never less or something else; `events` in it shows that nothing was added to the record.
+  for (const old of ended) assert.partialDeepStrictEqual(await call(socketPath(home), 'work.show', { work: old.id }), old)
+  for (const [artifact, text] of Object.entries(texts)) assert.equal((await call(socketPath(home), 'artifact.read', { artifact })).text, text, artifact)
+
+  const view = await finished(home, running.id)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.partialDeepStrictEqual(view.steps.slice(0, 2), running.steps.slice(0, 2))
+  assert.deepEqual(view.steps.map((step) => step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])), [
+    [[`${running.id}.idea-a.1`, 'succeeded', 'claude-code/1']],
+    [[`${running.id}.idea-b.1`, 'succeeded', 'claude-code/1']],
+    [[`${running.id}.synthesis.1`, 'cancelled', 'claude-code/2'], [`${running.id}.synthesis.2`, 'succeeded', 'claude-code/3']],
+  ], 'what was finished is not done again')
+  assert.equal((await call(socketPath(home), 'artifact.read', { artifact: view.result! })).text, texts[ended[2]!.result!], 'both choices were given the same text')
+})
+
 test('a backup refuses a damaged attachment and a second run, keeps the newest n, and removes only what it made', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t)
   const host = await serve(t, home)
