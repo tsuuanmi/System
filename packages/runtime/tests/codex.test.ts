@@ -252,7 +252,7 @@ test("with the sandbox on, allowLocalSockets runs commands under a permission pr
   assert.equal(profile!.includes(gone), false, 'a directory that is gone before the CLI starts is not named')
 })
 
-test('the permission profile names a denied path inside another only where a writable path between them opens it again', BOUND, async (t) => {
+test('the permission profile names a denied path inside another only where a writable path between them opens it again', SANDBOXED, async (t) => {
   const repo = makeRepo(t)
   const hostHome = scratch(t, undefined, '/var/tmp')
   const { subprocess } = await bootTree(t, 'subprocess.yml', hostHome)
