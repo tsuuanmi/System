@@ -971,7 +971,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   const idle = { id: 'idle', title: 'Do nothing yet', when: 'later', state: 'to do', because: 'nothing is linked' }
   const sum = { id: 'sum', title: 'Have a sum', when: 'soon' }
   assert.deepEqual(status.todo, {
-    items: [{ project: 'repo', list: { items: [{ ...sum, state: 'in progress', because: '#1 is open' }, idle], omitted: 0, doneEarlier: 0 } }], omitted: 0,
+    items: [{ project: 'repo', list: { items: [{ ...sum, state: 'in progress', because: '#1 is open' }, idle], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } }], omitted: 0,
     unlisted: { works: { items: [running, waiting], omitted: 0 }, pullRequests: { items: [5, 4, 3, 2].map((number) => `test/project#${number}`), omitted: 0 } },
   })
 
@@ -1029,7 +1029,7 @@ test('a Coordinator adds, changes, moves and removes items of the work list thro
   assert.equal((await viaMcp('todo_change', { id: 'three', waiting: 'Why?', before: 'one' })).item.state, 'waiting')
   assert.deepEqual(await listed(), ['three: waiting', 'one: to do', 'two: done'])
   viaCommand('change', '--id', 'three', '--waiting', '', '--after', 'two')
-  assert.deepEqual(await listed(), ['one: to do', 'two: done', 'three: to do'])
+  assert.deepEqual(await listed(), ['one: to do', 'three: to do', 'two: done'], 'what is done stands last')
   assert.equal((await viaMcp('todo_change', { id: 'two', remove: true })).removed, true)
   viaCommand('change', '--id', 'one', '--remove', 'true')
   assert.deepEqual(await listed(), ['three: to do'])
