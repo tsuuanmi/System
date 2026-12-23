@@ -414,6 +414,7 @@ test('a Work whose own branch is already there fails with the branch and its com
   }
   const late = await finished((await submit({ key: 'branch-there/late', task: { ...taskObject('Its branch appears during the Check.'), branch: 'fix/there' } })).work)
   assert.deepEqual([late.status, late.check?.verdict, late.reason], ['failed', 'pass', reason(name)])
+  assert.deepEqual(late.integration, { state: 'pending' }, 'the Work claims no branch it did not make')
   assert.equal(await resolve(repo, `refs/heads/${name}`), at, 'the branch is not moved')
 
   // What a Host leaves that died between making the branch and recording it.
@@ -809,7 +810,7 @@ test('while Workers are replaced a ready step waits, and what is known of an Acc
   }
 })
 
-test('stopping the Host records cancellation without finishing, and the same Work goes on with another Worker', { timeout: 300_000 }, async (t) => {
+test('stopping the Host records cancellation without finishing, also when its git is killed in a move, and the same Work goes on', { timeout: 300_000 }, async (t) => {
   await ctx.fiber.dispose()
   await start(2)
   const done = await finished((await submit({ task: taskObject('Finished before the restart.') })).work)
@@ -923,6 +924,31 @@ test('stopping the Host records cancellation without finishing, and the same Wor
   await ctx.fiber.dispose()
   await start()
   await finished(admitted)
+
+  // A service stop signals the git child of a move too. This `git` does what it is asked, then waits to be killed.
+  const bin = join(scratch, 'killed-git')
+  const pid = join(bin, 'pid')
+  const path = process.env.PATH
+  const realGit = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  mkdirSync(bin)
+  t.after(() => { process.env.PATH = path })
+  for (const call of ['rev-parse --verify --quiet', 'update-ref']) {
+    writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase "$*" in *'${call} refs/heads/system/'*) '${realGit}' "$@"; echo $$ > '${pid}.new'; mv '${pid}.new' '${pid}'; while [ -d '${bin}' ]; do sleep 0.05; done;; esac\nexec '${realGit}' "$@"\n`, { mode: 0o755 })
+    process.env.PATH = `${bin}:${path}`
+    const { work: cut } = await submit()
+    await until(() => existsSync(pid))
+    const stopped = work.stop()
+    process.kill(Number(readFileSync(pid, 'utf8')), 'SIGTERM')
+    await stopped
+    const left = work.show(cut)!
+    assert.deepEqual([left.status, left.reason], ['running', undefined], `git ${call} killed by the stop ends no Work`)
+    await ctx.fiber.dispose()
+    process.env.PATH = path
+    rmSync(pid)
+    await start()
+    const carried = await finished(cut)
+    assert.deepEqual([carried.status, carried.integration, carried.steps.map(step => step.attempts.length)], ['succeeded', { state: 'done', branch: `system/${cut}` }, [1, 1]], carried.reason)
+  }
 })
 
 test('the controller refuses wrong criterion IDs and keeps failed changes with unmet criteria before the Check', async () => {

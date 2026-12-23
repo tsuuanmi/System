@@ -362,6 +362,8 @@ is confirmed stopped. The confirmation looks at the processes whose environment
 it can read; a process that hides its environment from its own user is not seen
 and never keeps an Attempt unconfirmed. Stopping the Host cancels every active Attempt,
 waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
+From the signal on, before the Host has closed its calls, a move that fails ends no Work: a service stop
+also kills the git a move runs, and the next Host decides that move again.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
