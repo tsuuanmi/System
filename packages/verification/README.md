@@ -390,7 +390,13 @@ the controller retains ownership and retries.
 
 Once the processes of an Attempt of a Check or a case are confirmed gone, its `settle` also removes the checkout, its
 registration in the repository, and the scratch directory, which is named by the Attempt, so that no other Attempt's is
-touched. What cannot be removed is reported on stderr and does not keep the Attempt.
+touched. What cannot be removed is reported on stderr and does not keep the Attempt. When files of the checkout cannot be
+deleted, the registration is removed all the same, and they stay in the scratch directory under `left-<random>`.
+
+A command can write in its scratch directory, so its removal checks what is there. Anything in the place of the scratch
+directory but a directory of the Host's own user, such as a link, is left as it is and reported. The repository is read from
+the file `repository` in it, only when that is a regular file of at most 4096 bytes; without it the directory is
+removed and the registration stays.
 
 ### Known limits
 

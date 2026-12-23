@@ -5,7 +5,8 @@
 import { removeWorktree } from '@system/git'
 import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
+import { lstatSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 
@@ -22,13 +23,30 @@ export function makeScratch(kind: Kind, attempt: string, repository: string): st
   return scratch
 }
 
+/** Longer than any path Linux takes: what a command wrote is not read whole, whatever its size. */
+const PATH_BYTES = 4096
+
+/** The repository a scratch directory names. A command can write there: anything but a small regular file names none. */
+function repositoryOf(scratch: string): string | undefined {
+  const named = join(scratch, 'repository')
+  try {
+    const found = lstatSync(named)
+    return found.isFile() && found.size <= PATH_BYTES ? readFileSync(named, 'utf8') : undefined
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Remove what an Attempt left: its checkout, with the registration in the repository, and its scratch directory. Without
- * `repository` it is the one the directory names.
+ * `repository` it is the one the directory names. Files that cannot be deleted are an error, after the registration is gone.
  */
 export async function removeScratch(kind: Kind, attempt: string, repository?: string): Promise<void> {
   const scratch = scratchOf(kind, attempt)
-  if (!existsSync(scratch)) return
+  const found = lstatSync(scratch, { throwIfNoEntry: false })
+  if (!found) return
+  // What a command put in its place may lead anywhere.
+  if (!found.isDirectory() || found.uid !== process.getuid?.()) throw new Error(`${scratch} is not a directory of this user and is left as it is`)
   const env = { [ATTEMPT_ENV]: attempt }
   try {
     // A package store is read-only, and what is in it could not be removed.
@@ -38,10 +56,21 @@ export async function removeScratch(kind: Kind, attempt: string, repository?: st
   }
   const worktree = join(scratch, 'work')
   // The files first: git does not remove a registration whose checkout is there and damaged.
-  rmSync(worktree, { recursive: true, force: true })
-  const named = join(scratch, 'repository')
-  const from = repository ?? (existsSync(named) ? readFileSync(named, 'utf8') : undefined)
+  let failure: unknown
+  try {
+    rmSync(worktree, { recursive: true, force: true })
+  } catch (error) {
+    failure = error
+    // Moved away, what is left does not keep the registration: git removes that of a checkout that is not there.
+    try {
+      renameSync(worktree, join(scratch, `left-${randomUUID()}`))
+    } catch {
+      // Git may still remove it; the first error is the one to report.
+    }
+  }
+  const from = repository ?? repositoryOf(scratch)
   if (from) await removeWorktree(from, worktree, env)
+  if (failure) throw failure
   // The directory last: it is what a later Host starts from.
   rmSync(scratch, { recursive: true, force: true })
 }

@@ -6,7 +6,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
@@ -131,16 +131,67 @@ test('settling one Attempt removes its scratch directory and checkout, and leave
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const controller = new AbortController()
   const checker = checkRunner({}, { subprocess: tree.subprocess })
-  // The ID of the one begins with the ID of the other.
-  const [ended, kept] = [[9, 'a-1'], [10, 'a-10']].map(([seconds, attempt]) => checker.run(request(trees[0]!, check(nap(seconds as number)), controller.signal, attempt as string)).catch((error: Error) => error))
+  // The ID of the one begins with the ID of the other. Settlement looks at every process of the user, so both are of this run.
+  const [ending, other] = [`a-${RUN}.1`, `a-${RUN}.10`]
+  const [ended, kept] = ([[9, ending], [10, other]] as const).map(([seconds, attempt]) => checker.run(request(trees[0]!, check(nap(seconds)), controller.signal, attempt)).catch((error: Error) => error))
   while (running(nap(9)) < 1 || running(nap(10)) < 1) await delay(20, undefined, { signal: t.signal })
-  assert.equal(await checker.settle!('a-1'), true)
-  assert.deepEqual([scratches(), running(nap(9)), running(nap(10))], [['system-check-a-10'], 0, 1])
+  assert.equal(await checker.settle!(ending), true)
+  assert.deepEqual([scratches(), running(nap(9)), running(nap(10))], [[`system-check-${other}`], 0, 1])
   await ended
-  assert.deepEqual((await worktrees(repository)).slice(1), [`worktree ${join(tmp, 'system-check-a-10', 'work')}`])
+  assert.deepEqual((await worktrees(repository)).slice(1), [`worktree ${join(tmp, `system-check-${other}`, 'work')}`])
   controller.abort()
   assert.equal((await kept as Error).name, 'AbortError')
   await assertCleaned(repository, 'after both ended')
+})
+
+test('a file of the checkout that cannot be deleted is reported, and the registration of the checkout is gone', async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  // Only another user's file resists the Host's own `chmod`, and a test cannot make one: here that `chmod` does nothing.
+  const bin = mkdtempSync(join(tmp, 'bin-'))
+  writeFileSync(join(bin, 'chmod'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  const attempt = `a-${RUN}.2`
+  const scratch = join(tmp, `system-check-${attempt}`)
+  t.after(() => {
+    process.env.PATH = path
+    execFileSync('chmod', ['-R', 'u+rwX', scratch])
+    rmSync(scratch, { recursive: true, force: true })
+  })
+  // Without its file `.git` the checkout is damaged, whatever the deletion takes first.
+  const command = check('rm .git && mkdir held && touch held/file && /bin/chmod 555 held')
+  await assert.rejects(checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, command, undefined, attempt)), /EACCES.*work/)
+  assert.equal((await worktrees(repository)).length, 1)
+})
+
+test('settlement follows no link in the place of the scratch directory, and waits for no fifo in the place of its file `repository`', (t) => {
+  // In a process of its own: a Host that opens the fifo stops as a whole, and only a limit from outside ends it.
+  const settle = (attempt: string) => {
+    const code = `const { checkRunner } = await import(${JSON.stringify(new URL('../src/checks.ts', import.meta.url).href)}); console.log(await checkRunner({}, {}).settle(${JSON.stringify(attempt)}))`
+    const { status, stdout, stderr } = spawnSync(process.execPath, ['--input-type=module', '-e', code], { encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+    return { status, stdout, stderr }
+  }
+  const linked = `a-${RUN}.3`
+  const target = mkdtempSync(join(tmp, 'target-'))
+  const file = join(target, 'work', 'file')
+  mkdirSync(dirname(file))
+  writeFileSync(file, '', { mode: 0o400 })
+  const link = join(tmp, `system-check-${linked}`)
+  symlinkSync(target, link)
+  t.after(() => rmSync(link, { force: true }))
+  const left = settle(linked)
+  assert.deepEqual([left.status, left.stdout], [0, 'true\n'])
+  assert.equal(lstatSync(file, { throwIfNoEntry: false })?.mode.toString(8), '100400', 'what the link leads to is as it was')
+  assert.ok(lstatSync(link).isSymbolicLink())
+  assert.ok(left.stderr.includes(link), 'the link is reported')
+
+  const piped = `a-${RUN}.4`
+  const scratch = join(tmp, `system-check-${piped}`)
+  mkdirSync(scratch)
+  t.after(() => rmSync(scratch, { recursive: true, force: true }))
+  execFileSync('mkfifo', [join(scratch, 'repository')])
+  assert.deepEqual(settle(piped), { status: 0, stdout: 'true\n', stderr: '' })
+  assert.ok(!existsSync(scratch))
 })
 
 test('what outlives a Check command has the whole grace of its group to end before it is terminated', async (t) => {
