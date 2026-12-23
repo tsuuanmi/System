@@ -138,6 +138,8 @@ interface Rest {
   failures: number
   /** A digest of the login the failed Attempt began with, never the login. */
   login?: string | undefined
+  /** When another login last ended a rest without a success since: a command can change its login each time it is refused. */
+  renewed?: number | undefined
 }
 /** How long after a step became ready it may still wait for a Worker that is known to be back. */
 const RETURN_MS = 60 * 60_000
@@ -445,17 +447,19 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const before = rests.get(ref)
     const beside = before !== undefined && begun.at <= before.began
     const rested = beside && before.until > at
-    if (rested && !named && failure !== 'signed-out') return
+    // A named end replaces a guess of the same kind only: it says nothing of a login or of an overloaded service.
+    if (rested && failure !== 'signed-out' && !(named && before.state === 'over')) return
     const failures = beside ? Math.max(before.failures, 1) : (before?.failures ?? 0) + 1
     const until = named ? at : rested ? before.until : at + REST_MS * 2 ** Math.min(failures - 1, REST_DOUBLINGS)
-    rests.set(ref, { state: REST_STATE[failure], began: at, until, failures, login: begun.login })
+    rests.set(ref, { state: REST_STATE[failure], began: at, until, failures, login: begun.login, renewed: before?.renewed })
   }
   /** A success ends the row of failures: the next rest is the shortest again. It also shows a login that works. */
   const succeeded = (ref: string): void => {
     const last = rests.get(ref)
-    if (last) rests.set(ref, { ...last, failures: 0, ...(last.state === 'signed-out' ? { until: Math.min(last.until, Date.now()) } : {}) })
+    if (last) rests.set(ref, { ...last, failures: 0, renewed: undefined, ...(last.state === 'signed-out' ? { until: Math.min(last.until, Date.now()) } : {}) })
   }
-  const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }): void => {
+  /** Take in what an Attempt or a question found. `read` is when its reading was taken: for a question, at the latest when it was asked. */
+  const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }, read = begun.at): void => {
     const at = Date.now()
     const before = known.get(ref)?.reading
     // The reading of a login that was refused says nothing of the one that comes after it.
@@ -470,6 +474,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (found.unavailable === 'quota' && !named && full(reading).length > 0) reading = undefined
       rest(ref, found.unavailable, begun, at, named)
     }
+    // A later reading says more of the quota than a rest without one.
+    const last = rests.get(ref)
+    if (found.unavailable === undefined && last?.state === 'over' && last.began < read && countingWindows(found.quota, at).length > 0) rests.set(ref, { ...last, until: Math.min(last.until, at) })
     // An overloaded service says nothing of the quota, so what is known of it gets no fresher.
     if (found.unavailable !== 'overloaded' || found.quota !== undefined) known.set(ref, { ...(reading === undefined ? {} : { reading }), at })
   }
@@ -477,9 +484,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const endRenewed = async (): Promise<void> => {
     for (const worker of workers) {
       const last = rests.get(worker.ref)
-      if (last?.state !== 'signed-out' || last.until <= Date.now()) continue
+      if (last?.state !== 'signed-out' || last.until <= Date.now() || (last.renewed !== undefined && Date.now() - last.renewed < REST_MS)) continue
       const held = await loginDigest(worker)
-      if (held !== undefined && held !== last.login && rests.get(worker.ref) === last) rests.set(worker.ref, { ...last, until: Date.now() })
+      if (held !== undefined && held !== last.login && rests.get(worker.ref) === last) rests.set(worker.ref, { ...last, until: Date.now(), renewed: Date.now() })
     }
   }
 
@@ -507,9 +514,6 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         }
         if (!registered(worker) || stopping.signal.aborted) return
         learn(worker.ref, found, begun)
-        // A later reading says more of the quota than a rest without one.
-        const last = rests.get(worker.ref)
-        if (last?.state === 'over' && last.began < asked && found.unavailable === undefined && countingWindows(found.quota, asked).length > 0) rests.set(worker.ref, { ...last, until: asked })
         if (found.unavailable === 'signed-out') probed.set(worker.ref, { signedOutAt: now(), ...probed.get(worker.ref) })
         else if (found.quota !== undefined) probed.set(worker.ref, { readAt: now() })
       }),
@@ -600,7 +604,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const away = result.status === 'failed' ? result.unavailable : undefined
     if (registered(worker)) used.set(worker.ref, ++turn)
     if (registered(worker) && result.status === 'succeeded') probed.delete(worker.ref)
-    if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) }, begun)
+    if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) }, begun, Date.parse(result.quota?.observedAt ?? ''))
     if (registered(worker) && result.status === 'succeeded') succeeded(worker.ref)
     const log = await keep('worker-log', result.log === undefined ? undefined : boundedLog(result.log), id, move.attempt)
     const prompt = await keep('worker-prompt', result.prompt, id, move.attempt)
@@ -1409,9 +1413,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   })
   for (const { ref, begun, at, status, unavailable } of ended.filter(({ at }) => at <= Date.now()).sort((a, b) => a.at - b.at)) {
     if (status === 'succeeded') succeeded(ref)
-    else if (ofAccount(unavailable)) rest(ref, unavailable, begun, at)
+    // The record does not say whether a quota failure had a named end. Only an overloaded one rests again, so each other just counts.
+    else if (ofAccount(unavailable)) rest(ref, unavailable, begun, at, unavailable !== 'overloaded')
   }
-  for (const [ref, last] of rests) if (last.state !== 'resting') rests.set(ref, { ...last, until: last.began })
   ctx.provide('work', service)
   for (const [, record] of table.entries()) {
     const work = stateOf(record)

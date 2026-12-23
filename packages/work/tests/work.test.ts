@@ -1709,18 +1709,25 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
 
   // Attempts that ran at once and failed are one failure, whenever each ended; none lengthens a rest begun after its start.
   remove = add('beside/1', { concurrency: 5 })
-  const ends: ((result: WorkerResult) => void)[] = []
-  behave.worker = (request, ref) => ref === 'beside/1' ? new Promise((done) => ends.push(done)) : succeed(request, ref)
-  const together: string[] = []
-  for (let n = 1; n <= 4; n++) {
-    together.push((await submit()).work)
-    await until(() => ends.length === n)
+  let ends: ((result: Partial<WorkerResult>) => void)[] = []
+  // A failed assertion must not leave the Host waiting for them.
+  t.after(() => ends.forEach((done) => done({})))
+  /** Start `count` Attempts of one Account at once. The function given back ends one of them and says how the Account is marked. */
+  const together = async (ref: string, count: number) => {
+    ends = []
+    behave.worker = (request, by) => by !== ref ? succeed(request, by) : new Promise((done) => ends.push((result) => done(result.status === 'succeeded' ? succeed(request, by).then((well) => ({ ...well, ...result })) : { status: 'failed', reason: 'as told', ...result })))
+    const works: string[] = []
+    for (let n = 1; n <= count; n++) {
+      works.push((await submit()).work)
+      await until(() => ends.length === n)
+    }
+    return async (n: number, result: Partial<WorkerResult>) => {
+      ends[n]!(result)
+      await finished(works[n]!)
+      return marked(ref)
+    }
   }
-  const end = async (n: number, result: Partial<WorkerResult>) => {
-    ends[n]!({ status: 'failed', reason: 'as told', ...result })
-    await finished(together[n]!)
-    return marked('beside/1')
-  }
+  let end = await together('beside/1', 4)
   minutes(1)
   assert.deepEqual(await end(0, { unavailable: 'overloaded' }), ['resting', 10])
   minutes(1)
@@ -1730,6 +1737,25 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   assert.deepEqual(await end(3, { unavailable: 'overloaded' }), ['resting', 10], 'one that ends after the rest begins it again, no longer')
   minutes(10)
   assert.deepEqual(await step('beside/1', { unavailable: 'overloaded' }), [true, 'resting', 20])
+  minutes(20)
+  end = await together('beside/1', 2)
+  assert.deepEqual(await end(0, { unavailable: 'signed-out' }), ['signed-out', 40])
+  assert.deepEqual(await end(1, { unavailable: 'quota', quota: reading(100, 30) }), ['signed-out', 40], 'a known return of the quota renews no login')
+  remove()
+
+  // The reading an Attempt brings ends a rest after quota as an answer does, when it was taken after the failure.
+  remove = add('roomy/1', { concurrency: 4 })
+  end = await together('roomy/1', 4)
+  const early = reading(5)
+  minutes(1)
+  assert.deepEqual(await end(0, { unavailable: 'quota' }), ['over', 10])
+  minutes(1)
+  assert.deepEqual(await end(1, { status: 'succeeded', quota: early }), ['over', 9])
+  assert.deepEqual(await end(2, { status: 'succeeded', quota: reading(5, 0) }), ['over', 9], 'a window that has reset says nothing')
+  assert.deepEqual(await end(3, { status: 'succeeded', quota: reading(5) }), ['headroom'])
+  end = await together('roomy/1', 2)
+  assert.deepEqual(await end(0, { unavailable: 'quota', quota: reading(100, 30) }), ['over', 30])
+  assert.deepEqual(await end(1, { unavailable: 'quota', quota: reading(5) }), ['over', 30], 'a reading without a full window does not end the return that is known')
   remove()
 
   // An Account that can be asked is asked every thirty minutes of a rest after quota, and a reading with room ends the
@@ -1796,6 +1822,21 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   busy()
   remove()
 
+  // A question that changes the login and is refused all the same is not asked again and again.
+  asked = 0
+  remove = add('turning/1', {
+    secrets: async () => { t.mock.timers.tick(1); return [`login ${asked}`] },
+    quota: async () => asked++ < 50 ? { unavailable: 'signed-out' } : { quota: reading(5) },
+  })
+  spare = registerWorker('spare/1', ['other'], ['develop.implement'])
+  await step('turning/1')
+  assert.equal(asked, 2, 'one new login is tried at once')
+  minutes(11)
+  await step('turning/1')
+  assert.equal(asked, 3, 'the next one after ten minutes')
+  remove()
+  spare()
+
   // A restart reads the rest and the row off the records; a signed-out Account is tried once, because its login may be new.
   spare = registerWorker('spare/1', ['other'], ['develop.implement'])
   add('kept/1')
@@ -1809,7 +1850,7 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
     await ctx.fiber.dispose()
     await start(4, [], false, undefined, 'idle/1', ['other'])
     registerWorker('spare/1', ['other'], ['develop.implement'])
-    add('kept/1')
+    add('kept/1', { concurrency: 2 })
   }
   await restart()
   assert.deepEqual(await step('kept/1'), [false, 'resting', 35])
@@ -1822,6 +1863,21 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   assert.deepEqual(await step('kept/1'), [true, 'blind'])
   await restart()
   assert.deepEqual(await step('kept/1', { unavailable: 'overloaded' }), [true, 'resting', 10], 'a stored success starts the rule again')
+  // Of Attempts that ran at once, one overloaded and one out of quota with a return that has passed, the rest is the same before and after.
+  minutes(10)
+  for (const quotaFirst of [true, false]) {
+    end = await together('kept/1', 2)
+    const back = () => ({ unavailable: 'quota' as const, quota: reading(100, 3) })
+    await end(0, quotaFirst ? back() : { unavailable: 'overloaded' })
+    if (quotaFirst) minutes(4)
+    const [, rest] = await end(1, quotaFirst ? { unavailable: 'overloaded' } : back())
+    minutes(5)
+    assert.deepEqual(marked('kept/1'), ['resting', (rest as number) - 5])
+    await restart()
+    assert.deepEqual(marked('kept/1'), ['resting', (rest as number) - 5])
+    minutes(20)
+    await step('kept/1')
+  }
 })
 
 test('steps of one Work that ask for the same capability are answered by Workers of different providers, with no fallback to the provider that answered the other', { timeout: 300_000 }, async (t) => {

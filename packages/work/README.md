@@ -756,12 +756,16 @@ minutes. The reasons count together. A success starts the rule again at 10 minut
 - **What says nothing of the Account changes nothing.** An Attempt that ended `too-long`, was cancelled or failed for the
   Task's own reason neither lengthens nor ends a rest.
 - **A reading ends a rest after `quota`.** A Worker that can be asked is asked during that rest too, as any `over` one,
-  and a reading then says its state. An answer that it is still out of quota is a further failure.
+  and a reading then says its state. So does the reading an Attempt brings, when it was taken after the failure. An answer that
+  it is still out of quota is a further failure.
 - **Another login ends a rest after `signed-out`**, and so does an Attempt that ended well after it. Before each pass of the lane the login values of such a Worker
   (`secrets` on the Worker port) are compared with those the refused Attempt began with, by a digest kept in memory only.
-  Values that cannot be read are no other login. The reading of the refused login is dropped, so the Account is `blind` until it is read again.
+  Values that cannot be read are no other login; when those the Attempt began with could not be read, any that can be are another.
+  A login that changes again without a success since is tried after 10 minutes: a command can change its login each time it is
+  refused. A Worker that shows no values, Claude Code on the operator's own login, ends its rest only by its end or a success. The reading of the refused login is dropped, so the Account is `blind` until it is read again.
 
-Neither a reading nor another login ends the row: only a success does.
+Neither a reading nor another login ends the row: only a success does. Of Attempts that ran at once, a named end shortens only
+an unnamed rest after `quota`: an Account that rests after an overloaded answer or a refused login goes on resting.
 
 ### Waiting for a Worker to be back
 

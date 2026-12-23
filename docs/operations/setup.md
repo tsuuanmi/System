@@ -401,7 +401,7 @@ with no connected apps.
 Store the new token or cookie under the same credential name, or sign in again into
 the same directory. An Account that carries no mark uses it from its next Attempt.
 One marked `signed-out` takes steps again at the next step routed, without an edit and
-without a restart. Any other mark stays for as long as the
+without a restart; only the mark of Claude Code on your own login stays until its rest ends or the Host restarts. Any other mark stays for as long as the
 [host README](../../packages/host/README.md#edits-while-the-host-serves) says. Meanwhile a step goes to another capable Account or
 waits while one is busy or
 [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back); with none left the step fails, and a failed step ends its
