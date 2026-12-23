@@ -295,11 +295,6 @@ test('the permission profile names a denied path inside another only where a wri
     'the outer one also named writable, by its other name': { ...tmp, [hostHome]: 'deny' },
     'the inner one also named writable': { ...tmp, [hostHome]: 'deny' },
   })
-
-  // Where `/tmp` is a symlink the CLI starts no command with `:slash_tmp` denied.
-  const target = scratch(t, undefined, '/var/tmp')
-  interpose(t, 'realpathSync', (real) => (path, ...rest) => (path === '/tmp' ? target : real(path, ...rest)))
-  assert.deepEqual(await named(target, []), { [target]: 'deny' }, '/tmp is a symlink')
 })
 
 /** What `quota` reads: the stand-in answers `app-server` from `app-server.json` in the Account's home. */

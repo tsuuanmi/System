@@ -49,28 +49,28 @@ async function unregister(repository: string, scratch: string, attempt: string, 
   }
 }
 
-/** Linux's flag to open a directory whatever its mode, which `node:fs` does not name. */
+/** Linux's flag to open a path whatever its mode, which `node:fs` does not name. */
 const O_PATH = 0o10000000
 /** Where an open directory has a path that stays its own whatever takes its name. */
 const OPEN_DIRECTORIES = '/proc/self/fd'
 
-/** What is at `scratch`, held open when it is a directory and the system has `/proc/self/fd`. */
+/** What is at `scratch`, a link itself too, held open when the system has `/proc/self/fd`. */
 function look(scratch: string): { found?: Stats; fd?: number } {
-  if (existsSync(OPEN_DIRECTORIES)) {
-    try {
-      const fd = openSync(scratch, O_PATH | constants.O_DIRECTORY | constants.O_NOFOLLOW)
-      return { found: fstatSync(fd), fd }
-    } catch (error) {
-      // Nothing is there, or no directory: `lstat` tells which.
-      if (!['ENOENT', 'ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
-    }
+  if (!existsSync(OPEN_DIRECTORIES)) return { found: lstatSync(scratch, { throwIfNoEntry: false }) }
+  try {
+    const fd = openSync(scratch, O_PATH | constants.O_NOFOLLOW)
+    return { found: fstatSync(fd), fd }
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return {}
+    throw error
   }
-  return { found: lstatSync(scratch, { throwIfNoEntry: false }) }
 }
+
+const reportOther = (scratch: string) => report(scratch, 'it is not the directory the Host made and is left as it is')
 
 /** Leave what a command put in the place of the directory as it is, report it, and remove the registration. */
 async function leave(scratch: string, attempt: string, repository: string | undefined, limitMs: number): Promise<void> {
-  report(scratch, 'it is not the directory the Host made and is left as it is')
+  reportOther(scratch)
   if (!repository) return
   // It may lead anywhere, and git deletes the checkout it finds behind a link: it is out of the way while git runs.
   const aside = join(tmpdir(), `system-left-${randomUUID()}`)
@@ -83,7 +83,7 @@ async function leave(scratch: string, attempt: string, repository: string | unde
   try {
     renameSync(aside, scratch)
   } catch (error) {
-    report(scratch, error)
+    report(scratch, `what was in its place stays at ${aside}: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
 
@@ -91,8 +91,8 @@ async function leave(scratch: string, attempt: string, repository: string | unde
  * Remove what an Attempt left: its checkout, with the registration in `repository`, and its scratch directory. Without
  * `repository` no git runs. The directory is held open and reached through `/proc/self/fd`, so what takes its name
  * meanwhile is neither changed nor emptied in its place; without `/proc/self/fd` the name has to do. What a command put in
- * the place of the directory is left as it is and reported. Files that cannot be deleted are an error, after the
- * registration is gone.
+ * the place of the directory is left as it is and reported; a name that is gone is no error. Files that cannot be deleted
+ * are an error, after the registration is gone.
  */
 export async function removeScratch(kind: Kind, attempt: string, repository?: string, limitMs = GIT_MS): Promise<void> {
   const scratch = scratchOf(kind, attempt)
@@ -124,15 +124,26 @@ export async function removeScratch(kind: Kind, attempt: string, repository?: st
         // Git may still remove it; the first error is the one to report.
       }
     }
-    const now = lstatSync(scratch, { throwIfNoEntry: false })
-    const same = now?.ino === found.ino && now.dev === found.dev
-    if (now && !same) await leave(scratch, attempt, repository, limitMs)
+    /** Whether the name still has the directory; `undefined` when it has nothing. One not held open can lose its inode number to a link. */
+    const inPlace = () => {
+      const now = lstatSync(scratch, { throwIfNoEntry: false })
+      return now && now.isDirectory() && now.ino === found.ino && now.dev === found.dev
+    }
+    const before = inPlace()
+    if (before === false) await leave(scratch, attempt, repository, limitMs)
     else if (repository) await unregister(repository, scratch, attempt, limitMs)
     if (failure) throw failure
     // The directory last: a Host killed before this leaves what a later one starts from.
-    for (const entry of readdirSync(inside, { encoding: 'buffer' })) await rm(Buffer.concat([Buffer.from(`${inside}/`), entry]), { recursive: true, force: true })
-    // By name, but this removes no link and nothing that holds a file.
-    if (same) rmdirSync(scratch)
+    if (fd !== undefined || inPlace()) {
+      for (const entry of readdirSync(inside, { encoding: 'buffer' })) await rm(Buffer.concat([Buffer.from(`${inside}/`), entry]), { recursive: true, force: true })
+    }
+    // By name, which may have gone or been taken while git ran: the files are deleted, so that is no failure.
+    try {
+      if (inPlace()) rmdirSync(scratch)
+    } catch (error) {
+      if (inPlace()) throw error
+    }
+    if (before !== false && inPlace() === false) reportOther(scratch)
   } catch (error) {
     // The path of the open directory says nothing to a reader.
     if (error instanceof Error) error.message = error.message.replaceAll(`${inside}/`, `${scratch}/`)

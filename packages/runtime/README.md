@@ -385,8 +385,6 @@ the session bus, `tmux`, an editor or an ssh agent run commands or sign for the 
   ([seen](#seen-with-the-real-cli-1)). Where `allowWrite` or `commandHome` opens a directory between the two, the inner
   one is named and stays hidden. **Known limit**: with one more writable directory around the outer hidden one, no command starts.
   A path that is itself hidden stays hidden when `allowWrite` or `commandHome` names it too.
-- `/tmp` is hidden as `:slash_tmp`. Where `/tmp` is a symlink the Codex row names the directory it leads to instead, which is then
-  hidden under both names: with `:slash_tmp` no command starts there.
 - `allowNestedNamespaces` does not uncover what is hidden: in a user namespace of its own a command
   could not unmount, rebind or remount any of it (tried as below). Claude Code's documentation
   still says to rely on no restriction against a malicious command once it is on.
