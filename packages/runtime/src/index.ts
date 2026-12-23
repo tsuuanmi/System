@@ -272,7 +272,8 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
 /**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
  * failure, then success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
- * the Worker was unavailable and when it reached the time limit; a cancelled one when that takes no longer than its limit. It never throws: whatever goes
+ * the Worker was unavailable and when it reached the time limit; one whose files equal the base then returns its base, so a
+ * failed result without a change never says that nothing was changed. A cancelled one keeps it when that takes no longer than its limit. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
  * the Attempt directory are removed whatever happens; one that cannot be removed costs the result nothing.
  */
@@ -354,7 +355,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       const { repository, commit } = request.base!
       const change = await captureTree(repository, worktree, commit, commitMessage(request, request.attempt), attemptEnv)
       await pin(repository, change.commit, attemptEnv)
-      if (failure !== undefined) return { ...failed(failure), ...(change.commit === commit ? {} : { change }) }
+      if (failure !== undefined) return { ...failed(failure), change }
       return { ...carry(outcome), status: 'succeeded', change }
     } catch (error) {
       return failed(`${failure === undefined ? '' : `${failure}; `}could not capture the change: ${message(error)}`)

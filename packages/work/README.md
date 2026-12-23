@@ -115,7 +115,9 @@ out of quota, signed out or overloaded) or the time limit. A `cancelled` or `los
 Attempt (the Host stopped or was killed) keeps the files it had written as `change`
 in the same way, when they can be captured [in time](#slots-ownership-and-restart).
 Invalid results and other CLI failures
-keep nothing, and an Attempt whose files equal the base has no commit. A
+keep nothing, and a failed Attempt whose files equal the base shows no commit: its event
+in the record names the Work's base as its change, and an event without a change
+does not say whether anything was changed. A
 capture failure is kept alongside the step's failure reason.
 
 The next Worker of an open step starts from the files of the step's latest
@@ -641,8 +643,13 @@ the head, the merge base and the `git diff` command between them; the Check comm
 of the workspace. This evidence is an Artifact pinned at admission
 (`WorkerRequest.evidence`), and the worktree is at the head.
 
-**Independence.** The step goes only to a Worker whose login wrote no Attempt of the
-reviewed Work or of its repairs. When none is registered or left, the Work fails and
+**Independence.** The step goes only to a Worker whose login is no writer of the
+reviewed Work or of its repairs. A login is a writer when it made an Attempt of a Worker
+step there, unless each such Attempt is recorded to have left nothing: it ended, and the
+change in its record is the Work's base. A report or a partial answer alone is not
+writing. An Attempt that is running, cancelled or `lost`, that kept a change, or
+whose record names no change (also one whose change could not be captured) makes its
+login a writer, whatever its status. When no Worker is registered or left, the Work fails and
 its reason names each Worker, a writer as `(wrote the change under review)`.
 
 **The comment.** When the Work ended `succeeded`, the Host posts its text as one

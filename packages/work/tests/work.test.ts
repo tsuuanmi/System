@@ -2974,8 +2974,41 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.ok(!order.includes(-1))
   reader()
   cutAgain()
+
+  // An Account that is recorded to have left nothing of the change may review it. Any other ending of its Attempt bars it.
+  behave.worker = async request => request.attempt.endsWith('.1')
+    ? { status: 'failed', reason: 'out of quota', unavailable: 'quota', change: request.base }
+    : { status: 'succeeded', change: await change(request.base!, 'taken-over.txt') }
+  const takenOver = await publication((await submit({ task: taskObject('Written by the second Account asked.') })).work)
+  const [leftNothing, wrote] = takenOver.steps[0]!.attempts
+  assert.deepEqual([leftNothing!.status, leftNothing!.change, wrote!.status], ['failed', undefined, 'succeeded'], 'an Attempt that changed nothing shows no commit')
+  assert.notEqual(leftNothing!.worker, wrote!.worker)
+  // Registered under another ref, an Account is asked afresh: the login is what counts.
+  const returned = work.registerWorker({ ref: 'returned/1', login: leftNothing!.worker!, runtime: 'fake', capabilities: ['review.finding'], run: async () => ({ status: 'succeeded', text: 'Read.', model: 'm' }) })
   firstAgain()
   secondWriter()
+  const free = await finished((await review({ reviews: takenOver.id, context: 'Nothing left.' })).work)
+  assert.deepEqual([free.status, free.steps[0]!.attempts[0]?.worker], ['succeeded', 'returned/1'], free.reason)
+  const works = ctx.storageDomain.get('system_work')!.table('work')
+  const asRecorded = works.get(takenOver.id) as { events: { type: string; step?: string; attempt?: string; at: string; change?: GitTree }[] }
+  const keptChange = await change(takenOver.base!, 'kept.txt')
+  const ending = asRecorded.events.find(event => event.type === 'observed')!
+  const { change: _left, ...untold } = ending
+  for (const [name, events] of [
+    ['a kept change', [{ ...ending, change: keptChange }]],
+    // Also what a record says that was written before an unchanged worktree was told from a failed capture.
+    ['a change that could not be captured', [untold]],
+    ['a cancelled Attempt', [{ ...untold, status: 'cancelled' }]],
+    ['a lost Attempt', [{ type: 'attempt-lost', at: ending.at, step: ending.step, attempt: ending.attempt }]],
+    ['no recorded end', []],
+  ] as const) {
+    await works.put(takenOver.id, { ...asRecorded, events: asRecorded.events.flatMap(event => event === ending ? events : [event]) })
+    const still = await finished((await review({ reviews: takenOver.id, context: `After ${name}.` })).work)
+    assert.equal(still.status, 'failed', name)
+    assert.match(still.reason!, /returned\/1 \(wrote the change/, name)
+  }
+  await works.put(takenOver.id, asRecorded)
+  returned()
 
   // A review that succeeded and whose comment was not posted before the Host stopped is posted when it starts again.
   const record = ctx.storageDomain.get('system_work')!.table('work').get(done.id) as { events: { type: string }[] }

@@ -4,7 +4,7 @@ type: decision
 status: superseded-in-part
 date: 2026-12-23
 summary: "Use pinned, immutable Item and repo-config versions with guarded current pointers."
-related: [architecture/system-architecture, ADR-0009, ADR-0010, RES-0003]
+related: [architecture/system-architecture, ADR-0009, ADR-0010]
 ---
 
 # Version Items and repository policy outside the checkout

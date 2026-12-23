@@ -4,7 +4,7 @@ type: decision
 status: proposed
 date: 2026-12-20
 summary: "Pin the tested candidate and approval, and separate integration from release."
-related: [requirements/stability, operations/recovery-and-releases, RES-0006]
+related: [requirements/stability, operations/recovery-and-releases]
 ---
 
 # Integrate only the candidate that passed its checks

@@ -4,7 +4,7 @@ type: decision
 status: proposed
 date: 2026-12-20
 summary: "MCP presents durable Work, complete event pages, and confirmed operator actions."
-related: [operations/work-and-clients, RES-0001, RES-0004]
+related: [operations/work-and-clients]
 ---
 
 # Expose Work through MCP without moving authority

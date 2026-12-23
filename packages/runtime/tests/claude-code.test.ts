@@ -679,8 +679,8 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     const result = await run({ mode, criteria: [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }] })
     assert.deepEqual([result.status, result.unavailable], ['failed', unavailable], mode)
     assert.match(result.reason!, reason, mode)
-    // The `quota` stand-in writes a file before it is cut off; the other modes change nothing.
-    if (mode !== 'quota') assert.equal(result.change, undefined, mode)
+    // The `quota` stand-in writes a file before it is cut off; the other modes change nothing, which only a captured worktree tells.
+    if (mode !== 'quota') assert.equal(result.change?.commit, unavailable === undefined ? undefined : base, mode)
     else {
       assert.equal(git(repo, 'show', `${result.change!.commit}:half.txt`), 'interrupted edit\n')
       assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change!.commit}`).trim(), result.change!.commit)
@@ -712,7 +712,7 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
   assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
   assert.match(badExit.reason!, /the Worker is blocked: the schema is missing/)
   const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
-  assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
+  assert.deepEqual([blockedNoChange.status, blockedNoChange.change?.commit], ['failed', base])
   const captureRequest = await makeRequest(repo)
   const captureFailed = await runAttempt({
     root,
