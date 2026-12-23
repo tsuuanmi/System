@@ -95,6 +95,7 @@ async function hello({ repository }: Extract<Request, { request: 'hello' }>) {
   let version = ''
   const unable = await git('/', ['--version']).then((out) => {
     version = out.trim()
+    if (process.platform !== 'linux') throw new Error(`it runs on ${process.platform}, not on Linux`)
     return probeNamespace()
   }).then(() => undefined, message)
   const has = existsSync(kept) ? (await git(kept, ['for-each-ref', '--sort=-creatordate', '--count=64', '--format=%(objectname)', 'refs/checks/'])).split('\n').filter(Boolean) : []
@@ -173,7 +174,13 @@ async function stop(attempt: string) {
     for (const dir of left) {
       const asked = askedIn(dir)
       const repository = asked && repositoryPath(asked.repository)
-      await removeScratch('check', mark(attempt), repository && existsSync(repository) ? repository : undefined)
+      if (!repository || !existsSync(repository)) {
+        await removeScratch('check', mark(attempt))
+        continue
+      }
+      await removeScratch('check', mark(attempt), repository)
+      // Another stop at the same time ends the git of this one. What it leaves is known only by the directories here.
+      if ((await git(repository, ['worktree', 'list', '--porcelain', '-z'])).includes(`worktree ${temporary(attempt)}/`)) throw new Error(`the checkout of Attempt ${attempt} is still registered`)
     }
     rmSync(temporary(attempt), { recursive: true, force: true })
   }

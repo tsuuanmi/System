@@ -345,7 +345,7 @@ and never more than `checks` of them run on the Host's own machine.
 
 ### Set up a machine
 
-1. It runs Linux on the same processor architecture as the Host, with `git`, `bwrap`, coreutils and what the Check itself needs.
+1. It runs Linux on the same processor architecture as the Host, which then runs Linux too, with `git`, `bwrap`, coreutils and what the Check itself needs.
    Its git has the major and minor version of the Host's, and its Node the major version; with another one no Check runs there.
    Compared are the git and the Node that a Check finds: on the Host's machine those on the Host's `PATH`, whichever Node runs
    the Host, and there those on the path below.

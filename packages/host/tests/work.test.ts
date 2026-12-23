@@ -368,7 +368,7 @@ function checkWith(home: string, run: string, timeoutSeconds = 120): void {
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
 }
 
-test('a pass on another machine is the Verdict of a Work; a Check that fails or times out there gets its Verdict from a run on the machine of the Host, and the record says why and leads to the end of what the command printed there', { timeout: 300_000 }, async (t) => {
+test('a pass on another machine is the Verdict of a Work; a Check that fails or times out there gets its Verdict from a run on the machine of the Host, and the record says why and leads to the end of what the command printed there', { timeout: 300_000, skip: process.platform !== 'linux' && 'Checks on other machines need Linux' }, async (t) => {
   const there = (run: string) => `case $SYSTEM_ATTEMPT in *.*) ;; *) ${run};; esac; echo fine`
   const scripts = { passing: 'cat README.md; echo warned >&2', failing: 'echo wrong; exit 3', late: 'echo begun; sleep 600', 'failing there': there('seq 9999; echo broken; echo because >&2; exit 128'), 'late there': there('echo begun; sleep 600') }
   const outcomes = async (named: boolean) => {
@@ -419,7 +419,7 @@ test('a pass on another machine is the Verdict of a Work; a Check that fails or 
   assert.deepEqual(alone.places, Object.keys(scripts).map((name) => [name, undefined, undefined, 1, undefined, undefined]))
 })
 
-test('Checks that all come back from a lost machine at once run on the machine of the Host within its own limit, and no Work fails', { timeout: 300_000 }, async (t) => {
+test('Checks that all come back from a lost machine at once run on the machine of the Host within its own limit, and no Work fails', { timeout: 300_000, skip: process.platform !== 'linux' && 'Checks on other machines need Linux' }, async (t) => {
   const { dir, home, repo } = site(t)
   // No answer until three Checks have asked: one place here and three there.
   const other = elsewhere(dir, home, 3, { hello: { gather: 3 } })
