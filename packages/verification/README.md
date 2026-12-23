@@ -31,6 +31,7 @@ no implementation was copied. The package has no install script.
 | `src/scratch.ts` | The scratch directory of an Attempt of a Check or a case: its name, its removal and its settlement. |
 | `src/index.ts` | The `verifiers` row, registering the citation and engineering Workers through `Worker`. |
 | `src/citations.ts` | Quotation parsing, public-address policy, bounded page fetching and the result block. |
+| `src/page-text.ts` | The thread that turns the HTML of one long page into text. |
 | `src/engineering.ts` | The case file, its two commands and the table of limits. |
 | `tests/` | Real git repositories in temporary directories, a real `ctx.subprocess` from a small Cordis tree (`tests/support/`) and the real `bwrap`. |
 
@@ -127,10 +128,26 @@ Source: https://example.org/page
 
 Each run makes one GET per distinct address, including failed opens, with no retry or cache between
 runs. It reads at most 40 quotations and 20 addresses; further sourced quotations are not opened.
-Each page, including its redirects, has 20 seconds and an 8 MiB body limit. The page-text
-parser uses the same 8 MiB input limit. This admits the 6.0 MB changelog pages cited by research
-reports with room for growth, while bounding fetch and parsing cost; larger pages are refused
-rather than increasing that cost further. Each opened page's text and body are normalised once
+The download of a page, including its redirects, has 20 seconds and an 8 MiB body limit; one that
+takes longer is not opened, with reason `timed out`. The page-text parser uses the same 8 MiB input
+limit. This admits the 6.0 MB changelog pages cited by research reports with room for growth, while
+bounding fetch and parsing cost; larger pages are refused rather than increasing that cost further.
+
+HTML of more than 65,536 characters is turned into text in a thread of its own, so the Host goes on
+with its other work meanwhile. The thread has 20 seconds of its own, however long the download took,
+4 MiB of stack and 1,024 MiB of heap (V8's old generation), and is stopped when its time or the Attempt
+ends. A shorter page is read in the Host's process and on its stack, and can hold the Host for up to half
+a second on a loaded machine. A page that needs more time, stack or memory than that is not opened, with
+reason `page too complex`: one nested tens of thousands of levels deep, or some thousands when it is
+short. The parser's time is quadratic in the nesting. No number of levels is fixed, because `<li>` and
+`<p>` without end tags can nest in the parser on an ordinary long page.
+
+Measured on Node 24, a changelog page of 8 MiB fits into 256 MiB of heap; `x<br>` repeated to 8 MiB, among
+the hungriest pages tried, needs more than 768 and fits into 1,024. A lower limit is not a safer one:
+V8 can end the whole process when a thread runs out, as it did in 1 of 5 runs of that page with 512 MiB.
+A V8 heap flag on the Host's command, such as `--max-old-space-size`, replaces the limit of the thread.
+
+Each opened page's text and body are normalised once
 per run; only those matching forms are retained in the run's page map. Only HTTP(S), text and
 JSON content types are accepted. Encoded bodies are not opened; the request asks for identity
 encoding. The request uses `System-citations/1`, with no cookie or credentials; addresses containing
@@ -165,7 +182,7 @@ A match in either the page text or the body as served counts as found. A quotati
 this removal is not found on an opened page. Case, dashes and all other characters
 count exactly. An absent quotation on an opened page gives `fail`. At least one quotation, all found, gives `pass`. With no quotations,
 or any without a source, not opened or beyond limits and none absent, there is `no verdict`.
-HTTP errors, timeout, size, content-type, address or redirect refusals are not opened, with a short
+HTTP errors, timeout, size, complexity, content-type, address or redirect refusals are not opened, with a short
 reason; they do not fail the Attempt. HTML browser-check pages are also not opened, with reason
 `browser check`: at most 300 characters of page text that begins with “Checking your browser before
 accessing” or with “Request unsuccessful.” followed by “Incapsula incident ID:”, or empty page text
