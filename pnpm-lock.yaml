@@ -186,6 +186,9 @@ catalogs:
     '@deepseek-ai/cordis':
       specifier: ~4.2.1
       version: 4.2.1
+    '@deepseek-ai/cordis-plugin-include':
+      specifier: ~1.2.1
+      version: 1.2.1
     '@deepseek-ai/cordis-plugin-loader':
       specifier: ~1.2.1
       version: 1.2.1
@@ -222,6 +225,9 @@ catalogs:
     '@deepseek-ai/dsh-subprocess-local':
       specifier: 0.3.0-rc.4
       version: 0.3.0-rc.4
+    '@deepseek-ai/node-addon-system':
+      specifier: 0.1.2
+      version: 0.1.2
     '@modelcontextprotocol/server':
       specifier: 2.6.0
       version: 2.6.0
@@ -329,6 +335,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: 'catalog:'
         version: 4.2.1(@deepseek-ai/cordis-plugin-include@1.2.1)(@deepseek-ai/cordis-plugin-loader@1.2.1)
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: 'catalog:'
+        version: 1.2.1(@deepseek-ai/cordis-plugin-loader@1.2.1)(@deepseek-ai/cordis@4.2.1)
       '@deepseek-ai/cordis-plugin-loader':
         specifier: 'catalog:'
         version: 1.2.1(@deepseek-ai/cordis@4.2.1)(node-addon-require-builtin@0.1.10)
@@ -356,6 +365,9 @@ importers:
       '@deepseek-ai/dsh-subprocess-local':
         specifier: 'catalog:'
         version: 0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-subprocess@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-error@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))(@deepseek-ai/dsh-http-proxy@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)))(@deepseek-ai/dsh-timeout@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))
+      '@deepseek-ai/node-addon-system':
+        specifier: 'catalog:'
+        version: 0.1.2
       '@system/api':
         specifier: workspace:*
         version: link:../api
@@ -499,9 +511,9 @@ importers:
       '@deepseek-ai/dsh-credentials':
         specifier: 'catalog:'
         version: 0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-launch-environment@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))
-      '@system/runtime':
+      '@system/api':
         specifier: workspace:*
-        version: link:../runtime
+        version: link:../api
       '@system/work':
         specifier: workspace:*
         version: link:../work

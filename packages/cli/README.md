@@ -15,6 +15,7 @@ operation of the client contract in `packages/api` and prints the result as JSON
 ```sh
 system help                       # every operation with its summary
 system help work.submit           # its parameters: type, default, required, description
+system status                     # how System is doing, in one answer
 system host status
 system work submit --repository /path/to/repo --task task.yml
 cat task.yml | system work submit --repository /path/to/repo --task -

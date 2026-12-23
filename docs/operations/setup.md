@@ -25,7 +25,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
-| Git, Python 3.8 or later | | Python is for the [documentation checks](../governance/bootstrap.md#check-a-change). |
+| Git, Python 3.8 or later | | Python is for the [documentation checks](../governance/bootstrap.md#check-a-change), two of which the Check runs. |
 
 ## Steps
 
@@ -35,7 +35,7 @@ Run from the repository root.
 nvm install && nvm use            # or select Node 24 your own way
 corepack enable                   # puts the pinned pnpm on PATH
 pnpm install --frozen-lockfile    # about 70 packages; no dependency install script runs
-pnpm check                        # the Check: typecheck, then every test
+pnpm check                        # the Check: documentation check, typecheck, then every test
 pnpm host check                   # boot the Host's Profile and print its readiness
 ```
 
@@ -56,7 +56,7 @@ real Host in a temporary home. `pnpm host check` exits 0 and prints:
 ```
 
 with one entry for each row the
-[host package](../../packages/host/README.md#rows) lists. The `verifiers` row is enabled for citation checks; the `sandbox` row is disabled by the
+[host package](../../packages/host/README.md#rows) lists. The `verifiers` row is enabled; the `sandbox` row is disabled by the
 [Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase).
 
 ## Run a Work
@@ -178,7 +178,7 @@ no running Work.
 `system host status` names the rows that wait for a restart in
 `settings.pendingRestart`; after a restart that list is empty. Invalid YAML changes
 nothing, a refused row goes on as it was, and `settings.reason` says why until the
-file is fixed.
+file is fixed; for invalid YAML it gives the kind, line and column of the error.
 See [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator)
 and [Add an Account](#add-an-account).
 
@@ -272,7 +272,9 @@ and [Add an Account](#add-an-account).
 
 A Worker runs on the operator's own Claude Code login until the Profile lists
 Accounts. Each Account is another login, and a step moves on to the next one when
-an Account is out of quota.
+an Account is out of quota. When every Account is over its ceiling or resting, the Work waits
+for the first one that is [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back);
+`system work show --work <id>` says which and until when.
 
 1. **Get the token.** Signed in to that login, `claude setup-token` prints a
    long-lived token.
@@ -304,7 +306,7 @@ an Account is out of quota.
    `settings.reason`. Removing the last Account of the `claude-code` row puts its
    Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
-   asked, `over` the quota ceiling until a time, `resting` after an overloaded answer, or `signed-out`) and the share
+   asked, `over` the quota ceiling until a time, `resting` for 10 minutes, or `signed-out`) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
    its `standard` model.
 
@@ -344,7 +346,8 @@ uses your own `~/.codex`.
 
 Use each login in one place. The refresh token changes when the CLI renews it,
 so a copy of `auth.json` left in another directory stops working once the Host
-has used the Account. The [`runtime`](../../packages/runtime/README.md#the-codex-row)
+has used the Account. A Coordinator that shares the login
+[links the file](#connect-a-coordinator) instead. The [`runtime`](../../packages/runtime/README.md#the-codex-row)
 package owns the fields and what was seen with the real CLI.
 
 ### A Muse Account
@@ -364,6 +367,10 @@ one ([the row](../../packages/website/README.md#muse)).
    ```
 
    `uv tool install muse-cli` installs the command alone.
+
+   The Account's `command` must be a readable Python script, not a shell wrapper or a
+   compiled program: `head -n 1 ~/.local/bin/muse-cli` shows a first line that names a
+   Python interpreter ([which lines are taken, and why](../../packages/website/README.md#the-text-is-not-on-a-command-line)).
 
 2. **Store the login.** Signed in at https://muse.ai/, copy the `Cookie` header of a
    request to `muse.ai` from the browser's developer tools (it holds `hatch_sess`)
@@ -398,7 +405,8 @@ An Account already marked stays marked: `signed-out` for 10 minutes, `over` (out
 quota) for 30 minutes or until its window resets if that is sooner, and for a
 Worker that cannot say its quota, such as a website one, until the reset, 5 hours
 when the service gave none. Meanwhile a step goes to another capable Account or
-waits while one is busy; with none left the step fails, and a failed step ends its
+waits while one is busy or
+[back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back); with none left the step fails, and a failed step ends its
 Work unless a pool can go on without it.
 
 To use the login sooner, remove the Account from its row in `cordis.patch.yml` and
@@ -537,6 +545,52 @@ Account, which must be one [with no connected apps](#a-muse-account):
 The edit applies without a restart; `worker list` shows the capability. A `sort` Task given to a website Account goes to
 that website. Then [submit a Work](work-and-clients.md#ask-for-research).
 
+## Install with one command
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash
+```
+
+[`install.sh`](../../install.sh) carries out [Install the Host](#install-the-host)
+on a new machine, without a checkout: it installs the released code in the Host
+home, links `~/.local/bin/system`, writes and starts the unit `system-host`, and
+prints what is left for you. `bash -s -- --to <commit>` in place of `bash`
+installs that commit instead of the head of `main`; where an install is there,
+the script says that `--to` is ignored and names `system update --to`.
+
+| Topic | Behaviour |
+| --- | --- |
+| Which machines | Linux on x86_64 or aarch64 (macOS is not supported yet), with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. |
+| Node | Its own, checked against a SHA-256 sum in the script, in `node/` of the Host home. The machine's Node is not used. A complete install (`current` and `bin/system`) runs on the Node its launcher names, and none is downloaded. |
+| sudo | Only to install a missing git or bubblewrap, where Ubuntu's AppArmor restricts user namespaces to allow them to `/usr/bin/bwrap` alone, and, where `loginctl` refuses it, to enable linger. With `apt-get`, it reads the package lists first. Before the AppArmor commands it says that with that profile any program of the machine can make user namespaces through `/usr/bin/bwrap`, which the restriction otherwise prevents; when the first `bwrap` on `PATH` is another one, it says so and stops without asking. When bubblewrap still fails after those commands ran, it says that `/etc/apparmor.d/system-bwrap` was written and how to remove it: unload it with `sudo apparmor_parser -R`, then delete the file. It prints the commands and runs them after your `y`; without a terminal it prints them and stops, except for linger: there, and on any other answer, the install goes on. |
+| Linger | Without it, systemd stops the Host when you log out. When `loginctl` grants it, the script says so in one line. While it is off, the script says so with `sudo loginctl enable-linger <user>` before the list of what is left; a run that finds the unit file there does not ask. |
+| What it does not do | It signs in no Account and restores no store. It refuses a home that holds a `state.sqlite` and no install. |
+| Running it again | It never updates or moves an install, replaces a unit file or restarts a serving Host; [update](#update-and-go-back) does the first. A run cut short before it wrote the unit file is finished by the next, except in the cases below. |
+| A unit `system-host` is there | The unit file, or one that systemd knows from another directory. If its text does not name `current/` in this Host home, the script says whose Host it runs, changes nothing and exits 1. Otherwise it writes, enables, starts and reloads nothing: when the Host does not answer and the unit is active, it waits, one minute at most; when the unit is not active, it prints `systemctl --user enable --now system-host` and exits 1. So a run cut after the unit file and before the unit was enabled is not finished: the next one names that command. Do not run it when the Host was moved to another machine: two Hosts would run on copies of one store. |
+| A Host has served, and no unit | With `current` and `state.sqlite` in the home, a unit that is gone was removed, perhaps because the Host was moved. The script changes nothing, prints the commands that write and start the unit and the same warning, and exits 1. |
+| `current` without `bin/system` | Without a `state.sqlite`, it runs `host update --to` the commit `current` names, which writes the launcher, and goes on. With one, it prints that command, to paste into a shell, and exits 1. That update needs git 2.31 or later: with an older one the script says so and exits 1, before it runs the update or prints its command. |
+| A clone cut short | With neither `current` nor `state.sqlite`, a `source/` in which `origin/main` names no commit is renamed to `source.set-aside-<UTC time>` beside it (with a number after it when that name is taken), and the script says so and clones again. Nothing in it is deleted. |
+| `~/.local/bin/system` is something else | It is left as it is, and the script names the command to use. |
+
+How far it has been run: its tests use stand-ins for systemd, sudo, curl and
+bubblewrap, and answer its sudo question on a pseudo-terminal. Runs were made
+over SSH on a clean x86_64 virtual machine with a minimal Ubuntu 24.04 cloud
+image, as an ordinary user with sudo. In one, the package install, the AppArmor
+profile for `/usr/bin/bwrap` with the restriction left on, the Node download and
+its checksum, the release, the unit, a second run that changed nothing and a
+reboot worked. `loginctl` refused linger with "Access denied", and the Host
+stopped at logout; after `sudo loginctl enable-linger` and a reboot, the unit
+started before any login. The Host took about 40 seconds from the start of its
+unit until it answered. The script at commit `c6e2659` was run there with the
+linger question answered `y`, followed by a logout after which the Host went on,
+a second run and a run on a stopped Host. Commit `cd04e75` was also run there:
+an install, a logout, a second run that recognised its own unit, a stopped Host
+and a removed unit. The wait for an active unit has not been run there, nor has
+what the script does with another Host's unit, a missing launcher, an old git, a
+`source/` with no `origin/main`, `--to` on an install, another `bwrap` or a
+bubblewrap that still fails with the AppArmor profile. aarch64, other
+distributions and a run with real Accounts have not been tried.
+
 ## Install the Host
 
 A Host that carries Works runs from an **install** in the Host home, not from a
@@ -589,6 +643,9 @@ server, the skill `system` ([what it holds](../../packages/mcp/README.md#what-is
 and a setting that makes the client ask before it runs a command. Do this for each
 client you use. The skill is reached through `current`, so it follows each update
 and each way back. In each project, [begin its notes](coordinator-notes.md#begin-in-a-project).
+With a Host home other than `~/.system`, put the real one in place of `~/.system`
+below: in the skill links, the Codex profile, the `auth.json` link and the skill's
+path in `~/.codex/AGENTS.md`.
 
 **Claude Code.** Register the server and link the skill:
 
@@ -639,38 +696,222 @@ In a session of Antigravity CLI 1.6.x on 2026-12-22 with these settings, the
 command `date` and the server's `work_submit` both asked before they ran. In print
 mode, where nobody can answer, both were refused.
 
-**Codex CLI.** No Codex session has coordinated a Work. Registering the server has
-been tried, and `codex mcp get` reads the approval mode below back; a session that
-calls the server, reads the skill or asks before a command or a tool has not.
+**Codex CLI.** What follows was verified as a Coordinator with Codex CLI 0.171.0
+and 0.179.0 on 2026-12-22, except where it says otherwise. Register the server:
 
 ```sh
 codex mcp add system -- ~/.local/bin/system mcp
 ```
 
+Then, in `~/.codex/config.toml`, select a
+[permission profile](https://learn.chatgpt.com/docs/permissions) that extends
+`:read-only`, lets the notes be written and denies the login files, because
+`:read-only` alone forbids every write and still lets a command read them. A change
+to the repository, `AGENTS.md` included, goes through a Work or another client.
+Also disable apps and plugins, and have the server's tools
+that are not marked read-only ask first
+([MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)). A login can bring
+connected apps, such as a GitHub app, that act outside the sandbox. The first line
+goes above every table, without a `sandbox_mode` beside it
+([keys](https://learn.chatgpt.com/docs/config-file/config-reference)):
+
+```toml
+default_permissions = "coordinator"
+
+[permissions.coordinator]
+extends = ":read-only"
+
+[permissions.coordinator.filesystem]
+"~/.system/projects" = "write"
+"~/.system/.credentials.yaml" = "deny"
+"~/.system/accounts" = "deny"
+"~/.ssh" = "deny"
+"~/.claude" = "deny"
+"~/.gemini" = "deny"
+"~/.config/gh" = "deny"
+
+[features]
+apps = false
+plugins = false
+```
+
+In the `[mcp_servers.system]` table that `codex mcp add` wrote, add the line
+`default_tools_approval_mode = "writes"`.
+
+The `write` line covers the notes of every Project: also each `memory.md`, which
+reaches Workers, and the Task files of
+[Schedules](execution-and-portability.md#schedule-as-a-coordinator). For a session
+that keeps one Project's notes, name `~/.system/projects/<name>` instead.
+
+The session of 2026-12-22 verified this profile with its six denies, without the
+`write` line. That line was tried only with `codex sandbox` of 0.171.0 on
+2026-12-23, on a profile that extends `:read-only`: a command wrote a file under
+`projects` while the working repository stayed read-only. Only the listed paths are
+denied: any other login file on the machine needs a line of its own.
+
 The skill is for a Coordinator. A Claude Code Worker is offered no personal skill,
 but a Codex Worker is offered those in `~/.agents/skills`
 ([runtime](../../packages/runtime/README.md#known-limits)), so do not link the skill
-there. Instead, tell the Coordinator to read
+there. Instead, name it in `~/.codex/AGENTS.md`, which Codex reads from its own
+home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)):
+tell the Coordinator to read
 `~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to
-System, in your first message or in `~/.codex/AGENTS.md`, which Codex reads from
-its own home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)).
-The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
+System. The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
+
+A dedicated login for the Coordinator keeps it apart from the Workers. Its
+`~/.codex/auth.json` is a regular file that a command can read unless the
+filesystem table also has `"~/.codex/auth.json" = "deny"`. That line was tried only
+with `codex sandbox` of 0.171.0 on 2026-12-23, on a dummy file; an interactive
+session, and whether Codex stays logged in with this line, were not tried. To reuse
+the login of a [Codex Account](#a-codex-account) instead, link its `auth.json`,
+never copy it, where `~/.codex` holds none:
+
+```sh
+ln -s ~/.system/accounts/codex/1/auth.json ~/.codex/auth.json
+```
+
+The Coordinator and the Workers of that Account then share its quota, and logging
+out in one signs out the other. With the link, Codex stays logged in while its
+commands cannot read the target, which the deny on `~/.system/accounts` covers.
+Deny a linked `auth.json` by its target, never `~/.codex` or the link, so it must
+not have the line above: a deny on `~/.codex` stops Codex from starting its
+sandbox, and one on the link makes the sandbox fail.
+
+Limits seen:
+
+- In non-interactive `codex exec`, a tool that needs approval, such as
+  `work_submit`, is refused.
+- The read-only sandbox blocks `gh`, so the session cannot inspect or merge a
+  GitHub pull request.
 
 To be asked before a command, mark the project untrusted in `~/.codex/config.toml`
 and set no `approval_policy`, which would override it. Commands then ask unless an
 execution-policy rule allows them, and the project's own `.codex/` configuration is
 not loaded ([approvals](https://learn.chatgpt.com/docs/agent-approvals-security)).
 The setting is one entry for each directory, so add one for each directory you
-coordinate in:
+coordinate in. A session asking before a command has not been tried.
 
 ```toml
 [projects."/path/to/project"]
 trust_level = "untrusted"
 ```
 
-For the server's tools, add `default_tools_approval_mode = "writes"` to the
-`[mcp_servers.system]` table that `codex mcp add` wrote: it asks for the tools that
-are not marked read-only ([MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)).
+### Read from another device
+
+A session on another machine of yours can read this Host over SSH, with a key
+that sshd ties to one command,
+[`system mcp --read-only`](../../packages/mcp/README.md#read-only-mode). It can
+neither start nor publish anything. It needs the Host's machine to accept SSH
+from that device and an [install](#install-the-host) whose release has the
+read-only mode. No port is opened for System.
+
+A key whose command is `system mcp` without `--read-only` can submit Works,
+which run commands as you while no sandbox is on. What a read-only session reads,
+such as Tasks, Worker logs and Check output, goes to the provider of its client.
+
+1. **Make a key on the other device**, for this use alone:
+
+   ```sh
+   ssh-keygen -t ed25519 -f ~/.ssh/system_read -C system-read
+   ```
+
+2. **Check the installed release** on the Host's machine, before any key is live:
+
+   ```sh
+   ~/.system/bin/system mcp --help </dev/null; echo "exit $?"
+   ```
+
+   A release with the read-only mode prints `usage: system mcp [--read-only]` and
+   `exit 2`. One without it prints only `exit 0`: it ignores its arguments and would
+   serve every tool to the key. [Update](#update-and-go-back) before you go on.
+
+3. **Allow it on the Host's machine**: add one line to `~/.ssh/authorized_keys`,
+   with the public key of `system_read.pub`, the absolute path of the launcher
+   (`bin/system` in the Host home) and a date after which sshd refuses the key:
+
+   ```text
+   restrict,expiry-time="20270401",command="/home/me/.system/bin/system mcp --read-only" ssh-ed25519 AAAA... system-read
+   ```
+
+   `restrict` turns off forwarding and a terminal, and `command` replaces
+   whatever the client asks to run. The limit holds for this key only: a device
+   that also holds another way into your account is not limited by it. The
+   command runs through your login shell, which must print nothing on such a
+   start, or the protocol breaks.
+
+4. **Connect once by hand** from the other device, to accept the Host's key,
+   since the clients below cannot answer a question of `ssh`:
+
+   ```sh
+   ssh -T -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host </dev/null
+   ```
+
+   A key with a passphrase has to be in the device's `ssh-agent`.
+
+5. **Register the server on the other device**, in the client you use there:
+
+   ```sh
+   # Claude Code
+   claude mcp add --scope user system -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   # Codex CLI
+   codex mcp add system -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   # Antigravity CLI
+   agy mcp add system ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   ```
+
+6. **Look.** The client lists no tool `work_submit`, `work_publish` or
+   `account_list`. If it does, [revoke the key](#revoke-a-key), then look at its
+   command and repeat step 2.
+
+Before you [go back](#update-and-go-back) to a release without the read-only
+mode, revoke the key: such a release serves every tool to it.
+
+#### Revoke a key
+
+1. **Remove its line** from `authorized_keys`. That refuses new connections, as
+   the expiry date does. A connection that is already open goes on, and its client
+   can start new sessions over it.
+
+2. **End the open connections.** List every SSH connection into your account on
+   the Host's machine, with or without a session:
+
+   ```sh
+   pgrep -u "$USER" -ax 'sshd(-session)?'
+   ```
+
+   The list does not say which key opened a connection. Searching for the server
+   instead (`pgrep -af 'mcp\.ts --read-only'`) finds only sessions: an empty answer
+   does not prove that no connection is open.
+
+   To be sure, end them all. **This also ends your own SSH connections to this
+   machine**, from every device and with every key, the one you type in included,
+   and what runs in them unless it is in `tmux` or alike. An `sshd` you run
+   yourself ends too:
+
+   ```sh
+   pkill -u "$USER" -x 'sshd(-session)?'
+   ```
+
+   To keep a connection you know to be yours, use `kill <PID>` on each of the
+   others instead; `pstree -sp $$` shows the PID of the one you type in.
+
+3. **Look again** with the `pgrep` of step 2, from the machine itself or a new
+   connection: it lists only what you kept or opened since.
+
+Tried by hand on 2026-12-23 with OpenSSH 8.2 and `sshd -i`, which serves one
+connection without a port:
+
+- With such a line, the seven read-only tools were served over `ssh -T`, and
+  another command asked for with the key (`id`) was not run.
+- Forwarding a port, and the Host's Unix socket with `-L`, was refused.
+- A key past its `expiry-time` was refused.
+- After the line was removed, a new connection was refused, but a new session over
+  a connection held open without one (`ssh -M -N`) was still served.
+- The `pgrep` of step 2 listed such a connection without a session, and `kill` on
+  the PIDs it listed ended it. That `sshd` ran as the user; one that the system
+  runs as root, and the `pkill` line, have not been tried.
+
+Not tried: the three registrations over SSH from another machine.
 
 ## Update and go back
 
@@ -696,6 +937,10 @@ it boots:
 3. It asks systemd which process the unit `system-host` runs. Only when that is
    the Host of this home does it restart anything: it waits until the Host has
    no unfinished Work, points `current` at the new release and restarts the unit.
+   A Work that waits for a Worker to be
+   [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back)
+   is unfinished too, so the update waits for it as well, for up to an hour before
+   its step starts or fails.
 4. The Host must answer `ready` from the new release. When the unit stops, or
    answers from another release, or a minute passes, `current` goes back to the
    release the Host ran before, the unit is restarted again, and the update
@@ -706,7 +951,7 @@ one `current` names and the one before it, which is what `--to` goes back to
 without a new install. An update switches code only. It never reads or rewrites
 the store, so going back to a release that cannot read what a newer one wrote is
 not made safe by it ([Recovery and releases](recovery-and-releases.md)). A store with a
-`research` version 8 Work, finished or unfinished, cannot be opened by an older
+`research` Work of version 8 or later, finished or unfinished, cannot be opened by an older
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,
@@ -827,6 +1072,7 @@ cat > .gitignore <<'EOF'
 /source/
 /current
 /bin/
+/node/
 /host.sock
 /state.sqlite*
 /schedules/

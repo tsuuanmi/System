@@ -1,19 +1,20 @@
-import { ATTEMPT_ENV, inNamespace, probeNamespace, settleAttempt } from '@system/work/processes'
+import { ATTEMPT_ENV, inNamespace, probeNamespace } from '@system/work/processes'
 /**
  * The `checks` row: the Check runner. It checks one exact commit out into a scratch directory and runs the repository's
  * Check on it in a process namespace of its own, with the sandbox on under bubblewrap's whole containment, then removes
- * the checkout and the scratch directory, whatever happened. The process is run by DSH's subprocess service.
+ * the checkout and the scratch directory, whatever happened. The process is run by DSH's subprocess service. How the
+ * Check is held to its limit, and whether it can be contained, depends on the platform (`Platform`).
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
-import { addWorktree, git, removeWorktree } from '@system/git'
+import { addWorktree, git } from '@system/git'
 import type { Checker, CheckRequest, CheckResult } from '@system/work'
-import { execFileSync } from 'node:child_process'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
-import { tmpdir, userInfo } from 'node:os'
+import { existsSync, mkdirSync, realpathSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { isAbsolute, join, resolve } from 'node:path'
 import { splitMachines, withMachines } from './remote.ts'
 import { ContainmentError, containArgs, dataRoots, probe, resolveBwrap, toolchainRoots } from './contain.ts'
+import { makeScratch, removeScratch, settleScratch } from './scratch.ts'
 
 export const name = 'checks'
 export const inject = ['work', 'subprocess']
@@ -90,6 +91,8 @@ const TAIL = 16 * 1024
 
 export interface CheckRunnerDeps extends Partial<typeof CLOCKS> {
   subprocess: SubprocessRuntime
+  /** Default `process.platform`. */
+  platform?: NodeJS.Platform
 }
 
 /**
@@ -100,12 +103,11 @@ export interface CheckRunnerDeps extends Partial<typeof CLOCKS> {
  * end of file only when every process holding it has exited: after `timeout` returns, the shell waits for that `cat`, at
  * most `<kill>` seconds, and then kills what is left (the Check's process group). A Check that did not time out has its
  * group killed first, so nothing is waited for. An abort reaches the shell as SIGTERM and is passed on as an interrupt.
- * The shell exits with `timeout`'s status. The fifo lies in a directory `mktemp` made in HOME and removed when the shell ends.
+ * The shell exits with `timeout`'s status. The fifo lies beside `$4`, in the scratch directory of the Check, which the Host
+ * removes: a shell killed with its namespace leaves nothing elsewhere.
  */
-const SUPERVISE = `t=$(mktemp -d "$HOME/.system-check.XXXXXX") || exit 125
-trap 'rm -rf "$t"' EXIT
-trap 'exit 143' HUP INT TERM
-d="$t/out"
+const SUPERVISE = `trap 'exit 143' HUP INT TERM
+d="$4.out"
 mkfifo "$d" && : >"$4" || exit 125
 exec 3>&1
 cat <"$d" >&3 &
@@ -136,6 +138,109 @@ kill -s KILL -- "-$p" 2>/dev/null
 exit "$rc"
 `
 
+/**
+ * The limit on macOS, which has no `timeout`: `$1` kill and `$5` the kill after an abort in seconds, `$2` limit, `$3` run.
+ * It leads a process group of its own, and the Check is in it. At the limit the group gets an interrupt, and if the
+ * command is still there after `<kill>` seconds it is killed with the whole group: the status is 124 either way
+ * once the limit has passed. Otherwise it is the Check's own, 128 and the number for a signal. The file `$aborted`
+ * interrupts the group too, and its kill comes sooner: the subprocess service kills the script's shell after its own
+ * grace, and that does not reach this group. The command is signalled by its process ID besides, because it may have left
+ * the group; only the loop signals it, so never after it was reaped.
+ *
+ * The abort is that file and not a signal: a signal says nothing of who sent it, and the Check may signal its own group.
+ * So this process ignores HUP, INT and TERM, and the command starts with their defaults. A signal to a process that is
+ * just starting can also be lost, and a file stays until it is seen. No single quote may stand in it.
+ */
+const LIMIT = `use Time::HiRes qw(alarm);
+use POSIX ":sys_wait_h";
+my ($kill, $limit, $run, $abort, $aborted) = @ARGV;
+my $shell = getpgrp;
+my ($late, $told, $seen, $due);
+$SIG{HUP} = $SIG{INT} = $SIG{TERM} = "IGNORE";
+$SIG{ALRM} = sub { $due = 1 };
+setpgrp(0, 0);
+alarm $limit;
+defined(my $pid = fork) or exit 125;
+if (!$pid) {
+  $SIG{HUP} = $SIG{INT} = $SIG{QUIT} = $SIG{TERM} = "DEFAULT";
+  exec "/bin/sh", "-c", $run;
+  exit 126;
+}
+my $send = sub { kill $_[0], $pid; kill "-$_[0]", $$ };
+my $interrupt = sub { $told = 1; $send->("INT"); alarm $_[0]; $due = 0 };
+until (waitpid($pid, WNOHANG) == $pid) {
+  # First, so that the command has its own signals back before an interrupt.
+  select(undef, undef, undef, 0.05);
+  if (!$seen && -e $aborted) {
+    $seen = 1;
+    $interrupt->($abort);
+  } elsif ($due && !$told) {
+    $late = 1;
+    $interrupt->($kill);
+  } elsif ($due) {
+    # This process leaves the group it kills, and reports what it then reaps.
+    setpgrp(0, $shell);
+    $send->("KILL");
+  }
+}
+exit($late ? 124 : $? & 127 ? 128 + ($? & 127) : $? >> 8);
+`
+
+/**
+ * `SUPERVISE` with what macOS has: `LIMIT` (`$6`) in place of `timeout`, and a watcher that is one process, so that
+ * ending it leaves no sleep behind. It is ended with KILL: a TERM that arrives before the forked shell has become the
+ * watcher is taken by the trap it inherited, and lost. An abort is a TERM to this shell and to all of its group, so it
+ * ends the `cat` too: the output is not waited for any longer, and the last kill of the Check's group follows.
+ */
+const SUPERVISE_MACOS = `trap 'exit 143' HUP INT TERM
+d="$4.out"
+mkfifo "$d" && : >"$4" || exit 125
+exec 3>&1
+trap ': >"$4.abort"' HUP INT TERM
+cat <"$d" >&3 &
+f=$!
+/usr/bin/perl -e "$6" -- "$1" "$2" "$3" "$5" "$4.abort" >"$d" 3>&- &
+p=$!
+wait "$p" 2>/dev/null
+rc=$?
+while kill -0 "$p" 2>/dev/null; do
+  wait "$p" 2>/dev/null
+  rc=$?
+done
+rm -f "$d"
+if [ "$rc" != 124 ]; then
+  kill -s KILL -- "-$p" 2>/dev/null
+fi
+/usr/bin/perl -e 'select(undef, undef, undef, $ARGV[0]); kill "-KILL", $ARGV[1]; kill "KILL", $ARGV[2]' -- "$1" "$p" "$f" >/dev/null 2>&1 3>&- &
+k=$!
+wait "$f" 2>/dev/null
+kill -s KILL "$k" 2>/dev/null
+wait "$k" 2>/dev/null
+kill -s KILL -- "-$p" 2>/dev/null
+exit "$rc"
+`
+
+/** What a platform decides about a Check: the command that holds it to its limit, and whether it can be contained. */
+interface Platform {
+  /** The argv that runs `run` under the limit, and makes the file `begun` just before. */
+  supervise(check: { run: string; limitSeconds: number; killAfterMs: number; graceMs: number; begun: string }): string[]
+  /** Why `sandbox: true` is refused here. */
+  uncontainable?: string
+}
+
+/** Linux, and whatever is not macOS. */
+const LINUX: Platform = {
+  supervise: ({ run, limitSeconds, killAfterMs, begun }) =>
+    ['/bin/sh', '-c', SUPERVISE, 'system-check', String(killAfterMs / 1000), String(limitSeconds), run, begun],
+}
+
+const MACOS: Platform = {
+  // After an abort the kill comes within the grace of the subprocess service.
+  supervise: ({ run, limitSeconds, killAfterMs, graceMs, begun }) =>
+    ['/bin/sh', '-c', SUPERVISE_MACOS, 'system-check', String(killAfterMs / 1000), String(limitSeconds), run, begun, String(Math.min(killAfterMs, graceMs * 0.8) / 1000), LIMIT],
+  uncontainable: 'sandbox needs bubblewrap, which macOS does not have',
+}
+
 const real = (path: string): string => realpathSync(path)
 
 /**
@@ -149,27 +254,19 @@ function hiddenRoots(config: ChecksConfig): string[] {
   return [...new Set(roots.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && existsSync(p)).map(real))]
 }
 
-/** Make everything under `path` writable by its owner so it can be removed (a package store is read-only). Best effort. */
-export function unlock(path: string, env: Record<string, string>): void {
-  try {
-    execFileSync('chmod', ['-R', 'u+rwX', path], { stdio: 'ignore', env })
-  } catch {
-    // Nothing to do; the removal reports what is left.
-  }
-}
-
 /** The Check runner of one row. Its config is validated here, so a mistake fails when the row is mounted. */
 export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker {
   const config = parseConfig(rawConfig)
   const clocks = { ...CLOCKS, ...deps }
   const bwrap = config.bwrap ?? 'bwrap'
+  const platform = (deps.platform ?? process.platform) === 'darwin' ? MACOS : LINUX
 
   async function run(request: CheckRequest): Promise<CheckResult> {
     const { subject, check, signal } = request
     const attemptEnv = { [ATTEMPT_ENV]: request.attempt }
     signal.throwIfAborted()
-    const scratch = mkdtempSync(join(tmpdir(), 'system-check-'))
-    chmodSync(scratch, 0o700)
+    if (config.sandbox && platform.uncontainable) throw new ContainmentError(`containment is not available: ${platform.uncontainable}; the Check was not run`)
+    const scratch = makeScratch('check', request.attempt)
     const worktree = join(scratch, 'work')
     const home = join(scratch, 'home')
     const begun = join(scratch, 'begun')
@@ -218,7 +315,7 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
       }
       const started = performance.now()
       const handle = deps.subprocess.spawn({
-        argv: [...contained, '/bin/sh', '-c', SUPERVISE, 'system-check', String(clocks.killAfterMs / 1000), String(check.timeoutSeconds), check.run, begun],
+        argv: [...contained, ...platform.supervise({ run: check.run, limitSeconds: check.timeoutSeconds, killAfterMs: clocks.killAfterMs, graceMs: clocks.graceMs, begun })],
         cwd: worktree,
         env,
         signal: AbortSignal.any([backstop, signal]),
@@ -244,13 +341,11 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
         stderr,
       }
     } finally {
-      unlock(scratch, attemptEnv)
-      await removeWorktree(subject.repository, worktree, attemptEnv)
-      rmSync(scratch, { recursive: true, force: true })
+      await removeScratch('check', request.attempt, subject.repository)
     }
   }
 
-  return { run, settle: settleAttempt }
+  return { run, settle: (attempt, repository) => settleScratch('check', attempt, repository) }
 }
 
 export function apply(ctx: Context, config: unknown): void {

@@ -1,5 +1,5 @@
 id: research
-version: 8
+version: 10
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -50,6 +50,7 @@ steps:
       quotations the citation check found.
       Keep the passage of every claim you keep, by its label. A passage's label is `[<step>:<n>]`, as a
       citation check lists it among the passages it found, for example `[gemini-website.report:3]`.
+      Copy a label exactly as the `- found:` line of the check prints it; do not make it from the heading of the text.
       To keep a passage, write its label alone on a quotation line (a line beginning with >), under the claim
       that rests on it. Write two labels on one line to keep two passages. Never write the words of a
       quotation or a `Source:` line yourself: a later step writes the passage and its address in place of the label.
@@ -63,8 +64,9 @@ steps:
     capability: citations.quote
     produces: text
     reads: [synthesis, reports]
+  # A page may answer differently than it did for the checks of the reports: that is told to the reader, not failed.
   - id: citations
     kind: worker
-    capability: citations.gate
+    capability: citations.note
     produces: text
-    reads: [quotations]
+    reads: [quotations, reports]

@@ -53,7 +53,7 @@ function elsewhere(t: TestContext) {
   const marked = () => readdirSync('/proc').filter((name) => {
     try {
       const env = /^\d+$/.test(name) ? readFileSync(`/proc/${name}/environ`, 'utf8').split('\0') : []
-      return env.includes(`HOME=${home}`) && env.some((entry) => /^SYSTEM_ATTEMPT=.*~machine$/.test(entry))
+      return env.includes(`HOME=${home}`) && env.some((entry) => /^SYSTEM_ATTEMPT=[0-9a-f]{10}$/.test(entry))
     } catch {
       return false
     }
@@ -107,7 +107,7 @@ async function until(done: () => boolean, what: string): Promise<void> {
 /** The runner with the other machine before it, on short clocks where a test waits for one to run out. */
 const runner = (machines: Machine[], clocks: Parameters<typeof withMachines>[3] = {}, env = {}) => withMachines(checkRunner({ env }, { subprocess: tree.subprocess }), machines, env, { askMs: 50, askMostMs: 200, partingMs: 60_000, ...clocks })
 /** Prints where it runs, and leaves a line for each run. */
-const where = (file: string) => `echo ran >> ${file}; case $SYSTEM_ATTEMPT in *~machine) echo elsewhere;; *) echo here;; esac`
+const where = (file: string) => `echo ran >> ${file}; case $SYSTEM_ATTEMPT in *.*) echo here;; *) echo elsewhere;; esac`
 const runs = (file: string) => (existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').length : 0)
 
 /** What `start` asks for a commit of `repository`, with the commit `bundled` in its bundle. */
@@ -252,7 +252,7 @@ test('a lost connection ends in the result of the other machine when it answers 
     other.faults({ [phase]: fault, stop: 'down' })
     const [ran, late] = [join(other.dir, 'ran'), join(other.dir, 'late')]
     // The Check elsewhere goes on, and fails, after the Host has its result, unless it is the fetch that is lost.
-    const waits = phase === 'fetch' ? '' : `case $SYSTEM_ATTEMPT in *~machine) until [ -e ${late} ]; do sleep 0.1; done; exit 1;; esac`
+    const waits = phase === 'fetch' ? '' : `case $SYSTEM_ATTEMPT in *.*) ;; *) until [ -e ${late} ]; do sleep 0.1; done; exit 1;; esac`
     const asked = request(trees[0]!, check(`${where(ran)}; ${waits}`))
     const checks = runner([other.machine], { silenceMs: 15_000 })
     const result = await checks.run(asked)
@@ -321,7 +321,7 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
   // After a start it is not.
   first.faults()
   second.faults()
-  const failed = await runner([first.machine, { ...second.machine, name: 'second' }]).run(request(trees[0]!, check('case $SYSTEM_ATTEMPT in *~machine) exit 128;; esac')))
+  const failed = await runner([first.machine, { ...second.machine, name: 'second' }]).run(request(trees[0]!, check('case $SYSTEM_ATTEMPT in *.*) ;; *) exit 128;; esac')))
   assert.deepEqual([failed.exitCode, failed.machine, failed.returned], [0, undefined, 'other: the command did not pass there: exit status 128'])
   assert.deepEqual(second.calls(), [], 'the second machine is not asked')
 
@@ -354,6 +354,9 @@ test('an abort stops the Check elsewhere; after a restart the settlement does to
   other.faults()
   assert.equal(await runner([other.machine]).settle!(start.attempt), true)
   await other.assertClean('after a settlement')
+  let given: unknown[] = []
+  await withMachines({ run: () => assert.fail('no Check'), settle: async (...asked) => Boolean(given = asked) }, [], {}).settle!('an Attempt', '/a repository')
+  assert.deepEqual(given, ['an Attempt', '/a repository'], "the Host's own runner removes the registration of the checkout there")
 
   // The machine goes down in the middle of two Checks, and no Host asks for them again.
   const hours = (count: number, file: string) => utimesSync(file, new Date(Date.now() - count * 3_600_000), new Date(Date.now() - count * 3_600_000))

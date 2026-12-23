@@ -10,8 +10,8 @@
  *   runner         the process that runs the Check: whoever makes this file runs it, so it runs once
  *   result.json    the outcome, written whole or not at all
  *
- * `<Attempt ID>~...` beside it is a directory that is being filled or removed. `tmp/<digest of the Attempt ID>` is the
- * scratch directory of its Check runner, on a short path because a Unix socket in the checkout may have 107 characters.
+ * `<Attempt ID>~...` beside it is a directory that is being filled or removed. `tmp/<mark of the Attempt>` is the
+ * temporary directory of its runner, which holds the scratch directory of the Check (`../src/scratch.ts`).
  * `stopped/<Attempt ID>` says that a stop has come, so a start that comes after it does nothing.
  *
  * `check-machine.ts run <Attempt ID>` is the runner; `start` leaves it behind in a session of its own, so it outlives the
@@ -26,10 +26,11 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { Context } from '@deepseek-ai/cordis'
 import LocalSubprocess from '@deepseek-ai/dsh-subprocess-local'
-import { git, removeWorktree, resolve } from '@system/git'
+import { git, resolve } from '@system/git'
 import { ATTEMPT_ENV, probeNamespace, settleAttempt } from '@system/work/processes'
-import { checkRunner, unlock } from '../src/checks.ts'
+import { checkRunner } from '../src/checks.ts'
 import { BUNDLE_REF, PROTOCOL, requestSchema, type Request, type Start } from '../src/protocol.ts'
+import { removeScratch } from '../src/scratch.ts'
 
 /** By its real path, as git names a worktree. */
 const ROOT = join(realpathSync(homedir()), '.system-checks')
@@ -42,12 +43,13 @@ const STOPPED_MS = 86_400_000
 /** How long a runner may take to begin: under the Host's limit for a call. */
 const BEGIN_MS = 20_000
 const repositoryPath = (name: string) => join(ROOT, 'repositories', `${name}.git`)
-const scratchPath = (attempt: string) => join(ROOT, 'tmp', createHash('sha256').update(attempt).digest('hex').slice(0, 12))
 /**
- * The mark of the Attempt's processes here. It differs from the Host's, because a Host may name its own machine: there a
- * stop of this Check must not end the Check the Host runs in its place.
+ * What marks the Attempt's processes and names its directories in `tmp`. It differs from the Host's, because a Host may
+ * name its own machine: there a stop of this Check must not end the Check the Host runs in its place. It is short because
+ * the path of a Unix socket in the checkout may have 107 characters.
  */
-const mark = (attempt: string) => `${attempt}~machine`
+const mark = (attempt: string) => createHash('sha256').update(attempt).digest('hex').slice(0, 10)
+const temporary = (attempt: string) => join(ROOT, 'tmp', mark(attempt))
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 2000)
 const taken = (error: unknown) => ['EEXIST', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code ?? '')
 const list = (dir: string) => (existsSync(dir) ? readdirSync(dir) : [])
@@ -120,7 +122,7 @@ async function start({ request: _, attempt, bundle, ...asked }: Start) {
       cwd: '/',
       detached: true,
       stdio: 'ignore',
-      env: { ...process.env, TMPDIR: scratchPath(attempt), [ATTEMPT_ENV]: mark(attempt) },
+      env: { ...process.env, TMPDIR: temporary(attempt), [ATTEMPT_ENV]: mark(attempt) },
     }).unref()
   }
   // Then it is known that a runner lives without this connection, or lived.
@@ -164,17 +166,17 @@ async function stop(attempt: string) {
   }
   // A start still under way may have left a runner behind since. A later one finds no request, and ends by itself.
   await end()
-  const scratch = scratchPath(attempt)
   const left = list(ATTEMPTS).filter((name) => name.startsWith(`${attempt}~`)).map((name) => join(ATTEMPTS, name))
-  for (const dir of left) {
-    const asked = askedIn(dir)
-    const repository = asked && repositoryPath(asked.repository)
-    // A stop that ended the runner between its two removals leaves the worktree registered.
-    const registered = repository && existsSync(repository) ? (await git(repository, ['worktree', 'list', '--porcelain', '-z'])).split('\0') : []
-    for (const line of registered) if (line.startsWith(`worktree ${scratch}/`)) await removeWorktree(repository!, line.slice('worktree '.length))
+  // The scratch directory is looked for where the runner made it. Without that one no checkout was made.
+  process.env.TMPDIR = temporary(attempt)
+  if (existsSync(temporary(attempt))) {
+    for (const dir of left) {
+      const asked = askedIn(dir)
+      const repository = asked && repositoryPath(asked.repository)
+      await removeScratch('check', mark(attempt), repository && existsSync(repository) ? repository : undefined)
+    }
+    rmSync(temporary(attempt), { recursive: true, force: true })
   }
-  unlock(scratch, {})
-  rmSync(scratch, { recursive: true, force: true })
   // Last, because a removal that was cut short is found again by these.
   for (const dir of left) rmSync(dir, { recursive: true, force: true })
   return { state: 'stopped' }
@@ -198,7 +200,7 @@ async function run(attempt: string): Promise<void> {
   const ctx = new Context()
   let outcome: object
   try {
-    mkdirSync(scratchPath(attempt), { recursive: true, mode: 0o700 })
+    mkdirSync(temporary(attempt), { recursive: true, mode: 0o700 })
     const { repository: name, commit, check, env } = askedIn(dir)!
     const repository = await receive(name, commit, join(dir, 'bundle'), { [ATTEMPT_ENV]: mark(attempt) })
     const tree = (await resolve(repository, commit, 'tree'))!

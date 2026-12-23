@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { ApiError, everyWork, type Params, type Receipt, type Result, type WorkView } from '@system/api'
 import { workIdOf } from '@system/work'
-import { createSchedules, parseCalendar } from '../src/index.ts'
+import { createSchedules, parseCalendar, parseTimes } from '../src/index.ts'
 
 const declaration = { name: 'nightly', project: 'P', workflow: 'research', at: '*-*-* 0/3:00:00', tier: 'standard', round: 66 }
 function site(t: TestContext) {
@@ -42,9 +42,20 @@ test('settings refuse unknown fields, duplicate names, missing required fields a
 })
 
 // Parsing the UTC line avoids interpreting the machine's local abbreviation.
-test('systemd 245 calendar output uses UTC, including a UTC-only line, and refuses never and parse failure', () => {
+test('calendar output of systemd is read in UTC, including a UTC-only line and both words for a later time, and refuses never and parse failure', () => {
   assert.equal(parseCalendar('    Next elapse: Mon 2026-12-21 11:00:00 CET\n       (in UTC): Mon 2026-12-21 10:00:00 UTC\n'), '2026-12-21T10:00:00.000Z')
   assert.equal(parseCalendar('    Next elapse: Mon 2026-12-21 10:00:00 UTC\n'), '2026-12-21T10:00:00.000Z')
+  // From systemd 253 on a later time is named `Iteration #2:`. In UTC no `(in UTC):` line says it again.
+  assert.deepEqual(parseTimes('    Next elapse: Mon 2026-12-21 10:00:00 UTC\n       From now: 1 day left\n   Iteration #2: Mon 2026-12-21 11:00:00 UTC\n       From now: 1 day left\n'),
+    ['2026-12-21T10:00:00.000Z', '2026-12-21T11:00:00.000Z'])
+  // A zone that is UTC under the name GMT has no `(in UTC):` line either.
+  for (const later of ['Iter. #2:', 'Iteration #2:']) {
+    assert.deepEqual(parseTimes(`    Next elapse: Thu 2026-01-01 09:00:00 GMT\n       From now: 1 day left\n       ${later} Fri 2026-01-02 09:00:00 GMT\n       From now: 2 days left\n`),
+      ['2026-01-01T09:00:00.000Z', '2026-01-02T09:00:00.000Z'])
+  }
+  // London in winter names its local time GMT too: the `(in UTC):` lines alone count.
+  assert.deepEqual(parseTimes('    Next elapse: Thu 2026-01-01 09:00:00 GMT\n       (in UTC): Thu 2026-01-01 09:00:00 UTC\n       Iter. #2: Fri 2026-01-02 09:00:00 GMT\n       (in UTC): Fri 2026-01-02 09:00:00 UTC\n'),
+    ['2026-01-01T09:00:00.000Z', '2026-01-02T09:00:00.000Z'])
   assert.throws(() => parseCalendar('    Next elapse: never\n'), /never/)
   assert.throws(() => parseCalendar('Failed to parse calendar specification \"wrong\": Invalid argument\n'), /Failed to parse/)
   assert.throws(() => parseCalendar('    Next elapse: Mon 2026-12-21 11:00:00 CET\n'), /UTC/)
@@ -541,6 +552,22 @@ test('a due time that fired nothing for another reason is recorded too', async t
   assert.deepEqual(await kinds(question.h, question.row), [['refused', utc('03'), utc('03')]])
   assert.match((await question.row.history(day))[0]!.gaps[0]!.message, /YAML map/)
 
+  // A fault of the parser is told by kind and place: its own message quotes the file.
+  const warned: string[] = []
+  const warn = ({ message }: Error) => { warned.push(message) }
+  process.on('warning', warn)
+  t.after(() => { process.off('warning', warn) })
+  for (const [contents, fault] of [['contact: "ann@example.com" x\n', 'UNEXPECTED_TOKEN at line 1, column 28'], ['title: a\nto: *ann@example.com\n', 'ReferenceError at line 2, column 5'], ['? [ann@example.com]\n: 1\nto: *nobody\n', 'ReferenceError at line 3, column 5']] as const) {
+    const unparsed = await started()
+    const path = join(unparsed.h.questions, 'a.yml')
+    writeFileSync(path, contents)
+    await unparsed.row.tick()
+    assert.equal(unparsed.row.status()[0]!.reason, `${path}: ${fault}`)
+    assert.equal((await unparsed.row.history(day))[0]!.gaps[0]!.message, `The due time ${utc('03')} admitted no Work: ${path}: ${fault}`)
+  }
+  await new Promise(setImmediate)
+  assert.deepEqual(warned, [], 'the parser prints none of it either')
+
   const refused = await started()
   refused.h.answer(() => { throw new ApiError('refused', 'not admitted') })
   await refused.row.tick()
@@ -740,8 +767,14 @@ test('the due times are unknown with the reason, never 0, where the state, its s
 
   rmSync(h.state)
   await unknown(createSchedules({ schedules: [threeHourly] }, h.io), /recorded only since/)
-  writeFileSync(h.state, '{')
-  for (const schedules of [[threeHourly], []]) await unknown(createSchedules({ schedules }, h.io), /nightly.json/)
+  // The state file holds the text of a Question, so its parser's message is not repeated either.
+  for (const [contents, fault] of [['{"next": ann@example.com}', 'SyntaxError'], ['{"next": "ann@example.com', 'SyntaxError at line 1, column 26']] as const) {
+    writeFileSync(h.state, contents)
+    for (const schedules of [[threeHourly], []]) {
+      const [entry] = await createSchedules({ schedules }, h.io).history(day)
+      assert.deepEqual([entry!.unknown, entry!.due, entry!.unreported], [`${h.state}: ${fault}`, undefined, undefined])
+    }
+  }
   rmSync(join(h.home, 'schedules'), { recursive: true })
   writeFileSync(join(h.home, 'schedules'), '')
   await unknown(createSchedules({ schedules: [] }, h.io), /ENOTDIR.*schedules/)
@@ -806,7 +839,7 @@ test('the record is kept for 31 days and at most 1000 entries, and a period befo
   assert.deepEqual([entry!.unknown, entry!.gaps.length, entry!.gapsOmitted], [undefined, 100, 900], 'the newest are shown')
 })
 
-test('the real Profile fires Schedules, refuses invalid edits before stopping, recovers a failed reload and drains a pending Firing', { timeout: 300_000 }, async t => {
+test('the real Profile fires Schedules, refuses invalid edits before stopping, recovers a failed reload and drains a pending Firing', { timeout: 300_000, skip: process.platform === 'darwin' && 'needs Linux: it stands in for systemd-analyze, which macOS does not ask' }, async t => {
   let stopHost: (() => Promise<void>) | undefined
   // Stop the Host before deleting files that its active rows may still use.
   t.after(() => stopHost?.())

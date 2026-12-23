@@ -303,8 +303,8 @@ export function withMachines(local: Checker, machines: readonly Machine[], env: 
      * still run there writes only in its own checkout, ends by its own limit, and is never asked for its result, because
      * the Check that follows is an Attempt with another ID.
      */
-    async settle(attempt) {
-      if (!(await local.settle!(attempt))) return false
+    async settle(attempt, repository) {
+      if (!(await local.settle!(attempt, repository))) return false
       await Promise.allSettled(machines.map((machine) => call(machine, { request: 'stop', attempt }, { timeoutMs: clocks.callMs })))
       return true
     },
