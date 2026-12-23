@@ -65,4 +65,4 @@ that variation. Without it, the claim covers only the Tasks that were run.
 
 ## What does not qualify
 
-A merge into `dev` is not a release to `main`. No candidate qualifies as stable while `verifiers` or `sandbox` is disabled, or while only the single Check of the [Development phase](../architecture/component-boundaries.md#profile-and-the-development-phase) gates merges. All three conditions must be satisfied before the operator may call a candidate stable; enabling them is not qualification by itself. No candidate is qualified by this document.
+A merge into `dev` is not a release to `main`. No candidate qualifies as stable while `verifiers` or `sandbox` is disabled, or while the [full set of Checks](../architecture/component-boundaries.md#full-set-of-checks) is not on. All three conditions must be satisfied before the operator may call a candidate stable; enabling them is not qualification by itself. No candidate is qualified by this document.

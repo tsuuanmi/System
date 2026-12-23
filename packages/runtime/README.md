@@ -343,6 +343,13 @@ HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
 - A package that is not in the store needs `allowedDomains: [registry.npmjs.org]` (Claude Code
   only), or a new install by you. With the registry allowed the default home and no store also
   installed, in 43 s.
+- **A changed lockfile needs the registry even when every package is in the store.** pnpm checks a
+  lockfile it has not verified yet against the registry, and remembers those it has in
+  `.cache/pnpm/lockfile-verified.jsonl` of the command home. Without the registry
+  `corepack pnpm install --frozen-lockfile` failed after 7 minutes with `ERR_PNPM_META_FETCH_FAIL`.
+  So a Claude Code row for a repository whose lockfile can change needs
+  `allowedDomains: [registry.npmjs.org]`. A Codex row has no such field: after each change of the
+  lockfile, run the install above again yourself, with the new lockfile.
 - The home is shared by the Attempts and the Accounts of the rows that name it: what one Worker
   leaves there, such as a changed package, runs in the next one's sandbox. Use it for nothing else.
 
