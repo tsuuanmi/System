@@ -4,7 +4,8 @@
 // `host.pid`; when it has ended, the next `print` starts the release `current` names and, as for a job launchd has not
 // started yet, shows no pid line. While the file `no-job` is in the home, `print` fails as it does for a job that is not
 // loaded; while `no-pid` is, the job is loaded and never runs. With the file `unload-at-switch`, the job is found unloaded
-// from the first `print` at which `current` no longer names what that file holds.
+// from the first `print` at which `current` no longer names what that file holds. While the file `silent-when-switched`
+// is in the home, `print` fails in that way only as long as `current` does not name what the file holds.
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, readlinkSync, writeFileSync } from 'node:fs'
 
@@ -17,7 +18,8 @@ if (call !== 'print system/system-host') {
 }
 const unload = `${home}/unload-at-switch`
 if (existsSync(unload) && readlinkSync(`${home}/current`) !== readFileSync(unload, 'utf8')) writeFileSync(`${home}/no-job`, '')
-if (existsSync(`${home}/no-job`)) {
+const silent = `${home}/silent-when-switched`
+if (existsSync(`${home}/no-job`) || (existsSync(silent) && readlinkSync(`${home}/current`) !== readFileSync(silent, 'utf8'))) {
   console.error('Could not find service "system-host" in domain for system')
   process.exit(113)
 }

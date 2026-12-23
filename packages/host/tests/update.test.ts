@@ -428,7 +428,7 @@ test('an update that launchd gives no pid line says what launchctl said, and cla
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   const hostPid = await startHost(s, true)
-  commit(s.origin)
+  const target = commit(s.origin)
   for (const [fault, said] of [['no-job', /launchctl said: Could not find service "system-host"/], ['no-pid', /launchctl said: it printed no pid line: .*state = not running/s]] as const) {
     writeFileSync(join(s.home, fault), '')
     const run = await launchdUpdate(s)
@@ -448,6 +448,17 @@ test('an update that launchd gives no pid line says what launchctl said, and cla
   assert.doesNotMatch(run.stderr, /does not answer/)
   assert.equal(current(s.home), `releases/${s.first}`)
   assert.equal((await ask(s.home)).pid, hostPid, 'the Host was not ended')
+  rmSync(join(s.home, 'unload-at-switch'))
+  rmSync(join(s.home, 'no-job'))
+
+  // Silent only while current names the new release: the Host is known to answer on the earlier one, and nothing is known of it on the new one.
+  writeFileSync(join(s.home, 'silent-when-switched'), current(s.home))
+  const recovered = await launchdUpdate(s)
+  assert.equal(recovered.status, 1, recovered.stderr)
+  assert.match(recovered.stderr, new RegExp(`could not be confirmed on ${target}.*current names ${s.first} and the Host answers on it.*launchctl said: Could not find service "system-host"`))
+  assert.doesNotMatch(recovered.stderr, /did not come up|not known which process/)
+  assert.equal(current(s.home), `releases/${s.first}`)
+  assert.equal((await ask(s.home)).root, join(s.home, 'releases', s.first))
 })
 
 test('a root under <home>/releases is a release of the home, and a unit from one serves current', () => {

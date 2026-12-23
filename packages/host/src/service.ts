@@ -16,7 +16,7 @@ export interface Service {
   restart(): Promise<boolean>
   /** Why an update that got `said` for an answer changes nothing. */
   cannotAsk(said: string): string
-  /** What is told when an update got `said` for an answer after it switched; a service without it tells only that the Host does not answer. */
+  /** What is told when an update got `said` for an answer after it switched; a service without it tells only whether the Host answers. */
   lost?(said: string): string
 }
 
@@ -93,7 +93,7 @@ function launchd({ capture, signal, sleep }: Given): Service {
       if (!('pid' in now)) return true
       return (await end(now.pid, 'SIGTERM')) || (await end(now.pid, 'SIGKILL'))
     },
-    lost: (said) => `${unasked(said)}, so it is not known which process runs`,
+    lost: unasked,
     cannotAsk: (said) => `${unasked(said)}; nothing was changed. Load the property list that \`system unit\` prints, or stop the Host, and run the update again`,
   }
 }

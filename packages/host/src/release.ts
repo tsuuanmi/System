@@ -324,8 +324,13 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
         else rmSync(link, { force: true })
         const back = previous ? await restart(service, home, realpathSync(join(home, 'releases', previous)), wait) : came
         const on = previous ?? 'nothing'
-        const lost = typeof back === 'object' ? service.lost?.(back.unknown) : undefined
-        if (lost) throw new UpdateFailed(`the Host could not be confirmed on ${commit}; the update is back on ${on}, and current names ${on}; ${lost}`)
+        // An unknown answer of either restart: it is then not known that the Host did not come up.
+        const unanswered = typeof back === 'object' ? back : typeof came === 'object' ? came : undefined
+        const lost = unanswered && service.lost?.(unanswered.unknown)
+        if (lost) {
+          const after = typeof back === 'object' ? `; ${lost}, so it is not known which process runs` : ` and the Host ${back ? 'answers' : 'does not answer'} on it; ${lost}`
+          throw new UpdateFailed(`the Host could not be confirmed on ${commit}; the update is back on ${on}, and current names ${on}${after}`)
+        }
         throw new UpdateFailed(`the Host did not come up on ${commit}; the update is back on ${on}, and current names ${on} and the Host ${back === true ? 'answers' : 'does not answer'} on it`)
       }
       restarted = true
