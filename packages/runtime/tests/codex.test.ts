@@ -38,7 +38,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   const saved = process.env.SYSTEM_TEST_CANARY
   t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
   process.env.SYSTEM_TEST_CANARY = 'canary'
-  const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, allowWrite: ['/store'], commandHome: '/srv/worker' })
+  const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, denyRead: ['/store'], allowWrite: ['/store'], commandHome: '/srv/worker' })
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
   const criteria = [{ id: 'readme-edited', status: 'met', evidence: 'README.md:1' }]
   // A directory left without write permission is removed like the rest.
@@ -188,6 +188,7 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.throws(() => codexWorkers({ bogus: 1 }, { subprocess }), /bogus/)
   assert.throws(() => codexWorkers({ allowLocalSockets: 'yes' }, { subprocess }), /boolean[^]*allowLocalSockets/)
   assert.throws(() => codexWorkers({ allowWrite: ['store'] }, { subprocess }), /absolute path[^]*allowWrite/)
+  assert.throws(() => codexWorkers({ denyRead: ['private'] }, { subprocess }), /absolute path[^]*denyRead/)
   assert.throws(() => codexWorkers({ commandHome: 'relative' }, { subprocess }), /absolute path[^]*commandHome/)
   const home = scratch(t)
   const alias = join(scratch(t), 'alias')
@@ -295,6 +296,36 @@ test('the permission profile names a denied path inside another only where a wri
     'the outer one also named writable, by its other name': { ...tmp, [hostHome]: 'deny' },
     'the inner one also named writable': { ...tmp, [hostHome]: 'deny' },
   })
+})
+
+test('a denyRead that the sandbox cannot hide fails the Attempt before the CLI starts, and names the entry and what to change', SANDBOXED, async (t) => {
+  const path = process.env.PATH
+  t.after(() => (process.env.PATH = path))
+  const own = scratch(t, undefined, '/var/tmp')
+  const at = (name: string) => join(own, name)
+  for (const directory of ['root', 'store', 'house', 'bin']) mkdirSync(at(directory))
+  symlinkSync(at('store'), at('alias'))
+  // As an installer leaves it: a link on the PATH to the program, which is in a directory that the entry holds.
+  symlinkSync(fakeCodex, join(at('bin'), 'codex'))
+  process.env.PATH = `${at('bin')}:${path}`
+  const open = { sandbox: true, allowLocalSockets: true, root: at('root') }
+  const refused: [string, CodexConfig, RegExp][] = [
+    [at('other'), { sandbox: true }, /set allowLocalSockets: true/],
+    [at('root'), open, /holds the worktree.*set root elsewhere/],
+    [join(at('alias'), 'entry'), { ...open, allowWrite: [at('store')] }, /may write (?:as|in) \S+\/store: take one of the two out/],
+    [at('store'), { ...open, allowWrite: [at('alias')] }, /may write (?:as|in) \S+\/store: take one of the two out/],
+    [at('house'), { ...open, commandHome: at('house') }, /may write as \S+\/house: take one of the two out/],
+    [dirname(dirname(fakeCodex)), { ...open, command: 'codex' }, /holds the CLI.*install it elsewhere/],
+  ]
+  mkdirSync(join(at('store'), 'entry'))
+  for (const [entry, config, change] of refused) {
+    const { run, seen } = await setup(t, { ...config, denyRead: [entry] })
+    const result = await run({ mode: 'noop' })
+    assert.equal(result.status, 'failed', `${entry} is refused`)
+    assert.ok(result.reason!.includes(`denyRead names ${entry}`), result.reason)
+    assert.match(result.reason!, change)
+    assert.throws(seen, /ENOENT/, 'the CLI was not started')
+  }
 })
 
 /** What `quota` reads: the stand-in answers `app-server` from `app-server.json` in the Account's home. */
