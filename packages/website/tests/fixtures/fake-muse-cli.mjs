@@ -4,6 +4,7 @@
 // slow (a send that nothing stops ends by itself after two minutes, and appends that it did),
 // refused (the gateway refuses the request), usage (the command refuses its arguments),
 // 401/403 (the gateway refuses the login), 408/409/429 (a gateway timeout, conflict or Account limit),
+// upgrade-401/403/429 (the gateway refuses the WebSocket connection with that HTTP status, as muse-cli words it),
 // preamble (the first reply only announces the work; the answer comes as a later message) and unfinished (it never comes).
 // says: the first reply is $MUSE_FAKE_TEXT, and the texts of $MUSE_FAKE_LATER, a JSON list, come as later messages, one at each read of the history from the third;
 // { "writing": text } in that list is the next message at that read, still being written.
@@ -35,6 +36,7 @@ if (command === 'history') {
 }
 if (command === 'send') {
   if (['408', '409', '429'].includes(mode)) { process.stderr.write(`gateway error: gateway status=${mode} payload='{"error":{"code":"unavailable"}}'\n`); process.exit(3) }
+  if (mode.startsWith('upgrade-')) { const status = mode.slice(8); process.stderr.write(`gateway error: gateway status=${status} payload={'error': "Muse's gateway refused the WebSocket connection (HTTP ${status})."}\n`); process.exit(3) }
   if (mode === 'gateway') { process.stderr.write('gateway error: 503\n'); process.exit(3) }
   if (mode === 'refused') { process.stderr.write(`gateway error: gateway status=400 payload='{"error":{"code":"invalid"}}'\n`); process.exit(3) }
   if (mode === 'usage') { process.stderr.write('usage: muse-cli send [-h] text\nmuse-cli: error: unrecognized arguments: --thread\n'); process.exit(2) }

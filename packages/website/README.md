@@ -220,7 +220,7 @@ A failed turn ends the Attempt, and why it failed says what happens to the step,
 - **`signed-out`**: missing cookies, 401/403, a Gemini token answer that is no XSRF token (empty, beginning with `<`,
   holding a line break or longer than 512 characters) and an HTML or Cloudflare (`cf-mitigated`) challenge. A person
   must sign in again.
-- **`quota`**: HTTP 429 and a usage-limit error.
+- **`quota`**: HTTP 429 (but for a connection [Muse](#muse) refuses) and a usage-limit error.
 - **`too-long`**: an error that says the text is longer than the website takes. Another provider may take the step.
 - **`overloaded`**: nothing says the Account is at fault or the request is wrong. A 5xx from the website, the Attempt
   time limit, a connection that failed or broke off (Node's `fetch failed` and `terminated`), a stream that ends before
@@ -436,7 +436,9 @@ seconds, or as often as before once 30 seconds no longer fit before `waitSeconds
 when no newer event restarted the quiet and no other reply is still being written.
 
 A refused login (`auth error`, gateway status 401 or 403) reports `signed-out`.
-A gateway status 429 reports the Account's limit as `quota`. A failure that says the service did
+A gateway status 429 reports the Account's limit as `quota`, except the one `muse-cli` makes when the
+gateway refuses its connection ("Muse's gateway refused the WebSocket connection (HTTP 429)."): that
+is no limit, and reports `overloaded`, so the Account rests 10 minutes. A failure that says the service did
 not answer reports `overloaded`: no reply in time, a reply still being written when the
 wait ends, no report, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
 run. Each hands the step to another Worker that offers it, such as a
