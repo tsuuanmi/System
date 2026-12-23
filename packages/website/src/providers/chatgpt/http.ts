@@ -7,7 +7,7 @@
  * ../../../LICENSE.chat2api.
  */
 import { Agent } from 'undici'
-import { WebsiteError, serverFault } from '../../errors.ts'
+import { WebsiteError, noAnswer, saysTooLong, serverFault, tooLong } from '../../errors.ts'
 import {
   ChatGPTStream, type ChatAnswer, proofConfig, requirementsToken, answerToken, ProofError, renderCitations,
   unavailableForChatStatus, unavailableForChatError,
@@ -53,7 +53,7 @@ export async function chatgptSession(o: Login): Promise<{ token: string; email?:
   const text = await response.text()
   if (/text\/html/i.test(response.headers.get('content-type') ?? '') || text.trimStart().startsWith('<')) throw challenge()
   let session: { accessToken?: string; user?: { email?: string } }
-  try { session = JSON.parse(text) } catch { throw challenge() }
+  try { session = JSON.parse(text) } catch { throw noAnswer('the website returned no readable session') }
   if (!session?.accessToken) throw challenge()
   return { token: session.accessToken, ...(session.user?.email ? { email: session.user.email } : {}) }
 }
@@ -79,8 +79,10 @@ export async function chatgptTurn(
   guardChallenge(reqRes)
   if (reqRes.status !== 200) { await reqRes.body?.cancel(); throw statusError(reqRes.status) }
   let requirements: { token?: string; proofofwork?: { required?: boolean; seed?: string; difficulty?: string } }
-  try { requirements = JSON.parse(await reqRes.text()) } catch { throw challenge() }
-  if (!requirements.token) throw new WebsiteError('the website returned no requirements token')
+  const answered = await reqRes.text()
+  if (answered.trimStart().startsWith('<')) throw challenge()
+  try { requirements = JSON.parse(answered) } catch { throw noAnswer('the website returned no readable requirements') }
+  if (!requirements.token) throw noAnswer('the website returned no requirements token')
   const pow = requirements.proofofwork
   if (pow?.required !== false && !(pow?.seed && /^[0-9a-f]+$/.test(pow.difficulty ?? '')))
     throw new WebsiteError('the website asked for a proof-of-work without a seed or a hex difficulty; the turn was not sent')
@@ -111,8 +113,11 @@ export async function chatgptTurn(
   if (turnRes.status !== 200) {
     const body = await turnRes.text()
     kept.raw += body
-    // A server fault is not read for an Account state: its body can name an account or a limit by chance.
-    const unavailable = unavailableForChatStatus(turnRes.status) ?? (turnRes.status < 500 ? unavailableForChatError(body) : undefined)
+    // A server fault is not read for an Account state: its body can name an account, a limit or a challenge by chance.
+    if (serverFault(turnRes.status)) throw statusError(turnRes.status)
+    const refused = unavailableForChatStatus(turnRes.status)
+    if (!refused && (turnRes.status === 413 || saysTooLong(body))) throw tooLong()
+    const unavailable = refused ?? unavailableForChatError(body)
     if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
     if (/turnstile|enforcement|unsupported_country|cf-|challenge/i.test(body)) throw challenge()
     throw new WebsiteError(`the website refused the turn with HTTP ${turnRes.status}`)
@@ -123,7 +128,7 @@ export async function chatgptTurn(
     // A 200 that is not a stream is a challenge page or a sentinel refusal (Turnstile/`so`).
     throw challenge()
   }
-  if (!turnRes.body) throw new WebsiteError('the website returned no answer stream')
+  if (!turnRes.body) throw noAnswer('the website returned no answer stream')
 
   const parser = new ChatGPTStream()
   const decoder = new TextDecoder()
@@ -141,12 +146,12 @@ export async function chatgptTurn(
   parser.end(kept.answer)
 
   for (const error of kept.answer.errors) {
+    if (saysTooLong(error)) throw tooLong()
     const unavailable = unavailableForChatError(error)
     if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
   }
-  if (kept.answer.errors.length) throw new WebsiteError('the website reported an error on the turn')
-  if (!kept.answer.completed && !parser.done) throw new WebsiteError('the answer stream ended before the turn completed; the request was not repeated')
-  if (!kept.answer.text.trim()) throw new WebsiteError('the website completed the turn without text')
+  if (kept.answer.errors.length) throw noAnswer('the website reported an error on the turn')
+  if (!kept.answer.completed && !parser.done) throw noAnswer('the answer stream ended before the turn completed; the request was not repeated')
   kept.answer.text = renderCitations(kept.answer.text, kept.answer.sources)
 }
 

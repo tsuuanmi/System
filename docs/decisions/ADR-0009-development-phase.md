@@ -27,8 +27,9 @@ uses one Check on the exact candidate: typecheck, then every test (`check` in
 `verifiers` row is enabled, for citation checks and for the limits of an
 engineering case (the [Profile](../../packages/host/cordis.yml) names it). The
 dedicated DSH `sandbox` row is disabled, not removed. Expand the Profile in order: `verifiers` before comparing
-Verifier-qualified outcomes, full Checks before concurrent Workers target the
-same integration branch, then the DSH Sandbox. Keep integration writes serialized.
+Verifier-qualified outcomes, then the sandbox, then the full set of Checks, on
+[this condition](../architecture/component-boundaries.md#full-checks-condition).
+Keep integration writes serialized.
 
 No operation asks for operator Approval in this phase. Every operation of the
 client contract runs when it is called, through MCP or the command line, with no
@@ -101,3 +102,6 @@ for qualification order.
   was recorded as failed.
 - 2026-12-22: the text names the enabled `verifiers` row, the `codex` row's `sandbox` setting and what holds for Claude Code only, and says
   what the one Check runs; no decision changed.
+- 2026-12-23: by the operator's decision, the full set of Checks comes after the sandbox and
+  its verification; the earlier event, concurrent Workers on one integration branch, had
+  already happened, with Works running side by side, each with one pull request to `dev`.
