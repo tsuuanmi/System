@@ -1,6 +1,6 @@
 # research
 
-The `research` row keeps what each `research` Work found, field by field, with the mark
+The `research` row keeps what each `research` Work and each scheduled `brainstorm` found, field by field, with the mark
 of what became of it, the findings and insights of each Project, and removes raw text that is no longer needed. It provides
 `ctx.research` to the Host, which answers the
 [`research` operations](../api/README.md#a-research-result) with it. It starts no Work.
@@ -14,11 +14,14 @@ of what became of it, the findings and insights of each Project, and removes raw
 | `src/findings.ts` | Lists and writes the findings and insights. |
 | `src/clean.ts` | Chooses the raw text that may go. |
 
-- **The store.** The storage domain `system_research` has four tables. The first
-  two are by Work ID.
+- **The store.** The storage domain `system_research` has tables for the results and
+  their marks, both by Work ID, for the findings and for the insights, and one that holds
+  a write of marks, findings and insights while it is under way.
   `results` holds the fields of a Work that has ended, written the first time they are
   asked for; the final text stays the evidence. When the reader changes, raise `READER`
   and each text is read again. `handled` holds the marks, which nothing else has.
+- **What is a result.** Each `research` Work, and each `brainstorm` Work that a Schedule
+  asked for. A brainstorm asked for by hand is not listed and cannot be marked.
 - **Handled.** A result is handled once its findings are in the list of the Topic, a
   change to a repository came of it, or it was dropped. `research.change` records which.
   One that succeeded and has no mark after `overdueDays` is overdue, and
@@ -37,8 +40,10 @@ or a program of its own does, and writes what came of it with `research.record`.
 - **Writing.** An entry with a known ID changes only the fields it gives, and `null`
   takes an optional one away. One with a new ID must be whole, which is how a list kept
   elsewhere is brought in. Every entry of a call is checked before the first is written,
-  and an insight must name findings that are kept. A write that the disk stops part-way
-  can leave the earlier entries of the call: list them before sending it again.
+  and an insight must name findings that are kept. `handled` marks the
+  results the entries were sorted from in the same write. A call is written whole or not
+  at all: one that a stop or the disk broke off is finished at the next start or write.
+- **Order.** Insights are listed by `rank`, which the writer gives, and then by number.
 - **Fields.** The schemas `researchFinding` and `researchInsight` in
   [`api`](../api/src/index.ts) name them. The [states of a finding](../../.agents/skills/schedule-questions/SKILL.md#keep-the-findings-list)
   are those of the findings list.

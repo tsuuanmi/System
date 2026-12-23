@@ -333,6 +333,8 @@ export const researchInsight = z.object({
   gaps: z.array(findingId).min(1),
   by: z.string(),
   since: z.iso.date(),
+  /** Its place in the order in which they are to be looked at; those without one come last. */
+  rank: z.int32().positive().optional(),
   /** Absent while nobody took it up. */
   state: z.enum(['doing', 'done', 'closed']).optional(),
   why: z.string().optional(),
@@ -535,7 +537,7 @@ export const operations = {
       .strict(),
   }),
   'research.list': operation({
-    summary: 'List the results of research Works, newest first, by Project, topic, time, status or words, each with its conclusion, whether the evidence was found, and how many findings and checked quotations it has. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
+    summary: 'List the results of research Works and of the brainstorm Works that a Schedule asked for, newest first, by Project, topic, time, status or words, each with its conclusion, whether the evidence was found, and how many findings and checked quotations it has. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
     read: true,
     params: z
       .object({
@@ -602,7 +604,7 @@ export const operations = {
     result: z.object({ findings: z.array(researchFinding), next: findingId.optional() }).strict(),
   }),
   'research.insights': operation({
-    summary: 'List the insights of a Project: each one claim that several findings support together, with its one next step. Without state it lists those that are not done or closed.',
+    summary: 'List the insights of a Project: each one claim that several findings support together, with its one next step, by rank and then by number. Without state it lists those that are not done or closed.',
     read: true,
     params: z.object({
       project: projectName.describe('The Project the insights are about.'),
@@ -611,14 +613,15 @@ export const operations = {
     result: z.object({ insights: z.array(researchInsight) }).strict(),
   }),
   'research.record': operation({
-    summary: 'Write findings and insights of a Project. An entry with a known id changes only the fields it gives, and null takes an optional one away. One with a new id must be whole; a finding without an id gives its topic instead and gets the next number, an insight without one gets the next too. Every entry is checked before one is written.',
+    summary: 'Write findings and insights of a Project. An entry with a known id changes only the fields it gives, and null takes an optional one away. One with a new id must be whole; a finding without an id gives its topic instead and gets the next number, an insight without one gets the next too. Every entry is checked before one is written, and all are written or none.',
     read: false,
     params: z.object({
       project: projectName.describe('The Project the entries are about.'),
       entries: z.object({
         findings: z.array(entryOf(researchFinding)).max(200).optional(),
         insights: z.array(entryOf(researchInsight)).max(200).optional(),
-      }).strict().describe('The findings and insights to write.'),
+        handled: z.array(id).max(200).optional(),
+      }).strict().describe('The findings and insights to write, and in handled the Work IDs of the results they were sorted from, marked as research.change does with findings.'),
     }).strict(),
     /** The IDs, in the order the entries were given. */
     result: z.object({ findings: z.array(findingId), insights: z.array(z.string()) }).strict(),

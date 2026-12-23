@@ -9,7 +9,7 @@ import { ApiError, operations, type Params, type Result } from '@system/api'
 import { recordedPullRequestStates } from '@system/work'
 import { z } from 'zod'
 import { choose, type Chosen } from './clean.ts'
-import { findingsTable, insightsTable, listFindings, listInsights, record } from './findings.ts'
+import { findingsTable, insightsTable, listFindings, listInsights, pendingTable, planned, store as storeEntries } from './findings.ts'
 import { listResearch, researchWork, showResearch, type Fields, type Handled, type Store } from './results.ts'
 
 export const name = 'research'
@@ -36,6 +36,8 @@ const domainSpec = defineDomain({
     handled: domainTable<string, Handled>(handled.unwrap()),
     findings: findingsTable,
     insights: insightsTable,
+    /** The write of `research.record` that is under way, under one key: the store has no write over several tables. */
+    pending: pendingTable,
   },
 })
 
@@ -78,6 +80,25 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   const insights = domain.table('insights')
   /** One write of entries at a time: the next number of a new one is read from the tables. */
   let writing: Promise<unknown> = Promise.resolve()
+  const pending = domain.table('pending')
+  /** Bring a write that was accepted to its end, also one that a stop or the disk broke off. */
+  async function finish() {
+    const write = pending.get('record')
+    if (!write) return
+    await storeEntries(findings, insights, write)
+    for (const id of write.handled) await marks.put(id, { at: write.at, to: 'findings' })
+    await pending.delete('record')
+  }
+  // The results can still be read; the next write tries again.
+  await finish().catch((error: unknown) => {
+    process.stderr.write(`research: a write that broke off could not be finished: ${error instanceof Error ? error.message : String(error)}\n`)
+  })
+  function ended(ids: readonly string[]) {
+    const { works } = work.facts()
+    for (const id of ids) {
+      if (researchWork(works, id).view.status === 'running') throw new ApiError('refused', `Work ${id} is still running`)
+    }
+  }
   const store: Store = {
     fields: (id) => { const kept = results.get(id); return kept?.reader === READER ? kept.fields : undefined },
     keep: (fields) => results.put(fields.work, { reader: READER, fields }),
@@ -89,11 +110,8 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     list: (params) => listResearch(work.facts().works, artifacts, store, params),
     show: (id) => showResearch(work.facts().works, artifacts, store, id),
     async change({ works: ids, handled: to, note }) {
-      const { works } = work.facts()
       // All are looked at before one is marked.
-      for (const id of ids) {
-        if (researchWork(works, id).view.status === 'running') throw new ApiError('refused', `Work ${id} is still running`)
-      }
+      ended(ids)
       const at = new Date().toISOString()
       for (const id of ids) await (to === 'no' ? marks.delete(id) : marks.put(id, { at, to, ...(note === undefined ? {} : { note }) }))
       return { changed: ids }
@@ -101,7 +119,14 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
     findings: (params) => listFindings(findings, params),
     insights: (params) => listInsights(insights, params),
     record(params) {
-      const done = writing.then(() => record(findings, insights, params))
+      const done = writing.then(async () => {
+        await finish()
+        ended(params.entries.handled ?? [])
+        const { write, changed } = planned(findings, insights, params)
+        await pending.put('record', write)
+        await finish()
+        return changed
+      })
       writing = done.catch(() => {})
       return done
     },

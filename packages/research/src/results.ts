@@ -161,7 +161,7 @@ const admission = ({ events }: Work) => events[0]?.type === 'admitted' ? events[
 const topicOf = (work: Work) => /^(?:schedule\/([^/]+)\/|reports\/[^/]+\/(.+?)--)/.exec(admission(work)?.key ?? '')?.slice(1).find(Boolean)
 
 function answeredBy(work: Work): string[] {
-  const reports = new Set(admission(work)?.workflow.steps.flatMap((step) => (step.kind === 'worker' && step.capability === 'research.investigate' ? [step.id] : [])))
+  const reports = new Set(admission(work)?.workflow.steps.flatMap((step) => (step.kind === 'worker' && ['research.investigate', 'brainstorm.idea'].includes(step.capability) ? [step.id] : [])))
   return [...new Set(work.view.steps.filter(({ id }) => reports.has(id)).flatMap(({ attempts }) => attempts.find(({ status }) => status === 'succeeded')?.worker ?? []))]
 }
 
@@ -179,6 +179,8 @@ function recorded(work: Work) {
 }
 
 export const isResearch = ({ view }: Work) => view.workflow.id === 'research'
+/** Ideas that a Schedule asks for are sorted as the results of research are; one brainstorm asked for by hand is not. */
+const isResult = (work: Work) => isResearch(work) || (work.view.workflow.id === 'brainstorm' && admission(work)?.key.startsWith('schedule/') === true)
 
 /** What a Work gave, from the store once it has ended. */
 async function fieldsOf(work: Work, artifacts: Texts, store: Store): Promise<Fields> {
@@ -213,7 +215,7 @@ export async function listResearch(works: readonly Work[], artifacts: Texts, sto
   const asked = works
     .filter((work) => {
       const admitted = Date.parse(work.view.admittedAt)
-      if (!isResearch(work) || admitted < from || admitted >= to || (project !== undefined && work.view.project !== project)
+      if (!isResult(work) || admitted < from || admitted >= to || (project !== undefined && work.view.project !== project)
         || (status !== undefined && work.view.status !== status) || (topic !== undefined && topicOf(work) !== topic)) return false
       const is = became(work, store, now)
       return handled === undefined || (handled === 'yes' ? is.handled !== undefined : handled === 'overdue' ? is.overdue === true : is.handled === undefined && work.view.status === 'succeeded')
@@ -243,11 +245,11 @@ export async function listResearch(works: readonly Work[], artifacts: Texts, sto
   return { results, ...(fits.length > limit ? { next: results.at(-1)!.work } : {}) }
 }
 
-/** The research Work `id`, or the refusal that says what it is instead. */
+/** The Work `id` with a result of research, or the refusal that says what it is instead. */
 export function researchWork(works: readonly Work[], id: string): Work {
   const work = works.find(({ view }) => view.id === id)
   if (!work) throw new ApiError('not_found', `this Host holds no Work ${id}`)
-  if (!isResearch(work)) throw new ApiError('refused', `Work ${id} is of the Workflow ${work.view.workflow.id}, not research; see it with work.show`)
+  if (!isResult(work)) throw new ApiError('refused', `Work ${id} is of the Workflow ${work.view.workflow.id}, not research or a brainstorm of a Schedule; see it with work.show`)
   return work
 }
 

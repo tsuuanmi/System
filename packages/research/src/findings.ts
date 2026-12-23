@@ -12,6 +12,11 @@ type Insight = z.infer<typeof researchInsight>
 interface Kept<T> { project: string; entry: T }
 type Table<T> = Pick<KvTable<string, Kept<T>>, 'get' | 'entries' | 'put'>
 
+/** All that one call writes, whole: writing it again changes nothing. */
+const written = z.object({ project: projectName, findings: z.array(researchFinding), insights: z.array(researchInsight), handled: z.array(z.string()), at: z.string() }).strict()
+export type Written = z.infer<typeof written>
+export const pendingTable = domainTable<string, Written>(written)
+
 export const findingsTable = domainTable<string, Kept<Finding>>(z.object({ project: projectName, entry: researchFinding }).strict())
 export const insightsTable = domainTable<string, Kept<Insight>>(z.object({ project: projectName, entry: researchInsight }).strict())
 
@@ -35,7 +40,7 @@ export function listFindings(table: Table<Finding>, { project, topic, state, tex
 
 export function listInsights(table: Table<Insight>, { project, state }: Params<'research.insights'>): Result<'research.insights'> {
   const open = ({ state }: Insight) => state !== 'done' && state !== 'closed'
-  return { insights: of(table, project).filter((one) => state === 'all' || (state === 'open' ? open(one) : one.state === state)).sort((a, b) => numberOf(a.id) - numberOf(b.id)) }
+  return { insights: of(table, project).filter((one) => state === 'all' || (state === 'open' ? open(one) : one.state === state)).sort((a, b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || numberOf(a.id) - numberOf(b.id)) }
 }
 
 /** The entry as it will be kept: what is known of it, with the fields given over it. */
@@ -47,7 +52,8 @@ function merged<T extends { id: string }>(schema: z.ZodType<T>, what: string, kn
   throw new ApiError('refused', `${what} ${id} is ${known ? 'not valid with this change' : 'new and not whole'}: ${wrong}`)
 }
 
-export async function record(findings: Table<Finding>, insights: Table<Insight>, { project, entries }: Params<'research.record'>): Promise<Result<'research.record'>> {
+/** What a call of `research.record` writes and answers, every entry checked. */
+export function planned(findings: Table<Finding>, insights: Table<Insight>, { project, entries }: Params<'research.record'>): { write: Written; changed: Result<'research.record'> } {
   /** The last number used, by Topic; the one of insights under the empty name. */
   const last = new Map<string, number>()
   const use = (topic: string, id: string) => last.set(topic, Math.max(last.get(topic) ?? 0, numberOf(id)))
@@ -76,8 +82,10 @@ export async function record(findings: Table<Finding>, insights: Table<Insight>,
     use('', id)
     changed.insights.push(id)
   }
-  // The findings first: an insight never names one that is not kept.
-  for (const [id, entry] of newFindings) await findings.put(key(project, id), { project, entry })
-  for (const [id, entry] of newInsights) await insights.put(key(project, id), { project, entry })
-  return changed
+  return { write: { project, findings: [...newFindings.values()], insights: [...newInsights.values()], handled: entries.handled ?? [], at: new Date().toISOString() }, changed }
+}
+
+export async function store(findings: Table<Finding>, insights: Table<Insight>, { project, ...write }: Written): Promise<void> {
+  for (const entry of write.findings) await findings.put(key(project, entry.id), { project, entry })
+  for (const entry of write.insights) await insights.put(key(project, entry.id), { project, entry })
 }

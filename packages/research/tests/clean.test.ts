@@ -54,18 +54,19 @@ test('an Artifact of several Works goes only when each of them lets it go', () =
 })
 
 /** The row on tables in memory, with a stand-in `gh` that lists pull request 1 as open and 2 as merged. */
-async function row(t: test.TestContext, all: Work[], records: ArtifactRecord[], config: object) {
+async function row(t: test.TestContext, all: Work[], records: ArtifactRecord[], config: object, before?: object) {
   const dir = mkdtempSync(join(tmpdir(), 'system-research-'))
   writeFileSync(join(dir, 'gh'), `#!/bin/sh\necho '[{"number":1,"state":"OPEN","mergedAt":null},{"number":2,"state":"MERGED","mergedAt":"${ENDED}"}]'\n`, { mode: 0o755 })
   const path = process.env.PATH
   process.env.PATH = `${dir}:${path}`
   t.after(() => { process.env.PATH = path; rmSync(dir, { recursive: true }) })
   const table = () => { const map = new Map<string, unknown>(); return { get: (id: string) => map.get(id), entries: () => map.entries(), put: async (id: string, value: unknown) => void map.set(id, value), delete: async (id: string) => map.delete(id) } }
-  const tables = { results: table(), handled: table(), findings: table(), insights: table() }
+  const tables = { results: table(), handled: table(), findings: table(), insights: table(), pending: table() }
+  if (before) Object.assign(tables, before)
   const removed: [string[], string][] = []
   let research!: ResearchService
   await apply({
-    storageDomain: { open: async () => ({ table: (name: 'results' | 'handled' | 'findings' | 'insights') => tables[name], close: async () => {} }) },
+    storageDomain: { open: async () => ({ table: (name: 'results' | 'handled' | 'findings' | 'insights' | 'pending') => tables[name], close: async () => {} }) },
     artifacts: { list: () => records, readText: async () => ({ text: 'Yes.' }), remove: async (ids: string[], rule: string) => { removed.push([ids, rule]); return 0 } },
     work: { facts: () => ({ works: all }) }, fiber: { uid: 1 }, effect: () => {}, provide: (_: string, service: ResearchService) => { research = service },
   } as unknown as Context, config)
@@ -115,10 +116,28 @@ test('fields that an earlier reader kept are read again', async (t) => {
   assert.equal((tables.results.get('w-1') as { reader: number }).reader, 1)
 })
 
+const finding = { topic: 'soil', finding: 'No age.', state: 'new', reason: '', passage: '', change: '', done: '', admits: '', seen: [], changed: '2026-12-01' }
+
 test('findings written at the same time each get their own number, and a refused write holds up none', async (t) => {
   const { research } = await row(t, [], [], {})
-  const finding = { topic: 'soil', finding: 'No age.', state: 'new', reason: '', passage: '', change: '', done: '', admits: '', seen: [], changed: '2026-12-01' }
   const write = (...findings: Record<string, unknown>[]) => research.record({ project: 'garden', entries: { findings } })
   const [first, refused, second] = await Promise.allSettled([write(finding, finding), write({ ...finding, state: 'gone' }), write(finding, finding)])
   assert.deepEqual([first, refused.status, second].map((one) => (typeof one === 'string' ? one : one.status === 'fulfilled' && one.value.findings)), [['soil/F1', 'soil/F2'], 'rejected', ['soil/F3', 'soil/F4']])
+})
+
+test('findings and the marks of the results they came from are written together: a write that broke off is finished by the next one or by the next start', async (t) => {
+  for (const restart of [false, true]) {
+    const { research, tables } = await row(t, works, [], {})
+    const entries = { findings: [finding], handled: ['w-1', 'w-2'] }
+    await assert.rejects(research.record({ project: 'garden', entries: { ...entries, handled: ['w-1', 'runs'] } }), /still running/)
+    const { put } = tables.handled
+    tables.handled.put = async () => { throw new Error('disk full') }
+    await assert.rejects(research.record({ project: 'garden', entries }), /disk full/)
+    tables.handled.put = put
+    const { research: next } = restart ? await row(t, works, [], {}, tables) : { research }
+    if (!restart) await next.record({ project: 'garden', entries: {} })
+    assert.deepEqual(['w-1', 'w-2'].map((id) => (tables.handled.get(id) as { to: string } | undefined)?.to), ['findings', 'findings'])
+    assert.deepEqual(next.findings({ project: 'garden', limit: 50 }).findings.map(({ id }) => id), ['soil/F1'], 'and nothing twice')
+    assert.equal(tables.pending.get('record'), undefined)
+  }
 })

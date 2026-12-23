@@ -673,12 +673,13 @@ test('brainstorm and research Works store their final texts and supply the earli
     assert.deepEqual((await client.call('research_list', { text: 'left out' })).structuredContent, { results })
     // What it was sorted into is written by one client and read by another.
     const finding = { finding: 'The queue shows no age.', state: 'waiting', reason: 'No failure yet.', passage: 'README.md:1', change: 'Show it.', done: 'It is shown.', admits: 'A late Work.', seen: [done.id], changed: '2026-12-01' }
-    assert.deepEqual((await client.call('research_record', { project: 'repo', entries: { findings: [{ ...finding, topic: 'queue' }] } })).structuredContent, { findings: ['queue/F1'], insights: [] })
+    assert.deepEqual((await client.call('research_record', { project: 'repo', entries: { findings: [{ ...finding, topic: 'queue' }], handled: [done.id] } })).structuredContent, { findings: ['queue/F1'], insights: [] })
     assert.deepEqual(JSON.parse(system(home, 'research', 'findings', '--project', 'repo').stdout), { findings: [{ ...finding, id: 'queue/F1' }] })
     assert.deepEqual(JSON.parse(system(home, 'research', 'insights', '--project', 'repo').stdout), { insights: [] })
+    assert.equal(JSON.parse(system(home, 'research', 'show', '--work', done.id).stdout).handled.to, 'findings')
     // Marked and cleaned: only the raw logs go, for good, and a backup taken afterwards is whole.
-    assert.deepEqual(JSON.parse(system(home, 'research', 'change', '--works', done.id, '--handled', 'findings').stdout), { changed: [done.id] })
-    assert.equal(JSON.parse(system(home, 'research', 'list', '--handled', 'yes').stdout).results[0].handled.to, 'findings')
+    assert.deepEqual(JSON.parse(system(home, 'research', 'change', '--works', done.id, '--handled', 'repository').stdout), { changed: [done.id] })
+    assert.equal(JSON.parse(system(home, 'research', 'list', '--handled', 'yes').stdout).results[0].handled.to, 'repository')
     const logs = done.steps.flatMap(({ attempts }) => attempts).flatMap(({ log }) => log ?? [])
     const cleanable = (await client.call('research_cleanable', {})).structuredContent
     assert.deepEqual([cleanable.removed, cleanable.rules.length], [false, 1])

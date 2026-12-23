@@ -115,7 +115,7 @@ function work(id: string, at: number, { key = id, workflow = 'research', status 
 const works = [
   work('w-1', 1, { key: 'schedule/daily/7/retry', result: 'plain' }),
   work('w-2', 2, { key: 'reports/garden/soil--which-lime.yml/ab' }),
-  work('w-3', 3, { workflow: 'brainstorm' }),
+  work('w-3', 3, { workflow: 'brainstorm', key: 'findings-judge-1' }),
   work('w-4', 4, { status: 'failed', project: 'other' }),
   work('w-5', 5),
 ]
@@ -191,6 +191,7 @@ test('research.list gives the research Works alone, newest first, by every filte
   assert.ok(plain!.conclusion!.endsWith('…'))
   const [full] = (await list({ topic: 'soil' })).results
   assert.deepEqual([full!.findings, full!.citations, full!.evidence, plain!.findings], [2, { found: 3, total: 6 }, 'partly found', 1])
+  assert.deepEqual((await listResearch([...works, work('w-6', 6, { workflow: 'brainstorm', key: 'schedule/ideas/1' })], artifacts, keeping(), operations['research.list'].params.parse({ topic: 'ideas' }))).results.map(({ work }) => work), ['w-6'], 'a brainstorm that a Schedule asked for is a result too')
   // As many as the page holds are read at once: that another follows is still seen.
   const many = Array.from({ length: 33 }, (_, i) => work(`m-${i}`, i))
   assert.equal((await listResearch(many, artifacts, keeping(), operations['research.list'].params.parse({ limit: 32 }))).next, 'm-1')

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { operations } from '@system/api'
-import { listFindings, listInsights, record } from '../src/findings.ts'
+import { listFindings, listInsights, planned, store as storeEntries } from '../src/findings.ts'
 
 const W = 'w-0123456789abcdef'
 const finding = { finding: 'The queue shows no age.', state: 'waiting', reason: 'No failure yet.', passage: 'src/a.ts:1', change: 'Show it.', done: 'It is shown.', admits: 'A late Work.', seen: [W], changed: '2026-12-01' }
@@ -13,7 +13,11 @@ function store() {
   const findings: Parameters<typeof listFindings>[0] = table()
   const insights: Parameters<typeof listInsights>[0] = table()
   return {
-    write: (entries: object, project = 'garden') => record(findings, insights, operations['research.record'].params.parse({ project, entries })),
+    async write(entries: object, project = 'garden') {
+      const { write, changed } = planned(findings, insights, operations['research.record'].params.parse({ project, entries }))
+      await storeEntries(findings, insights, write)
+      return changed
+    },
     findings: (params: object = {}) => operations['research.findings'].result.parse(listFindings(findings, operations['research.findings'].params.parse({ project: 'garden', ...params }))),
     insights: (state?: string) => operations['research.insights'].result.parse(listInsights(insights, operations['research.insights'].params.parse({ project: 'garden', state }))).insights,
   }
@@ -30,6 +34,8 @@ test('a new entry gets the next number of its Topic and Project, a known one cha
   await write({ findings: [{ id: 'water/F1', state: 'doing' }, { id: 'water/F1', work: W }], insights: [{ id: 'I1', found: 'Shown.' }, { id: 'I1', state: 'done' }, { ...insight, gaps: ['water/F1'] }] })
   assert.deepEqual([findings({ topic: 'water' }).findings[0]!.state, insights('done')[0]!.found], ['doing', 'Shown.'], 'the second change of one entry is made on the first')
   assert.deepEqual([insights().map(({ id }) => id), insights('closed').map(({ id }) => id), insights('doing')], [['I3'], ['I2'], []])
+  await write({ insights: [{ ...insight, gaps: ['water/F1'], rank: 2 }, { ...insight, gaps: ['water/F1'], rank: 1 }] })
+  assert.deepEqual(insights().map(({ id }) => id), ['I5', 'I4', 'I3'], 'by rank, then by number')
 })
 
 test('nothing is written when one entry is refused, and the refusal names it and what is wrong', async () => {
