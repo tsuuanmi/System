@@ -195,7 +195,7 @@ Owner: `docs/operations/work-and-clients.md`, "Write a Task" and "Ask for resear
 
 Call `work_submit` with the `key` `<item id>/<n>`, the item of `TODO.yml` and the next number not yet used for it
 (`status/1`), so that the item moves by itself, and keep the Work ID in `HANDOFF.md`. A repair or a review of a Work
-of the item needs no such key. A full Host is no reason to do the work by hand, a web
+of the item needs no such key; a Work without a `repository` needs the `project` too. A full Host is no reason to do the work by hand, a web
 search included: a submitted Work waits for its turn. Follow the Work with `work_show`:
 `running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get

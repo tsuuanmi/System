@@ -94,14 +94,14 @@ that begins with a mark such as `[` or `@`.
 the key `<item id>/<n>`, where `<n>` is a number (`--key status/1`), when it is in
 `works`, or when it repairs or reviews a Work of the item. A pull request, when a
 Work of the item other than a review published or repairs it, or when it is in
-`pulls`. An item with a repair has also the later repairs and the reviews of the
+`pulls`. An item with a repair has also the later repairs and later reviews of the
 same change.
 
 **The states**, the first that fits:
 
 | State | When |
 | --- | --- |
-| done | None of its Works runs and none of its pull requests is open, and `done` is set. Or, without `more`, it has pull requests, all are merged, and its last Work did not fail or stay unpublished after the last merge. |
+| done | None of its Works runs and none of its pull requests is open, and `done` is set. Or, without `more`, none of its Works runs, it has pull requests, all are merged, and its last Work did not fail or stay unpublished after the last merge. |
 | waiting | `waiting` is set. |
 | in progress | One of its Works runs, one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
 | to do | Everything else. |
