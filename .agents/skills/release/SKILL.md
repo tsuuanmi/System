@@ -79,6 +79,9 @@ Done when each line holds:
   submit.
 - `HANDOFF.md` names the release, the one to go back to and what stays unproven
   ([project notes](../../../docs/operations/coordinator-notes.md)).
+- The store the Check opens is
+  [remade from the release](../../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release)
+  that serves now, in a pull request to `dev`.
 - The operator's overview page, where one exists, has a new version.
 - The operator has one message: what is running, what it changes for them, and how
   far back they can go.

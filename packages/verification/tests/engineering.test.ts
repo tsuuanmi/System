@@ -33,7 +33,7 @@ let attempts = 0
  * No other run of these tests has it, also one in a process namespace of its own, where process IDs repeat: it is in the
  * marks of the Attempts and in the lengths of the sleeps, so what is found or ended by either is this run's own.
  */
-const RUN = randomInt(1e8, 1e9)
+const RUN = randomInt(1e6, 1e7)
 const run = (step: 'measure' | 'faults' | 'verdict', base: GitTree, more: Partial<WorkerRequest> = {}, limitMs?: number, subprocess = tree.subprocess): Promise<WorkerResult> =>
   engineeringWorkers(subprocess, limitMs).find(worker => worker.ref === `engineering/${step}`)!
     .run({ work: 'w-1', attempt: `w-${RUN}.${step}.${++attempts}`, step, instructions: '', task: window, base, produces: 'text', inputs: [], signal: new AbortController().signal, ...more })

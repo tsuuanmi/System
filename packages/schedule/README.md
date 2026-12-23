@@ -282,7 +282,9 @@ A value clearly within the limit therefore holds for the home the Host served, m
 ended and no such directory was moved in. It does not hold for a copy of a home: a copy holds only what was copied, and
 its files are new ones. The `source` gives the count and bytes of the files skipped for being made after the window
 ended. When the store, `state.sqlite`, was made after the window ended, as in a home copied or restored since,
-`growth` is unknown with the reason. For a value above the limit, compare the two parts in the `source` first. A window
+`growth` is unknown with the reason. It is unknown too when a file of the home is on a file system that records no time
+of creation, such as a tmpfs on Linux 5.4: Node then gives 0, and what was made in the window cannot be told from
+what was made before or after it. For a value above the limit, compare the two parts in the `source` first. A window
 that ends in the future is measured up to now; a home that cannot be read or holds no `state.sqlite` is unknown.
 
 ## Tests
@@ -300,5 +302,6 @@ runs the exercise on Hosts made wrong as they load: they lose running Works, lea
 Worker running, repeat a step, ask a Question again, never end a Work or are never
 ready.
 `tests/measure.test.ts` checks the case, the absent-Host output, `growth` on a home with
-known files and `unreported` against a stand-in for the Host's answer. The real Host
+known files and on a file system that records no time of creation, each skipped where the
+machine has no such file system, and `unreported` against a stand-in for the Host's answer. The real Host
 measurement is exercised in `packages/host/tests/work.test.ts` alongside prose Works.

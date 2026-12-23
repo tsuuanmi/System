@@ -16,7 +16,7 @@ import { test, type TestContext } from 'node:test'
 import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, request, socketPath } from '@system/api/socket'
-import { acquireLock } from '../src/lock.ts'
+import { acquireLock, defaultPlatform } from '../src/lock.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
@@ -443,7 +443,8 @@ test('brainstorm and research Works store their final texts and supply the earli
   assert.match(measured['duration-p95'].source, /7 ended Works; 0 Schedule Works still running/)
   assert.match(measured['duration-p95'].source, /work.report/)
   assert.match(measured.unreported.unknown, /case.*no state file/)
-  assert.ok(measured.growth.value > 0 && measured.growth.source)
+  if (lstatSync(join(home, 'state.sqlite')).birthtimeMs === 0) assert.match(measured.growth.unknown, /records no time of creation/, 'as on a tmpfs')
+  else assert.ok(measured.growth.value > 0 && measured.growth.source)
   rmSync(join(home, 'schedules'), { recursive: true, force: true })
   writeFileSync(join(home, 'schedules'), '')
   const { dueTimes, ...figures } = await call(socketPath(home), 'work.report', {})
@@ -832,6 +833,8 @@ function tree(dir: string, under = ''): string[] {
     return [`${path} ${stat.mode} ${stat.nlink} ${stat.isFile() ? createHash('sha256').update(readFileSync(join(dir, path))).digest('hex') : ''}`]
   })
 }
+/** The file a backup leaves in the home it copies and in its destination: the lock of macOS is a file, that of Linux is not. */
+const backupLockFiles = defaultPlatform === 'darwin' ? ['host-backup.lock'] : []
 const backup = (home: string, ...args: string[]) => spawnSync(process.execPath, [launcher, 'backup', ...args], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
 /** The attachment that holds the bytes of an Artifact of `text`, below a home. */
 function attachment(text: string): string {
@@ -870,7 +873,7 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   symlinkSync(join(home, 'schedules', 'watch.json'), join(home, 'projects', 'repo', 'scheduled-watch'))
   writeFileSync(join(home, 'schedules', 'watch.json'), '{"next":3}\n')
 
-  // With no Host on the home, a backup writes nothing to it at all.
+  // With no Host on the home, a backup writes nothing to it but, on macOS, its lock file.
   const host = await serve(t, home)
   assert.equal((await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum first.', adds) })).work)).status, 'succeeded')
   host.kill('SIGTERM')
@@ -878,7 +881,8 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   const stopped = [tree(home), readdirSync(home).sort()]
   const cold = backup(home, '--to', join(dir, 'cold'))
   assert.equal(cold.status, 0, cold.stderr)
-  assert.deepEqual([tree(home), readdirSync(home).sort()], stopped)
+  const unlocked = tree(home).filter((entry) => !backupLockFiles.includes(entry.split(' ')[0]!))
+  assert.deepEqual([unlocked, readdirSync(home).sort()], [stopped[0], [...stopped[1]!, ...backupLockFiles].sort()])
 
   await serve(t, home)
   const before = tree(home).filter((entry) => !entry.startsWith('state.sqlite'))
@@ -935,6 +939,35 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   assert.deepEqual(JSON.parse((await call(socketPath(restored), 'artifact.read', { artifact: view.task })).text).title, 'Add sum first.')
 })
 
+test('a Host opens the store of the previous release: its Works, Attempts, Verdicts and Artifacts read as that release answered, and the Work it left running goes on', { timeout: 300_000 }, async (t) => {
+  const { home } = site(t, [{ ref: 'claude-code/3', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }])
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
+  // Made by `make.ts` beside it, which also wrote down what the release answers on it.
+  const store = resolve(import.meta.dirname, 'fixtures', 'previous-release')
+  for (const name of ['state.sqlite', 'attachments']) cpSync(join(store, name), join(home, name), { recursive: true })
+  type View = Result<'work.show'>
+  const { ended, running, key, artifacts } = JSON.parse(readFileSync(join(store, 'expected.json'), 'utf8')) as { ended: View[]; running: View; key: string; artifacts: Record<string, { kind: string; text: string }> }
+  await serve(t, home)
+
+  const listed = await everyWork((params) => call(socketPath(home), 'work.list', params))
+  assert.deepEqual(listed.map((work) => work.id), [running, ...ended.toReversed()].map((work) => work.id), 'no Work is lost')
+  // A view may say more than the release did, never less or something else; `events` in it shows that nothing was added to the record.
+  for (const old of ended) assert.partialDeepStrictEqual(await call(socketPath(home), 'work.show', { work: old.id }), old)
+  for (const [artifact, old] of Object.entries(artifacts)) assert.partialDeepStrictEqual(await call(socketPath(home), 'artifact.read', { artifact }), old, artifact)
+  const again = await call(socketPath(home), 'work.submit', { workflow: 'brainstorm', project: 'repo', task: JSON.parse(artifacts[running.task]!.text), key })
+  assert.deepEqual([again.work, again.duplicate], [running.id, true], 'a request sent again finds its Work')
+
+  const view = await finished(home, running.id)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.partialDeepStrictEqual(view.steps, running.steps.map((step) => ({ ...step, state: 'succeeded' })), 'the stopped Attempt keeps what it recorded')
+  assert.deepEqual(view.steps.map((step) => step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])), [
+    [[`${running.id}.idea-a.1`, 'succeeded', 'claude-code/1']],
+    [[`${running.id}.idea-b.1`, 'succeeded', 'claude-code/1']],
+    [[`${running.id}.synthesis.1`, 'cancelled', 'claude-code/2'], [`${running.id}.synthesis.2`, 'succeeded', 'claude-code/3']],
+  ], 'what was finished is not done again')
+  assert.equal((await call(socketPath(home), 'artifact.read', { artifact: view.result! })).text, artifacts[ended[2]!.result!]!.text, 'both choices were given the same text')
+})
+
 test('a backup refuses a damaged attachment and a second run, keeps the newest n, and removes only what it made', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t)
   const host = await serve(t, home)
@@ -971,7 +1004,7 @@ test('a backup refuses a damaged attachment and a second run, keeps the newest n
   const third = run(2)
   const inside = backup(home, '--to', join(home, 'copies'))
   assert.deepEqual([inside.status, existsSync(join(home, 'copies'))], [1, false], inside.stderr)
-  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', second, third], 'the oldest one only is removed, and a directory the command did not make stays')
+  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', second, third, ...backupLockFiles], 'the oldest one only is removed, and a directory the command did not make stays')
   const beside = readdirSync(dir).sort()
   const around = backup(home, '--to', dir)
   assert.deepEqual([around.status, readdirSync(dir).sort()], [1, beside], around.stderr)
@@ -983,7 +1016,7 @@ test('a backup refuses a damaged attachment and a second run, keeps the newest n
   const theirs = (JSON.parse(backup(other, '--to', to).stdout) as { path: string }).path.slice(to.length + 1)
   assert.notEqual(inode(theirs), inode(third))
   const last = run(1)
-  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', theirs, last])
+  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', theirs, last, ...backupLockFiles])
 
   const lock = await acquireLock(home, 'Host backup')
   const refused = backup(home, '--to', join(dir, 'elsewhere'))

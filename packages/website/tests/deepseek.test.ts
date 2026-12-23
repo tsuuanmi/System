@@ -145,24 +145,65 @@ test('the Account says which email its token belongs to, as the website masks it
   assert.deepEqual(await signedOut.worker.account!.ask!(new AbortController().signal), { signedOut: true })
 })
 
+test('a usage limit that names its reset is quota with a full window ending then, read as UTC+8', { timeout: 300_000 }, async t => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-23T08:00:00Z') })
+  const limit = (when: string) => ['event: hint', data({ type: 'error', content: `Usage limit reached. Your limit will reset on ${when}.`, clear_response: true, finish_reason: 'rate_limit_reached' }), '', 'event: close', data({ click_behavior: 'none' })]
+  for (const [when, resetsAt] of [
+    ['Dec 24, 2026 at 01:00', '2026-12-23T17:00:00.000Z'],
+    ['Jan 23, 2027 at 16:00', '2027-01-23T08:00:00.000Z'],
+    // Past, more than 31 days away, no such day, another clock or a named zone: no reading, never a wrong time.
+    ['Dec 23, 2026 at 15:59', undefined],
+    ['Jan 24, 2027 at 01:00', undefined],
+    ['Dec 32, 2026 at 01:00', undefined],
+    ['Dec 24, 2026 at 24:00', undefined],
+    ['Dec 24, 2026 at 01:60', undefined],
+    ['Dec 24, 2026 at 01:00 PM', undefined],
+    ['Dec 24, 2026 at 01:00 UTC', undefined],
+    ['tomorrow', undefined],
+  ] as const) await t.test(when, async t => {
+    const { worker } = await setup(t, { completion: res => sse(res, limit(when)) })
+    const result = await worker.run(request())
+    assert.equal(result.unavailable, 'quota')
+    assert.deepEqual(result.quota, resetsAt && { observedAt: '2026-12-23T08:00:00.000Z', windows: { limit: { percentUsed: 100, resetsAt } } })
+  })
+})
+
 test('a refused or cut turn is classified, never repeated, and its chat is still deleted', { timeout: 300_000 }, async t => {
   const cases: [string, Options, string, string | undefined][] = [
-    ['cut', { completion: res => sse(res, searchStream('')) }, 'ended with status WIP', undefined],
+    ['cut', { completion: res => sse(res, searchStream('')) }, 'ended with status WIP', 'overloaded'],
+    ['broken', { completion: res => { res.writeHead(200, { 'Content-Type': 'text/event-stream' }); res.write('event: ready\n', () => res.destroy()) } }, 'terminated', 'overloaded'],
     ['invalid token', { completion: res => json(res, { code: 40003, msg: 'Invalid Token', data: null }) }, 'signed out', 'signed-out'],
     ['unauthorized', { completion: res => { res.writeHead(401).end() } }, 'signed out', 'signed-out'],
     ['forbidden', { completion: res => { res.writeHead(403).end() } }, 'signed out', 'signed-out'],
-    ['no text', { completion: res => sse(res, searchStream().filter(line => !/RESPONSE|"v":"\[reference|" release"/.test(line))) }, 'without text', undefined],
+    ['no text', { completion: res => sse(res, searchStream().filter(line => !/RESPONSE|"v":"\[reference|" release"/.test(line))) }, 'without text', 'overloaded'],
     ['limit', { completion: res => { res.writeHead(429).end() } }, 'usage limit', 'quota'],
     // The website answers a turn sent too soon with a stream that holds only this hint.
     ['too frequent', { completion: res => sse(res, ['event: ready', data({ request_message_id: 1, response_message_id: 2, model_type: 'default' }), '', 'event: hint', data({ type: 'error', content: 'Messages too frequent. Try again later.', clear_response: true, finish_reason: 'rate_limit_reached' }), '', 'event: close', data({ click_behavior: 'retry' })]) }, 'Messages too frequent', 'overloaded'],
+    ['redirect', { completion: res => { res.writeHead(302, { Location: '/sign_in' }).end() } }, 'signed out', 'signed-out'],
+    ['page', { completion: res => { res.writeHead(200, { 'Content-Type': 'text/html' }).end('<html>') } }, 'signed out', 'signed-out'],
+    ['challenge', { completion: res => { res.writeHead(503, { 'cf-mitigated': 'challenge' }).end() } }, 'signed out', 'signed-out'],
+    ['no stream', { completion: res => json(res, { code: 0, msg: '', data: { biz_code: 0, biz_data: {} } }) }, 'no answer stream', 'overloaded'],
+    ['too long', { completion: res => sse(res, ['event: hint', data({ type: 'error', content: 'Content is too long.', finish_reason: 'input_exceeds_limit' }), '']) }, 'too long', 'too-long'],
+    ['refused as too long', { completion: res => json(res, { code: 0, msg: '', data: { biz_code: 9, biz_msg: 'content is too long' } }) }, 'too long', 'too-long'],
+    ['request timeout', { completion: res => json(res, { code: 1, msg: 'request timeout', data: null }, 408) }, 'HTTP 408', 'overloaded'],
+    ['down', { completion: res => json(res, { code: 40001, msg: 'busy', data: null }, 503) }, 'HTTP 503', 'overloaded'],
+    ['too large', { completion: res => { res.writeHead(413).end() } }, 'too long', 'too-long'],
+    ['slow', { completion: res => sse(res, ['event: hint', data({ type: 'error', content: 'The server took too long to respond.', finish_reason: 'x' }), '']) }, 'took too long', 'overloaded'],
+    ['echoed token', { completion: res => json(res, { code: 1, msg: `${'x'.repeat(940)}${TOKEN}`, data: null }, 400) }, 'HTTP 400', undefined],
     ['WAF', { completion: res => { res.writeHead(202, { 'x-amzn-waf-action': 'challenge' }).end() } }, 'WAF challenge', undefined],
-    ['busy', { completion: res => json(res, { code: 0, msg: '', data: { biz_code: 3, biz_msg: 'server busy' } }, 200) }, 'server busy', undefined],
+    ['busy', { completion: res => json(res, { code: 0, msg: '', data: { biz_code: 3, biz_msg: 'server busy' } }, 200) }, 'server busy', 'overloaded'],
+    ['other hint', { completion: res => sse(res, ['event: hint', data({ type: 'error', content: 'Something went wrong.', finish_reason: 'server_error' }), '']) }, 'Something went wrong', 'overloaded'],
+    ['server fault', { completion: res => { res.writeHead(503).end('unavailable') } }, 'HTTP 503', 'overloaded'],
+    ['bad request', { completion: res => json(res, { code: 1, msg: 'invalid prompt', data: null }, 400) }, 'invalid prompt', undefined],
+    // The website answers HTTP 200 with a code of its own for a proof-of-work it refuses.
+    ['refused proof-of-work', { completion: res => json(res, { code: 40301, msg: 'INVALID_POW_RESPONSE', data: null }) }, 'INVALID_POW_RESPONSE', undefined],
   ]
   for (const [name, options, reason, unavailable] of cases) await t.test(name, async t => {
     const { worker, posts } = await setup(t, options)
     const result = await worker.run(request())
     assert.equal(result.status, 'failed')
     assert.match(result.reason!, new RegExp(reason))
+    assert.ok(!result.reason!.includes(TOKEN.slice(0, 8)), 'no part of the token')
     assert.equal(result.unavailable, unavailable)
     assert.equal(posts['/api/v0/chat/completion']!.length, 1)
     assert.equal(posts['/api/v0/chat_session/delete']!.length, 1)
@@ -191,6 +232,7 @@ test('a refused or cut turn is classified, never repeated, and its chat is still
     const { worker, posts } = await setup(t, { create })
     const result = await worker.run(request())
     assert.match(result.reason!, new RegExp(reason))
+    assert.equal(result.unavailable, name === 'signed out' ? 'signed-out' : 'overloaded')
     assert.equal(posts['/api/v0/chat/create_pow_challenge'], undefined)
     assert.equal(posts['/api/v0/chat_session/delete'], undefined)
   })

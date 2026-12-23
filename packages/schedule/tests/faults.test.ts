@@ -14,7 +14,8 @@ import { exercise, lostOrTwice } from '../bin/faults.ts'
 const command = resolve(import.meta.dirname, '../bin/faults.ts')
 /** An empty HOME and a private TMPDIR, as the case's commands get them. */
 function site(t: TestContext) {
-  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'system-ft-')))
+  // The default temporary directory of macOS leaves no room for a socket path under it.
+  const directory = realpathSync(mkdtempSync(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'system-ft-')))
   t.after(() => {
     // What a failing test found left is this test's own to end.
     for (const { pid } of processes(join(directory, 'tmp'))) try { process.kill(pid, 'SIGKILL') } catch { /* It ended by itself. */ }
