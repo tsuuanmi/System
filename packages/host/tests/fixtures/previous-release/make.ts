@@ -6,10 +6,10 @@
  *
  * It runs that commit from a worktree of its own, on a home of its own, with that commit's stand-in for the `claude` CLI,
  * and stops the Host with SIGTERM while one Work runs. `host backup` of the same commit makes the copy. Everything goes
- * to `<directory>` (this one): `state.sqlite`, `attachments/`, and `expected.json`, what the release itself answered
- * before it stopped. Times, durations, commits and the directory differ from one run to the next, and with them the IDs of
- * the Works and Artifacts made from one; the rest is equal. The Tasks are invented, and a store that names the home or the user
- * of whoever runs this is refused.
+ * to `<directory>` (this one): `state.sqlite`, `attachments/`, and `expected.json`, what the release itself answers when
+ * it starts again after the copy, with no Worker for the step that was stopped. Times, durations, commits and the
+ * directory differ from one run to the next, and with them the IDs of the Works and Artifacts made from one; the rest is
+ * equal. The Tasks are invented, and a store that names the home or the user of whoever runs this is refused.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
@@ -50,13 +50,27 @@ const change = (title: string, answer: string) => ({
 })
 const texts = { 'idea-a': 'Paint the shed green.', 'idea-b': 'Paint the shed blue.', synthesis: 'Paint the shed green, for it hides the moss: “xanh lá”.' }
 const choice = (title: string, plan: object) => ({ workflow: 'brainstorm', project: 'repo', task: { title, goal: `Choose a colour.\nFAKE ${JSON.stringify({ mode: 'text', texts, ...plan })}`, constraints: ['One colour.'] } })
-const submit = ({ task, ...flags }: { task: object; [flag: string]: unknown }): string => {
+const submit = ({ task, ...flags }: { task: object; [flag: string]: unknown }): { work: string; key: string } => {
   writeFileSync(join(dir, 'task.json'), JSON.stringify(task))
-  return system('work', 'submit', '--task', join(dir, 'task.json'), ...Object.entries(flags).flatMap(([name, value]) => [`--${name}`, String(value)])).work
+  return system('work', 'submit', '--task', join(dir, 'task.json'), ...Object.entries(flags).flatMap(([name, value]) => [`--${name}`, String(value)]))
 }
 
 let host: ChildProcess | undefined
 const gone = () => !host || host.exitCode !== null || host.signalCode !== null
+const launcher = join(release, 'packages/host/bin/host.ts')
+async function serve(accounts: object[]): Promise<void> {
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([
+    { id: 'work', config: { slots: 1, workspaces: [{ path: repo, check: { name: 'answer', run: 'cat answer.txt && grep -qx 42 answer.txt', timeoutSeconds: 60 } }] } },
+    { id: 'claude-code', config: { command: join(release, 'packages/runtime/tests/fixtures/fake-claude.mjs'), root: join(dir, 'attempts'), accounts } },
+  ]))
+  host = spawn(process.execPath, [launcher, 'serve'], { cwd: dir, env: environment, stdio: ['ignore', 'pipe', 'inherit'] })
+  let serving = false
+  host.stdout!.on('data', () => (serving = true))
+  await until('the start of the Host', () => {
+    if (gone()) throw new Error('the Host did not start')
+    return serving
+  })
+}
 try {
   run('git', ['worktree', 'add', '--quiet', '--detach', release, commit], root)
   run('corepack', ['pnpm', 'install', '--frozen-lockfile'], release)
@@ -69,46 +83,34 @@ try {
   run('git', ['commit', '--quiet', '-m', 'first'], repo, invented)
   writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'The answer is a number.\n')
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  WORKS: stand-in\n  HANGS: stand-in-that-hangs\n', { mode: 0o600 })
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([
-    { id: 'work', config: { slots: 1, workspaces: [{ path: repo, check: { name: 'answer', run: 'cat answer.txt && grep -qx 42 answer.txt', timeoutSeconds: 60 } }] } },
-    { id: 'claude-code', config: { command: join(release, 'packages/runtime/tests/fixtures/fake-claude.mjs'), root: join(dir, 'attempts'), accounts: [
-      { ref: 'claude-code/1', tokenRef: 'WORKS', capabilities: ['develop.implement', 'brainstorm.idea'] },
-      { ref: 'claude-code/2', tokenRef: 'HANGS', capabilities: ['brainstorm.synthesis'] },
-    ] } },
-  ]))
+  const works = { ref: 'claude-code/1', tokenRef: 'WORKS', capabilities: ['develop.implement', 'brainstorm.idea'] }
+  await serve([works, { ref: 'claude-code/2', tokenRef: 'HANGS', capabilities: ['brainstorm.synthesis'] }])
 
-  const launcher = join(release, 'packages/host/bin/host.ts')
-  host = spawn(process.execPath, [launcher, 'serve'], { cwd: dir, env: environment, stdio: ['ignore', 'pipe', 'inherit'] })
-  let serving = false
-  host.stdout!.on('data', () => (serving = true))
-  await until('the start of the Host', () => {
-    if (gone()) throw new Error('the Host did not start')
-    return serving
-  })
-
-  const ended = []
+  const ended: string[] = []
   for (const [status, request] of [
     ['succeeded', change('Write the right answer.', '42')],
     ['failed', change('Write a wrong answer.', '41')],
     ['succeeded', choice('Choose the colour of the shed.', {})],
   ] as const) {
-    const work = submit(request)
+    const { work } = submit(request)
     const view = await until(`the end of ${work}`, () => { const now = show(work); return now.status !== 'running' && now })
     if (view.status !== status) throw new Error(`${work} ${view.status}: ${view.reason}`)
-    ended.push(view)
+    ended.push(work)
   }
   // Its two ideas are written and its synthesis runs when the Host stops.
-  const work = submit(choice('Choose the colour of the fence.', { hangTokens: ['stand-in-that-hangs'], pids: join(dir, 'hangs') }))
+  const { work, key } = submit(choice('Choose the colour of the fence.', { hangTokens: ['stand-in-that-hangs'], pids: join(dir, 'hangs') }))
   await until('the synthesis that hangs', () => existsSync(join(dir, 'hangs')))
-  const running = show(work)
-
-  const artifacts = [...new Set(JSON.stringify([...ended, running]).match(/sha256:[0-9a-f]{64}/g))].sort()
-  const expected = { release: commit, ended, running, texts: Object.fromEntries(artifacts.map((id) => [id, system('artifact', 'read', '--artifact', id).text])) }
-  host.kill('SIGTERM')
+  host!.kill('SIGTERM')
   await until('the stop of the Host', gone)
-  if (host.exitCode !== 0) throw new Error(`the Host stopped with ${host.exitCode ?? host.signalCode}`)
+  if (host!.exitCode !== 0) throw new Error(`the Host stopped with ${host!.exitCode ?? host!.signalCode}`)
 
-  const copy = JSON.parse(run(process.execPath, [launcher, 'backup', '--to', join(dir, 'copies')], dir, environment)).path
+  const { path: copy, artifacts: stored } = JSON.parse(run(process.execPath, [launcher, 'backup', '--to', join(dir, 'copies')], dir, environment))
+  await serve([works])
+  const views = { ended: ended.map(show), running: show(work) }
+  const ids = [...new Set(JSON.stringify(views).match(/sha256:[0-9a-f]{64}/g))].sort()
+  if (ids.length !== stored) throw new Error(`the Works name ${ids.length} of the ${stored} Artifacts of the store`)
+  const read = (id: string) => { const { kind, text } = system('artifact', 'read', '--artifact', id); return [id, { kind, text }] }
+  const expected = { release: commit, ...views, key, artifacts: Object.fromEntries(ids.map(read)) }
   writeFileSync(join(copy, 'expected.json'), `${JSON.stringify(expected, null, 1)}\n`)
   const made = ['state.sqlite', 'attachments', 'expected.json']
   const personal = [homedir(), userInfo().username, hostname()]

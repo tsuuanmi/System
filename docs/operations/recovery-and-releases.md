@@ -223,7 +223,7 @@ Steps, with `<...>` for what differs between machines:
 ### Remake the store of the previous release
 
 `packages/host/tests/fixtures/previous-release` holds a store with invented records and
-what the release that wrote it answered. A test of
+what the release that wrote it answers on it. A test of
 [`work.test.ts`](../../packages/host/tests/work.test.ts) boots a Host of the checkout on a
 copy, compares both and lets the unfinished Work go on.
 
@@ -237,7 +237,9 @@ node packages/host/tests/fixtures/previous-release/make.ts <commit>
 
 It runs that commit in a worktree and a home of its own with stand-in Workers and touches
 no installed Host. Commit all it wrote. When the test is red on a change, the change cannot read the installed release's
-records: do not remake the store to turn it green.
+records: do not remake the store to turn it green. The one other cause is a change of only the
+plan format that the stand-in `packages/runtime/tests/fixtures/fake-claude.mjs` reads, which the
+unfinished Work carries in its Task: then let the stand-in read the stored format as well.
 
 **What the test does not show:**
 
