@@ -222,6 +222,8 @@ test('the work row refuses slots and checks that are not positive whole numbers,
     }
   }
   for (const [shares, why] of [
+    // A floor equal to its cap, and floors that add up to exactly the Slots, are allowed.
+    [[{ floor: 1, cap: 1 }, { floor: 1 }], undefined],
     [[{ floor: 2, cap: 1 }], /the floor 2 of the Project P0 is above its cap 1/],
     [[{ floor: 1 }, { floor: 2 }], /the floors of the Projects take 3 Slots and the Host has 2/],
   ] as const) {
@@ -229,7 +231,7 @@ test('the work row refuses slots and checks that are not positive whole numbers,
     const workspaces = shares.map((slots, n) => ({ path: join(home, `P${n}`), check: { name: 'tests', run: 'true' }, slots }))
     overrides(home, JSON.stringify([{ id: 'work', config: { slots: 2, workspaces } }]))
     const run = host(['check'], { SYSTEM_HOME: home })
-    assert.equal(run.status, 1)
-    assert.match(run.stderr, why)
+    assert.equal(run.status, why ? 1 : 0, run.stderr)
+    if (why) assert.match(run.stderr, why)
   }
 })

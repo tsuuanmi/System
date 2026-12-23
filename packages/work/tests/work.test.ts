@@ -491,7 +491,7 @@ test('direct Works take the next Slot before Schedules, keeping age order and ru
 })
 
 /** Worker Attempts that stay open until the test releases them, and Works admitted at distinct ages, in the order given. */
-async function sharing(slots: number, shares: Parameters<typeof start>[7], run: (ask: (over?: Partial<Input<'work.submit'>>) => Promise<string>, release: (id: string) => void) => Promise<void>): Promise<void> {
+async function sharing(slots: number, shares: Parameters<typeof start>[7], run: (ask: (over?: Partial<Input<'work.submit'>>) => Promise<string>, release: (id: string) => void, also: (id: string) => void) => Promise<void>): Promise<void> {
   await ctx.fiber.dispose()
   await start(slots, [], false, undefined, undefined, undefined, true, shares)
   const releases = new Map<string, () => void>()
@@ -510,7 +510,7 @@ async function sharing(slots: number, shares: Parameters<typeof start>[7], run: 
       admitted.push(receipt.work)
       await until(() => Date.now() > Date.parse(work.show(receipt.work)!.admittedAt))
       return receipt.work
-    }, id => releases.get(id)!())
+    }, id => releases.get(id)!(), id => admitted.push(id))
   } finally {
     open = true
     for (const done of releases.values()) done()
@@ -548,9 +548,45 @@ test('a Project at its cap of Slots starts no further Attempt while another take
     await until(() => seen.worker.length === 2)
     assert.deepEqual(started(), [first, other])
     assert.equal(work.show(capped)?.waiting, 'the cap of the Project named: 1 of 1 Slots taken')
-    release(first)
-    await until(() => seen.worker.length === 3)
-    assert.equal(started()[2], capped)
+    // The cap counts Worker Attempts only: the first Work's Check, still running, takes nothing of it.
+    let passCheck!: () => void
+    const checking = new Promise<void>(done => { passCheck = done })
+    const check = behave.check
+    behave.check = async request => {
+      await checking
+      return check(request)
+    }
+    try {
+      release(first)
+      await until(() => seen.worker.length === 3)
+      assert.equal(started()[2], capped)
+      assert.equal(work.show(first)?.steps[1]?.state, 'running')
+    } finally { passCheck() }
+  })
+  // An Attempt of an earlier Host fills the cap as a running one does, and is named; that of another Project is not.
+  // Two dispatches left by a killed Host, one of each Project, made from the admissions of real Works.
+  const orphans: string[] = []
+  for (const [project, repository] of [['named', repo], ['stranger', stranger]] as const) {
+    const baseline = await finished((await submit({ repository })).work)
+    const table = ctx.storageDomain.get('system_work')!.table('work')
+    const admission = (table.get(baseline.id)! as import('../src/record.ts').WorkRecord).events[0]
+    const id = `orphan-cap-${project}`
+    await table.put(id, { id, events: [
+      { ...admission, at: '2020-01-01T00:00:00.000Z', key: id, request: id },
+      { type: 'dispatched', at: '2020-01-01T00:00:01.000Z', step: 'implement', attempt: `${id}.implement.1`, worker: 'missing', login: id },
+    ] })
+    orphans.push(id)
+  }
+  seen = { worker: [], check: [] }
+  await sharing(3, { named: { cap: 1 } }, async (ask, _release, also) => {
+    try {
+      const held = await ask()
+      assert.equal(work.show(held)?.waiting, 'the cap of the Project named: 1 of 1 Slots taken; Attempt orphan-cap-named.implement.1 of an earlier Host is not confirmed stopped')
+    } finally {
+      // Confirmed stopped, both run again and end, so that no later test finds them.
+      work.registerWorker({ ref: 'missing', runtime: 'fake', capabilities: [], run: async () => { throw new Error('never redispatch') }, settle: async () => true })
+      orphans.forEach(also)
+    }
   })
 })
 

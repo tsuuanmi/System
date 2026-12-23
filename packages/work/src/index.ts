@@ -709,9 +709,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const concurrency = (worker: Worker) => Math.min(...workers.filter(other => login(other) === login(worker)).map(other => other.concurrency ?? 1))
   const loginAttempts = (worker: Worker) => attempts().filter(one => one.step.kind === 'worker' && one.login === login(worker))
   const busy = (worker: Worker) => loginAttempts(worker).length >= concurrency(worker)
+  const notStopped = (attempt: string) => `; Attempt ${attempt} of an earlier Host is not confirmed stopped`
   const earlier = (work: WorkState) => {
     const old = unconfirmed().find(one => one.work.view.id === work.view.id)
-    return old ? `; Attempt ${old.attempt.id} of an earlier Host is not confirmed stopped` : ''
+    return old ? notStopped(old.attempt.id) : ''
   }
   /** The floor and the cap of the Work's Project, and the Slots it holds now. A Work without a Project has neither. */
   const share = (work: WorkState): { floor?: number | undefined; cap?: number | undefined; held: number } => {
@@ -736,7 +737,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     if (staged) return 'the Workers: an edit of their settings is being applied'
     const { cap, held } = share(work)
-    if (cap !== undefined && held >= cap) return `the cap of the Project ${work.view.project}: ${held} of ${cap} Slots taken`
+    if (cap !== undefined && held >= cap) {
+      const old = unconfirmed().filter(one => one.step.kind === 'worker' && one.work.view.project === work.view.project)
+      return `the cap of the Project ${work.view.project}: ${held} of ${cap} Slots taken${old.map(one => notStopped(one.attempt.id)).join('')}`
+    }
     const taken = active.filter(one => one.step.kind === 'worker').length
     if (taken >= config.slots) return `a slot: ${taken} of ${config.slots} taken${unconfirmed().filter(one => one.step.kind === 'worker').map(one => earlier(one.work)).join('')}`
     const barred = barredFor(work, move)

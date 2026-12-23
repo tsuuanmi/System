@@ -164,8 +164,8 @@ to that home before starting.
    | `check.name` | Yes | Nonempty name recorded with the Check Verdict. |
    | `check.run` | Yes | Nonempty shell command run on the exact candidate. Choose the repository's own Check; the example is System's. |
    | `check.timeoutSeconds` | No | Positive whole number of seconds before the Check times out; default 600. |
-   | `slots.floor` | No | While the Project runs fewer Attempts than this, its waiting Worker steps go before all others. It holds no Slot empty. |
-   | `slots.cap` | No | The Project never runs more Attempts than this at once. A floor above its cap, or floors that together exceed the Host's Slots, refuse boot. |
+   | `slots.floor` | No | While the Project runs fewer Worker Attempts than this, its waiting Worker steps go before all others. It holds no Slot empty. |
+   | `slots.cap` | No | The Project never runs more Worker Attempts than this at once. A floor above its cap, or floors that together exceed the Host's Slots, refuse boot. |
 
    Publishing needs the Host's environment to let `git` fetch and push branches,
    and a signed-in `gh` on its `PATH` to list, view and create draft pull requests

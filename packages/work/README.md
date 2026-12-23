@@ -303,7 +303,8 @@ Slots with all others.
   nothing to run leaves is free to the others. It stops no running Attempt, so the
   Project waits for the next Slot that is free.
 - **Cap.** The Project never starts a Worker Attempt beyond its cap, also while Slots
-  are free. `waiting` says `the cap of the Project <name>: n of m Slots taken`.
+  are free. `waiting` says `the cap of the Project <name>: n of m Slots taken`, and names
+  each unconfirmed Worker Attempt of that Project, which counts toward the cap.
 
 The row is refused at boot when a floor is above its cap, or the floors together
 exceed `slots`. A change to these settings, as to the whole row, applies at the next
