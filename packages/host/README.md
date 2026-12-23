@@ -18,6 +18,7 @@ only the plugins the Profile names are installed.
 | `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit`, `update`, `backup` and `scratch`. |
 | `src/index.ts` | The readiness report: the state of every row the Loader mounted. |
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
+| `src/status.ts` | The answer of [`status`](../api/README.md#the-status): from the rows' services, the notes in the Host home and the git host. |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
 | `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
 | `src/lock.ts` | The [locks](#locks) of a home: `Host`, `Host update` and `Host backup`. |
@@ -25,7 +26,7 @@ only the plugins the Profile names are installed.
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
 | `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
 | `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
-| `tests/` | `awake.test.ts` runs `serve` as if on macOS, with a stand-in for `caffeinate`; `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `lock.test.ts` holds a lock against a second process; `service.test.ts` drives launchd's side of an update through stand-in commands and a clock; `readiness.test.ts` covers the report alone; `layers.test.ts` holds the imports of every package to the [table of layers](../README.md#layers); `work.test.ts` is the whole path of a Work through a real `host serve`, `host backup` on its home, and a Host on the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release), and `store.test.ts` holds that store to every kind of record. |
+| `tests/` | `awake.test.ts` runs `serve` as if on macOS, with a stand-in for `caffeinate`; `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `lock.test.ts` holds a lock against a second process; `service.test.ts` drives launchd's side of an update through stand-in commands and a clock; `readiness.test.ts` covers the report alone; `status.test.ts` the bounds of `status`, and what it must not hide; `layers.test.ts` holds the imports of every package to the [table of layers](../README.md#layers); `work.test.ts` is the whole path of a Work through a real `host serve`, `host backup` on its home, and a Host on the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release), and `store.test.ts` holds that store to every kind of record. |
 
 ## Locks
 
@@ -155,9 +156,12 @@ It reads the settings of the Host home and boots with these differences:
 | Schedules, Memory | None. |
 | Works | At most `--works`; a Work beyond that is refused. No limit without it. |
 
-Its one line of output adds `home` and `repository` to that of `serve`. Ask it with
+Its one line of output adds `home`, `repository` and `attempts`, the directory of its
+Attempts, to that of `serve`. Ask it with
 `SYSTEM_HOME=<home> pnpm --silent system ...`. When it stops, it removes the home,
-the repository and the worktrees; the installed logins stay. A SIGKILL leaves them:
+the repository and the worktrees; the installed logins stay. It tries both directories,
+and names each that it cannot remove on stderr, `host scratch: removing <path>: <error>`,
+with the exit status unchanged. A SIGKILL leaves them:
 [what to delete then](../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine).
 
 ## The Host home
@@ -166,13 +170,14 @@ the repository and the worktrees; the installed logins stay. A SIGKILL leaves th
 place their files through `DSH_HOME`, and the launcher always sets that to the Host
 home: a `DSH_HOME` already in the environment, or DSH's default `~/.dsh`, may
 belong to a DSH installation and is never used. A Host writes `state.sqlite`, the
-attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/`. It
+attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/`; on macOS
+also a [record of each running job](../runtime/README.md#in-place-of-the-namespace-on-macos) under `namespaces/`. It
 reads `.credentials.yaml`, which the operator writes, and leaves anything else in
 the home alone. `projects/<name>/` is where the people and sessions that work on a
 project keep its `memory.md` (facts that stay true), which the Host reads at
 admission and gives to every Worker of a Work on that Project. The
 [other notes](../../docs/operations/coordinator-notes.md) a coordinator keeps beside
-it, the Host does not read. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. A Host never writes under
+it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md`. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. A Host never writes under
 `projects/`.
 
 An operator's own settings go in `cordis.patch.yml` in the Host home, a list of
@@ -214,7 +219,10 @@ Each live row is validated by its own rules, then replaced through DSH's
 `reconcileProfilePatches` with every other row left as it is. A row that refuses its
 edit goes on with the config it has, and the other rows of the same file still apply.
 `settings.reason` names each refused row and the fault until the file is fixed. A file
-that cannot be read as patches changes nothing. As at a boot, a credential name that
+that cannot be read as patches changes nothing; when it does not parse, the reason gives
+the kind, line and column of the error and none of the file's text. Any other reason can
+repeat a key or a value of the file, with `<email>` in place of an email, because every
+client reads it, the [read-only mode](../mcp/README.md#read-only-mode) included. As at a boot, a credential name that
 `.credentials.yaml` does not hold is no refusal: the Account is listed, and is
 `signed-out` once it is asked. The `credentials` row follows that file itself, so a
 token stored while the Host serves is used by the next Attempt of an Account that
@@ -243,8 +251,10 @@ the `schedule` row. The Workers of a Worker row are
 
 ### The install
 
-`host update` keeps four paths in the Host home. They follow `origin/main` of the
-repository the running code is in, and only `host update` changes them.
+The install is these paths in the Host home. `host update` keeps the first four:
+they follow `origin/main` of the repository the running code is in, and only
+`host update` changes them. `node/` is written by
+[`install.sh`](../../docs/operations/setup.md#install-with-one-command) alone.
 
 | Path | What it is |
 | --- | --- |
@@ -252,6 +262,7 @@ repository the running code is in, and only `host update` changes them.
 | `releases/<commit>/` | One release: a detached worktree of `source/` at that commit (the full 40-character id), with its production dependencies installed. |
 | `current` | A relative symlink to `releases/<commit>`: the release a Host start runs. `host unit` run from a release names `current`, so a restart runs whatever `current` names. |
 | `bin/system` | The launcher, a small `sh` script that an update takes from the release `current` names: `system mcp` runs the MCP server, `system update`, `system unit` and `system backup` run `host`, and any other command runs the command line, each from that release, with `SYSTEM_HOME` set to this home. |
+| `node/v<version>/` | The Node an install made by `install.sh` runs on: the official build of nodejs.org. |
 
 `host update [--to <rev>]` does these in order, and writes to the Host home nothing
 else but, on macOS, its [lock file](#locks) (the store, the attachments and `accounts/` are never read or changed):
@@ -263,8 +274,8 @@ else but, on macOS, its [lock file](#locks) (the store, the attachments and `acc
 5. Runs a boot trial: the release's own `host check` on a temporary `SYSTEM_HOME` that holds copies of `cordis.patch.yml` and `.credentials.yaml`, removed afterwards. The trial never opens the real home. Anything but exit 0 fails the update; when `check` printed a readiness report on standard output, the reason names the `id` of each row that is `not mounted` (and nothing else of what it printed, because the trial runs on a copy of the operator's settings).
 6. Asks the Host of this home for `host.status`. A Host that listens and does not answer in time is asked again, here and at every ask of the wait below; after 3 unanswered asks in a row the update exits 1 before it switches, restarts or removes anything, saying that a Host of the home listens and does not answer and that the update can be run again once it answers or is stopped. With no Host listening, it switches. With a Host that runs from a checkout (its `root` is not under `releases/`), it switches and says so: that Host moves to the install when the unit that `system unit` prints is installed and restarted. With a Host that runs from a release, it asks the unit for its main process (`systemctl --user show system-host --property MainPID --value`) and compares it with the `pid` the Host reported. When they are equal, it waits, with no time limit, until no Work is running (`works.running` of `host.status` counts a Work whose publication try is in flight, though its status is `succeeded`), and then switches and restarts; a Host that already runs the target is left as it is. When systemd cannot be asked (`systemctl` ran and failed, for instance "Failed to connect to bus" in a shell without `XDG_RUNTIME_DIR`, or printed anything but a number), the update exits 1 before it waits or switches, changes and restarts nothing, quotes what `systemctl` said, and says to run it from a login session of the user or with `XDG_RUNTIME_DIR` set; a machine with no `systemctl`, or a unit that runs nothing (`0`), counts as a unit that does not run the Host. The same check is made again after the wait for the Works. When they differ, or the Host reports no `root` or `pid` (it predates them), the unit is not what runs the Host of this home: the update switches, restarts nothing, says on stderr that the Host is not the unit `system-host` and is restarted by whoever started it, and reports `restarted: false`.
 7. Switches `current` atomically, under a temporary name and a rename.
-8. Runs `systemctl --user restart system-host` and, every 500 ms, asks the unit for its main process and `host.status`. The Host is up when it is ready on the new release and its `pid` is the unit's main process. An answer from systemd that cannot be read is neither: it asks again. It failed to come up as soon as the unit has no main process, or its main process answers ready from another root, or after 60 s.
-9. When the restart fails or the Host does not come up in time, points `current` back at the release the Host ran (the one it named before when no Host answered from a release), restarts again, with the same rule, and exits 1 with a message that names both commits and whether the Host answers on the previous one.
+8. Runs `systemctl --user restart system-host` and, every 500 ms, asks the unit for its main process and `host.status`. The Host is up when it is ready on the new release and its `pid` is the unit's main process. An answer from systemd that cannot be read is neither, and neither is an error or an unreadable reply from `host.status`: it asks again. It failed to come up as soon as the unit has no main process, or its main process answers ready from another root, or after 60 s, the time the asks take included.
+9. When the restart fails or the Host does not come up in time, points `current` back at the release the Host ran (the one it named before when no Host answered from a release), restarts again, with the same rule, and exits 1 with a message that names both commits and whether the Host answers on the previous one (an error is no answer).
 10. Writes `bin/system`. When it cannot, the update exits 1 with `current` left on the new release, says so and removes nothing. Then it removes every release other than the one `current` names now and `previous`, the release the Host ran before the update (the one `current` named when no Host answered from a release). `previous` is never the target: when the Host runs the target, it is the release `current` named if that is another one, else `null`. A failed update removes nothing.
 
 It prints `{"release": "<commit>", "previous": "<commit>" | null, "restarted": true | false}`

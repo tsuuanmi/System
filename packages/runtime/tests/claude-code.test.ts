@@ -2,18 +2,22 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Worker } from '@system/work'
-import { runAttempt, spawn } from '../src/index.ts'
+import { removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
 import { bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
+/** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
+const sandbox = process.platform !== 'darwin'
+const SANDBOXED = { ...BOUND, skip: !sandbox && "the CLI's sandbox needs Linux here" }
 
 interface Seen {
   argv: string[]
@@ -60,6 +64,17 @@ const temporaryOf = (root: string, attempt: string) => join(root, createHash('sh
 
 /** Whether a command line of the machine holds `text`; a process of an Attempt knows itself by another ID. */
 const runs = (text: string) => spawnSync('pgrep', ['-f', '--', text]).status === 0
+/** Puts `stand` in the place of a call of `node:fs/promises`, for the code under test too, until it is restored. */
+function standIn(t: TestContext, name: 'open' | 'chmod', stand: (real: (...args: any[]) => Promise<any>, path: string, ...args: any[]) => Promise<any>): () => void {
+  const real = promises[name] as (...args: any[]) => Promise<any>
+  const mocked = t.mock.method(promises as any, name, (path: string, ...args: any[]) => stand(real, path, ...args))
+  const restore = () => (mocked.mock.restore(), syncBuiltinESMExports())
+  t.after(restore)
+  syncBuiltinESMExports()
+  return restore
+}
+/** For a test that replaces a call on an open directory: elsewhere the removal goes by names. */
+const HELD_OPEN = { ...BOUND, skip: !existsSync('/proc/self/fd') && 'directories are held open through /proc/self/fd, which is Linux only' }
 const worktrees = (repo: string) => git(repo, 'worktree', 'list', '--porcelain').split('worktree ').length - 1
 
 test("a successful Attempt returns one commit by System on the base with the CLI's edits, what it used, and leaves nothing behind", BOUND, async (t) => {
@@ -83,7 +98,7 @@ test("a successful Attempt returns one commit by System on the base with the CLI
   assert.deepEqual([worktrees(repo), readFileSync(join(repo, 'README.md'), 'utf8'), git(repo, 'status', '--short')], [1, 'original\n', ''], "the repository's own checkout is untouched")
 })
 
-test('the CLI is given the Task on stdin, none of the Host environment, and settings that confine it to the worktree', BOUND, async (t) => {
+test('the CLI is given the Task on stdin, none of the Host environment, and settings that confine it to the worktree', SANDBOXED, async (t) => {
   const home = scratch(t, 'host-home-')
   const saved = { DSH_HOME: process.env.DSH_HOME, SYSTEM_TEST_CANARY: process.env.SYSTEM_TEST_CANARY, ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY }
   t.after(() => {
@@ -155,7 +170,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
 })
 
-test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the Host homes, the sockets of /tmp and those that programs hold elsewhere", BOUND, async (t) => {
+test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the Host homes, the sockets of /tmp and those that programs hold elsewhere", SANDBOXED, async (t) => {
   const program = await listening(t)
   const opened = await listening(t)
   const store = join(scratch(t), 'store')
@@ -225,7 +240,199 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   assert.ok(homeless.reason!.includes(`commandHome ${commandHome} is not a directory`), homeless.reason)
 })
 
-test("with the sandbox on, the CLI is given a private temporary directory of the Attempt that is gone when the turn ends however it ends, and one that cannot be removed costs the turn nothing", BOUND, async (t) => {
+test('a directory its owner may not write costs a good turn nothing: it is removed and no link out of it followed, and an Attempt directory that stays is named', BOUND, async (t) => {
+  // Opened again before the directories that hold them are removed.
+  const closed: string[] = []
+  t.after(() => closed.forEach((path) => chmodSync(path, 0o700)))
+  const { repo, root, worker, instructions } = await setup(t)
+  const files = scratch(t)
+  const ran = join(files, 'ran')
+  const run = async (command: string, plan: Record<string, unknown>, over = {}) => {
+    const result = await worker.run(await makeRequest(repo, { instructions: instructions({ run: ['sh', '-c', command], ran, ...plan }), ...over }))
+    assert.equal(readFileSync(ran, 'utf8'), '0', command)
+    return result
+  }
+  const mode = (path: string) => (lstatSync(path).mode & 0o777).toString(8)
+  const criteria = [{ id: 'finish-edit', status: 'met', evidence: 'README.md:1' }]
+  const shut = 'mkdir ro && touch ro/f && chmod 500 ro'
+  const said: string[] = []
+  const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
+
+  // What the links name is another's: a directory, and a file with a second name, as a package store has.
+  const linked = join(files, 'linked')
+  mkdirSync(linked)
+  writeFileSync(join(linked, 'file'), 'kept', { mode: 0o400 })
+  linkSync(join(linked, 'file'), join(files, 'second-name'))
+  chmodSync(linked, 0o500)
+  closed.push(linked, root)
+  // The last one may not even be listed, and holds another.
+  const edited = await run(`mkdir ro && ln -s '${linked}' ro/link && ln '${files}/second-name' ro/file && mkdir -p ro/deep/er && touch ro/deep/er/f && chmod 500 ro/deep/er && chmod 0 ro/deep && chmod 500 ro`, { mode: 'edit', criteria })
+  assert.deepEqual([edited.status, edited.report?.criteria, edited.usage?.outputTokens], ['succeeded', criteria, 50], edited.reason)
+  assert.equal(git(repo, 'show', `${edited.change!.commit}:new.txt`), 'a new file\n')
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+  assert.deepEqual([mode(linked), mode(join(linked, 'file')), readFileSync(join(linked, 'file'), 'utf8')], ['500', '400', 'kept'])
+
+  const text = await run(shut, { mode: 'text', text: 'an answer' }, { produces: 'text', base: undefined })
+  assert.deepEqual([text.status, text.text, text.usage?.outputTokens, readdirSync(root)], ['succeeded', 'an answer', 50, []], text.reason)
+
+  // git finds no worktree in a directory it may not enter.
+  await run('chmod 0 .', { mode: 'noop' })
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'the registration goes with the directory')
+  // Nor in one without its `.git` file, which leaves nothing closed.
+  await run('rm .git', { mode: 'noop' })
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'the registration goes with the directory')
+  assert.deepEqual(said, [], 'nothing stayed')
+
+  // Where a mode cannot be changed, as of another user's directory, the line names what is in the way, however deep and long its path, and the rest goes.
+  const deep = join('ro', ...Array.from({ length: 5 }, () => 'd'.repeat(100)))
+  const restore = standIn(t, 'chmod', async (real, path, ...args) => {
+    if (basename(realpathSync(String(path))) === basename(deep)) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+    return real(path, ...args)
+  })
+  const others = '1 2 3 4 5 6 7 8'
+  const blocked = await run(`mkdir -p ${deep} ${others} && touch ${deep}/f && for d in ${others}; do touch $d/f; done && chmod 500 ${deep} ${others}`, { mode: 'edit', criteria })
+  restore()
+  const inTheWay = join(root, 'w-1_a-1', 'work', deep, 'f')
+  assert.deepEqual([blocked.status, existsSync(inTheWay), readdirSync(join(root, 'w-1_a-1', 'work'))], ['succeeded', true, ['ro']], blocked.reason)
+  assert.deepEqual(said.splice(0), [`runtime: removing ${join(root, 'w-1_a-1')}, the directory of Attempt w-1/a-1: rm: ${process.platform === 'linux' ? `cannot remove '${inTheWay}'` : inTheWay}: Permission denied\n`])
+  chmodSync(join(inTheWay, '..'), 0o700)
+  rmSync(join(root, 'w-1_a-1'), { recursive: true })
+
+  // The root keeps its entries, whatever is done to the directory itself.
+  const kept = await run(`${shut} && chmod 500 ../..`, { mode: 'edit', criteria })
+  write.mock.restore()
+  const rootMode = mode(root)
+  chmodSync(root, 0o700)
+  assert.deepEqual([kept.status, kept.report?.criteria, kept.usage?.outputTokens], ['succeeded', criteria, 50], kept.reason)
+  assert.equal(git(repo, 'show', `${kept.change!.commit}:new.txt`), 'a new file\n')
+  assert.deepEqual([readdirSync(root), rootMode, worktrees(repo)], [['w-1_a-1'], '500', 1])
+  const [line = '', ...more] = said
+  assert.ok(line.startsWith(`runtime: removing ${join(root, 'w-1_a-1')}, the directory of Attempt w-1/a-1: `), `the Host says what it left: ${said}`)
+  assert.match(line, /: .*(EACCES|permission denied).*\n$/i)
+  assert.deepEqual(more, [], 'in one line')
+})
+
+test('a long removal leaves the event loop free and starts two processes at most', BOUND, async (t) => {
+  const files = scratch(t)
+  const tree = join(files, 'tree')
+  const COUNT = 1000
+  const closed = Array.from({ length: COUNT }, (_, n) => join(tree, `d${n}`))
+  for (const path of closed) {
+    mkdirSync(path, { recursive: true })
+    writeFileSync(join(path, 'file'), '')
+    chmodSync(path, 0o500)
+  }
+  const bin = join(files, 'bin')
+  const calls = join(files, 'calls')
+  mkdirSync(bin)
+  writeFileSync(calls, '')
+  // Each process waits for an answer of the event loop, and says when none came.
+  for (const name of ['chmod', 'find', 'rm']) writeFileSync(join(bin, name), `#!/bin/sh
+PATH="\${PATH#*:}"
+echo ${name} $$ >> '${calls}'
+n=0
+until [ -e '${files}'/$$ ]; do
+  n=$((n + 1))
+  [ $n -lt 200 ] || { echo unanswered >> '${calls}'; break; }
+  sleep 0.05
+done
+exec ${name} "$@"
+`, { mode: 0o755 })
+  const path = process.env.PATH
+  t.after(() => void (process.env.PATH = path))
+  process.env.PATH = `${bin}:${path}`
+
+  // Measured in directories dealt with between two firings, not in time: a slow machine slows both.
+  const dealtWith = () => closed.filter((each) => ((lstatSync(each, { throwIfNoEntry: false })?.mode ?? 0o700) & 0o200) !== 0).length
+  let before = 0
+  let most = 0
+  const look = () => {
+    const now = dealtWith()
+    most = Math.max(most, now - before)
+    before = now
+    for (const [, pid] of readFileSync(calls, 'utf8').matchAll(/ (\d+)\n/g)) writeFileSync(join(files, pid!), '')
+  }
+  const timer = setInterval(look, 5)
+  await removeDirectory(tree, 'w-1/a-1', 'runtime', 'directory')
+  clearInterval(timer)
+  look()
+  assert.deepEqual([existsSync(tree), before], [false, COUNT])
+  assert.ok(most < COUNT / 4, `the timer did not fire while ${most} of ${COUNT} directories were dealt with`)
+  assert.deepEqual(readFileSync(calls, 'utf8').replace(/ \d+/g, '').split('\n'), ['rm', 'rm', ''], 'processes started, each answered')
+})
+
+test('a very deep tree with long names costs a good turn nothing and the Host little memory, and where too many files are open the line says so', HELD_OPEN, async (t) => {
+  // Opened again before the directory that holds it is removed.
+  t.after(() => spawnSync('chmod', ['-R', 'u+rwx', files]))
+  const files = scratch(t)
+  // In a process of its own, whose memory and open files are bounded. The lowest directory is closed, so each level is walked.
+  const turn = `
+    import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+    import { runAttempt } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'index.ts'))}
+    const result = await runAttempt({
+      root: process.argv[1],
+      request: { attempt: 'w-1/a-1', work: 'w-1', step: 'answer', produces: 'text', signal: new AbortController().signal },
+      async turn({ worktree }) {
+        process.chdir(worktree)
+        for (let level = 0; level < 5000; level++) {
+          mkdirSync('d'.repeat(250))
+          process.chdir('d'.repeat(250))
+        }
+        writeFileSync('f', '')
+        chmodSync('.', 0o500)
+        process.chdir('/')
+        return { completed: true, text: 'an answer' }
+      },
+    })
+    process.stdout.write(JSON.stringify([result.status, result.text]))`
+  const run = (root: string, limits: string) => {
+    mkdirSync(root)
+    const { status, stdout, stderr } = spawnSync('sh', ['-c', `${limits} exec "$@"`, 'sh', process.execPath, '--max-old-space-size=64', '--input-type=module', '--eval', turn, root], { encoding: 'utf8' })
+    return { ended: [status, stdout, readdirSync(root).length], stderr }
+  }
+  const good = JSON.stringify(['succeeded', 'an answer'])
+  const removed = run(join(files, 'removed'), '')
+  assert.deepEqual(removed.ended, [0, good, 0], removed.stderr.slice(0, 2000))
+  assert.equal(removed.stderr, '')
+
+  const stays = run(join(files, 'stays'), 'ulimit -n 256;')
+  assert.deepEqual(stays.ended, [0, good, 1], stays.stderr.slice(0, 2000))
+  assert.match(stays.stderr, /^runtime: removing \S+, the directory of Attempt w-1\/a-1: EMFILE: too many open files, .*; rm: cannot remove '.*\n$/)
+  assert.ok(stays.stderr.length < 32_768, `a line of ${stays.stderr.length} characters`)
+})
+
+test('a closed directory that becomes a link while its tree is removed leaves the mode outside as it was', HELD_OPEN, async (t) => {
+  // Opened again before the directory that holds it is removed.
+  t.after(() => chmodSync(outside, 0o700))
+  const files = scratch(t)
+  const outside = join(files, 'outside')
+  mkdirSync(outside)
+  writeFileSync(join(outside, 'file'), 'kept')
+  chmodSync(outside, 0o500)
+  const tree = join(files, 'tree')
+  // One is replaced after the listing and before it is opened, the other after that and before its mode changes.
+  const swapped: string[] = []
+  for (const name of ['open', 'chmod'] as const) {
+    const victim = join(tree, name)
+    mkdirSync(victim, { recursive: true })
+    writeFileSync(join(victim, 'file'), '')
+    chmodSync(victim, 0o500)
+    standIn(t, name, (real, path, ...args) => {
+      if (!swapped.includes(name) && realpathSync(String(path)) === victim) {
+        chmodSync(victim, 0o700)
+        rmSync(victim, { recursive: true })
+        symlinkSync(outside, victim)
+        swapped.push(name)
+      }
+      return real(path, ...args)
+    })
+  }
+  await removeDirectory(tree, 'w-1/a-1', 'runtime', 'directory')
+  assert.deepEqual([(lstatSync(outside).mode & 0o777).toString(8), readFileSync(join(outside, 'file'), 'utf8')], ['500', 'kept'])
+  assert.deepEqual([swapped.sort(), existsSync(tree)], [['chmod', 'open'], false])
+})
+
+test("with the sandbox on, the CLI is given a private temporary directory of the Attempt that is gone when the turn ends however it ends, and one that cannot be removed costs the turn nothing", SANDBOXED, async (t) => {
   const { repo, root, subprocess, instructions, worker } = await setup(t, { sandbox: true })
   sharedDirectory(t)
   const [other] = claudeCodeWorkers({ command: fakeClaude, root, sandbox: true }, { subprocess })
@@ -284,19 +491,13 @@ test("with the sandbox on, the CLI is given a private temporary directory of the
   assert.ok(lstatSync(taken).isSymbolicLink())
   rmSync(taken)
 
-  // The same directory, where the Host's `chmod` cannot open it.
-  const bin = join(files, 'bin')
-  mkdirSync(bin)
-  writeFileSync(join(bin, 'chmod'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-  const path = process.env.PATH
-  t.after(() => void (process.env.PATH = path))
-  process.env.PATH = `${bin}:${path}`
+  // The same directory, where the Host cannot open it.
+  const restore = standIn(t, 'chmod', async () => undefined)
   const said: string[] = []
   const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
-  const run = ['sh', '-c', left.run[2]!.replace('chmod', '/bin/chmod')]
-  const kept = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'edit', run, ran, criteria: [{ id: 'finish-edit', status: 'met', evidence: 'README.md:1' }] }) }))
+  const kept = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'edit', ...left, criteria: [{ id: 'finish-edit', status: 'met', evidence: 'README.md:1' }] }) }))
   write.mock.restore()
-  process.env.PATH = path
+  restore()
   const remains = readdirSync(root)
   chmodSync(join(taken, 'kept'), 0o700)
   assert.deepEqual([kept.status, kept.report?.status, kept.usage?.outputTokens], ['succeeded', 'done', 50], kept.reason)
@@ -306,7 +507,7 @@ test("with the sandbox on, the CLI is given a private temporary directory of the
 })
 
 for (const digits of [4, 10]) {
-  test(`with the sandbox on, the directory the CLI makes for a user ID of ${digits} digits has a path of 44 bytes at most, or the Attempt fails before the CLI starts`, BOUND, async (t) => {
+  test(`with the sandbox on, the directory the CLI makes for a user ID of ${digits} digits has a path of 44 bytes at most, or the Attempt fails before the CLI starts`, SANDBOXED, async (t) => {
     const most = 44 - '/claude-'.length - digits - '/123456789'.length
     const { repo, subprocess, instructions, seen, out } = await setup(t)
     const uid = sharedDirectory(t, digits).slice('/tmp/claude-'.length)
@@ -641,6 +842,10 @@ test('a mistake in the config of the row is refused with the name of the field',
   assert.throws(make({ root: 'relative' }), /absolute path[^]*root/)
   assert.throws(make({ colour: 'red' }), /colour/)
   assert.throws(make('text'), /config/)
+  t.mock.property(process, 'platform', 'darwin')
+  assert.throws(make({ sandbox: true }), /on macOS a command already runs under sandbox-exec[^]*sandbox/)
+  make({ sandbox: false })()
+  t.mock.restoreAll()
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
   const deps = { subprocess, credentials: { resolve: async () => undefined } }
   const configDir = scratch(t)
@@ -664,7 +869,7 @@ test('a mistake in the config of the row is refused with the name of the field',
 })
 
 test('a text step runs in an empty directory, reads its inputs, returns its text and cleans up', BOUND, async (t) => {
-  const { root, worker, instructions, seen } = await setup(t, { sandbox: true })
+  const { root, worker, instructions, seen } = await setup(t, { sandbox })
   const shared = sharedDirectory(t)
   const run = (plan: Record<string, unknown>) => worker.run({
     work: 'prose', attempt: 'prose.synthesis.1', step: 'synthesis', produces: 'text',
@@ -693,8 +898,8 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   assert.deepEqual(schema.required, ['status', 'reason', 'text'])
   assert.equal(schema.additionalProperties, false)
   assert.equal(Object.hasOwn(schema, '$schema'), false)
-  assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [shared])
-  assert.equal(observed.settings.sandbox.enabled, true)
+  if (sandbox) assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [shared])
+  assert.equal(observed.settings.sandbox.enabled, sandbox)
   assert.deepEqual(readdirSync(root), [])
 
   const missing = await run({ mode: 'noop' })
@@ -707,7 +912,7 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
 })
 
 test('a text step that names a repository runs in a checkout of its commit, is given the evidence, and throws away what it writes', BOUND, async (t) => {
-  const { repo, root, worker, instructions, seen } = await setup(t, { sandbox: true })
+  const { repo, root, worker, instructions, seen } = await setup(t, { sandbox })
   const shared = sharedDirectory(t)
   const branches = git(repo, 'branch', '--list')
   const request = await makeRequest(repo, { step: 'review', attempt: 'w-2.review.1', produces: 'text', evidence: 'Head you read: the-head\nPull request: #7', instructions: instructions({ mode: 'text', text: 'A review.' }, 'Review it.') })
@@ -721,7 +926,7 @@ test('a text step that names a repository runs in a checkout of its commit, is g
   assert.match(observed.prompt, new RegExp(`git checkout of commit ${request.base.commit}; what you change there is thrown away`))
   assert.match(observed.prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(observed.prompt, /Evidence:\nHead you read: the-head\nPull request: #7/)
-  assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, ['refs', 'HEAD', 'config', 'hooks', 'info'].map((part) => join(repo, '.git', part)).concat(shared), "the repository's git directory is guarded as for a change; what it does not have is not named, because that breaks git")
+  if (sandbox) assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, ['refs', 'HEAD', 'config', 'hooks', 'info'].map((part) => join(repo, '.git', part)).concat(shared), "the repository's git directory is guarded as for a change; what it does not have is not named, because that breaks git")
   assert.deepEqual([worktrees(repo), git(repo, 'status', '--short', '--untracked-files=all'), git(repo, 'branch', '--list'), existsSync(join(repo, 'discard.txt')), readdirSync(root)], [1, '', branches, false, []])
   assert.equal(git(repo, 'rev-parse', 'HEAD').trim(), request.base.commit)
 })

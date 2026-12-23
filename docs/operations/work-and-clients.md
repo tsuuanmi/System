@@ -129,7 +129,24 @@ opened on the web. Use `investigate` to ask the project's own sources: files in 
 repository at a pinned commit. Both take a Task with required `title` (one line),
 `goal` (the question as text), `decides` (text: what the answer would change) and
 `evidence` (text: what counts as an answer, and what does not), with optional
-`context` (text) and `constraints` (a list).
+`context` (text) and `constraints` (a list). When to ask at all, and what each
+state of a citation check asks of the reader, is in the
+[skill `system`](../../packages/mcp/skills/system/SKILL.md#look-something-up).
+
+Keep a question small enough for the check to open all it quotes: it reads a
+limited number of quotations and addresses of each text
+([limits](../../packages/verification/README.md#citation-workers)), and with many
+questions in one Task the later ones can go unchecked. One question and a cap on
+the quotations keep a report within them:
+
+```yaml
+title: Which of two retry methods suits a client of a rate-limited service
+goal: Compare fixed-delay retry with exponential backoff and jitter for many clients of one rate-limited service.
+decides: Which method our client design document names.
+evidence: >
+  Official documentation or published measurements count; a forum post alone does not. At most 15
+  quotations, those that carry the decision.
+```
 
 For `research`, give Accounts the capabilities `research.investigate` and
 `research.synthesis` whose Workers can open pages: today the website Workers.
@@ -169,9 +186,14 @@ For research, the synthesis reads every report, named by the Account that wrote 
 keeps the found passages of the claims it keeps by label; a deterministic `quotations` step writes each
 passage and its address in its place. The deterministic
 [citation Workers](../../packages/verification/README.md#citation-workers) fetch public
-pages separately and append a Verdict block bound to the report text. Absent words
-on an opened page fail `research`; unopened pages leave quotations unchecked.
+pages separately and append a Verdict block bound to the report text. The result holds only
+passages found when the reports were checked, and says where it left out a statement without one. The last
+step opens the pages again: its block names each passage that is no longer there and each page that did not
+open, and the Work succeeds. Open such a page yourself when the decision rests on it.
 Citation matching does not judge entailment or establish acceptance.
+The pages a report quoted and the check did not open are listed in that report's own
+block, the output of its `reports-<n>.citations` step; a Work that the gate failed
+keeps the text it checked as an earlier step's output, without the gate's block.
 The [Workflow definitions](../../packages/work/README.md#investigate-and-research)
 name the steps of both kinds.
 
@@ -181,7 +203,7 @@ submit `attest` with the report as `report`:
 `report`, and optionally `decides`, `context` and `constraints`. It uses the same
 `research.investigate` Accounts as `research`, one of them for the Work. Its result lists
 each claim with the passage of its source, says which claims did not hold, and carries the
-citation block; absent words fail it as they fail `research`.
+citation block; words absent from an opened page fail the Work.
 
 To sort research results into findings without reading a repository, submit `sort`:
 `system work submit --workflow sort --task sort.yml`. The Task has `title`, `goal` (how to sort and the exact form of
@@ -215,6 +237,7 @@ opens no pull request, commits nothing and never merges it: read it for its find
 `engineering` answers whether a running system keeps the limits written for it, also when faults are injected.
 
 1. **Write the case and merge it** before the window it will judge, as `cases/<id>.yml`
+   or `<directories>/cases/<id>.yml`, such as beside the package whose commands it runs
    ([format](../../packages/verification/README.md#engineering-workers)). Review its two commands as code that runs
    as the operator: `measure` may only read the serving Host, and `faults` works on a scratch Host it starts itself.
 2. **Submit** with `system work submit --workflow engineering --repository <workspace> --ref <commit> --task judge.yml`,
@@ -222,7 +245,7 @@ opens no pull request, commits nothing and never merges it: read it for its find
 
    ```yaml
    title: Does the system keep its limits
-   case: small
+   case: small   # for cases/small.yml; a case elsewhere by its path, such as packages/x/cases/small.yml
    since: 2026-01-01T00:00:00Z
    until: 2026-01-08T00:00:00Z
    ```
@@ -473,8 +496,8 @@ not its own commit reached the pull request: a repair that failed is still a rep
 - `scheduleDuration`: the same duration statistics pooled over all Schedule Works in the period,
   rather than a percentile of per-Schedule percentiles. The [Schedule case](../../packages/schedule/README.md#the-schedule-case)
   uses this part of the report for its measurements.
-- `dueTimes`: one entry for each Schedule the Host has or had, from its state file and systemd's
-  calendar: `due`, the due times in the period up to now; `unreported`, those with neither a Work nor a record,
+- `dueTimes`: one entry for each Schedule the Host has or had, from its state file and the
+  [calendar](../../packages/schedule/README.md#time-and-state), which is systemd's on Linux only: `due`, the due times in the period up to now; `unreported`, those with neither a Work nor a record,
   with the first twenty in `unreportedAt`; and `gaps`, the due times that were missed or skipped (the newest 100;
   `gapsOmitted` counts the rest), each with
   its `kind`, `since`, `until`, a `message` and, for an overrun, its `count` and `work`. `unknown` stands in place of the counts

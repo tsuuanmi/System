@@ -4,7 +4,9 @@ import { ATTEMPT_ENV, inNamespace } from '@system/work/processes'
  * the change captured as one exact commit or the text returned, and the cleanup. Also the process helper, over DSH's
  * subprocess service, and the environment every Worker is started with.
  */
-import { accessSync, constants, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { spawn as start } from 'node:child_process'
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { chmod, open, readdir, type FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -95,12 +97,73 @@ function describe(ms: number): string {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+/** Linux's flag to open a directory whatever its mode, which `node:fs` does not name. */
+const O_PATH = 0o10000000
+/** Where an open directory has a path that stays its own whatever takes its name. */
+const OPEN_DIRECTORIES = '/proc/self/fd'
+
+/** Errors of one directory: it went, something else took its name, or it is another user's. The removal that follows names what stays. */
+const OF_ONE = ['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES', 'EPERM']
+/** Longer than the longest path a call takes, also with its bytes written as octal numbers. */
+const LINE_CHARS = 16 * 1024
+
+/**
+ * Gives the owner of the directory `at` access to it and to each directory in it, and deletes nothing. Each is held open
+ * and reached through `/proc/self/fd`, so nothing that takes its name meanwhile is changed in its place. Without
+ * `/proc/self/fd` the names have to do. Names are bytes: not every one is UTF-8. Throws when it cannot go on.
+ */
+async function openClosed(at: Buffer): Promise<void> {
+  let held: FileHandle | undefined
+  try {
+    if (existsSync(OPEN_DIRECTORIES)) held = await open(at, O_PATH | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+    const inside = held ? Buffer.from(`${OPEN_DIRECTORIES}/${held.fd}`) : at
+    // By name, the change comes right after the look: a link put here between the two is followed.
+    const found = held ? await held.stat() : lstatSync(at)
+    if (!found.isDirectory()) return
+    if ((found.mode & 0o700) !== 0o700) await chmod(inside, (found.mode & 0o7777) | 0o700)
+    for (const entry of await readdir(inside, { withFileTypes: true, encoding: 'buffer' }))
+      if (entry.isDirectory()) await openClosed(Buffer.concat([inside, Buffer.from('/'), entry.name]))
+  } catch (error) {
+    if (!OF_ONE.includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+  } finally {
+    await held?.close()
+  }
+}
+
+/** Runs `rm -rf` on `path`, marked as a process of the Attempt. Returns the first thing it said, or why it did not do it; undefined when all is gone. */
+function remove(path: string, attempt: string): Promise<string | undefined> {
+  return new Promise<string | undefined>((resolve) => {
+    const rm = start('rm', ['-rf', '--', path], { env: { PATH: process.env.PATH, LC_ALL: 'C', [ATTEMPT_ENV]: attempt }, stdio: ['ignore', 'ignore', 'pipe'] })
+    let said = ''
+    // Read to its end, or `rm` would wait; kept as far as the first line, because it writes one for each entry that stays.
+    rm.stderr?.setEncoding('utf8').on('data', (text: string) => {
+      if (said.length < LINE_CHARS && !said.includes('\n')) said += text
+    })
+    rm.on('error', (error) => resolve(message(error)))
+    rm.on('close', (code, signal) => resolve(code === 0 ? undefined : said.split('\n')[0]!.slice(0, LINE_CHARS) || `rm ended with ${signal ?? `exit status ${code}`}`))
+    // Some errors of a start are thrown.
+  }).catch(message)
+}
+
+/**
+ * Removes a directory of an Attempt, also where a command left one in it that its owner may not write, while other work of
+ * the Host goes on. It never throws, because the turn has its result by then: what cannot be removed stays, and one line on
+ * the Host's stderr, which starts with `source` and calls the directory `what`, names it and what was in the way.
+ */
+export async function removeDirectory(path: string, attempt: string, source: string, what: string): Promise<void> {
+  if ((await remove(path, attempt)) === undefined) return
+  const stopped = await openClosed(Buffer.from(path)).then(() => '', (error) => `${message(error)}; `)
+  const blocked = await remove(path, attempt)
+  // In one line, whatever a name holds.
+  if (blocked !== undefined) process.stderr.write(`${source}: removing ${path}, the ${what} of Attempt ${attempt}: ${(stopped + blocked).replace(/\s+/g, ' ')}\n`)
+}
+
 /**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
  * failure, then success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
  * the Worker was unavailable and when it reached the time limit. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
- * the Attempt directory are removed whatever happens.
+ * the Attempt directory are removed whatever happens; one that cannot be removed costs the result nothing.
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const { request, root } = o
@@ -164,7 +227,9 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     clearTimeout(timer)
     request.signal.removeEventListener('abort', forward)
     if (request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
-    rmSync(dir, { recursive: true, force: true })
+    await removeDirectory(dir, request.attempt, 'runtime', 'directory')
+    // git keeps the registration of a worktree it may not look into or that lost its `.git` file; with the directory gone it takes it out.
+    if (request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
   }
 }
 
@@ -180,6 +245,9 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
     ...(outcome.quota === undefined ? {} : { quota: outcome.quota }),
   }
 }
+
+/** The `sandbox` of a Worker row. macOS refuses a sandbox-exec inside another one, and there every command is in one (`work/src/macos.ts`). */
+export const sandboxSetting = z.boolean().default(false).refine((on) => !on || process.platform !== 'darwin', "on macOS a command already runs under sandbox-exec, which refuses the CLI's own sandbox inside it: leave it false")
 
 /** The Host home, which the launcher sets for every row. */
 export const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
@@ -200,7 +268,7 @@ export const SOCKET_DIRECTORIES = ['/run', join(homedir(), '.docker', 'run'), jo
 export const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
 
 /** The path without symlinks; as written where nothing can be resolved, such as a directory that does not exist. */
-function resolved(path: string): string {
+export function resolved(path: string): string {
   try {
     return realpathSync(path)
   } catch {
@@ -224,7 +292,7 @@ export function resolveWritable<C extends { sandbox: boolean; allowWrite: string
  * `writable`: an editor or a daemon keeps one anywhere in the home. A datagram socket counts too: it never listens, yet takes
  * messages. A socket whose directory holds the home itself cannot be hidden, so it throws. A socket's path is compared
  * resolved, so `writable` holds resolved paths (`resolveWritable`). A hidden one need not be: where it is a symlink, the
- * directory it leads to is returned and hidden by its own name.
+ * directory it leads to is returned and hidden by its own name. One that went while the sockets were read is left out.
  */
 export function listeningDirectories(hidden: readonly string[], writable: readonly string[]): string[] {
   const covered = [...hidden, ...writable]
@@ -244,7 +312,7 @@ export function listeningDirectories(hidden: readonly string[], writable: readon
     if (within(resolved(homedir()), dirname(path))) throw new Error(`the socket ${path} cannot be hidden from a sandboxed command without hiding the home: move it, or turn allowLocalSockets off`)
     found.add(dirname(path))
   }
-  return [...found]
+  return [...found].filter((directory) => existsSync(directory))
 }
 
 const MAX_STDOUT_BYTES = 64 * 1024 * 1024

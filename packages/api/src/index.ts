@@ -218,7 +218,65 @@ const scheduleView = z.object({
   }).strict()).optional(),
 }).strict()
 
+/** A list of `status`: its first items, and how many it left out. */
+const cutList = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), omitted: count }).strict()
+const failureClass = z.enum(['criterion-not-met', 'check-failed', 'check-no-verdict', 'attempt-lost', 'no-worker', 'branch-not-made', 'other'])
+/** Each ended Work is counted once: one that succeeded and whose last publication attempt failed is `notPublished`. */
+const endedCount = z.object({ succeeded: count, failed: count, notPublished: count }).strict()
+
 export const operations = {
+  status: operation({
+    summary:
+      'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, and what waits for the operator. ' +
+      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. ' +
+      'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked once for each repository, for at most 10 seconds; nothing is stored and no Account is asked.',
+    read: true,
+    params: z.object({ hours: z.number().int().min(1).max(168).default(24).describe('How many hours back the ended Works go, at most 168.') }).strict(),
+    result: z.object({
+      at: z.iso.datetime(),
+      host: z.object({
+        ready: z.boolean(),
+        /** The commit of the release that runs, or the path of a checkout. */
+        release: z.string(),
+        slots: z.number().int().min(1),
+        /** Attempts of an earlier Host not confirmed stopped. */
+        unconfirmed: cutList(z.string()),
+        notMounted: cutList(z.string()),
+        settings: z.object({ pendingRestart: cutList(z.string()), reason: z.string().optional() }).strict(),
+      }).strict(),
+      /** Oldest first. */
+      running: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), admittedAt: z.string(), waiting: z.string().optional() }).strict()),
+      ended: z.object({
+        since: z.iso.datetime(),
+        /** Works a Coordinator submitted, and Works of Schedules. */
+        submitted: endedCount,
+        schedules: endedCount,
+        /** Failures of both and what was not published, the largest group first. A reason has `<work>`, `<commit>`, `<time>`, `<number>` or `<Workers>` where Works differ only in those. */
+        failures: cutList(z.object({ class: z.enum([...failureClass.options, 'not-published']), reason: z.string(), count, works: cutList(id) }).strict()),
+        /** The latest a Coordinator submitted. `result` is the Artifact of a text; `pullRequest` is a URL, for a review of the one it read; `reason` says why a Work was not published. */
+        latest: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), status: z.enum(['succeeded', 'failed', 'not-published']), reason: z.string().optional(), endedAt: z.string(), pullRequest: z.string().optional(), result: id.optional() }).strict()),
+      }).strict(),
+      /** The Accounts a Provider limits, those that need attention first. `used` is the percent used of each quota window that has not reset. */
+      accounts: cutList(z.object({ account: z.string(), state: workerState, until: z.string().optional(), signedOutSince: z.string().optional(), used: z.record(z.string(), z.number()) }).strict()),
+      schedules: z.object({
+        total: count,
+        troubled: cutList(z.object({ name: z.string(), nextAt: z.string().optional(), reason: z.string().optional(), trouble: z.array(z.string()) }).strict()),
+      }).strict(),
+      /** One entry for each repository; `unknown` says why its pull requests are not given. With `atLeast` more are open than were read, and `omitted` is a lower bound. */
+      pullRequests: cutList(z.object({
+        repository: z.string(),
+        open: cutList(z.object({ number: count, title: z.string(), url: z.string(), draft: z.boolean(), checks: z.enum(['passed', 'failing', 'pending', 'none']) }).strict()).extend({ atLeast: z.literal(true).optional() }).optional(),
+        unknown: z.string().optional(),
+      }).strict()),
+      operator: z.object({
+        signedOut: cutList(z.object({ account: z.string(), since: z.string().optional() }).strict()),
+        /** Why an edit of the settings was refused. */
+        settings: z.string().optional(),
+        /** What the notes of each Project say was asked. `omitted` counts the characters cut from `text`. `unknown` beside `items` says why the directories of notes could not be listed. */
+        asked: cutList(z.object({ project: z.string(), changedAt: z.string().optional(), text: z.string().optional(), omitted: count.optional(), unknown: z.string().optional() }).strict()).extend({ unknown: z.string().optional() }),
+      }).strict(),
+    }).strict(),
+  }),
   'host.status': operation({
     summary: 'Report whether the Host is ready, the directory its code runs from, the rows its Profile mounted, how many Works it holds, and the state of its Schedules.',
     read: true,
@@ -234,7 +292,7 @@ export const operations = {
       .object({
         repository: z.string().min(1).optional().describe('Absolute path of a repository the operator approved in the Host Profile.'),
         task: z.record(z.string(), z.unknown()).describe('Task fields declared by the Workflow.'),
-        workflow: z.enum(['development', 'brainstorm', 'review', 'investigate', 'research', 'attest', 'sort', 'engineering']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; investigate answers from repository files at a pinned commit; research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest ties the claims of a report written elsewhere to passages of its sources and checks them; sort merges research results given in the Task into findings and says which are new, reading no repository, and its Task can go to outside websites; engineering runs the measure and faults commands of a case, cases/<id>.yml at a pinned commit, and gives each limit as met, broken or not measured.'),
+        workflow: z.enum(['development', 'brainstorm', 'review', 'investigate', 'research', 'attest', 'sort', 'engineering']).default('development').describe('The Workflow: development changes a repository; brainstorm produces proposals and a synthesis; review reads the pull request of a Work; investigate answers from repository files at a pinned commit; research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest ties the claims of a report written elsewhere to passages of its sources and checks them; sort merges research results given in the Task into findings and says which are new, reading no repository, and its Task can go to outside websites; engineering runs the measure and faults commands of a case at a pinned commit, named by its ID (cases/<id>.yml) or by the path of its file (<directories>/cases/<id>.yml), and gives each limit as met, broken or not measured.'),
         project: z.string().min(1).optional().describe('The approved workspace name whose Memory a prose Work uses. A research Task with `round` needs it, and its workspace must name a pull request destination: the Host posts the result there. Omit with repository.'),
         ref: z.string().min(1).optional().describe('The commit, branch or tag the Task starts from, default HEAD for development, investigate and engineering. It is pinned to a commit at admission.'),
         tier: tier.optional().describe('How strong a model the Worker uses: economy, standard or frontier. Without one, the standard model of the Account.'),
@@ -335,7 +393,7 @@ export const operations = {
         criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
         timeToMerge: z.object({ count, medianMs: z.number().optional(), longestMs: z.number().optional() }).strict(),
         failures: z.array(
-          z.object({ class: z.enum(['criterion-not-met', 'check-failed', 'check-no-verdict', 'attempt-lost', 'no-worker', 'branch-not-made', 'other']), works: z.array(id), reason: z.string().optional() }).strict(),
+          z.object({ class: failureClass, works: z.array(id), reason: z.string().optional() }).strict(),
         ),
         /** Each Worker that made an Attempt in a Work of the period, by its ref: Attempts by how they ended, the times it was unavailable by kind, and the median duration of those that report one. */
         workers: z.array(

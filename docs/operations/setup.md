@@ -178,7 +178,7 @@ no running Work.
 `system host status` names the rows that wait for a restart in
 `settings.pendingRestart`; after a restart that list is empty. Invalid YAML changes
 nothing, a refused row goes on as it was, and `settings.reason` says why until the
-file is fixed.
+file is fixed; for invalid YAML it gives the kind, line and column of the error.
 See [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator)
 and [Add an Account](#add-an-account).
 
@@ -544,6 +544,52 @@ Account, which must be one [with no connected apps](#a-muse-account):
 The edit applies without a restart; `worker list` shows the capability. A `sort` Task given to a website Account goes to
 that website. Then [submit a Work](work-and-clients.md#ask-for-research).
 
+## Install with one command
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash
+```
+
+[`install.sh`](../../install.sh) carries out [Install the Host](#install-the-host)
+on a new machine, without a checkout: it installs the released code in the Host
+home, links `~/.local/bin/system`, writes and starts the unit `system-host`, and
+prints what is left for you. `bash -s -- --to <commit>` in place of `bash`
+installs that commit instead of the head of `main`; where an install is there,
+the script says that `--to` is ignored and names `system update --to`.
+
+| Topic | Behaviour |
+| --- | --- |
+| Which machines | Linux on x86_64 or aarch64 (macOS is not supported yet), with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. |
+| Node | Its own, checked against a SHA-256 sum in the script, in `node/` of the Host home. The machine's Node is not used. A complete install (`current` and `bin/system`) runs on the Node its launcher names, and none is downloaded. |
+| sudo | Only to install a missing git or bubblewrap, where Ubuntu's AppArmor restricts user namespaces to allow them to `/usr/bin/bwrap` alone, and, where `loginctl` refuses it, to enable linger. With `apt-get`, it reads the package lists first. Before the AppArmor commands it says that with that profile any program of the machine can make user namespaces through `/usr/bin/bwrap`, which the restriction otherwise prevents; when the first `bwrap` on `PATH` is another one, it says so and stops without asking. When bubblewrap still fails after those commands ran, it says that `/etc/apparmor.d/system-bwrap` was written and how to remove it: unload it with `sudo apparmor_parser -R`, then delete the file. It prints the commands and runs them after your `y`; without a terminal it prints them and stops, except for linger: there, and on any other answer, the install goes on. |
+| Linger | Without it, systemd stops the Host when you log out. When `loginctl` grants it, the script says so in one line. While it is off, the script says so with `sudo loginctl enable-linger <user>` before the list of what is left; a run that finds the unit file there does not ask. |
+| What it does not do | It signs in no Account and restores no store. It refuses a home that holds a `state.sqlite` and no install. |
+| Running it again | It never updates or moves an install, replaces a unit file or restarts a serving Host; [update](#update-and-go-back) does the first. A run cut short before it wrote the unit file is finished by the next, except in the cases below. |
+| A unit `system-host` is there | The unit file, or one that systemd knows from another directory. If its text does not name `current/` in this Host home, the script says whose Host it runs, changes nothing and exits 1. Otherwise it writes, enables, starts and reloads nothing: when the Host does not answer and the unit is active, it waits, one minute at most; when the unit is not active, it prints `systemctl --user enable --now system-host` and exits 1. So a run cut after the unit file and before the unit was enabled is not finished: the next one names that command. Do not run it when the Host was moved to another machine: two Hosts would run on copies of one store. |
+| A Host has served, and no unit | With `current` and `state.sqlite` in the home, a unit that is gone was removed, perhaps because the Host was moved. The script changes nothing, prints the commands that write and start the unit and the same warning, and exits 1. |
+| `current` without `bin/system` | Without a `state.sqlite`, it runs `host update --to` the commit `current` names, which writes the launcher, and goes on. With one, it prints that command, to paste into a shell, and exits 1. That update needs git 2.31 or later: with an older one the script says so and exits 1, before it runs the update or prints its command. |
+| A clone cut short | With neither `current` nor `state.sqlite`, a `source/` in which `origin/main` names no commit is renamed to `source.set-aside-<UTC time>` beside it (with a number after it when that name is taken), and the script says so and clones again. Nothing in it is deleted. |
+| `~/.local/bin/system` is something else | It is left as it is, and the script names the command to use. |
+
+How far it has been run: its tests use stand-ins for systemd, sudo, curl and
+bubblewrap, and answer its sudo question on a pseudo-terminal. Runs were made
+over SSH on a clean x86_64 virtual machine with a minimal Ubuntu 24.04 cloud
+image, as an ordinary user with sudo. In one, the package install, the AppArmor
+profile for `/usr/bin/bwrap` with the restriction left on, the Node download and
+its checksum, the release, the unit, a second run that changed nothing and a
+reboot worked. `loginctl` refused linger with "Access denied", and the Host
+stopped at logout; after `sudo loginctl enable-linger` and a reboot, the unit
+started before any login. The Host took about 40 seconds from the start of its
+unit until it answered. The script at commit `c6e2659` was run there with the
+linger question answered `y`, followed by a logout after which the Host went on,
+a second run and a run on a stopped Host. Commit `cd04e75` was also run there:
+an install, a logout, a second run that recognised its own unit, a stopped Host
+and a removed unit. The wait for an active unit has not been run there, nor has
+what the script does with another Host's unit, a missing launcher, an old git, a
+`source/` with no `origin/main`, `--to` on an install, another `bwrap` or a
+bubblewrap that still fails with the AppArmor profile. aarch64, other
+distributions and a run with real Accounts have not been tried.
+
 ## Install the Host
 
 A Host that carries Works runs from an **install** in the Host home, not from a
@@ -691,6 +737,11 @@ plugins = false
 In the `[mcp_servers.system]` table that `codex mcp add` wrote, add the line
 `default_tools_approval_mode = "writes"`.
 
+The `write` line covers the notes of every Project: also each `memory.md`, which
+reaches Workers, and the Task files of
+[Schedules](execution-and-portability.md#schedule-as-a-coordinator). For a session
+that keeps one Project's notes, name `~/.system/projects/<name>` instead.
+
 The session of 2026-12-22 verified this profile with its six denies, without the
 `write` line. That line was tried only with `codex sandbox` of 0.171.0 on
 2026-12-23, on a profile that extends `:read-only`: a command wrote a file under
@@ -743,6 +794,123 @@ coordinate in. A session asking before a command has not been tried.
 [projects."/path/to/project"]
 trust_level = "untrusted"
 ```
+
+### Read from another device
+
+A session on another machine of yours can read this Host over SSH, with a key
+that sshd ties to one command,
+[`system mcp --read-only`](../../packages/mcp/README.md#read-only-mode). It can
+neither start nor publish anything. It needs the Host's machine to accept SSH
+from that device and an [install](#install-the-host) whose release has the
+read-only mode. No port is opened for System.
+
+A key whose command is `system mcp` without `--read-only` can submit Works,
+which run commands as you while no sandbox is on. What a read-only session reads,
+such as Tasks, Worker logs and Check output, goes to the provider of its client.
+
+1. **Make a key on the other device**, for this use alone:
+
+   ```sh
+   ssh-keygen -t ed25519 -f ~/.ssh/system_read -C system-read
+   ```
+
+2. **Check the installed release** on the Host's machine, before any key is live:
+
+   ```sh
+   ~/.system/bin/system mcp --help </dev/null; echo "exit $?"
+   ```
+
+   A release with the read-only mode prints `usage: system mcp [--read-only]` and
+   `exit 2`. One without it prints only `exit 0`: it ignores its arguments and would
+   serve every tool to the key. [Update](#update-and-go-back) before you go on.
+
+3. **Allow it on the Host's machine**: add one line to `~/.ssh/authorized_keys`,
+   with the public key of `system_read.pub`, the absolute path of the launcher
+   (`bin/system` in the Host home) and a date after which sshd refuses the key:
+
+   ```text
+   restrict,expiry-time="20270401",command="/home/me/.system/bin/system mcp --read-only" ssh-ed25519 AAAA... system-read
+   ```
+
+   `restrict` turns off forwarding and a terminal, and `command` replaces
+   whatever the client asks to run. The limit holds for this key only: a device
+   that also holds another way into your account is not limited by it. The
+   command runs through your login shell, which must print nothing on such a
+   start, or the protocol breaks.
+
+4. **Connect once by hand** from the other device, to accept the Host's key,
+   since the clients below cannot answer a question of `ssh`:
+
+   ```sh
+   ssh -T -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host </dev/null
+   ```
+
+   A key with a passphrase has to be in the device's `ssh-agent`.
+
+5. **Register the server on the other device**, in the client you use there:
+
+   ```sh
+   # Claude Code
+   claude mcp add --scope user system -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   # Codex CLI
+   codex mcp add system -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   # Antigravity CLI
+   agy mcp add system ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   ```
+
+6. **Look.** The client lists no tool `work_submit`, `work_publish` or
+   `account_list`. If it does, [revoke the key](#revoke-a-key), then look at its
+   command and repeat step 2.
+
+Before you [go back](#update-and-go-back) to a release without the read-only
+mode, revoke the key: such a release serves every tool to it.
+
+#### Revoke a key
+
+1. **Remove its line** from `authorized_keys`. That refuses new connections, as
+   the expiry date does. A connection that is already open goes on, and its client
+   can start new sessions over it.
+
+2. **End the open connections.** List every SSH connection into your account on
+   the Host's machine, with or without a session:
+
+   ```sh
+   pgrep -u "$USER" -ax 'sshd(-session)?'
+   ```
+
+   The list does not say which key opened a connection. Searching for the server
+   instead (`pgrep -af 'mcp\.ts --read-only'`) finds only sessions: an empty answer
+   does not prove that no connection is open.
+
+   To be sure, end them all. **This also ends your own SSH connections to this
+   machine**, from every device and with every key, the one you type in included,
+   and what runs in them unless it is in `tmux` or alike. An `sshd` you run
+   yourself ends too:
+
+   ```sh
+   pkill -u "$USER" -x 'sshd(-session)?'
+   ```
+
+   To keep a connection you know to be yours, use `kill <PID>` on each of the
+   others instead; `pstree -sp $$` shows the PID of the one you type in.
+
+3. **Look again** with the `pgrep` of step 2, from the machine itself or a new
+   connection: it lists only what you kept or opened since.
+
+Tried by hand on 2026-12-23 with OpenSSH 8.2 and `sshd -i`, which serves one
+connection without a port:
+
+- With such a line, the seven read-only tools were served over `ssh -T`, and
+  another command asked for with the key (`id`) was not run.
+- Forwarding a port, and the Host's Unix socket with `-L`, was refused.
+- A key past its `expiry-time` was refused.
+- After the line was removed, a new connection was refused, but a new session over
+  a connection held open without one (`ssh -M -N`) was still served.
+- The `pgrep` of step 2 listed such a connection without a session, and `kill` on
+  the PIDs it listed ended it. That `sshd` ran as the user; one that the system
+  runs as root, and the `pkill` line, have not been tried.
+
+Not tried: the three registrations over SSH from another machine.
 
 ## Update and go back
 
@@ -903,6 +1071,7 @@ cat > .gitignore <<'EOF'
 /source/
 /current
 /bin/
+/node/
 /host.sock
 /state.sqlite*
 /schedules/

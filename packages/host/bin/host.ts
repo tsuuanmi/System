@@ -14,7 +14,7 @@ import { parseArgs } from 'node:util'
 import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { perform } from '@system/api'
 import { hostHome, serve, socketPath } from '@system/api/socket'
-import { probeNamespace } from '@system/work/processes'
+import { namespaceRemedy, probeNamespace } from '@system/work/processes'
 import { keepAwake } from '../src/awake.ts'
 import { backupHome, BackupFailed } from '../src/backup.ts'
 import { handlers } from '../src/handlers.ts'
@@ -120,7 +120,7 @@ if (copying) {
 try {
   await probeNamespace()
 } catch (error) {
-  process.stderr.write(`host: ${(error as Error).message}. Attempts and Checks run in one of their own, so the Host does not start: install bubblewrap and allow unprivileged user namespaces (docs/operations/setup.md)\n`)
+  process.stderr.write(`host: ${(error as Error).message}. ${namespaceRemedy}\n`)
   process.exit(1)
 }
 
@@ -199,4 +199,4 @@ process.on('SIGINT', () => void stop())
 process.off('SIGTERM', interrupted)
 process.off('SIGINT', interrupted)
 // Only now, with the handlers in place: a program that waits for this line may end the Host at once.
-process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository } : {}) })}\n`)
+process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository, attempts: scratch.attempts } : {}) })}\n`)

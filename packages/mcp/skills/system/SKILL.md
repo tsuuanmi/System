@@ -1,6 +1,6 @@
 ---
 name: system
-description: Use in a session of any repository on the machine of a System Host, when starting, continuing or taking over a project's work, before giving work to System and while a Work runs - reading and writing the project's notes, deciding whether System can take the work, writing its Task, submitting it once, following it by ID, proving its result, handling a failure and knowing when to ask the operator. Not for a Worker that the Host started.
+description: Use in a session of any repository on the machine of a System Host, when starting, continuing or taking over a project's work, before looking information up (comparing or choosing tools, libraries or methods, checking a claim that a document or decision will rest on, conflicting sources, following a topic over time), before giving work to System and while a Work runs - reading and writing the project's notes, deciding whether to ask System for research and how to use its citations, deciding whether System can take the work, writing its Task, submitting it once, following it by ID, proving its result, handling a failure and knowing when to ask the operator. Not for a Worker that the Host started.
 ---
 
 # Use System
@@ -24,7 +24,8 @@ repository the Project's, before any name in `AGENTS.md`. The home (`packages/ho
 is `SYSTEM_HOME` when set; else the one that the `root` of `system host status` names, when `root` is
 `<home>/releases/<commit>`; else, when `root` is a checkout or no Host answers, the `SYSTEM_HOME` that the
 configuration of the MCP server or of the Host's service sets, and `~/.system` where neither sets one.
-Check what they say is in flight against `work_list` and the pull requests.
+Check what they say is in flight against `status`, one call that gives the running Works, the last ended ones and
+the open pull requests.
 
 Write them as the work moves: after each submitted Work, merge, release and answer of the operator, and before
 you stop. A session can end without warning.
@@ -35,6 +36,68 @@ keeps the rest. `memory.md` is optional, and its absence alone is no reason: wri
 Project with a fact for its Workers, never a heading alone.
 
 Owner: `docs/operations/coordinator-notes.md`.
+
+## When the operator asks how System is doing
+
+Call `status` first (`system status`): one answer has the Host and its release, what runs and what it waits for,
+what ended and why Works failed, the Accounts, the open pull requests and what waits for the operator. Tell them
+what needs them first. Four things to read right:
+
+- `not-published` means the Work succeeded and its pull request or comment was not posted: `reason` says why.
+- `omitted` above 0 means a list was cut. The rest: `work_list` and `work_show`, `worker_list` for Accounts,
+  `host_status` for Schedules, the git host for pull requests, `HANDOFF.md` for what was asked.
+- `unknown` means System cannot tell. Say that, not that nothing is open or waits.
+- `signedOutSince` is what the last Attempts and quota probes showed: an Account signed in again keeps it until one
+  succeeds.
+
+`operator.asked` is the text under `## Asked of the operator` in each `HANDOFF.md`, so keep that heading there,
+also when nothing is asked.
+
+Owner: `packages/api/README.md`, "The status".
+
+## Look something up
+
+| Situation | Action |
+| --- | --- |
+| A single fact that an official page states, also one that a document rests on | Open the page yourself, also for several such facts. |
+| A single fact without such a page, or how something outside the project behaves | Search yourself first; a `research` Work when sources disagree or none settles it. |
+| The project's own code or data | Read it here; an `investigate` Work only for an approved repository. |
+| A comparison, a choice that needs facts from outside, or a claim that several sources must support | A `research` Work. |
+| Ideas, or a choice between candidates from what is already known | A `brainstorm` Work. |
+| A report written elsewhere, such as a chat app's research export | An `attest` Work; a long report can pass the check's limits. |
+| The same question over time | A Schedule. It changes the Host's settings, so ask the operator first (`docs/operations/execution-and-portability.md`, "Schedule as a Coordinator"). |
+
+A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets.
+What must stay on the machine is read on the machine, and the question is asked in general terms.
+
+To ask with a `research` or `investigate` Work, in order:
+
+1. Look for an earlier result: the notes, the project's documents, `work_list`.
+2. Ask one question a Work: with several, the check does not reach the later ones once its limits are used up.
+3. Say in the Task what the answer decides, what counts as evidence, and "at most 15 quotations, those that carry
+   the decision", or about that many.
+4. Go on with other work while it runs.
+5. Submit a second Work only for a gap you can name.
+6. Record the Work ID, the question and the conclusion in the project's notes, or in its research documents when the
+   conclusion lasts.
+
+A citation check reports each quotation as one of these:
+
+| State | Meaning | What to do |
+| --- | --- | --- |
+| `found` | The words are on the page. | Judge that the passage supports the claim, then use it with its link. |
+| `not opened`: `quotation limit`, `address limit` | The text had more than the check reads; the page was not tried. | Open the page yourself and look for the words, or mark the claim as unconfirmed. |
+| `not opened`: any other reason, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
+| `not found` | The page opened without these words. | Drop only what rests on this quotation, not the report. |
+| without a source | No address to check. | The same. |
+
+A Work that the check failed keeps the text it checked, without states. Its `reason` gives the counts and names only
+the first quotation not found: when it counts more as `not found` or `not opened`, every other quotation is
+unconfirmed until you open it. In a check's block, a quotation without a source is only counted, and a `not opened`
+line gives the address: find the words in the report by it. The unopened pages of a `research` are in the blocks of
+its `reports-<n>.citations` steps. A finding copied into a document takes its link and its state along.
+
+Owner, with an example Task: `docs/operations/work-and-clients.md`, "Ask for research".
 
 ## 1. Can System take it?
 
@@ -52,8 +115,8 @@ Owner: `docs/decisions/ADR-0009-development-phase.md`.
 
 ## 2. What may a Task say?
 
-- A `research`, `attest`, `sort` or `brainstorm` Task can go to outside websites. Put nothing private or sensitive in
-  it: no internal names, customer data or unpublished code. With `project`, its Memory goes along.
+- A `research`, `attest`, `sort` or `brainstorm` Task can go to outside websites: keep out of it what
+  [Look something up](#look-something-up) keeps out of a question. With `project`, its Memory goes along.
 - A `development` Task is shown whole on its pull request, which may be public.
 - No Task holds a secret. Name a credential; never paste it.
 
@@ -80,7 +143,8 @@ The Worker does not see this conversation. It has the Task, the Project's Memory
 `goal` says how to sort and the exact form of the answer.
 `round` is a pull request number; it needs a `project` whose workspace has a pull request destination.
 When the Work succeeds, the Host posts its result on that pull request, which may be public.
-`engineering` fits the question whether a running system keeps the limits of `cases/<case>.yml`, from `since` to `until`.
+`engineering` fits the question whether a running system keeps the limits of a case, from `since` to `until`.
+Its `case` is the ID of `cases/<id>.yml`, or the path of the file, `<directories>/cases/<id>.yml`.
 
 - **One whole Task.** Split work only for a reason, such as parts that are independent.
 - **Each criterion is one the Worker can show by itself:** a test, a file and line, a command and what it
