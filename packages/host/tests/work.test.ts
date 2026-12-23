@@ -1173,6 +1173,35 @@ console.log('Next elapse: Tue ' + (process.argv[3] === 'daily' ? '2998' : '2999'
   assert.deepEqual(restarted.settings, { pendingRestart: [] })
 })
 
+test('a Host whose schedule row is disabled serves without Schedules, takes an edit of that row without a reason and stops on SIGTERM', { timeout: 300_000 }, async t => {
+  const { home } = site(t)
+  const path = join(home, 'cordis.patch.yml')
+  const patches = JSON.parse(readFileSync(path, 'utf8'))
+  writeFileSync(path, JSON.stringify([...patches, { id: 'schedule', disabled: true }]))
+  const child = await serve(t, home)
+  const status = () => {
+    const run = system(home, 'host', 'status')
+    assert.equal(run.status, 0, run.stderr)
+    return JSON.parse(run.stdout) as Result<'host.status'>
+  }
+  const first = status()
+  assert.equal(first.rows.find((row) => row.id === 'schedule')?.state, 'disabled')
+  assert.deepEqual(first.schedules, [])
+  // The change of the work row, which waits for a restart, shows that the Host has read the edit.
+  const [work, ...others] = patches
+  const schedules = [{ name: 'watch', project: 'repo', workflow: 'research', at: '*-*-* *:*:00' }]
+  writeFileSync(path, JSON.stringify([{ ...work, config: { ...work.config, slots: 2 } }, ...others, { id: 'schedule', disabled: true, config: { schedules } }]))
+  let edited = status()
+  for (let waited = 0; waited < 30_000 && !edited.settings?.pendingRestart.includes('work'); waited += 100) {
+    await new Promise((wake) => setTimeout(wake, 100))
+    edited = status()
+  }
+  assert.deepEqual(edited.settings, { pendingRestart: ['work'] })
+  assert.deepEqual(edited.schedules, [])
+  child.kill('SIGTERM')
+  assert.equal(await exited(child), 0)
+})
+
 test('the one line of the setup guide turns the sandbox of both Worker rows on while the Host serves and that of the Checks at the restart, and status shows what each runs with', { timeout: 300_000, skip: process.platform === 'darwin' && 'macOS refuses the sandbox' }, async t => {
   const { home } = site(t)
   const guide = readFileSync(resolve(import.meta.dirname, '../../../docs/operations/setup.md'), 'utf8')
