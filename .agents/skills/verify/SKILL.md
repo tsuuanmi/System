@@ -23,7 +23,7 @@ For each claim you are about to make (in a message, a commit, a pull request, a 
 |---|---|---|
 | A test is right | You saw it red for the predicted reason, then green ([test](../test/SKILL.md)) | It passes once |
 | A bug is fixed | The reproducing test or command: red with the fix reverted, green with it restored | The code changed |
-| Tests pass | The affected tests, then the project's suite, exit 0 on the current tree after a fresh build | One file green; a build from before the last edit |
+| Tests pass | The affected tests, then the project's suite, exit 0 on the current tree after a fresh build. A Worker inside a Work runs the affected tests, and the Host runs the rest | One file green; a build from before the last edit |
 | Builds, types, lint | Each command exits 0 with the project's pinned toolchain | One of them standing in for another |
 | Docs agree | The project's docs checks exit 0; each changed behaviour is described where its doc lives | The docs were edited |
 | CI passes | The CI run of the exact commit SHA you mean, status success | A run of an earlier commit; local runs |
