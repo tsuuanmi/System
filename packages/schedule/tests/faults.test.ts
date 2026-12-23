@@ -94,7 +94,7 @@ describe('the faults command', { concurrency: 10 }, () => {
     { name: 'never ends the Work it was killed under', value: 1,
       source: /^at least, because a fault was not measured \(the Host kill: not seen within 5 s: the end of Work .* of 1 scratch Hosts .*1 whose Work did not end/,
       recovery: /^at least, because a fault was not measured \(the Host kill: not seen .*longest of 1 kills/,
-      options: { next: wrong('/work/src/index.ts', 'if (stopped === true && !stopping.signal.aborted)', 'if (false)'), endMs: 5_000 } },
+      options: { next: wrong('/work/src/index.ts', 'if (confirmed && !stopping.signal.aborted)', 'if (false)'), endMs: 5_000 } },
   ]) test(`lost-or-twice counts a Host that ${name}`, { timeout: 600_000, skip: unsupported }, async t => {
     const { temporary } = site(t)
     const limits = await exercise({ under: temporary, ...options })

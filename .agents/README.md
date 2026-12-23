@@ -55,6 +55,7 @@ repository without a profile, with its offer of `/craft:setup`, and the section
 | Coordinating: choosing the Workflow, writing a Task, following a Work, review, repair, merge, handover | [`orchestration`](skills/orchestration/SKILL.md) |
 | Implementing, fixing, refactoring or building, from the first read to the pull request | [`development`](skills/development/SKILL.md) |
 | Releasing, updating the installed Host or going back | [`release`](skills/release/SKILL.md) |
+| Adding an Account or signing one in again; an Account that shows `signed-out` | [`account-login`](skills/account-login/SKILL.md) |
 | Writing, moving or deleting a document or a skill; a change that moves a documented fact | [`docs`](skills/docs/SKILL.md) |
 | Code that changes behaviour or fixes a bug | [`test`](skills/test/SKILL.md) |
 | Adding or changing a test; before calling a change done | [`lean`](skills/lean/SKILL.md): which tests are needed, and what to delete |
