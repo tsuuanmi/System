@@ -251,7 +251,7 @@ fields ([runtime](../runtime/README.md#the-codex-row)). The Host looks for exact
 values in every commit the push would send: each commit of the candidate's history that the destination does not
 hold, its added lines and its message, reading every file as text and the whole of each patch regardless of size. Of a
 merge, the added lines are those that no parent has. The destination holds what its branches and tags reach at the
-push URL when publication starts; a tip the repository lacks is fetched without moving a ref, and a commit the
+push URL when publication starts; a tip the repository lacks is fetched without moving or removing a ref, and a commit the
 destination holds is not read again. The push sends no tag. Removed lines alone do not refuse publication. It also checks
 the title, each requirement as submitted and both forms of the body or repair comment before rendering, and the
 forms of a review comment before rendering or posting. It guesses at no other secret.

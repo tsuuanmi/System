@@ -466,7 +466,8 @@ export async function publicationGuard(workers: readonly Worker[]): Promise<(tex
 
 /**
  * The commits among the tips of the branches and tags that the push URL has now. A tip this repository lacks is
- * fetched, without moving a ref, so the commits behind it are known to be held.
+ * fetched, without moving or removing a ref, so the commits behind it are known to be held. The user's prune settings
+ * are turned off: with them a fetch deletes each tag that only the local repository has.
  */
 async function heldCommits(repository: string, url: string): Promise<string[]> {
   const tips = (await remoteGit(repository, ['ls-remote', '--heads', '--tags', '--', url])).split('\n').filter(Boolean).map(line => line.split('\t') as [string, string])
@@ -474,7 +475,7 @@ async function heldCommits(repository: string, url: string): Promise<string[]> {
   let found = await types()
   const lacking = tips.filter(([, ref], index) => found[index]!.endsWith(' missing') && !ref.endsWith('^{}')).map(([, ref]) => `${ref}\n`)
   if (lacking.length) {
-    await remoteGit(repository, ['fetch', '--no-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', '--stdin', '--', url], { input: lacking.join('') })
+    await remoteGit(repository, ['fetch', '--no-tags', '--no-prune', '--no-prune-tags', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', '--stdin', '--', url], { input: lacking.join('') })
     found = await types()
     if (found.some(type => type.endsWith(' missing'))) throw new Error('a tip of the destination is missing')
   }
@@ -499,7 +500,12 @@ function addedLines(log: string): string {
       commits.set(id, commit)
       commit.diffs.push(diff = new Map())
     } else if (line.startsWith('diff --')) file = line
-    else if (line.startsWith('+')) diff.set(file, (diff.get(file) ?? []).concat(line.slice(1)))
+    else if (line.startsWith('+')) {
+      const lines = diff.get(file)
+      // Appended in place: a copy for each line takes time that grows with the square of a long file.
+      if (lines) lines.push(line.slice(1))
+      else diff.set(file, [line.slice(1)])
+    }
   }
   return [...commits.values()].flatMap(({ parents, diffs: [first, ...others] }) => {
     // A merge that is the same as one parent has no diff against it, and no line of its own.

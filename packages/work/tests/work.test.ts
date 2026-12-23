@@ -2602,26 +2602,35 @@ test('publishing renders the pinned Task and inert Worker statements, and record
     assert.equal(JSON.stringify(refused.publication).includes(credential), false)
     assert.equal(await resolve(remote, `refs/heads/system/${refused.id}`), undefined)
   })
-  await t.test('does not read a commit again that the destination holds, also one behind a branch that moved there', async t => {
-    const held = await change(await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!), 'old.txt', credential, credential)
+  await t.test('does not read a commit again that the destination holds, also one behind a branch that moved there or only behind a tag', async t => {
+    const dev = await snapshot(repo, (await resolve(remote, 'refs/heads/dev'))!)
+    const held = await change(dev, 'old.txt', credential, credential)
+    const tagged = await change(dev, 'tagged.txt', credential, credential)
+    await git(repo, ['push', 'origin', `${tagged.commit}:refs/tags/kept`])
+    // Each parent brings the merge a line that only the other parent lacks.
+    const tree = (await change(await change(dev, 'old.txt', credential), 'tagged.txt', credential)).tree
+    const merged = (await git(repo, ['commit-tree', tree, '-p', tagged.commit, '-p', held.commit, '-m', 'merge'])).trim()
     await git(repo, ['push', 'origin', `${held.commit}:refs/heads/old`])
     // Only the destination has the new tip of the branch.
     const tip = (await git(remote, ['commit-tree', held.tree, '-p', held.commit, '-m', 'moved there'])).trim()
     await git(remote, ['update-ref', 'refs/heads/old', tip])
     await git(repo, ['tag', '-a', '-m', credential, 'local-note', held.commit])
-    await git(repo, ['config', 'push.followTags', 'true'])
+    const settings = ['push.followTags', 'fetch.prune', 'fetch.pruneTags']
+    for (const setting of settings) await git(repo, ['config', setting, 'true'])
     const before = github().prs
     t.after(async () => {
       // The tests after this one count the pull requests.
       setGithub(s => { s.prs = before })
-      await git(repo, ['config', '--unset', 'push.followTags'])
+      for (const setting of settings) await git(repo, ['config', '--unset', setting])
       await git(repo, ['tag', '-d', 'local-note'])
       await git(remote, ['update-ref', '-d', 'refs/heads/old'])
+      await git(remote, ['update-ref', '-d', 'refs/tags/kept'])
     })
     behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`) })
-    const published = await publication((await work.submit({ workflow: 'development', repository: repo, ref: held.commit, task: taskObject('Start from a held commit.') })).work)
+    const published = await publication((await work.submit({ workflow: 'development', repository: repo, ref: merged, task: taskObject('Start from a held commit.') })).work)
     assert.equal(published.publication!.attempts[0]!.outcome, 'opened', published.publication!.attempts[0]!.reason)
     assert.equal(await resolve(remote, 'refs/tags/local-note', 'tree'), undefined, 'the push sends the commits only')
+    assert.equal(await resolve(repo, 'refs/tags/local-note'), held.commit, 'the fetch removes no tag')
     await git(remote, ['update-ref', '-d', `refs/heads/system/${published.id}`])
   })
   await t.test('refuses a credential of an Account that was removed', async () => {
