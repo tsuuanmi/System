@@ -14,6 +14,9 @@ import { vendorFailure } from '../src/vendor-text.ts'
 import { bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
+/** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
+const sandbox = process.platform !== 'darwin'
+const SANDBOXED = { ...BOUND, skip: !sandbox && "the CLI's sandbox needs Linux here" }
 
 interface Seen {
   argv: string[]
@@ -83,7 +86,7 @@ test("a successful Attempt returns one commit by System on the base with the CLI
   assert.deepEqual([worktrees(repo), readFileSync(join(repo, 'README.md'), 'utf8'), git(repo, 'status', '--short')], [1, 'original\n', ''], "the repository's own checkout is untouched")
 })
 
-test('the CLI is given the Task on stdin, none of the Host environment, and settings that confine it to the worktree', BOUND, async (t) => {
+test('the CLI is given the Task on stdin, none of the Host environment, and settings that confine it to the worktree', SANDBOXED, async (t) => {
   const home = scratch(t, 'host-home-')
   const saved = { DSH_HOME: process.env.DSH_HOME, SYSTEM_TEST_CANARY: process.env.SYSTEM_TEST_CANARY, ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY }
   t.after(() => {
@@ -155,7 +158,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
 })
 
-test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the Host homes, the sockets of /tmp and those that programs hold elsewhere", BOUND, async (t) => {
+test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the Host homes, the sockets of /tmp and those that programs hold elsewhere", SANDBOXED, async (t) => {
   const program = await listening(t)
   const opened = await listening(t)
   const store = join(scratch(t), 'store')
@@ -225,7 +228,7 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   assert.ok(homeless.reason!.includes(`commandHome ${commandHome} is not a directory`), homeless.reason)
 })
 
-test("with the sandbox on, the CLI is given a private temporary directory of the Attempt that is gone when the turn ends however it ends, and one that cannot be removed costs the turn nothing", BOUND, async (t) => {
+test("with the sandbox on, the CLI is given a private temporary directory of the Attempt that is gone when the turn ends however it ends, and one that cannot be removed costs the turn nothing", SANDBOXED, async (t) => {
   const { repo, root, subprocess, instructions, worker } = await setup(t, { sandbox: true })
   sharedDirectory(t)
   const [other] = claudeCodeWorkers({ command: fakeClaude, root, sandbox: true }, { subprocess })
@@ -306,7 +309,7 @@ test("with the sandbox on, the CLI is given a private temporary directory of the
 })
 
 for (const digits of [4, 10]) {
-  test(`with the sandbox on, the directory the CLI makes for a user ID of ${digits} digits has a path of 44 bytes at most, or the Attempt fails before the CLI starts`, BOUND, async (t) => {
+  test(`with the sandbox on, the directory the CLI makes for a user ID of ${digits} digits has a path of 44 bytes at most, or the Attempt fails before the CLI starts`, SANDBOXED, async (t) => {
     const most = 44 - '/claude-'.length - digits - '/123456789'.length
     const { repo, subprocess, instructions, seen, out } = await setup(t)
     const uid = sharedDirectory(t, digits).slice('/tmp/claude-'.length)
@@ -641,6 +644,10 @@ test('a mistake in the config of the row is refused with the name of the field',
   assert.throws(make({ root: 'relative' }), /absolute path[^]*root/)
   assert.throws(make({ colour: 'red' }), /colour/)
   assert.throws(make('text'), /config/)
+  t.mock.property(process, 'platform', 'darwin')
+  assert.throws(make({ sandbox: true }), /on macOS a command already runs under sandbox-exec[^]*sandbox/)
+  make({ sandbox: false })()
+  t.mock.restoreAll()
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
   const deps = { subprocess, credentials: { resolve: async () => undefined } }
   const configDir = scratch(t)
@@ -664,7 +671,7 @@ test('a mistake in the config of the row is refused with the name of the field',
 })
 
 test('a text step runs in an empty directory, reads its inputs, returns its text and cleans up', BOUND, async (t) => {
-  const { root, worker, instructions, seen } = await setup(t, { sandbox: true })
+  const { root, worker, instructions, seen } = await setup(t, { sandbox })
   const shared = sharedDirectory(t)
   const run = (plan: Record<string, unknown>) => worker.run({
     work: 'prose', attempt: 'prose.synthesis.1', step: 'synthesis', produces: 'text',
@@ -693,8 +700,8 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   assert.deepEqual(schema.required, ['status', 'reason', 'text'])
   assert.equal(schema.additionalProperties, false)
   assert.equal(Object.hasOwn(schema, '$schema'), false)
-  assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [shared])
-  assert.equal(observed.settings.sandbox.enabled, true)
+  if (sandbox) assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, [shared])
+  assert.equal(observed.settings.sandbox.enabled, sandbox)
   assert.deepEqual(readdirSync(root), [])
 
   const missing = await run({ mode: 'noop' })
@@ -707,7 +714,7 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
 })
 
 test('a text step that names a repository runs in a checkout of its commit, is given the evidence, and throws away what it writes', BOUND, async (t) => {
-  const { repo, root, worker, instructions, seen } = await setup(t, { sandbox: true })
+  const { repo, root, worker, instructions, seen } = await setup(t, { sandbox })
   const shared = sharedDirectory(t)
   const branches = git(repo, 'branch', '--list')
   const request = await makeRequest(repo, { step: 'review', attempt: 'w-2.review.1', produces: 'text', evidence: 'Head you read: the-head\nPull request: #7', instructions: instructions({ mode: 'text', text: 'A review.' }, 'Review it.') })
@@ -721,7 +728,7 @@ test('a text step that names a repository runs in a checkout of its commit, is g
   assert.match(observed.prompt, new RegExp(`git checkout of commit ${request.base.commit}; what you change there is thrown away`))
   assert.match(observed.prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(observed.prompt, /Evidence:\nHead you read: the-head\nPull request: #7/)
-  assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, ['refs', 'HEAD', 'config', 'hooks', 'info'].map((part) => join(repo, '.git', part)).concat(shared), "the repository's git directory is guarded as for a change; what it does not have is not named, because that breaks git")
+  if (sandbox) assert.deepEqual(observed.settings.sandbox.filesystem.denyWrite, ['refs', 'HEAD', 'config', 'hooks', 'info'].map((part) => join(repo, '.git', part)).concat(shared), "the repository's git directory is guarded as for a change; what it does not have is not named, because that breaks git")
   assert.deepEqual([worktrees(repo), git(repo, 'status', '--short', '--untracked-files=all'), git(repo, 'branch', '--list'), existsSync(join(repo, 'discard.txt')), readdirSync(root)], [1, '', branches, false, []])
   assert.equal(git(repo, 'rev-parse', 'HEAD').trim(), request.base.commit)
 })
