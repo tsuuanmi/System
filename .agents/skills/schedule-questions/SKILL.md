@@ -73,7 +73,7 @@ seen in; and, once decided, the Work and pull request.
 | `new` | Not sorted. |
 | `waiting` | A real gap that nothing admits yet under [Add on evidence](../../../docs/requirements/philosophy.md#add-on-evidence). |
 | `propose` | Ready for the operator to decide. |
-| `doing` | The operator answered to do it. |
+| `doing` | The operator answered to do it, or the [findings loop](../../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop) took it under its grant. |
 | `done` | Its evidence was seen after the release, not at the merge. |
 | `closed` | In System already, against a decision, disproved, or set aside by the operator. |
 
