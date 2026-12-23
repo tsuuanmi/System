@@ -626,12 +626,26 @@ A command can write in its scratch directory, so no file there says where the Ho
 Work records, passed by the Work Controller. Without it the directory is removed and no git runs. Git has 30 seconds to
 remove the registration; when it fails or takes longer, that is reported and the rest is removed. The registration goes
 also when the scratch directory is gone. Anything in its place but a directory of the Host's own user, such as a link, is
-left as it is and reported. It is renamed while git runs, because git would delete a checkout behind a link; when
-it cannot be renamed, no git runs and the registration stays.
+left as it is and reported. It is renamed to `system-left-<random>` while git runs, because git would delete a checkout
+behind a link; when it cannot be renamed, no git runs and the registration stays. When it cannot be renamed back, the report
+names the path it stays at. A name that goes, or is taken by something else, while git runs changes no result either.
+
+On Linux the removal holds the scratch directory open and reaches it through `/proc/self/fd`, so where a process puts a link
+in its place meanwhile, what the link leads to keeps its files and modes, but for [the window of git](#known-limits), and
+what the Attempt left is emptied wherever it was moved. **Where the system has no `/proc/self/fd`, as on macOS, the removal goes by the name**: a link that is already there is
+not followed, but one that takes the place of the directory after the removal looked at it is, and files behind it
+can be deleted and their modes changed.
+
+The directory is `system-check-<attempt>` or `system-case-<attempt>`. Where that is longer than the 255 bytes a file name may
+have, the SHA-256 of the Attempt ID stands for the ID: `printf %s <ID> | sha256sum`.
 
 ### Known limits
 
 A process that clears its environment is invisible to the mark; it ends with the process namespace it is in.
+Only the scratch directory itself is held open during its removal: a directory in it is reached by name, so one that a live
+process replaces by a link at the moment it is emptied can still be followed.
+Git goes by the name of the checkout, which the removal looks at for the last time just before git starts: where a live
+process puts a link there after that look and before git is done, git can delete a checkout it finds behind the link.
 A scratch directory is looked for under the system temp directory of the settling Host: one left by a Host with another
 `TMPDIR` stays. Settlement on Linux requires `/proc`; without it the answer is false.
 [macOS](../runtime/README.md#in-place-of-the-namespace-on-macos) has its own. A process that

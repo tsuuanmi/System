@@ -300,6 +300,16 @@ test('a directory its owner may not write costs a good turn nothing: it is remov
   chmodSync(join(inTheWay, '..'), 0o700)
   rmSync(join(root, 'w-1_a-1'), { recursive: true })
 
+  // The reason holds the path as it is, and a name may hold line breaks.
+  const failing = standIn(t, 'chmod', async () => {
+    throw Object.assign(new Error("EIO: i/o error, chmod 'a\n\nname'"), { code: 'EIO' })
+  })
+  await run(shut, { mode: 'noop' })
+  failing()
+  assert.match(said.splice(0).join(''), /^runtime: removing .*: EIO: i\/o error, chmod 'a name'; rm: .*\n$/, 'in one line')
+  chmodSync(join(root, 'w-1_a-1', 'work', 'ro'), 0o700)
+  rmSync(join(root, 'w-1_a-1'), { recursive: true })
+
   // The root keeps its entries, whatever is done to the directory itself.
   const kept = await run(`${shut} && chmod 500 ../..`, { mode: 'edit', criteria })
   write.mock.restore()
