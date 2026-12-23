@@ -1,26 +1,68 @@
 /**
- * A lock of a Host home: an abstract Unix socket named after the lock and the canonical home. Whoever binds the lock
- * `Host` is the Host of that home, whoever binds `Host update` is its one running update, and whoever binds
- * `Host backup` is the one running backup of a home or into a destination;
- * the kernel releases it when the process dies, so no lock file is left behind. Linux only.
+ * A lock of a Host home. Whoever holds `Host` is the Host of that home, whoever holds `Host update` is its one running
+ * update, and whoever holds `Host backup` is the one running backup of a home or into a destination. The kernel
+ * releases it when the process dies. The platform chooses how it is held:
+ *
+ * - Linux: an abstract Unix socket named after the lock and the canonical home, so no lock file exists.
+ * - macOS, which has no abstract sockets: an exclusive flock on a file in the home, one for each name. The file stays
+ *   after the process and blocks nothing. Whoever deletes it by hand while the lock is held defeats the lock: the next
+ *   process locks a new file.
  */
 import { createHash } from 'node:crypto'
-import { realpathSync } from 'node:fs'
+import { closeSync, openSync, realpathSync } from 'node:fs'
 import { createServer } from 'node:net'
+import { join } from 'node:path'
+import { tryLockExclusive } from '@deepseek-ai/node-addon-system/flock'
 
 export class LockHeld extends Error {}
 
-/** Take the lock `name` of `home`, which must exist. Rejects with LockHeld when another process holds it. */
-export async function acquireLock(home: string, name: 'Host' | 'Host update' | 'Host backup'): Promise<{ release(): Promise<void> }> {
-  if (process.platform !== 'linux') throw new Error(`the ${name} lock needs Linux abstract Unix sockets; this is ${process.platform}`)
-  const canonical = realpathSync(home)
+type Name = 'Host' | 'Host update' | 'Host backup'
+interface Lock { release(): Promise<void> }
+/** Take the lock `name` of the canonical home; `undefined` when another holder has it. */
+type Take = (canonical: string, name: Name) => Promise<Lock | undefined>
+
+const slug = (name: Name) => name.replace(' ', '-').toLowerCase()
+
+const abstractSocket: Take = async (canonical, name) => {
   const server = createServer((socket) => socket.destroy())
-  await new Promise<void>((bound, refuse) => {
+  const held = await new Promise<boolean>((bound, refuse) => {
     server.once('error', (error: NodeJS.ErrnoException) => {
-      refuse(error.code === 'EADDRINUSE' ? new LockHeld(`a ${name} is already running on ${canonical}`) : error)
+      if (error.code === 'EADDRINUSE') bound(false)
+      else refuse(error)
     })
     // A NUL byte first makes the name abstract: no file exists.
-    server.listen({ path: `\0system-${name.replace(' ', '-').toLowerCase()}:${createHash('sha256').update(canonical).digest('hex')}` }, bound)
+    server.listen({ path: `\0system-${slug(name)}:${createHash('sha256').update(canonical).digest('hex')}` }, () => bound(true))
   })
-  return { release: () => new Promise<void>((closed) => server.close(() => closed())) }
+  return held ? { release: () => new Promise<void>((closed) => server.close(() => closed())) } : undefined
+}
+
+const fileLock: Take = async (canonical, name) => {
+  // Node opens every file close-on-exec, so no child of the holder keeps the lock.
+  let fd: number | undefined = openSync(join(canonical, `${slug(name)}.lock`), 'a', 0o600)
+  const close = () => {
+    // Once only: the number may name another file by then.
+    if (fd !== undefined) closeSync(fd)
+    fd = undefined
+  }
+  try {
+    await tryLockExclusive(fd)
+  } catch (error) {
+    close()
+    const { code } = error as NodeJS.ErrnoException
+    if (code === 'EAGAIN' || code === 'EWOULDBLOCK') return undefined
+    throw error
+  }
+  return { release: async () => close() }
+}
+
+const TAKE: Partial<Record<NodeJS.Platform, Take>> = { linux: abstractSocket, darwin: fileLock }
+
+/** Take the lock `name` of `home`, which must exist. Rejects with LockHeld when another process holds it. */
+export async function acquireLock(home: string, name: Name, platform: NodeJS.Platform = process.platform): Promise<Lock> {
+  const take = TAKE[platform]
+  if (!take) throw new Error(`the ${name} lock needs Linux or macOS; this is ${platform}`)
+  const canonical = realpathSync(home)
+  const lock = await take(canonical, name)
+  if (!lock) throw new LockHeld(`a ${name} is already running on ${canonical}`)
+  return lock
 }
