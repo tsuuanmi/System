@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, 
 import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { defaultPlatform } from '../src/lock.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
 
@@ -57,7 +58,8 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
     assert.deepEqual(JSON.parse(run.stdout), expected, `${boot} boot`)
   }
   assert.ok(existsSync(join(home, 'state.sqlite')), 'the store is created in the Host home')
-  assert.deepEqual(readdirSync(home).filter((name) => !name.startsWith('state.sqlite')), [], 'a boot writes nothing but the store')
+  const lockFiles = defaultPlatform === 'darwin' ? ['host.lock'] : []
+  assert.deepEqual(readdirSync(home).filter((name) => !name.startsWith('state.sqlite')).sort(), lockFiles, 'a boot writes nothing but the store')
 })
 
 test('the Host home is ~/.system, never the DSH home of the environment', (t) => {

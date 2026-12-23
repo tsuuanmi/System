@@ -260,7 +260,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
 })
 
-test('how the CLI ends decides the Attempt: final blocked and unmet results keep a pinned change, and other failures keep nothing', { timeout: 300_000 }, async (t) => {
+test('how the CLI ends decides the Attempt: final blocked and unmet results and an unavailable Worker keep a pinned change, and other failures keep nothing', { timeout: 300_000 }, async (t) => {
   // What a message says when no HTTP status comes with it. The documented wordings are those of https://code.claude.com/docs/en/errors.
   const said: [ReturnType<typeof vendorFailure>, string[]][] = [
     ['quota', [
@@ -292,6 +292,8 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results keep
     [undefined, [
       'Raise the monthly spend limit in the settings page', 'show "spend limit reached" when the cap is hit', 'fix the credit balance page',
       'Could not update your spend limit: too low', 'You have hit your retry budget', 'add a test for a revoked token',
+      // Codex's words are not Claude Code's.
+      'Selected model is at capacity.',
     ]],
   ]
   for (const [kind, messages] of said) for (const message of messages) assert.equal(vendorFailure(message), kind, message)
@@ -311,8 +313,14 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results keep
   ]
   for (const [mode, reason, unavailable] of ends) {
     const result = await run({ mode, criteria: [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }] })
-    assert.deepEqual([result.status, result.change, result.unavailable], ['failed', undefined, unavailable], mode)
+    assert.deepEqual([result.status, result.unavailable], ['failed', unavailable], mode)
     assert.match(result.reason!, reason, mode)
+    // The `quota` stand-in writes a file before it is cut off; the other modes change nothing.
+    if (mode !== 'quota') assert.equal(result.change, undefined, mode)
+    else {
+      assert.equal(git(repo, 'show', `${result.change!.commit}:half.txt`), 'interrupted edit\n')
+      assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change!.commit}`).trim(), result.change!.commit)
+    }
     assert.ok(result.log !== undefined && result.prompt !== undefined, `${mode}: what the CLI printed and was given is kept`)
   }
   const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }]
@@ -335,7 +343,7 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results keep
     assert.equal(git(repo, 'show', `${result.change.commit}:${file}`), content)
     assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change.commit}`).trim(), result.change.commit)
   }
-  // A CLI that did not end normally was interrupted, whatever it printed: nothing is kept.
+  // A CLI that did not end normally, and did not say it could not work, keeps nothing, whatever it printed.
   const badExit = await run({ mode: 'blocked', criteria, exit: 2 })
   assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
   assert.match(badExit.reason!, /the Worker is blocked: the schema is missing/)
@@ -354,6 +362,17 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results keep
   assert.equal(captureFailed.status, 'failed')
   assert.equal(captureFailed.change, undefined)
   assert.match(captureFailed.reason!, /^the Worker is blocked: needs a decision; could not capture the change:/)
+  const lostRequest = await makeRequest(repo)
+  const lost = await runAttempt({
+    root,
+    request: lostRequest,
+    turn: async () => {
+      lostRequest.base.commit = 'f'.repeat(40)
+      return { failure: 'out of quota', unavailable: 'quota' }
+    },
+  })
+  assert.deepEqual([lost.status, lost.unavailable, lost.change], ['failed', 'quota', undefined], 'a failed capture still lets another Worker take the step')
+  assert.match(lost.reason!, /^out of quota; could not capture the change:/)
   const extra = await run({ mode: 'text', text: 'a text nobody asked for' })
   assert.deepEqual([extra.status, extra.change], ['failed', undefined], 'a change step cannot return text in place of criteria')
   assert.match(extra.reason!, /invalid structured final result/)
@@ -377,7 +396,8 @@ process.exit(child.status ?? 1)
   assert.match(refused.reason!, /exited with status 1: Error: --json-schema is not a valid JSON Schema: no schema with key or ref "https:\/\/json-schema.org\/draft\/2020-12\/schema"/)
   const absent = await claudeCodeWorkers({ command: '/nonexistent/claude', root }, { subprocess })[0]!.run(await makeRequest(repo))
   assert.deepEqual([absent.status, absent.change], ['failed', undefined])
-  assert.match(absent.reason!, /exited with status 127: .*\/nonexistent\/claude: not found/)
+  // The shell of macOS words a missing command differently.
+  assert.match(absent.reason!, process.platform === 'darwin' ? /exited with status 127: .*\/nonexistent\/claude: No such file or directory/ : /exited with status 127: .*\/nonexistent\/claude: not found/)
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'nothing is left of any of them')
 })
 
@@ -419,8 +439,9 @@ test('the time limit fails the Attempt with a reason that says it timed out, and
   assert.ok(limit, 'the time limit of the Attempt is still set while the CLI hangs')
   limit.act()
   const result = await running
-  assert.deepEqual([result.status, result.change], ['failed', undefined])
-  assert.match(result.reason!, /timed out/)
+  assert.equal(result.status, 'failed')
+  assert.match(result.reason!, /^attempt timed out after 1\.8 s$/)
+  assert.equal(git(repo, 'show', `${result.change!.commit}:half.txt`), 'interrupted edit\n')
   assert.deepEqual([runs(root), runs(pids)], [false, false])
   assert.deepEqual(readdirSync(root), [])
 })
@@ -472,6 +493,13 @@ test('a mistake in the config of the row is refused with the name of the field',
   }
   assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
+  const standing = { ...account, configDir, capabilities: ['review.finding'], standby: ['develop.implement'] }
+  const [stand, plain] = claudeCodeWorkers({ accounts: [standing, { ...account, ref: 'claude-code/2', configDir }] }, deps)
+  assert.deepEqual([stand!.capabilities, stand!.standby], [['review.finding'], ['develop.implement']])
+  assert.equal(Object.hasOwn(plain!, 'standby'), false)
+  assert.throws(make({ accounts: [{ ...standing, capabilities: ['develop.implement'] }] }), /claude-code\/1 names develop\.implement in both/)
+  assert.throws(make({ accounts: [{ ...account, configDir, standby: ['develop.implement'] }] }), /claude-code\/1 names develop\.implement in both/)
+  assert.throws(make({ accounts: [{ ...standing, standby: [] }] }), /standby/)
 })
 
 test('a text step runs in an empty directory, reads its inputs, returns its text and cleans up', BOUND, async (t) => {

@@ -276,14 +276,38 @@ function checkedText(text: string): { checked: string; found: Map<string, Set<nu
   let step: string | undefined
   for (const line of text.slice(at < 0 ? text.length : at).split(/\r?\n/)) {
     const header = line.match(blockHeader)
-    if (header) { step = header[1]; continue }
+    if (header) { step = header[1]!; found.set(step, new Set()); continue }
     const listed = line.match(/^- found: \[([^\s\[\]:]+):([0-9]+)\]/)
-    if (step !== undefined && listed?.[1] === step) found.set(step, (found.get(step) ?? new Set<number>()).add(Number(listed[2])))
+    if (step !== undefined && listed?.[1] === step) found.get(step)!.add(Number(listed[2]))
   }
   return { checked: at < 0 ? text : text.slice(0, at), found }
 }
 
-/** Replaces each quotation line that holds only labels by the labelled passages and their addresses. */
+const beforeLastDot = (name: string) => name.includes('.') ? name.slice(0, name.lastIndexOf('.')) : undefined
+
+/**
+ * The checked text a label's name means: the one of that name, or else the only one whose name is the same before its
+ * last dot, or is the label's name before its own last dot.
+ */
+function meant<T>(sources: Map<string, T>, name: string): T | undefined {
+  if (sources.has(name)) return sources.get(name)
+  const stem = beforeLastDot(name)
+  const fits = [...sources.keys()].filter(step => {
+    const own = beforeLastDot(step)
+    return own !== undefined && (own === name || own === stem)
+  })
+  return fits.length === 1 ? sources.get(fits[0]!) : undefined
+}
+
+const listItem = /^\s*(?:[-*+]|[0-9]+[.)])\s+/
+/** A heading, a table row, a quotation or its source, a code fence, or a rule or heading's underline. */
+const notAStatement = /^\s*(?:#{1,6}\s|\||>|Source:|```|~~~|([-=*_])(?:\s*\1){2,}\s*$)/
+
+/**
+ * Replaces each quotation line that holds only labels by the labelled passages and their addresses. When none of the
+ * labels is of a passage listed as found, the lines of the statement above give way to a line that names them; where
+ * what is above is no statement or ends in a colon, it stays and the line stands in place of the labels.
+ */
 export function writeQuotations(input: { text: string }, checkedTexts: { text: string }[]): { text: string } | { reason: string } {
   const sources = new Map<string, { passages: { lines: string[]; address?: string }[]; found: Set<number> }>()
   for (const { text } of checkedTexts) {
@@ -301,8 +325,32 @@ export function writeQuotations(input: { text: string }, checkedTexts: { text: s
     return labels.length && !trimmed.slice(1).replace(labelPattern, '').trim() ? labels as unknown as [string, string, string][] : undefined
   }
   const empty = (line: string) => line.trimStart().startsWith('>') && !line.trimStart().slice(1).trim()
+  const passageOf = ([, step, n]: [string, string, string]) => {
+    const source = meant(sources, step)
+    const passage = source?.found.has(Number(n)) ? source.passages[Number(n) - 1] : undefined
+    return passage?.address ? { lines: passage.lines, address: passage.address } : undefined
+  }
   const out: string[] = []
   let kept = 0
+  const leftOut = new Set<string>()
+  // A line that stands for a statement is not part of a later one.
+  let floor = 0
+  const paragraph = (...block: string[]) => {
+    if (out.length && out.at(-1) !== '') out.push('')
+    out.push(...block)
+  }
+  const leaveOut = (labels: string) => {
+    let end = out.length
+    while (end > floor && (!out[end - 1]!.trim() || empty(out[end - 1]!))) end--
+    let start = end
+    while (start > floor && out[start - 1]!.trim() && !notAStatement.test(out[start - 1]!)) start--
+    if (start === end || /:[*_]*\s*$/.test(out[end - 1]!)) paragraph(`Left out: a passage, as no citation check lists it as found (${labels}).`)
+    else {
+      const prefix = out[start]!.match(listItem)?.[0] ?? out[start]!.match(/^\s*/)![0]
+      out.splice(start, Infinity, `${prefix}Left out: a statement, as no citation check lists its passage as found (${labels}).`)
+    }
+    floor = out.length
+  }
   for (let i = 0; i < lines.length; i++) {
     if (empty(lines[i]!)) {
       let end = i
@@ -312,34 +360,46 @@ export function writeQuotations(input: { text: string }, checkedTexts: { text: s
       i = end - 1
       continue
     }
-    const first = labelsOf(lines[i]!)
-    if (!first) { out.push(lines[i]!); continue }
-    const group = [...first]
-    for (let j = i + 1; j < lines.length; j++) {
-      let k = j
-      while (k < lines.length && empty(lines[k]!)) k++
-      const next = k < lines.length ? labelsOf(lines[k]!) : undefined
-      if (!next) break
-      group.push(...next)
-      i = j = k
+    if (floor && out.length === floor && lines[i]!.trim() && !listItem.test(lines[i]!)) out.push('') // Else it renders as part of the "Left out" line.
+    if (!labelsOf(lines[i]!)) { out.push(lines[i]!); continue }
+    // The label lines from here on, in groups, which blank lines part.
+    const groups: [string, string, string][][] = []
+    let end = i
+    for (let k = i, apart = true; k < lines.length; k++) {
+      const labels = labelsOf(lines[k]!)
+      if (labels) {
+        if (apart) groups.push(labels)
+        else groups.at(-1)!.push(...labels)
+        apart = false
+        end = k
+      } else if (!lines[k]!.trim()) apart = true
+      else if (!empty(lines[k]!)) break
     }
-    const quotations: { lines: string[]; address: string }[] = []
-    kept += group.length
-    for (const [label, step, n] of group) {
-      const source = sources.get(step)
-      const passage = source?.found.has(Number(n)) ? source.passages[Number(n) - 1] : undefined
-      if (!passage?.address) return { reason: `label ${label} is not listed as found in a citation check given to this step` }
-      const last = quotations.at(-1)
-      if (last?.address === passage.address) last.lines.push('>', ...passage.lines)
-      else quotations.push({ lines: [...passage.lines], address: passage.address })
+    const all = groups.flat()
+    for (const label of all) if (!passageOf(label)) leftOut.add(label[0])
+    if (!all.some(passageOf)) leaveOut(all.map(([label]) => label).join(', '))
+    for (const labels of groups) {
+      const passages = labels.flatMap(label => passageOf(label) ?? [])
+      if (!passages.length) continue
+      let quotation: { lines: string[]; address: string } | undefined
+      const write = () => { if (quotation) paragraph(...quotation.lines, '', `Source: ${quotation.address}`) }
+      for (const passage of passages) {
+        kept++
+        if (quotation?.address === passage.address) quotation.lines.push('>', ...passage.lines)
+        else {
+          write()
+          quotation = { lines: [...passage.lines], address: passage.address }
+        }
+      }
+      write()
     }
-    for (const { lines: words, address } of quotations) {
-      if (out.length && out.at(-1) !== '') out.push('')
-      out.push(...words, '', `Source: ${address}`)
-    }
+    i = end
   }
   // A text that keeps none of the passages the checks found rests on nothing they checked: a preamble, or claims without evidence.
   const found = [...sources.values()].reduce((sum, source) => sum + source.found.size, 0)
-  if (kept === 0 && found > 0) return { reason: `the text keeps no passage by its label, although the citation checks given to this step found ${found}` }
+  if (kept === 0 && found > 0) {
+    const named = leftOut.size ? `; left out as not listed as found: ${[...leftOut].join(', ')}` : ''
+    return { reason: `the text keeps no passage by its label, although the citation checks given to this step found ${found}${named}` }
+  }
   return { text: out.join('\n') }
 }

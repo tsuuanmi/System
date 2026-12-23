@@ -20,11 +20,23 @@ only the plugins the Profile names are installed.
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
 | `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
-| `src/lock.ts` | The locks of a home, `Host` (one Host per home), `Host update` (one update per home) and `Host backup` (one backup of a home, and into a destination), held by the kernel and released when the process dies. Linux only. |
+| `src/lock.ts` | The [locks](#locks) of a home: `Host`, `Host update` and `Host backup`. |
+| `src/awake.ts` | Keeps a [Mac awake](#a-mac-stays-awake) while `serve` runs. |
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
 | `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
 | `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
-| `tests/` | `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `service.test.ts` drives launchd's side of an update through stand-in commands and a clock; `readiness.test.ts` covers the report alone; `work.test.ts` is the whole path of a Work through a real `host serve`, and `host backup` on its home. |
+| `tests/` | `awake.test.ts` runs `serve` as if on macOS, with a stand-in for `caffeinate`; `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `lock.test.ts` holds a lock against a second process; `service.test.ts` drives launchd's side of an update through stand-in commands and a clock; `readiness.test.ts` covers the report alone; `layers.test.ts` holds the imports of every package to the [table of layers](../README.md#layers); `work.test.ts` is the whole path of a Work through a real `host serve`, `host backup` on its home, and a Host on the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release). |
+
+## Locks
+
+One Host per home (`Host`), one update per home (`Host update`), and one backup of
+a home and into a destination (`Host backup`). The kernel holds each and releases it
+when the process dies, however it dies; a child of that process does not keep it.
+
+| Platform | The lock |
+| --- | --- |
+| Linux | An abstract Unix socket named after the lock and the canonical home. No file exists. |
+| macOS | An exclusive `flock` on `host.lock`, `host-update.lock` or `host-backup.lock` in the home, or in the destination of a backup; mode 0600. The file stays and blocks nothing. Deleting it by hand while the lock is held defeats the lock: the next process locks a new file. |
 
 ## Rows
 
@@ -90,11 +102,22 @@ the same Work goes on with another Worker, or repeats its Check on the same cand
 A second such interruption of that step fails the Work. A stopping Host records
 outcomes and starts nothing. `host.status` reports `slots`, names `unconfirmed` Attempts and lists `schedules`: their next times, last Works with status and retry flag, and reasons. The Host starts Schedules after all rows are ready; it asks systemd for the next calendar elapse, catches up once after downtime and asks a failed Question once more ([operation](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)).
 
+### A Mac stays awake
+
+On macOS `serve`, and no other command, starts `/usr/bin/caffeinate -i -w <its pid>`,
+which is part of macOS and needs no root. The Mac does not go to idle sleep while
+the Host lives, so Schedules and Works go on when nobody uses it, and it may sleep
+again as soon as the Host has ended, however it ended. The display may sleep. A
+sleep that a person asks for and a closed lid are not held off; a Mac that slept
+fires a missed Schedule once, as on Linux. When `caffeinate` cannot be started or
+ends early, the Host serves all the same and says so once on stderr. On Linux
+nothing is started.
+
 ### Backup
 
 `host backup [--to <directory>] [--keep <n>]`, which the installed launcher runs
 as `system backup`, boots nothing and asks the Host nothing, so it runs whether or
-not one serves. It writes nothing to the Host home; a `--to` inside the home, or
+not one serves. It writes nothing to the Host home but, on macOS, its [lock file](#locks); a `--to` inside the home, or
 one that contains it, is refused.
 
 | Part | Behaviour |
@@ -228,7 +251,7 @@ repository the running code is in, and only `host update` changes them.
 | `bin/system` | The launcher, a small `sh` script that an update takes from the release `current` names: `system mcp` runs the MCP server, `system update`, `system unit` and `system backup` run `host`, and any other command runs the command line, each from that release, with `SYSTEM_HOME` set to this home. |
 
 `host update [--to <rev>]` does these in order, and writes to the Host home nothing
-else (the store, the attachments and `accounts/` are never read or changed):
+else but, on macOS, its [lock file](#locks) (the store, the attachments and `accounts/` are never read or changed):
 
 1. Takes the update lock; a second update exits 3. It does not take the Host lock: the Host serves during an update.
 2. Clones `source/` from the `origin` of the running code when it is missing, then runs `git fetch --prune origin` in it.
