@@ -525,9 +525,11 @@ not its own commit reached the pull request: a repair that failed is still a rep
   for each Account and each week (the window `seven_day`) that ended in the period and up to now: `account` (the
   Worker's ref), `resetsAt` (the last reset time announced for the week), and `percentUsed` and `observedAt` of the
   last reading before the reset. `lost` is 100 less `percentUsed`, in points. In its place `unknown` says that the
-  last reading is more than 6 hours older than the reset. Reset times within an hour of each other name one week. A new
-  reset time read before the old one has passed means the week was reset early: the week ends then, `resetEarlyBy` is
-  the time of that reading, and no loss is counted. An Account of which no week is known has one entry, whatever the
+  last reading is more than 6 hours older than the reset. Reset times within an hour of each other name one week. A later
+  reset time after a reading of 0 percent, read before the old one had passed, is the same week that has not started (a
+  provider that starts a week at its first use moves the reset time until then): the old time gives no entry and no
+  loss. Any other new reset time read before the old one has passed means the week was reset early: the week ends then,
+  `resetEarlyBy` is the time of that reading, and no loss is counted. An Account of which no week is known has one entry, whatever the
   period, with `account` and `unknown`: its provider gives no quota reading, none of it is kept, none names the reset of
   a week, or the kept readings cannot be read.
   It cannot tell what one Attempt cost, because several run at once and the operator uses the same Accounts; what was

@@ -8,16 +8,20 @@ import { quota, type Quota, type Result } from '@system/api'
 import { hashDomain } from '@system/artifacts'
 import { z } from 'zod'
 
-const readingSchema = z.object({ ref: z.string(), observedAt: z.string(), windows: quota.shape.windows, attempt: z.string().optional() })
+/** A field a later release added is left out here, not refused: one record that is refused closes the whole store. */
+const storedWindows = z.record(z.string(), quota.shape.windows.valueType.strip())
+const readingSchema = z.object({ ref: z.string(), observedAt: z.string(), windows: storedWindows, attempt: z.string().optional() })
 export type Reading = z.infer<typeof readingSchema>
 
 const domainSpec = defineDomain({ name: 'system_quota', version: 1, tables: { readings: domainTable<string, Reading>(readingSchema) } })
 
 /** How long a reading is kept, by the time it was observed. */
 const KEPT_MS = 90 * 24 * 3600_000
+/** Looking for readings to drop copies them all, so it is not done at each reading kept. */
+const DROP_EVERY_MS = 24 * 3600_000
 
 export interface Readings {
-  /** Keep a reading of an Account, once, and drop those observed more than 90 days ago. Returns at once. */
+  /** Keep a reading of an Account, once. At the first and then once a day, drop those observed more than 90 days ago. Returns at once. */
   keep(ref: string, reading: Quota, attempt?: string): void
   /** Every reading kept, or why they cannot be read. */
   all(): Reading[] | string
@@ -39,13 +43,16 @@ export async function openReadings(storage: DomainFacility): Promise<Readings> {
   const table = domain.table('readings')
   /** One at a time, so that a reading learned twice finds the first. */
   let queue: Promise<unknown> = Promise.resolve()
+  let droppedAt = -Infinity
   return {
     keep(ref, { observedAt, windows }, attempt) {
       queue = queue.then(async () => {
         const oldest = Date.now() - KEPT_MS
         const key = hashDomain('system.quota/v1', [ref, observedAt])
         if (Date.parse(observedAt) >= oldest && !table.get(key)) await table.put(key, { ref, observedAt, windows, ...(attempt === undefined ? {} : { attempt }) })
+        if (Date.now() - droppedAt < DROP_EVERY_MS) return
         await table.deleteMany([...table.entries()].filter(([, reading]) => !(Date.parse(reading.observedAt) >= oldest)).map(([old]) => old))
+        droppedAt = Date.now()
       }).catch((error: unknown) => complain(`a quota reading of ${ref} could not be kept`, error))
     },
     all: () => [...table.entries()].map(([, reading]) => reading),
@@ -85,6 +92,11 @@ function weeksOfOne(readings: Reading[]): { last: Announced; early?: string }[] 
     const last = { resetsAt: window.resetsAt, percentUsed: window.percentUsed, observedAt }
     const week = weeks.at(-1)
     if (week && Math.abs(reset - Date.parse(week.last.resetsAt)) <= SAME_WEEK_MS) {
+      week.last = last
+      continue
+    }
+    // Nothing used and a later reset before the old one passed: a week that starts at its first use has not started.
+    if (week && week.last.percentUsed === 0 && reset > Date.parse(week.last.resetsAt) && Date.parse(observedAt) < Date.parse(week.last.resetsAt)) {
       week.last = last
       continue
     }

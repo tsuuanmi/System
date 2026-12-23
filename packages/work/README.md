@@ -751,8 +751,10 @@ Attempts in the records that ended overloaded less than 10 minutes ago, by the W
 The Host keeps every reading routing learns, from the result of an Attempt and from asking an Account, in the storage
 domain `system_quota`: the Account's ref, `observedAt`, the windows with their resets, and the Attempt that gave it
 when one did. The window `limit` that routing makes up for an Account that failed out of quota is not a reading. A
-reading is stored once, by ref and `observedAt`, and kept for 90 days from `observedAt`: older ones are dropped when
-the next is kept. No Attempt waits for this, and a reading that cannot be kept, or a domain that cannot be opened, is
+reading is stored once, by ref and `observedAt`, and kept for 90 days from `observedAt`. Older ones are dropped at the
+first reading kept after the Host starts, and after that at the first one kept a day or more after the last drop, so
+one can stay past the 90 days until then. A field of a stored reading that this release does not know is ignored and
+does not stop the domain from opening. No Attempt waits for this, and a reading that cannot be kept, or a domain that cannot be opened, is
 said on the Host's stderr and fails nothing. The Work record holds no reading, so a release without the domain opens
 the same home and leaves the domain alone. Routing does not read the kept readings.
 [The report](../../docs/operations/work-and-clients.md#read-the-report) says what they tell of each week.

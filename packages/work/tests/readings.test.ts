@@ -12,6 +12,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
 import { defineDomain, domainTable, type DomainFacility } from '@deepseek-ai/dsh-storage-domain'
 import { operations, type Quota } from '@system/api'
+import { z } from 'zod'
 import type { Worker, WorkService } from '../src/index.ts'
 import { openReadings, weeksOf, type Reading } from '../src/readings.ts'
 import { recordSchema } from '../src/record.ts'
@@ -60,8 +61,10 @@ test('a reading of a Worker result and one of an asked Account are in the report
     account('silent/1', { run: async () => ({ status: 'failed', reason: 'out of quota', unavailable: 'quota' }) }),
     account('carried/1', { run: async () => ({ status: 'succeeded', text: 'An idea.', quota: carried }) }),
   ]
+  let host: Context
   const start = async (): Promise<WorkService> => {
-    const work = (await site.start()).get('work')!
+    host = await site.start()
+    const work = host.get('work')!
     for (const worker of workers()) work.registerWorker(worker)
     work.rowsMounted()
     return work
@@ -82,6 +85,11 @@ test('a reading of a Worker result and one of an asked Account are in the report
     { account: 'carried/1', resetsAt: carried.windows.seven_day!.resetsAt, percentUsed: 40, observedAt: carried.observedAt, lost: 60 },
     { account: 'silent/1', unknown: 'its provider gives no quota reading' },
   ])
+  // The row that stops alone closes its domain: the Host still runs, and the domain can be opened again.
+  await [...host!.loader.entries()].find((entry) => entry.options.id === 'work')!.update({ disabled: true })
+  const reopened = await openReadings(host!.storageDomain)
+  assert.ok(Array.isArray(reopened.all()), String(reopened.all()))
+  await reopened.close()
   await site.stop()
 
   // The way back: the release before declares the two domains below, and opens them on this home.
@@ -117,7 +125,40 @@ test('a reading is stored once, and one observed more than 90 days ago is gone a
   second.keep('b/1', old)
   await second.close()
   await site.stop()
-  assert.deepEqual((await open()).all(), [{ ref: 'a/1', ...next }])
+
+  // A later release stores a field this one does not know, in the reading and in a window of it.
+  const later = week(30, 0, -48)
+  const { storageDomain } = await site.start(withoutWork)
+  const domain = await storageDomain.open(defineDomain({ name: 'system_quota', version: 1, tables: { readings: domainTable<string, object>(z.looseObject({})) } }))
+  await domain.table('readings').put('later', { ref: 'c/1', observedAt: later.observedAt, plan: 'new', windows: { seven_day: { ...later.windows.seven_day, model: 'new' } } })
+  await domain.close()
+  await site.stop()
+  const third = await open()
+  assert.deepEqual(third.all(), [{ ref: 'a/1', ...next }, { ref: 'c/1', ...later }])
+  await third.close()
+
+  // The old ones are looked for once a day, not at each reading kept. In memory, so that closing only waits for the queue.
+  const stored = new Map<string, Reading>()
+  let scans = 0
+  const counted = await openReadings({ open: async () => ({
+    table: () => ({
+      get: (key: string) => stored.get(key),
+      put: async (key: string, reading: Reading) => void stored.set(key, reading),
+      entries: () => (scans++, [...stored]),
+      deleteMany: async (keys: string[]) => keys.forEach((key) => stored.delete(key)),
+    }),
+    close: async () => {},
+  }) } as unknown as DomainFacility)
+  const aging = week(10, 89.5 * 24, 0)
+  counted.keep('a/1', aging)
+  counted.keep('a/1', week(20, 0, -24))
+  await counted.close()
+  assert.deepEqual([stored.size, scans], [2, 1])
+  t.mock.timers.tick(24 * HOUR)
+  counted.keep('a/1', week(30, 0, -24))
+  await counted.close()
+  assert.ok(![...stored.values()].some((reading) => reading.observedAt === aging.observedAt))
+  assert.equal(stored.size, 2)
 })
 
 test('readings that cannot be opened or written fail nothing, and the report says why it has none', async (t) => {
@@ -149,6 +190,15 @@ test('a week lost what the last reading before its reset left: unknown when that
     read('early/1', at(9), 90, at(12)),
     read('early/1', at(10), 2, at(17)),
     read('early/1', at(16, '18:00:00'), 30, at(17)),
+    // A week not started: nothing is used, and the reset time moves forward with each reading until the first use.
+    read('fresh/1', at(1, '11:00:00'), 0, at(8, '11:00:00')),
+    read('fresh/1', at(2, '11:00:00'), 0, at(9, '11:00:00')),
+    read('fresh/1', at(3, '11:00:00'), 0, at(10, '11:00:00')),
+    read('fresh/1', at(4), 5, at(10, '20:00:00')),
+    read('fresh/1', at(10, '19:00:00'), 60, at(10, '20:00:00')),
+    // Reset early after use, to a time only two hours later.
+    read('gap/1', at(21), 40, at(23, '12:00:00')),
+    read('gap/1', at(22), 1, at(23, '14:00:00')),
     { ref: 'hours/1', observedAt: at(9), windows: { five_hour: { percentUsed: 10, resetsAt: at(9, '01:00:00') } } },
   ]
   const accounts = [{ ref: 'drifting/1', asks: true }, { ref: 'new/1', asks: true }, { ref: 'silent/1', asks: false }]
@@ -163,6 +213,8 @@ test('a week lost what the last reading before its reset left: unknown when that
     { account: 'drifting/1', resetsAt: at(17), percentUsed: 80, observedAt: at(16, '17:59:59'), unknown: 'the last reading is more than 6 hours older than the reset' },
     { account: 'early/1', resetsAt: at(12), percentUsed: 90, observedAt: at(9), resetEarlyBy: at(10) },
     { account: 'early/1', resetsAt: at(17), percentUsed: 30, observedAt: at(16, '18:00:00'), lost: 70 },
+    { account: 'fresh/1', resetsAt: at(10, '20:00:00'), percentUsed: 60, observedAt: at(10, '19:00:00'), lost: 40 },
+    { account: 'gap/1', resetsAt: at(23, '12:00:00'), percentUsed: 40, observedAt: at(21), resetEarlyBy: at(22) },
     ...none,
   ])
   // A week is of the period it ended in: an early reset ends it when it is seen.
