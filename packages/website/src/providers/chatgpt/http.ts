@@ -53,7 +53,7 @@ export async function chatgptSession(o: Login): Promise<{ token: string; email?:
   const text = await response.text()
   if (/text\/html/i.test(response.headers.get('content-type') ?? '') || text.trimStart().startsWith('<')) throw challenge()
   let session: { accessToken?: string; user?: { email?: string } }
-  try { session = JSON.parse(text) } catch { throw challenge() }
+  try { session = JSON.parse(text) } catch { throw noAnswer('the website returned no readable session') }
   if (!session?.accessToken) throw challenge()
   return { token: session.accessToken, ...(session.user?.email ? { email: session.user.email } : {}) }
 }
@@ -80,7 +80,8 @@ export async function chatgptTurn(
   if (reqRes.status !== 200) { await reqRes.body?.cancel(); throw statusError(reqRes.status) }
   let requirements: { token?: string; proofofwork?: { required?: boolean; seed?: string; difficulty?: string } }
   const answered = await reqRes.text()
-  try { requirements = JSON.parse(answered) } catch { throw challenge() }
+  if (answered.trimStart().startsWith('<')) throw challenge()
+  try { requirements = JSON.parse(answered) } catch { throw noAnswer('the website returned no readable requirements') }
   if (!requirements.token) throw noAnswer('the website returned no requirements token')
   const pow = requirements.proofofwork
   if (pow?.required !== false && !(pow?.seed && /^[0-9a-f]+$/.test(pow.difficulty ?? '')))

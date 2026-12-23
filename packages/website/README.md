@@ -217,7 +217,7 @@ Cancellation aborts the in-flight HTTP request and returns `cancelled`; the
 Attempt time limit aborts it and returns `failed`. Neither repeats the turn.
 A failed turn ends the Attempt, and why it failed says what happens to the step, in every row:
 
-- **`signed-out`**: missing cookies, 401/403, a Gemini token answer that is no XSRF token (empty, beginning with `<`,
+- **`signed-out`**: missing cookies, 401/403, a redirect, a Gemini token answer that is no XSRF token (empty, beginning with `<`,
   holding a line break or longer than 512 characters) and an HTML or Cloudflare (`cf-mitigated`) challenge. A person
   must sign in again.
 - **`quota`**: HTTP 429 (but for a connection [Muse](#muse) refuses) and a usage-limit error.
