@@ -528,8 +528,8 @@ An unknown or wrong field is refused with its name. An Account:
 | `maxConcurrentAttempts` | the row's value (`1` when unset) | Concurrent Attempts for this Account, a whole number of at least 1. Attempts share its login directory (`CODEX_HOME`); a quota read can run beside them when the Account is not full. A value above 1 is not yet tried: the login renews its refresh token there. This is a known limit, not a restriction enforced by the row. |
 
 Sign in once, per Account: `CODEX_HOME=<home> codex login --device-auth`. A home with
-no `auth.json` fails the Attempt as `signed-out` before the CLI is started. Nothing of
-`auth.json` is read by System.
+no `auth.json` fails the Attempt as `signed-out` before the CLI is started. System
+reads what is in `auth.json` only for `secrets()`, above.
 
 One run: `codex exec --json --ephemeral --skip-git-repo-check --ignore-user-config
 --disable apps --disable plugins [-m <model>] <sandbox> -C <worktree> --output-schema <schema.json> -o <result.json> -`,
