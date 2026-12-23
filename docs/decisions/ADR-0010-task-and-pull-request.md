@@ -40,7 +40,11 @@ them before it builds its own.
 - **A Task exists only as the pinned request of a Work**
   ([ADR-0002](ADR-0002-pin-work-and-evidence.md)). There is no Item and no Claim,
   and the Host stores no plan: what was not submitted is in the [Plan](../../PLAN.md)
-  and in a Coordinator's notes. The Task of a Work never changes. A changed
+  and in a Coordinator's notes. The work list of a Project, `TODO.yml`, is a file of
+  those notes: the Host reads it, changes it only on a Coordinator's call
+  (`todo.add`, `todo.change`) and keeps no copy of it. People and sessions may edit
+  it by hand, and the state of an item is derived at each call and never written.
+  The Task of a Work never changes. A changed
   intent is a new Task and a new Work.
 - **One Task carries a whole step of the Plan** unless there is a reason. A
   further Task comes from what a review or a real run found. Cutting a step into
@@ -222,6 +226,9 @@ System's MCP tools yet, and it never gets the operation that submits a Work.
 
 ## Changes
 
+- 2026-12-23: the Host changes the work list in the notes on a Coordinator's call, so
+  that no session needs to know the form of the file and two at once lose nothing. It
+  stays one file and no second ledger.
 - 2026-12-23: the whole Check of a candidate is the Host's and the join with `dev` is CI's;
   a Worker, a reviewer and a Coordinator run only what their step needs, and a review
   after a repair reads the repair, once the reviews the merge rule asks for have read the

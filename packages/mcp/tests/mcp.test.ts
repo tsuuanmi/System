@@ -15,6 +15,8 @@ const base = { repository: '/repo', commit: SHA, tree: SHA }
 const handlers: Handlers = {
   status: () => { throw new ApiError('refused', 'not asked here') },
   'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
+  'todo.add': () => { throw new ApiError('refused', 'not asked here') },
+  'todo.change': () => { throw new ApiError('refused', 'not asked here') },
   'work.submit': () => ({ work: 'work:1', status: 'running', base, key: 'k', duplicate: false }),
   'work.show': ({ work }) => {
     throw new ApiError('not_found', `no Work ${work}`)
@@ -82,6 +84,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   const c = await connect(t, await withHost(t), ['--read-only'])
   assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
   assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|account_list/, 'no line sends the session to a tool it does not have')
+  assert.match(c.initialized.instructions, /asks how System is doing, call status first/)
   const { tools } = (await c.rpc('tools/list')).result
   assert.deepEqual(
     tools.map((tool: any) => tool.name).sort(),

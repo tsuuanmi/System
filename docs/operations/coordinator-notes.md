@@ -30,7 +30,8 @@ Two files stand beside them:
 
 - **`TODO.yml`** is the one list of the work, in order of priority, in
   [a form the Host reads](#the-list-of-the-work). Change it when work appears or
-  changes its place. `HANDOFF.md` points to it and does not repeat it.
+  changes its place, by [one call](#change-the-list). `HANDOFF.md` points to it
+  and does not repeat it.
 - **`HANDOFF-history.md`** takes the older entries. When `HANDOFF.md` grows past
   about a page, move them there. A new session need not read it, so an answer of
   the operator that still holds, such as a refused workspace or Account, stays in
@@ -40,7 +41,13 @@ Of `HANDOFF.md` the Host reads one part: [`status`](../../packages/api/README.md
 shows a Coordinator the text under `## Asked of the operator`, up to 1,500 bytes
 and less with more than three Projects, as what waits for the operator. Keep the
 heading as it is in the [template](#templates), also when nothing is asked, and put
-what is still open first. Without it `status` says that the notes do not tell.
+what matters most first. Without it `status` says that the notes do not tell.
+
+Whoever asks the operator writes the line under that heading, in the turn of the
+question. Whoever receives the answer records it
+[where it belongs](work-and-clients.md#record-an-operators-answer) and removes the
+line, in the same turn; an answer that belongs in `HANDOFF.md` goes under
+`## Answered`. When the last line goes, write "- Nothing." there.
 
 The rules for all the notes:
 
@@ -63,7 +70,8 @@ The rules for all the notes:
 
 `TODO.yml` says what the work is, and [`status`](../../packages/api/README.md#the-status)
 says how each item stands: its state follows from its Works and pull requests, so
-nobody writes one. The Host reads the file at each call and never writes it.
+nobody writes one. The Host reads the file at each call, keeps no copy, and writes
+it only when a Coordinator [asks for a change](#change-the-list).
 
 | Field of an item | Holds |
 | --- | --- |
@@ -86,14 +94,14 @@ that begins with a mark such as `[` or `@`.
 the key `<item id>/<n>`, where `<n>` is a number (`--key status/1`), when it is in
 `works`, or when it repairs or reviews a Work of the item. A pull request, when a
 Work of the item other than a review published or repairs it, or when it is in
-`pulls`. An item with a repair has also the later repairs and the reviews of the
+`pulls`. An item with a repair has also the later repairs and later reviews of the
 same change.
 
 **The states**, the first that fits:
 
 | State | When |
 | --- | --- |
-| done | None of its Works runs and none of its pull requests is open, and `done` is set. Or, without `more`, it has pull requests, all are merged, and its last Work did not fail or stay unpublished after the last merge. |
+| done | None of its Works runs and none of its pull requests is open, and `done` is set. Or, without `more`, none of its Works runs, it has pull requests, all are merged, and its last Work did not fail or stay unpublished after the last merge. |
 | waiting | `waiting` is set. |
 | in progress | One of its Works runs, one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
 | to do | Everything else. |
@@ -111,6 +119,32 @@ An item is shown for 7 days after its last merge or the start (UTC) of its `done
 date, whichever is later (with a `done` date, also after its last Work failed or was
 not published), and then only counted. Remove it from the file when you no longer want
 it counted.
+
+### Change the list
+
+`todo_add` and `todo_change` ([what they take](../../packages/api/README.md#the-operations-of-the-work-list))
+change one item in one call; `system help todo add` lists the flags.
+
+```sh
+system todo add --project <name> --id csv-export --title "Exports open in a spreadsheet" --when now
+system todo change --project <name> --id csv-export --waiting "Which separator?"
+system todo change --project <name> --id csv-export --waiting "" --before <another id>
+system todo change --project <name> --id csv-export --remove true
+```
+
+- The file must be there: without any work it is the line `items: []`
+  ([Begin in a project](#begin-in-a-project)).
+- Everything that is not of the item stays byte for byte, except an empty line beside
+  its place, and an edit by hand made before the call is kept.
+- A comment directly above an item and no farther in than its `-` is of that item, as is
+  one directly under it that is farther in: it moves and is deleted with it. Leave an empty line around
+  a comment that is of several. One inside an item is lost with the field it stands in,
+  when that is changed; in an item in braces, `{ ... }`, all are, when any field is.
+- A call cannot change a list whose items are written in brackets, `[{ ... }]`, and
+  refuses a change that would break an item, as where one uses the anchor of
+  another. It says so; change that by hand.
+- The Host runs no git in its home. Commit the file as the other notes, where the
+  home is [under version control](setup.md#keep-the-host-home-under-version-control).
 
 ## Which directory
 
@@ -175,7 +209,10 @@ Repository: <its `origin` URL without any login, else the first path of `git wor
 - <branch or pull request at its head commit, or Work ID>: <what it waits for>
 
 ## Asked of the operator
-- <date, time, zone>: <the question> - <their words, or "no answer yet">
+- <date, time, zone>: <the question>
+
+## Answered
+- <date, time, zone>: <the question> - <their words>
 
 ## Next step
 <the one thing to do first>
@@ -252,10 +289,11 @@ items:
    ```
 
    The lines reach other sessions through the repository: commit them on a branch
-   and merge it to the default branch, by a pull request or, in an approved
-   repository, a `development` Work. A session on another worktree or branch may
-   not see them yet, so before adding them it checks the default branch and the
-   open pull requests.
+   and bring it to the branch the repository's pull requests target, by a pull
+   request or, in an approved repository, a `development` Work, and ask the
+   operator before the merge. A session on another worktree or branch may not see
+   them yet, so before adding them it checks that branch and the open pull
+   requests.
 
 4. **Check each client you use** ([below](#clients)), and
    [connect it](setup.md#connect-a-coordinator) to the Host.
@@ -269,7 +307,7 @@ read them.
 | --- | --- | --- |
 | Claude Code | It [reads `AGENTS.md`](https://code.claude.com/docs/en/memory.md#agents-md) from version 2.1.277, by default only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` is in the working directory or above it. Where there is one, or an older version, put the line `@AGENTS.md` in a `CLAUDE.md`. | On 2026-12-22 a 2.1.354 session in System's repository had the text of `AGENTS.md` in its instructions through such a `CLAUDE.md`. Reading `AGENTS.md` without one is not tried. |
 | Antigravity | It [loads `AGENTS.md`](https://antigravity.google/docs/rules) of the workspace folder and of its parents up to the repository root. | Antigravity CLI 1.6.1 [has loaded it](setup.md#connect-a-coordinator). |
-| Codex | It [reads `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md) from the project root down to the working directory; an `AGENTS.override.md` in a directory is read in its place. | Codex CLI 0.171.0 and 0.179.0 on 2026-12-22, [set up as a Coordinator](setup.md#connect-a-coordinator): a read-only permission profile, apps and plugins disabled so that connected apps do not act outside the sandbox, and `~/.codex/AGENTS.md` naming the skill, never a link in `~/.agents/skills`. A login shared with a [Codex Account](setup.md#a-codex-account) is linked, not copied; both then share its quota, and a logout in one signs out the other. In `codex exec`, tools that need approval, such as `work_submit`, are refused; without `gh`, which the sandbox blocks, the session cannot inspect or merge a pull request. Reading a repository's lines is not tried. |
+| Codex | It [reads `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md) from the project root down to the working directory; an `AGENTS.override.md` in a directory is read in its place. | Codex CLI 0.171.0 and 0.179.0 on 2026-12-22, [set up as a Coordinator](setup.md#connect-a-coordinator): a read-only permission profile, apps and plugins disabled so that connected apps do not act outside the sandbox, and `~/.codex/AGENTS.md` naming the skill, never a link in `~/.agents/skills`. Writing the notes from a session with that profile has not been tried. A login shared with a [Codex Account](setup.md#a-codex-account) is linked, not copied; both then share its quota, and a logout in one signs out the other. In `codex exec`, tools that need approval, such as `work_submit`, are refused; without `gh`, which the sandbox blocks, the session cannot inspect or merge a pull request. Reading a repository's lines is not tried. |
 | A Claude Project | Put the lines in its [project instructions](https://code.claude.com/docs/en/claude-projects.md), and have the work that needs the notes [run as a thread on the Host's computer](https://code.claude.com/docs/en/claude-projects.md#run-a-thread-on-your-own-computer): a cloud thread runs elsewhere. What such a thread needs and may do is below. | Not tried. |
 
 A thread of a Claude Project
