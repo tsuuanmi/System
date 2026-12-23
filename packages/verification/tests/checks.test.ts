@@ -421,8 +421,7 @@ test('a Check that signals its own group and ignores that signal goes on to its 
     if (platform === 'darwin') asOnMac(t)
     for (const signal of ['TERM', 'HUP']) {
       // The command outlasts what is left to it after an abort on macOS, 0.8 s with this grace.
-      // On Linux it waits first: `timeout` ends at once, with 128 and the signal, when that arrives before it has noted its child.
-      const result = await runner({ sandbox }, { platform, graceMs: 1_000 }).run(request(trees[0]!, check(`trap '' ${signal}; ${platform === 'linux' ? 'sleep 1; ' : ''}kill -${signal} 0; sleep 2; echo after; exit 0`)))
+      const result = await runner({ sandbox }, { platform, graceMs: 1_000 }).run(request(trees[0]!, check(`trap '' ${signal}; kill -${signal} 0; sleep 2; echo after; exit 0`)))
       assert.deepEqual([result.exitCode, result.timedOut, result.stdout], [0, false, 'after\n'], `${signal} on ${platform}, sandbox ${sandbox}`)
     }
   }
@@ -486,6 +485,21 @@ test("a Check's command starts only when `timeout` has noted it, so a signal to 
     const result = await runner({ sandbox }).run(request(trees[0]!, check(command), undefined, `a-slow-${i}`))
     assert.deepEqual([result.exitCode, result.timedOut, result.stdout, result.stderr], [3, false, `after\n/bin/sh -c ${command}\n`, ''], `${signal}, sandbox ${sandbox}`)
   }))
+})
+
+test('a Check starts at once where the state of `timeout` cannot be read', { skip: onlyLinux }, async (t) => {
+  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const path = process.env.PATH
+  const bin = mkdtempSync(join(tmp, 'unread-'))
+  // What grep answers for a file it cannot read.
+  writeFileSync(join(bin, 'grep'), '#!/bin/sh\nexit 2\n', { mode: 0o755 })
+  process.env.PATH = `${bin}:${path}`
+  t.after(() => {
+    process.env.PATH = path
+    rmSync(bin, { recursive: true, force: true })
+  })
+  const result = await runner({ sandbox: false }).run(request(trees[0]!, { ...check('echo ran; exit 3'), timeoutSeconds: 5 }))
+  assert.deepEqual([result.exitCode, result.stdout], [3, 'ran\n'])
 })
 
 test('macOS: an abort ends a Check that ignores the interrupt before its group is killed, also while its output is waited for', async (t) => {
