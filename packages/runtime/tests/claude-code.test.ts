@@ -8,6 +8,7 @@ import { test, type TestContext } from 'node:test'
 import type { Worker } from '@system/work'
 import { runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
+import { vendorFailure } from '../src/vendor-text.ts'
 import { bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 30_000 }
@@ -259,6 +260,40 @@ test("an Account signs the CLI in with its own token and config directory, keeps
 })
 
 test('how the CLI ends decides the Attempt: final blocked and unmet results keep a pinned change, and other failures keep nothing', { timeout: 60_000 }, async (t) => {
+  // What a message says when no HTTP status comes with it. The documented wordings are those of https://code.claude.com/docs/en/errors.
+  const said: [ReturnType<typeof vendorFailure>, string[]][] = [
+    ['quota', [
+      'rate limit', 'rate_limit_error', 'Too Many Requests', 'status 429', 'usage limit', 'out of credits', 'quota exceeded',
+      'You\'ve hit your limit', 'You\'ve hit your weekly limit · resets 2am', 'RESOURCE_EXHAUSTED', 'You have exhausted your capacity',
+      'You\'ve hit your monthly spend limit · raise it at https://claude.ai/settings/usage',
+      'You\'ve hit your individual spend limit · ask your admin for a higher limit',
+      'You\'ve hit your org\'s monthly spend limit · visit https://claude.ai/admin-settings/usage to raise it',
+      'You\'ve hit your channel\'s monthly spend limit', 'You\'ve hit your team\'s shared budget',
+      'Credit balance is too low', 'Credit balance too low · Add funds: https://platform.claude.com/settings/billing',
+      'Usage credits ran out before the response was finished.', 'Out of usage credits · waiting for auto-reload',
+      'spend limit reached · resets Dec 1', 'API Error: 429 spend limit reached', 'This request exceeds your group\'s budget.',
+      'Usage is paused for your organization',
+    ]],
+    ['signed-out', [
+      'authentication failed', 'Authentication required · Sign in again to continue', 'Not logged in', 'not signed in', 'Please run /login',
+      'Invalid API key', 'OAuth token has expired', 'authentication_error', '401 Unauthorized', 'Please log out and sign in again.',
+      'Your refresh token was revoked',
+      'Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.', 'OAuth token revoked',
+      'OAuth access token has expired', 'Failed to authenticate: OAuth session expired and could not be refreshed',
+      'Failed to authenticate: this login reached its time limit', 'Failed to authenticate: your claude.ai login expired',
+      'Login expired · Sign in again to continue', 'Anthropic profile login expired · Re-authenticate your Anthropic profile',
+      'Your account does not have access to Claude. Please login again or contact your administrator.',
+      'Your account is on hold and can\'t use Claude Code.', 'Your ANTHROPIC_API_KEY belongs to a disabled organization',
+      'API Error: 400 This organization has been disabled.', 'Your organization has disabled API key authentication',
+      'Your organization has disabled Claude subscription access for Claude Code', 'Could not resolve authentication method.',
+    ]],
+    // A limit that a Task speaks of, or a change of a limit that was refused, says nothing about the login.
+    [undefined, [
+      'Raise the monthly spend limit in the settings page', 'show "spend limit reached" when the cap is hit', 'fix the credit balance page',
+      'Could not update your spend limit: too low', 'You have hit your retry budget', 'add a test for a revoked token',
+    ]],
+  ]
+  for (const [kind, messages] of said) for (const message of messages) assert.equal(vendorFailure(message), kind, message)
   const { repo, root, worker, instructions } = await setup(t)
   const run = async (plan: Record<string, unknown>) => worker.run(await makeRequest(repo, { instructions: instructions(plan) }))
   const base = (await makeRequest(repo)).base.commit
