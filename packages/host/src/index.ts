@@ -1,4 +1,6 @@
 /** What a Host reports about itself: the state of every row of the composition the Loader mounted. */
+import type { Result } from '@system/api'
+
 export type RowState = 'mounted' | 'disabled' | 'not mounted'
 
 export interface Row {
@@ -15,13 +17,22 @@ export interface Readiness {
   rows: Row[]
 }
 
-/** The part of the Loader (cordis-plugin-loader) the report reads. */
+/** The part of the Loader (cordis-plugin-loader) the reports read. `effectiveConfig` is what the running plugin was given. */
+interface Entry {
+  disabled: boolean
+  fiber?: { state: number; effectiveConfig?: unknown }
+  subtree?: unknown
+  options: { id: string; name: string; group?: boolean | null }
+}
+
 export interface LoaderView {
-  entries(): Iterable<{ disabled: boolean; fiber?: { state: number }; subtree?: unknown; options: { id: string; name: string; group?: boolean | null } }>
+  entries(): Iterable<Entry>
 }
 
 /** `FiberState.ACTIVE` of @deepseek-ai/cordis, a const enum that type stripping cannot import. */
 const ACTIVE = 2
+
+const stateOf = (entry: Entry): RowState => (entry.disabled ? 'disabled' : entry.fiber?.state === ACTIVE ? 'mounted' : 'not mounted')
 
 /**
  * Every row of the effective composition, in the Loader's order. A group, and the include that reads the Profile file,
@@ -31,8 +42,24 @@ export function readiness(loader: LoaderView | undefined): Readiness {
   const rows: Row[] = []
   for (const entry of loader?.entries() ?? []) {
     if (entry.options.group || entry.subtree) continue
-    const state: RowState = entry.disabled ? 'disabled' : entry.fiber?.state === ACTIVE ? 'mounted' : 'not mounted'
-    rows.push({ id: entry.options.id, name: entry.options.name, state })
+    rows.push({ id: entry.options.id, name: entry.options.name, state: stateOf(entry) })
   }
   return { ready: rows.length > 0 && rows.every((row) => row.state !== 'not mounted'), rows }
+}
+
+type Sandboxes = Result<'status'>['host']['sandbox']
+
+/** The rows with a `sandbox` setting, and the plugin that gives it its meaning: each refuses a value that is no boolean, and is off without one. */
+const SANDBOXED: Record<keyof Sandboxes, string> = { 'claude-code': '@system/runtime/claude-code', codex: '@system/runtime/codex', checks: '@system/verification/checks' }
+
+/** Whether each mounted row of these runs with its sandbox on, whatever the settings file says by now. */
+export function sandboxes(loader: LoaderView | undefined): Sandboxes {
+  const told: Sandboxes = {}
+  for (const [id, plugin] of Object.entries(SANDBOXED) as [keyof Sandboxes, string][]) {
+    const entry = [...loader?.entries() ?? []].find(({ options }) => options.id === id)
+    if (!entry || stateOf(entry) !== 'mounted') continue
+    const config = entry.fiber!.effectiveConfig as { sandbox?: boolean } | null | undefined
+    told[id] = entry.options.name !== plugin ? 'unknown' : config?.sandbox ? 'on' : 'off'
+  }
+  return told
 }

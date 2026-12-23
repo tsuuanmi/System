@@ -1173,7 +1173,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
 
   // `status` names an Account whose probe said signed out until a later probe or Attempt of it succeeds, also once its state has expired.
   const signedOut = async () => {
-    const host = { home, root: home, readiness: { ready: true, rows: [] }, settings: { pendingRestart: [] }, schedules: [], work }
+    const host = { home, root: home, readiness: { ready: true, rows: [] }, sandbox: {}, settings: { pendingRestart: [] }, schedules: [], work }
     return [work.workers().find((one) => one.ref === 'probed/1')!.state, (await status(host, 24)).operator.signedOut.items.map(({ account, since }) => [account, since])]
   }
   answer = { unavailable: 'signed-out' }

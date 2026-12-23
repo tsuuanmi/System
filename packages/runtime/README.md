@@ -409,29 +409,9 @@ reference](https://code.claude.com/docs/en/settings-reference) and the strings o
 
 The tests of this repository listen on Unix sockets and loopback ports, start bubblewrap, write
 `/var/tmp` (`verification`) and, where the Check runner has its own sandbox off, write in `HOME`.
-This config opens that and no more:
+The [setup guide](../../docs/operations/setup.md#turn-the-sandbox-on-or-off) has the config that opens that.
 
-```yaml
-- id: claude-code
-  name: '@system/runtime/claude-code'
-  config:
-    sandbox: true
-    root: /tmp/sw
-    allowLocalSockets: true
-    allowNestedNamespaces: true
-    allowWrite: [/var/tmp]
-    commandHome: /home/me/system-worker
-- id: codex
-  name: '@system/runtime/codex'
-  config:
-    sandbox: true
-    root: /tmp/sw
-    allowLocalSockets: true
-    allowWrite: [/var/tmp]
-    commandHome: /home/me/system-worker
-```
-
-Each row keeps its `accounts` and other fields. Make the home once, under your own home and not
+Make the home that `commandHome` names once, under your own home and not
 under `/var/tmp`, where a test of `verification` finds it unhidden. Name a package store in it,
 and fill it, with the pinned pnpm, by one install in a checkout of this repository that has no
 `node_modules`:
@@ -459,7 +439,8 @@ HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
   leaves there, such as a changed package, runs in the next one's sandbox. Use it for nothing else.
 
 A real Claude Code 2.1.354 Worker on its own Host, under full machine load, 2026-12-22,
-with the options above, the default root and the CLI's own choice of temporary directory:
+with `sandbox: true`, `allowLocalSockets: true`, `allowNestedNamespaces: true`, `allowWrite: [/var/tmp]`,
+`commandHome`, the default root and the CLI's own choice of temporary directory:
 `corepack pnpm install --frozen-lockfile` used the named store, downloaded nothing and exited 0
 in 2 s; `node --test 'packages/*/tests/*.test.ts'` reported 374 pass, 0 fail and 1 skipped
 (the opt-in real-CLI test), in 363 s. Commands had the command home as `HOME` and no login
@@ -528,8 +509,18 @@ not say where it is, or one with a line break in its path, which the scan cannot
 escape that scan. The CLI itself
 and its Read and Edit tools are not in the sandbox.
 
-**Not tried with a real CLI**: a Codex turn under the permission profile that `allowLocalSockets` selects (its sandbox alone
-[was](#seen-with-the-real-cli-1)), `commandHome` and this repository's tests. Qualify them on a Host of its own before relying on them.
+Seen on a scratch Host, 2026-12-23, each with `allowLocalSockets` and `commandHome`. In every turn the probes of
+the Host home, the login, the home, `/etc`, `/opt` and the Docker sockets were refused:
+
+| CLI | Turns | What passed |
+| --- | --- | --- |
+| Codex CLI 0.171.0, the login inside the Host home, `root` under `/tmp` | `development` | An offline install, `codex.test.ts` (8 of 8) and the typecheck |
+| Claude Code 2.1.354, the settings of the setup guide | `development`, `review` and `investigate` | The install, the typecheck and the named tests; in the `development` turn the whole suite too (502 pass) |
+
+The whole suite does not pass in the Codex sandbox: 94 tests failed with a `root` in `/tmp`, where a store cannot sync
+its hidden parent directory, and 18 with one in `/var/tmp`, most of them for a path too long for a socket.
+
+**Not tried with a real CLI**: a `review` or an `investigate` turn of Codex. Its sandbox arguments do not depend on the step.
 
 ### Seen with the real CLI
 
@@ -620,7 +611,8 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 
 Not verified: that the env file removes the token itself and not only a stand-in
 variable, the wording of a five-hour limit (the weekly one was seen),
-`allowedDomains` with a real domain in the real CLI, macOS.
+`allowedDomains` with a real domain in the real CLI (set in the runs of 2026-12-23, whose install passed from a
+filled store: no download was seen), macOS.
 
 ## The Codex row
 
