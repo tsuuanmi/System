@@ -1132,7 +1132,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   answer = over
   minutes(10)
   assert.equal((await routed()).state, 'over')
-  for (const [still, resets] of [[over, () => nextWeek], [{}, () => nextWeek], [{ unavailable: 'quota' }, () => new Date(Date.now() + 5 * 60 * 60_000).toISOString()]] as const) {
+  for (const [still, resets] of [[over, () => nextWeek], [{}, () => nextWeek], [{ unavailable: 'quota' }, () => nextWeek]] as const) {
     answer = still
     minutes(30)
     const stays = { worker: 'fake/2', state: 'over', until: resets() }
@@ -1140,7 +1140,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
     assert.deepEqual(await routed(), { asked: 0, ...stays }, `not asked twice: ${JSON.stringify(still)}`)
   }
 
-  // The window made up for that last answer is asked about after thirty minutes too, and a reset that comes sooner is not waited past.
+  // A reset that comes sooner is not waited past.
   const soon = new Date(Date.now() + 35 * 60_000).toISOString()
   answer = { quota: reading(90, soon) }
   minutes(30)
@@ -1255,9 +1255,12 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   const inMs = (ms: number) => new Date(Date.now() + ms).toISOString()
   const reading = (percentUsed: number, resetsAt?: string) => ({ observedAt: inMs(0), windows: { five_hour: { percentUsed, ...(resetsAt === undefined ? {} : { resetsAt }) } } })
   const quotas: Record<string, ReturnType<typeof reading>> = {}
+  /** What a Worker answers instead of its reading while it is set, and how often each was asked. */
+  const outs: Record<string, Awaited<ReturnType<NonNullable<Worker['quota']>>> | undefined> = {}
+  const asks: Record<string, number> = {}
   const port = (ref: string, quota: ReturnType<typeof reading>, concurrency = 1, capabilities = ['develop.implement']) => {
     quotas[ref] = quota
-    return work.registerWorker({ ref, runtime: 'fake', concurrency, capabilities, quota: async () => ({ quota: quotas[ref]! }), run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })) })
+    return work.registerWorker({ ref, runtime: 'fake', concurrency, capabilities, quota: async () => { asks[ref] = (asks[ref] ?? 0) + 1; return outs[ref] ?? { quota: quotas[ref]! } }, run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })) })
   }
   const attempts = (view: WorkView) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.unavailable])
   /** The Work once it says it waits for this; one that ended instead fails here with its reason. */
@@ -1400,11 +1403,90 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   } finally { free() }
   remove.forEach((one) => one())
 
-  // Out of quota with a reset that has passed says nothing of when the Account is back: it is not asked again at once.
+  // Out of quota with a reset that has passed: the Account rests, and neither this Work nor the next fails at once. The
+  // first is given to it once more and no third time.
   remove = [port('passed/1', reading(5))]
   behave.worker = async () => ({ status: 'failed', reason: 'out of quota', unavailable: 'quota', quota: reading(100, inMs(0)) })
-  const spent = await finished((await submit()).work)
-  assert.deepEqual([spent.reason, attempts(spent)], ['step implement failed: no Worker is left for develop.implement: passed/1 (out of quota)', [['passed/1', 'quota']]])
+  const spent = (await submit()).work
+  await waitsFor(spent, 'passed/1', inMs(10 * 60_000))
+  // Admitted a minute later, so that the first Work has the first turn.
+  minutes(1)
+  const next = (await submit()).work
+  await waitsFor(next, 'passed/1', inMs(9 * 60_000))
+  minutes(9)
+  wakeLane()
+  const failed = await finished(spent)
+  assert.deepEqual([failed.reason, attempts(failed)], ['step implement failed: no Worker is left for develop.implement: passed/1 (out of quota)', [['passed/1', 'quota'], ['passed/1', 'quota']]])
+  await waitsFor(next, 'passed/1', inMs(10 * 60_000))
+  behave.worker = succeed
+  minutes(10)
+  wakeLane()
+  assert.deepEqual(attempts(await finished(next)), [['passed/1', undefined]])
+  remove.forEach((one) => one())
+
+  // Out of quota without a return, asked before the known one: that one stands. At that time the service still names it:
+  // the Account rests, and so again until the hour is over.
+  for (const lags of [false, true]) {
+    const known = inMs(50 * 60_000)
+    remove = [port('kept/1', reading(90, known))]
+    asks['kept/1'] = 0
+    const { work: id } = await submit()
+    await waitsFor(id, 'kept/1', known)
+    outs['kept/1'] = { unavailable: 'quota' }
+    minutes(31)
+    wakeLane()
+    await until(() => asks['kept/1'] === 2)
+    await waitsFor(id, 'kept/1', known)
+    outs['kept/1'] = lags ? { unavailable: 'quota', quota: reading(100, known) } : undefined
+    quotas['kept/1'] = reading(5)
+    minutes(19)
+    wakeLane()
+    if (lags) {
+      const rest = inMs(10 * 60_000)
+      await waitsFor(id, 'kept/1', rest)
+      minutes(10)
+      wakeLane()
+      assert.equal((await finished(id)).reason, `step implement failed: no Worker is left for develop.implement: kept/1 (resting until ${inMs(10 * 60_000)})`)
+      outs['kept/1'] = undefined
+      minutes(10)
+      assert.deepEqual(attempts(await finished((await submit()).work)), [['kept/1', undefined]])
+    } else assert.deepEqual(attempts(await finished(id)), [['kept/1', undefined]])
+    remove.forEach((one) => one())
+  }
+
+  // So does the return one Attempt named, when another of the same Account ends out of quota without one.
+  const shared = inMs(40 * 60_000)
+  const ends = [Promise.withResolvers<WorkerResult>(), Promise.withResolvers<WorkerResult>()]
+  let begun = 0
+  behave.worker = () => ends[begun++]!.promise
+  remove = [port('shared/1', reading(5), 2)]
+  try {
+    const pair = [(await submit()).work]
+    await until(() => begun === 1)
+    pair.push((await submit()).work)
+    await until(() => begun === 2)
+    ends[0]!.resolve({ status: 'failed', reason: 'out of quota', unavailable: 'quota', quota: reading(100, shared) })
+    await waitsFor(pair[0]!, 'shared/1', shared)
+    ends[1]!.resolve({ status: 'failed', reason: 'out of quota', unavailable: 'quota' })
+    await waitsFor(pair[1]!, 'shared/1', shared)
+    behave.worker = succeed
+    minutes(40)
+    wakeLane()
+    for (const id of pair) assert.deepEqual(attempts(await finished(id)), [['shared/1', 'quota'], ['shared/1', undefined]])
+  } finally { ends.forEach(({ resolve }) => resolve({ status: 'failed', reason: 'the test is over' })) }
+  remove.forEach((one) => one())
+
+  // Asked for its quota, an overloaded service rests as well, and is not asked again before the rest ends. The second
+  // answer is a reading, so a controller that asks at once does not ask without end here.
+  let questions = 0
+  remove = [work.registerWorker({ ref: 'mute/1', runtime: 'fake', capabilities: ['develop.implement'], quota: async () => ++questions === 1 ? { unavailable: 'overloaded' } : { quota: reading(5) }, run: async (request) => ({ ...await succeed(request, 'mute/1'), report }) })]
+  const silent = (await submit()).work
+  await waitsFor(silent, 'mute/1', inMs(10 * 60_000))
+  await new Promise((done) => setTimeout(done, 20))
+  assert.equal(questions, 1, 'the passes after the answer ask nothing')
+  minutes(10)
+  wakeLane()
+  assert.deepEqual([attempts(await finished(silent)), questions], [[['mute/1', undefined]], 2])
   remove.forEach((one) => one())
 
   // Asking takes time, and a lane of a pool waits for nobody: one back while another is asked still gets it.

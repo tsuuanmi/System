@@ -103,13 +103,13 @@ export const SETTLE_INTERVAL_MS = 1_000
 export const QUOTA_TTL_MS = 10 * 60_000
 /** How long what routing learned about a Worker over the ceiling is fresh: a provider can give quota back before the reset it announced, and asking can cost a small prompt. */
 const OVER_TTL_MS = 30 * 60_000
-/** How long a Worker whose service answered overloaded takes no step. */
+/** How long a Worker takes no step after its service answered overloaded, or out of quota until a time that has passed. */
 const REST_MS = 10 * 60_000
 /** How long after a step became ready it may still wait for a Worker that is known to be back. */
 const RETURN_MS = 60 * 60_000
 /** The longest delay a Node timer keeps; it fires at once for a longer one. */
 const TIMER_MAX_MS = 2 ** 31 - 1
-/** When an Account failed as out of quota and gave no reading with a window at the ceiling: its window is taken as full for this long. */
+/** When an Account is out of quota and neither its answer nor what is known names a window at the ceiling: its window is taken as full for this long. */
 const QUOTA_FALLBACK_RESET_MS = 5 * 60 * 60_000
 
 /** The most of a Memory that reaches a Worker. */
@@ -249,7 +249,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   /** What routing last learned of each Worker, by its ref, and when. In memory: a restart asks every Worker afresh. */
   const known = new Map<string, { reading?: Quota; signedOut: boolean; at: number }>()
-  /** Until when each Worker rests after an overloaded answer, in milliseconds since the epoch. */
+  /** Until when each Worker rests, in milliseconds since the epoch. */
   const rests = new Map<string, number>()
   const used = new Map<string, number>()
   let turn = 0
@@ -396,18 +396,29 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (next) nextReturn = Math.min(nextReturn, next.at)
   }
 
-  /** An Account out of quota is over, whatever its reading said. A full window that has already reset does not say until when. */
+  const rest = (ref: string, from: number): void => { rests.set(ref, Math.max(rests.get(ref) ?? 0, from + REST_MS)) }
+  /**
+   * An Account out of quota is over until the full window its answer names resets, else until the one already known does.
+   * One whose answer names only a full window that has reset rests: its service lags behind. With neither, a window is made up.
+   */
   const learnOut = (ref: string, reading: Quota | undefined): void => {
     const at = Date.now()
-    const own = countingWindows(reading, at).some((window) => window.percentUsed >= ceiling) ? reading : undefined
-    const fallback: Quota = { observedAt: new Date(at).toISOString(), windows: { limit: { percentUsed: 100, resetsAt: new Date(at + QUOTA_FALLBACK_RESET_MS).toISOString() } } }
-    known.set(ref, { reading: own ?? fallback, signedOut: false, at })
+    const full = (window: { percentUsed: number }) => window.percentUsed >= ceiling
+    const before = known.get(ref)?.reading
+    let learned = countingWindows(reading, at).some(full) ? reading
+      : countingWindows(before, at).some((window) => full(window) && window.resetsAt !== undefined) ? before : undefined
+    if (learned === undefined && reading !== undefined && Object.values(reading.windows).some(full)) {
+      rest(ref, at)
+      learned = reading
+    }
+    learned ??= { observedAt: new Date(at).toISOString(), windows: { limit: { percentUsed: 100, resetsAt: new Date(at + QUOTA_FALLBACK_RESET_MS).toISOString() } } }
+    known.set(ref, { reading: learned, signedOut: false, at })
   }
   const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }): void => {
     const before = known.get(ref)
     // An overloaded service says nothing of the Account: the Worker rests, and its reading stands.
     if (found.unavailable === 'overloaded') {
-      rests.set(ref, Math.max(rests.get(ref) ?? 0, Date.now() + REST_MS))
+      rest(ref, Date.now())
       if (found.quota !== undefined) known.set(ref, { ...before, reading: found.quota, signedOut: before?.signedOut ?? false, at: Date.now() })
       return
     }
@@ -420,10 +431,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     known.set(ref, { ...(reading === undefined ? {} : { reading }), signedOut: false, at: Date.now() })
   }
 
-  /** Ask each Worker that can say how much quota is used and whose knowledge is stale at `now`, all at once. Whether any was asked. */
+  /** Ask each Worker that can say how much quota is used, does not rest and whose knowledge is stale at `now`, all at once. Whether any was asked. */
   const refresh = async (list: readonly Worker[], now: number): Promise<boolean> => {
     const stale = list.filter((worker) => {
-      if (!worker.quota) return false
+      if (!worker.quota || (rests.get(worker.ref) ?? 0) > now) return false
       const entry = known.get(worker.ref)
       if (!entry) return true
       // The state its knowledge gave when it was learned: a window that has reset since then no longer counts as over now.
@@ -748,7 +759,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             const { state, until } = states[member.ref]!
             if (state === 'over') return `${member.ref} (over the ${ceiling}% ceiling${until === undefined ? '' : ` until ${until}`})`
             if (state === 'signed-out') return `${member.ref} (signed out)`
-            if (state === 'resting') return `${member.ref} (resting after an overloaded answer until ${until})`
+            if (state === 'resting') return `${member.ref} (resting until ${until})`
             return `${member.ref} (${said?.status === 'lost' || said?.status === 'cancelled' ? 'stopped with the Host' : said ? 'failed' : state})`
           })
           const left = `no Worker is left for ${move.capabilities.join(', ')}: ${each.join(', ')}`
@@ -1326,7 +1337,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     if (event.type !== 'observed' || event.unavailable !== 'overloaded') continue
     const ended = Date.parse(event.at)
     const worker = stateOf(record).view.steps.find(step => step.id === event.step)!.attempts.find(attempt => attempt.id === event.attempt)!.worker
-    if (worker !== undefined && ended <= Date.now() && ended + REST_MS > Date.now()) rests.set(worker, Math.max(rests.get(worker) ?? 0, ended + REST_MS))
+    if (worker !== undefined && ended <= Date.now() && ended + REST_MS > Date.now()) rest(worker, ended)
   }
   ctx.provide('work', service)
   for (const [, record] of table.entries()) {

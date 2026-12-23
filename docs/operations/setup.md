@@ -305,7 +305,7 @@ for the first one that is [back within the hour](../../packages/work/README.md#w
    `settings.reason`. Removing the last Account of the `claude-code` row puts its
    Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
-   asked, `over` the quota ceiling until a time, `resting` after an overloaded answer, or `signed-out`) and the share
+   asked, `over` the quota ceiling until a time, `resting` for 10 minutes, or `signed-out`) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
    its `standard` model.
 
