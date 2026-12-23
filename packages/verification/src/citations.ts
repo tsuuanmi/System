@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto'
 import dns from 'node:dns/promises'
 import { Agent, request } from 'undici'
 import { BlockList, isIP } from 'node:net'
+import { MIMEType } from 'node:util'
 import { convert } from 'html-to-text'
 
 interface Quotation { passages: string[]; plainPassages?: string[]; address?: string }
@@ -103,6 +104,40 @@ function pageText(body: string): string {
     limits: { maxInputLength: pageSizeLimit },
   }).replace(/\s+/g, ' ').trim()
 }
+function charsetOf(type: string): string {
+  try { return new MIMEType(type).params.get('charset') ?? '' } catch { return '' }
+}
+/** The labels the `meta` elements of the HTML declare, in order. */
+function metaCharsets(html: string): string[] {
+  const labels: string[] = []
+  convert(html, {
+    baseElements: { selectors: ['meta'], returnDomByDefault: false },
+    selectors: [{ selector: 'meta', format: 'charset' }],
+    formatters: { charset: ({ attribs }) => {
+      labels.push(attribs.charset ?? (attribs['http-equiv']?.toLowerCase() === 'content-type' ? charsetOf(attribs.content ?? '') : ''))
+    } },
+  })
+  return labels
+}
+function decoderFor(labels: string[]): TextDecoder | undefined {
+  for (const label of labels) try { return new TextDecoder(label, { ignoreBOM: true }) } catch { /* A label nobody knows. */ }
+  return undefined
+}
+function decodePage(bytes: Buffer, contentType: string, html: boolean): string {
+  // A declaration can only help: it is not asked about a page that reads as UTF-8.
+  const utf8 = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)
+  // A U+FFFD that is in the bytes is no error.
+  let balance = bytes.toString('latin1').split('\xef\xbf\xbd').length - 1
+  for (const [character] of utf8.matchAll(/[^\x00-\x7f]/g)) balance += character === '\ufffd' ? -1 : 1
+  if (balance >= 0) return utf8
+  let decoder = decoderFor([charsetOf(contentType)])
+  if (!decoder && html) {
+    decoder = decoderFor(metaCharsets(bytes.subarray(0, 1024).toString('latin1')))
+    // Bytes that spell out a `meta` element are not UTF-16.
+    if (decoder?.encoding.startsWith('utf-16')) return utf8
+  }
+  return decoder ? decoder.decode(bytes) : utf8
+}
 function normalize(text: string): string {
   return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[\s`*|[\]]/g, '')
 }
@@ -140,7 +175,9 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           response.body.destroy()
           return { reason: `HTTP ${response.statusCode}` }
         }
-        const type = String(response.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
+        // A repeated header arrives as one value, its values joined by commas; the first governs.
+        const contentType = String(response.headers['content-type'] ?? '').match(/^(?:"(?:\\.|[^"\\])*"?|[^,"])*/)![0]
+        const type = contentType.split(';')[0]!.trim().toLowerCase()
         if (!(type.startsWith('text/') || type === 'application/json' || /^application\/[\w.+-]+\+json$/.test(type))) {
           response.body.destroy()
           return { reason: 'not text' }
@@ -154,7 +191,7 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           if (size > pageSizeLimit) { response.body.destroy(); return { reason: 'page too large' } }
           chunks.push(Buffer.from(chunk))
         }
-        const body = Buffer.concat(chunks).toString('utf8')
+        const body = decodePage(Buffer.concat(chunks), contentType, type === 'text/html')
         const text = type === 'text/html' ? pageText(body) : body.replace(/\s+/g, ' ').trim()
         // The length is tested first: a pattern never runs on a long string.
         if (type === 'text/html' && text.length <= 300 && (
