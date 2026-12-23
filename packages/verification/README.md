@@ -275,10 +275,12 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 The runner chooses by platform how a Check is held to its limit (`Platform` in `src/checks.ts`). On macOS the script
 uses `perl` in place of `timeout`, besides `sh`, `cat`, `rm`, `kill`, `mkfifo` and `mktemp`. As on Linux, the Check's
 process group gets an interrupt at the limit, what still holds the output 10 s after the command ended is killed, the
-output and a status the command gave by itself are kept, and an abort is passed on as an interrupt. It differs in two
+output and a status the command gave by itself are kept, and an abort is passed on as an interrupt. It differs in three
 points:
 
 - A command that ignores the interrupt is killed after 10 s and has status 124: it is `timedOut`.
+- A signal the Check sends to its own process group starts no clock. On Linux `timeout` takes a HUP, INT or TERM for its
+  own end, passes it on and kills the command 10 s later.
 - After an abort, what ignores the interrupt is killed after 4 s, within the 5 s the subprocess service gives the script,
   because no namespace is counted on to end it.
 

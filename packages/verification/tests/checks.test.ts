@@ -218,6 +218,8 @@ function macRunner(t: TestContext, deps: { killAfterMs: number; graceMs?: number
     holdInScope(command: string): void {
       state.scoped = command
     },
+    /** Whether the watcher runs: the command and its limit have ended, and the output is waited for. */
+    draining: () => spawnPgrep(`^/usr/bin/perl -e select.*${own}`) !== '',
     assertNoProcessLeft,
     assertNothingLeft(when: string): void {
       assert.equal(state.ended, true, `${when}: the run ended by itself`)
@@ -226,15 +228,21 @@ function macRunner(t: TestContext, deps: { killAfterMs: number; graceMs?: number
   }
 }
 
+/** Followed by a command: the Check's own process becomes it, in a group of its own, and takes neither INT nor TERM. */
+const leaveGroup = `exec perl -e 'setpgrp(0, 0); $SIG{INT} = $SIG{TERM} = "IGNORE"; exec @ARGV'`
+
 test('macOS: a Check past its limit is interrupted, then killed after the grace, and keeps its output, also when its wrapper dies first', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const mac = macRunner(t, { killAfterMs: 2_000 })
+  t.after(() => void endedAll(nap(6)))
   // The name, the command, its output, and whether something holds the output until the grace has passed.
   const cases: [string, string, string, boolean][] = [
     // Takes the interrupt and goes on: only the kill ends it.
     ['ignores the interrupt', `trap 'echo interrupted' INT; echo begun; while :; do ${nap(6)}; done`, 'begun\ninterrupted\n', true],
     // The wrapper dies at the interrupt; what it started prints its summary afterwards, and then stays.
     ['a wrapper dies first', `/bin/sh -c 'trap "sleep 0.5; echo summary; ${nap(6)}" INT; echo begun; while :; do sleep 0.1; done' & wait`, 'begun\nsummary\n', true],
+    // It is out of reach of a kill of the group, and ignores the interrupt: only a kill of the command itself ends it.
+    ['leaves the group', `echo begun; ${leaveGroup} ${nap(6)}`, 'begun\n', true],
     // Nothing waits for it, so only the last kill of the group ends it.
     ['a background command without output', `${nap(6)} >/dev/null 2>&1 & echo begun; ${nap(6)}`, 'begun\n', false],
   ]
@@ -279,20 +287,36 @@ test('macOS: a Check that ends by itself reports its status, also 124 and 137, a
   }
 })
 
+test('a Check that signals its own group and ignores that signal goes on to its own end', async (t) => {
+  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  for (const { platform, sandbox } of RUNS) {
+    if (platform === 'darwin') asOnMac(t)
+    for (const signal of ['TERM', 'HUP']) {
+      // The command outlasts what is left to it after an abort on macOS, 0.8 s with this grace.
+      const result = await runner({ sandbox }, { platform, graceMs: 1_000 }).run(request(trees[0]!, check(`trap '' ${signal}; kill -${signal} 0; sleep 2; echo after; exit 0`)))
+      assert.deepEqual([result.exitCode, result.timedOut, result.stdout], [0, false, 'after\n'], `${signal} on ${platform}, sandbox ${sandbox}`)
+    }
+  }
+})
+
 test('macOS: an abort ends a Check that ignores the interrupt before its group is killed, also while its output is waited for', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const mac = macRunner(t, { killAfterMs: 30_000, graceMs: 2_000 })
-  const cases: [string, string, number][] = [
-    ['during the command', `trap '' INT TERM; ${nap(5)} & ${nap(5)}`, 120],
+  t.after(() => void endedAll(nap(5)))
+  const interrupted = join(tmp, 'interrupted')
+  // The name, the command, its limit, and the moment of the abort.
+  const cases: [string, string, number, () => boolean][] = [
+    ['during the command', `trap '' INT TERM; ${nap(5)} & ${nap(5)}`, 120, () => running(nap(5)) === 2],
+    ['a command that left the group', `${leaveGroup} ${nap(5)}`, 120, () => running(nap(5)) === 1],
+    // The limit has passed, and its kill would come long after the grace of the abort.
+    ['between the limit and its kill', `exec perl -e '$SIG{TERM} = "IGNORE"; $SIG{INT} = sub { open F, ">", $ARGV[0] }; sleep 1 while 1' ${interrupted} '${nap(5)}'`, 1, () => existsSync(interrupted)],
     // The limit ended the command, and the runner waits for what ignores the interrupt in the background.
-    ['during the drain', `${nap(5)} & ${nap(5)}`, 3],
+    ['during the drain', `${nap(5)} & ${nap(5)}`, 3, mac.draining],
   ]
-  for (const [name, command, limit] of cases) {
+  for (const [name, command, limit, reached] of cases) {
     const controller = new AbortController()
     const pending = mac.runner.run(request(trees[0]!, check(command, limit), controller.signal))
-    while (running(nap(5)) < 2) await delay(20, undefined, { signal: t.signal })
-    // One sleep is left once the limit has ended the other.
-    if (limit < 120) while (running(nap(5)) !== 1) await delay(20, undefined, { signal: t.signal })
+    while (!reached()) await delay(20, undefined, { signal: t.signal })
     controller.abort()
     await assert.rejects(pending, (error: Error) => error.name === 'AbortError')
     assert.equal(spawnPgrep(nap(5)), '', name)

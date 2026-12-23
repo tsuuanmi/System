@@ -141,65 +141,56 @@ exit "$rc"
 /**
  * The limit on macOS, which has no `timeout`: `$1` kill and `$5` the kill after an abort in seconds, `$2` limit, `$3` run.
  * It leads a process group of its own, and the Check is in it. At the limit the group gets an interrupt, and if the
- * command is still there after `<kill>` seconds the whole group is killed: the status is 124 either way
- * once the limit has passed. Otherwise it is the Check's own, 128 and the number for a signal. The file `$aborted`, or a
- * TERM to this process, interrupts the group too, and its kill comes sooner: the subprocess service kills the script's
- * shell after its own grace, and that does not reach this group.
+ * command is still there after `<kill>` seconds it is killed with the whole group: the status is 124 either way
+ * once the limit has passed. Otherwise it is the Check's own, 128 and the number for a signal. The file `$aborted`
+ * interrupts the group too, and its kill comes sooner: the subprocess service kills the script's shell after its own
+ * grace, and that does not reach this group. The command is signalled by its process ID besides, because it may have left
+ * the group; only the loop signals it, so never after it was reaped.
  *
- * The abort of the script is that file and not a signal, and the command is waited for by polling: a signal to a process
- * that is just starting can be lost, one taken by the forked shell's trap before `perl` replaces it, or one that `perl`
- * holds back until its next step when that step is a wait that blocks. A file stays until it is seen. No single quote may
- * stand in it.
+ * The abort is that file and not a signal: a signal says nothing of who sent it, and the Check may signal its own group.
+ * So this process ignores HUP, INT and TERM, and the command starts with their defaults. A signal to a process that is
+ * just starting can also be lost, and a file stays until it is seen. No single quote may stand in it.
  */
 const LIMIT = `use Time::HiRes qw(alarm);
 use POSIX ":sys_wait_h";
 my ($kill, $limit, $run, $abort, $aborted) = @ARGV;
 my $shell = getpgrp;
+my ($late, $told, $seen, $due);
+$SIG{HUP} = $SIG{INT} = $SIG{TERM} = "IGNORE";
+$SIG{ALRM} = sub { $due = 1 };
 setpgrp(0, 0);
-my ($pid, $late, $told, $seen);
-my $send = sub {
-  my $signal = shift;
-  local $SIG{$signal} = "IGNORE";
-  kill $signal, $pid;
-  kill "-$signal", $$;
-};
-$SIG{ALRM} = sub {
-  if (!$told) {
-    $late = $told = 1;
-    $send->("INT");
-    alarm $kill;
-  } else {
-    # This process leaves the group it kills, and reports what it then reaps.
-    setpgrp(0, $shell);
-    kill "-KILL", $$;
-  }
-};
-my $stop = sub { $told = 1; $send->("INT"); alarm $abort };
-for my $signal ("HUP", "INT", "TERM") {
-  $SIG{$signal} = sub { exit 143 unless $pid; $stop->() };
-}
-exit 143 if -e $aborted;
 alarm $limit;
-defined($pid = fork) or exit 125;
+defined(my $pid = fork) or exit 125;
 if (!$pid) {
-  $SIG{INT} = $SIG{QUIT} = "DEFAULT";
+  $SIG{HUP} = $SIG{INT} = $SIG{QUIT} = $SIG{TERM} = "DEFAULT";
   exec "/bin/sh", "-c", $run;
   exit 126;
 }
+my $send = sub { kill $_[0], $pid; kill "-$_[0]", $$ };
+my $interrupt = sub { $told = 1; $send->("INT"); alarm $_[0]; $due = 0 };
 until (waitpid($pid, WNOHANG) == $pid) {
-  if (!$seen && -e $aborted) { $seen = 1; $stop->() }
+  # First, so that the command has its own signals back before an interrupt.
   select(undef, undef, undef, 0.05);
+  if (!$seen && -e $aborted) {
+    $seen = 1;
+    $interrupt->($abort);
+  } elsif ($due && !$told) {
+    $late = 1;
+    $interrupt->($kill);
+  } elsif ($due) {
+    # This process leaves the group it kills, and reports what it then reaps.
+    setpgrp(0, $shell);
+    $send->("KILL");
+  }
 }
-my $status = $? & 127 ? 128 + ($? & 127) : $? >> 8;
-alarm 0;
-exit($late ? 124 : $status);
+exit($late ? 124 : $? & 127 ? 128 + ($? & 127) : $? >> 8);
 `
 
 /**
  * `SUPERVISE` with what macOS has: `LIMIT` (`$6`) in place of `timeout`, and a watcher that is one process, so that
  * ending it leaves no sleep behind. It is ended with KILL: a TERM that arrives before the forked shell has become the
- * watcher is taken by the trap it inherited, and lost. No namespace is counted on: an abort while the output is waited
- * for ends the group, the `cat` and the watcher itself, and one that came before that wait ends the group too (`a`).
+ * watcher is taken by the trap it inherited, and lost. An abort is a TERM to this shell and to all of its group, so it
+ * ends the `cat` too: the output is not waited for any longer, and the last kill of the Check's group follows.
  */
 const SUPERVISE_MACOS = `t=$(mktemp -d "$HOME/.system-check.XXXXXX") || exit 125
 trap 'rm -rf "$t"' EXIT
@@ -207,8 +198,7 @@ trap 'exit 143' HUP INT TERM
 d="$t/out"
 mkfifo "$d" && : >"$4" || exit 125
 exec 3>&1
-a= k=
-trap 'a=1; : >"$t/abort"' HUP INT TERM
+trap ': >"$t/abort"' HUP INT TERM
 cat <"$d" >&3 &
 f=$!
 /usr/bin/perl -e "$6" -- "$1" "$2" "$3" "$5" "$t/abort" >"$d" 3>&- &
@@ -219,9 +209,8 @@ while kill -0 "$p" 2>/dev/null; do
   wait "$p" 2>/dev/null
   rc=$?
 done
-trap 'kill -s KILL -- "-$p" "$f" $k 2>/dev/null; exit 143' HUP INT TERM
 rm -f "$d"
-if [ "$rc" != 124 ] || [ "$a" ]; then
+if [ "$rc" != 124 ]; then
   kill -s KILL -- "-$p" 2>/dev/null
 fi
 /usr/bin/perl -e 'select(undef, undef, undef, $ARGV[0]); kill "-KILL", $ARGV[1]; kill "KILL", $ARGV[2]' -- "$1" "$p" "$f" >/dev/null 2>&1 3>&- &
