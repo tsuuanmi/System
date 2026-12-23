@@ -144,9 +144,10 @@ second sign-in can give the login of the first (seen 2026-12-23).
 
 A Google login is the browser's default Account, so with a second one signed in the
 header can hold another Account than the one on screen. Google replaces the cookie
-`__Secure-1PSIDTS` of a session while a browser has it open, and the copy the Host holds then stops working. A login copied this way can
-still end within hours, as Muse logins have; replace the credential then by the same
-steps. How long a website login lasts is not known.
+`__Secure-1PSIDTS` of a session while a browser has it open, and the copy the Host
+holds then stops working. A login copied this way can still end within hours, as Muse
+logins have; replace the credential then by the same steps. How long a website login
+lasts is not known.
 
 For ChatGPT, copy the User-Agent the same browser sent and set it as the Account's
 `userAgent`; Cloudflare's `cf_clearance` cookie is bound to it. DeepSeek and Kimi
@@ -207,7 +208,8 @@ How to sign in so that the Cookie header holds the Google Account you mean is un
 A login that another Account holds is not kept: the operator is told which number
 holds it. For Gemini, ChatGPT and DeepSeek, `account list` finds it once the Account
 is listed. For Kimi no check is known: the operator says which email they signed in
-with.
+with. `account list` does not ask Claude Code and Codex, so for them the operator says
+which login it is.
 
 For Muse, `muse-cli status` (0.3.35) prints JSON with a `vm_id`, one for each person
 whatever cookies the login has; a refused login says `api/session -> 401`. The

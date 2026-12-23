@@ -34,13 +34,14 @@ it is signed in, as its section says.
    it needs first, such as a Codex setting or muse-cli.
 3. **Sign in.** The operator does it: a website in a private window of its own,
    `claude setup-token` in their own terminal, the Codex and Antigravity CLIs on the
-   machine that keeps the login. For Codex, go on at step 6.
+   machine that keeps the login. For Codex, go on at step 5.
 4. **Send** (Claude Code and websites). The Coordinator gives the operator the
    [command](../../../docs/operations/setup.md#send-a-login-to-the-hosts-machine)
    for this Account; the operator runs it and says the count.
 5. **One login, one Account.** For Muse the Coordinator
    [compares](../../../packages/website/README.md#two-accounts-with-one-login)
-   before storing; for Kimi it asks the operator for the email.
+   before storing; for Kimi it asks the operator for the email, and for Claude Code
+   and Codex which login it is.
 6. **Store and list.** The Coordinator
    [stores](../../../docs/operations/setup.md#send-a-login-to-the-hosts-machine) a
    sent login (the operator, where the client may not read the file) and lists a new

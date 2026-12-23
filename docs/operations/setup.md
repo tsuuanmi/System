@@ -368,8 +368,9 @@ taken out of `cordis.patch.yml`, with its number kept.
    ([authentication](https://code.claude.com/docs/en/authentication), read
    2026-12-23).
 
-2. **Store it**, [sent from the operator's computer](#send-a-login-to-the-hosts-machine), in `.credentials.yaml` in the Host home, readable by you alone
-   (`chmod 600`), under a name you choose:
+2. **Store it**, [sent from the operator's computer](#send-a-login-to-the-hosts-machine),
+   in `.credentials.yaml` in the Host home, readable by you alone (`chmod 600`), under a
+   name you choose:
 
    ```yaml
    version: 1
@@ -544,10 +545,11 @@ typed on a command line or pasted into a chat.
 2. **Store it.** On the Host's machine, with the file and the credential name. It
    takes off a leading `Cookie:` and the line ends, changes that one entry, keeps
    the others and the comments, replaces `.credentials.yaml` by a file of mode 600
-   and prints no value. It uses the `yaml` package of the
-   [installed release](#install-the-host); set `SYSTEM_HOME` for another Host home.
-   A client whose permissions deny `.credentials.yaml`, such as the
-   [Codex profile](#connect-a-coordinator), leaves this step to the operator.
+   and prints no value. Nothing else may write `.credentials.yaml` while it runs: it
+   reads the whole file and replaces it, so one of two writes would be lost. It uses
+   the `yaml` package of the [installed release](#install-the-host); set `SYSTEM_HOME`
+   for another Host home. A client whose permissions deny `.credentials.yaml`, such as
+   the [Codex profile](#connect-a-coordinator), leaves this step to the operator.
 
    ```sh
    node - ~/muse2-login.txt MUSE_WEBSITE_COOKIES_2 <<'EOF'
@@ -822,8 +824,8 @@ To be asked, start in Manual mode, with this in `~/.claude/settings.json`
 { "permissions": { "defaultMode": "default" } }
 ```
 
-**Antigravity CLI.** [Sign in](#sign-in-to-the-antigravity-cli), then register the server, which writes
-`~/.gemini/config/mcp_config.json`, and link the skill into its
+**Antigravity CLI.** [Sign in](#sign-in-to-the-antigravity-cli), then register the
+server, which writes `~/.gemini/config/mcp_config.json`, and link the skill into its
 [personal skills](https://antigravity.google/docs/skills/):
 
 ```sh
