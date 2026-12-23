@@ -365,21 +365,20 @@ and never more than `checks` of them run on the Host's own machine.
 
 ### Set up a machine
 
-1. It runs Linux on the same processor architecture as the Host, which then runs Linux too, with `git`, `bwrap`, coreutils and what the Check itself needs.
+1. [Add the machine](../../docs/operations/add-a-machine.md): an account of its own, its key, the pinned host key and the test
+   of the connection. Below, `checks@builder.example` stands for the name it has in `~/.ssh/config`, `system-builder` there. Keep every login out of it: with the
+   sandbox off a Check can read that user's home.
+2. It runs Linux on the same processor architecture as the Host, which then runs Linux too, with `git`, `bwrap`, coreutils and what the Check itself needs.
    Its git has the major and minor version of the Host's, and its Node the major version; with another one no Check runs there.
    Compared are the git and the Node that a Check finds: on the Host's machine those on the Host's `PATH`, whichever Node runs
    the Host, and there those on the path below.
-   Use a user of its own that holds no login: with the sandbox off a Check can read that user's home.
-2. Clone System there, and in the clone run `corepack pnpm install --frozen-lockfile` with the Node that `node` names. Move the
+3. Clone System there, and in the clone run `corepack pnpm install --frozen-lockfile` with the Node that `node` names. Move the
    checkout when the Host moves to a release with another protocol; until then its Checks run on the Host's machine and the
    record says so. `PROTOCOL` in `src/protocol.ts` is raised by each change to a request or an answer, to what one means, or to
    how the program runs a Check.
-3. Let the Host's user in with a key that asks for no passphrase, or one held by an agent whose `SSH_AUTH_SOCK` the Host has.
-4. Pin the machine's host key: get its fingerprint from the machine itself, connect once by hand, compare, and accept.
-   An unknown or changed key is refused.
-5. Where the machine ends the processes of a user who logs out (`KillUserProcesses=yes` of systemd-logind), run
+4. Where the machine ends the processes of a user who logs out (`KillUserProcesses=yes` of systemd-logind), run
    `loginctl enable-linger <user>`: a Check goes on after the call that started it.
-6. Try it from the Host's user. The answer names the protocol, the platform and the versions of git and Node, and has `unable` when no Check can run there.
+5. Try it from the Host's user. The answer names the protocol, the platform and the versions of git and Node, and has `unable` when no Check can run there.
    With the sandbox on, ask with it, and with the machine's `readable`; leave `sandbox` out otherwise:
 
    ```sh
@@ -412,7 +411,7 @@ Two things are left to you there:
   with the sandbox off. A contained Check has a `/tmp` of its own, which ends with it.
   Watch its size, and clean it by the machine's own means, such as an age for `/tmp` in `tmpfiles.d`.
 
-To go back, remove `machines` and restart the Host; `~/.system-checks` on the other machine can then be deleted.
+To go back, remove the machine's entry, or `machines` with the last one, and restart the Host; `~/.system-checks` on the other machine can then be deleted.
 A record that names a machine, or leads to output from one, is not read by a release that does not know the field
 ([Update and go back](../../docs/operations/setup.md#update-and-go-back)).
 

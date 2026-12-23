@@ -62,6 +62,7 @@ repository without a profile, with its offer of `/craft:setup`, and the section
 | About to claim done, passing, merged or booted; trusting a subagent's report | [`verify`](skills/verify/SKILL.md) |
 | A fact about DSH, Cordis, a plugin's shape or a Profile row | [`dsh-doc`](skills/dsh-doc/SKILL.md) |
 | Adding, changing or retiring a Schedule or a Question; changing a cadence | [`schedule-questions`](skills/schedule-questions/SKILL.md) |
+| Reaching another machine of the operator, for Checks or a Host there; taking it away | [`add-machine`](skills/add-machine/SKILL.md) |
 | Something is broken, failing or slow | `mattpocock-skills:diagnosing-bugs`, then [`test`](skills/test/SKILL.md) |
 | A question to answer from sources: another project, a tool, this repository; a research record | [`research`](skills/research/SKILL.md) |
 | Stress-test a plan before building | `mattpocock-skills:grilling` |
