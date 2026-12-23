@@ -196,6 +196,6 @@ On 2026-12-23, from a Linux Host's machine with Tailscale in userspace mode:
 
 A Host was started by hand on that Mac with a scratch home and became ready. The tests
 passed there but for those of `install.sh`, which refuses macOS. Not tried: a Host as a
-launchd job on a real Mac, and a restart with FileVault on. No run of
-[Undo](#undo) is on record. The commands of step 4 that read and pin the offered key were tried
-with OpenSSH 8.2 against an `sshd` on one Linux machine, not over Tailscale.
+launchd job on a real Mac, and a restart with FileVault on. Making and deleting the
+account ran on macOS 15 and 26 of GitHub's machines; no other step of [Undo](#undo) is on record.
+Steps 4 and 5 ran against both machines as they stand here, over Tailscale.
