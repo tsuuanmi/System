@@ -9,8 +9,10 @@ import { join, resolve as resolvePath } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
 import type { Context } from '@deepseek-ai/cordis'
 import { boot } from '@deepseek-ai/dsh-app-boot'
-import { operations, type WorkView } from '@system/api'
+import { operations, usage, type WorkView } from '@system/api'
 import { addWorktree, captureTree, git, removeWorktree, type GitTree } from '@system/git'
+import { z } from 'zod'
+import { mustFit } from '../src/fit.ts'
 import type { CheckRequest, CheckResult, Worker, WorkerRequest, WorkerResult, WorkService } from '../src/index.ts'
 
 const profile = resolvePath(import.meta.dirname, 'cordis.yml')
@@ -42,6 +44,13 @@ const succeeded = async (request: WorkerRequest): Promise<WorkerResult> => ({
   log: 'worker output\n',
 })
 const passing = ({ check, subject }: CheckRequest): CheckResult => ({ name: check.name, run: check.run, commit: subject.commit, exitCode: 0, signal: null, timedOut: false, durationMs: 5, stdout: '', stderr: '' })
+
+/** The same values as getters of a class: a copy by spread has none of them. */
+function instance<T extends object>(values: T): T {
+  class Instance {}
+  for (const [name, value] of Object.entries(values)) Object.defineProperty(Instance.prototype, name, { get: () => value })
+  return new Instance() as T
+}
 
 /** Counted over all the homes: they share one repository, and equal Tasks are one Work with one branch. */
 let serial = 0
@@ -115,12 +124,15 @@ test('a usage that does not fit is left out with one line on stderr, the Work ke
     views.push(await on.run({ worker: { usage: { inputTokens: 7, 'cached\nTokens': 1 } } }))
     views.push(await on.run({ worker: { status: 'failed', reason: 'the CLI exited', usage: { durationMs: 1.5 } } }))
     views.push(await on.run({ worker: { usage: { inputTokens: 7 } } }))
+    // Every field of `usage` is optional and a Date has no keys of its own, but it is stored as a string.
+    views.push(await on.run({ worker: { usage: new Date(0) } }))
+    views.push(await on.run({ port: { run: async (request: WorkerRequest) => instance(await succeeded(request)) } }))
   })
   await on.reopens(views)
-  assert.deepEqual(views.map(({ status, reason }) => [status, reason]), [['succeeded', undefined], ['succeeded', undefined], ['failed', 'step implement failed: the CLI exited'], ['succeeded', undefined]])
-  assert.deepEqual(views.map(({ steps }) => steps[0]!.attempts[0]!.usage), [undefined, undefined, undefined, { inputTokens: 7 }])
-  assert.equal(lines.length, 3)
-  lines.forEach((line, index) => assert.ok(line.includes(`Attempt ${views[index]!.id}.implement.1`) && line.includes('usage'), line))
+  assert.deepEqual(views.map(({ status, reason }) => [status, reason]), [['succeeded', undefined], ['succeeded', undefined], ['failed', 'step implement failed: the CLI exited'], ['succeeded', undefined], ['succeeded', undefined], ['succeeded', undefined]])
+  assert.deepEqual(views.map(({ steps }) => steps[0]!.attempts[0]!.usage), [undefined, undefined, undefined, { inputTokens: 7 }, undefined, undefined])
+  assert.equal(lines.length, 4)
+  lines.forEach((line, index) => assert.ok(line.includes(`Attempt ${views[[0, 1, 2, 4][index]!]!.id}.implement.1`) && line.includes('usage'), line))
 })
 
 test('any other part of a result that does not fit fails the Attempt with a reason that names the field', async (t) => {
@@ -140,11 +152,21 @@ test('any other part of a result that does not fit fails the Attempt with a reas
   ] as const) {
     const view = await on.run({ worker })
     const [attempt] = view.steps[0]!.attempts
-    assert.deepEqual([view.status, attempt!.status, view.candidate, attempt!.unavailable], ['failed', 'failed', undefined, undefined], String(field))
+    assert.deepEqual([view.status, attempt!.status, attempt!.change, attempt!.report, attempt!.unavailable], ['failed', 'failed', undefined, undefined, undefined], String(field))
     assert.match(attempt!.reason!, new RegExp(`^the Worker returned a result that does not fit: ${field.source}`))
     views.push(view)
   }
   assert.ok(views[0]!.steps[0]!.attempts[0]!.log, 'what the Worker printed is kept')
+  // One issue names every unknown key, and a key can be of any length.
+  const keys = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => [`key${index}`, 1]))
+  const long = { ['w'.repeat(5000)]: { percentUsed: 101 } }
+  const lines = await warnings(async () => {
+    views.push(await on.run({ worker: { report: { ...report, ...keys }, quota: { observedAt: 'now', windows: long } } }))
+  })
+  const { reason } = views.at(-1)!.steps[0]!.attempts[0]!
+  assert.match(reason!, /report: .*key0/)
+  assert.equal(lines.length, 1)
+  for (const said of [reason!, lines[0]!]) assert.ok(said.length < 1000, `${said.length} characters`)
   await on.reopens(views)
 })
 
@@ -174,7 +196,8 @@ test('a Quota reading that does not fit, of an Attempt or of the Worker, is left
   assert.match(asked.lines[0]!, /Worker fake\/2.*quota\.windows\.five_hour\.percentUsed/)
 
   assert.deepEqual((await listed({ quota: reading(10) })).quota, reading(10))
-  assert.deepEqual(views.map(({ status }) => status), ['succeeded', 'succeeded', 'succeeded'])
+  assert.deepEqual((await listed({}, { quota: async () => instance({ quota: reading(20) }) })).quota, reading(20))
+  assert.deepEqual(views.map(({ status }) => status), ['succeeded', 'succeeded', 'succeeded', 'succeeded'])
 })
 
 test('a Check result that does not fit is no Verdict: the reason names the field, and the ledger opens again', async (t) => {
@@ -201,6 +224,8 @@ test('a Check result that does not fit is no Verdict: the reason names the field
 
 test('the ledger refuses an event or an admission that does not fit, whatever made it', async (t) => {
   const on = await host(t)
+  // What the store writes is the JSON form: here a string, where the object in memory fits.
+  assert.throws(() => mustFit(z.object({ usage }), { usage: new Date(0) }), /usage: /)
   const view = await on.run({ port: { login: 5 } })
   assert.equal(view.status, 'failed')
   assert.match(view.reason!, /login: /)

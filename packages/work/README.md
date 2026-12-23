@@ -366,7 +366,9 @@ candidate, once, as described above.
 #### What a port returns is checked
 
 A stored record that does not fit its schema stops the `work` row from starting, so what a
-Worker or the Check runner returns is checked before its outcome is queued.
+Worker or the Check runner returns is checked before its outcome is queued. Of a Worker's result
+and of its `quota` answer, the fields of the port's type are read once, a getter of a class like
+any value; what is checked and used is their JSON form, which is what the store writes.
 
 - A `usage` or `quota` that does not fit is left out whole, also a `quota` asked of the Worker
   between Attempts. One line on stderr names the Attempt (or the Worker) and the field, and the
@@ -377,7 +379,7 @@ Worker or the Check runner returns is checked before its outcome is queued.
   duration in fractions of a millisecond fits and is rounded.
 
 The ledger checks each new event and each admission again as it writes it, and refuses one that
-does not fit; the events already stored are not checked again.
+does not fit, also in its JSON form; the events already stored are not checked again.
 
 #### Replacing Workers
 

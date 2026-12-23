@@ -1,7 +1,8 @@
 /**
  * Whether what a port returned fits the ledger and the client contract. A port's types do not hold at run time, and a
  * record that does not fit its schema stops the row at its next start, for every Work. A result is checked where it comes
- * in, before the outcome is queued; `mustFit` is the last guard, at the write.
+ * in, before the outcome is queued; `mustFit` is the last guard, at the write. What is checked is what is used and stored:
+ * the fields of the port's type, each read once, in their JSON form.
  */
 import { gitTree, quota, unavailable, usage, workerReport, type Quota, type Usage } from '@system/api'
 import { z } from 'zod'
@@ -35,12 +36,39 @@ const checkResult = z.object({
 
 type Issues = readonly z.core.$ZodIssue[]
 const issuesOf = (schema: z.ZodType, value: unknown): Issues => schema.safeParse(value).error?.issues ?? []
-/** One line that names each field, at most five: a port can get any number of them wrong. */
+/**
+ * One line that names each field, at most five and each cut short: a port can get any number of them wrong, and one issue
+ * names every unknown key, however many and long.
+ */
 const describe = (issues: Issues): string =>
-  issues.slice(0, 5).map(({ path, message }) => `${path.map(String).join('.') || 'the result'}: ${message}`).join('; ').replace(/\s+/g, ' ')
+  issues.slice(0, 5).map(({ path, message }) => `${path.map(String).join('.') || 'the result'}: ${message}`.slice(0, 150)).join('; ').replace(/\s+/g, ' ')
+
+/** The JSON form, which is what the store keeps. A value that has none becomes `null`, which no part of a result or a figure may be. */
+function jsonForm(value: unknown): unknown {
+  try {
+    const written = JSON.stringify(value)
+    return written === undefined ? undefined : JSON.parse(written)
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The fields `names` of what a port returned, as one plain object: a getter of a class is read as a value is, and any other
+ * field is ignored. What is no object stays as it is, for the schema to refuse.
+ */
+function plain<T>(returned: T, names: readonly string[]): T {
+  if (typeof returned !== 'object' || returned === null || Array.isArray(returned)) return returned
+  return Object.fromEntries(names.flatMap((name) => {
+    const value = jsonForm((returned as Record<string, unknown>)[name])
+    return value === undefined ? [] : [[name, value]]
+  })) as T
+}
+
+type Figures = { quota?: Quota; usage?: Usage }
 
 /** `found` without a `quota` or `usage` that does not fit, each said on stderr. `source` names the Attempt or the Worker. */
-export function fitFigures<T extends { quota?: Quota; usage?: Usage }>(found: T, source: string): T {
+function leaveOut<T extends Figures>(found: T, source: string): T {
   const kept = { ...found }
   const issues = issuesOf(figures, kept)
   for (const field of ['quota', 'usage'] as const) {
@@ -52,10 +80,16 @@ export function fitFigures<T extends { quota?: Quota; usage?: Usage }>(found: T,
   return kept
 }
 
+/** A Worker's answer about its quota as the controller can use it. */
+export function fitFigures<T extends Figures & { unavailable?: unknown }>(answer: T, source: string): T {
+  return leaveOut(plain(answer, ['quota', 'usage', 'unavailable']), source)
+}
+
 /** The result as the controller can use it: a wrong figure is left out, and any other part that does not fit fails the Attempt. */
 export function fitWorkerResult(returned: WorkerResult, attempt: string): WorkerResult {
-  const result = fitFigures(returned, `Attempt ${attempt}`)
-  const issues = issuesOf(workerResult, returned)
+  const found = plain(returned, [...Object.keys(workerResult.shape), ...Object.keys(figures.shape)])
+  const result = leaveOut(found, `Attempt ${attempt}`)
+  const issues = issuesOf(workerResult, found)
   if (issues.length === 0) return result
   // A result that is wrong in one part vouches for no change, report or text; what tells how the Attempt went is kept.
   const { status, report: _report, change: _change, text: _text, ...kept } = result
@@ -71,8 +105,9 @@ export function checkMisfit(result: CheckResult): string | undefined {
   return issues.length === 0 ? undefined : `the Check runner returned a result that does not fit: ${describe(issues)}`
 }
 
-/** Refuse to write what the store could not read again. */
+/** Refuse to write what the store could not read again: the value, and the JSON form the store writes of it. */
 export function mustFit(schema: z.ZodType, value: unknown): void {
-  const issues = issuesOf(schema, value)
+  let issues = issuesOf(schema, value)
+  if (issues.length === 0) issues = issuesOf(schema, jsonForm(value))
   if (issues.length > 0) throw new Error(`the ledger refuses what does not fit its schema: ${describe(issues)}`)
 }
