@@ -85,22 +85,31 @@ A command can leave a directory that its owner may not write, as a package cache
 `removeDirectory` in `src/index.ts` removes the Attempt directory and the
 [temporary directory](#temporary-directories) of a sandboxed Claude Code Attempt:
 
-- It gives the owner access to each directory inside that lacks it. It follows no link and
-  changes the mode of no file, because a file can have a second name outside, as one linked
-  from a package store has.
-- It works entry by entry in the Host's own process, starts no process and lets other work of
-  the Host go on meanwhile. The Attempt is reported only after it.
-- On Linux it holds each directory open and reaches it through `/proc/self/fd`, so a directory
-  that a process replaces by a link meanwhile leads nowhere outside. **Where the system has no
-  `/proc/self/fd`, as on macOS, it goes by names**: a link that takes the place of a directory
-  between the look at it and the change of its mode, two calls in a row, is followed, and one
-  that takes it later, while the directory is emptied, has what it leads to emptied.
+- It runs `rm -rf`. Only where that fails, it walks the tree once, gives the owner access to
+  each directory that lacks it, and runs `rm -rf` once more: two processes at most, whatever the
+  size of the tree. Other work of the Host goes on meanwhile. The Attempt is reported only after it.
+- The walk deletes nothing, follows no link and changes the mode of no file, because a file can
+  have a second name outside, as one linked from a package store has. It holds one open file for
+  each level it is deep. When it cannot go on, because too many files are open for example, it
+  stops there, and `rm -rf` still runs once more.
+- On Linux the walk holds each directory open and reaches it through `/proc/self/fd`, so where a
+  process replaces one by a link meanwhile, no mode outside changes. **Where the system has no
+  `/proc/self/fd`, as on macOS, the walk goes by names**: a link that is already there is not
+  followed, but one that takes the place of a directory after the walk looked at it is, and the
+  modes of what it leads to can change. A tree with paths longer than the system takes is not
+  opened to its end there. Deleting is left to the `rm` of the system on both.
 - What still cannot be removed stays in `root`, and the result stands. The Host writes one
   line to its standard error, the journal of an installed Host:
   `runtime: removing <path>, the directory of Attempt <ID>: <error>`, or
-  `claude-code: removing <path>, the temporary directory of Attempt <ID>: <error>`. The error
-  names the first entry that was in the way, and everything else that could go is gone.
+  `claude-code: removing <path>, the temporary directory of Attempt <ID>: <error>`. The error is
+  the first that the last `rm` wrote, which names the entry that was in the way, cut after 16 KiB;
+  where the walk could not go on, the reason stands before it. Everything else that could go is gone.
   The Work does not show it. No later Host removes it: delete it yourself.
+- **A tree that a live process still changes can stay in part**: what the process writes after
+  `rm` passed is not looked for a third time, and the line names the entry
+  or the directory that was not empty.
+- **A Host stopped during a long removal does not wait for its end**: it exits after its stop
+  limit of 10 seconds, with status 1, and what is not yet removed can stay, with no line about it.
 - The registration of the worktree in the repository goes whenever the directory is gone, also
   when the turn deleted the worktree's `.git` file. Where the directory stays without that file,
   the registration can stay too, locked: `git worktree remove --force --force <path>` takes it
@@ -279,6 +288,7 @@ What the serving Host starts outside a namespace:
 - `gh`, for pull requests.
 - `systemd-analyze`, which reads the calendar of a Schedule.
 - `chmod`, before a checkout of a Check is removed.
+- `rm`, which removes [the directories of an Attempt](#when-a-directory-cannot-be-removed).
 - The `systemd-run` and `systemctl` calls of the DSH subprocess service.
 - The Codex quota reading (`codex app-server`), which runs no command of a Worker.
 

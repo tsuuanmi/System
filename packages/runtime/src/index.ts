@@ -4,8 +4,9 @@ import { ATTEMPT_ENV, inNamespace } from '@system/work/processes'
  * the change captured as one exact commit or the text returned, and the cleanup. Also the process helper, over DSH's
  * subprocess service, and the environment every Worker is started with.
  */
-import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
-import { chmod, open, readdir, rmdir, unlink } from 'node:fs/promises'
+import { spawn as start } from 'node:child_process'
+import { accessSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { chmod, open, readdir, type FileHandle } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -101,73 +102,47 @@ const O_PATH = 0o10000000
 /** Where an open directory has a path that stays its own whatever takes its name. */
 const OPEN_DIRECTORIES = '/proc/self/fd'
 
-/**
- * Removes the directory `at`, which messages call `path`, with all it holds, and gives its owner access to each directory
- * that lacks it. Each is held open and reached through `/proc/self/fd`, so nothing that takes its name meanwhile is
- * changed or emptied in its place. Without `/proc/self/fd` the names have to do. Names are bytes: not every one is UTF-8.
- * Returns what blocked the removal first, or undefined when the directory is gone.
- */
-async function removeTree(at: Buffer, path: string): Promise<string | undefined> {
-  let blocked: string | undefined
-  const tried = async <T>(step: Promise<T>, of = at, name = path): Promise<T | undefined> => {
-    try {
-      return await step
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') blocked ??= message(error).replace(of.toString(), () => name)
-      return undefined
-    }
-  }
-  const empty = async (inside: Buffer) => {
-    for (const entry of (await tried(readdir(inside, { withFileTypes: true, encoding: 'buffer' }), inside)) ?? []) {
-      const child = Buffer.concat([inside, Buffer.from('/'), entry.name])
-      const name = join(path, entry.name.toString())
-      if (entry.isDirectory()) {
-        const reason = await removeTree(child, name)
-        blocked ??= reason
-      } else await tried(unlink(child), child, name)
-    }
-  }
-  const closed = (mode: number) => (mode & 0o700) !== 0o700
-  const opened = (mode: number) => (mode & 0o7777) | 0o700
+/** Errors of one directory: it went, something else took its name, or it is another user's. The removal that follows names what stays. */
+const OF_ONE = ['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES', 'EPERM']
+/** Longer than the longest path a call takes, also with its bytes written as octal numbers. */
+const LINE_CHARS = 16 * 1024
 
-  if (existsSync(OPEN_DIRECTORIES)) {
-    const handle = await tried(open(at, O_PATH | constants.O_DIRECTORY | constants.O_NOFOLLOW))
-    if (handle) {
-      try {
-        const inside = Buffer.from(`${OPEN_DIRECTORIES}/${handle.fd}`)
-        const { mode } = await handle.stat()
-        if (closed(mode)) await tried(chmod(inside, opened(mode)), inside)
-        await empty(inside)
-      } finally {
-        await handle.close()
-      }
-    }
-  } else {
-    const found = lstatSync(at, { throwIfNoEntry: false })
-    if (found?.isDirectory()) {
-      try {
-        // Right after the look, with no turn of the event loop between: a link put here in that time is followed.
-        if (closed(found.mode)) chmodSync(at, opened(found.mode))
-      } catch (error) {
-        blocked = message(error)
-      }
-      await empty(at)
-    }
-  }
+/**
+ * Gives the owner of the directory `at` access to it and to each directory in it, and deletes nothing. Each is held open
+ * and reached through `/proc/self/fd`, so nothing that takes its name meanwhile is changed in its place. Without
+ * `/proc/self/fd` the names have to do. Names are bytes: not every one is UTF-8. Throws when it cannot go on.
+ */
+async function openClosed(at: Buffer): Promise<void> {
+  let held: FileHandle | undefined
   try {
-    await rmdir(at)
+    if (existsSync(OPEN_DIRECTORIES)) held = await open(at, O_PATH | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+    const inside = held ? Buffer.from(`${OPEN_DIRECTORIES}/${held.fd}`) : at
+    // By name, the change comes right after the look: a link put here between the two is followed.
+    const found = held ? await held.stat() : lstatSync(at)
+    if (!found.isDirectory()) return
+    if ((found.mode & 0o700) !== 0o700) await chmod(inside, (found.mode & 0o7777) | 0o700)
+    for (const entry of await readdir(inside, { withFileTypes: true, encoding: 'buffer' }))
+      if (entry.isDirectory()) await openClosed(Buffer.concat([inside, Buffer.from('/'), entry.name]))
   } catch (error) {
-    const { code } = error as NodeJS.ErrnoException
-    if (code === 'ENOENT') return undefined
-    // Something else took the name.
-    if (code === 'ENOTDIR') {
-      blocked = undefined
-      await tried(unlink(at))
-      return blocked
-    }
-    return blocked ?? message(error).replace(at.toString(), () => path)
+    if (!OF_ONE.includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+  } finally {
+    await held?.close()
   }
-  return undefined
+}
+
+/** Runs `rm -rf` on `path`, marked as a process of the Attempt. Returns the first thing it said, or why it did not do it; undefined when all is gone. */
+function remove(path: string, attempt: string): Promise<string | undefined> {
+  return new Promise<string | undefined>((resolve) => {
+    const rm = start('rm', ['-rf', '--', path], { env: { PATH: process.env.PATH, LC_ALL: 'C', [ATTEMPT_ENV]: attempt }, stdio: ['ignore', 'ignore', 'pipe'] })
+    let said = ''
+    // Read to its end, or `rm` would wait; kept as far as the first line, because it writes one for each entry that stays.
+    rm.stderr?.setEncoding('utf8').on('data', (text: string) => {
+      if (said.length < LINE_CHARS && !said.includes('\n')) said += text
+    })
+    rm.on('error', (error) => resolve(message(error)))
+    rm.on('close', (code, signal) => resolve(code === 0 ? undefined : said.split('\n')[0]!.slice(0, LINE_CHARS) || `rm ended with ${signal ?? `exit status ${code}`}`))
+    // Some errors of a start are thrown.
+  }).catch(message)
 }
 
 /**
@@ -176,9 +151,11 @@ async function removeTree(at: Buffer, path: string): Promise<string | undefined>
  * the Host's stderr, which starts with `source` and calls the directory `what`, names it and what was in the way.
  */
 export async function removeDirectory(path: string, attempt: string, source: string, what: string): Promise<void> {
-  const blocked = await removeTree(Buffer.from(path), path).catch(message)
-  // Whole, because the entry in the way is at its end, but in one line whatever its name holds.
-  if (blocked !== undefined) process.stderr.write(`${source}: removing ${path}, the ${what} of Attempt ${attempt}: ${blocked.replace(/\s+/g, ' ')}\n`)
+  if ((await remove(path, attempt)) === undefined) return
+  const stopped = await openClosed(Buffer.from(path)).then(() => '', (error) => `${message(error)}; `)
+  const blocked = await remove(path, attempt)
+  // In one line, whatever a name holds.
+  if (blocked !== undefined) process.stderr.write(`${source}: removing ${path}, the ${what} of Attempt ${attempt}: ${(stopped + blocked).replace(/\s+/g, ' ')}\n`)
 }
 
 /**

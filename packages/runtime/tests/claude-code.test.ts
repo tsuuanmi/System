@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -70,6 +70,8 @@ function standIn(t: TestContext, name: 'open' | 'chmod', stand: (real: (...args:
   syncBuiltinESMExports()
   return restore
 }
+/** For a test that replaces a call on an open directory: elsewhere the removal goes by names. */
+const HELD_OPEN = { ...BOUND, skip: !existsSync('/proc/self/fd') && 'directories are held open through /proc/self/fd, which is Linux only' }
 const worktrees = (repo: string) => git(repo, 'worktree', 'list', '--porcelain').split('worktree ').length - 1
 
 test("a successful Attempt returns one commit by System on the base with the CLI's edits, what it used, and leaves nothing behind", BOUND, async (t) => {
@@ -278,14 +280,18 @@ test('a directory its owner may not write costs a good turn nothing: it is remov
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'the registration goes with the directory')
   assert.deepEqual(said, [], 'nothing stayed')
 
-  // Where a mode cannot be changed, the line names what is in the way, however deep and long its path.
+  // Where a mode cannot be changed, as of another user's directory, the line names what is in the way, however deep and long its path, and the rest goes.
   const deep = join('ro', ...Array.from({ length: 5 }, () => 'd'.repeat(100)))
-  const restore = standIn(t, 'chmod', async () => undefined)
-  const blocked = await run(`mkdir -p ${deep} && touch ${deep}/f && chmod 500 ${deep}`, { mode: 'edit', criteria })
+  const restore = standIn(t, 'chmod', async (real, path, ...args) => {
+    if (basename(realpathSync(String(path))) === basename(deep)) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+    return real(path, ...args)
+  })
+  const others = '1 2 3 4 5 6 7 8'
+  const blocked = await run(`mkdir -p ${deep} ${others} && touch ${deep}/f && for d in ${others}; do touch $d/f; done && chmod 500 ${deep} ${others}`, { mode: 'edit', criteria })
   restore()
   const inTheWay = join(root, 'w-1_a-1', 'work', deep, 'f')
-  assert.deepEqual([blocked.status, existsSync(inTheWay)], ['succeeded', true], blocked.reason)
-  assert.deepEqual(said.splice(0), [`runtime: removing ${join(root, 'w-1_a-1')}, the directory of Attempt w-1/a-1: EACCES: permission denied, unlink '${inTheWay}'\n`])
+  assert.deepEqual([blocked.status, existsSync(inTheWay), readdirSync(join(root, 'w-1_a-1', 'work'))], ['succeeded', true, ['ro']], blocked.reason)
+  assert.deepEqual(said.splice(0), [`runtime: removing ${join(root, 'w-1_a-1')}, the directory of Attempt w-1/a-1: rm: ${process.platform === 'linux' ? `cannot remove '${inTheWay}'` : inTheWay}: Permission denied\n`])
   chmodSync(join(inTheWay, '..'), 0o700)
   rmSync(join(root, 'w-1_a-1'), { recursive: true })
 
@@ -303,7 +309,7 @@ test('a directory its owner may not write costs a good turn nothing: it is remov
   assert.deepEqual(more, [], 'in one line')
 })
 
-test('a long removal leaves the event loop free and starts no process for a directory', BOUND, async (t) => {
+test('a long removal leaves the event loop free and starts two processes at most', BOUND, async (t) => {
   const files = scratch(t)
   const tree = join(files, 'tree')
   const COUNT = 1000
@@ -316,7 +322,19 @@ test('a long removal leaves the event loop free and starts no process for a dire
   const bin = join(files, 'bin')
   const calls = join(files, 'calls')
   mkdirSync(bin)
-  for (const name of ['chmod', 'find', 'rm']) writeFileSync(join(bin, name), `#!/bin/sh\necho ${name} >> '${calls}'\nPATH="\${PATH#*:}" exec ${name} "$@"\n`, { mode: 0o755 })
+  writeFileSync(calls, '')
+  // Each process waits for an answer of the event loop, and says when none came.
+  for (const name of ['chmod', 'find', 'rm']) writeFileSync(join(bin, name), `#!/bin/sh
+PATH="\${PATH#*:}"
+echo ${name} $$ >> '${calls}'
+n=0
+until [ -e '${files}'/$$ ]; do
+  n=$((n + 1))
+  [ $n -lt 200 ] || { echo unanswered >> '${calls}'; break; }
+  sleep 0.05
+done
+exec ${name} "$@"
+`, { mode: 0o755 })
   const path = process.env.PATH
   t.after(() => void (process.env.PATH = path))
   process.env.PATH = `${bin}:${path}`
@@ -329,6 +347,7 @@ test('a long removal leaves the event loop free and starts no process for a dire
     const now = dealtWith()
     most = Math.max(most, now - before)
     before = now
+    for (const [, pid] of readFileSync(calls, 'utf8').matchAll(/ (\d+)\n/g)) writeFileSync(join(files, pid!), '')
   }
   const timer = setInterval(look, 5)
   await removeDirectory(tree, 'w-1/a-1', 'runtime', 'directory')
@@ -336,10 +355,50 @@ test('a long removal leaves the event loop free and starts no process for a dire
   look()
   assert.deepEqual([existsSync(tree), before], [false, COUNT])
   assert.ok(most < COUNT / 4, `the timer did not fire while ${most} of ${COUNT} directories were dealt with`)
-  assert.equal(existsSync(calls) ? readFileSync(calls, 'utf8').split('\n').length - 1 : 0, 0, 'processes started')
+  assert.deepEqual(readFileSync(calls, 'utf8').replace(/ \d+/g, '').split('\n'), ['rm', 'rm', ''], 'processes started, each answered')
 })
 
-test('a closed directory that becomes a link while its tree is removed leaves the mode outside as it was', BOUND, async (t) => {
+test('a very deep tree with long names costs a good turn nothing and the Host little memory, and where too many files are open the line says so', HELD_OPEN, async (t) => {
+  // Opened again before the directory that holds it is removed.
+  t.after(() => spawnSync('chmod', ['-R', 'u+rwx', files]))
+  const files = scratch(t)
+  // In a process of its own, whose memory and open files are bounded. The lowest directory is closed, so each level is walked.
+  const turn = `
+    import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+    import { runAttempt } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'index.ts'))}
+    const result = await runAttempt({
+      root: process.argv[1],
+      request: { attempt: 'w-1/a-1', work: 'w-1', step: 'answer', produces: 'text', signal: new AbortController().signal },
+      async turn({ worktree }) {
+        process.chdir(worktree)
+        for (let level = 0; level < 5000; level++) {
+          mkdirSync('d'.repeat(250))
+          process.chdir('d'.repeat(250))
+        }
+        writeFileSync('f', '')
+        chmodSync('.', 0o500)
+        process.chdir('/')
+        return { completed: true, text: 'an answer' }
+      },
+    })
+    process.stdout.write(JSON.stringify([result.status, result.text]))`
+  const run = (root: string, limits: string) => {
+    mkdirSync(root)
+    const { status, stdout, stderr } = spawnSync('sh', ['-c', `${limits} exec "$@"`, 'sh', process.execPath, '--max-old-space-size=64', '--input-type=module', '--eval', turn, root], { encoding: 'utf8' })
+    return { ended: [status, stdout, readdirSync(root).length], stderr }
+  }
+  const good = JSON.stringify(['succeeded', 'an answer'])
+  const removed = run(join(files, 'removed'), '')
+  assert.deepEqual(removed.ended, [0, good, 0], removed.stderr.slice(0, 2000))
+  assert.equal(removed.stderr, '')
+
+  const stays = run(join(files, 'stays'), 'ulimit -n 256;')
+  assert.deepEqual(stays.ended, [0, good, 1], stays.stderr.slice(0, 2000))
+  assert.match(stays.stderr, /^runtime: removing \S+, the directory of Attempt w-1\/a-1: EMFILE: too many open files, .*; rm: cannot remove '.*\n$/)
+  assert.ok(stays.stderr.length < 32_768, `a line of ${stays.stderr.length} characters`)
+})
+
+test('a closed directory that becomes a link while its tree is removed leaves the mode outside as it was', HELD_OPEN, async (t) => {
   // Opened again before the directory that holds it is removed.
   t.after(() => chmodSync(outside, 0o700))
   const files = scratch(t)
@@ -353,10 +412,12 @@ test('a closed directory that becomes a link while its tree is removed leaves th
   for (const name of ['open', 'chmod'] as const) {
     const victim = join(tree, name)
     mkdirSync(victim, { recursive: true })
+    writeFileSync(join(victim, 'file'), '')
     chmodSync(victim, 0o500)
     standIn(t, name, (real, path, ...args) => {
       if (!swapped.includes(name) && realpathSync(String(path)) === victim) {
-        rmdirSync(victim)
+        chmodSync(victim, 0o700)
+        rmSync(victim, { recursive: true })
         symlinkSync(outside, victim)
         swapped.push(name)
       }
