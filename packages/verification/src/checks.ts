@@ -142,16 +142,21 @@ exit "$rc"
  * The limit on macOS, which has no `timeout`: `$1` kill and `$5` the kill after an abort in seconds, `$2` limit, `$3` run.
  * It leads a process group of its own, and the Check is in it. At the limit the group gets an interrupt, and if the
  * command is still there after `<kill>` seconds the whole group is killed: the status is 124 either way
- * once the limit has passed. Otherwise it is the Check's own, 128 and the number for a signal. A TERM to this process,
- * which unlike an interrupt a background job does not ignore before `perl` has started, interrupts the group too, and
- * its kill comes sooner: the subprocess service kills the script's shell after its own grace,
- * and that does not reach this group. No single quote may stand in it.
+ * once the limit has passed. Otherwise it is the Check's own, 128 and the number for a signal. The file `$aborted`, or a
+ * TERM to this process, interrupts the group too, and its kill comes sooner: the subprocess service kills the script's
+ * shell after its own grace, and that does not reach this group.
+ *
+ * The abort of the script is that file and not a signal, and the command is waited for by polling: a signal to a process
+ * that is just starting can be lost, one taken by the forked shell's trap before `perl` replaces it, or one that `perl`
+ * holds back until its next step when that step is a wait that blocks. A file stays until it is seen. No single quote may
+ * stand in it.
  */
 const LIMIT = `use Time::HiRes qw(alarm);
-my ($kill, $limit, $run, $abort) = @ARGV;
+use POSIX ":sys_wait_h";
+my ($kill, $limit, $run, $abort, $aborted) = @ARGV;
 my $shell = getpgrp;
 setpgrp(0, 0);
-my ($pid, $late, $told);
+my ($pid, $late, $told, $seen);
 my $send = sub {
   my $signal = shift;
   local $SIG{$signal} = "IGNORE";
@@ -159,26 +164,32 @@ my $send = sub {
   kill "-$signal", $$;
 };
 $SIG{ALRM} = sub {
-  if ($told) {
+  if (!$told) {
+    $late = $told = 1;
+    $send->("INT");
+    alarm $kill;
+  } else {
+    # This process leaves the group it kills, and reports what it then reaps.
     setpgrp(0, $shell);
     kill "-KILL", $$;
-    exit($late ? 124 : 137);
   }
-  $late = $told = 1;
-  $send->("INT");
-  alarm $kill;
 };
+my $stop = sub { $told = 1; $send->("INT"); alarm $abort };
 for my $signal ("HUP", "INT", "TERM") {
-  $SIG{$signal} = sub { exit 143 unless $pid; $told = 1; $send->("INT"); alarm $abort };
+  $SIG{$signal} = sub { exit 143 unless $pid; $stop->() };
 }
+exit 143 if -e $aborted;
+alarm $limit;
 defined($pid = fork) or exit 125;
 if (!$pid) {
   $SIG{INT} = $SIG{QUIT} = "DEFAULT";
   exec "/bin/sh", "-c", $run;
   exit 126;
 }
-alarm $limit unless $told;
-1 until waitpid($pid, 0) == $pid;
+until (waitpid($pid, WNOHANG) == $pid) {
+  if (!$seen && -e $aborted) { $seen = 1; $stop->() }
+  select(undef, undef, undef, 0.05);
+}
 my $status = $? & 127 ? 128 + ($? & 127) : $? >> 8;
 alarm 0;
 exit($late ? 124 : $status);
@@ -196,12 +207,12 @@ trap 'exit 143' HUP INT TERM
 d="$t/out"
 mkfifo "$d" && : >"$4" || exit 125
 exec 3>&1
+a= k=
+trap 'a=1; : >"$t/abort"' HUP INT TERM
 cat <"$d" >&3 &
 f=$!
-/usr/bin/perl -e "$6" -- "$1" "$2" "$3" "$5" >"$d" 3>&- &
+/usr/bin/perl -e "$6" -- "$1" "$2" "$3" "$5" "$t/abort" >"$d" 3>&- &
 p=$!
-a= k=
-trap 'a=1; kill -s TERM "$p" 2>/dev/null' HUP INT TERM
 wait "$p" 2>/dev/null
 rc=$?
 while kill -0 "$p" 2>/dev/null; do

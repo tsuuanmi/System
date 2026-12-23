@@ -174,17 +174,25 @@ test('what outlives a Check command has the whole grace of its group to end befo
   assert.equal(terminated, false)
 })
 
+/** Whether no process has `command` in its arguments. Those that do are ended here, by their process ID. */
+function endedAll(command: string): boolean {
+  const left = spawnPgrep(command).split('\n').filter(Boolean)
+  if (left.length) spawnSync('kill', ['-KILL', ...left])
+  return left.length === 0
+}
+
 /**
  * A runner of the macOS script whose kill delay no other process has in its arguments: whatever still has it after a run
  * is the script's shell, its limit or its watcher. `ended` is false when the runner had to terminate what was left.
  */
-function macRunner(t: TestContext, deps: { killAfterMs: number; graceMs?: number }) {
+function macRunner(t: TestContext, deps: { killAfterMs: number; graceMs?: number }, spawned: (attempt: string) => void = () => {}) {
   asOnMac(t)
   const killAfterMs = deps.killAfterMs + randomInt(1e5, 1e6) / 1e6
   const state = { ended: true }
   const subprocess = {
     spawn: (spec: Parameters<typeof tree.subprocess.spawn>[0]) => {
       const handle = tree.subprocess.spawn(spec)
+      spawned(spec.env!.SYSTEM_ATTEMPT!)
       return { ...handle, done: handle.done, collected: handle.collected, waitForExit: handle.waitForExit.bind(handle), terminate: () => ((state.ended = false), handle.terminate()) }
     },
   } as unknown as typeof tree.subprocess
@@ -201,22 +209,28 @@ function macRunner(t: TestContext, deps: { killAfterMs: number; graceMs?: number
 test('macOS: a Check past its limit is interrupted, then killed after the grace, and keeps its output, also when its wrapper dies first', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const mac = macRunner(t, { killAfterMs: 2_000 })
-  const cases: [string, string, string][] = [
+  // The name, the command, its output, and whether something holds the output until the grace has passed.
+  const cases: [string, string, string, boolean][] = [
     // Takes the interrupt and goes on: only the kill ends it.
-    ['ignores the interrupt', `trap 'echo interrupted' INT; echo begun; while :; do ${nap(6)}; done`, 'begun\ninterrupted\n'],
+    ['ignores the interrupt', `trap 'echo interrupted' INT; echo begun; while :; do ${nap(6)}; done`, 'begun\ninterrupted\n', true],
     // The wrapper dies at the interrupt; what it started prints its summary afterwards, and then stays.
-    ['a wrapper dies first', `/bin/sh -c 'trap "sleep 0.5; echo summary; ${nap(6)}" INT; echo begun; while :; do sleep 0.1; done' & wait`, 'begun\nsummary\n'],
+    ['a wrapper dies first', `/bin/sh -c 'trap "sleep 0.5; echo summary; ${nap(6)}" INT; echo begun; while :; do sleep 0.1; done' & wait`, 'begun\nsummary\n', true],
+    // Nothing waits for it, so only the last kill of the group ends it.
+    ['a background command without output', `${nap(6)} >/dev/null 2>&1 & echo begun; ${nap(6)}`, 'begun\n', false],
+    // It left the group and no kill reaches it: the run ends because the reader of its output is killed.
+    ['a process outside the group holds the output', `perl -e 'setpgrp; exec @ARGV' ${nap(9)} 2>/dev/null & echo begun; ${nap(6)}`, 'begun\n', true],
   ]
-  for (const [name, command, output] of cases) {
+  for (const [name, command, output, held] of cases) {
     // The interrupt reaches the whole group, so a background shell that traps it must have it restored.
     const script = name === 'a wrapper dies first' ? command.replace("/bin/sh -c '", "perl -e '$SIG{INT}=\"DEFAULT\"; exec @ARGV' /bin/sh -c '") : command
     const result = await mac.runner.run(request(trees[0]!, check(script, 1)))
     assert.deepEqual([result.timedOut, result.exitCode, result.stdout], [true, 124, output], name)
-    assert.ok(result.durationMs >= 3_000, `${name}: the kill waited for the grace: ${result.durationMs} ms`)
+    if (held) assert.ok(result.durationMs >= 3_000, `${name}: the kill waited for the grace: ${result.durationMs} ms`)
     assert.equal(spawnPgrep(nap(6)), '', name)
     mac.assertNothingLeft(name)
     await assertCleaned(repository, name)
   }
+  assert.equal(endedAll(nap(9)), false, 'the process outside the group is the one the test has to end')
 })
 
 test('macOS: a Check that ends by itself reports its status, also 124 and 137, and nothing of the script outlives it', async (t) => {
@@ -226,6 +240,8 @@ test('macOS: a Check that ends by itself reports its status, also 124 and 137, a
     const result = await mac.runner.run(request(trees[0]!, check(`cat a.txt; echo err >&2; ${command}`)))
     // As on Linux, where 124 is the status of the limit.
     assert.deepEqual([result.exitCode, result.signal, result.timedOut, result.stdout, result.stderr], [exitCode, null, exitCode === 124, 'one\n', 'err\n'], command)
+    // The watcher of the kill delay is ended, not waited for.
+    assert.ok(result.durationMs < 30_000, `${command}: the run took ${result.durationMs} ms`)
     mac.assertNothingLeft(command)
     await assertCleaned(repository, command)
   }
@@ -251,6 +267,33 @@ test('macOS: an abort ends a Check that ignores the interrupt before its group i
     mac.assertNothingLeft(name)
     await assertCleaned(repository, name)
   }
+})
+
+test('macOS: an abort while a Check is starting ends every process of it', async (t) => {
+  // A repository each, so that runs side by side do not meet in git.
+  const lanes = await Promise.all(Array.from({ length: 8 }, () => makeRepo(t, { 'a.txt': 'one\n' })))
+  const aborts = new Map<string, () => void>()
+  const mac = macRunner(t, { killAfterMs: 30_000, graceMs: 2_000 }, (attempt) => aborts.get(attempt)!())
+  // Moments from the spawn to 40 ms after it, several times over: what an abort can fall between lasts very little.
+  const moments = Array.from({ length: 120 }, (_, i) => i % 41)
+  const failed: number[] = []
+  let next = 0
+  await Promise.all(lanes.map(async ({ repository, trees }, lane) => {
+    while (next < moments.length) {
+      const index = next++
+      const controller = new AbortController()
+      const attempt = `a-early-${lane}`
+      aborts.set(attempt, () => void setTimeout(() => controller.abort(), moments[index]))
+      // A sleep of this run alone: whatever of it is left has the number, the script and the command's shell included.
+      const own = nap(100 + index)
+      await assert.rejects(mac.runner.run({ ...request(trees[0]!, check(`${own} & ${own}`, 30), controller.signal), attempt }), { name: 'AbortError' })
+      if (!endedAll(own)) failed.push(moments[index]!)
+    }
+    assert.equal((await worktrees(repository)).length, 1)
+  }))
+  assert.deepEqual(failed, [], `${failed.length} of ${moments.length} runs left a process behind, after these milliseconds`)
+  mac.assertNothingLeft('after the aborts')
+  assert.deepEqual(scratches(), [])
 })
 
 test('macOS: the sandbox is refused by name, and nothing runs', async (t) => {
