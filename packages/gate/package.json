@@ -1,0 +1,13 @@
+{
+  "name": "@system/gate",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@system/api": "workspace:*",
+    "@system/git": "workspace:*",
+    "@system/reports": "workspace:*",
+    "yaml": "catalog:",
+    "zod": "catalog:"
+  }
+}

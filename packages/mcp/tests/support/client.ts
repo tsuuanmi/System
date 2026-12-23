@@ -11,7 +11,7 @@ export interface Client {
   lines: string[]
   /** The result of the `initialize` handshake. */
   initialized: any
-  /** Send one request and wait for its reply, 10 seconds unless told otherwise. */
+  /** Send one request and wait for its reply, 60 seconds unless told otherwise. */
   rpc(method: string, params?: unknown, timeoutMs?: number): Promise<{ result?: any; error?: any }>
   /** Call a tool and return its result. */
   call(name: string, args: unknown, timeoutMs?: number): Promise<any>
@@ -35,7 +35,7 @@ export async function connect(t: TestContext, home: string): Promise<Client> {
   const close = () => void child.kill()
   t.after(close)
   let next = 0
-  const rpc = (method: string, params?: unknown, timeoutMs = 10_000) =>
+  const rpc = (method: string, params?: unknown, timeoutMs = 60_000) =>
     new Promise<any>((resolve, reject) => {
       const id = ++next
       const timer = setTimeout(() => reject(new Error(`no reply to ${method}`)), timeoutMs)

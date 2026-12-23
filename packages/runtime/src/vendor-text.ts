@@ -16,7 +16,7 @@ const QUOTA_LIMITED =
  * is refused ("Invalid API key · Please run /login", "Failed to authenticate: OAuth token revoked").
  */
 const SIGNED_OUT =
-  /authentication (?:failed|required)|not (?:logged|signed) in|please run \/login|invalid api key|oauth (?:access )?token (?:has )?(?:expired|revoked)|oauth session expired and could not be refreshed|this login reached its time limit|claude\.ai login expired|profile login expired|login expired · sign in again|your account does not have access to claude|your account is on hold|belongs to a disabled organization|this organization has been disabled|your organization has disabled (?:api key authentication|claude subscription access)|could not resolve authentication method|authentication_error|\b401 unauthori[sz]ed|log out and sign in again|refresh token (?:was|has been) (?:already used|revoked|expired)/i
+  /authentication (?:failed|required)|not (?:logged|signed) in|please run \/login|invalid api key|oauth (?:access )?token (?:has )?(?:expired|revoked)|oauth session expired and could not be refreshed|this login reached its time limit|claude\.ai login expired|profile login expired|login expired · (?:run \/login to )?sign in again|your account does not have access to claude|your account is on hold|belongs to a disabled organization|this organization has been disabled|your organization has disabled (?:api key authentication|claude subscription access)|could not resolve authentication method|authentication_error|\b401 unauthori[sz]ed|log out and sign in again|refresh token (?:was|has been) (?:already used|revoked|expired)/i
 
 /** The sandbox lacked the toolchain the repository asks for (printed by the CLI's own shell, so only its words say so). */
 const TOOLCHAIN =

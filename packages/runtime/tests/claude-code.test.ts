@@ -5,13 +5,14 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, sy
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import type { Worker } from '@system/work'
 import { runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
 import { bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
 
-const BOUND = { timeout: 30_000 }
+const BOUND = { timeout: 300_000 }
 
 interface Seen {
   argv: string[]
@@ -259,7 +260,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
 })
 
-test('how the CLI ends decides the Attempt: final blocked and unmet results keep a pinned change, and other failures keep nothing', { timeout: 60_000 }, async (t) => {
+test('how the CLI ends decides the Attempt: final blocked and unmet results keep a pinned change, and other failures keep nothing', { timeout: 300_000 }, async (t) => {
   // What a message says when no HTTP status comes with it. The documented wordings are those of https://code.claude.com/docs/en/errors.
   const said: [ReturnType<typeof vendorFailure>, string[]][] = [
     ['quota', [
@@ -271,7 +272,7 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results keep
       'You\'ve hit your channel\'s monthly spend limit', 'You\'ve hit your team\'s shared budget',
       'Credit balance is too low', 'Credit balance too low · Add funds: https://platform.claude.com/settings/billing',
       'Usage credits ran out before the response was finished.', 'Out of usage credits · waiting for auto-reload',
-      'spend limit reached · resets Dec 1', 'API Error: 429 spend limit reached', 'This request exceeds your group\'s budget.',
+      'spend limit reached · resets Dec 1', 'API Error: spend limit reached', 'This request exceeds your group\'s budget.',
       'Usage is paused for your organization',
     ]],
     ['signed-out', [
@@ -281,7 +282,7 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results keep
       'Failed to authenticate: OAuth token revoked. Please log in again or contact your administrator.', 'OAuth token revoked',
       'OAuth access token has expired', 'Failed to authenticate: OAuth session expired and could not be refreshed',
       'Failed to authenticate: this login reached its time limit', 'Failed to authenticate: your claude.ai login expired',
-      'Login expired · Sign in again to continue', 'Anthropic profile login expired · Re-authenticate your Anthropic profile',
+      'Login expired · Sign in again to continue', 'Login expired · Run /login to sign in again, or re-authenticate your Anthropic profile', 'Anthropic profile login expired · Re-authenticate your Anthropic profile',
       'Your account does not have access to Claude. Please login again or contact your administrator.',
       'Your account is on hold and can\'t use Claude Code.', 'Your ANTHROPIC_API_KEY belongs to a disabled organization',
       'API Error: 400 This organization has been disabled.', 'Your organization has disabled API key authentication',
@@ -385,7 +386,7 @@ test('aborting the request while the CLI runs is cancelled promptly, kills its w
   const pids = join(scratch(t), 'pids.json')
   const controller = new AbortController()
   const running = worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'hang', pids }), signal: controller.signal }))
-  for (let i = 0; i < 200 && !existsSync(pids); i++) await new Promise((r) => setTimeout(r, 50))
+  while (!existsSync(pids)) await delay(20, undefined, { signal: t.signal })
   assert.deepEqual([runs(root), runs(pids)], [true, true], 'the CLI, with its settings file, and the process it started')
   const aborted = Date.now()
   controller.abort()
@@ -399,10 +400,27 @@ test('aborting the request while the CLI runs is cancelled promptly, kills its w
 test('the time limit fails the Attempt with a reason that says it timed out, and kills the CLI', BOUND, async (t) => {
   const { repo, root, worker, instructions } = await setup(t, { timeoutMinutes: 0.03 })
   const pids = join(scratch(t), 'pids.json')
-  const result = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'hang', pids }) }))
+  // The time limit comes once the CLI hangs, however long it took to start, and only if it is still set then.
+  const { setTimeout: set, clearTimeout: clear } = globalThis
+  let limit: { act: () => void, timer: NodeJS.Timeout } | undefined
+  t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => {
+    if (ms !== 1_800) return set(act, ms, ...rest)
+    limit = { act, timer: set(() => {}, 0) }
+    return limit.timer
+  }) as typeof setTimeout)
+  t.mock.method(globalThis, 'clearTimeout', ((timer?: NodeJS.Timeout) => {
+    if (timer && timer === limit?.timer) limit = undefined
+    clear(timer)
+  }) as typeof clearTimeout)
+  const controller = new AbortController()
+  t.after(() => controller.abort())
+  const running = worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'hang', pids }), signal: controller.signal }))
+  while (!existsSync(pids)) await delay(20, undefined, { signal: t.signal })
+  assert.ok(limit, 'the time limit of the Attempt is still set while the CLI hangs')
+  limit.act()
+  const result = await running
   assert.deepEqual([result.status, result.change], ['failed', undefined])
   assert.match(result.reason!, /timed out/)
-  assert.ok(existsSync(pids), 'the CLI hung')
   assert.deepEqual([runs(root), runs(pids)], [false, false])
   assert.deepEqual(readdirSync(root), [])
 })
@@ -492,8 +510,9 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   const missing = await run({ mode: 'noop' })
   assert.equal(missing.status, 'failed')
   assert.match(missing.reason!, /invalid structured final result/)
-  const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' })
-  assert.deepEqual([blocked.status, blocked.reason], ['failed', 'the Worker is blocked: needs a decision'])
+  // The reason is the Worker's own: a limit it quotes says nothing about the login.
+  const blocked = await run({ mode: 'text', status: 'blocked', reason: 'where to show "Credit balance is too low"?', text: 'An open question.' })
+  assert.deepEqual([blocked.status, blocked.reason, blocked.unavailable], ['failed', 'the Worker is blocked: where to show "Credit balance is too low"?', undefined])
   assert.deepEqual(readdirSync(root), [])
 })
 

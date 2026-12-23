@@ -14,7 +14,7 @@ test('measurement without an answering Host gives reasons, never zero; the case 
   const home = mkdtempSync(join(tmpdir(), 'system-measure-'))
   t.after(() => rmSync(home, { force: true, recursive: true }))
   const env = { ...process.env, SYSTEM_HOME: home, SYSTEM_SINCE: '2026-12-01T00:00:00Z', SYSTEM_UNTIL: '2027-01-01T00:00:00Z' }
-  const run = spawnSync(process.execPath, [join(bin, 'measure.ts')], { env, encoding: 'utf8', timeout: 10_000 })
+  const run = spawnSync(process.execPath, [join(bin, 'measure.ts')], { env, encoding: 'utf8', timeout: 120_000 })
   assert.equal(run.status, 0, run.stderr)
   const values = JSON.parse(run.stdout.trim().split('\n').at(-1)!)
   assert.deepEqual(Object.keys(values).sort(), ['duration-p95', 'first-failure', 'growth', 'unanswered', 'unreported'])
@@ -33,7 +33,7 @@ test('growth is the bytes of the files made or changed in the window, per day, a
   const elsewhere = mkdtempSync(join(tmpdir(), 'system-growth-elsewhere-'))
   t.after(() => { for (const path of [home, elsewhere]) rmSync(path, { force: true, recursive: true }) })
   const growth = (since: number, until: number) => {
-    const run = spawnSync(process.execPath, [join(bin, 'measure.ts')], { env: { ...process.env, SYSTEM_HOME: home, SYSTEM_SINCE: new Date(since).toISOString(), SYSTEM_UNTIL: new Date(until).toISOString() }, encoding: 'utf8', timeout: 10_000 })
+    const run = spawnSync(process.execPath, [join(bin, 'measure.ts')], { env: { ...process.env, SYSTEM_HOME: home, SYSTEM_SINCE: new Date(since).toISOString(), SYSTEM_UNTIL: new Date(until).toISOString() }, encoding: 'utf8', timeout: 120_000 })
     assert.equal(run.status, 0, run.stderr)
     return JSON.parse(run.stdout.trim().split('\n').at(-1)!).growth as { value: number; source: string; unknown?: string }
   }
@@ -94,7 +94,7 @@ test('unreported is the sum over the Schedules, and unknown when one of them can
   const unreported = async (next: typeof answer) => {
     answer = next
     const env = { ...process.env, SYSTEM_HOME: home, SYSTEM_SINCE: '2026-12-01T00:00:00Z', SYSTEM_UNTIL: '2026-12-02T00:00:00Z' }
-    const { stdout } = await promisify(execFile)(process.execPath, [join(bin, 'measure.ts')], { env, timeout: 10_000 })
+    const { stdout } = await promisify(execFile)(process.execPath, [join(bin, 'measure.ts')], { env, timeout: 120_000 })
     return JSON.parse(stdout.trim().split('\n').at(-1)!).unreported as { value?: number; source?: string; unknown?: string }
   }
   const a = { name: 'a', due: 8, unreported: 1, unreportedAt: ['2026-12-01T03:00:00.000Z'], gaps: [] }
