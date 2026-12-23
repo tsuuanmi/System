@@ -125,14 +125,38 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
   assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
   const quota = await failed("You've hit your usage limit. Try again later.")
-  assert.deepEqual([quota.status, quota.unavailable, quota.change], ['failed', 'quota', undefined])
+  assert.deepEqual([quota.status, quota.unavailable], ['failed', 'quota'])
+  assert.equal(git(repo, 'show', `${quota.change!.commit}:half.txt`), 'interrupted edit\n', 'what a cut-off Worker wrote is kept')
   assert.match(quota.reason!, /Codex is out of quota.*usage limit/)
 
   const out = await failed('Your refresh token was already used. Please log out and sign in again.')
   assert.deepEqual([out.status, out.unavailable], ['failed', 'signed-out'])
 
   const other = await failed('the model exploded')
-  assert.deepEqual([other.reason, other.unavailable], ['the model exploded', undefined])
+  assert.deepEqual([other.reason, other.unavailable, other.change], ['the model exploded', undefined, undefined])
+
+  // The service's failures leave the Task and the Account alone; the last status of the retries says whose a refusal is.
+  for (const [message, unavailable] of [
+    ['Selected model is at capacity. Please try a different model.', 'overloaded'],
+    ['We’re currently experiencing high demand, which may cause temporary errors.', 'overloaded'],
+    ["We're currently experiencing high demand.", 'overloaded'],
+    ['stream disconnected before completion: Incomplete response returned, reason: max_output_tokens', undefined],
+    ['unexpected status 400 Bad Request: Connection failed: Error while reading the server response: x', undefined],
+    ['unexpected status 503 Service Unavailable: upstream connect error', 'overloaded'],
+    ['Connection failed: error sending request', 'overloaded'],
+    ['request timed out', 'overloaded'],
+    ['Error while reading the server response: connection reset', 'overloaded'],
+    ['unexpected status 400 Bad Request: request timed out of range', undefined],
+    ['stream disconnected before completion: stream closed before response.completed', 'overloaded'],
+    ['exceeded retry limit, last status: 503 Service Unavailable', 'overloaded'],
+    ['exceeded retry limit, last status: 429 Too Many Requests', 'quota'],
+    ['exceeded retry limit, last status: 401 Unauthorized', 'signed-out'],
+    ['stream disconnected before completion: Incomplete response returned, reason: content_filter', undefined],
+  ] as const) {
+    const result = await failed(message)
+    assert.deepEqual([result.status, result.unavailable], ['failed', unavailable], message)
+    assert.ok(result.reason!.endsWith(message), message)
+  }
 
   const recovered = await run({ mode: 'errorthendone' })
   assert.deepEqual([recovered.status, recovered.summary], ['succeeded', 'recovered'])

@@ -40,7 +40,9 @@ Work with sensitive data is not given to System in the Development phase
 ([the limit](../../../docs/decisions/ADR-0009-development-phase.md#decision)).
 What you do to carry this loop is not such work: reading the live state, a diff or a
 file to write a Task or prove a result, running tests and breaking code in a scratch
-worktree to prove a result, commenting on a pull request, and answering the operator.
+worktree to prove a result,
+[clearing a conflict with `dev`](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev),
+commenting on a pull request, and answering the operator.
 These stay by hand, because no Work can do them yet:
 
 - merging ([step 6](#6-merge)), a release and any step on the installed Host ([`release`](../release/SKILL.md), [setup guide](../../../docs/operations/setup.md));
@@ -99,6 +101,8 @@ pull request.
 ## 6. Merge
 
 Follow [From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev).
+For a pull request that conflicts with `dev`,
+[clear the conflict](../../../docs/operations/work-and-clients.md#clear-a-conflict-with-dev).
 Where `coordinator.md` records the operator's standing yes, a pull request that
 meets every condition below is merged without asking, whatever its size and also
 when it changes a skill or another document that steers people or Workers. Tell

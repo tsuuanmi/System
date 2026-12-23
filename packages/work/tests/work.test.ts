@@ -1158,8 +1158,19 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.deepEqual(work.workers().map((worker) => worker.state), ['headroom', 'headroom'], 'after their rest the Workers are ranked by their readings again')
 
   // Out of quota makes the Worker over for the next Work, whatever its reading said.
-  behave.worker = async (request, ref) => (ref === 'fake/2' ? { status: 'failed', reason: 'the Account is out of quota', unavailable: 'quota', quota: reading(10) } : { ...(await succeed(request, ref)), quota: reading(60) })
+  // The change a cut-off Attempt kept stays on that Attempt: the next Worker starts from the Work's base.
+  const bases: string[] = []
+  let kept: string | undefined
+  behave.worker = async (request, ref) => {
+    bases.push(request.base!.commit)
+    if (ref !== 'fake/2') return { ...(await succeed(request, ref)), quota: reading(60) }
+    const cut = await change(request.base!, 'half.txt')
+    kept = cut.commit
+    return { status: 'failed', reason: 'the Account is out of quota', unavailable: 'quota', quota: reading(10), change: cut }
+  }
   const moved = await run()
+  assert.deepEqual([moved.steps[0]!.attempts[0]!.change?.commit, bases[1]], [kept, bases[0]])
+  assert.notEqual(moved.candidate?.commit, kept)
   assert.deepEqual([moved.status, attempts(moved)], ['succeeded', [['fake/2', 'failed', 'quota'], ['fake/1', 'succeeded', undefined]]], 'the same Work goes on with the next Worker')
   const states = work.workers()
   assert.deepEqual(states.map((worker) => [worker.ref, worker.state]), [['fake/1', 'headroom'], ['fake/2', 'over']])
@@ -2761,7 +2772,7 @@ test('research asks by default one report for each provider at once, each from a
   const receipt = await work.submit({ workflow: 'research', task: question })
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
-  assert.equal(done.workflow.version, 8)
+  assert.equal(done.workflow.version, 9)
   assert.equal(most, 3, 'the three reports run at once')
   const lanes = ['reports-1', 'reports-2', 'reports-3']
   assert.deepEqual(new Set(dispatched.slice(0, 3).map(([step]) => step)), new Set(lanes.map(lane => `${lane}.report`)))

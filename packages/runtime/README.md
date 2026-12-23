@@ -19,7 +19,7 @@ service, which holds the token of each Account; and on
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure shared prompt, exported as `@system/runtime/prompt` and re-exported by `index.ts`; the CLI and website Workers use it without sharing their execution code. |
-| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota or a sign-out from any other failure. |
+| `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out or a Codex overload from any other failure. |
 | `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real CLI, only when asked. |
 
 ## The Attempt
@@ -27,11 +27,13 @@ service, which holds the token of each Account; and on
 The result is, in this order: **cancelled** (the request's signal), **failed by the
 time limit**, **failed by the turn** (its reason), **succeeded**. A change step
 that ends normally with a valid final result is captured and pinned even when
-the Worker reports `blocked` or a criterion not met. That Attempt stays failed;
-an unchanged failed Attempt carries no change. Cancelled, timed-out, unavailable
-(out of quota or signed out), invalid-result and CLI failures keep nothing.
-If capture fails, the reason includes both the step failure and the capture
-failure. Text steps keep no files. The commit's author is `System` and
+the Worker reports `blocked` or a criterion not met. So is one that is cut off:
+the Worker is [unavailable](../work/README.md#routing) (such as out of quota,
+signed out or overloaded) or reaches the time limit. That Attempt stays failed;
+an unchanged failed Attempt carries no change. Cancelled, invalid-result and
+other CLI failures keep nothing. If capture fails, the reason includes both the
+step failure and the capture failure, and an unavailable Worker stays
+unavailable. Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
@@ -150,8 +152,8 @@ An Attempt whose login is out of quota, rate limited or refused ends `failed` wi
 status the CLI reports (429, 401) decides it; the CLI's wording is read only where
 it reports none. A 5xx status (529 is the Claude API's "overloaded") ends it with
 `unavailable: overloaded`: the step goes to another Worker and this one rests. A
-`tokenRef` that holds no value is `signed-out` too. Codex reports no status, and its
-overload is not told apart yet.
+`tokenRef` that holds no value is `signed-out` too. The Codex row has
+[its own reading](#codex-failures).
 
 **Quota.** Every run of the CLI prints one `rate_limit_event` line with the share
 used of each of the Account's windows (`five_hour`, `seven_day`) and when each
@@ -341,6 +343,13 @@ HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
 - A package that is not in the store needs `allowedDomains: [registry.npmjs.org]` (Claude Code
   only), or a new install by you. With the registry allowed the default home and no store also
   installed, in 43 s.
+- **A changed lockfile needs the registry even when every package is in the store.** pnpm checks a
+  lockfile it has not verified yet against the registry, and remembers those it has in
+  `.cache/pnpm/lockfile-verified.jsonl` of the command home. Without the registry
+  `corepack pnpm install --frozen-lockfile` failed after 7 minutes with `ERR_PNPM_META_FETCH_FAIL`.
+  So a Claude Code row for a repository whose lockfile can change needs
+  `allowedDomains: [registry.npmjs.org]`. A Codex row has no such field: after each change of the
+  lockfile, run the install above again yourself, with the new lockfile.
 - The home is shared by the Attempts and the Accounts of the rows that name it: what one Worker
   leaves there, such as a changed package, runs in the next one's sandbox. Use it for nothing else.
 
@@ -454,6 +463,7 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
   Bash commands are sandboxed; the rules for the other tools match text.
 - Sandboxed commands can **read** most of the disk that is not denied: other
   projects, other Attempts' worktrees, `~/.claude`. Put secrets in `denyRead`.
+- Without `allowLocalSockets`, a sandboxed Codex command can read the Host home.
 - The objects of the git directory stay writable.
 - A Codex Worker is still offered a personal skill from `.agents/skills` of the home
   directory: no switch for it was found, and the CLI itself keeps the operator's `HOME`,
@@ -540,8 +550,25 @@ result is the content of the `-o` file once a turn completed; `blocked` fails th
 Attempt. Usage is `input_tokens` and `output_tokens` summed over every
 `turn.completed` (a turn without both makes the total unknown); no cost is reported. A
 `turn.failed` always fails the Attempt, and an `error` line only when no
-`turn.completed` follows it. The failure message goes through `vendor-text.ts`, so a
-usage limit or a sign-in message is `unavailable` and the step moves to another Worker.
+`turn.completed` follows it.
+
+#### Codex failures
+
+Only the CLI's failure message is read, in `vendor-text.ts`, never what the Worker
+wrote. A usage limit or a sign-in message is `unavailable` (`quota`, `signed-out`)
+and the step moves to another Worker. So is `overloaded`, after which this Account
+also rests:
+
+- `Selected model is at capacity`
+- `We're currently experiencing high demand`
+- `stream disconnected before completion`, unless the message goes on with `Incomplete response returned`
+- `exceeded retry limit, last status` and `unexpected status` with a 5xx (429 is `quota`, 401 `signed-out`)
+- `Connection failed:` and `Error while reading the server response:` where the message begins, and
+  `request timed out` as the whole message
+
+An incomplete response, cut by a content filter or an output limit, is about the Task. It ends the Work, as does any
+failure message that names none of these, a missing toolchain or a refused model
+name.
 
 ### Seen with the real CLI
 

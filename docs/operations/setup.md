@@ -25,7 +25,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
-| Git, Python 3.8 or later | | Python is for the [documentation checks](../governance/bootstrap.md#check-a-change). |
+| Git, Python 3.8 or later | | Python is for the [documentation checks](../governance/bootstrap.md#check-a-change), two of which the Check runs. |
 
 ## Steps
 
@@ -35,7 +35,7 @@ Run from the repository root.
 nvm install && nvm use            # or select Node 24 your own way
 corepack enable                   # puts the pinned pnpm on PATH
 pnpm install --frozen-lockfile    # about 70 packages; no dependency install script runs
-pnpm check                        # the Check: typecheck, then every test
+pnpm check                        # the Check: documentation check, typecheck, then every test
 pnpm host check                   # boot the Host's Profile and print its readiness
 ```
 
@@ -56,7 +56,7 @@ real Host in a temporary home. `pnpm host check` exits 0 and prints:
 ```
 
 with one entry for each row the
-[host package](../../packages/host/README.md#rows) lists. The `verifiers` row is enabled for citation checks; the `sandbox` row is disabled by the
+[host package](../../packages/host/README.md#rows) lists. The `verifiers` row is enabled; the `sandbox` row is disabled by the
 [Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase).
 
 ## Run a Work
@@ -541,7 +541,9 @@ that website. Then [submit a Work](work-and-clients.md#ask-for-research).
 A Host that carries Works runs from an **install** in the Host home, not from a
 checkout. `releases/<commit>` holds one release of the code, `current` names the
 release a start runs, and only an update moves it, so a checkout can be on any
-branch without changing what the Host runs. Linux with systemd only.
+branch without changing what the Host runs. Linux with systemd only. To bring an
+existing Host's store to this machine, follow
+[Move the Host to another machine](recovery-and-releases.md#move-the-host-to-another-machine).
 
 1. **Make the install.** Run the first update from a checkout whose `origin` is
    the repository to follow. It clones `origin` into the Host home, installs the
@@ -703,7 +705,7 @@ one `current` names and the one before it, which is what `--to` goes back to
 without a new install. An update switches code only. It never reads or rewrites
 the store, so going back to a release that cannot read what a newer one wrote is
 not made safe by it ([Recovery and releases](recovery-and-releases.md)). A store with a
-`research` version 8 Work, finished or unfinished, cannot be opened by an older
+`research` Work of version 8 or later, finished or unfinished, cannot be opened by an older
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,

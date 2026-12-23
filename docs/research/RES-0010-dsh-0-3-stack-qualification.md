@@ -55,7 +55,7 @@ output to go stale.
 | `dsh-storage-sqlite` | No `busy_timeout`, an unretried WAL switch and a plain `INSERT` of the units row: a second process on the store can fail with "database is locked". | Small: a pragma, a retry and an upsert. | A second process opens the store. Callers reaching the Host only through its API never meet it. |
 | `dsh` | Each boot truncates and rewrites the profile's `cordis.yml`; a boot beside it can read it empty. | None needed: System does not boot through the launcher, and its Profile file is never rewritten. | Never, unless the launcher returns. |
 | `dsh-app-boot` | A patch entry's `config` replaces the row's whole config instead of merging. Run on 2026-12-19: `{ b: 3 }` patched over `{ a: 1, b: 2 }` gave `{ b: 3 }`. | About 45 lines, to be checked against the per-key patch ownership. | An overlay must change part of a row's config. Until then an operator's patch states the row's whole config. |
-| `dsh-sandbox-local` | The policy cannot hide a path, pin one read-only, or allow one writable file. | The largest: the bwrap arguments live in `dsh-util-bwrap`. | The `sandbox` row is enabled, last in [ADR-0009](../decisions/ADR-0009-development-phase.md). |
+| `dsh-sandbox-local` | The policy cannot hide a path, pin one read-only, or allow one writable file. | The largest: the bwrap arguments live in `dsh-util-bwrap`. | The `sandbox` row is enabled, in [ADR-0009](../decisions/ADR-0009-development-phase.md). |
 
 **What code written for DSH 0.2 meets.** Read in the packages, not run:
 
