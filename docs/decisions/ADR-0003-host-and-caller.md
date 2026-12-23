@@ -41,7 +41,7 @@ The loop that finds gaps in System is the Coordinator's program for the findings
 
 **Never under the grant,** but asked as before: logins or credentials, permissions, CI, the Check and the code that runs or contains it, a new dependency, a raised dependency version, an install script, a test deleted, skipped, loosened or isolated, a release, a step on the installed Host, the Host's settings, decision records, the merge rule and these limits.
 
-**Stopped.** A finding can be stopped at any step, a broken limit included. The grant includes closing a pull request the loop itself opened for it and deleting its branch; one closed this way counts as dropped under "Stop". A change that touches what is never under the grant is asked as before, so its finding goes to `propose` with the reason. A finding stopped for any other reason goes back to `waiting` with the reason and is taken again only on a new failure.
+**Stopped.** A finding can be stopped at any step, a broken limit included. As part of the grant, every stop after the loop itself has opened a pull request for the finding must close that pull request and delete its branch; one closed this way counts as dropped under "Stop". A change that touches what is never under the grant is asked as before, so its finding goes to `propose` with the reason. A finding stopped for any other reason goes back to `waiting` with the reason and is taken again only on a new failure.
 
 **Pull request.** It says that System opened it, and names the finding, the failed Works or the recorded act, and the test. The first 10 wait for the operator's answer; after them the merge rule of the [orchestration skill](../../.agents/skills/orchestration/SKILL.md#6-merge) holds. The grant covers no release.
 
