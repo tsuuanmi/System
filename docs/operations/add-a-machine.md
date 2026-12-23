@@ -99,8 +99,8 @@ Host system-builder
   UserKnownHostsFile ~/.ssh/system-builder.known_hosts
 ```
 
-The last line gives this machine a file of its own for its host key, so no other key pinned
-earlier counts for it. System's settings then use the name `system-builder`. Only where the Host's machine runs
+The last line gives this machine a file of its own for its host key, so no key in your
+`~/.ssh/known_hosts` counts for it. System's settings then use the name `system-builder`. Only where the Host's machine runs
 Tailscale in userspace mode (without root), add a line that goes through it, with
 `--socket=<path>` after `tailscale` for a daemon with a socket of its own:
 
@@ -192,9 +192,11 @@ needs the operator's own word, for that one Account.
    sudo loginctl disable-linger system          # Linux
    sudo loginctl terminate-user system          # Linux; an error when nothing runs is fine
    sudo deluser --remove-home system            # Linux
-   ls -d /home/system                           # Linux; when it is still there: sudo rm -r /home/system
    sudo sysadminctl -deleteUser system          # Mac
    ```
+
+   On Linux the home can stay behind. Only when `id system` says `no such user`, remove it
+   with `sudo rm -r /home/system`: a later account could get the same user number and read it.
 
 3. On the Host's machine, remove the entry in `~/.ssh/config` and
    `~/.ssh/system-builder.known_hosts`. With the last machine, delete the key pair too.
@@ -212,5 +214,5 @@ A Host was started by hand on that Mac with a scratch home and became ready. The
 passed there but for those of `install.sh`, which refuses macOS. Not tried: a Host as a
 launchd job on a real Mac, and a restart with FileVault on. On a
 macOS 15 machine of GitHub `sysadminctl` made and deleted the account. Of [Undo](#undo) on Linux only `deluser`
-ran, on the workstation: the account was gone and its home was still there. Its other steps, and Remote Login off,
+ran, on the workstation, for another account made the same way: it was gone and its home was still there. Its other steps, and Remote Login off,
 were not tried. Reading the offered key, comparing it and the whole of step 5 ran against both machines, over Tailscale.
