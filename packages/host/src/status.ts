@@ -17,6 +17,7 @@ export interface Sources {
   home: string
   root: string
   readiness: Readiness
+  sandbox: Status['host']['sandbox']
   settings: NonNullable<Result<'host.status'>['settings']>
   schedules: Result<'host.status'>['schedules']
   work: Pick<WorkService, 'facts' | 'show' | 'workers' | 'capacity'>
@@ -266,6 +267,7 @@ export async function status(sources: Sources, hours: number): Promise<Status> {
       slots,
       unconfirmed: cut(unconfirmed, MOST.names),
       notMounted: cut(sources.readiness.rows.filter((row) => row.state === 'not mounted').map((row) => row.id), MOST.names),
+      sandbox: sources.sandbox,
       settings: { pendingRestart: cut(settings.pendingRestart, MOST.names), ...(reason === undefined ? {} : { reason }) },
     },
     running: { items: runs, omitted: running.omitted },
