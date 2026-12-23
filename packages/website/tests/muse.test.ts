@@ -11,6 +11,9 @@ import { delimiter, join } from 'node:path'
 import { after, test, type TestContext } from 'node:test'
 import type { WorkerRequest } from '@system/work'
 import { workflows } from '../../work/src/workflows.ts'
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { asksReport, isNoReport } from '../src/answer.ts'
 import { museWorkers, textOnStdin } from '../src/providers/muse/index.ts'
 
@@ -41,7 +44,7 @@ const synthesis = {
 }
 
 /** The stand-in reads what to do from the directory of the name it is started by, so a case that is cancelled changes nothing another one uses. */
-function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { text?: string; later?: (string | { writing: string })[] } = {}) {
+function setup(t: TestContext, behave: string, account: { waitSeconds?: number; settleSeconds?: number } = {}, says: { remove?: 'refused' | 'hangs'; text?: string; later?: (string | { writing: string })[] } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'muse-test-'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const log = join(dir, 'calls.jsonl')
@@ -98,7 +101,7 @@ test('a turn sends once in a side chat of its own, deletes it, sees no process o
     if (lang === undefined) delete process.env.LANG
     else process.env.LANG = lang
   })
-  const { worker, calls } = setup(t, 'ok')
+  const { worker, calls, dir } = setup(t, 'ok')
   const result = await worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.text, 'One idea from Muse; cookie [redacted] stays out.')
@@ -116,7 +119,8 @@ test('a turn sends once in a side chat of its own, deletes it, sees no process o
   const python = spawnSync('python3', ['-c', 'import json, os; print(json.dumps(list(os.environ)))'], { env: { HOME: runnersHome, PATH: process.env.PATH, LANG: process.env.LANG }, encoding: 'utf8' })
   // On macOS the shell and the system add their own, none of them from the Host.
   const added = process.platform === 'darwin' ? ['SHLVL', '_', '__CF_USER_TEXT_ENCODING'] : []
-  assert.deepEqual(send.env.filter((name: string) => !['PWD', ...JSON.parse(python.stdout), ...added].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
+  assert.deepEqual(send.env.filter((name: string) => !['PWD', 'SYSTEM_ATTEMPT', ...JSON.parse(python.stdout), ...added].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
+  assert.equal(readFileSync(join(dir, 'mark'), 'utf8'), request().attempt, 'muse-cli carries the mark of its Attempt')
   assert.ok(send.env.includes('MUSE_OF_THE_HOST'), 'a MUSE_ variable of the Host reaches muse-cli')
   // On macOS a command sees every process, and signals none but its own.
   if (process.platform !== 'darwin') assert.deepEqual(seen.map(call => call.processes), [2, 2, 2, 2], 'muse-cli sees itself and the first process of its namespace')
@@ -356,6 +360,60 @@ test('cancelling the Attempt stops muse-cli and still deletes the side chat', { 
   assert.equal(sending(), false, 'no process of the send is left')
   // A send that ended by itself says so here.
   assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'session-delete'], 'the cancel ended the send')
+})
+
+test('once cancelled, the delete of the side chat is given up within the 30 s a cancel may take, between two tries or in one', { timeout: 300_000 }, async t => {
+  const one = casesOf(t)
+  // Side by side: each case waits out the real limit.
+  await Promise.all(([
+    // The cancel comes while `send` hangs, and muse.ai refuses every delete.
+    ['refused', 'slow', 'send', 'cancelled'],
+    // The cancel comes while a delete that never answers runs.
+    ['hangs', 'noreply', 'session-delete', 'cancelled'],
+    // The same after a complete answer: it is kept, so the text is not sent again.
+    ['hangs', 'ok', 'session-delete', 'succeeded'],
+  ] as const).map(([remove, behave, during, status]) => one(`${remove} ${behave}`, async t => {
+    const { worker, calls } = setup(t, behave, {}, { remove })
+    const controller = new AbortController()
+    const running = worker.run(request({ signal: controller.signal }))
+    while (!calls().some(call => call.command === during)) await new Promise(resolve => setTimeout(resolve, 50))
+    const cancelledAt = performance.now()
+    controller.abort()
+    const result = await running
+    const took = Math.round((performance.now() - cancelledAt) / 1000)
+    assert.ok(took < 30, `the cancel took ${took} s`)
+    assert.equal(result.status, status, result.reason)
+    if (status === 'succeeded') assert.equal(result.text, 'One idea from Muse; cookie [redacted] stays out.')
+    assert.match(result.log!, /side chat deleted: no/)
+  })))
+})
+
+test('settle ends a process that carries the mark of the Attempt before it answers true', { timeout: 300_000 }, async t => {
+  const attempt = `muse-settle-${randomUUID()}/a-1`
+  const left = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300_000)'], { env: { SYSTEM_ATTEMPT: attempt }, stdio: 'ignore' })
+  t.after(() => { left.kill('SIGKILL') })
+  await once(left, 'spawn')
+  const { worker } = setup(t, 'ok')
+  assert.equal(await worker.settle!(attempt), true)
+  // A process that has ended and is not yet reaped has no environment to read.
+  let environment = ''
+  try { environment = readFileSync(`/proc/${left.pid}/environ`, 'utf8') } catch {}
+  assert.equal(environment, '', 'the marked process is still alive')
+})
+
+test('a cancel in the pause between two readings of the history ends the pause', { timeout: 60_000 }, async t => {
+  const controller = new AbortController()
+  const real = globalThis.setTimeout
+  // While there is no report the pause is 30 s. Here it never passes by itself, and the cancel comes once it has begun.
+  t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => {
+    if (ms !== 30_000) return real(done, ms)
+    setImmediate(() => controller.abort())
+    return real(() => {}, 0)
+  }) as unknown as typeof setTimeout)
+  const { worker, calls } = setup(t, 'says', {}, { text: 'Next I check the late cases.' })
+  const result = await worker.run(request({ ...quoting, signal: controller.signal }))
+  assert.equal(result.status, 'cancelled', result.reason)
+  assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'history', 'session-delete'])
 })
 
 test('a side chat still finishing its reply is deleted once muse.ai allows it', { timeout: 300_000 }, async t => {

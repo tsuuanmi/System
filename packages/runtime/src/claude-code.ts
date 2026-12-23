@@ -380,9 +380,7 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
     capabilities,
     ...(account?.standby === undefined ? {} : { standby: account.standby }),
     run(request) {
-      mkdirSync(config.root, { recursive: true, mode: 0o700 })
-      const root = realpathSync(config.root)
-      return runAttempt({ request, root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, request, turn, account) })
+      return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, request, turn, account) })
     },
     ...(account ? { quota: (signal: AbortSignal) => quotaOf(config, deps, account, signal) } : {}),
   })

@@ -106,6 +106,13 @@ export const checkVerdict = z
     /** Artifacts holding the end of each output stream. */
     stdout: id.optional(),
     stderr: id.optional(),
+    /** The other machine it ran on, by its name on the `checks` row; absent for the Host's own. */
+    machine: z.string().optional(),
+    /** Which other machines were asked before, and why the Check did not end there. */
+    returned: z.string().optional(),
+    /** Artifacts holding the end of what the command printed on the other machine, when it ended there without a pass. */
+    returnedStdout: id.optional(),
+    returnedStderr: id.optional(),
   })
   .strict()
 export type CheckVerdict = z.infer<typeof checkVerdict>
@@ -358,7 +365,7 @@ export const operations = {
   }),
   'todo.change': operation({
     summary:
-      'Change one item of the work list of a Project, its TODO.yml: set the fields given, with an empty value to remove an optional one; move it with before or after; or delete it with remove. A comment directly above an item goes with it; everything else in the file stays as it is. ' +
+      'Change one item of the work list of a Project, its TODO.yml: set the fields given, with an empty value to remove an optional one; move it with before or after; or delete it with remove. A comment directly above an item, or directly under it and farther in, goes with it; everything else in the file stays as it is. ' +
       'It answers with the item, the state that follows from its Works and pull requests, and the path of the file. A state is never given: set done only where nothing else closes the item. This stops no Work and commits nothing.',
     read: false,
     params: z.object({

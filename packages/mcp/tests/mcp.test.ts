@@ -84,6 +84,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   const c = await connect(t, await withHost(t), ['--read-only'])
   assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
   assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|account_list/, 'no line sends the session to a tool it does not have')
+  assert.match(c.initialized.instructions, /asks how System is doing, call status first/)
   const { tools } = (await c.rpc('tools/list')).result
   assert.deepEqual(
     tools.map((tool: any) => tool.name).sort(),
