@@ -52,7 +52,7 @@ export function readList(home: string, project: string): { items: Item[] } | { n
     value = parse(whole)
   } catch (error) {
     // The parser's own message quotes the broken line.
-    const { code, linePos } = error as YAMLParseError
+    const { name, code = name, linePos } = error as YAMLParseError
     return { unknown: `TODO.yml is not YAML: ${code}${linePos ? ` at line ${linePos[0].line}, column ${linePos[0].col}` : ''}` }
   }
   const read = listSchema.safeParse(value)
