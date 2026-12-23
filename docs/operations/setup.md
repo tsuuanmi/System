@@ -589,6 +589,9 @@ server, the skill `system` ([what it holds](../../packages/mcp/README.md#what-is
 and a setting that makes the client ask before it runs a command. Do this for each
 client you use. The skill is reached through `current`, so it follows each update
 and each way back. In each project, [begin its notes](coordinator-notes.md#begin-in-a-project).
+With a Host home other than `~/.system`, put the real one in place of `~/.system`
+below: in the skill links, the Codex profile, the `auth.json` link and the skill's
+path in `~/.codex/AGENTS.md`.
 
 **Claude Code.** Register the server and link the skill:
 
@@ -640,7 +643,7 @@ command `date` and the server's `work_submit` both asked before they ran. In pri
 mode, where nobody can answer, both were refused.
 
 **Codex CLI.** What follows was verified as a Coordinator with Codex CLI 0.171.0
-and 0.179.0 on 2026-12-22. Register the server:
+and 0.179.0 on 2026-12-22, except where it says otherwise. Register the server:
 
 ```sh
 codex mcp add system -- ~/.local/bin/system mcp
@@ -648,14 +651,14 @@ codex mcp add system -- ~/.local/bin/system mcp
 
 Then, in `~/.codex/config.toml`, select a
 [permission profile](https://learn.chatgpt.com/docs/permissions) that extends
-`:read-only` and denies the login files, because `:read-only` alone forbids writes
-and still lets a command read them. This named profile is what was verified.
+`:read-only`, lets the notes be written and denies the login files, because
+`:read-only` alone forbids every write and still lets a command read them. A change
+to the repository, `AGENTS.md` included, goes through a Work or another client.
 Also disable apps and plugins, and have the server's tools
 that are not marked read-only ask first
 ([MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)). A login can bring
 connected apps, such as a GitHub app, that act outside the sandbox. The first line
-goes above every table, without a `sandbox_mode` beside it, and the last goes in
-the `[mcp_servers.system]` table that `codex mcp add` wrote
+goes above every table, without a `sandbox_mode` beside it
 ([keys](https://learn.chatgpt.com/docs/config-file/config-reference)):
 
 ```toml
@@ -665,6 +668,7 @@ default_permissions = "coordinator"
 extends = ":read-only"
 
 [permissions.coordinator.filesystem]
+"~/.system/projects" = "write"
 "~/.system/.credentials.yaml" = "deny"
 "~/.system/accounts" = "deny"
 "~/.ssh" = "deny"
@@ -675,11 +679,16 @@ extends = ":read-only"
 [features]
 apps = false
 plugins = false
-
-[mcp_servers.system]
-# keep the lines that are there
-default_tools_approval_mode = "writes"
 ```
+
+In the `[mcp_servers.system]` table that `codex mcp add` wrote, add the line
+`default_tools_approval_mode = "writes"`.
+
+The session of 2026-12-22 verified this profile with its six denies, without the
+`write` line. That line was tried only with `codex sandbox` of 0.171.0 on
+2026-12-23, on a profile that extends `:read-only`: a command wrote a file under
+`projects` while the working repository stayed read-only. Only the listed paths are
+denied: any other login file on the machine needs a line of its own.
 
 The skill is for a Coordinator. A Claude Code Worker is offered no personal skill,
 but a Codex Worker is offered those in `~/.agents/skills`
@@ -690,7 +699,11 @@ tell the Coordinator to read
 `~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to
 System. The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
 
-A dedicated login for the Coordinator keeps it apart from the Workers. To reuse
+A dedicated login for the Coordinator keeps it apart from the Workers. Its
+`~/.codex/auth.json` is a regular file that a command can read unless the
+filesystem table also has `"~/.codex/auth.json" = "deny"`. That line was tried only
+with `codex sandbox` of 0.171.0 on 2026-12-23, on a dummy file; an interactive
+session, and whether Codex stays logged in with this line, were not tried. To reuse
 the login of a [Codex Account](#a-codex-account) instead, link its `auth.json`,
 never copy it, where `~/.codex` holds none:
 
@@ -701,9 +714,9 @@ ln -s ~/.system/accounts/codex/1/auth.json ~/.codex/auth.json
 The Coordinator and the Workers of that Account then share its quota, and logging
 out in one signs out the other. With the link, Codex stays logged in while its
 commands cannot read the target, which the deny on `~/.system/accounts` covers.
-Deny a linked `auth.json` by its target, never `~/.codex` or the link: a deny on
-`~/.codex` stops Codex from starting its sandbox, and one on the link makes the
-sandbox fail.
+Deny a linked `auth.json` by its target, never `~/.codex` or the link, so it must
+not have the line above: a deny on `~/.codex` stops Codex from starting its
+sandbox, and one on the link makes the sandbox fail.
 
 Limits seen:
 

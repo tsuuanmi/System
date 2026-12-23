@@ -20,10 +20,10 @@ Host home other than `~/.system` has its own `current`. Each tool is also a comm
 
 Before anything else, read `HANDOFF.md`, `TODO.md`, `coordinator.md` and, if there, `memory.md` in
 `projects/<name>/` of the Host home, with the name that "Which directory" in the owner gives: for an approved
-repository the Project's, before any name in `AGENTS.md`. The home is `SYSTEM_HOME` when set, else `~/.system`
-(`packages/host/README.md`, "The Host home"). The `root` of `system host status` names it only when it is
-`<home>/releases/<commit>`; when `root` is a checkout or `SYSTEM_HOME` is unset in the shell, check the
-configuration of the MCP server or the Host's service before assuming `~/.system`.
+repository the Project's, before any name in `AGENTS.md`. The home (`packages/host/README.md`, "The Host home")
+is `SYSTEM_HOME` when set; else the one that the `root` of `system host status` names, when `root` is
+`<home>/releases/<commit>`; else, when `root` is a checkout or no Host answers, the `SYSTEM_HOME` that the
+configuration of the MCP server or of the Host's service sets, and `~/.system` where neither sets one.
 Check what they say is in flight against `work_list` and the pull requests.
 
 Write them as the work moves: after each submitted Work, merge, release and answer of the operator, and before

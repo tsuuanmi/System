@@ -55,12 +55,15 @@ The rules for all of them:
 
 ## Which directory
 
-The Host home is `SYSTEM_HOME` when that is set, and `~/.system` otherwise
-([The Host home](../../packages/host/README.md#the-host-home)). The `root` that
-`system host status` shows names the home only when it is
-`<home>/releases/<commit>`. When `root` is a checkout, or `SYSTEM_HOME` is unset
-in the shell, do not assume `~/.system`: check which `SYSTEM_HOME` the
-configuration of the client's MCP server or of the Host's service sets.
+The Host home ([what it is](../../packages/host/README.md#the-host-home)) is the
+first of these:
+
+1. `SYSTEM_HOME`, when it is set;
+2. the home that the `root` of `system host status` names, when `root` is
+   `<home>/releases/<commit>`;
+3. when `root` is a checkout, or no Host answers, the `SYSTEM_HOME` that the
+   configuration of the client's MCP server or of the Host's service sets, and
+   `~/.system` where neither sets one.
 
 `<name>` depends on whether the repository is approved:
 
@@ -79,9 +82,10 @@ configuration of the client's MCP server or of the Host's service sets.
   none, it takes the last segment of its `origin` URL
   (`git remote get-url origin`) without `.git`. Without an `origin`, it takes the
   folder name of the first path that `git worktree list` prints, without a
-  trailing `.git`; a folder name that is hidden, such as `.bare`, or is otherwise
-  no [Project name](setup.md#add-a-project) gives way to the name of the folder
-  above it.
+  trailing `.git`. A name or owner from a URL or a folder that is hidden, such as
+  `.github` or `.bare`, or is otherwise no
+  [Project name](setup.md#add-a-project) gives way to the nearest one above it
+  that is: the segment before it in the URL, or the parent folder.
 
 A name that no `AGENTS.md` gave is taken when a Project of the Host has it, or
 when `projects/<name>/` holds files and none identifies this repository; do not
@@ -175,11 +179,11 @@ Repository: <its `origin` URL without any login, else the first path of `git wor
    A session that coordinates work here reads the notes in `projects/<name>/` of
    the System Host home first and writes them as the work moves, by
    `current/docs/operations/coordinator-notes.md` there. The home is
-   `SYSTEM_HOME` when set and `~/.system` otherwise. The `root` that
-   `system host status` shows names it only when it is
-   `<home>/releases/<commit>`; when `root` is a checkout or `SYSTEM_HOME` is
-   unset, check the configuration of the MCP server or of the Host's service
-   before assuming `~/.system`. A Worker that a System Host started skips this.
+   `SYSTEM_HOME` when set; else the one that the `root` of `system host status`
+   names, when `root` is `<home>/releases/<commit>`; else, when `root` is a
+   checkout or no Host answers, the `SYSTEM_HOME` that the configuration of the
+   MCP server or of the Host's service sets, and `~/.system` where neither sets
+   one. A Worker that a System Host started skips this.
    ```
 
    The lines reach other sessions through the repository: commit them on a branch
