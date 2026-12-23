@@ -178,7 +178,7 @@ no running Work.
 `system host status` names the rows that wait for a restart in
 `settings.pendingRestart`; after a restart that list is empty. Invalid YAML changes
 nothing, a refused row goes on as it was, and `settings.reason` says why until the
-file is fixed.
+file is fixed; for invalid YAML it gives the kind, line and column of the error.
 See [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator)
 and [Add an Account](#add-an-account).
 
@@ -688,6 +688,11 @@ plugins = false
 In the `[mcp_servers.system]` table that `codex mcp add` wrote, add the line
 `default_tools_approval_mode = "writes"`.
 
+The `write` line covers the notes of every Project: also each `memory.md`, which
+reaches Workers, and the Task files of
+[Schedules](execution-and-portability.md#schedule-as-a-coordinator). For a session
+that keeps one Project's notes, name `~/.system/projects/<name>` instead.
+
 The session of 2026-12-22 verified this profile with its six denies, without the
 `write` line. That line was tried only with `codex sandbox` of 0.171.0 on
 2026-12-23, on a profile that extends `:read-only`: a command wrote a file under
@@ -740,6 +745,123 @@ coordinate in. A session asking before a command has not been tried.
 [projects."/path/to/project"]
 trust_level = "untrusted"
 ```
+
+### Read from another device
+
+A session on another machine of yours can read this Host over SSH, with a key
+that sshd ties to one command,
+[`system mcp --read-only`](../../packages/mcp/README.md#read-only-mode). It can
+neither start nor publish anything. It needs the Host's machine to accept SSH
+from that device and an [install](#install-the-host) whose release has the
+read-only mode. No port is opened for System.
+
+A key whose command is `system mcp` without `--read-only` can submit Works,
+which run commands as you while no sandbox is on. What a read-only session reads,
+such as Tasks, Worker logs and Check output, goes to the provider of its client.
+
+1. **Make a key on the other device**, for this use alone:
+
+   ```sh
+   ssh-keygen -t ed25519 -f ~/.ssh/system_read -C system-read
+   ```
+
+2. **Check the installed release** on the Host's machine, before any key is live:
+
+   ```sh
+   ~/.system/bin/system mcp --help </dev/null; echo "exit $?"
+   ```
+
+   A release with the read-only mode prints `usage: system mcp [--read-only]` and
+   `exit 2`. One without it prints only `exit 0`: it ignores its arguments and would
+   serve every tool to the key. [Update](#update-and-go-back) before you go on.
+
+3. **Allow it on the Host's machine**: add one line to `~/.ssh/authorized_keys`,
+   with the public key of `system_read.pub`, the absolute path of the launcher
+   (`bin/system` in the Host home) and a date after which sshd refuses the key:
+
+   ```text
+   restrict,expiry-time="20270401",command="/home/me/.system/bin/system mcp --read-only" ssh-ed25519 AAAA... system-read
+   ```
+
+   `restrict` turns off forwarding and a terminal, and `command` replaces
+   whatever the client asks to run. The limit holds for this key only: a device
+   that also holds another way into your account is not limited by it. The
+   command runs through your login shell, which must print nothing on such a
+   start, or the protocol breaks.
+
+4. **Connect once by hand** from the other device, to accept the Host's key,
+   since the clients below cannot answer a question of `ssh`:
+
+   ```sh
+   ssh -T -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host </dev/null
+   ```
+
+   A key with a passphrase has to be in the device's `ssh-agent`.
+
+5. **Register the server on the other device**, in the client you use there:
+
+   ```sh
+   # Claude Code
+   claude mcp add --scope user system -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   # Codex CLI
+   codex mcp add system -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   # Antigravity CLI
+   agy mcp add system ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   ```
+
+6. **Look.** The client lists no tool `work_submit`, `work_publish` or
+   `account_list`. If it does, [revoke the key](#revoke-a-key), then look at its
+   command and repeat step 2.
+
+Before you [go back](#update-and-go-back) to a release without the read-only
+mode, revoke the key: such a release serves every tool to it.
+
+#### Revoke a key
+
+1. **Remove its line** from `authorized_keys`. That refuses new connections, as
+   the expiry date does. A connection that is already open goes on, and its client
+   can start new sessions over it.
+
+2. **End the open connections.** List every SSH connection into your account on
+   the Host's machine, with or without a session:
+
+   ```sh
+   pgrep -u "$USER" -ax 'sshd(-session)?'
+   ```
+
+   The list does not say which key opened a connection. Searching for the server
+   instead (`pgrep -af 'mcp\.ts --read-only'`) finds only sessions: an empty answer
+   does not prove that no connection is open.
+
+   To be sure, end them all. **This also ends your own SSH connections to this
+   machine**, from every device and with every key, the one you type in included,
+   and what runs in them unless it is in `tmux` or alike. An `sshd` you run
+   yourself ends too:
+
+   ```sh
+   pkill -u "$USER" -x 'sshd(-session)?'
+   ```
+
+   To keep a connection you know to be yours, use `kill <PID>` on each of the
+   others instead; `pstree -sp $$` shows the PID of the one you type in.
+
+3. **Look again** with the `pgrep` of step 2, from the machine itself or a new
+   connection: it lists only what you kept or opened since.
+
+Tried by hand on 2026-12-23 with OpenSSH 8.2 and `sshd -i`, which serves one
+connection without a port:
+
+- With such a line, the seven read-only tools were served over `ssh -T`, and
+  another command asked for with the key (`id`) was not run.
+- Forwarding a port, and the Host's Unix socket with `-L`, was refused.
+- A key past its `expiry-time` was refused.
+- After the line was removed, a new connection was refused, but a new session over
+  a connection held open without one (`ssh -M -N`) was still served.
+- The `pgrep` of step 2 listed such a connection without a session, and `kill` on
+  the PIDs it listed ended it. That `sshd` ran as the user; one that the system
+  runs as root, and the `pkill` line, have not been tried.
+
+Not tried: the three registrations over SSH from another machine.
 
 ## Update and go back
 
