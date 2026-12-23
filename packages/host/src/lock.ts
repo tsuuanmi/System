@@ -57,8 +57,11 @@ const fileLock: Take = async (canonical, name) => {
 
 const TAKE: Partial<Record<NodeJS.Platform, Take>> = { linux: abstractSocket, darwin: fileLock }
 
+/** The platform whose lock is taken when none is named. A test that lists a home reads which lock files to expect here. */
+export const defaultPlatform: NodeJS.Platform = process.platform
+
 /** Take the lock `name` of `home`, which must exist. Rejects with LockHeld when another process holds it. */
-export async function acquireLock(home: string, name: Name, platform: NodeJS.Platform = process.platform): Promise<Lock> {
+export async function acquireLock(home: string, name: Name, platform: NodeJS.Platform = defaultPlatform): Promise<Lock> {
   const take = TAKE[platform]
   if (!take) throw new Error(`the ${name} lock needs Linux or macOS; this is ${platform}`)
   const canonical = realpathSync(home)

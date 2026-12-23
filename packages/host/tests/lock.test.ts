@@ -10,7 +10,12 @@ import { createHash } from 'node:crypto'
 import { test, type TestContext } from 'node:test'
 import { acquireLock, LockHeld } from '../src/lock.ts'
 
-const names = [['Host', 'host.lock'], ['Host update', 'host-update.lock'], ['Host backup', 'host-backup.lock']] as const
+// Each lock, its file on macOS and the start of its socket name on Linux.
+const names = [
+  ['Host', 'host.lock', 'system-host'],
+  ['Host update', 'host-update.lock', 'system-host-update'],
+  ['Host backup', 'host-backup.lock', 'system-host-backup'],
+] as const
 
 function temporaryHome(t: TestContext): string {
   const home = mkdtempSync(join(tmpdir(), 'system-lock-'))
@@ -59,25 +64,27 @@ test('the flock lock refuses a second process, and its holder\'s death by SIGKIL
   }
 })
 
-test('on Linux the lock is the abstract socket an older Host binds, and each refuses the other', { timeout: 30_000, skip: process.platform !== 'linux' && 'abstract Unix sockets are Linux only' }, async (t) => {
+test('on Linux each lock is the abstract socket an older Host binds, and each refuses the other', { timeout: 30_000, skip: process.platform !== 'linux' && 'abstract Unix sockets are Linux only' }, async (t) => {
   const home = temporaryHome(t)
-  // The name is what Hosts of earlier releases bind, so it never changes.
-  const path = `\0system-host:${createHash('sha256').update(realpathSync(home)).digest('hex')}`
-  const bind = async () => {
-    const server = createServer()
-    server.listen({ path })
-    await once(server, 'listening')
-    return server
-  }
-  // A lock that is taken although it must not be is given back, or its socket would keep a failing test running.
-  const take = () => acquireLock(home, 'Host').then((lock) => lock.release())
-  const theirs = await bind()
-  t.after(() => theirs.close())
-  await assert.rejects(take(), LockHeld)
-  theirs.close()
-  await once(theirs, 'close')
+  // The names are what Hosts of earlier releases bind, so they never change.
+  for (const [name, , socket] of names) {
+    const path = `\0${socket}:${createHash('sha256').update(realpathSync(home)).digest('hex')}`
+    const bind = async () => {
+      const server = createServer()
+      server.listen({ path })
+      await once(server, 'listening')
+      return server
+    }
+    // A lock that is taken although it must not be is given back, or its socket would keep a failing test running.
+    const take = () => acquireLock(home, name).then((lock) => lock.release())
+    const theirs = await bind()
+    t.after(() => theirs.close())
+    await assert.rejects(take(), LockHeld)
+    theirs.close()
+    await once(theirs, 'close')
 
-  const ours = await acquireLock(home, 'Host')
-  t.after(() => ours.release())
-  await assert.rejects(bind().then((server) => server.close()), { code: 'EADDRINUSE' })
+    const ours = await acquireLock(home, name)
+    t.after(() => ours.release())
+    await assert.rejects(bind().then((server) => server.close()), { code: 'EADDRINUSE' })
+  }
 })
