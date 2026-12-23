@@ -2,7 +2,7 @@
 
 The MCP route to a Host: a stdio server that offers one tool per operation of the
 client contract in `packages/api`, and nothing else
-([read-only mode](#read-only-mode) serves fewer). Built on the official MCP SDK
+([read-only mode](#read-only-mode) and [submit mode](#submit-mode) serve fewer). Built on the official MCP SDK
 (`@modelcontextprotocol/server`), which owns the protocol and the transport. A Coordinator (a Claude Code
 session, for example) uses it to submit a Work and to reopen it by ID.
 
@@ -10,8 +10,8 @@ session, for example) uses it to submit a Work and to reopen it by ID.
 
 | File | What it does |
 | --- | --- |
-| `src/index.ts` | `createServer(callHost)`: loops over the operation table and registers a tool per operation. The tool name is the operation's with `.` shown as `_` (`work.submit` is `work_submit`); the description is the `summary`; the input and output schemas are the table's `params` and `result`; `readOnlyHint` is its `read`. The server advertises the input schema and leaves validating to the Host. Answers and errors are those of the [client contract](../api/README.md#the-contract); when the Host cannot be reached the text adds that no new Work should be submitted to recover an old one. The server `instructions` tell the calling agent when to use System, which kind of work goes to which Workflow, how to submit once, keep the Work ID, reopen with `work_show` and read the result. They are the home of the choice of a Workflow, which comes first because Claude Code [cuts them after 4,096 characters](https://code.claude.com/docs/en/mcp.md). |
-| `bin/mcp.ts` | The stdio entry. It reaches the Host through the socket in the Host home (`SYSTEM_HOME`, default `~/.system`). Its one argument is `--read-only`; any other ends it with a usage error (exit 2). |
+| `src/index.ts` | `createServer(callHost, mode)`: loops over the operation table, or over the part of it a mode serves, and registers a tool per operation. The tool name is the operation's with `.` shown as `_` (`work.submit` is `work_submit`); the description is the `summary`; the input and output schemas are the table's `params` and `result`; `readOnlyHint` is its `read`. The server advertises the input schema and leaves validating to the Host. Answers and errors are those of the [client contract](../api/README.md#the-contract); when the Host cannot be reached the text adds that no new Work should be submitted to recover an old one. The server `instructions` tell the calling agent when to use System, which kind of work goes to which Workflow, how to submit once, keep the Work ID, reopen with `work_show` and read the result. They are the home of the choice of a Workflow, which comes first because Claude Code [cuts them after 4,096 characters](https://code.claude.com/docs/en/mcp.md). |
+| `bin/mcp.ts` | The stdio entry. It reaches the Host through the socket in the Host home (`SYSTEM_HOME`, default `~/.system`). It takes `--read-only` or `--submit <machine>`, not both; anything else, and a name that does not fit, ends it with a usage error (exit 2). |
 | `skills/system/SKILL.md` | The skill `system`, for a Coordinator session of any repository on the machine of the Host: whether System can take the work, writing a Task, proving a result, a failure, when to ask the operator, and how to answer how System is doing. It refers to the `instructions` for the choice of a Workflow. It ships with each release, and [Connect a Coordinator](../../docs/operations/setup.md#connect-a-coordinator) says how each client reaches it; it is not in `.agents/skills`, so a Worker in this repository is not offered it. |
 
 `work_submit` takes `task` as an object matching its Workflow: development requires
@@ -82,6 +82,18 @@ answered as a tool that does not exist and does not reach the Host. The server
 first when the operator asks how System is doing. The flag limits the
 client only where the client cannot choose the command:
 [Read from another device](../../docs/operations/setup.md#read-from-another-device).
+
+## Submit mode
+
+With `--submit <machine>` the server registers the operations of the read-only mode,
+`work.submit`, `todo.add` and `todo.change`, and sends the machine's name with every
+request. It is for the forced command of a key
+([Submit from another device](../../docs/operations/setup.md#submit-from-another-device)).
+The list of operations is in the [client contract](../api/README.md#a-session-on-another-machine),
+and the Host holds the machine to it whatever this process serves. The server
+`instructions` of this mode say to call `status` first, how to choose the key of a Work,
+what the session can and cannot do, and that merging and releasing are done on the Host's
+machine.
 
 ## Generated from `packages/api`
 

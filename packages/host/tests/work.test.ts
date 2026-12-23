@@ -1082,6 +1082,93 @@ test('a Coordinator adds, changes, moves and removes items of the work list thro
   assert.equal(readFileSync(join(outside, 'TODO.yml'), 'utf8'), 'items: [{ id: a }]\n')
 })
 
+test('a machine the settings name submits Works for items of the work list through `mcp --submit`, up to its limit; the Host records which machine, publishes it nowhere, and refuses the next call once the name is taken out', { timeout: 300_000 }, async t => {
+  const machine = 'laptop-7q'
+  const { dir, home, repo } = site(t, [], 1, true)
+  mkdirSync(join(home, 'projects', 'repo'), { recursive: true })
+  writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: sum, title: Have a sum, when: now }\n')
+  const path = join(home, 'cordis.patch.yml')
+  const boot = JSON.parse(readFileSync(path, 'utf8'))
+  const allow = (config?: object) => writeFileSync(path, JSON.stringify([...boot, ...(config === undefined ? [] : [{ id: 'machines', config }])]))
+  const child = await serve(t, home)
+  const client = await connect(t, home, ['--submit', machine])
+  const refusal = async (tool: string, args: object) => {
+    const answer = await client.call(tool, args)
+    assert.equal(answer.isError, true, JSON.stringify(answer.structuredContent))
+    assert.equal(answer._meta['system/errorCode'], 'refused')
+    return answer.content[0].text as string
+  }
+  const accepted = async (tool: string, args: object) => {
+    const answer = await client.call(tool, args)
+    assert.equal(answer.isError, undefined, JSON.stringify(answer.content))
+    return answer.structuredContent
+  }
+  const direct = (operation: string, params: object = {}) => request(socketPath(home), operation, params, undefined, machine)
+  const refuses = (why: RegExp) => (error: unknown) => error instanceof ApiError && error.code === 'refused' && why.test(error.message)
+  const release = join(dir, 'release')
+  const asked = (key?: string) => ({ repository: repo, task: task(`Add sum for ${key}.`, { ...adds, until: release }), ...(key === undefined ? {} : { key }) })
+
+  for (const tool of ['status', 'work_submit']) assert.match(await refusal(tool, asked('sum/1')), /settings of this Host do not list the machine laptop-7q/, 'no list, no machine')
+  // Each edit holds for the next call, with no wait for the Host to follow the file.
+  allow({ names: [machine] })
+  for (const operation of ['work.publish', 'account.list', 'work.destroy']) await assert.rejects(direct(operation, { work: 'w-0' }), refuses(/may not ask for/), operation)
+
+  for (const key of [undefined, 'sum', 'sum/one', 'schedule/sum/1']) assert.match(await refusal('work_submit', asked(key)), /key: .*<item>\/<n>.*todo\.add/, String(key))
+  assert.match(await refusal('work_submit', asked('more/1')), /key: .*TODO\.yml of the Project repo has no item more; add it with todo\.add/)
+  assert.match(await refusal('work_submit', { workflow: 'brainstorm', task: { title: 'T', goal: 'G' }, key: 'sum/1' }), /project: /)
+  await accepted('todo_add', { project: 'repo', id: 'more', title: 'More', when: 'now' })
+  const works = [(await accepted('work_submit', asked('more/1'))).work, (await accepted('work_submit', asked('sum/1'))).work]
+  const last = await Promise.all(['sum/2', 'sum/3'].map((key) => client.call('work_submit', asked(key))))
+  const [taken] = last.filter(({ isError }) => !isError)
+  const [late] = last.filter(({ isError }) => isError)
+  assert.ok(taken && late, `one of two takes the last place: ${JSON.stringify(last)}`)
+  works.push(taken.structuredContent.work)
+  for (const work of works) assert.ok(late.content[0].text.includes(work), late.content[0].text)
+  const again = await accepted('work_submit', asked('more/1'))
+  assert.deepEqual([again.work, again.duplicate], [works[0], true], 'a request sent again is not held to the limit')
+  // Only the Works of the machine count, and only it is held to the limit.
+  const own = await call(socketPath(home), 'work.submit', { ...asked(), task: task('Add sum here.', adds) })
+  allow({ names: [machine], works: 4 })
+  works.push((await accepted('work_submit', asked('sum/9'))).work)
+  assert.match(await refusal('work_submit', asked('sum/10')), /4 Works/)
+
+  const from = (list: { id: string; submittedFrom?: string | undefined }[]) => Object.fromEntries(list.map(({ id, submittedFrom }) => [id, submittedFrom]))
+  const recorded = { ...Object.fromEntries(works.map((work) => [work, machine])), [own.work]: undefined }
+  assert.deepEqual(from((await accepted('status', {})).running.items), recorded)
+  writeFileSync(release, '')
+  const views = []
+  for (const work of [...works, own.work]) views.push(await publication(home, work))
+  const repair = await accepted('work_submit', { repository: repo, task: { ...task('Repair sum.', { mode: 'write', files: { 'repair.txt': 'fixed' } }), repairs: works[0] }, key: 'more/2' })
+  views.push(await publication(home, repair.work))
+  assert.deepEqual(from(views), { ...recorded, [repair.work]: machine })
+  // A Work counts as running until its publishing try has settled, a moment after the outcome is recorded.
+  for (let waited = 0; (await call(socketPath(home), 'host.status', {})).works.running > 0 && waited < 60_000; waited += 50) await new Promise((wake) => setTimeout(wake, 50))
+  assert.deepEqual(from((await call(socketPath(home), 'status', {})).ended.latest.items), { ...recorded, [repair.work]: machine })
+
+  const { prs } = github(home)
+  assert.deepEqual([prs.length, prs.flatMap((pr: any) => pr.comments ?? []).length], [5, 1], 'each Work was published, the repair as a comment')
+  const prompts = await Promise.all(views.map(async (view) => (await call(socketPath(home), 'artifact.read', { artifact: view.steps[0]!.attempts[0]!.prompt! })).text))
+  for (const text of [readFileSync(join(home, 'github.json'), 'utf8'), git(join(dir, 'remote.git'), 'log', '--all', '--format=%D %an %ae %cn %ce %B'), ...prompts]) {
+    assert.ok(text.length > 0)
+    assert.ok(!text.includes(machine), text)
+  }
+
+  // Settings that do not fit let no machine in, and the Host says so without a restart to wait for.
+  allow({ names: [machine], works: 0 })
+  assert.match(await refusal('status', {}), /settings of this Host/)
+  let settings = (await call(socketPath(home), 'host.status', {})).settings
+  for (let waited = 0; settings?.reason === undefined && waited < 60_000; waited += 100) {
+    await new Promise((wake) => setTimeout(wake, 100))
+    settings = (await call(socketPath(home), 'host.status', {})).settings
+  }
+  assert.deepEqual([settings?.pendingRestart, /machines settings refused: .*works/s.test(settings?.reason ?? '')], [[], true], settings?.reason)
+  allow({ names: [machine] })
+  await accepted('work_list', {})
+  allow({ names: ['another'] })
+  assert.match(await refusal('work_list', {}), /do not list the machine laptop-7q/)
+  assert.equal((await call(socketPath(home), 'host.status', {})).pid, child.pid)
+})
+
 test('an Account whose last Attempts were signed out stays named for the operator when its state has expired, until an Attempt succeeds', { timeout: 300_000 }, async t => {
   const { home, repo } = site(t)
   const run = async (words: string, plan: object) => finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, plan) })).work)

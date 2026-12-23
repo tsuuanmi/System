@@ -1,4 +1,4 @@
-/** Follow the settings file: apply the config of the Schedule row and of the Worker rows; all other rows retain their boot settings. */
+/** Follow the settings file: apply the config of the Schedule row and of the Worker rows, and check that of the `machines` row, which is read at each call; all other rows retain their boot settings. */
 import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
@@ -9,6 +9,7 @@ import { parse } from 'yaml'
 import type { Result } from '@system/api'
 import type {} from '@system/schedule'
 import type { Worker } from '@system/work'
+import { machinesConfig } from './machines.ts'
 
 export type Patches = NonNullable<ReturnType<typeof loadOptionalPatches>>
 type Settings = NonNullable<Result<'host.status'>['settings']>
@@ -31,7 +32,7 @@ export function composition(profile: string, patches: Patches): Map<string, Row>
 
 /** A row whose plugin registers the Workers of its Accounts and exports `rowWorkers`, which refuses a config without registering any. */
 const isWorkerRow = (row: Row) => /^@system\/(runtime|website)\//.test(String(row.name))
-const appliesLive = (row: Row | undefined) => row !== undefined && (row.id === 'schedule' || isWorkerRow(row))
+const appliesLive = (row: Row | undefined) => row !== undefined && (row.id === 'schedule' || row.id === 'machines' || isWorkerRow(row))
 /** What an error says, with every email left out: a refusal can repeat a key or a value of the file, and every client reads the reason. */
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/[^\s"`/:,;<>()]+@[^\s"'`/:,;<>()]+/g, '<email>')
 
@@ -55,6 +56,12 @@ function loadPatches(path: string, contents: string | undefined): Patches {
     if (quoted === undefined) throw error
     throw new Error(`${failed}: ${parseFault(contents ?? '')}`)
   }
+}
+
+/** The config a row has in the settings file as it is now, whatever the row runs with; undefined for one that is disabled or not there. */
+export function configNow(ctx: Context, profile: string, path: string, id: string): unknown {
+  const row = composition(profile, loadPatches(path, undefined)).get(id)
+  return row === undefined || row.disabled ? undefined : interpolate(ctx, row.config)
 }
 
 /** Poll file contents so atomic replacements and a removed settings file are observed too. */
@@ -90,6 +97,8 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
 
   async function apply(row: Row) {
     const config = interpolate(ctx, row.config)
+    // Nothing runs with it: a call of a machine reads the file itself.
+    if (row.id === 'machines') return void machinesConfig(config)
     if (isWorkerRow(row)) {
       const plugin = await import(String(row.name)) as { rowWorkers(ctx: Context, config: unknown): Worker[] }
       plugin.rowWorkers(ctx, config)

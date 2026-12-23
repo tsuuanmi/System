@@ -1,6 +1,7 @@
 /**
  * The local transport of the client contract: JSON-RPC 2.0 over a Unix socket in the Host home, one JSON object per line.
- * It is wiring, not contract: `index.ts` names no transport.
+ * It is wiring, not contract: `index.ts` names no transport. A request made for another machine has its name in `machine`,
+ * beside `method` and `params`; the Host decides what that machine may ask.
  */
 import { lstatSync, rmSync } from 'node:fs'
 import { connect, createServer, type Socket } from 'node:net'
@@ -44,7 +45,7 @@ export interface Served {
  * Listen on `path` and answer each request line with `handle`. A socket file already there is removed first: the caller
  * holds the Host lock, so the file is a dead Host's.
  */
-export async function serve(path: string, handle: (operation: string, params: unknown, signal: AbortSignal) => Promise<unknown>): Promise<Served> {
+export async function serve(path: string, handle: (operation: string, params: unknown, signal: AbortSignal, machine?: string) => Promise<unknown>): Promise<Served> {
   if (lstatSync(path, { throwIfNoEntry: false })?.isSocket()) rmSync(path)
   const sockets = new Set<Socket>()
   const inflight = new Set<Promise<void>>()
@@ -54,7 +55,7 @@ export async function serve(path: string, handle: (operation: string, params: un
   const answer = async (socket: Socket, line: string, signal: AbortSignal): Promise<void> => {
     let requestId: number | string | null = null
     const reply = (body: object) => void socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: requestId, ...body })}\n`)
-    let request: { id?: unknown; method?: unknown; params?: unknown } | null
+    let request: { id?: unknown; method?: unknown; params?: unknown; machine?: unknown } | null
     try {
       request = JSON.parse(line) as typeof request
     } catch {
@@ -64,8 +65,11 @@ export async function serve(path: string, handle: (operation: string, params: un
       return reply({ error: { code: -32600, message: 'a request needs an id and a method' } })
     }
     requestId = request.id
+    const { machine } = request
+    // Read as no machine, it would have every operation.
+    if (machine !== undefined && typeof machine !== 'string') return reply({ error: { code: -32600, message: 'the machine of a request is a text' } })
     try {
-      reply({ result: (await handle(request.method, request.params, signal)) ?? null })
+      reply({ result: (await handle(request.method, request.params, signal, machine)) ?? null })
     } catch (error) {
       const code = error instanceof ApiError && error.code in CODES ? CODES[error.code as keyof typeof CODES] : CODES.internal
       // `null` and `undefined` have no `message` to read.
@@ -147,8 +151,8 @@ function afterLateSubmit(params: unknown, sentAt: string): string {
     : `it may still have admitted the Work. Do not send it again: it has no key and what it names may have moved, which would start a second Work. F${find}`
 }
 
-/** `call` for an operation name and parameters that are only known at run time, as a CLI or an MCP tool has them. */
-export function request(path: string, name: string, params: unknown, timeoutMs = 30_000): Promise<unknown> {
+/** `call` for an operation name and parameters that are only known at run time, as a CLI or an MCP tool has them; `machine` names the other machine it is made for. */
+export function request(path: string, name: string, params: unknown, timeoutMs = 30_000, machine?: string): Promise<unknown> {
   return new Promise((resolve, reject) => {
     const sentAt = new Date().toISOString()
     const socket = connect(path)
@@ -164,7 +168,7 @@ export function request(path: string, name: string, params: unknown, timeoutMs =
     const late = () => new ApiError('not_answering', `the Host did not answer ${name} within ${timeoutMs / 1000} s; ${name === 'work.submit' ? afterLateSubmit(params, sentAt) : 'it may still have carried it out'}`)
     const timer = setTimeout(() => settle(() => reject(late())), timeoutMs)
     socket.setEncoding('utf8')
-    socket.on('connect', () => socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: name, params })}\n`))
+    socket.on('connect', () => socket.write(`${JSON.stringify({ jsonrpc: '2.0', id: 1, method: name, params, machine })}\n`))
     socket.on('data', (chunk: string) => {
       buffered += chunk
       const end = buffered.indexOf('\n')

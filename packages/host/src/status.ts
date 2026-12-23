@@ -64,7 +64,7 @@ const scheduled = ({ events }: Work) => events[0]?.type === 'admitted' && events
 
 async function describe({ view, title }: Work) {
   const text = await title()
-  return { id: view.id, ...(text === undefined ? {} : { title: line(text, TITLE) }), workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }) }
+  return { id: view.id, ...(text === undefined ? {} : { title: line(text, TITLE) }), workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.submittedFrom === undefined ? {} : { submittedFrom: view.submittedFrom }) }
 }
 
 /** Why a Work failed, with what differs between two Works that failed for one reason taken out. */

@@ -31,9 +31,9 @@ const handlers: Handlers = {
 }
 
 /** A Host of a temporary home; `reached` takes the name of each operation that gets to it. */
-async function withHost(t: TestContext, reached: string[] = []): Promise<string> {
+async function withHost(t: TestContext, reached: unknown[] = []): Promise<string> {
   const home = mkdtempSync(join(tmpdir(), 'system-mcp-'))
-  const served = await serve(socketPath(home), (name, params) => (reached.push(name), perform(handlers, name, params)))
+  const served = await serve(socketPath(home), (name, params, _signal, machine) => (reached.push(machine === undefined ? name : [name, machine]), perform(handlers, name, params)))
   t.after(async () => {
     await served.close()
     rmSync(home, { recursive: true, force: true })
@@ -105,11 +105,25 @@ test('with --read-only, a call of a tool that is left out is refused and does no
   assert.deepEqual(reached, ['work.list'], 'a tool that is served does reach the Host')
 })
 
+test('with --submit, tools/list holds the read-only operations, work.submit and the two of the work list, each call carries the machine, and the instructions say how to begin, which key to give and what is done elsewhere', async (t) => {
+  const reached: unknown[] = []
+  const c = await connect(t, await withHost(t, reached), ['--submit', 'laptop-1'])
+  const { tools } = (await c.rpc('tools/list')).result
+  assert.deepEqual(tools.map((tool: any) => tool.name).sort(), ['artifact_read', 'host_status', 'status', 'todo_add', 'todo_change', 'work_list', 'work_report', 'work_show', 'work_submit', 'work_wait', 'worker_list'])
+  await c.call('work_submit', { task: {}, machine: 'another' })
+  await c.call('work_list', {})
+  assert.deepEqual(reached, [['work.submit', 'laptop-1'], ['work.list', 'laptop-1']], 'the name is the one of the command, whatever the client sends')
+  const { instructions } = c.initialized
+  for (const phrase of ['Call status first', 'the key <item>/<n>', 'todo_add', 'You cannot', "Merging and releasing are done on the Host's machine", 'exactly the same request again']) assert.ok(instructions.includes(phrase), phrase)
+  assert.doesNotMatch(instructions, /work_publish|account_list|laptop-1/)
+  assert.ok(instructions.length <= 4096, `a client cuts instructions after 4096 characters; these have ${instructions.length}`)
+})
+
 test('an argument the entry does not know ends it with a usage error instead of serving', () => {
-  for (const args of [['--readonly'], ['--read-only', 'extra'], ['--read-only=false'], ['--'], ['--read-only', '--']]) {
+  for (const args of [['--readonly'], ['--read-only', 'extra'], ['--read-only=false'], ['--'], ['--read-only', '--'], ['--submit'], ['--submit='], ['--submit', 'My Laptop'], ['--submit', 'x'.repeat(41)], ['--submit', 'laptop', '--read-only'], ['--submit', '--read-only'], ['--submit', 'laptop', 'extra']]) {
     const run = spawnSync(process.execPath, [ENTRY, ...args], { input: '', encoding: 'utf8', timeout: 60_000 })
     assert.equal(run.status, 2, `${args.join(' ')}: ${run.stderr}`)
-    assert.match(run.stderr, /usage: system mcp \[--read-only\]/, args.join(' '))
+    assert.match(run.stderr, /usage: system mcp \[--read-only \| --submit <machine>\]/, args.join(' '))
     assert.equal(run.stdout, '')
   }
 })

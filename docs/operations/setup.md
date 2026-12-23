@@ -1006,8 +1006,8 @@ such as Tasks, Worker logs and Check output, goes to the provider of its client.
    ~/.system/bin/system mcp --help </dev/null; echo "exit $?"
    ```
 
-   A release with the read-only mode prints `usage: system mcp [--read-only]` and
-   `exit 2`. One without it prints only `exit 0`: it ignores its arguments and would
+   A release with the read-only mode prints a line `usage: system mcp` that names
+   `--read-only`, and `exit 2`. One without it prints only `exit 0`: it ignores its arguments and would
    serve every tool to the key. [Update](#update-and-go-back) before you go on.
 
 3. **Allow it on the Host's machine**: add one line to `~/.ssh/authorized_keys`,
@@ -1065,7 +1065,7 @@ mode, revoke the key: such a release serves every tool to it.
    ```
 
    The list does not say which key opened a connection. Searching for the server
-   instead (`pgrep -af 'mcp\.ts --read-only'`) finds only sessions: an empty answer
+   instead (`pgrep -af 'mcp\.ts --(read-only|submit)'`) finds only sessions: an empty answer
    does not prove that no connection is open.
 
    To be sure, end them all. **This also ends your own SSH connections to this
@@ -1098,11 +1098,99 @@ connection without a port:
 
 Not tried: the three registrations over SSH from another machine.
 
+### Submit from another device
+
+A second kind of key lets a session on another device also submit Works and keep
+the work list, under a name you give that machine:
+[`system mcp --submit <machine>`](../../packages/mcp/README.md#submit-mode).
+Publishing, merging, releasing and settings stay on the Host's machine. The name is
+in the command of the key, so the device cannot choose it, and the Host answers it
+only while [its settings](../../packages/host/README.md#other-machines) list it. The
+name is shown to every client of the Host and is written to no pull request.
+
+Give a device such a key of its own, beside a [read-only one](#read-from-another-device)
+or in place of it. The steps there hold here, with these differences:
+
+1. **Hide private files from the Workers first.** Whoever holds the key writes the
+   Tasks, and reads the results and logs: what a Worker or a Check can read, the device
+   can read. Before the key is live, for the Workers of both CLIs:
+
+   - [Turn the sandbox on](#turn-the-sandbox-on-or-off), for the Checks too. With it
+     off, a command reads and writes whatever you can.
+   - **Claude Code:** name each private file and directory in
+     [`denyRead`](../../packages/runtime/README.md#the-row) of the `claude-code` row.
+     Most of the disk stays readable without that.
+   - **Codex:** the [`codex` row](../../packages/runtime/README.md#the-codex-row) has no
+     `denyRead`, so its Workers can read what you did not move away. While private files
+     are on the machine, disable that row (`disabled: true`, at the next restart) for as
+     long as the key is live.
+
+2. **Make a key** for this use alone: `~/.ssh/system_submit`.
+
+3. **Check the release and the Host.** The `usage` line of `system mcp --help` must name
+   `--submit <machine>`, and `rows` of `system host status` must have `machines` as
+   `mounted`: a Host that still runs an earlier release does not know the name of a
+   machine and would hold it to nothing.
+
+4. **Name the machine** in `cordis.patch.yml` of the Host home. Choose a name of
+   lower-case letters, digits and single hyphens, at most 40 characters:
+
+   ```yaml
+   - id: machines
+     config:
+       names: [laptop]
+       works: 3        # the most unfinished Works of one machine; the default
+   ```
+
+   The next call finds it; nothing restarts.
+
+5. **Allow the key for one month.** Print the date with `date -d '+1 month' +%Y%m%d`
+   (on macOS `date -v+1m +%Y%m%d`) and put it in the line of `~/.ssh/authorized_keys`:
+
+   ```text
+   restrict,expiry-time="<date>",command="/home/me/.system/bin/system mcp --submit laptop" ssh-ed25519 AAAA... system-submit
+   ```
+
+   The date refuses new connections only, so each month decide again: a new date, or
+   [take the key back](#take-back-a-key-that-submits).
+
+6. **Connect once by hand**, then register the server under a name of its own:
+
+   ```sh
+   # Claude Code
+   claude mcp add --scope user system-submit -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_submit me@host
+   # Codex CLI
+   codex mcp add system-submit -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_submit me@host
+   # Antigravity CLI
+   agy mcp add system-submit ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_submit me@host
+   ```
+
+   Have each client ask before a tool that writes, as in
+   [Connect a Coordinator](#connect-a-coordinator).
+
+7. **Try it.** The client lists `work_submit`, `todo_add` and `todo_change`, and neither
+   `work_publish` nor `account_list`. Ask it for `status`, then to submit a small Work for
+   an item of the list. `system work show --work <id>` on the Host's machine has the name
+   as `submittedFrom`.
+
+#### Take back a key that submits
+
+1. **Remove the name** from `names` and save. The Host refuses the next call of that
+   machine, over open connections too. Its Works go on. Settings that cannot be read
+   refuse every machine; `settings.reason` of `system host status` says why.
+2. **See it refused:** a call from the device answers that the settings do not list the
+   machine.
+3. [**Revoke the key**](#revoke-a-key) as well, so that the name can be used again later
+   without letting the old key in.
+
+Tried with a real Host in a temporary home and the real `system mcp --submit`, without
+SSH, on 2026-12-23. Not tried: such a key over SSH, and the three registrations.
+
 ## Update and go back
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
 
-Before going back to a release without the read-only mode, [revoke the key](#revoke-a-key) of a Coordinator on another device.
+Before going back to a release without the read-only or the submit mode, [revoke the key](#revoke-a-key) of a Coordinator on another device that uses it.
 
 ```sh
 system update                  # to the head of origin/main
@@ -1157,6 +1245,13 @@ exits 1 and prints
 with the path `unavailable` of an event. The boot trial does not catch it, because
 it uses an empty store.
 
+The same holds for a store with a Work that [another machine submitted](#submit-from-another-device),
+ended or not, and a release without that mode: the path of the event is then
+`submittedFrom`. Taking the name out of the settings does not change the record. A store
+without such a Work opens there, and a `machines` row left in the settings only prints
+`patch: entry "machines" not found`. Both were tried on 2026-12-23 with the release
+before the mode.
+
 - When the update restarts the unit `system-host`, the older release does not
   answer `ready`, so the update goes back to the release the Host ran before and
   exits 1. Stay on that release or a newer one;
@@ -1166,7 +1261,7 @@ it uses an empty store.
   it left, which the update printed as `previous`, and start the Host again.
 
 Nothing converts the store for the older release: go back no further than a
-release that reads the value.
+release that reads what the store holds.
 
 | Case | What the update does |
 | --- | --- |

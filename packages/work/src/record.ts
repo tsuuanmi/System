@@ -81,6 +81,8 @@ const admitted = z
     source: gitTree.optional(),
     base: gitTree.optional(),
     project: z.string().optional(),
+    /** The other machine a session submitted it from. Never written for the Host's own: a release that does not know the field refuses the record. */
+    submittedFrom: z.string().optional(),
     /** The Artifact holding the instructions. */
     task: id,
     /** The Artifact holding the Project's Memory as it was at admission; absent when the Project had none. */
@@ -188,6 +190,7 @@ export function fold(record: WorkRecord): WorkState {
     ...(first.repository === undefined ? {} : { repository: first.repository, base: first.base }),
     ...(first.source === undefined ? {} : { source: first.source }),
     ...(first.project === undefined ? {} : { project: first.project }),
+    ...(first.submittedFrom === undefined ? {} : { submittedFrom: first.submittedFrom }),
     task: first.task,
     ...(first.repair ? { repairs: first.repair.work } : {}),
     ...(first.replay === undefined ? {} : { replay: first.replay }),

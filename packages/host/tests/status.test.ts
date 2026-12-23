@@ -68,10 +68,10 @@ function todo(home: string, project: string, text: string | Buffer): void {
 }
 const answerOf = async (sources: Sources, hours = 24) => operations.status.result.parse(await status(sources, hours))
 
-test('with 300 ended Works, 120 failed for 40 different reasons and the others not published, 14 Accounts signed out, 5 repositories with 100 pull requests, and more of everything than is shown, all in Vietnamese, the answer stays under 68 KB and each list says how many it left out', async (t) => {
+test('with 300 ended Works, 120 failed for 40 different reasons and the others not published, 14 Accounts signed out, 5 repositories with 100 pull requests, and more of everything than is shown, all in Vietnamese, the answer stays under 72 KB and each list says how many it left out', async (t) => {
   const long = 'Những việc cần người vận hành quyết định '.repeat(100)
   // Each names its Project and, as a review does, a pull request.
-  const admitted = { project: 'mot-du-an-co-ten-dai', review: { work: 'w-1', number: 1000, url: 'https://github.com/test/project-0/pull/1000', repository: 'test/project-0', head: { repository: '/r', commit, tree: commit }, mergeBase: commit, evidence: 'e', writers: [] } }
+  const admitted = { project: 'mot-du-an-co-ten-dai', submittedFrom: 'm'.repeat(40), review: { work: 'w-1', number: 1000, url: 'https://github.com/test/project-0/pull/1000', repository: 'test/project-0', head: { repository: '/r', commit, tree: commit }, mergeBase: commit, evidence: 'e', writers: [] } }
   const ended = Array.from({ length: 300 }, (_, n) => record(n, n < 120 ? { status: 'failed', reason: `${String.fromCharCode(0x4e00 + n % 40)} ${long}` } : { status: 'succeeded' }, { title: long, admitted, later: n < 120 ? [] : [{ type: 'published', at: at(0), outcome: 'failed', reason: long }] }))
     .map((one) => ({ ...one, view: { ...one.view, result: `sha256:${'0'.repeat(64)}` } }))
   const running = Array.from({ length: 40 }, (_, n) => record(1000 + n, undefined, { title: long, admitted }))
@@ -105,7 +105,7 @@ test('with 300 ended Works, 120 failed for 40 different reasons and the others n
 
   const answer = await answerOf(sources)
   const bytes = Buffer.byteLength(JSON.stringify(answer, null, 2))
-  assert.ok(bytes < 68 * 1024, `the answer has ${bytes} bytes as the command line prints it`)
+  assert.ok(bytes < 72 * 1024, `the answer has ${bytes} bytes as the command line prints it`)
   const shown = (list: { items: unknown[]; omitted: number }) => [list.items.length, list.omitted]
   assert.deepEqual(
     {
