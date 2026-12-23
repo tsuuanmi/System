@@ -167,7 +167,8 @@ the repository and the worktrees; the installed logins stay. A SIGKILL leaves th
 place their files through `DSH_HOME`, and the launcher always sets that to the Host
 home: a `DSH_HOME` already in the environment, or DSH's default `~/.dsh`, may
 belong to a DSH installation and is never used. A Host writes `state.sqlite`, the
-attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/`. It
+attachments, `host.sock`, Schedule state under `schedules/` and a directory for each Account under `accounts/`; on macOS
+also a [record of each running job](../runtime/README.md#in-place-of-the-namespace-on-macos) under `namespaces/`. It
 reads `.credentials.yaml`, which the operator writes, and leaves anything else in
 the home alone. `projects/<name>/` is where the people and sessions that work on a
 project keep its `memory.md` (facts that stay true), which the Host reads at
