@@ -676,7 +676,9 @@ and another Worker of that provider is `muse-website/2 (the text is too long for
 With no capable Worker registered the step waits for one.
 Rows mount one after another when the Host starts, so no step fails or drops out of its pool for want of a Worker
 before `rowsMounted()`, which the Host calls once every row is mounted and which starts a pass of the lane. Until
-then a step goes to a Worker already registered as at any other time. A Host with a row that did not mount
+then a step that passes over no provider goes to a Worker already registered as at any other time, and one that
+[passes over a provider](#routing) for its sibling's answer goes on doing so, also when no other is registered yet: the
+other may be of a row still to mount. The same holds for a [lane](#lanes) that would go to a used provider. A Host with a row that did not mount
 [does not serve](../host/README.md#use), and leaves such a step as it is for the next start.
 A `review` step passes over any Worker whose login wrote the change under review.
 
@@ -688,7 +690,7 @@ the same capability (its latest Attempt runs or succeeded) are taken, read from
 the Work's own Attempts each time, so a restart or a step routed again after
 `unavailable` follows the same rule. A Worker of a taken provider is passed over as
 long as a Worker of a provider that is not taken is registered with everything the
-step asks for; when every such provider is taken, nobody is passed over. There is no
+step asks for; when every such provider is taken, nobody is passed over, once every row is mounted. There is no
 fallback: whether such a Worker is registered decides, not whether it is free. While
 one is busy, or [back within the hour](#waiting-for-a-worker-to-be-back), the step waits for it and `waiting` names it; when none is left the Work
 fails and its reason lists the passed-over Workers as the provider of the step that

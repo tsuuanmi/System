@@ -1231,9 +1231,9 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   const inMs = (ms: number) => new Date(Date.now() + ms).toISOString()
   const reading = (percentUsed: number, resetsAt?: string) => ({ observedAt: inMs(0), windows: { five_hour: { percentUsed, ...(resetsAt === undefined ? {} : { resetsAt }) } } })
   const quotas: Record<string, ReturnType<typeof reading>> = {}
-  const port = (ref: string, quota: ReturnType<typeof reading>, concurrency = 1) => {
+  const port = (ref: string, quota: ReturnType<typeof reading>, concurrency = 1, capabilities = ['develop.implement']) => {
     quotas[ref] = quota
-    return work.registerWorker({ ref, runtime: 'fake', concurrency, capabilities: ['develop.implement'], quota: async () => ({ quota: quotas[ref]! }), run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })) })
+    return work.registerWorker({ ref, runtime: 'fake', concurrency, capabilities, quota: async () => ({ quota: quotas[ref]! }), run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })) })
   }
   const attempts = (view: WorkView) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.unavailable])
   /** The Work once it says it waits for this; one that ended instead fails here with its reason. */
@@ -1455,6 +1455,36 @@ test('a step waits for the first Worker back within 60 minutes of the time it be
   assert.equal(work.show(alone)!.status, 'running', work.show(alone)!.reason)
   work.rowsMounted()
   assert.equal((await finished(alone)).reason, 'step implement failed: no Worker is left for develop.implement: signed/1 (signed out)')
+
+  // A step that passes over the provider that answered its sibling keeps passing over it while the one it waits for may
+  // still mount, whichever registers first; once all are mounted and no other is there, it goes to that provider.
+  behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}.` })
+  const idea = (ref: string, quota: ReturnType<typeof reading>) => port(ref, quota, 1, ['brainstorm.idea', 'brainstorm.synthesis'])
+  for (const order of [['x/1', 'y/1'], ['y/1', 'x/1'], ['x/1']]) {
+    const reset = inMs(20 * 60_000)
+    remove = [idea('x/1', reading(5)), idea('y/1', reading(90, reset))]
+    const { work: id } = await work.submit({ task: { title: 'Idea', goal: `Back in the order ${order.join(', ')}.` }, workflow: 'brainstorm' })
+    const waits = () => says(id, `the Worker y/1 for step idea-b, until ${reset}`)
+    const ideas = () => work.show(id)!.steps.slice(0, 2).map((step) => step.attempts.map((attempt) => attempt.worker))
+    await waits()
+    await ctx.fiber.dispose()
+    await start(undefined, [], false, undefined, 'idle/1', ['other'], false)
+    for (const ref of order) {
+      idea(ref, quotas[ref]!)
+      await passed()
+      assert.deepEqual(ideas(), [['x/1'], []], `${ref} registered, of ${order.join(', ')}`)
+    }
+    if (order.includes('y/1')) {
+      await waits()
+      quotas['y/1'] = reading(5)
+      minutes(20)
+      wakeLane()
+    } else work.rowsMounted()
+    assert.equal((await finished(id)).status, 'succeeded')
+    assert.deepEqual(ideas(), [['x/1'], [order.at(1) === undefined ? 'x/1' : 'y/1']])
+    await ctx.fiber.dispose()
+    await start(undefined, [], false, undefined, 'idle/1', ['other'])
+  }
 })
 
 test('steps of one Work that ask for the same capability are answered by Workers of different providers, with no fallback to the provider that answered the other', { timeout: 60_000 }, async (t) => {
@@ -2953,6 +2983,39 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     release()
     assert.equal((await finished(receipt.work)).status, 'succeeded')
     assert.equal(work.show(held)!.steps[0]!.state, 'running', 'the third provider never became free')
+  })
+  for (const standby of [false, true]) await t.test(`after a restart a lane still waits for a second provider that has not registered yet${standby ? ', also beside a stand-by' : ''}`, async () => {
+    const investigates = ['research.investigate']
+    const steps = () => registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate'])
+    await ctx.fiber.dispose()
+    await start(6, [], false, undefined, 'a/1', investigates)
+    behave.worker = async request => ({ status: 'succeeded', text: `Text of ${request.step}` })
+    work.registerWorker({ ref: 'b/holder', login: 'b', runtime: 'fake', capabilities: ['develop.implement'], run: request => new Promise(resolve => request.signal.addEventListener('abort', () => resolve({ status: 'cancelled' }), { once: true })) })
+    const held = (await submit()).work
+    await until(() => work.show(held)!.steps[0]!.state === 'running')
+    registerWorker('a/2', investigates)
+    const second = () => work.registerWorker({ ref: 'b/1', login: 'b', runtime: 'fake', capabilities: investigates, run: request => behave.worker(request, 'b/1') })
+    second()
+    steps()
+    const { work: id } = await work.submit({ workflow: 'research', task: task(`Restarted, ${standby}`), reports: 2 })
+    const wrote = () => work.show(id)!.steps.filter(step => step.id.endsWith('.report')).flatMap(step => step.attempts.map(one => one.worker!.split('/')[0]))
+    await until(() => work.show(id)!.steps.some(step => step.id.endsWith('.report') && step.state === 'succeeded'))
+    assert.deepEqual(wrote(), ['a'], 'the other lane waits for the busy Account of b')
+    await ctx.fiber.dispose()
+    await start(6, [], false, undefined, 'a/1', investigates, false)
+    registerWorker('a/2', investigates)
+    if (standby) registerWorker('z/1', ['other'], investigates)
+    await new Promise(done => setTimeout(done, 100))
+    assert.deepEqual(wrote(), ['a'], 'b may still register')
+    second()
+    await until(() => wrote().length === 2)
+    assert.deepEqual(wrote(), ['a', 'b'])
+    steps()
+    work.rowsMounted()
+    assert.equal((await finished(id)).status, 'succeeded')
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!) })
+    registerWorker('b/holder')
+    await finished(held)
   })
 })
 

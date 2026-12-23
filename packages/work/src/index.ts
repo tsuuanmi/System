@@ -269,7 +269,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /**
    * The providers that answered another Worker step of the Work that asks for the same capability, each with that step:
    * read from the Work's own Attempts. A running or succeeded Attempt takes its provider: steps that run at once
-   * pass over each other's. Empty when every provider that offers all the step asks for is taken or `refused` its text.
+   * pass over each other's. Empty when every provider that offers all the step asks for is taken or `refused` its text,
+   * once every row is mounted: before that another provider may still register.
    * The step of a pool member that is a provider passes over every other provider. A lane's first step follows `lanePasses`.
    */
   const takenFrom = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, refused: ReadonlyMap<string, string>, at: number): ReadonlyMap<string, string> => {
@@ -284,7 +285,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       if (last?.worker !== undefined && (last.status === 'succeeded' || last.status === 'running') && !taken.has(providerOf(last.worker))) taken.set(providerOf(last.worker), definition.id)
     })
     const free = workers.some((worker) => offers(worker, move.capabilities) && !taken.has(providerOf(worker.ref)) && !refused.has(providerOf(worker.ref)))
-    return free ? taken : new Map()
+    return free || !complete ? taken : new Map()
   }
   /** When a step is the first of a lane: the first step of each other lane of its pool, and the pool's `min`. */
   const otherLanes = (work: WorkState, step: string): { min: number; firsts: WorkView['steps'] } | undefined => {
@@ -307,6 +308,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /**
    * Prefer an unused provider among regular Accounts before considering stand-bys. Wait for its busy Account only
    * while fewer than `min` providers write or wrote reports; after that prefer an idle Account of an unused provider.
+   * Before every row is mounted a regular Account of an unused provider may still register: a lane that would go to a
+   * used provider for lack of one passes over every provider, stand-bys too, until then.
    */
   const lanePasses = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, { min, firsts }: NonNullable<ReturnType<typeof otherLanes>>, refused: ReadonlyMap<string, string>, at: number): ReadonlyMap<string, string> => {
     const taken = new Map(firsts.flatMap(({ id, attempts }) => {
@@ -316,8 +319,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const barred = barredFor(work, move)
     const fresh = candidates(work, move, barred, new Map([...taken, ...refused]), at).find(worker => taken.size < min || !busy(worker))
     const [any] = candidates(work, move, barred, refused, at)
-    if (!fresh || !any) return new Map()
-    return !standsBy(fresh, move.capabilities) || standsBy(any, move.capabilities) ? taken : new Map()
+    if (fresh && any && (!standsBy(fresh, move.capabilities) || standsBy(any, move.capabilities))) return taken
+    return complete ? new Map() : new Map(workers.map((worker) => [providerOf(worker.ref), move.step]))
   }
   /**
    * The providers a step does not go to, each with why: those taken from it, and those that refused its text as too long,
