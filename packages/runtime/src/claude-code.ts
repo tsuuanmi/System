@@ -494,7 +494,7 @@ async function turnOf(
   } catch (error) {
     throw new Error(`could not ${handle ? 'run' : 'start'} ${config.command}: ${error instanceof Error ? error.message : String(error)}`)
   } finally {
-    if (temporary !== undefined) removeDirectory(temporary, request.attempt, 'claude-code', 'temporary directory')
+    if (temporary !== undefined) await removeDirectory(temporary, request.attempt, 'claude-code', 'temporary directory')
   }
   const log = handle.stdout()
   const durationMs = Date.now() - started

@@ -4,8 +4,8 @@ import { ATTEMPT_ENV, inNamespace } from '@system/work/processes'
  * the change captured as one exact commit or the text returned, and the cleanup. Also the process helper, over DSH's
  * subprocess service, and the environment every Worker is started with.
  */
-import { spawnSync } from 'node:child_process'
-import { accessSync, constants, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { accessSync, chmodSync, constants, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
+import { chmod, open, readdir, rmdir, unlink } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -96,26 +96,89 @@ function describe(ms: number): string {
 
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
+/** Linux's flag to open a directory whatever its mode, which `node:fs` does not name. */
+const O_PATH = 0o10000000
+/** Where an open directory has a path that stays its own whatever takes its name. */
+const OPEN_DIRECTORIES = '/proc/self/fd'
+
 /**
- * Removes a directory of an Attempt, also where a command left one in it that its owner may not write. It never throws,
- * because the turn has its result by then: what cannot be removed stays, and one line on the Host's stderr, which starts with
- * `source` and calls the directory `what`, names it. Only directories are opened: `find` follows no link, and a file can have
- * a second name outside. True when it had to open some.
+ * Removes the directory `at`, which messages call `path`, with all it holds, and gives its owner access to each directory
+ * that lacks it. Each is held open and reached through `/proc/self/fd`, so nothing that takes its name meanwhile is
+ * changed or emptied in its place. Without `/proc/self/fd` the names have to do. Names are bytes: not every one is UTF-8.
+ * Returns what blocked the removal first, or undefined when the directory is gone.
  */
-export function removeDirectory(path: string, attempt: string, source: string, what: string): boolean {
-  try {
-    rmSync(path, { recursive: true, force: true })
-    return false
-  } catch {
-    // Each one before `find` reads it, so that what it holds is found too.
-    spawnSync('find', [path, '-type', 'd', '!', '-perm', '-700', '-exec', 'chmod', 'u+rwx', '{}', ';'], { stdio: 'ignore' })
+async function removeTree(at: Buffer, path: string): Promise<string | undefined> {
+  let blocked: string | undefined
+  const tried = async <T>(step: Promise<T>, of = at, name = path): Promise<T | undefined> => {
     try {
-      rmSync(path, { recursive: true, force: true })
+      return await step
     } catch (error) {
-      process.stderr.write(`${source}: removing ${path}, the ${what} of Attempt ${attempt}: ${clip(message(error))}\n`)
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') blocked ??= message(error).replace(of.toString(), () => name)
+      return undefined
     }
-    return true
   }
+  const empty = async (inside: Buffer) => {
+    for (const entry of (await tried(readdir(inside, { withFileTypes: true, encoding: 'buffer' }), inside)) ?? []) {
+      const child = Buffer.concat([inside, Buffer.from('/'), entry.name])
+      const name = join(path, entry.name.toString())
+      if (entry.isDirectory()) {
+        const reason = await removeTree(child, name)
+        blocked ??= reason
+      } else await tried(unlink(child), child, name)
+    }
+  }
+  const closed = (mode: number) => (mode & 0o700) !== 0o700
+  const opened = (mode: number) => (mode & 0o7777) | 0o700
+
+  if (existsSync(OPEN_DIRECTORIES)) {
+    const handle = await tried(open(at, O_PATH | constants.O_DIRECTORY | constants.O_NOFOLLOW))
+    if (handle) {
+      try {
+        const inside = Buffer.from(`${OPEN_DIRECTORIES}/${handle.fd}`)
+        const { mode } = await handle.stat()
+        if (closed(mode)) await tried(chmod(inside, opened(mode)), inside)
+        await empty(inside)
+      } finally {
+        await handle.close()
+      }
+    }
+  } else {
+    const found = lstatSync(at, { throwIfNoEntry: false })
+    if (found?.isDirectory()) {
+      try {
+        // Right after the look, with no turn of the event loop between: a link put here in that time is followed.
+        if (closed(found.mode)) chmodSync(at, opened(found.mode))
+      } catch (error) {
+        blocked = message(error)
+      }
+      await empty(at)
+    }
+  }
+  try {
+    await rmdir(at)
+  } catch (error) {
+    const { code } = error as NodeJS.ErrnoException
+    if (code === 'ENOENT') return undefined
+    // Something else took the name.
+    if (code === 'ENOTDIR') {
+      blocked = undefined
+      await tried(unlink(at))
+      return blocked
+    }
+    return blocked ?? message(error).replace(at.toString(), () => path)
+  }
+  return undefined
+}
+
+/**
+ * Removes a directory of an Attempt, also where a command left one in it that its owner may not write, while other work of
+ * the Host goes on. It never throws, because the turn has its result by then: what cannot be removed stays, and one line on
+ * the Host's stderr, which starts with `source` and calls the directory `what`, names it and what was in the way.
+ */
+export async function removeDirectory(path: string, attempt: string, source: string, what: string): Promise<void> {
+  const blocked = await removeTree(Buffer.from(path), path).catch(message)
+  // Whole, because the entry in the way is at its end, but in one line whatever its name holds.
+  if (blocked !== undefined) process.stderr.write(`${source}: removing ${path}, the ${what} of Attempt ${attempt}: ${blocked.replace(/\s+/g, ' ')}\n`)
 }
 
 /**
@@ -187,9 +250,9 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     clearTimeout(timer)
     request.signal.removeEventListener('abort', forward)
     if (request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
-    const opened = removeDirectory(dir, request.attempt, 'runtime', 'directory')
-    // git keeps the registration of a worktree it may not look into; with the directory gone it takes it out.
-    if (opened && request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
+    await removeDirectory(dir, request.attempt, 'runtime', 'directory')
+    // git keeps the registration of a worktree it may not look into or that lost its `.git` file; with the directory gone it takes it out.
+    if (request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
   }
 }
 

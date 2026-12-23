@@ -85,15 +85,26 @@ A command can leave a directory that its owner may not write, as a package cache
 `removeDirectory` in `src/index.ts` removes the Attempt directory and the
 [temporary directory](#temporary-directories) of a sandboxed Claude Code Attempt:
 
-- Where the first try fails, it gives the owner access to each directory inside that lacks
-  it and tries again. It follows no link and changes the mode of no file, because a file
-  can have a second name outside, as one linked from a package store has.
+- It gives the owner access to each directory inside that lacks it. It follows no link and
+  changes the mode of no file, because a file can have a second name outside, as one linked
+  from a package store has.
+- It works entry by entry in the Host's own process, starts no process and lets other work of
+  the Host go on meanwhile. The Attempt is reported only after it.
+- On Linux it holds each directory open and reaches it through `/proc/self/fd`, so a directory
+  that a process replaces by a link meanwhile leads nowhere outside. **Where the system has no
+  `/proc/self/fd`, as on macOS, it goes by names**: a link that takes the place of a directory
+  between the look at it and the change of its mode, two calls in a row, is followed, and one
+  that takes it later, while the directory is emptied, has what it leads to emptied.
 - What still cannot be removed stays in `root`, and the result stands. The Host writes one
   line to its standard error, the journal of an installed Host:
   `runtime: removing <path>, the directory of Attempt <ID>: <error>`, or
-  `claude-code: removing <path>, the temporary directory of Attempt <ID>: <error>`.
+  `claude-code: removing <path>, the temporary directory of Attempt <ID>: <error>`. The error
+  names the first entry that was in the way, and everything else that could go is gone.
   The Work does not show it. No later Host removes it: delete it yourself.
-- The registration of the worktree in the repository is taken out all the same.
+- The registration of the worktree in the repository goes whenever the directory is gone, also
+  when the turn deleted the worktree's `.git` file. Where the directory stays without that file,
+  the registration can stay too, locked: `git worktree remove --force --force <path>` takes it
+  out once you deleted the directory.
 
 ## The row
 
@@ -267,7 +278,7 @@ What the serving Host starts outside a namespace:
   sandbox off, runs outside the namespace.
 - `gh`, for pull requests.
 - `systemd-analyze`, which reads the calendar of a Schedule.
-- `chmod`, before a checkout is removed; and `find`, which runs `chmod`, where [a directory of an Attempt](#when-a-directory-cannot-be-removed) cannot be removed without it.
+- `chmod`, before a checkout of a Check is removed.
 - The `systemd-run` and `systemctl` calls of the DSH subprocess service.
 - The Codex quota reading (`codex app-server`), which runs no command of a Worker.
 
