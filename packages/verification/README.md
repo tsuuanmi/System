@@ -24,6 +24,7 @@ no implementation was copied. The package has no install script.
 | --- | --- |
 | `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the directories of the root to hide (`dataRoots`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). It only reads: the file system, and the machine's list of Unix sockets. |
 | `src/checks.ts` | The `checks` row and `checkRunner(config, { subprocess })`, which returns the `Checker` of `@system/work`. |
+| `src/scratch.ts` | The scratch directory of an Attempt of a Check or a case: its name, its removal and its settlement. |
 | `src/index.ts` | The `verifiers` row, registering the citation and engineering Workers through `Worker`. |
 | `src/citations.ts` | Quotation parsing, public-address policy, bounded page fetching and the result block. |
 | `src/engineering.ts` | The case file, its two commands and the table of limits. |
@@ -212,8 +213,7 @@ fails, the step fails with `no process namespace can be made`, the command does 
 the only other variables. A command has 30 minutes. When it ends, runs out of time, its Attempt is cancelled or the subprocess service fails to wait for it, every process that carries the mark is ended
 before the step answers ([settlement](#settlement-after-a-restart)), and so is what is left in the range the subprocess
 service follows. Then the checkout and its scratch directory, `system-case-<attempt>` under the system temp directory,
-are removed. After a Host was killed, the next one removes them when it settles the Attempt; what cannot be removed is reported
-on stderr and does not keep the Attempt. Nothing contains the command: that `measure` only reads, and that `faults` leaves the serving Host alone, is for the review of the case to establish.
+are removed. After a Host was killed, the next one [removes them](#settlement-after-a-restart). Nothing contains the command: that `measure` only reads, and that `faults` leaves the serving Host alone, is for the review of the case to establish.
 
 The last line of a command's stdout is one JSON object that maps a limit ID to
 `{"value": <number>, "source": "<where it was read>"}` or to `{"unknown": "<why it was not measured>"}`. The output of
@@ -250,14 +250,14 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 
 ## What a run does
 
-1. Makes a scratch directory (`system-check-*` under the system temp directory, mode 0700), and a linked worktree of the
+1. Makes a scratch directory (`system-check-<attempt>` under the system temp directory, mode 0700), and a linked worktree of the
    subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit.
 2. With `sandbox: true`: builds the policy, and runs `/bin/true` under the same arguments. If `bwrap` is missing or that fails, the run rejects
    and the command never runs unconfined. It rejects too when the containment fails at the run itself, after a trial that
    worked: the script of step 3 makes a file in the scratch directory just before the command, and without it there is no
    Verdict. With `sandbox: false` the same trial is made of the process namespace alone, so a bubblewrap that fails gives no Verdict.
 3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, in a small script that also waits for every
-   process holding the output, inside the containment when the sandbox is on, and else in a
+   process holding the output, through a fifo in the scratch directory, inside the containment when the sandbox is on, and else in a
    [process namespace](../runtime/README.md#the-process-namespace) of its own: the Check cannot see or signal a process of
    an Attempt, of another Check or of the Host, and none of them but the Host can reach it. That is no file or network
    containment. The commands of a case (`measure`, `faults`) run in one too; `measure` still reads the serving Host over its socket. The environment is nothing of the Host's, then
@@ -267,7 +267,11 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    A command ended by its own signal gives the exit status 128 and the signal's number, and no `signal`, as a shell does:
    the reason of the Attempt reads `exit status 137, as of a command ended by SIGKILL`. A command that exits with such a
    status by itself reads the same. `signal` is set only when the signal reached bubblewrap itself.
-5. Removes the worktree (and its registration) and the scratch directory, also after a failure or an abort. An abort of
+5. Removes the worktree (and its registration) and the scratch directory, also after a failure or an abort.
+   The registration goes too when the command deleted or replaced the scratch directory; that changes no result, and
+   [what is in its place](#settlement-after-a-restart) is left and reported on stderr.
+   After a Host was killed, the next one [removes them](#settlement-after-a-restart). With the sandbox off a run puts
+   nothing of its own in the operator's `HOME`, however it ends. An abort of
    `request.signal` stops the command and rejects with the signal's reason. A checkout that fails or a containment that
    cannot be established rejects too: that is no result.
 
@@ -393,7 +397,7 @@ Not verified: other bubblewrap versions, other kernels, a setuid bubblewrap, a C
 
 Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by
 its children. Quota reads carry no Attempt mark. The ports implement
-`settle(attempt)` using the shared helper in `work/src/processes.ts`: scan this
+`settle(attempt, repository?)` using the shared helper in `work/src/processes.ts`: scan this
 user's `/proc/<pid>/environ`, send TERM to marked processes, then KILL after a
 one-second grace, and confirm only when a fresh scan finds none. However long a
 scan takes, a process that outlives its KILL is reported as remaining only by a
@@ -404,9 +408,23 @@ hides its environment from its own user is not seen and never keeps an Attempt
 unconfirmed. Where the processes cannot be listed at all, the answer is false and
 the controller retains ownership and retries.
 
+Once the processes of an Attempt of a Check or a case are confirmed gone, its `settle` also removes the checkout, its
+registration in the repository, and the scratch directory, which is named by the Attempt, so that no other Attempt's is
+touched. What cannot be removed is reported on stderr and does not keep the Attempt. When files of the checkout cannot be
+deleted, the registration is removed all the same, and they stay in the scratch directory under `left-<random>`.
+
+A command can write in its scratch directory, so no file there says where the Host runs git: `repository` is the one the
+Work records, passed by the Work Controller. Without it the directory is removed and no git runs. Git has 30 seconds to
+remove the registration; when it fails or takes longer, that is reported and the rest is removed. The registration goes
+also when the scratch directory is gone. Anything in its place but a directory of the Host's own user, such as a link, is
+left as it is and reported. It is renamed while git runs, because git would delete a checkout behind a link; when
+it cannot be renamed, no git runs and the registration stays.
+
 ### Known limits
 
 A process that clears its environment is invisible to the mark; it ends with the process namespace it is in.
-Settlement on Linux requires `/proc`; without it the answer is false. [macOS](../runtime/README.md#in-place-of-the-namespace-on-macos) has its own. A process that
+A scratch directory is looked for under the system temp directory of the settling Host: one left by a Host with another
+`TMPDIR` stays. Settlement on Linux requires `/proc`; without it the answer is false.
+[macOS](../runtime/README.md#in-place-of-the-namespace-on-macos) has its own. A process that
 hides its environment from its own user is not seen. This mark is cleanup
 identity, not containment against a hostile process.

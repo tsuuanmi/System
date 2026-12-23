@@ -111,10 +111,11 @@ function layoutOf(text: string): Layout {
     let start = lineStart(text, mark.offset)
     indent = mark.offset - start
     const comment = (from: number) => /^([ \t]*)#/.exec(text.slice(from, lineEnd(text, from)))?.[1]!.length
-    // A comment farther in than the mark is of the item above it.
+    // A comment farther in than the mark, directly under an item, is of that one.
     for (let above = lineStart(text, start - 1); above >= free && (comment(above) ?? Infinity) <= indent; above = lineStart(text, start - 1)) start = above
     let end = lineEnd(text, endOf(text, map))
-    while (end < text.length && (/^[ \t]*\r?\n?$/.test(text.slice(end, lineEnd(text, end))) || (comment(end) ?? 0) > indent)) end = lineEnd(text, end)
+    while ((comment(end) ?? 0) > indent) end = lineEnd(text, end)
+    while (end < text.length && /^[ \t]*\r?\n?$/.test(text.slice(end, lineEnd(text, end)))) end = lineEnd(text, end)
     free = end
     return [{ map, start, end }]
   })
@@ -169,7 +170,8 @@ function put(text: string, block: string, n: number): string {
   const { entry, blocks } = layoutOf(text)
   if (blocks.length === 0) {
     const [start, end] = entry.value!.range!
-    const at = lineEnd(text, end)
+    // A comment with an empty line under it was above the items.
+    const at = lineEnd(text, end) + (/^(?:[ \t]*\r?\n)*(?:[ \t]*#.*\n)+(?:[ \t]*\r?\n)+/.exec(text.slice(lineEnd(text, end)))?.[0].length ?? 0)
     return text.slice(0, start).trimEnd() + text.slice(end, at) + block + text.slice(at)
   }
   // Where an empty line stands between all items, one stands beside this one too.

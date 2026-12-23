@@ -209,6 +209,7 @@ async function gitHostOf(destinations: Awaited<ReturnType<typeof destinationsOf>
   return {
     pullRequests, lookup,
     open: [...read].flatMap(([repository, { open }]) => ('unknown' in open ? [] : open.read.map(({ number }) => ({ repository, number })))),
+    more: [...read.values()].some(({ open }) => !('unknown' in open) && open.more),
     unread: [...repositories.keys()].filter((repository) => { const open = read.get(repository)?.open; return open === undefined || 'unknown' in open }),
   }
 }
@@ -294,7 +295,7 @@ async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promi
       items, omitted: shown.omitted, ...(unknown === undefined ? {} : { unknown }),
       unlisted: {
         works: cut(works.filter((work) => runs(work) && !scheduled(work) && !linkedWorks.has(work) && !unread.some(({ project }) => project === projectOf(work.view))).map(({ view }) => view.id), MOST.running),
-        pullRequests: cut(host.open.filter((pull) => !linkedPulls.has(nameOf(pull)) && !unread.some(({ repository }) => repository === pull.repository)).map(nameOf), MOST.unlistedPullRequests),
+        pullRequests: { ...cut(host.open.filter((pull) => !linkedPulls.has(nameOf(pull)) && !unread.some(({ repository }) => repository === pull.repository)).map(nameOf), MOST.unlistedPullRequests), ...(host.more ? { atLeast: true as const } : {}) },
         ...(host.unread.length === 0 ? {} : { unknown: line(`the open pull requests of ${host.unread.join(', ')} were not read`) }),
       },
     },
