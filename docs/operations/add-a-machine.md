@@ -96,9 +96,11 @@ Host system-builder
   User system
   IdentityFile ~/.ssh/system-machine
   IdentitiesOnly yes
+  UserKnownHostsFile ~/.ssh/system-builder.known_hosts
 ```
 
-System's settings then use the name `system-builder`. Only where the Host's machine runs
+The last line gives this machine a file of its own for its host key, so no other key pinned
+earlier counts for it. System's settings then use the name `system-builder`. Only where the Host's machine runs
 Tailscale in userspace mode (without root), add a line that goes through it, with
 `--socket=<path>` after `tailscale` for a daemon with a socket of its own:
 
@@ -129,23 +131,13 @@ Tailscale in userspace mode (without root), add a line that goes through it, wit
    ssh-keygen -lf "$offered"
    ```
 
-3. Look for a key that is pinned for that address already:
+3. Only when both `SHA256:` values are equal, pin the key. Otherwise stop: something
+   else answers at that address. Stop too when `~/.ssh/system-builder.known_hosts` is there
+   and `ssh-keygen -lf` shows another value in it: ask the operator why the machine's key
+   changed before you replace it.
 
    ```sh
-   ssh-keygen -lF <address>
-   ```
-
-   No output: go on. The same `SHA256:` value: it is pinned, go to step 5. Another value:
-   stop and ask the operator whether the machine was installed anew or the address was
-   another machine's. Only then remove the old key (`ssh-keygen -R <address>`), since
-   appending would leave both trusted.
-
-4. Only when the values of 1 and 2 are equal, pin the key. Otherwise stop: something
-   else answers at that address.
-
-   ```sh
-   cat "$offered" >> ~/.ssh/known_hosts
-   rm "$offered"
+   mv "$offered" ~/.ssh/system-builder.known_hosts
    ```
 
 ## 5. Test the connection
@@ -200,11 +192,12 @@ needs the operator's own word, for that one Account.
    sudo loginctl disable-linger system          # Linux
    sudo loginctl terminate-user system          # Linux; an error when nothing runs is fine
    sudo deluser --remove-home system            # Linux
+   ls -d /home/system                           # Linux; when it is still there: sudo rm -r /home/system
    sudo sysadminctl -deleteUser system          # Mac
    ```
 
-3. On the Host's machine, remove the entry in `~/.ssh/config` and the pinned key
-   (`ssh-keygen -R <address>`). With the last machine, delete the key pair too.
+3. On the Host's machine, remove the entry in `~/.ssh/config` and
+   `~/.ssh/system-builder.known_hosts`. With the last machine, delete the key pair too.
 
 ## What has been tried
 
@@ -217,7 +210,7 @@ On 2026-12-23, from a Linux Host's machine with Tailscale in userspace mode:
 
 A Host was started by hand on that Mac with a scratch home and became ready. The tests
 passed there but for those of `install.sh`, which refuses macOS. Not tried: a Host as a
-launchd job on a real Mac, and a restart with FileVault on. Making and deleting the
-account with these commands ran on a macOS 15 machine of GitHub; the Linux commands to end what an account
-runs were not tried.
-Steps 4 and 5 ran against both machines, over Tailscale.
+launchd job on a real Mac, and a restart with FileVault on. On a
+macOS 15 machine of GitHub `sysadminctl` made and deleted the account. Of [Undo](#undo) on Linux only `deluser`
+ran, on the workstation: the account was gone and its home was still there. Its other steps, and Remote Login off,
+were not tried. Reading the offered key, comparing it and the whole of step 5 ran against both machines, over Tailscale.
