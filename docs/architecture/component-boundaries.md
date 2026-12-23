@@ -83,9 +83,9 @@ gives the rationale. Three separate rows, and one separation no row turns off, d
 
 | Row | Development phase | Enabled when |
 | --- | --- | --- |
-| `checks` | Enabled with one Check, the workspace's own, blocking the merge; this repository's is typecheck and every test (`pnpm check` in [`package.json`](../../package.json)) | The full set of Checks: before concurrent Workers can submit candidates for the same integration branch; branch updates remain serialized |
+| `checks` | Enabled with one Check, the workspace's own, blocking the merge; this repository's is typecheck and every test (`pnpm check` in [`package.json`](../../package.json)) | The full set of Checks: when its [condition](#full-checks-condition) holds; branch updates remain serialized |
 | `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | The first Verifier is built in [Plan step 15](../../PLAN.md); entailment is not judged |
-| `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | Last in this sequence; qualify isolation in the target environment before admitting sensitive Work |
+| `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | After `verifiers`, before the full set of Checks; qualify isolation in the target environment before admitting sensitive Work |
 | No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt, each Check and each command of a case | Always on, with no setting: a command sees and signals only the processes of its own. It is no file or network containment | From the start; a Host that cannot make one does not start |
 
 "Disabled" is a Profile setting, as in DSH config: the row stays and its plugin is
@@ -111,8 +111,28 @@ not loaded. Nothing is deleted.
 - **Also off as merge gates:** the documentation checker, package-layer tests,
   the upgrade rehearsal, gate paths and the citation ratio.
 
-The rows are enabled in this order: `verifiers`, then the full set of Checks, then
-`sandbox`. What is off is off to keep development fast, not because it is
+The rows are enabled in this order: `verifiers`, then the sandbox, then the full set of
+Checks.
+
+<a id="full-checks-condition"></a>The full set of Checks is turned on once all three hold:
+
+1. The `verifiers` row is enabled.
+2. The sandbox is on for the commands of the Claude Code and Codex Workers, which change
+   repositories, and for the Check: `sandbox: true` on the `claude-code`, `codex` and
+   `checks` rows. The condition does not depend on the DSH `sandbox` row.
+3. That sandbox is verified in the target environment by real runs: a real Claude Code Worker
+   and a real Codex Worker each carried a `development` Work from Task to a passing Check with
+   it on, and these, tried from a command of each Worker and from the Check, fail:
+   - reading the Host home, where the Accounts' login files are by default (asked of a Codex
+     command only where the `codex` row sets
+     [`allowLocalSockets`](../../packages/runtime/README.md#sockets-in-the-sandbox): without
+     it, its sandbox allows the read);
+   - leaving a file on the machine outside the checkout, the temporary directories and the
+     directories opened for it;
+   - connecting to the Unix socket of the machine's container daemon
+     ([why](../requirements/stability.md#release-gates)).
+
+What is off is off to keep development fast, not because it is
 unwanted: a [stable release](../requirements/stability.md) has every one of them on.
 
 ## Dependency direction
