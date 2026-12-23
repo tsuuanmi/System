@@ -4,7 +4,7 @@ import { spawnSync } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Worker } from '@system/work'
@@ -42,9 +42,14 @@ async function setup(t: TestContext, config: ClaudeCodeConfig = {}) {
  * The directory that all sessions of a user share, for a user ID no account has until the test ends: the real one belongs to
  * the sessions of whoever runs the test. It does not exist yet.
  */
-function sharedDirectory(t: TestContext): string {
-  const uid = randomInt(3_000_000_000, 4_000_000_000)
-  const shared = `/tmp/claude-${uid}`
+function sharedDirectory(t: TestContext, digits = 10): string {
+  let uid: number
+  let shared: string
+  // One that nobody has: a session of the user with that ID could keep its files there.
+  do {
+    uid = randomInt(3 * 10 ** (digits - 1), 4 * 10 ** (digits - 1))
+    shared = `/tmp/claude-${uid}`
+  } while (existsSync(shared))
   t.mock.method(process as { getuid(): number }, 'getuid', () => uid)
   t.after(() => rmSync(shared, { recursive: true, force: true }))
   return shared
@@ -112,7 +117,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   const at = (part: string) => prompt.indexOf(part)
   assert.ok(at('Follow the rules of this step.') < at('The Check needs Node 24.') && at('The Check needs Node 24.') < at('Change the README.'), 'the Memory follows the step and comes before the Task')
 
-  const allowed = ['SYSTEM_ATTEMPT', 'PWD', 'PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_TMPDIR', 'CLAUDE_ENV_FILE']
+  const allowed = ['SYSTEM_ATTEMPT', 'PWD', 'PATH', 'HOME', 'LANG', 'LC_ALL', 'TZ', 'GIT_SSH_COMMAND', 'GIT_AUTHOR_NAME', 'GIT_AUTHOR_EMAIL', 'GIT_COMMITTER_NAME', 'GIT_COMMITTER_EMAIL', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_TMPDIR']
   assert.deepEqual(Object.keys(env).filter((key) => !allowed.includes(key)), [], 'nothing of the Host environment but the names a Worker keeps')
   assert.deepEqual([env.PATH, env.GIT_AUTHOR_NAME], [process.env.PATH, 'System'])
   assert.match(env.GIT_SSH_COMMAND!, /no push access/)
@@ -186,7 +191,9 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   }
   const inside = join(shared, 'home')
   mkdirSync(inside, { recursive: true })
-  for (const config of [{ allowWrite: ['/tmp'] }, { commandHome: inside }]) {
+  const toTemporary = join(scratch(t), 'tmp')
+  symlinkSync('/tmp', toTemporary)
+  for (const config of [{ allowWrite: ['/tmp'] }, { allowWrite: [toTemporary] }, { commandHome: inside }]) {
     const result = await opening(config)
     assert.deepEqual([result.status, seen().settings.sandbox.filesystem.denyWrite.includes(shared)], ['succeeded', true], `${JSON.stringify(config)}: ${result.reason}`)
   }
@@ -218,7 +225,7 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   assert.ok(homeless.reason!.includes(`commandHome ${commandHome} is not a directory`), homeless.reason)
 })
 
-test("with the sandbox on, the CLI is given a private temporary directory of the Attempt, with a path of 30 bytes at most, that is gone when the turn ends however it ends", BOUND, async (t) => {
+test("with the sandbox on, the CLI is given a private temporary directory of the Attempt that is gone when the turn ends however it ends, and one that cannot be removed costs the turn nothing", BOUND, async (t) => {
   const { repo, root, subprocess, instructions, worker } = await setup(t, { sandbox: true })
   sharedDirectory(t)
   const [other] = claudeCodeWorkers({ command: fakeClaude, root, sandbox: true }, { subprocess })
@@ -226,17 +233,30 @@ test("with the sandbox on, the CLI is given a private temporary directory of the
   const until = join(files, 'go')
   const attempts = ['w-b7d3cb2fdd308934.a-step-with-a-long-name.1', 'w-b7d3cb2fdd308934.a-step-with-a-long-name.2']
   const outs = attempts.map((_, index) => join(files, `seen-${index}.json`))
-  const running = Promise.all([worker, other!].map(async (each, index) =>
-    each.run(await makeRequest(repo, { attempt: attempts[index]!, instructions: instructions({ mode: 'write', files: {}, until, out: outs[index] }) }))))
+  // An Attempt that ends while the other waits for it did not start its CLI. The signal ends both with the test's time limit.
+  const ended: (string | undefined)[] = []
+  const running = Promise.all([worker, other!].map(async (each, index) => {
+    const result = await each.run(await makeRequest(repo, { attempt: attempts[index]!, signal: t.signal, instructions: instructions({ mode: 'write', files: {}, until, out: outs[index] }) }))
+    ended.push(result.reason)
+    return result
+  }))
   const read = (file: string): Seen | undefined => {
     try { return JSON.parse(readFileSync(file, 'utf8')) } catch { return undefined }
   }
-  while (!outs.every(read)) await delay(20, undefined, { signal: t.signal })
-  const given = outs.map((file) => read(file)!.env.CLAUDE_CODE_TMPDIR!)
-  const modes = given.map((path) => lstatSync(path, { throwIfNoEntry: false })?.mode.toString(8))
-  writeFileSync(until, '')
+  let given: string[]
+  let modes: (string | undefined)[]
+  try {
+    while (!outs.every(read)) {
+      assert.deepEqual(ended, [], 'both run at once')
+      await delay(20, undefined, { signal: t.signal })
+    }
+    given = outs.map((file) => read(file)!.env.CLAUDE_CODE_TMPDIR!)
+    modes = given.map((path) => lstatSync(path, { throwIfNoEntry: false })?.mode.toString(8))
+  } finally {
+    writeFileSync(until, '')
+    await running
+  }
   assert.deepEqual((await running).map((result) => result.status), ['succeeded', 'succeeded'])
-  assert.deepEqual(given.map((path) => Buffer.byteLength(path) <= 30), [true, true], `the CLI goes back to the shared directory without a word past that: ${given}`)
   assert.deepEqual(given, attempts.map((attempt) => temporaryOf(root, attempt)), 'found from the Attempt ID, and each its own')
   assert.deepEqual(modes, ['40700', '40700'], 'directories for this user alone while the CLI runs')
   assert.deepEqual(readdirSync(root), [], 'gone after success')
@@ -264,16 +284,50 @@ test("with the sandbox on, the CLI is given a private temporary directory of the
   assert.ok(lstatSync(taken).isSymbolicLink())
   rmSync(taken)
 
-  // One byte more than the default root has.
-  const longer = `${root}x`
-  t.after(() => rmSync(longer, { recursive: true, force: true }))
-  const out = join(files, 'not-started.json')
-  const [long] = claudeCodeWorkers({ command: fakeClaude, root: longer, sandbox: true }, { subprocess })
-  const tooLong = await long!.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop', out }) }))
-  assert.deepEqual([tooLong.status, existsSync(out), readdirSync(longer)], ['failed', false, []], 'before the CLI starts')
-  assert.ok(tooLong.reason!.includes(`${temporaryOf(longer, 'w-1/a-1')} has 31 bytes`), tooLong.reason)
-  assert.match(tooLong.reason!, /at most 30.*set root to a path of at most 20 bytes/)
+  // The same directory, where the Host's `chmod` cannot open it.
+  const bin = join(files, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'chmod'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+  const path = process.env.PATH
+  t.after(() => void (process.env.PATH = path))
+  process.env.PATH = `${bin}:${path}`
+  const said: string[] = []
+  const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
+  const run = ['sh', '-c', left.run[2]!.replace('chmod', '/bin/chmod')]
+  const kept = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'edit', run, ran, criteria: [{ id: 'finish-edit', status: 'met', evidence: 'README.md:1' }] }) }))
+  write.mock.restore()
+  process.env.PATH = path
+  const remains = readdirSync(root)
+  chmodSync(join(taken, 'kept'), 0o700)
+  assert.deepEqual([kept.status, kept.report?.status, kept.usage?.outputTokens], ['succeeded', 'done', 50], kept.reason)
+  assert.equal(git(repo, 'show', `${kept.change!.commit}:new.txt`), 'a new file\n')
+  assert.deepEqual(remains, [basename(taken)], 'only what could not be removed is left')
+  assert.ok(said.some((line) => line.startsWith(`claude-code: removing ${taken}, the temporary directory of Attempt w-1/a-1: `)), `the Host says what it left: ${said}`)
 })
+
+for (const digits of [4, 10]) {
+  test(`with the sandbox on, the directory the CLI makes for a user ID of ${digits} digits has a path of 44 bytes at most, or the Attempt fails before the CLI starts`, BOUND, async (t) => {
+    const most = 44 - '/claude-'.length - digits - '/123456789'.length
+    const { repo, subprocess, instructions, seen, out } = await setup(t)
+    const uid = sharedDirectory(t, digits).slice('/tmp/claude-'.length)
+    const root = shortRoot(t, most)
+    const longer = `${root}x`
+    t.after(() => rmSync(longer, { recursive: true, force: true }))
+    // What counts is the path without symlinks, which the CLI is given.
+    const link = join(scratch(t), 'a-name-longer-than-any-root')
+    symlinkSync(root, link)
+    const run = async (at: string) => claudeCodeWorkers({ command: fakeClaude, root: at, sandbox: true }, { subprocess })[0]!.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
+
+    const tooLong = await run(longer)
+    assert.deepEqual([tooLong.status, existsSync(out), readdirSync(longer)], ['failed', false, []], 'before the CLI starts')
+    assert.ok(tooLong.reason!.includes(`${temporaryOf(longer, 'w-1/a-1')}/claude-${uid} has 45 bytes`), tooLong.reason)
+    assert.ok(tooLong.reason!.includes(`at most 44: set root to a path of at most ${most} bytes`), tooLong.reason)
+
+    const accepted = await run(link)
+    assert.equal(accepted.status, 'succeeded', accepted.reason)
+    assert.equal(Buffer.byteLength(`${seen().env.CLAUDE_CODE_TMPDIR}/claude-${uid}`), 44)
+  })
+}
 
 test("an Account signs the CLI in with its own token and config directory, keeps both from the Worker's commands, and runs the model of the tier", BOUND, async (t) => {
   const home = scratch(t, 'host-home-')

@@ -106,7 +106,7 @@ row should have.
 | `command` | `claude` | The CLI. |
 | `model` | the CLI's default | `--model`, where an Account maps no model. |
 | `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. |
-| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. With the sandbox on: a path of at most 20 bytes, its symlinks resolved ([Temporary directories](#temporary-directories)). |
+| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. With the sandbox on its path must be short: [Temporary directories](#temporary-directories). |
 | `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement). |
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home. |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. A symlink is resolved; the CLI skips a path that does not exist, without a word. |
@@ -188,7 +188,7 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | What | How |
 | --- | --- |
 | Reads of the Host home, `~/.dsh`, the CLI's login file and `denyRead` | Denied to the Read and Edit tools; with the sandbox on, to commands too. |
-| Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `config.worktree`, `hooks` and `info` are denied again, each only if it exists when the Attempt starts, because the CLI opens the git directory so that a worktree can commit. The directory that all Claude Code sessions of the user share, `/tmp/claude-<uid>`, is out of reach too: [Temporary directories](#temporary-directories). |
+| Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `config.worktree`, `hooks` and `info` are denied again, each only if it exists when the Attempt starts, because the CLI opens the git directory so that a worktree can commit. The directory that all Claude Code sessions of the user share, `/tmp/claude-<uid>`, is not writable either: [Temporary directories](#temporary-directories). |
 | Network, with the sandbox on | None but `allowedDomains`, through the CLI's proxy. A command has a loopback interface of its own, where it may listen; the machine's is out of reach. |
 | The machine's sockets, with the sandbox on | Unix sockets are refused (`allowAllUnixSockets: false`), and `/run`, `~/.docker/run`, `~/.docker/desktop` and the Host homes are hidden: [Sockets](#sockets-in-the-sandbox). |
 | The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
@@ -371,17 +371,24 @@ With the sandbox on, the row gives the CLI a temporary directory of the Attempt 
 `CLAUDE_CODE_TMPDIR`. The CLI makes `claude-<uid>` in it, keeps its own files there and names that
 to each command as `TMPDIR`.
 
-- **Its path has at most 30 bytes.** Where the CLI's own directory gets a path too long for a Unix
-  socket, it gives its commands the shared directory again and says so only in its debug log
-  (`--debug-file`). A sandboxed Attempt whose path would be longer therefore fails before the CLI
-  starts, and its reason names the path, its length and what to change: `root`.
+- **The path of the CLI's own directory, `<CLAUDE_CODE_TMPDIR>/claude-<uid>`, has at most 44 bytes.**
+  Measured with the real CLI 2.1.354, 2026-12-23: with 42, 43 and 44 bytes the `TMPDIR` of a command
+  is that directory; with 45, 48 and 54 bytes it is the shared directory, and only the debug log
+  (`--debug-file`) says so ("too long for AF_UNIX sockets"). A sandboxed Attempt whose path would be
+  longer therefore fails before the CLI starts, and its reason names the path, its length and how
+  long `root` may be on this machine.
 - **It is `<root>/<name>`, beside the Attempt's directory**, because an Attempt ID such as
   `w-b7d3cb2fdd308934.implement.1` has 30 bytes by itself. In `root` it is on the disk the operator
   chose for Attempts, under a directory made for this user alone, and one setting shortens it. The
-  name has 9 characters, what the default root `/tmp/system-attempts` leaves, so `root` can have 20
-  bytes. A Host whose `TMPDIR` is not `/tmp` can have a longer default root: set `root` there.
+  name has 9 characters, so `root`, its symlinks resolved, can have 26 bytes less one for each digit
+  of the user ID: 22 for one of 4 digits, and 20, the length of the default `/tmp/system-attempts`,
+  for one of 6. With a longer user ID, or a `TMPDIR` of the Host that is longer than `/tmp`, the
+  default can be too long: set `root` there.
 - The row makes it with mode 0700 just before the CLI starts, fails the Attempt when anything has
-  that name already, a link too, and removes it when the turn ends, however it ends.
+  that name already, a link too, and removes it when the turn ends, however it ends. **One that cannot
+  be removed costs the turn nothing**: the result stands, the directory stays in `root`, and the Host
+  writes a line `claude-code: removing <path>, the temporary directory of Attempt <ID>: <error>` to
+  its standard error, the journal of an installed Host. The Work does not show it.
 - **What a Host that died leaves is not removed**, neither the Attempt's directory nor this one:
   the [settlement](#settlement-after-a-restart) ends processes only. The name is the start of the
   SHA-256 of the Attempt ID, so `printf %s <Attempt ID> | sha256sum | cut -c1-9` finds it.
@@ -390,17 +397,24 @@ to each command as `TMPDIR`.
   stays in view, and where a path of `allowWrite` or the `commandHome` holds it or lies in it. The
   row then makes the directory when it is not there, because one that another session makes during
   the Attempt would be open. Where it is a symlink or no directory it is not named: the CLI skips a
-  writable path that is a symlink.
+  writable path that is a symlink. **A shared directory that is a link into a writable path stays
+  writable**, through the place it leads to.
+- With `allowLocalSockets`, an `allowWrite` that holds the shared directory, such as `/tmp`, opens it
+  for reading: `denyWrite` takes back the writing only.
 - An Attempt whose `root` is inside the shared directory fails and says so.
 
 Seen with the real CLI 2.1.354, 2026-12-23, `sandbox: true`, `allowLocalSockets: true` and
 `CLAUDE_CODE_TMPDIR=/tmp/sw/t19685`, without a denial of the shared directory: `TMPDIR`,
 `CLAUDE_TMPDIR` and `CLAUDE_CODE_TMPDIR` of each command were `/tmp/sw/t19685/claude-<uid>`, on disk
 and writable; a file there and a `cd` lasted to the next command; no command was reported as failed;
-`/tmp/claude-<uid>` showed no entries and refused a write. Not tried with the real CLI: the
-directory this row makes, in its place; the same without `allowLocalSockets`; and the denial of the
-shared directory together with a short path. The row's tests cover the environment, the directory
-and the settings only.
+`/tmp/claude-<uid>` showed no entries and refused a write.
+
+Seen the same day with the directory this row makes and its denial of the shared one, with and
+without `allowLocalSockets`: a command was reported right, `cd` and files in `TMPDIR` lasted from one
+command to the next, and a write in the shared directory was refused. Without `allowLocalSockets` the
+names in it could be listed; with it, it showed no entries. The whole test run of this repository
+passed inside that sandbox. The row's tests cover the environment, the directory and the settings
+only.
 
 **What stays reachable.** Reading most of the disk, other projects included ([Known
 limits](#known-limits)), and without `allowLocalSockets` the [shared directory](#temporary-directories)
@@ -411,7 +425,7 @@ not say where it is, or one with a line break in its path, which the scan cannot
 escape that scan. The CLI itself
 and its Read and Edit tools are not in the sandbox.
 
-**Not tried with a real CLI**: the test suite of this repository with the Attempt's `TMPDIR`; Codex's permission profile
+**Not tried with a real CLI**: Codex's permission profile
 selected by `allowLocalSockets`, `commandHome` and this repository's tests. Qualify them on a Host of its own before relying on them.
 
 ### Seen with the real CLI

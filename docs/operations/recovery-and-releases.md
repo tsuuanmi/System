@@ -219,8 +219,9 @@ Steps, with `<...>` for what differs between machines:
    Such a rehearsal, four Works whose Tasks take a Worker seconds, takes about
    three minutes.
 5. **Afterwards.** Stop the scratch Host with Ctrl-C, or SIGTERM to the `pid` it
-   printed: it removes its home and repository. After a SIGKILL, delete
-   `system-scratch-*` in the system temp directory yourself. Look for process
+   printed: it removes its home, its repository and the directory of its Attempts.
+   After a SIGKILL, delete `system-scratch-*` and `sysa-*` in the system temp
+   directory yourself, once no other scratch Host runs. Look for process
    scopes the run left behind:
    `systemctl --user list-units --all 'dsh-subprocess-*'`.
 6. **Update path.** When the update path changed, try `system update` and the

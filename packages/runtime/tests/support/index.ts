@@ -22,11 +22,11 @@ export function scratch(t: TestContext, prefix = 'system-runtime-'): string {
 }
 
 /**
- * A root for the Attempts of a sandboxed Claude Code Worker, as long as the default `/tmp/system-attempts`: 20 bytes, the most
- * that leaves the temporary directory of an Attempt within its 30. Under `/var/tmp`, because the test's own `TMPDIR` can be longer.
+ * A root of `bytes` bytes for the Attempts of a sandboxed Claude Code Worker: by default the most that a user ID of ten digits
+ * leaves. Under `/var/tmp`, because the test's own `TMPDIR` can be longer.
  */
-export function shortRoot(t: TestContext): string {
-  const dir = mkdtempSync('/var/tmp/syst-')
+export function shortRoot(t: TestContext, bytes = 16): string {
+  const dir = mkdtempSync('/var/tmp/'.padEnd(bytes - 6, 's'))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
 }

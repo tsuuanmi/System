@@ -101,8 +101,11 @@ async function gitGuards(repository: string): Promise<string[]> {
   return ['refs', 'HEAD', 'packed-refs', 'config', 'config.worktree', 'hooks', 'info'].map((p) => join(common, p)).filter((p) => existsSync(p))
 }
 
+/** The directory the CLI makes in `/tmp`, or in the CLAUDE_CODE_TMPDIR it is given, and names to its commands as `TMPDIR`. */
+const cliDirectory = (parent: string) => join(parent, `claude-${process.getuid?.()}`)
+
 /** Where every Claude Code session of this user keeps scratch files and scripts, unless CLAUDE_CODE_TMPDIR names another directory. */
-const sharedDirectory = () => `/tmp/claude-${process.getuid?.()}`
+const sharedDirectory = () => cliDirectory('/tmp')
 
 /**
  * The shared directory, to be denied for writing where a command could reach it: `/tmp` is in view without `allowLocalSockets`,
@@ -123,11 +126,12 @@ function sharedGuard(config: Pick<Settled, 'allowWrite' | 'allowLocalSockets' | 
 }
 
 /**
- * The longest CLAUDE_CODE_TMPDIR. The CLI adds a directory of its own, and one whose path is then too long for a Unix socket
- * makes it give its commands the shared directory again, without a word but in its debug log.
+ * The longest path of the CLI's own directory, the part of the user ID counted. Measured with the CLI 2.1.354: one of 42, 43 and
+ * 44 bytes is the `TMPDIR` of a command; with 45, 48 and 54 bytes the commands get the shared directory again, without a word
+ * but in the debug log.
  */
-const TEMPORARY_BYTES = 30
-/** As many as the default root under `/tmp` leaves. */
+const CLI_DIRECTORY_BYTES = 44
+/** As many as the default root under `/tmp` leaves for a user ID of six digits. */
 const NAME_CHARS = 9
 
 /**
@@ -136,13 +140,20 @@ const NAME_CHARS = 9
  */
 const temporaryDirectory = (root: string, attempt: string) => join(root, createHash('sha256').update(attempt).digest('hex').slice(0, NAME_CHARS))
 
-/** Removes the temporary directory of an Attempt, also where a command left a directory that its owner may not write. */
-function removeTemporary(path: string): void {
+/**
+ * Removes the temporary directory of an Attempt, also where a command left a directory that its owner may not write. It never
+ * throws, because the turn has its result by then: what cannot be removed stays in the root, and the Host's stderr names it.
+ */
+function removeTemporary(path: string, attempt: string): void {
   try {
     rmSync(path, { recursive: true, force: true })
   } catch {
     spawnSync('chmod', ['-R', 'u+rwX', path], { stdio: 'ignore' })
-    rmSync(path, { recursive: true, force: true })
+    try {
+      rmSync(path, { recursive: true, force: true })
+    } catch (error) {
+      process.stderr.write(`claude-code: removing ${path}, the temporary directory of Attempt ${attempt}: ${error instanceof Error ? error.message : String(error)}\n`)
+    }
   }
 }
 
@@ -456,8 +467,11 @@ async function turnOf(
   const shared = sharedDirectory()
   if (config.sandbox && worktree.startsWith(`${shared}/`)) return { failure: `the attempt root ${config.root} is inside ${shared}, which a sandboxed command may not write: set root elsewhere`, prompt: text }
   const temporary = config.sandbox ? temporaryDirectory(dirname(dir), request.attempt) : undefined
-  const bytes = Buffer.byteLength(temporary ?? '')
-  if (bytes > TEMPORARY_BYTES) return { failure: `the temporary directory ${temporary} has ${bytes} bytes, and the CLI takes at most ${TEMPORARY_BYTES}: set root to a path of at most ${TEMPORARY_BYTES - NAME_CHARS - 1} bytes, its symlinks resolved`, prompt: text }
+  if (temporary !== undefined) {
+    const own = cliDirectory(temporary)
+    const over = Buffer.byteLength(own) - CLI_DIRECTORY_BYTES
+    if (over > 0) return { failure: `the temporary directory ${own} has ${CLI_DIRECTORY_BYTES + over} bytes, and the CLI takes at most ${CLI_DIRECTORY_BYTES}: set root to a path of at most ${Buffer.byteLength(dirname(dir)) - over} bytes, its symlinks resolved`, prompt: text }
+  }
   config = resolveWritable(config)
   const settingsFile = join(dir, 'settings.json')
   // The CLI signs in with the token and keeps its state in the Account's directory. Its commands get neither: the CLI
@@ -491,7 +505,7 @@ async function turnOf(
   } catch (error) {
     throw new Error(`could not ${handle ? 'run' : 'start'} ${config.command}: ${error instanceof Error ? error.message : String(error)}`)
   } finally {
-    if (temporary !== undefined) removeTemporary(temporary)
+    if (temporary !== undefined) removeTemporary(temporary, request.attempt)
   }
   const log = handle.stdout()
   const durationMs = Date.now() - started

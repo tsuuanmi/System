@@ -74,7 +74,9 @@ test('a turn sends once in a side chat of its own, deletes it, sees no process o
   assert.deepEqual(remove.rest, ['side-7'])
   assert.equal(send.cookie.text.trim(), COOKIES)
   assert.equal(send.cookie.mode, '600')
-  assert.deepEqual(send.env.filter((name: string) => !['HOME', 'PATH', 'LANG', 'PWD'].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
+  // On macOS the shell and the system add their own, none of them from the Host.
+  const added = process.platform === 'darwin' ? ['SHLVL', '_', '__CF_USER_TEXT_ENCODING'] : []
+  assert.deepEqual(send.env.filter((name: string) => !['HOME', 'PATH', 'LANG', 'PWD', ...added].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
   assert.ok(send.env.includes('MUSE_OF_THE_HOST'), 'a MUSE_ variable of the Host reaches muse-cli')
   assert.deepEqual(seen.map(call => call.processes), [2, 2, 2, 2], 'muse-cli sees itself and the first process of its namespace')
   assert.equal(existsSync(send.home), false, 'the private home is removed after the turn')
