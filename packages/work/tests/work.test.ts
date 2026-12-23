@@ -21,6 +21,7 @@ import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } 
 import { citationWorkers } from '../../verification/src/index.ts'
 import { inertMentions, publicationBody, rendersMention, repositoryPaths, roundComment } from '../src/publish.ts'
 import { fold } from '../src/record.ts'
+import { workIdOf } from '../src/index.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
 import { readState, updateState, writeState } from './fixtures/ghstate.ts'
 import { status } from '../../host/src/status.ts'
@@ -393,6 +394,36 @@ test('a Check that could not be run, or that ran on another commit, gives no Ver
   assert.equal(elsewhere.check, undefined)
   assert.match(elsewhere.reason ?? '', /the Check ran on [0-9a-f]{40}, not on the candidate/)
   assert.equal(await branch(elsewhere.id), undefined)
+})
+
+test('a Work whose own branch is already there fails with the branch and its commit, before any Attempt or at the integrate move, unless the branch is at its Candidate', async () => {
+  const at = (await head())!
+  const reason = (name: string) => `the branch ${name} already exists at ${at}, and the record of this Host does not say how it was made, as after a backup is restored: read the result on that branch, or send the Task again under another key`
+
+  const early = workIdOf('branch-there/early')
+  await git(repo, ['branch', `system/${early}`, at])
+  const before = await finished((await submit({ key: 'branch-there/early' })).work)
+  assert.deepEqual([before.id, before.status, before.reason], [early, 'failed', reason(`system/${early}`)])
+  assert.deepEqual([before.steps[0]!.attempts, seen.worker.length], [[], 0], 'no Worker was started')
+  assert.equal(await branch(early), at, 'the branch is not moved')
+
+  const name = `fix/there-w${workIdOf('branch-there/late').slice(2, 10)}`
+  behave.check = async (request) => {
+    await git(repo, ['branch', name, at])
+    return passing(request)
+  }
+  const late = await finished((await submit({ key: 'branch-there/late', task: { ...taskObject('Its branch appears during the Check.'), branch: 'fix/there' } })).work)
+  assert.deepEqual([late.status, late.check?.verdict, late.reason], ['failed', 'pass', reason(name)])
+  assert.equal(await resolve(repo, `refs/heads/${name}`), at, 'the branch is not moved')
+
+  // What a Host leaves that died between making the branch and recording it.
+  behave.check = async (request) => {
+    await git(repo, ['branch', `system/${request.work}`, request.subject.commit])
+    return passing(request)
+  }
+  const made = await finished((await submit()).work)
+  assert.equal(made.status, 'succeeded', made.reason)
+  assert.deepEqual(made.integration, { state: 'done', branch: `system/${made.id}` })
 })
 
 test('Works take their turn one at a time, and each says what it is waiting for', { timeout: 300_000 }, async t => {

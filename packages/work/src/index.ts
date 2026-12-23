@@ -671,17 +671,42 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
+  /** The name of the branch a Work makes for its candidate. */
+  const ownBranch = async (work: WorkState): Promise<string> => {
+    const { id } = work.view
+    const task = await artifacts.readText(work.admitted.task)
+    if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
+    const requested = (JSON.parse(task.text) as Task).branch
+    return typeof requested === 'string' ? `${requested}-w${id.slice(2, 10)}` : `system/${id}`
+  }
+
+  /**
+   * Why a Work cannot make its branch, when it is there already. Asked before a Worker starts and after `createBranch`
+   * refused, which accepts a branch at the candidate: a Host that died before recording the integration leaves that.
+   * A repair is not looked at: its pull request has a branch already.
+   */
+  const branchThere = async (work: WorkState): Promise<string | undefined> => {
+    if (work.view.integration.state !== 'pending' || work.admitted.repair) return undefined
+    const branch = await ownBranch(work)
+    const commit = await resolve(work.admitted.base!.repository, `refs/heads/${branch}`)
+    return commit === undefined ? undefined : `the branch ${branch} already exists at ${commit}, and the record of this Host does not say how it was made, as after a backup is restored: read the result on that branch, or send the Task again under another key`
+  }
+
   /** Put the candidate on its own branch. This is the integration of the slice, and it happens only behind a passing Check on this exact commit. */
   const integrate = async (work: WorkState, candidate: GitTree): Promise<void> => {
     const { id, check } = work.view
     if (check?.verdict !== 'pass' || check.subject !== candidate.commit) {
       throw new Error(`refusing to integrate ${candidate.commit}: the Check has not passed on it`)
     }
-    const task = await artifacts.readText(work.admitted.task)
-    if (!task) throw new Error(`the Task ${work.admitted.task} is missing from the Artifact store`)
-    const requested = (JSON.parse(task.text) as Task).branch
-    const branch = typeof requested === 'string' ? `${requested}-w${id.slice(2, 10)}` : `system/${id}`
-    await createBranch(candidate.repository, branch, candidate.commit)
+    const branch = await ownBranch(work)
+    try {
+      await createBranch(candidate.repository, branch, candidate.commit)
+    } catch (error) {
+      const there = await branchThere(work)
+      if (there === undefined) throw error
+      await append(id, { type: 'terminal', at: now(), status: 'failed', reason: there })
+      return
+    }
     await append(id, { type: 'integrated', at: now(), branch, commit: candidate.commit })
   }
 
@@ -806,6 +831,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             .sort((a, b) => a.again - b.again || a.running - b.running)
             .map(one => one.worker)
           if (worker) {
+            const there = await branchThere(work)
+            // Looking took time: a Host that stops starts nothing, and Workers may have been replaced meanwhile.
+            if (stopping.signal.aborted || staged) continue
+            if (workers !== before) return true
+            if (there !== undefined) {
+              await append(id, { type: 'terminal', at: now(), status: 'failed', reason: there })
+              return true
+            }
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
             launch(work, move, () => runWorker(work, move, worker))
             return true
