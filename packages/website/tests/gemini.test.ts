@@ -243,7 +243,7 @@ test('a text step reads headers over 16 KiB and returns the streamed answer, rep
   assert.doesNotMatch(result.prompt!, /working directory|structured result|Run each command/)
   assert.equal(sent[0]!.body.variables.input.request.query.text, result.prompt)
   assert.deepEqual(sent[0]!.body.variables.input.request.identifiers, {})
-  assert.equal(await worker.settle!('previous-attempt'), true)
+  assert.equal(await worker.settle!('previous-attempt', { work: 'previous', step: 'idea' }), true)
 })
 
 test('a card with only a short text is no answer and lets another Account take the step; an answer that holds a card is one', { timeout: 300_000 }, async t => {

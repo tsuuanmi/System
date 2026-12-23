@@ -14,12 +14,12 @@ import { ApiError, projectName as projectNameSchema, pullRequestDestination, typ
 import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
-import { fitCheckResult, fitFigures, fitWorkerResult, mustFit } from './fit.ts'
+import { fitCheckResult, fitFigures, fitLeft, fitWorkerResult, mustFit } from './fit.ts'
 import { laterEvent } from './record.ts'
 import { listAccounts } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
+import type { Checker, Left, Registry, Worker, WorkerResult } from './ports.ts'
 import { places } from './places.ts'
-import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
 import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
@@ -31,7 +31,7 @@ export { countingWindows } from './headroom.ts'
 export { destinationRepository, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
 export { failureClass } from './report.ts'
 export { reportsRefusal } from './workflows.ts'
-export type { Check, Checker, CheckRequest, CheckResult, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
+export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 
 export const name = 'work'
 export const inject = ['storageDomain', 'artifacts']
@@ -114,6 +114,11 @@ const domainSpec = defineDomain({ name: 'system_work', version: 1, tables: { wor
 export function workIdOf(key: string): string {
   return `w-${hashDomain('system.work/v1', key).slice('sha256:'.length, 'sha256:'.length + 16)}`
 }
+
+/** A write that the ledger's storage refused: the record is as it was, so the same write can be made again. */
+class WriteFailed extends Error {}
+/** How long the lane waits before it makes a failed write again. */
+const WRITE_RETRY_MS = 1_000
 
 /** How long what routing learned about a Worker's quota is fresh. */
 export const SETTLE_INTERVAL_MS = 1_000
@@ -236,7 +241,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   const executing = new Map<string, Promise<void>>()
   const settling = new Set<string>()
+  /** Each stays in the queue until it is written. */
   const outcomes: (() => Promise<unknown>)[] = []
+  /** The lane's next pass after a failed write, while it waits for it. */
+  let retrying: Promise<void> | undefined
+  const retryLater = (): void => {
+    retrying ??= new Promise<void>((done) => setTimeout(done, WRITE_RETRY_MS)).then(() => {
+      retrying = undefined
+      kick()
+    })
+  }
   let settleRequested = true
 
   /** What each stored record folds to. The storage replaces a record and never changes it, so its state stands as long as it does; nobody changes a state. */
@@ -256,9 +270,18 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   let active: { of: readonly Worker[]; list: ReturnType<typeof listAttempts> } | undefined
   /** Who waits for the end of a Work: `append` wakes them once that end is recorded. */
   const waiters = new Map<string, Set<() => void>>()
+  /** The Works whose last write failed: that is said once, not at each retry. */
+  const unwritten = new Set<string>()
   const append = async (id: string, event: Exclude<WorkEvent, Admitted>): Promise<void> => {
     mustFit(laterEvent, event)
-    await table.update(id, (record) => ({ ...record, events: [...record.events, event] }))
+    try {
+      await table.update(id, (record) => ({ ...record, events: [...record.events, event] }))
+    } catch (error) {
+      if (!unwritten.has(id)) process.stderr.write(`work: a write to the ledger for Work ${id} failed: ${message(error)}\n`)
+      unwritten.add(id)
+      throw new WriteFailed(message(error), { cause: error })
+    }
+    unwritten.delete(id)
     active = undefined
     if (event.type === 'terminal') for (const wake of waiters.get(id) ?? []) wake()
   }
@@ -460,11 +483,18 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }, read = begun.at): void => {
     const at = Date.now()
     const before = known.get(ref)?.reading
+    const full = (one: Quota | undefined) => countingWindows(one, at).filter((window) => window.percentUsed >= ceiling)
+    const returns = (one: Quota | undefined) => full(one).some((window) => window.resetsAt !== undefined)
+    // A reading taken before the last failure does not replace one that names a return. A quota failure settles that below.
+    const failed = rests.get(ref)
+    if (found.quota !== undefined && found.unavailable !== 'quota' && found.unavailable !== 'signed-out' && failed !== undefined && failed.state !== 'signed-out' && read < failed.began && returns(before)) {
+      if (found.unavailable === undefined) return
+      found = { unavailable: found.unavailable }
+    }
     // The reading of a login that was refused says nothing of the one that comes after it.
     let reading = found.quota ?? (found.unavailable === 'signed-out' ? undefined : before)
     if (ofAccount(found.unavailable)) {
-      const full = (one: Quota | undefined) => countingWindows(one, at).filter((window) => window.percentUsed >= ceiling)
-      const names = (one: Quota | undefined) => found.unavailable === 'quota' && full(one).some((window) => window.resetsAt !== undefined)
+      const names = (one: Quota | undefined) => found.unavailable === 'quota' && returns(one)
       // An answer that names no return does not end one that is known.
       if (!names(reading) && names(before)) reading = before
       const named = names(reading)
@@ -548,6 +578,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return { ...result, change: { repository: base.repository, commit: change.commit, tree, parent: base.commit } }
   }
 
+  /** The commit a Worker step is given: the Work's base for a change, what it reads for a text step that names a repository. */
+  const baseOf = ({ admitted }: WorkState, step: { produces?: 'text' | 'change'; repository?: 'read' }): GitTree | undefined =>
+    step.produces !== 'text' ? admitted.base : step.repository === 'read' ? admitted.source ?? admitted.review?.head : undefined
+
   const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: Worker): Promise<Exclude<WorkEvent, Admitted>> => {
     const { id } = work.view
     const task = await artifacts.readText(work.admitted.task)
@@ -577,7 +611,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         task: structured,
         ...(memory === undefined ? {} : { memory: memory.text }),
         ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
-        ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: work.admitted.source ?? review?.head, ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: work.admitted.base, check: work.admitted.check }),
+        ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: baseOf(work, move), ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: baseOf(work, move), check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
         ...(move.tier === undefined ? {} : { tier: move.tier }),
         signal: stopping.signal,
       }), move.attempt)
@@ -737,32 +771,48 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   /** Executions return outcomes to the lane. Only the lane writes events. */
   const launch = (work: WorkState, move: Extract<Move, { kind: 'worker' | 'check' }>, run: () => Promise<Exclude<WorkEvent, Admitted>>) => {
-    const task = Promise.resolve().then(run).then(event => {
+    const { id } = work.view
+    const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: 'failed', reason })
+    const task = Promise.resolve().then(run).catch(error => failed(`the Attempt could not be run: ${message(error)}`)).then(event => {
       outcomes.push(async () => {
-        await append(work.view.id, event)
+        try {
+          await append(id, event)
+        } catch (error) {
+          if (error instanceof WriteFailed) throw error
+          // What does not fit the ledger never will.
+          await append(id, failed(`the outcome of the Attempt could not be recorded: ${message(error)}`))
+        }
         executing.delete(move.attempt)
       })
-    }, error => {
-      outcomes.push(async () => {
-        await append(work.view.id, { type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: 'failed', reason: `the Attempt could not be run: ${message(error)}` })
-        executing.delete(move.attempt)
-      })
-    }).finally(() => kick())
+      kick()
+    })
     executing.set(move.attempt, task)
   }
   const settle = () => {
     for (const one of unconfirmed()) {
       const { attempt, step, work } = one
       if (settling.has(attempt.id)) continue
-      const port = step.kind === 'check' ? checkRunner : workers.find(worker => worker.ref === attempt.worker)
-      if (!port?.settle) continue
+      const definition = work.admitted.workflow.steps.find(({ id }) => id === step.id)!
+      const text = definition.kind === 'worker' && definition.produces === 'text'
+      const base = definition.kind === 'worker' ? baseOf(work, definition) : undefined
+      const worker = workers.find(worker => worker.ref === attempt.worker)
+      const ask = definition.kind === 'check'
+        ? checkRunner?.settle && (() => checkRunner!.settle!(attempt.id, work.admitted.repository ?? work.admitted.source?.repository))
+        : worker?.settle && (() => worker.settle!(attempt.id, { work: work.view.id, step: step.id, ...(text ? { produces: 'text' as const } : {}), ...(base === undefined ? {} : { base }) }))
+      if (!ask) continue
       settling.add(attempt.id)
-      void Promise.resolve().then(() => port.settle!(attempt.id, work.admitted.repository ?? work.admitted.source?.repository)).then(stopped => {
-        if (stopped === true && !stopping.signal.aborted) outcomes.push(async () => {
-          await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id })
+      void Promise.resolve().then<boolean | Left>(ask).then(answer => {
+        // An answer that comes as the Host stops is not recorded: the next Host asks again.
+        // Only `true` and an object confirm that no process is left; anything else a port answers does not.
+        const confirmed = answer === true || (typeof answer === 'object' && answer !== null)
+        // Not asked again before this is written, or it would be recorded twice.
+        if (confirmed && !stopping.signal.aborted) outcomes.push(async () => {
+          const { change, reason } = answer === true ? {} as Left : fitLeft(answer)
+          await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id, ...(text || change === undefined ? {} : { change }), ...(reason === undefined ? {} : { reason }) })
+          settling.delete(attempt.id)
         })
-      }).catch(() => {}).finally(() => {
-        settling.delete(attempt.id)
+        else settling.delete(attempt.id)
+      }).catch(() => settling.delete(attempt.id)).finally(() => {
         if (!stopping.signal.aborted) kick()
       })
     }
@@ -857,25 +907,38 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           return true
         }
       } catch (error) {
+        // The store failed, not the move: a later pass makes the move again.
+        if (error instanceof WriteFailed) throw error
         await append(id, { type: 'terminal', at: now(), status: 'failed', reason: `the Host could not carry out the ${move.kind} move: ${message(error)}` })
         return true
       }
     }
     return false
   }
+  /** Write the queued outcomes. One whose write fails keeps its place and holds up no other. */
+  const record = async (): Promise<void> => {
+    for (let next = 0; next < outcomes.length;) {
+      try {
+        await outcomes[next]!()
+        outcomes.splice(next, 1)
+      } catch {
+        next++
+        retryLater()
+      }
+    }
+  }
   const pump = async (): Promise<void> => {
     while (requested) {
       requested = false
       try {
-        while (outcomes.length) await outcomes.shift()!()
+        await record()
         if (settleRequested && !stopping.signal.aborted) { settleRequested = false; settle() }
-        while (await advance()) {
-          while (outcomes.length) await outcomes.shift()!()
-        }
+        while (await advance()) await record()
         clearTimeout(returnTimer)
         if (nextReturn < Infinity && !stopping.signal.aborted) returnTimer = setTimeout(kick, Math.min(TIMER_MAX_MS, Math.max(0, nextReturn - Date.now()))).unref()
       } catch (error) {
-        process.stderr.write(`work: the lane stopped: ${message(error)}\n`)
+        if (error instanceof WriteFailed) retryLater()
+        else process.stderr.write(`work: the lane stopped: ${message(error)}\n`)
       }
     }
     hostPlaces.seat()
@@ -1398,8 +1461,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       kick()
       await pumping
       await Promise.allSettled(publishing.values())
-      while (executing.size) {
+      while (executing.size || outcomes.length || retrying) {
         await Promise.all(executing.values())
+        // Between two tries the event loop is free, so a caller can bound this wait with a timer.
+        await retrying
         kick()
         await pumping
       }

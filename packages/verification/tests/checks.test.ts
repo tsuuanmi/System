@@ -511,11 +511,85 @@ test('a Check that signals its own group and ignores that signal goes on to its 
     if (platform === 'darwin') asOnMac(t)
     for (const signal of ['TERM', 'HUP']) {
       // The command outlasts what is left to it after an abort on macOS, 0.8 s with this grace.
-      // On Linux it waits first: `timeout` ends at once, with 128 and the signal, when that arrives before it has noted its child.
-      const result = await runner({ sandbox }, { platform, graceMs: 1_000 }).run(request(trees[0]!, check(`trap '' ${signal}; ${platform === 'linux' ? 'sleep 1; ' : ''}kill -${signal} 0; sleep 2; echo after; exit 0`)))
+      const result = await runner({ sandbox }, { platform, graceMs: 1_000 }).run(request(trees[0]!, check(`trap '' ${signal}; kill -${signal} 0; sleep 2; echo after; exit 0`)))
       assert.deepEqual([result.exitCode, result.timedOut, result.stdout], [0, false, 'after\n'], `${signal} on ${platform}, sandbox ${sandbox}`)
     }
   }
+})
+
+/**
+ * A `timeout` that is slow to note the child it has forked: it is stopped until a signal waits for it, and for a second when
+ * none comes. Like the one of coreutils it leads a group, ends at a signal while it has noted no child, and passes a
+ * later one on. It keeps no limit. Any other call than the one that holds a Check goes to the real one.
+ */
+const SLOW_TIMEOUT = `#!/usr/bin/perl
+use POSIX ();
+exec "REAL", @ARGV if $ARGV[0] ne "-s";
+splice @ARGV, 0, 5;
+setpgrp(0, 0);
+my $noted;
+my %number = (HUP => 1, INT => 2, TERM => 15);
+# The process that lets this one go on ignores the signals from its start.
+$SIG{$_} = "IGNORE" for keys %number;
+my $slow = $$;
+my $status = sub { open my $file, "<", "/proc/$slow/status" or exit; join "", <$file> };
+if (!fork) {
+  close STDOUT;
+  select undef, undef, undef, 0.01 until $status->() =~ /^State:\\tT/m;
+  for (1 .. 100) {
+    last if $status->() =~ /^ShdPnd:\\t0*[1-9a-f]/m;
+    select undef, undef, undef, 0.01;
+  }
+  kill "CONT", $slow;
+  exit;
+}
+$SIG{$_} = sub { $noted ? kill($_[0], $noted) : POSIX::_exit(128 + $number{$_[0]}) } for keys %number;
+my $child = fork;
+if (!$child) {
+  $SIG{$_} = "DEFAULT" for keys %number;
+  exec @ARGV;
+}
+kill "STOP", $$;
+# Each turn of a loop lets perl run the handler of a signal that has come.
+for (1 .. 10) { $noted = $child if $_ == 10 }
+1 until waitpid($child, 0) == $child;
+exit($? & 127 ? 128 + ($? & 127) : $? >> 8);
+`
+
+test("a Check's command starts only when `timeout` has noted it, so a signal to its own group as its first act does not end the Check", { skip: onlyLinux }, async (t) => {
+  const path = process.env.PATH
+  const bin = join(mkdtempSync(join(tmp, 'slow-')), 'bin')
+  mkdirSync(bin)
+  const real = execFileSync('/bin/sh', ['-c', 'command -v timeout'], { encoding: 'utf8' }).trim()
+  writeFileSync(join(bin, 'timeout'), SLOW_TIMEOUT.replace('REAL', real), { mode: 0o755 })
+  process.env.PATH = `${bin}:${path}`
+  t.after(() => {
+    process.env.PATH = path
+    rmSync(dirname(bin), { recursive: true, force: true })
+  })
+  const cases = [true, false].flatMap((sandbox) => ['HUP', 'INT', 'TERM'].map((signal) => ({ sandbox, signal })))
+  // Side by side, with a repository each, so that they do not meet in git.
+  await Promise.all(cases.map(async ({ sandbox, signal }, i) => {
+    const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+    const command = `trap '' ${signal}; kill -${signal} 0; echo after; ps -o args= -p $$; exit 3`
+    const result = await runner({ sandbox }).run(request(trees[0]!, check(command), undefined, `a-slow-${i}`))
+    assert.deepEqual([result.exitCode, result.timedOut, result.stdout, result.stderr], [3, false, `after\n/bin/sh -c ${command}\n`, ''], `${signal}, sandbox ${sandbox}`)
+  }))
+})
+
+test('a Check starts at once where the state of `timeout` cannot be read', { skip: onlyLinux }, async (t) => {
+  const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const path = process.env.PATH
+  const bin = mkdtempSync(join(tmp, 'unread-'))
+  // What grep answers for a file it cannot read.
+  writeFileSync(join(bin, 'grep'), '#!/bin/sh\nexit 2\n', { mode: 0o755 })
+  process.env.PATH = `${bin}:${path}`
+  t.after(() => {
+    process.env.PATH = path
+    rmSync(bin, { recursive: true, force: true })
+  })
+  const result = await runner({ sandbox: false }).run(request(trees[0]!, { ...check('echo ran; exit 3'), timeoutSeconds: 5 }))
+  assert.deepEqual([result.exitCode, result.stdout], [3, 'ran\n'])
 })
 
 test('macOS: an abort ends a Check that ignores the interrupt before its group is killed, also while its output is waited for', async (t) => {

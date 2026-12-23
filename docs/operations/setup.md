@@ -1149,12 +1149,13 @@ before an update that failed after switching, the automatic rollback would put
 `current` back on a release that cannot mount those rows.
 
 A store in which a Work ended or continued after a `too-long`
-[refusal](../../packages/work/README.md#routing) cannot be opened by a release
-from before that value, also when every Work in it has ended. The `work` row does
+[refusal](../../packages/work/README.md#routing), or in which a `lost` Attempt
+has a [kept `change` or a reason why nothing was kept](../../packages/work/README.md#slots-ownership-and-restart),
+cannot be opened by a release from before those values, also when every Work in it has ended. The `work` row does
 not mount, nor does a row that needs it, so the Host does not serve. `host serve`
 exits 1 and prints
 `work (@system/work): DomainError: domain 'system_work': stored record '<work>' in table 'work' does not match its schema`,
-with the path `unavailable` of an event. The boot trial does not catch it, because
+with the path `unavailable`, `change` or `reason` of an event. The boot trial does not catch it, because
 it uses an empty store.
 
 - When the update restarts the unit `system-host`, the older release does not

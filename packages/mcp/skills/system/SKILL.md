@@ -64,12 +64,13 @@ needs the rest, it is in `work_list` and `work_show`, `worker_list` (Accounts), 
 Schedules), the git host (pull requests), `TODO.yml`, or, for `operator.asked`, the `HANDOFF.md` of a Project whose
 text was cut or that is left out: each has its directory in `projects/` of the Host home.
 
-`todo` is the board, from each `TODO.yml`. **Never write a state:** it follows from an item's Works and pull
-requests. Keep the list as the work moves; while answering, correct only a line shown to be wrong. Give `waiting`,
-`doing` or `done` only for what the Host cannot see, and add what `todo.unlisted` names to the `works` or `pulls` of
-an item, or to a new one. Change it with `todo_add` and `todo_change`, not by hand (an empty value removes a field,
-`before` or `after` moves, `remove` deletes; `works` and `pulls` are given whole), then commit `TODO.yml` where the
-Host home is in git.
+`todo` is the board, from each `TODO.yml`: what is `waiting` or `in progress`, then `to do` or `unknown`, then the
+last 5 `done`; `omittedNotDone` above 0 means the open list is not whole. **Never write a state:** it follows from an
+item's Works and pull requests. Keep the list as the work moves; while answering, correct only a line shown to be
+wrong. Give `waiting`, `doing` or `done` only for what the Host cannot see, and add what `todo.unlisted` names to the
+`works` or `pulls` of an item, or to a new one. Change it with `todo_add` and `todo_change`, not by hand (an empty
+value removes a field, `before` or `after` moves, `remove` deletes; `works` and `pulls` are given whole), then commit
+`TODO.yml` where the Host home is in git.
 
 Owners: `packages/api/README.md`, "The status" and "The operations of the work list";
 `docs/operations/coordinator-notes.md`, "The notes" and "The list of the work".

@@ -204,6 +204,9 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
     ['claude-code/2', 'succeeded', undefined],
   ])
   assert.match(first.steps[0]!.attempts[0]!.reason ?? '', /out of quota or rate limited/)
+  assert.equal(first.steps[0]!.attempts[1]!.startedFrom, first.steps[0]!.attempts[0]!.change!.commit)
+  assert.equal(git(repo, 'rev-list', '--parents', '-1', first.candidate!.commit), `${first.candidate!.commit} ${first.base!.commit}`)
+  assert.deepEqual(git(repo, 'diff', '--name-only', first.base!.commit, first.candidate!.commit).split('\n').filter((path) => /^(half\.txt|sum\.mjs)$/.test(path)), ['half.txt', 'sum.mjs'], 'the candidate holds the part of both Workers')
   assert.equal(first.integration.branch, `system/${first.id}`, 'the Work a second Account finished is checked and integrated like any other')
   const { env } = JSON.parse(readFileSync(out, 'utf8'))
   assert.deepEqual([env.CLAUDE_CODE_OAUTH_TOKEN, env.CLAUDE_CONFIG_DIR], ['token-two', join(home, 'accounts', 'claude-code', '2')])
@@ -276,9 +279,14 @@ test('a Host killed under a running Attempt settles it, replaces its Account in 
     [`${receipt.work}.implement.2`, 'claude-code/2', 'succeeded'],
   ])
   assert.equal(view.steps[0]!.attempts[0]!.reason, 'the Host stopped while the Attempt was running')
+  const kept = view.steps[0]!.attempts[0]!.change!
+  assert.equal(git(repo, 'show', `${kept.commit}:half.txt`), 'interrupted edit', 'the lost Attempt keeps what its Worker had written')
+  assert.equal(kept.parent, receipt.base!.commit)
+  assert.deepEqual([existsSync(resolve(interruptedDirectory, '..')), git(repo, 'worktree', 'list').split('\n').length], [false, 1], 'the directory of the lost Attempt and its registration are gone')
   assert.notEqual(JSON.parse(readFileSync(out, 'utf8')).cwd, interruptedDirectory)
   assert.equal(view.candidate!.parent, receipt.base!.commit)
-  assert.ok(!git(repo, 'ls-tree', '--name-only', view.candidate!.commit).split('\n').includes('half.txt'), 'the replacement starts from the base, without the interrupted edit')
+  assert.equal(view.steps[0]!.attempts[1]!.startedFrom, kept.commit)
+  assert.deepEqual(git(repo, 'diff', '--name-only', view.base!.commit, view.candidate!.commit).split('\n').filter((path) => /^(half\.txt|sum\.mjs)$/.test(path)), ['half.txt', 'sum.mjs'], 'the replacement goes on from the interrupted edit')
   assert.equal(view.check!.subject, view.candidate!.commit)
   assert.equal(view.publication!.attempts.length, 1)
   assert.equal(view.publication!.attempts[0]!.outcome, 'opened')
@@ -992,7 +1000,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   const idle = { id: 'idle', title: 'Do nothing yet', when: 'later', state: 'to do', because: 'nothing is linked' }
   const sum = { id: 'sum', title: 'Have a sum', when: 'soon' }
   assert.deepEqual(status.todo, {
-    items: [{ project: 'repo', list: { items: [{ ...sum, state: 'in progress', because: '#1 is open' }, idle], omitted: 0, doneEarlier: 0 } }], omitted: 0,
+    items: [{ project: 'repo', list: { items: [{ ...sum, state: 'in progress', because: '#1 is open' }, idle], omitted: 0, omittedNotDone: 0, doneEarlier: 0 } }], omitted: 0,
     unlisted: { works: { items: [running, waiting], omitted: 0 }, pullRequests: { items: [5, 4, 3, 2].map((number) => `test/project#${number}`), omitted: 0 } },
   })
 
@@ -1050,7 +1058,7 @@ test('a Coordinator adds, changes, moves and removes items of the work list thro
   assert.equal((await viaMcp('todo_change', { id: 'three', waiting: 'Why?', before: 'one' })).item.state, 'waiting')
   assert.deepEqual(await listed(), ['three: waiting', 'one: to do', 'two: done'])
   viaCommand('change', '--id', 'three', '--waiting', '', '--after', 'two')
-  assert.deepEqual(await listed(), ['one: to do', 'two: done', 'three: to do'])
+  assert.deepEqual(await listed(), ['one: to do', 'three: to do', 'two: done'], 'what is done stands last')
   assert.equal((await viaMcp('todo_change', { id: 'two', remove: true })).removed, true)
   viaCommand('change', '--id', 'one', '--remove', 'true')
   assert.deepEqual(await listed(), ['three: to do'])
@@ -1530,15 +1538,17 @@ test('an edit of a Worker row adds, changes and removes Accounts while the Host 
     assert.deepEqual(view.steps[0]!.attempts.map(attempt => [attempt.worker, attempt.status]), [['claude-code/1', 'succeeded']])
   }
 
-  // An Attempt on a removed Account is still cancelled with the Host.
-  const last = await submit('Stop with the Host.', { until: join(dir, 'never'), out: join(dir, 'last.json') })
-  await started('last.json')
+  // An Attempt on a removed Account is still cancelled with the Host, and keeps its change.
+  const last = await submit('Stop with the Host.', { mode: 'hang', pids: join(dir, 'last.pids') })
+  await started('last.pids')
   save([two])
   await until(lists('claude-code/2'), 'the removed Account is still listed')
   child.kill('SIGTERM')
-  assert.equal(await exited(child), 0)
+  assert.equal(await exited(child), 0, 'the Host stops within its limit, past which it exits 1')
   await serve(t, home)
-  assert.equal((await show(last)).steps[0]!.attempts[0]!.status, 'cancelled')
+  const stopped = (await show(last)).steps[0]!.attempts[0]!
+  assert.equal(stopped.status, 'cancelled')
+  assert.equal(git(repo, 'show', `${stopped.change!.commit}:half.txt`), 'interrupted edit', 'the cancelled Attempt keeps what its Worker had written')
 })
 
 test('work wait follows a running Work through repeated calls, returns only its outcome, and keeps exit statuses', { timeout: 300_000 }, async (t) => {
