@@ -362,6 +362,19 @@ publish nothing. Of the Workflows that change no repository, a
 [review](#ask-for-a-review) and a research with a
 [`round`](#follow-research-on-a-round) post one comment; the others publish nothing.
 
+### Clear a conflict with `dev`
+
+The Coordinator that follows the Work owns a conflict of its pull request with `dev`.
+
+1. Fetch, and in a scratch worktree at the newest remote head of the pull request,
+   merge the newest `dev`; never rebase or force-push its branch.
+2. Resolve there text both sides only added or moved, or one side renamed and the other uses.
+   For a choice about behaviour, a repair Work whose Task names both changes comes first;
+   then make the merge of step 1 and take the repaired text for those lines.
+3. Run the typecheck and the conflicted files' tests; break each side's added rule once to see both hold.
+4. Push. The new head needs everything that
+   [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks.
+
 ## Ask for a review
 
 `review` is a Workflow that changes no repository. A Worker whose login wrote no
@@ -398,8 +411,10 @@ only the writer's Account offering the capability, the Work fails and says so.
 a period. A Work is in the period by its admission time: at or after `since`, before `until`; without bounds,
 every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of that day in UTC) or a date and a time
 that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
-read once for each pull request the period recorded (`gh` missing or signed out leaves each of them under
-`pullRequests.unknown` with the reason, and the rest of the report is given). It stores nothing.
+asked for one list of the pull requests of each repository the period recorded one in, its 1000 newest. A pull request
+the list does not hold, and every one of a repository whose list cannot be read (`gh` missing or signed out, the git
+host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given. It stores
+nothing.
 
 A pull request and the Works on it are one group: the Work that opened it and each repair that names that Work. A repair is counted when it names the Work that opened the pull request, whether or
 not its own commit reached the pull request: a repair that failed is still a repair Task of that pull request, in

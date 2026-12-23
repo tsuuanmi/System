@@ -20,7 +20,8 @@ import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
 import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
-import { report as buildReport, opensPullRequest, type PullRequestState } from './report.ts'
+import { report as buildReport, opensPullRequest } from './report.ts'
+import { pullRequestStates } from './pull-requests.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
 export { reportsRefusal } from './workflows.ts'
@@ -65,7 +66,7 @@ export interface WorkService extends Registry {
   publish(id: string): Promise<WorkView>
   /** A page of the Works, newest first, each with the title of its Task. */
   list(params: Params<'work.list'>): Promise<Result<'work.list'>>
-  /** The report over the Works of a period; the git host is read once for each recorded pull request. */
+  /** The report over the Works of a period; the git host is asked once for each repository of the recorded pull requests. */
   report(params: Params<'work.report'>): Promise<Result<'work.report'>>
   /**
    * Run a change that takes Workers out and registers others, as one step: until it ends the registered Workers are the
@@ -1305,16 +1306,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         return { ...state.view, key: record.events[0].key, endedAt: record.events.findLast(event => event.type === 'terminal')?.at, endedBy: endingStep(state)?.id }
       })
       const views = all.filter((view) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
-      const pullRequests = new Map<string, PullRequestState>()
-      for (const view of views.filter(opensPullRequest)) {
-        const { repository, number } = view.publication!
-        try {
-          const pr = await readPullRequest(repository!, number!)
-          pullRequests.set(view.id, pr.state === 'MERGED' ? (pr.mergedAt && !Number.isNaN(Date.parse(pr.mergedAt)) ? { state: 'merged', mergedAt: pr.mergedAt } : { state: 'unknown', reason: 'the git host gave no time, or one that is no time, for the merge' }) : { state: pr.state === 'CLOSED' ? 'closed' : 'open' })
-        } catch (error) {
-          pullRequests.set(view.id, { state: 'unknown', reason: message(error) })
-        }
-      }
+      const pullRequests = await pullRequestStates(views.filter(opensPullRequest))
       return buildReport({ views, all, pullRequests })
     },
     workers() {

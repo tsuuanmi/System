@@ -8,9 +8,17 @@ const args = process.argv.slice(2)
 const flag = name => args.includes(name) ? args[args.indexOf(name) + 1] : undefined
 const fail = (reason, code = 1) => { process.stderr.write(`${reason}\n`); process.exit(code) }
 // A call of the Host is made before the lock is taken: the Host may be asking this stand-in too.
-const statuses = args[1] === 'list' && args[0] !== 'api' && process.env.FAKE_GH_HOST && flag('--repo') === 'test/project'
+const statuses = args[1] === 'list' && args.includes('--head') && args[0] !== 'api' && process.env.FAKE_GH_HOST && flag('--repo') === 'test/project'
   ? await (async socket => (await (await import('../../../api/src/index.ts')).everyWork(params => socket.call(socket.socketPath(process.env.FAKE_GH_HOST), 'work.list', params))).map(work => [work.id, work.status]))(await import('../../../api/src/socket.ts'))
   : undefined
+const repository = flag('--repo')
+// The repository of `unreadable` fails after each other one was asked, so its failure is the last answer.
+const { unreadable } = readState(file)
+if (unreadable && repository === unreadable.repository) {
+  while (readState(file).calls.length < unreadable.after) await new Promise(done => setTimeout(done, 10))
+  await new Promise(done => setTimeout(done, 500))
+  fail('could not resolve to a Repository')
+}
 // The state is locked from the read to the last write, and the lock goes with the process.
 const release = lockState(file)
 process.on('exit', release)
@@ -33,9 +41,14 @@ if (args[0] === 'api' && args[1] === 'markdown') {
   process.stdout.write(`<p>${html}</p>\n`)
   process.exit(0)
 }
-if (flag('--repo') !== 'test/project') fail('an explicit --repo test/project is required')
+if (!['test/project', ...(state.repositories ?? [])].includes(repository)) fail('an explicit --repo test/project is required')
 const head = branch => spawnSync('git', ['--git-dir', state.remote, 'rev-parse', '--verify', `refs/heads/${branch}`], { encoding: 'utf8' })
 const select = value => Object.fromEntries(flag('--json').split(',').map(key => [key, value[key]]))
+// What `view` and `list` give of a pull request.
+const shown = pr => {
+  const current = head(pr.headRefName)
+  return select({ ...pr, headRefOid: current?.status === 0 ? current.stdout.trim() : pr.headRefOid, closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })
+}
 const command = args[1]
 const entry = { args }
 if (statuses) entry.statuses = statuses
@@ -45,7 +58,10 @@ save()
 if (state.mode === 'signed-out') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
 if (state.mode === 'unreachable') fail('could not reach github.com')
 if (command === 'list') {
-  process.stdout.write(JSON.stringify(state.prs.filter(pr => pr.headRefName === flag('--head') && ((flag('--state') ?? 'open') === 'all' || pr.state.toLowerCase() === (flag('--state') ?? 'open'))).map(pr => select({ ...pr, headRefOid: head(pr.headRefName).stdout.trim() || pr.headRefOid }))))
+  // Newest first, and 30 unless a limit is given.
+  const wanted = flag('--state') ?? 'open'
+  const found = state.prs.filter(pr => (pr.repository ?? 'test/project') === repository && (flag('--head') === undefined || pr.headRefName === flag('--head')) && (wanted === 'all' || pr.state.toLowerCase() === wanted))
+  process.stdout.write(JSON.stringify(found.sort((a, b) => b.number - a.number).slice(0, Number(flag('--limit') ?? 30)).map(shown)))
 } else if (command === 'create') {
   if (state.mode === 'crash-create') { process.kill(process.ppid, 'SIGKILL'); process.exit(1) }
   if (state.mode === 'fail-create') fail('opening failed')
@@ -63,8 +79,7 @@ if (command === 'list') {
 } else if (command === 'view') {
   const pr = state.prs.find(pr => pr.number === Number(args[2]))
   if (!pr) fail('no pull request found')
-  const current = head(pr.headRefName)
-  process.stdout.write(JSON.stringify(select({ ...pr, headRefOid: current.status === 0 ? current.stdout.trim() : pr.headRefOid, closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })))
+  process.stdout.write(JSON.stringify(shown(pr)))
 } else if (command === 'comment') {
   const pr = state.prs.find(pr => pr.number === Number(args[2]))
   if (!pr) fail('no pull request found')
