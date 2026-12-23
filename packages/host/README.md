@@ -20,10 +20,11 @@ only the plugins the Profile names are installed.
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
 | `src/unit.ts` | The systemd user unit that `host unit` prints. |
 | `src/lock.ts` | The [locks](#locks) of a home: `Host`, `Host update` and `Host backup`. |
+| `src/awake.ts` | Keeps a [Mac awake](#a-mac-stays-awake) while `serve` runs. |
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
 | `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
 | `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
-| `tests/` | `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `lock.test.ts` holds a lock against a second process; `readiness.test.ts` covers the report alone; `layers.test.ts` holds the imports of every package to the [table of layers](../README.md#layers); `work.test.ts` is the whole path of a Work through a real `host serve`, `host backup` on its home, and a Host on the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release). |
+| `tests/` | `awake.test.ts` runs `serve` as if on macOS, with a stand-in for `caffeinate`; `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `lock.test.ts` holds a lock against a second process; `readiness.test.ts` covers the report alone; `layers.test.ts` holds the imports of every package to the [table of layers](../README.md#layers); `work.test.ts` is the whole path of a Work through a real `host serve`, `host backup` on its home, and a Host on the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release). |
 
 ## Locks
 
@@ -99,6 +100,17 @@ recording them lost. A lost or cancelled Attempt reopens its step once: after re
 the same Work goes on with another Worker, or repeats its Check on the same candidate.
 A second such interruption of that step fails the Work. A stopping Host records
 outcomes and starts nothing. `host.status` reports `slots`, names `unconfirmed` Attempts and lists `schedules`: their next times, last Works with status and retry flag, and reasons. The Host starts Schedules after all rows are ready; it asks systemd for the next calendar elapse, catches up once after downtime and asks a failed Question once more ([operation](../../docs/operations/execution-and-portability.md#schedule-as-a-coordinator)).
+
+### A Mac stays awake
+
+On macOS `serve`, and no other command, starts `/usr/bin/caffeinate -i -w <its pid>`,
+which is part of macOS and needs no root. The Mac does not go to idle sleep while
+the Host lives, so Schedules and Works go on when nobody uses it, and it may sleep
+again as soon as the Host has ended, however it ended. The display may sleep. A
+sleep that a person asks for and a closed lid are not held off; a Mac that slept
+fires a missed Schedule once, as on Linux. When `caffeinate` cannot be started or
+ends early, the Host serves all the same and says so once on stderr. On Linux
+nothing is started.
 
 ### Backup
 

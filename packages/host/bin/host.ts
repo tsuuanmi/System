@@ -14,6 +14,7 @@ import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { perform } from '@system/api'
 import { hostHome, serve, socketPath } from '@system/api/socket'
 import { probeNamespace } from '@system/work/processes'
+import { keepAwake } from '../src/awake.ts'
 import { backupHome, BackupFailed } from '../src/backup.ts'
 import { handlers } from '../src/handlers.ts'
 import { readiness, type LoaderView } from '../src/index.ts'
@@ -169,6 +170,7 @@ const answers = handlers(ctx, ROOT, settings?.status ?? (() => ({ pendingRestart
 const operations = trial ? limitWorks(answers, trial.works) : answers
 const path = socketPath(home)
 const served = await serve(path, (name, params, signal) => perform(operations, name, params, signal))
+if (command === 'serve') keepAwake()
 process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository } : {}) })}\n`)
 
 let stopping = false
