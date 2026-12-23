@@ -84,6 +84,8 @@ export function linkedTo(item: Item, project: string, works: readonly Work[], re
     const { id, repairs, reviews } = work.view
     if (!(ids.has(id) || (repairs !== undefined && ids.has(repairs)) || (reviews !== undefined && ids.has(reviews.work)) || keyed(work))) return false
     ids.add(id)
+    // Every repair names the first Work of the change, so the next one is found by it.
+    if (repairs !== undefined) ids.add(repairs)
     return true
   })
   const pulls = [...(item.pulls ?? []).map((number) => ({ repository, number })), ...own.flatMap(pullOf)]
@@ -117,27 +119,30 @@ export function stateOf(item: Item, { works, pulls }: Linked, repository: string
   /** A review of a Work of the item carries nothing further, so it is not the last one. */
   const last = works.findLast(({ view }) => view.reviews === undefined || !ids.has(view.reviews.work))
   const stopped = last && stopOf(last)
-  const stops = stopped ? [stopped.because] : []
+  const missing = (item.works ?? []).filter((id) => !ids.has(id))
+  // Told in every state, and first: the end of a long text is cut.
+  const told = [...(stopped ? [stopped.because] : []), ...(missing.length === 0 ? [] : [`the Host holds no Work ${some(missing)}`])]
+  const because = (...parts: string[]) => [...told, ...parts].join('; ')
 
   const goesOn = [...say(running, 'runs', 'run'), ...say(of('open'), 'is open', 'are open')]
   if (goesOn.length === 0 && (item.done !== undefined || (!item.more && pulls.length > 0 && known.every(({ state }) => state === 'merged')))) {
-    if (unknown.length > 0) return { state: 'unknown', because: item.waiting === undefined ? unknown[0]! : `waiting: ${item.waiting}; or done: ${unknown[0]}` }
-    if (item.done !== undefined) return { state: 'done', because: `done on ${item.done}, says the list`, doneAt: item.done, merged }
-    const doneAt = known.map(({ mergedAt }) => mergedAt ?? '').sort().at(-1)!
+    if (unknown.length > 0) return { state: 'unknown', because: because(unknown[0]!, ...(item.waiting === undefined ? [] : [`else waiting: ${item.waiting}`])) }
+    // A date sorts before every time of its day.
+    const doneAt = [item.done ?? '', ...known.map(({ mergedAt }) => mergedAt ?? '')].sort().at(-1)!
+    if (item.done !== undefined) return { state: 'done', because: [`done on ${item.done}, says the list`, ...told].join('; '), doneAt, merged }
     // What stopped after the last merge is in no pull request.
-    if (!stopped || Date.parse(stopped.at) <= Date.parse(doneAt)) return { state: 'done', because: `${say(of('merged'), 'is', 'are')[0]} merged, the last on ${doneAt.slice(0, 10)}`, doneAt, merged }
+    if (!stopped || Date.parse(stopped.at) <= Date.parse(doneAt)) return { state: 'done', because: [`${say(of('merged'), 'is', 'are')[0]} merged, the last on ${doneAt.slice(0, 10)}`, ...told.slice(stopped ? 1 : 0)].join('; '), doneAt, merged }
   }
-  if (item.waiting !== undefined) return { state: 'waiting', because: item.waiting }
+  if (item.waiting !== undefined) return { state: 'waiting', because: because(item.waiting) }
 
+  if (goesOn.length > 0 && item.done !== undefined) goesOn.push(`the list says done on ${item.done}`)
   if (item.doing !== undefined) goesOn.push(item.doing)
-  if (goesOn.length > 0) return { state: 'in progress', because: [...goesOn, ...stops, ...(item.done === undefined ? [] : [`the list says done on ${item.done}`])].join('; ') }
+  if (goesOn.length > 0) return { state: 'in progress', because: because(...goesOn) }
   const mergedOnes = say(of('merged'), 'is merged', 'are merged')
-  const nothingFurther = stopped ? stops : unknown.length > 0 ? [unknown[0]!] : ['nothing further is linked']
-  if (last?.view.status === 'succeeded' && !stopped && pullOf(last).length === 0) return { state: 'in progress', because: [`${last.view.id} succeeded without a pull request`, ...nothingFurther].join('; ') }
-  if (item.more && mergedOnes.length > 0) return { state: 'in progress', because: [...mergedOnes, ...nothingFurther].join('; ') }
-  if (unknown.length > 0) return { state: 'unknown', because: unknown[0]! }
+  const nothingFurther = unknown.length > 0 ? [unknown[0]!] : stopped ? [] : ['nothing further is linked']
+  if (last?.view.status === 'succeeded' && !stopped && pullOf(last).length === 0) return { state: 'in progress', because: because(`${last.view.id} succeeded without a pull request`, ...nothingFurther) }
+  if (item.more && mergedOnes.length > 0) return { state: 'in progress', because: because(...mergedOnes, ...nothingFurther) }
+  if (unknown.length > 0) return { state: 'unknown', because: because(unknown[0]!) }
 
-  const missing = (item.works ?? []).filter((id) => !ids.has(id))
-  const rests = [...stops, ...mergedOnes, ...say(of('closed'), 'is closed', 'are closed'), ...(missing.length === 0 ? [] : [`the Host holds no Work ${some(missing)}`])]
-  return { state: 'to do', because: rests.join('; ') || 'nothing is linked' }
+  return { state: 'to do', because: because(...mergedOnes, ...say(of('closed'), 'is closed', 'are closed')) || 'nothing is linked' }
 }
