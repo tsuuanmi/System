@@ -194,6 +194,8 @@ interface Parsed {
   message: string
   /** The CLI printed no `result` event at all. */
   noResult?: true
+  /** The Worker ended the Task as blocked: `message` holds its own words, not the CLI's. */
+  blocked?: true
   apiStatus?: number
   text?: string
   summary?: string
@@ -269,7 +271,7 @@ function parse(stdout: string, produces?: WorkerRequest['produces']): Parsed {
   const final = finalResult(last.structured_output, produces)
   if (typeof final === 'string') return { ...base, ok: false, message: final }
   const report = final.criteria === undefined ? undefined : { status: final.status, reason: final.reason, criteria: final.criteria }
-  if (final.status === 'blocked') return { ...base, report, ok: false, message: `the Worker is blocked: ${final.reason || 'no reason given'}` }
+  if (final.status === 'blocked') return { ...base, report, ok: false, blocked: true, message: `the Worker is blocked: ${final.reason || 'no reason given'}` }
   return { ...base, report, ok: true, message: final.reason, summary: final.reason, ...(final.text === undefined ? {} : { text: final.text }) }
 }
 
@@ -452,7 +454,7 @@ async function turnOf(
     // The CLI's own account, when it gave one; without a result event its exit status and the end of stderr are all there is.
     if (parsed.noResult) return { ...kept, failure: clip(`${config.command} ${exited ? status : 'printed no result event'}${stderr ? `: ${stderr.slice(-300)}` : ''}`) }
     if (parsed.message.startsWith('invalid structured final result:')) return { ...kept, failure: parsed.message }
-    if (parsed.report?.status === 'blocked') return { ...kept, completed: !exited, failure: clip(parsed.message) }
+    if (parsed.blocked) return { ...kept, completed: !exited, failure: clip(parsed.message) }
     // The HTTP status the CLI reports says it first; its words are read only where it gives none.
     // A 5xx (529 is Anthropic's "overloaded") is the service's: the Account and the Task are not at fault.
     if (parsed.apiStatus !== undefined && parsed.apiStatus >= 500) return { ...kept, unavailable: 'overloaded', failure: clip(`the Claude API is overloaded or down: ${parsed.message}`) }

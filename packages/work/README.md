@@ -651,7 +651,7 @@ and from asking the Worker (`quota` on the Worker port). Before a step is routed
 each capable Worker that can be asked and whose knowledge is stale is asked, all at
 once. Knowledge is fresh for 10 minutes; that of an `over` Worker for 30 minutes, or
 until its window resets if that is sooner, because a provider can give quota back
-before the reset it announced; a Worker never asked is stale. An answer under the
+before the reset it announced; a Worker never asked is stale. A `resting` Worker is not asked before its rest ends. An answer under the
 ceiling makes an `over` Worker `headroom` at once; one still over, out of quota or
 missing keeps it `over` for the next 30 minutes. A signed-out Worker is not asked
 before its rest ends. A Worker that cannot say gives no reading and stays blind.
@@ -676,7 +676,7 @@ that has already ended stays as it ended.
 When registered Workers are exhausted, none is busy and none is waited for, the Work fails and
 its reason names each Worker and why, for example
 `step implement failed: no Worker is left for develop.implement: fake/1 (out of quota), fake/2 (over the 80% ceiling until 2026-12-21T05:00:00.000Z), fake/3 (signed out)`;
-an Attempt that ended overloaded is `(overloaded)`, and a Worker still resting is `(resting after an overloaded answer until <time>)`.
+an Attempt that ended overloaded is `(overloaded)`, and a Worker still resting is `(resting until <time>)`.
 An Attempt that ended `too-long` is the Worker's own reason in the parentheses, for example
 `muse-website/1 (the text is too long for Muse: 70102 bytes as muse-cli sends it (68626 bytes of UTF-8), at most 64511; nothing was sent)`,
 and another Worker of that provider is `muse-website/2 (the text is too long for muse-website, as muse-website/1 said)`.
@@ -720,7 +720,7 @@ the Account 10 minutes, and each further failure in a row twice as long as the o
 minutes. The reasons count together. A success starts the rule again at 10 minutes.
 
 - **A named end is kept.** A `quota` failure is `over` until the reset its reading gives, when a window at the ceiling has
-  a reset in the future; without a reading of its own, the last one counts. It is one failure of the row. A window whose reset has
+  a reset in the future; when its own reading names none, the last one that does counts. It is one failure of the row. A window whose reset has
   passed, or that gives none, names no end.
 - **Attempts that ran at once fail once.** An Attempt that began before the last failure was seen adds nothing to the
   row. It starts a rest of the same length when the last one has ended, and otherwise leaves its end as it is.
@@ -760,12 +760,12 @@ rest after an overloaded answer with the row of failures, read back from the Att
 Code Worker of a listed Account and the Codex Worker can be asked their quota (`quota` on the Worker port); the Claude Code
 Worker on the operator's own login and the website Workers cannot. After the start:
 
-- A resting Worker of either kind rests until the same time.
+- A Worker of either kind that rests after an overloaded Attempt rests until the same time.
 - A Worker that can be asked is asked before the step is routed, and its answer counts, not what was known before.
   Over the ceiling with the same reset, it is waited for to the same time; under the ceiling, it gets the step at once.
   `quota` with no window at the ceiling [rests](#how-long-an-account-rests) it. With no answer it is
   `blind` and gets the step like a Worker that cannot be asked.
-- A Worker that cannot be asked and was `over` is `blind`, and gets the step at once, or when its rest ends. If its
+- A Worker that cannot be asked and was `over`, or rested after an Attempt out of quota, is `blind`, and gets the step at once, or when its rest ends. If its
   Account is still out of quota, the Attempt ends `quota` and counts like any other. When the step already had a
   `quota` or `overloaded` Attempt of that Worker, this was its second try: the Worker is not asked again, and the Work
   can fail before the time it waited for.

@@ -434,12 +434,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }): void => {
     const at = Date.now()
-    let reading = found.quota ?? known.get(ref)?.reading
+    const before = known.get(ref)?.reading
+    let reading = found.quota ?? before
     if (ofAccount(found.unavailable)) {
-      const full = found.unavailable === 'quota' ? countingWindows(reading, at).filter((window) => window.percentUsed >= ceiling) : []
-      const named = full.some((window) => window.resetsAt !== undefined)
+      const full = (one: Quota | undefined) => countingWindows(one, at).filter((window) => window.percentUsed >= ceiling)
+      const names = (one: Quota | undefined) => found.unavailable === 'quota' && full(one).some((window) => window.resetsAt !== undefined)
+      // An answer that names no return does not end one that is known.
+      if (!names(reading) && names(before)) reading = before
+      const named = names(reading)
       // A full window that does not say when it resets would keep the Account over after its rest.
-      if (full.length > 0 && !named) reading = undefined
+      if (found.unavailable === 'quota' && !named && full(reading).length > 0) reading = undefined
       rest(ref, found.unavailable, begun, at, named)
     }
     // An overloaded service says nothing of the quota, so what is known of it gets no fresher.
@@ -455,14 +459,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
-  /** Ask each Worker that can say how much quota is used and whose knowledge is stale at `now`, all at once. Whether any was asked. */
+  /** Ask each Worker that can say how much quota is used, does not rest and whose knowledge is stale at `now`, all at once. Whether any was asked. */
   const refresh = async (list: readonly Worker[], now: number): Promise<boolean> => {
     const stale = list.filter((worker) => {
-      if (!worker.quota) return false
+      const last = rests.get(worker.ref)
+      if (!worker.quota || (last?.state === 'resting' && last.until > now)) return false
       const entry = known.get(worker.ref)
       if (!entry) return true
       // The state its knowledge gave when it was learned: a window that has reset since then no longer counts as over now.
-      const last = rests.get(worker.ref)
       const { state, until } = rankByHeadroom([{ ref: worker.ref, used: 0, ...entry, ...(last === undefined || last.state === 'resting' ? {} : { rest: last }) }], ceiling, entry.at).states[worker.ref]!
       if (state === 'signed-out') return now >= Date.parse(until!)
       if (state === 'over') return now - entry.at >= OVER_TTL_MS || (until !== undefined && now >= Date.parse(until))
@@ -791,7 +795,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             const { state, until } = states[member.ref]!
             if (state === 'over') return `${member.ref} (over the ${ceiling}% ceiling${until === undefined ? '' : ` until ${until}`})`
             if (state === 'signed-out') return `${member.ref} (signed out)`
-            if (state === 'resting') return `${member.ref} (resting after an overloaded answer until ${until})`
+            if (state === 'resting') return `${member.ref} (resting until ${until})`
             return `${member.ref} (${said?.status === 'lost' || said?.status === 'cancelled' ? 'stopped with the Host' : said ? 'failed' : state})`
           })
           const left = `no Worker is left for ${move.capabilities.join(', ')}: ${each.join(', ')}`
