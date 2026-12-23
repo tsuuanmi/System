@@ -162,8 +162,9 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   const denied = argv.slice(argv.indexOf('--disallowedTools') + 1)
   for (const name of ['AskUserQuestion', 'WebFetch', 'WebSearch', 'Monitor', 'CronCreate', 'CronDelete', 'CronList', 'RemoteTrigger', 'PublishPlugin', 'SavePlugin', 'ShareOnboardingGuide', 'PushNotification']) assert.ok(denied.includes(name), name)
   assert.equal(Object.hasOwn(JSON.parse(flag('--json-schema')!), '$schema'), false)
-  assert.ok(!prompt.includes('Leave the full Check to System'))
-  assert.match(prompt, /Run this Check in your working directory before you report/)
+  assert.doesNotMatch(prompt, /Run this Check/)
+  assert.match(prompt, /Before you report, run the tests your change can affect and the typecheck/)
+  assert.match(prompt, /Leave the whole Check, `pnpm check`, to System: it runs it on the exact candidate, and only that run is a Verdict\./)
   assert.match(prompt, /Do not read or change anything outside the working directory\.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is\./)
   assert.match(prompt, /unmet.*blocked/)
   assert.match(prompt, /Name a file by its path in the repository\./)
@@ -687,8 +688,8 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
     const result = await run({ mode, criteria: [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }] })
     assert.deepEqual([result.status, result.unavailable], ['failed', unavailable], mode)
     assert.match(result.reason!, reason, mode)
-    // The `quota` stand-in writes a file before it is cut off; the other modes change nothing.
-    if (mode !== 'quota') assert.equal(result.change, undefined, mode)
+    // The `quota` stand-in writes a file before it is cut off; the other modes change nothing, which only a captured worktree tells.
+    if (mode !== 'quota') assert.equal(result.change?.commit, unavailable === undefined ? undefined : base, mode)
     else {
       assert.equal(git(repo, 'show', `${result.change!.commit}:half.txt`), 'interrupted edit\n')
       assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change!.commit}`).trim(), result.change!.commit)
@@ -720,7 +721,7 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results and 
   assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
   assert.match(badExit.reason!, /the Worker is blocked: the schema is missing/)
   const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
-  assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
+  assert.deepEqual([blockedNoChange.status, blockedNoChange.change?.commit], ['failed', base])
   const captureRequest = await makeRequest(repo)
   const captureFailed = await runAttempt({
     root,

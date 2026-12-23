@@ -117,8 +117,10 @@ Works. Use the Host's user and Node 24. For a custom Host home, set `SYSTEM_HOME
 to that home before starting.
 
 1. **Before approving.** Approving a workspace lets Workers run commands in its
-   worktrees with the sandbox off, with the operator's disk, home and network
-   access. The Host opens draft pull requests to the destination its row names.
+   worktrees, and the Host run its Check. With the sandbox off, the default, those
+   have the operator's disk, home and network access.
+   [With it on](#turn-the-sandbox-on-or-off) they have less, and a Worker's command
+   can still read most of the disk. The Host opens draft pull requests to the destination its row names.
    Approve only a workspace holding nothing sensitive
    ([ADR-0009](../decisions/ADR-0009-development-phase.md)). The Task and the
    Project's Memory reach every Worker of the Work, including a website Worker:
@@ -260,12 +262,92 @@ and [Add an Account](#add-an-account).
    Check Verdict and publication in `work show`.
 
 7. **Two Projects on one Host.** They share the Host's Slots, the limit of Checks
-   at once (`checks` on the `work` row), and Accounts. These are Host-wide pools,
+   at once (`checks` on the `work` row, and the places on
+   [other machines](../../packages/verification/README.md#checks-on-other-machines)), and Accounts. These are Host-wide pools,
    not allocations per Project. Each Project has its own workspace, Check,
    Memory and optional pull request destination.
 
 8. **Questions on a schedule.** Continue with
    [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator).
+
+## Turn the sandbox on or off
+
+The sandbox confines the commands of the Claude Code Workers, those of the Codex
+Workers, and the Checks. It is off by default. One line of `cordis.patch.yml` in the
+Host home turns it on or off for all three: the `checks` row names its value with a
+YAML anchor, `&sandbox`, and the two rows below it repeat it with `*sandbox`. An alias
+is read only below its anchor, so keep the `checks` row above them.
+
+1. **Prepare.** Make the directory `commandHome` names, with a package store in it, as
+   the [runtime package](../../packages/runtime/README.md#work-on-this-repository-in-the-sandbox)
+   says. Without the directory every Attempt fails and names `commandHome`; a boot does
+   not look for it. macOS refuses the sandbox in all three: leave it off there.
+
+2. **The rows.** These settings carry this repository's own Works and Check, although
+   [the whole suite does not pass in the Codex sandbox](../../packages/runtime/README.md#work-on-this-repository-in-the-sandbox). A patch's
+   `config` replaces the whole row config, so keep the `accounts` and the other fields
+   your rows have:
+
+   ```yaml
+   - id: checks
+     config:
+       sandbox: &sandbox true
+       readable: [/home/me/.local/share/git-core]
+   - id: claude-code
+     config:
+       sandbox: *sandbox
+       root: /tmp/sw
+       allowLocalSockets: true
+       allowNestedNamespaces: true
+       allowWrite: [/var/tmp]
+       allowedDomains: [registry.npmjs.org]
+       commandHome: /home/me/system-worker
+   - id: codex
+     config:
+       sandbox: *sandbox
+       root: /var/tmp/sw
+       allowLocalSockets: true
+       allowWrite: [/var/tmp, /tmp/pnpm-store-operation-locks-<uid>]
+       commandHome: /home/me/system-worker
+   ```
+
+   Put your user ID (`id -u`) for `<uid>`: pnpm keeps its lock in that directory. Make it
+   when it is not there, as after `/tmp` was emptied: the row does not.
+   `readable` is for a `git` installed in the home; leave it out for one in `/usr`.
+   The `root` of `claude-code` [must be short](../../packages/runtime/README.md#temporary-directories).
+   That of `codex` is outside `/tmp`, which is hidden from its commands: a store under
+   a root there cannot sync its parent directory. `allowWrite` opens `/var/tmp` to both
+   CLIs, so a command of either can write the directories of Codex Attempts there.
+   The fields are in the tables of the
+   [`claude-code`](../../packages/runtime/README.md#the-row),
+   [`codex`](../../packages/runtime/README.md#the-codex-row) and
+   [`checks`](../../packages/verification/README.md#checks-config) rows.
+
+3. **Apply.** [Try the settings](#add-a-project) as in step 3 of "Add a Project". The
+   serving Host gives an edit of the line to `claude-code` and `codex` within a few
+   seconds, for the Attempts that start after it. `checks` goes on as it was until the
+   [restart](#add-a-project) of step 4 there, and `settings.pendingRestart` names it.
+   Any value but `true` or `false` is refused by each row with a reason.
+
+4. **Look.** `host.sandbox` of `system status` says `on` or `off` for each of the three
+   rows as it runs now, not as the file has it.
+
+To turn it off again, write `sandbox: &sandbox false` in the `checks` row and restart as
+above. The other fields can stay: of those shown only `root` has an effect with the
+sandbox off.
+
+With the sandbox on:
+
+| | A Worker's command | The Check |
+| --- | --- | --- |
+| Writes | The worktree, its temporary directory, `allowWrite`, `commandHome` and, for Claude Code, the objects of the repository's git directory, wherever it is; else not your home or `/etc` | Its checkout, its own empty home and temporary directories, and `writable` |
+| Reads | Not the Host home or the Account's login, nor, with `allowLocalSockets`, `/tmp`. **Codex without `allowLocalSockets` is denied no read: the Host home and the logins stay readable**, so the example sets it for this too. **Most of the disk stays readable** | Not your home, the Host home or any directory in `/` but the system's, except what [is opened again](../../packages/verification/README.md#what-the-containment-enforces) |
+| Network | Claude Code: only `allowedDomains`. Codex: none, so a package that is not in the store cannot be installed | Open, unless `network` is `false` |
+| Sockets of the machine, such as Docker's | Hidden; from Codex only with `allowLocalSockets`, and without it a connection is refused | Hidden, unless `readable` or `writable` opens one |
+
+What stays reachable is in the known limits of the
+[Workers](../../packages/runtime/README.md#known-limits) and of the
+[Check](../../packages/verification/README.md#what-the-containment-enforces).
 
 ## Add an Account
 
@@ -305,7 +387,7 @@ for the first one that is [back within the hour](../../packages/work/README.md#w
    `settings.reason`. Removing the last Account of the `claude-code` row puts its
    Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
-   asked, `over` the quota ceiling until a time, `resting` for 10 minutes, or `signed-out`) and the share
+   asked, `over` the quota ceiling until a time, `resting` or `signed-out`) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
    its `standard` model.
 
@@ -400,20 +482,18 @@ with no connected apps.
 
 Store the new token or cookie under the same credential name, or sign in again into
 the same directory. An Account that carries no mark uses it from its next Attempt.
-An Account already marked stays marked: `signed-out` for 10 minutes, `over` (out of
-quota) for 30 minutes or until its window resets if that is sooner, and for a
-Worker that cannot say its quota, such as a website one, until the reset, 5 hours
-when the service gave none. Meanwhile a step goes to another capable Account or
+One marked `signed-out` takes steps again at the next step routed, without an edit and
+without a restart; only the mark of Claude Code on your own login stays until its rest ends or the Host restarts. Any other mark stays for as long as the
+[host README](../../packages/host/README.md#edits-while-the-host-serves) says. Meanwhile a step goes to another capable Account or
 waits while one is busy or
 [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back); with none left the step fails, and a failed step ends its
 Work unless a pool can go on without it.
 
-To use the login sooner, remove the Account from its row in `cordis.patch.yml` and
+To clear such a mark sooner, remove the Account from its row in `cordis.patch.yml` and
 add it back, as two edits: save the removal, see that `system worker list` no
 longer names the Account, then save it again. Editing another Account keeps the
 mark. While the `claude-code` row lists no Account, its steps can go to your own
-login. The [host README](../../packages/host/README.md#edits-while-the-host-serves)
-states what an edit keeps.
+login.
 
 ## Give a Project its Memory
 
@@ -462,7 +542,7 @@ recommends one course.
    `worker list` shows what each Worker offers. For a [review](work-and-clients.md#ask-for-a-review), give
    the capability `review.finding` to at least two Accounts, or to one that never
    writes: every Account of a Host may write, and a review goes only to a login that
-   wrote no Attempt of the change it reads.
+   is no writer of the change it reads.
 
    The two idea steps go to Accounts of different providers (the part of a `ref` before
    the slash) when two providers offer `brainstorm.idea`. To put both on one provider,
@@ -915,6 +995,8 @@ Not tried: the three registrations over SSH from another machine.
 ## Update and go back
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
+
+Before going back to a release without the read-only mode, [revoke the key](#revoke-a-key) of a Coordinator on another device.
 
 ```sh
 system update                  # to the head of origin/main

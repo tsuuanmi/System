@@ -130,7 +130,7 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
   assert.match(badExit.reason!, /the Worker is blocked: the schema is missing/)
   const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
-  assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
+  assert.deepEqual([blockedNoChange.status, blockedNoChange.change?.commit], ['failed', base])
   const quota = await failed("You've hit your usage limit. Try again later.")
   assert.deepEqual([quota.status, quota.unavailable], ['failed', 'quota'])
   assert.equal(git(repo, 'show', `${quota.change!.commit}:half.txt`), 'interrupted edit\n', 'what a cut-off Worker wrote is kept')
@@ -252,7 +252,7 @@ test("with the sandbox on, allowLocalSockets runs commands under a permission pr
   assert.equal(profile!.includes(gone), false, 'a directory that is gone before the CLI starts is not named')
 })
 
-test('the permission profile names a denied path inside another only where a writable path between them opens it again', BOUND, async (t) => {
+test('the permission profile names a denied path inside another only where a writable path between them opens it again', SANDBOXED, async (t) => {
   const repo = makeRepo(t)
   const hostHome = scratch(t, undefined, '/var/tmp')
   const { subprocess } = await bootTree(t, 'subprocess.yml', hostHome)

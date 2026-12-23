@@ -143,6 +143,10 @@ export const laterEvent = z.discriminatedUnion('type', [
       durationMs: z.number().int().nonnegative(),
       stdout: id.optional(),
       stderr: id.optional(),
+      machine: z.string().optional(),
+      returned: z.string().optional(),
+      returnedStdout: id.optional(),
+      returnedStderr: id.optional(),
     })
     .strict(),
   z.object({ type: z.literal('integrated'), at, branch: z.string(), commit: sha }).strict(),
@@ -225,7 +229,7 @@ export function fold(record: WorkRecord): WorkState {
         // another Worker or, outside a pool, once more for one that was out of quota or overloaded, when it is back.
         const open = step.kind === 'worker' && event.status === 'failed' && event.unavailable !== undefined
         if (open) attempt.unavailable = event.unavailable
-        if (event.status === 'failed' && event.change !== undefined) attempt.change = event.change
+        if (event.status === 'failed' && event.change !== undefined && event.change.commit !== first.base?.commit) attempt.change = event.change
         if (event.report !== undefined) attempt.report = event.report
         if (event.summary !== undefined) attempt.summary = event.summary
         if (event.log !== undefined) attempt.log = event.log
@@ -250,6 +254,10 @@ export function fold(record: WorkRecord): WorkState {
           durationMs: event.durationMs,
           ...(event.stdout === undefined ? {} : { stdout: event.stdout }),
           ...(event.stderr === undefined ? {} : { stderr: event.stderr }),
+          ...(event.machine === undefined ? {} : { machine: event.machine }),
+          ...(event.returned === undefined ? {} : { returned: event.returned }),
+          ...(event.returnedStdout === undefined ? {} : { returnedStdout: event.returnedStdout }),
+          ...(event.returnedStderr === undefined ? {} : { returnedStderr: event.returnedStderr }),
         }
         view.check = verdict
         if (event.verdict === 'pass') {
