@@ -125,7 +125,10 @@ the operator afterwards, with the link. The conditions are:
   too, nor to what all packages share (the root `package.json`, `pnpm-lock.yaml`,
   `pnpm-workspace.yaml`, `tsconfig.json`, `.nvmrc`, `scripts/`, `.github/`). Otherwise
   CI runs again first: closing and reopening the pull request does that without a new
-  head. Running a finished run again does not: it
+  head. The run can still get the merge that GitHub made before `dev` moved, so read
+  [which commit it tested](../../../packages/gate/README.md#the-commit-of-dev-that-check-tested)
+  and reopen once more when it is the old one. Running a finished run again does not
+  help: it
   [tests the same commit](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs),
   the old join;
 - it has an [independent review](#5-prove-the-result) of that exact head: a `review`
