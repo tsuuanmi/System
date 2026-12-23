@@ -510,7 +510,7 @@ not its own commit reached the pull request: a repair that failed is still a rep
   [calendar](../../packages/schedule/README.md#time-and-state), which is systemd's on Linux only: `due`, the due times in the period up to now; `unreported`, those with neither a Work nor a record,
   with the first twenty in `unreportedAt`; and `gaps`, the due times that were missed or skipped (the newest 100;
   `gapsOmitted` counts the rest), each with
-  its `kind`, `since`, `until`, a `message` and, for an overrun, its `count` and `work`. `unknown` stands in place of the counts
+  its `kind`, `since`, `until`, a `message`, for an overrun its `count` and `work`, and for a rest its `count`. `unknown` stands in place of the counts
   when they cannot be told and says why, for example for a period that starts before the record.
   State files that cannot be listed give one entry named `(removed Schedules)` that is unknown.
   The record goes back at least 31 days, or as far as the last 1,000 gaps reach: older gaps are dropped only when a new one is recorded ([what is recorded](../../packages/schedule/README.md#the-record-of-due-times)).

@@ -170,6 +170,7 @@ test('a Schedule asks the same Questions of a directory, in the same order, as t
     work: {
       submit: async ({ task, key }) => { asked.push(task.title); return { work: key!, status: 'running', key: key!, duplicate: false } },
       show: () => (asked.length ? { status: 'succeeded' } as WorkView : undefined),
+      shortage: async () => undefined,
     },
   })
   await schedules.tick()

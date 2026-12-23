@@ -20,7 +20,7 @@ interface Declaration {
 }
 interface Io {
   home: string
-  work: Pick<WorkService, 'submit' | 'show'>
+  work: Pick<WorkService, 'submit' | 'show' | 'shortage'>
   now(): number
   calendar: Calendar
 }
@@ -66,6 +66,8 @@ interface State {
   seal?: string
   settledFiring?: number
   trouble?: Trouble[]
+  /** Set from a due time that rested until one finds enough Accounts. */
+  resting?: Result<'host.status'>['schedules'][number]['resting']
   skipped?: { since: string; count: number }
   next: number
   at?: string
@@ -152,12 +154,13 @@ function writeState(path: string, contents: string): void {
 }
 
 /** Add one gap and drop what is too old or too many, moving the start of the record past what was dropped. */
-function record(state: State, gap: Gap, now: number): void {
+function record(state: State, gap: Gap, now: number, goesOn = true): void {
   const gaps = state.gaps ?? []
   const previous = gaps.at(-1)
   // Only skips under the same cadence can cover every due time between them.
   const cadence = state.cadences?.at(-1)
-  if (gap.kind === 'overrun' && previous?.kind === 'overrun' && previous.work === gap.work && cadence && previous.since >= cadence.since) {
+  const skip = gap.kind === 'overrun' || gap.kind === 'resting'
+  if (goesOn && skip && previous?.kind === gap.kind && previous.work === gap.work && previous.detail === gap.detail && cadence && previous.since >= cadence.since) {
     previous.until = gap.until
     previous.count = (previous.count ?? 1) + 1
   } else gaps.push(gap)
@@ -196,6 +199,7 @@ function gapMessage({ kind, since, until, count, work, detail }: Gap): string {
     case 'calendar': return `${span} passed while the calendar could not be read: ${detail}`
     case 'delayed': return `${span} passed while an earlier turn of the Schedule was not finished; one late Firing at most stands for them.`
     case 'idle': return `${span} passed while no turn of the Schedule ran: the machine slept, the Host stood still or the clock was set forward; one late Firing at most stands for them.`
+    case 'resting': return `${span}${count === undefined ? '' : `, ${count} in all,`} fired nothing: the Schedule rested, ${detail}`
     case 'dropped': return `${span} fired nothing: the cadence was changed or the Schedule removed first.`
   }
 }
@@ -308,6 +312,21 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
   function refused(entry: typeof entries[number], due: string | undefined, error: unknown): void {
     if (due !== undefined) record(entry.state, { kind: 'refused', since: due, until: due, detail: message(error).slice(0, 300) }, io.now())
   }
+  /** Whether a due time is skipped because too few Accounts can answer it now; the position stays. */
+  async function rests({ plan, state }: typeof entries[number], due: string | undefined): Promise<boolean> {
+    const short = await io.work.shortage({ workflow: plan.workflow, ...(plan.tier === undefined ? {} : { tier: plan.tier }) })
+    if (!short) {
+      delete state.resting
+      return false
+    }
+    if (due !== undefined) {
+      const gap: Gap = { kind: 'resting', since: due, until: due, count: 1, detail: short.reason.slice(0, 300) }
+      // A rest that a Firing or an overrun ended does not go on in the gap before it.
+      record(state, gap, io.now(), state.resting !== undefined)
+    }
+    state.resting = { since: state.resting?.since ?? state.nextAt!, ...short }
+    return true
+  }
   /** The request of the next Question, read afresh. */
   function question({ plan, state }: typeof entries[number]): Pick<Pending, 'file' | 'request'> {
     const directory = join(io.home, 'projects', plan.project, 'schedules', plan.name)
@@ -397,17 +416,8 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
         // One from before the Schedule was added again fires, and is in no gap.
         const due = Date.parse(state.nextAt) < Date.parse(state.dueFrom!) ? undefined : state.nextAt
         try {
-          if (!state.last || io.work.show(state.last.work)?.status !== 'running') {
-            const at = state.nextAt
-            let asked: ReturnType<typeof question>
-            try { asked = question(entry) } catch (error) {
-              refused(entry, due, error)
-              throw error
-            }
-            state.pending = { firing: state.next, retry: false, ...(due === undefined ? {} : { due }), ...(Date.parse(at) < servingSince && io.now() - Date.parse(at) > 60_000 ? { missedAt: at } : {}), ...asked }
-            save(entry)
-            await submit(entry)
-          } else {
+          if (state.last && io.work.show(state.last.work)?.status === 'running') {
+            delete state.resting
             if (due !== undefined) record(state, { kind: 'overrun', since: due, until: due, count: 1, work: state.last.work }, io.now())
             state.skipped ??= { since: state.nextAt, count: 0 }
             state.skipped.count++
@@ -417,6 +427,16 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
                 message: `${state.skipped.count} consecutive Firings skipped while Work ${state.last.work} runs.`,
               }]
             }
+          } else if (!await rests(entry, due)) {
+            const at = state.nextAt
+            let asked: ReturnType<typeof question>
+            try { asked = question(entry) } catch (error) {
+              refused(entry, due, error)
+              throw error
+            }
+            state.pending = { firing: state.next, retry: false, ...(due === undefined ? {} : { due }), ...(Date.parse(at) < servingSince && io.now() - Date.parse(at) > 60_000 ? { missedAt: at } : {}), ...asked }
+            save(entry)
+            await submit(entry)
           }
         } finally {
           // Consume this due time even on a skipped or refused Firing. A restart never queues missed times.
@@ -589,6 +609,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
       return entries.map(({ plan, state }) => ({ name: plan.name, ...(state.nextAt === undefined ? {} : { nextAt: state.nextAt }),
         ...(state.last === undefined ? {} : { last: { work: state.last.work, status: io.work.show(state.last.work)?.status ?? 'failed', retry: state.last.retry } }),
         ...(state.reason === undefined ? {} : { reason: state.reason }),
+        ...(state.resting === undefined ? {} : { resting: state.resting }),
         ...(!state.trouble?.length ? {} : { trouble: state.trouble }),
       }))
     },

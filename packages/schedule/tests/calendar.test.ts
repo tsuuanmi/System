@@ -170,7 +170,7 @@ function home(t: TestContext): string {
 
 test('the row shows a refused expression and one that never elapses apart', async t => {
   const schedules = [['wrong', 'daily'], ['never', '*-02-30 00:00:00']].map(([name, at]) => ({ name, at, project: 'P', workflow: 'brainstorm' }))
-  const row = createSchedules({ schedules }, { home: home(t), now: Date.now, calendar: local, work: { submit: async () => { throw new Error('not called') }, show: () => undefined } })
+  const row = createSchedules({ schedules }, { home: home(t), now: Date.now, calendar: local, work: { submit: async () => { throw new Error('not called') }, show: () => undefined, shortage: async () => undefined } })
   await row.tick()
   const [wrong, never] = row.status()
   assert.match(wrong!.reason!, /^calendar expression 'daily' is not supported: /)

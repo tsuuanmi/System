@@ -9,7 +9,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
-import { ApiError, everyWork, type Params, type Receipt, type Result, type WorkView } from '@system/api'
+import { ApiError, everyWork, operations, type Params, type Receipt, type Result, type WorkView } from '@system/api'
 import { workIdOf } from '@system/work'
 import { createSchedules, parseCalendar, parseTimes } from '../src/index.ts'
 
@@ -25,7 +25,7 @@ function site(t: TestContext) {
 
 test('settings refuse unknown fields, duplicate names, missing required fields and invalid values with the Schedule named', t => {
   const { home } = site(t)
-  const io = { home, work: { submit: async (): Promise<Receipt> => { throw new Error('not called') }, show: (): WorkView | undefined => undefined }, now: () => 0, calendar: async () => '' }
+  const io = { home, work: { shortage: async () => undefined, submit: async (): Promise<Receipt> => { throw new Error('not called') }, show: (): WorkView | undefined => undefined }, now: () => 0, calendar: async () => '' }
   const service = createSchedules({ schedules: [declaration] }, io)
   assert.equal(typeof service.validate, 'function', 'the Schedule service offers configuration validation')
   for (const bad of [
@@ -72,6 +72,8 @@ function harness(t: TestContext, schedules: unknown[] = [declaration]) {
   const byKey = new Map<string, string>()
   let answer: ((params: Params<'work.submit'>) => void) | undefined
   let calendar: ((at: string, list?: { after: string; count: number }) => Promise<string>) | undefined
+  let short: { reason: string; until?: string } | undefined
+  const asked: Pick<Params<'work.submit'>, 'workflow' | 'tier'>[] = []
   const io = {
     home: files.home, now: () => Date.parse(time),
     calendar: async (at: string, list?: { after: string; count: number }) => {
@@ -79,6 +81,7 @@ function harness(t: TestContext, schedules: unknown[] = [declaration]) {
       return calendar ? calendar(at, list) : `Next elapse: Mon ${next.slice(0, 10)} ${next.slice(11, 19)} UTC\n`
     },
     work: {
+      shortage: async (request: Pick<Params<'work.submit'>, 'workflow' | 'tier'>) => (asked.push(request), short),
       async submit(params: Params<'work.submit'>): Promise<Receipt> {
         const disk = JSON.parse(readFileSync(join(files.home, 'schedules', `${params.key!.split('/')[1]}.json`), 'utf8'))
         assert.deepEqual(disk.pending.request, Object.fromEntries(Object.entries(params).filter(([key]) => key !== 'key')), 'request is durable before admission')
@@ -92,7 +95,8 @@ function harness(t: TestContext, schedules: unknown[] = [declaration]) {
       show: (id: string) => works.get(id) ?? works.get(byKey.get(id) ?? ''),
     },
   }
-  return { ...files, io, submitted, works, lookups,
+  return { ...files, io, submitted, works, lookups, asked,
+    short: (value?: typeof short) => { short = value },
     at: (now: string, following: string) => { time = utc(now); next = utc(following) },
     advance: (ms: number) => { time = new Date(Date.parse(time) + ms).toISOString() },
     answer: (fn?: typeof answer) => { answer = fn },
@@ -526,6 +530,48 @@ test('each due time missed while the Host was down or skipped behind a running W
   assert.deepEqual((await row.history({ since: utc('11'), until: utc('17') }))[0]!.unreportedAt, [utc('12'), utc('15')], 'a Work of the first due time after the period does not stand for the last one in it')
   const [start] = await row.history({ since: utc('03'), until: utc('12') })
   assert.deepEqual([start!.due, start!.unreported], [3, 0], 'a due time at the start of the period is in it, and one with a Work or a record is not unreported')
+})
+
+test('a due time with too few Accounts rests: no Work, a gap that is no fault, and the skipped Question once they are back', async t => {
+  const h = harness(t)
+  periodic(h)
+  let row = createSchedules({ schedules: [threeHourly] }, h.io)
+  await row.tick()
+  const reason = 'too few Accounts for research.investigate: claude-code/1 over'
+  h.short({ reason, until: utc('07') })
+  h.at('03', '03')
+  await row.tick()
+  assert.equal(h.submitted.length, 0)
+  assert.deepEqual(h.asked, [{ workflow: 'research', tier: 'standard' }])
+  assert.deepEqual(row.status()[0]!.resting, { since: utc('03'), until: utc('07'), reason })
+  // The rest is kept over a restart; an end nobody knows is not shown.
+  row = createSchedules({ schedules: [threeHourly] }, h.io)
+  assert.deepEqual(row.status()[0]!.resting, { since: utc('03'), until: utc('07'), reason })
+  h.short({ reason })
+  h.at('06', '06')
+  await row.tick()
+  assert.deepEqual(row.status()[0]!.resting, { since: utc('03'), reason })
+  assert.equal(row.status()[0]!.trouble, undefined, 'resting is no fault')
+  operations['host.status'].result.shape.schedules.parse(row.status())
+
+  h.short()
+  h.at('09', '09')
+  await row.tick()
+  assert.deepEqual(h.submitted.map(p => [p.key, p.task.title]), [['schedule/nightly/0', 'a']], 'the skipped Question is the next one asked')
+  assert.equal(row.status()[0]!.resting, undefined)
+  h.works.get('w-1')!.status = 'succeeded'
+  h.short({ reason })
+  h.at('12', '12')
+  await row.tick()
+
+  const [entry] = await row.history(day)
+  operations['work.report'].result.shape.dueTimes.unwrap().parse([entry])
+  assert.deepEqual(entry!.gaps.map(({ message, ...gap }) => gap), [
+    { kind: 'resting', since: utc('03'), until: utc('06'), count: 2 },
+    { kind: 'resting', since: utc('12'), until: utc('12'), count: 1 },
+  ], 'a Firing between two rests keeps them apart')
+  assert.match(entry!.gaps[0]!.message, /2 in all.*rested.*claude-code\/1 over/)
+  assert.deepEqual([entry!.due, entry!.unreported], [4, 0])
 })
 
 test('a due time that fired nothing for another reason is recorded too', async t => {

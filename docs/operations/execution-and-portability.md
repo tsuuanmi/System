@@ -126,6 +126,10 @@ known, `last` with the Work ID, its current status and whether it was a retry, a
 a reason when there is one. A reason never stops the Host serving or the other
 Schedules firing. A Firing is not evidence that its Work finished.
 
+`resting` says that too few Accounts can answer the Schedule, why, and until when if that is known. It needs no
+action: the Schedule [goes on by itself](../../packages/schedule/README.md#resting). A signed-out Account it names
+needs its login.
+
 Test for the optional `trouble` list to find missed Firings, overruns and repeated
 failures. It is absent when empty and survives a Host restart. Each item has a
 `kind`, `since` in UTC, a one-line `message` and the related `work`; `count`

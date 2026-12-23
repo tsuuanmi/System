@@ -216,6 +216,8 @@ const scheduleView = z.object({
   nextAt: z.string().optional(),
   last: z.object({ work: id, status: workStatus, retry: z.boolean() }).strict().optional(),
   reason: z.string().optional(),
+  /** The Schedule rests since this due time: too few Accounts can answer it. No `until` when that is not known. */
+  resting: z.object({ since: z.iso.datetime(), until: z.iso.datetime().optional(), reason: z.string() }).strict().optional(),
   trouble: z.array(z.object({
     kind: z.enum(['overrun', 'missed', 'failing']),
     since: z.iso.datetime(),
@@ -470,7 +472,7 @@ export const operations = {
           unreported: count.optional(), unreportedAt: z.array(z.string()).optional(),
           unknown: z.string().optional(),
           gaps: z.array(z.object({
-            kind: z.enum(['missed', 'overrun', 'refused', 'uncertain', 'calendar', 'delayed', 'idle', 'dropped']),
+            kind: z.enum(['missed', 'overrun', 'refused', 'uncertain', 'calendar', 'delayed', 'idle', 'dropped', 'resting']),
             since: z.iso.datetime(), until: z.iso.datetime(), count: z.number().int().positive().optional(), work: id.optional(), message: z.string(),
           }).strict()),
           /** Older gaps of the period that are left out of `gaps`. */
