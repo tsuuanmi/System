@@ -25,6 +25,8 @@ after the last. Files are read afresh, so changing or adding one needs no restar
 The Task must be a YAML map. A Schedule's `round` is written into its Task as digits;
 a file that holds `round` beside the Schedule's is refused for that Firing.
 Without a Schedule round, the Task's own round passes through.
+A Question or state file that does not parse is refused by its path, the kind of the fault and, where the
+parser names a place, its line and column. The parser's own message quotes the file, and every client reads the reason.
 
 The running Host applies changes to the `schedule` row's config from
 `cordis.patch.yml`: changes of cadence or of `reports`, additions and removals need

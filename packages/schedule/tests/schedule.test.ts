@@ -541,6 +541,16 @@ test('a due time that fired nothing for another reason is recorded too', async t
   assert.deepEqual(await kinds(question.h, question.row), [['refused', utc('03'), utc('03')]])
   assert.match((await question.row.history(day))[0]!.gaps[0]!.message, /YAML map/)
 
+  // A fault of the parser is told by kind and place: its own message quotes the file.
+  for (const [contents, fault] of [['contact: "ann@example.com" x\n', 'UNEXPECTED_TOKEN at line 1, column 28'], ['title: a\nto: *ann@example.com\n', 'ReferenceError at line 2, column 5']] as const) {
+    const unparsed = await started()
+    const path = join(unparsed.h.questions, 'a.yml')
+    writeFileSync(path, contents)
+    await unparsed.row.tick()
+    assert.equal(unparsed.row.status()[0]!.reason, `${path}: ${fault}`)
+    assert.equal((await unparsed.row.history(day))[0]!.gaps[0]!.message, `The due time ${utc('03')} admitted no Work: ${path}: ${fault}`)
+  }
+
   const refused = await started()
   refused.h.answer(() => { throw new ApiError('refused', 'not admitted') })
   await refused.row.tick()
@@ -740,8 +750,14 @@ test('the due times are unknown with the reason, never 0, where the state, its s
 
   rmSync(h.state)
   await unknown(createSchedules({ schedules: [threeHourly] }, h.io), /recorded only since/)
-  writeFileSync(h.state, '{')
-  for (const schedules of [[threeHourly], []]) await unknown(createSchedules({ schedules }, h.io), /nightly.json/)
+  // The state file holds the text of a Question, so its parser's message is not repeated either.
+  for (const [contents, fault] of [['{"next": ann@example.com}', 'SyntaxError'], ['{"next": "ann@example.com', 'SyntaxError at line 1, column 26']] as const) {
+    writeFileSync(h.state, contents)
+    for (const schedules of [[threeHourly], []]) {
+      const [entry] = await createSchedules({ schedules }, h.io).history(day)
+      assert.equal(entry!.unknown, `${h.state}: ${fault}`)
+    }
+  }
   rmSync(join(h.home, 'schedules'), { recursive: true })
   writeFileSync(join(h.home, 'schedules'), '')
   await unknown(createSchedules({ schedules: [] }, h.io), /ENOTDIR.*schedules/)
