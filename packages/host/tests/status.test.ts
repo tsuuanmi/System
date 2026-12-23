@@ -418,6 +418,11 @@ test('an edit of the list changes the lines of its item alone: comments, folded 
   add({ id: 'c', title: 'T', when: 'now' })
   assert.equal(read(), 'items:\n  # Later\n\n  - id: c\n    title: T\n    when: now\n')
 
+  todo(home, 'repo', 'items:\n  # Of the list:\n  []\n')
+  add({ id: 'c', title: 'T', when: 'now' })
+  change({ id: 'c', remove: true })
+  assert.equal(read(), 'items: []\n  # Of the list:\n\n')
+
   // An empty line between all items stands beside a new one too.
   const one = (id: string) => `  - id: ${id}\n    title: T\n    when: now\n`
   todo(home, 'repo', `items:\n${one('a').replace('- ', '- doing: X\n    ')}\n${one('b')}`)
