@@ -222,6 +222,9 @@ export function unavailableForCode(code: string): 'signed-out' | 'quota' | undef
   return undefined
 }
 
+/** Whether an error code names the request itself as wrong. */
+export const isWrongRequest = (code: string): boolean => ['3', '400', 'INVALID_ARGUMENT', 'BAD_USER_INPUT', 'GRAPHQL_VALIDATION_FAILED'].includes(code)
+
 /** AGX src/agx_cli.py lines 5366–5390: only an explicit pre-acceptance XSRF rejection is safe to retry. */
 export function isXsrf400(status: number, body: string): boolean {
   if (status !== 400) return false
