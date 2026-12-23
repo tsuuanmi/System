@@ -142,9 +142,9 @@ outside the wait. See [waiting through a client](../../docs/operations/work-and-
    posted, and `publish` says the Work is a replay. A `review` and a repair are refused as replays. The label
    is stored in the first event and shown by `work.show` as `replay`.
 2. **Worker step.** A Worker is chosen ([Routing](#routing)). It gets the pinned
-   base and the Check command to run before reporting, fixing it until it passes or
-   reporting affected criteria as unmet or blocked with the failure. This Preflight
-   is not the Host's Verdict. Its change is accepted only as exactly one commit on the base, present in
+   base, and runs the tests its change can affect and the typecheck before reporting,
+   fixing the change until they pass or reporting affected criteria as unmet or blocked
+   with the failure. This Preflight is not the Host's Verdict: the whole Check is the next step. Its change is accepted only as exactly one commit on the base, present in
    the repository. An unchanged worktree is a failed step.
 3. **Check step.** The Check runs on that exact commit and the result must name it.
    A failure or a time-out is a `fail` Verdict.
@@ -386,7 +386,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 5
+version: 6
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -553,7 +553,7 @@ and what makes a limit met, broken or not measured.
 
 ### `review`
 
-[`review.yml`](workflows/review.yml), version 2, has one step, `review`, with
+[`review.yml`](workflows/review.yml), version 3, has one step, `review`, with
 capability `review.finding`, that produces a text and reads a repository. Its Task
 declares `title`, `reviews` (required: the ID of the Work whose pull request is
 read) and `context`. A Coordinator submits it; the Host starts none by itself.

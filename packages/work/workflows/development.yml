@@ -1,6 +1,6 @@
 # A change to a repository: one Worker makes it, test first, and the repository's Check runs on the exact result.
 id: development
-version: 5
+version: 6
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -15,6 +15,7 @@ steps:
     capability: develop.implement
     instructions: |
       Write the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.
-      Before you report, run focused tests, the typecheck and the Check command in your working directory, and fix your change until they pass. If you cannot make the Check pass, report the affected criteria as unmet or blocked and say what failed.
+      Before you report, run the tests your change can affect (the test files of each package you changed, and of each package that uses what you changed), the typecheck and, for documents, the documentation checks, and fix your change until they pass. What you cannot make pass, report as unmet or blocked criteria and say what failed.
+      Do not run the whole Check: the Host runs it on your exact result.
   - id: check
     kind: check

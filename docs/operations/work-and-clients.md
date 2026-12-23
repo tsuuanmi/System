@@ -392,9 +392,10 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 2. Resolve there text both sides only added or moved, or one side renamed and the other uses.
    For a choice about behaviour, a repair Work whose Task names both changes comes first;
    then make the merge of step 1 and take the repaired text for those lines.
-3. Run the typecheck and the conflicted files' tests; break each side's added rule once to see both hold.
+3. Run the typecheck and the conflicted files' tests.
 4. Push. The new head needs everything that
-   [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks.
+   [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks. The
+   `context` of its review names each side's added rule, for the reviewer to break.
 
 ## Ask for a review
 
@@ -407,7 +408,8 @@ starts none.
 1. **Let an Account take it.** Give the capability `review.finding` to an Account
    other than the one that writes ([setup](setup.md#ask-for-a-brainstorm)).
 2. **Submit.** Write `review.yml` with `title`, `reviews: <work id>` and optionally
-   `context` (what to look at), then
+   `context` (what to look at; after a repair, the last reviewed head and the earlier
+   findings), then
    `system work submit --workflow review --task review.yml`. Give no repository or
    ref. The Host refuses a Work that is unknown, has no recorded pull request or
    whose pull request is not open, and pins the head it reads.
@@ -417,9 +419,14 @@ starts none.
    cause and run `system work publish --work <id>`; it posts one comment only.
 
 A review informs whoever merges: it says whether each criterion's evidence holds,
-what was run for real, which tests were deleted, skipped, loosened or isolated, and
-ranked findings. It is no Verdict, merges nothing and blocks nothing; the Coordinator
-still decides. It is about the head it read: a later push needs a new review. With
+what was run for real, what was broken and what went red, which tests were deleted,
+skipped, loosened or isolated, and ranked findings. It never runs the whole Check, whose
+recorded Verdict is in its Evidence. It is no Verdict, merges nothing and blocks
+nothing; the Coordinator still decides. It is about the head it read: a later push needs a new review, unless
+[step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) counts the
+earlier one. A review after a repair reads what changed since the last reviewed head, the
+code that this touches and whether each earlier finding is closed; it reads the whole
+change when more than half of it is new since then. With
 only the writer's Account offering the capability, the Work fails and says so.
 
 ## Run a recorded Task again
