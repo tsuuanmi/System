@@ -347,16 +347,31 @@ function foundPassages(sources: Map<string, Map<number, Passage>>): (quotation: 
 const ownWords = 'a quotation no citation check found'
 
 /**
- * The lines, with `>` first on two more that Markdown shows in a quotation: one that opens in a list item, and one
- * without `>` that continues the paragraph of the quotation line above. Under a line with labels a line is prose.
+ * The lines, with `>` first on two more that belong to a quotation: one that opens in a list item, unless it is a
+ * statement over a label line, and one without `>` that continues the paragraph of the quotation line above, down to
+ * a `Source:` line directly under it or after one blank line. Every other line without `>` is prose.
  */
 function withAllQuotationLines(lines: string[]): string[] {
+  const isSource = (line = '') => line.trimStart().startsWith('Source:')
+  const isLabelled = (line: string) => line.search(labelPattern) >= 0
+  const out = [...lines]
+  const reachesSource: boolean[] = []
+  // From the last line up, so that each line knows what is below it without a scan.
+  let overLabels = false
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!
+    if (!line.trim()) { reachesSource[i] = isSource(lines[i + 1]); continue }
+    const labelled = isLabelled(line)
+    const opened = line.replace(/^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)+(?=>\s*\S)/, '')
+    if (labelled || !overLabels) out[i] = opened
+    overLabels = labelled && opened.trimStart().startsWith('>')
+    reachesSource[i] = isSource(line) || !!reachesSource[i + 1] && !labelled && !listItem.test(line) && !notAStatement.test(line)
+  }
   let continues = false
-  return lines.map(written => {
-    let line = written.replace(/^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)+(?=>\s*\S)/, '')
-    if (continues && line.trim() && !listItem.test(line) && !notAStatement.test(line)) line = `> ${line}`
+  return out.map((line, i) => {
+    if (continues && reachesSource[i] && line.trim() && !isSource(line)) return `> ${line}`
     const words = line.match(/^\s*>[\s>]*(.*)/)?.[1]
-    continues = !!words && !notAStatement.test(words) && line.search(labelPattern) < 0
+    continues = !!words && !notAStatement.test(words) && !isLabelled(line)
     return line
   })
 }

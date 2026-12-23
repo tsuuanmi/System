@@ -393,6 +393,18 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   // What starts a block of its own, or stands under what is no paragraph, is no continuation.
   for (const [last, below] of [['> Own.', '- Item.'], ['> Own.', '## Heading'], ['> Own.\n>', 'Prose.'], ['> ## Own', 'Prose.']] as const)
     await rewritten(`A claim.\n${last}\n${below}`, `${ownStatement}\n${below.startsWith('-') ? '' : '\n'}${below}`)
+  // Without a `Source:` line that ends them, the lines under a quotation are prose: a statement there keeps its own passage.
+  await rewritten('Costs doubled.\n> Costs doubled in July.\nSales rose.\n> [lane.report:2]', `${ownStatement}\n\nSales rose.\n\n${other}`)
+  await rewritten('Costs doubled.\n> [lane.report:1]\n> First line second line.\nSales rose.\n> [lane.report:2]', `Costs doubled.\n\n${first}\nSales rose.\n\n${other}`)
+  for (const prose of ['Prose\non two lines.', `Prose.\n\n\nSource: ${address}`, `Prose.\n\nMore.\nSource: ${address}`, `Prose [lane.report:2].\nSource: ${address}`])
+    await rewritten(`A claim.\n> Own.\n${prose}`, `${ownStatement}\n\n${prose}`)
+  for (const [last, below] of [['> Own.', '- Item.'], ['> Own.', '## Heading'], ['> Own.\n>', 'Prose.'], ['> ## Own', 'Prose.']] as const)
+    await rewritten(`A claim.\n${last}\n${below}\nSource: ${address}`, `${ownStatement}\n${below.startsWith('-') ? '' : '\n'}${below}\nSource: ${address}`)
+  await rewritten(`A claim.\n> Own.\nProse.\n> More.\nSource: ${address}`, `${ownStatement}\n\n${ownStatement}`)
+  // A list item that opens with `>` is a statement over a label line, unless it is a label line itself.
+  for (const gap of ['\n', '\n\n'])
+    await rewritten(`- Sales rose.\n> [lane.report:1]\n- > 50% more was sold in June.${gap}> [lane.report:2]`, `- Sales rose.\n\n${first}\n- > 50% more was sold in June.\n\n${other}`)
+  await rewritten('A claim.\n- > [lane.report:1]\n- > [lane.report:2]', `A claim.\n\n> First line\n> second line.\n>\n> Other passage.\n\nSource: ${address}`)
   // The time grows with the length of the text, not with its square: that would be tens of seconds here.
   const empties = Array.from({ length: 8000 }, () => '>').join('\n\n')
   const began = performance.now()
@@ -400,6 +412,9 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const took = performance.now() - began
   t.diagnostic(`8000 empty quotation lines: ${Math.round(took)} ms`)
   assert.ok(took < 5000, `${took} ms`)
+  const manyBegan = performance.now()
+  await rewritten(`A claim.\n> Own.\n${'Prose.\n'.repeat(30_000)}Source: ${address}`, ownStatement)
+  assert.ok(performance.now() - manyBegan < 5000, `${performance.now() - manyBegan} ms`)
   assert.deepEqual(await quoted(`A claim.\n${own}`, checkedLane), {
     status: 'failed', reason: 'the text keeps no passage by its label, although the citation checks given to this step found 3; left out as not listed as found: a quotation no citation check found',
   })

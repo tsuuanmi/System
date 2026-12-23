@@ -71,10 +71,13 @@ the others `note` reads are texts of the same Work with their own result blocks.
   label's name followed by a dot and a last part (`x` for `x.report`), if exactly one is; no other
   likeness counts.
 
-  Only in this first text, two more lines count as quotation lines, as Markdown shows them in a
-  quotation: one that opens in a list item (`- > words`), and one without `>` directly under a
-  quotation line whose paragraph it continues. A line directly under a label line is prose and
-  stays, as does a list item, a heading or another line that is never part of a statement (below).
+  Only in this first text, two more lines count as quotation lines. One opens in a list item
+  (`- > words`): it is a quotation, unless it holds no label and the next line that is not blank is
+  a label line; then it is a statement (`- > 50% more was sold.`) and stays. The other has no `>` and
+  continues the paragraph of a quotation line directly above it. Such lines count only when a
+  `Source:` line ends them, directly or after one blank line, with no label, quotation line, other
+  blank line, list item, heading or other line that is never part of a statement (below) between.
+  Otherwise they are prose and stay, as does a line directly under a label line.
 
   Quotation lines without a label are the text's own quotation. Its passages are read as
   the check reads them. One with the words, normalised as for matching, and the address of a found
