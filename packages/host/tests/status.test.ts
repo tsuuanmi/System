@@ -201,6 +201,8 @@ test('the state of each item follows from its Works, its pull requests and the l
     { ...record(5, { status: 'succeeded' }), publishing: true },
     // The post of a research round is a comment on a pull request that is not the Work's.
     record(6, { status: 'succeeded' }, { later: [published(3)] }),
+    // A review that ended after the failed Work it read.
+    record(7, { status: 'succeeded' }, { ago: 2.5 * 60_000, admitted: { review: { work: record(3).view.id, number: 7, url: 'u', repository: 'test/project', head: change.base, mergeBase: commit, evidence: 'e', writers: [] } } }),
   ]
   const id = (n: number) => works[n - 1]!.view.id
   const merged = { state: 'MERGED' as const, mergedAt: '2026-12-01T00:00:00Z' }
@@ -267,6 +269,10 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
 
   updateState(github, (state) => { state.mode = 'unreachable' })
   assert.equal((await answerOf(sources)).todo.unlisted.unknown, 'the open pull requests of test/project were not read', 'none named is not none open')
+
+  updateState(github, (state) => { delete state.mode })
+  todo(sources.home, 'repo', 'items: none\n')
+  assert.deepEqual((await answerOf(sources)).todo.unlisted, { works: { items: [id(8)], omitted: 0 }, pullRequests: { items: [], omitted: 0 } }, 'a list that cannot be read may name them')
 })
 
 test('a done item says whether the Host runs what was merged, and leaves the answer 7 days after the last merge or the done date', async (t) => {
@@ -297,6 +303,9 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
     return [list.items.map(({ id, state, released }) => [id, state, released]), list.doneEarlier]
   }
   assert.deepEqual(await seen(), [[['has', 'done', 'yes'], ['ahead', 'done', 'no'], ['unfetched', 'done', 'no'], ['recent', 'done', 'yes'], ['by-date', 'done', undefined]], 2])
+  // A shallow clone does not hold every commit it contains.
+  writeFileSync(join(root, '.git', 'shallow'), `${inside}\n`)
+  assert.deepEqual((await seen())[0], [['has', 'done', 'yes'], ['ahead', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['recent', 'done', 'yes'], ['by-date', 'done', undefined]])
   // The Host does not run the code of another repository.
   git('remote', 'set-url', 'origin', 'https://github.com/test/other.git')
   assert.deepEqual((await seen())[0], [['has', 'done', 'unknown'], ['ahead', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['recent', 'done', 'unknown'], ['by-date', 'done', undefined]])
