@@ -1,6 +1,6 @@
 ---
 name: system
-description: Use in a session of any repository on the machine of a System Host, when starting, continuing or taking over a project's work, before giving work to System and while a Work runs - reading and writing the project's notes, deciding whether System can take the work, writing its Task, submitting it once, following it by ID, proving its result, handling a failure and knowing when to ask the operator. Not for a Worker that the Host started.
+description: Use in a session of any repository on the machine of a System Host, when starting, continuing or taking over a project's work, before looking information up (comparing or choosing tools, libraries or methods, checking a claim that a document or decision will rest on, conflicting sources, following a topic over time), before giving work to System and while a Work runs - reading and writing the project's notes, deciding whether to ask System for research and how to use its citations, deciding whether System can take the work, writing its Task, submitting it once, following it by ID, proving its result, handling a failure and knowing when to ask the operator. Not for a Worker that the Host started.
 ---
 
 # Use System
@@ -36,6 +36,44 @@ Project with a fact for its Workers, never a heading alone.
 
 Owner: `docs/operations/coordinator-notes.md`.
 
+## Look something up
+
+| Situation | Action |
+| --- | --- |
+| One fact with an obvious official page | Open that page yourself. |
+| The project's own code or data | Read it here; an `investigate` Work only for an approved repository. |
+| A comparison, a choice, a claim that a decision or document rests on, or sources that disagree | A `research` Work. |
+| A report written elsewhere, such as a chat app's research export | An `attest` Work. |
+| The same question over time | A Schedule (`docs/operations/execution-and-portability.md`, "Schedule as a coordinator"). |
+
+A question goes to outside websites: put in it no code, data, sample or customer details, internal names or secrets.
+What must stay on the machine is read on the machine, and the question is asked in general terms.
+
+To ask with a Work, in order:
+
+1. Look for an earlier result: the notes, the project's documents, `work_list`.
+2. Ask one question a Work, with the reason for it in one sentence.
+3. Say in the Task what the answer decides, what counts as evidence, and "at most 15 quotations, those that carry
+   the decision", or about that many.
+4. Go on with other work while it runs.
+5. Submit a second Work only for a gap you can name.
+6. Record the Work ID, the question and the conclusion in the project's notes, or in its research documents when the
+   conclusion lasts.
+
+A citation check reports each quotation as one of these:
+
+| State | Meaning | What to do |
+| --- | --- | --- |
+| `found` | The words are on the page. | Judge that the passage supports the claim, then use it with its link. |
+| `not opened`: `quotation limit`, `address limit` | The text had more than the check reads; the page was not tried. | Open the page yourself and look for the words, or mark the claim as unconfirmed. |
+| `not opened`: any other reason, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
+| `not found` | The page opened without these words. | Drop only what rests on this quotation, not the report, also when the Work failed for it. |
+| without a source | No address to check. | The same. |
+
+A finding copied into a document takes its link and its state along.
+
+Owner, with an example Task: `docs/operations/work-and-clients.md`, "Ask for research".
+
 ## 1. Can System take it?
 
 - **The Host is on this machine.** The server reaches it through a local socket, so a session elsewhere, such
@@ -52,8 +90,8 @@ Owner: `docs/decisions/ADR-0009-development-phase.md`.
 
 ## 2. What may a Task say?
 
-- A `research`, `attest`, `sort` or `brainstorm` Task can go to outside websites. Put nothing private or sensitive in
-  it: no internal names, customer data or unpublished code. With `project`, its Memory goes along.
+- A `research`, `attest`, `sort` or `brainstorm` Task can go to outside websites: keep out of it what
+  [Look something up](#look-something-up) keeps out of a question. With `project`, its Memory goes along.
 - A `development` Task is shown whole on its pull request, which may be public.
 - No Task holds a secret. Name a credential; never paste it.
 
