@@ -113,7 +113,7 @@ The Runtime keeps a change after a valid final result, including blocked
 or unmet criteria, and from a cut-off Attempt: an unavailable Worker (such as
 out of quota, signed out or overloaded) or the time limit. Cancelled and `lost`
 Attempts (the Host stopped or was killed), invalid results and other CLI failures
-keep nothing, and a failed Attempt that changed nothing has no commit. A
+keep nothing, and a failed Attempt whose files equal the base has no commit. A
 capture failure is kept alongside the step's failure reason.
 
 The next Worker of an open step starts from the files of the step's latest
@@ -126,6 +126,9 @@ Attempt that was given it, read off the earlier Attempts and not stored. When th
 commit can no longer be checked out, the
 [Runtime](../runtime/README.md#the-attempt) starts from the base instead: the record
 does not say so, and the Attempt's stored prompt then says nothing of an earlier Worker.
+`startedFrom` also appears on Attempts of releases before this one, which kept changes but started every Attempt from the
+base; their prompts tell. A continuing Attempt that is cut off before it changes anything keeps the earlier files as a commit
+of its own, and one that undid them all keeps none, so the Attempt after it starts from the earlier commit again.
 A Coordinator can read or reuse the commit through the
 [recovery procedure](../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
 System checks presence and IDs, never the truth of evidence. Text steps

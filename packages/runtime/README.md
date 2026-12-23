@@ -31,7 +31,7 @@ that ends normally with a valid final result is captured and pinned even when
 the Worker reports `blocked` or a criterion not met. So is one that is cut off:
 the Worker is [unavailable](../work/README.md#routing) (such as out of quota,
 signed out or overloaded) or reaches the time limit. That Attempt stays failed;
-an unchanged failed Attempt carries no change. Cancelled, invalid-result and
+a failed Attempt whose files equal the base carries no change. Cancelled, invalid-result and
 other CLI failures keep nothing. If capture fails, the reason includes both the
 step failure and the capture failure, and an unavailable Worker stays
 unavailable. Text steps keep no files. The commit's author is `System` and

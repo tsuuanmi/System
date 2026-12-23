@@ -313,8 +313,8 @@ A failed Attempt of a change step can leave a pinned commit when:
 - it is cut off by the time limit.
 
 Cancelled and `lost` Attempts (the Host stopped or was killed), invalid results
-and other CLI failures keep nothing. An Attempt that changed nothing has no
-commit. The kept commit is never the Work's candidate: no Check, branch or pull
+and other CLI failures keep nothing. An Attempt whose files equal the base has
+no commit. The kept commit is never the Work's candidate: no Check, branch or pull
 request follows from it. After an unavailable Worker the step goes to another
 Worker, which starts from the kept files and finishes the work, so the Work can
 still succeed with one commit on its base. `startedFrom` on that Attempt in
