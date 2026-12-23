@@ -1,6 +1,6 @@
 ---
 name: system
-description: Use in a session of any repository on the machine of a System Host, when starting, continuing or taking over a project's work, before looking information up (comparing or choosing tools, libraries or methods, checking a claim that a document or decision will rest on, conflicting sources, following a topic over time), before giving work to System and while a Work runs - reading and writing the project's notes, deciding whether to ask System for research and how to use its citations, deciding whether System can take the work, writing its Task, submitting it once, following it by ID, proving its result, handling a failure and knowing when to ask the operator. Not for a Worker that the Host started.
+description: Use when the operator asks how System or a project is doing or what waits for them ("How is System doing?", "Có gì cần mình không?"). Use in a session of any repository on the machine of a System Host, when starting, continuing or taking over a project's work, before looking information up (comparing or choosing tools, libraries or methods, checking a claim that a document or decision will rest on, conflicting sources, following a topic over time), before giving work to System and while a Work runs - reading and writing the project's notes, deciding whether to ask System for research and how to use its citations, deciding whether System can take the work, writing its Task, submitting it once, following it by ID, proving its result, handling a failure and knowing when to ask the operator. Not for a Worker that the Host started.
 ---
 
 # Use System
@@ -39,31 +39,35 @@ Owner: `docs/operations/coordinator-notes.md`.
 
 ## When the operator asks how System is doing
 
-Call `status` first (`system status`): one answer has the Host and its release, what runs and what it waits for,
-what ended and why Works failed, the Accounts, the open pull requests and what waits for the operator. Tell them
-what needs them first. Four things to read right:
+As in "How is System doing?", "System đang thế nào?" or "Có gì cần mình không?". In this order:
 
-- `not-published` means the Work succeeded and its pull request or comment was not posted: `reason` says why.
-- `omitted` above 0 means a list was cut. The rest: `work_list` and `work_show`, `worker_list` for Accounts,
-  `host_status` for Schedules, the git host for pull requests, `HANDOFF.md` for what was asked.
-- `unknown` means System cannot tell. Say that, not that nothing is open or waits.
-- `signedOutSince` is what the last Attempts and quota probes showed: an Account signed in again keeps it until one
-  succeeds.
+1. Call `status` (`system status`). A Host without it: `host_status`, `work_list`, `worker_list` and the open
+   pull requests.
+2. Then, of the project's notes, read the first page of `HANDOFF.md`, its `## Asked of the operator` and the list
+   of work (`TODO.yml`, else `TODO.md`), not the whole of a long file.
+3. Open a single Work only when the answer needs it.
 
-`operator.asked` is the text under `## Asked of the operator` in each `HANDOFF.md`, so keep that heading there,
-also when nothing is asked.
+Answer in the operator's language and time zone, in at most about 120 words unless they ask for more: what waits
+for them, whether the Host is well, what runs, what failed and why, what comes next. Name what you could not read,
+such as CI where `gh` is denied.
 
-`todo` is the board: what each Project lists in `TODO.yml` as to do, in progress, waiting or done, and `because`
-says what that rests on. **Never write a state**, in the file or elsewhere: it follows from the Works and pull
-requests of the item. Give `waiting`, `doing` or `done` only for what the Host cannot see. What `todo.unlisted` names
-belongs to no item: add its Work ID to `works` or its number to `pulls` of one, or a new item.
+The live state wins over a note; when the answer rests on a note, tell its age. Correct a line you have just shown
+to be wrong when you own it or it is on the first page. Otherwise reading for an answer submits, changes and merges
+nothing. Who writes and removes a line under `## Asked of the operator` is in
+`docs/operations/coordinator-notes.md`, "The notes"; keep that heading, also when nothing is asked.
 
-Change the list with one call, not by hand: `todo_add` adds an item, and `todo_change` sets its fields (an empty value
-removes one), moves it with `before` or `after`, or deletes it with `remove`. `works` and `pulls` are given whole, with
-the ones already there. Then commit `TODO.yml`, as the other notes, where the Host home is kept in git: the Host does not.
+In `status`, `not-published` is a Work that succeeded without its pull request or comment being posted (`reason`
+says why); `omitted` above 0 is a cut list; `unknown` means System cannot tell, not that nothing is open or waits;
+and `signedOutSince` stays after a new sign-in until an Attempt or quota probe succeeds.
 
-Owner: `packages/api/README.md`, "The status" and "The operations of the work list", and
-`docs/operations/coordinator-notes.md`, "The list of the work".
+`todo` is the board, from each `TODO.yml`. **Never write a state:** it follows from an item's Works and pull
+requests. Give `waiting`, `doing` or `done` only for what the Host cannot see, and add what `todo.unlisted` names
+to the `works` or `pulls` of an item, or to a new one. Change the list with `todo_add` and `todo_change`, not by
+hand (an empty value removes a field, `before` or `after` moves, `remove` deletes; `works` and `pulls` are given
+whole), then commit `TODO.yml` where the Host home is in git.
+
+Owners: `packages/api/README.md`, "The status" and "The operations of the work list";
+`docs/operations/coordinator-notes.md`, "The notes" and "The list of the work".
 
 ## Look something up
 
@@ -97,15 +101,18 @@ A citation check reports each quotation as one of these:
 | --- | --- | --- |
 | `found` | The words are on the page. | Judge that the passage supports the claim, then use it with its link. |
 | `not opened`: `quotation limit`, `address limit` | The text had more than the check reads; the page was not tried. | Open the page yourself and look for the words, or mark the claim as unconfirmed. |
+| `not opened`: `not public`, `credentials in address` | The address is not a public one, or holds a login. | Do not open it yourself either; mark the claim as unconfirmed. |
 | `not opened`: any other reason, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
 | `not found` | The page opened without these words. | Drop only what rests on this quotation, not the report. |
 | without a source | No address to check. | The same. |
 
-A Work that the check failed keeps the text it checked, without states. Its `reason` gives the counts and names only
-the first quotation not found: when it counts more as `not found` or `not opened`, every other quotation is
-unconfirmed until you open it. In a check's block, a quotation without a source is only counted, and a `not opened`
-line gives the address: find the words in the report by it. The unopened pages of a `research` are in the blocks of
-its `reports-<n>.citations` steps. A finding copied into a document takes its link and its state along.
+A Work that the check failed keeps the text it checked, without states, in the output of the step `quotations` for
+`research` and of `attest` for `attest`. Its `reason` gives the counts and names only the first quotation not found:
+when it counts more as `not found` or `not opened`, every other quotation is unconfirmed until you open it. In a
+check's block, a quotation without a source is only counted, and a `not opened` line gives the address: find the
+words in the report by it. The unopened quotations of a `research` are in the blocks of its `reports-<n>.citations`
+steps, and can also be in the block of its final result. A finding copied into a document takes its link and its
+state along.
 
 Owner, with an example Task: `docs/operations/work-and-clients.md`, "Ask for research".
 

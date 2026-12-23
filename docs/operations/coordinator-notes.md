@@ -43,6 +43,12 @@ and less with more than three Projects, as what waits for the operator. Keep the
 heading as it is in the [template](#templates), also when nothing is asked, and put
 what is still open first. Without it `status` says that the notes do not tell.
 
+Whoever asks the operator writes the line under that heading, in the turn of the
+question. Whoever receives the answer records it
+[where it belongs](work-and-clients.md#record-an-operators-answer) and removes the
+line, in the same turn; an answer that belongs in `HANDOFF.md` goes under
+`## Answered`. When the last line goes, write "- Nothing." there.
+
 The rules for all the notes:
 
 - **Replace a stale line** instead of adding beside it.
@@ -192,7 +198,10 @@ Repository: <its `origin` URL without any login, else the first path of `git wor
 - <branch or pull request at its head commit, or Work ID>: <what it waits for>
 
 ## Asked of the operator
-- <date, time, zone>: <the question> - <their words, or "no answer yet">
+- <date, time, zone>: <the question>
+
+## Answered
+- <date, time, zone>: <the question> - <their words>
 
 ## Next step
 <the one thing to do first>
@@ -269,10 +278,11 @@ items:
    ```
 
    The lines reach other sessions through the repository: commit them on a branch
-   and merge it to the default branch, by a pull request or, in an approved
-   repository, a `development` Work. A session on another worktree or branch may
-   not see them yet, so before adding them it checks the default branch and the
-   open pull requests.
+   and bring it to the branch the repository's pull requests target, by a pull
+   request or, in an approved repository, a `development` Work, and ask the
+   operator before the merge. A session on another worktree or branch may not see
+   them yet, so before adding them it checks that branch and the open pull
+   requests.
 
 4. **Check each client you use** ([below](#clients)), and
    [connect it](setup.md#connect-a-coordinator) to the Host.
@@ -286,7 +296,7 @@ read them.
 | --- | --- | --- |
 | Claude Code | It [reads `AGENTS.md`](https://code.claude.com/docs/en/memory.md#agents-md) from version 2.1.277, by default only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` is in the working directory or above it. Where there is one, or an older version, put the line `@AGENTS.md` in a `CLAUDE.md`. | On 2026-12-22 a 2.1.354 session in System's repository had the text of `AGENTS.md` in its instructions through such a `CLAUDE.md`. Reading `AGENTS.md` without one is not tried. |
 | Antigravity | It [loads `AGENTS.md`](https://antigravity.google/docs/rules) of the workspace folder and of its parents up to the repository root. | Antigravity CLI 1.6.1 [has loaded it](setup.md#connect-a-coordinator). |
-| Codex | It [reads `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md) from the project root down to the working directory; an `AGENTS.override.md` in a directory is read in its place. | Codex CLI 0.171.0 and 0.179.0 on 2026-12-22, [set up as a Coordinator](setup.md#connect-a-coordinator): a read-only permission profile, apps and plugins disabled so that connected apps do not act outside the sandbox, and `~/.codex/AGENTS.md` naming the skill, never a link in `~/.agents/skills`. A login shared with a [Codex Account](setup.md#a-codex-account) is linked, not copied; both then share its quota, and a logout in one signs out the other. In `codex exec`, tools that need approval, such as `work_submit`, are refused; without `gh`, which the sandbox blocks, the session cannot inspect or merge a pull request. Reading a repository's lines is not tried. |
+| Codex | It [reads `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md) from the project root down to the working directory; an `AGENTS.override.md` in a directory is read in its place. | Codex CLI 0.171.0 and 0.179.0 on 2026-12-22, [set up as a Coordinator](setup.md#connect-a-coordinator): a read-only permission profile, apps and plugins disabled so that connected apps do not act outside the sandbox, and `~/.codex/AGENTS.md` naming the skill, never a link in `~/.agents/skills`. Writing the notes from a session with that profile has not been tried. A login shared with a [Codex Account](setup.md#a-codex-account) is linked, not copied; both then share its quota, and a logout in one signs out the other. In `codex exec`, tools that need approval, such as `work_submit`, are refused; without `gh`, which the sandbox blocks, the session cannot inspect or merge a pull request. Reading a repository's lines is not tried. |
 | A Claude Project | Put the lines in its [project instructions](https://code.claude.com/docs/en/claude-projects.md), and have the work that needs the notes [run as a thread on the Host's computer](https://code.claude.com/docs/en/claude-projects.md#run-a-thread-on-your-own-computer): a cloud thread runs elsewhere. What such a thread needs and may do is below. | Not tried. |
 
 A thread of a Claude Project
