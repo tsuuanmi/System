@@ -183,25 +183,45 @@ function endedAll(command: string): boolean {
 
 /**
  * A runner of the macOS script whose kill delay no other process has in its arguments: whatever still has it after a run
- * is the script's shell, its limit or its watcher. `ended` is false when the runner had to terminate what was left.
+ * is the script's shell, its limit or its watcher. `assertNothingLeft` also demands that the runner did not have to
+ * terminate anything.
  */
 function macRunner(t: TestContext, deps: { killAfterMs: number; graceMs?: number }, spawned: (attempt: string) => void = () => {}) {
   asOnMac(t)
   const killAfterMs = deps.killAfterMs + randomInt(1e5, 1e6) / 1e6
-  const state = { ended: true }
+  const state = { ended: true, scoped: '' }
   const subprocess = {
     spawn: (spec: Parameters<typeof tree.subprocess.spawn>[0]) => {
       const handle = tree.subprocess.spawn(spec)
       spawned(spec.env!.SYSTEM_ATTEMPT!)
-      return { ...handle, done: handle.done, collected: handle.collected, waitForExit: handle.waitForExit.bind(handle), terminate: () => ((state.ended = false), handle.terminate()) }
+      return {
+        ...handle,
+        done: handle.done,
+        collected: handle.collected,
+        waitForExit: state.scoped ? async () => false : handle.waitForExit.bind(handle),
+        terminate: () => {
+          state.ended = false
+          if (state.scoped) endedAll(state.scoped)
+          handle.terminate()
+        },
+      }
     },
   } as unknown as typeof tree.subprocess
   const own = String(killAfterMs / 1000).replace('.', '[.]')
+  const assertNoProcessLeft = (when: string) => assert.equal(spawnPgrep(own), '', `${when}: no process of the script is left`)
   return {
     runner: checkRunner({}, { subprocess, ...deps, killAfterMs, platform: 'darwin' }),
+    /**
+     * From now on the service answers as where the user has a systemd instance: the scope of a run still holds `command`,
+     * which left the process group, so it is not empty, and terminating it ends that too.
+     */
+    holdInScope(command: string): void {
+      state.scoped = command
+    },
+    assertNoProcessLeft,
     assertNothingLeft(when: string): void {
       assert.equal(state.ended, true, `${when}: the run ended by itself`)
-      assert.equal(spawnPgrep(own), '', `${when}: no process of the script is left`)
+      assertNoProcessLeft(when)
     },
   }
 }
@@ -217,8 +237,6 @@ test('macOS: a Check past its limit is interrupted, then killed after the grace,
     ['a wrapper dies first', `/bin/sh -c 'trap "sleep 0.5; echo summary; ${nap(6)}" INT; echo begun; while :; do sleep 0.1; done' & wait`, 'begun\nsummary\n', true],
     // Nothing waits for it, so only the last kill of the group ends it.
     ['a background command without output', `${nap(6)} >/dev/null 2>&1 & echo begun; ${nap(6)}`, 'begun\n', false],
-    // It left the group and no kill reaches it: the run ends because the reader of its output is killed.
-    ['a process outside the group holds the output', `perl -e 'setpgrp; exec @ARGV' ${nap(9)} 2>/dev/null & echo begun; ${nap(6)}`, 'begun\n', true],
   ]
   for (const [name, command, output, held] of cases) {
     // The interrupt reaches the whole group, so a background shell that traps it must have it restored.
@@ -230,7 +248,21 @@ test('macOS: a Check past its limit is interrupted, then killed after the grace,
     mac.assertNothingLeft(name)
     await assertCleaned(repository, name)
   }
-  assert.equal(endedAll(nap(9)), false, 'the process outside the group is the one the test has to end')
+  // It left the group and no kill of the script reaches it: the run ends because the reader of its output is killed. A
+  // systemd scope still holds it, and there the runner terminates it; without one it stays. So the case is run on the
+  // service of this machine and on one that answers as with a scope.
+  t.after(() => void endedAll(nap(9)))
+  for (const name of ['a process outside the group holds the output', 'the same, held in a scope']) {
+    if (name === 'the same, held in a scope') mac.holdInScope(nap(9))
+    const result = await mac.runner.run(request(trees[0]!, check(`perl -e 'setpgrp; exec @ARGV' ${nap(9)} 2>/dev/null & echo begun; ${nap(6)}`, 1)))
+    assert.deepEqual([result.timedOut, result.exitCode, result.stdout], [true, 124, 'begun\n'], name)
+    // Not before the kill delay, and long before the backstop of the runner, which would end the run too.
+    assert.ok(result.durationMs >= 3_000 && result.durationMs < 20_000, `${name}: the run ended after the kill delay: ${result.durationMs} ms`)
+    assert.equal(spawnPgrep(nap(6)), '', name)
+    mac.assertNoProcessLeft(name)
+    await assertCleaned(repository, name)
+    endedAll(nap(9))
+  }
 })
 
 test('macOS: a Check that ends by itself reports its status, also 124 and 137, and nothing of the script outlives it', async (t) => {
