@@ -86,64 +86,66 @@ To restore one:
 ## Move the Host to another machine
 
 A move is a [restore](#back-up-and-restore) on the new machine. **Only one Host
-may serve the store.** The [Host's lock](../../packages/host/src/lock.ts) holds
-within one machine, so two machines can serve two copies of a store, and each
-would continue its Works and fire its Schedules.
+may serve the store:** the [Host's lock](../../packages/host/src/lock.ts) holds
+within one machine only, so two copies would each continue the Works and fire the
+Schedules.
 
-1. **Prepare the new machine.** Meet the [prerequisites](setup.md#prerequisites)
-   and [install the Host](setup.md#install-the-host). Give it the old machine's
-   time zone: a Schedule's `at` is read in it, so another zone moves its times.
-2. **Let the Works end** on the old Host. Stop submitting, and wait until
-   `system work list` shows none unfinished.
-3. **Stop and disable the old Host and its timers**, before the last backup:
-
-   ```sh
-   systemctl --user disable --now system-host system-backup.timer
-   ```
-
-   Do the same for every other timer you made for the home, such as the
-   [reports one](../../packages/reports/README.md#run-it). They stay
-   off unless you give the move up.
-4. **Take the last backup** with `system backup` and bring its directory to
-   `~/.system-backups/` on the new machine.
-5. **Bring what the backup does not hold.** It holds
-   [only these](../../packages/host/README.md#backup): the store, attachments,
-   `cordis.patch.yml`, `projects/` and `schedules/`. Copy or make again by hand
-   `reports.yml`, your systemd units and timers, and anything else you put in the
-   home. Copy the repositories too, to the **same paths**: a Work records the
-   absolute path of its repository, and a repair or review of it reads that path.
-   The settings name absolute paths as well, such as workspaces and the commands
-   of Accounts.
-6. **Restore** with [steps 1 to 3](#back-up-and-restore), which include signing
-   in to every Account again.
-7. **Size the new Host.** `slots` and `checks` on the `work` row
-   ([config](../../packages/work/README.md#config)) are 1 each by default and do
-   not follow the machine's size. About 8 threads and 4 GB of memory for each
-   Check of this repository is a starting point. It comes from a 16-thread Linux
-   workstation on 2026-12-23 at commit `32dd0cb`: a whole Check took 210 s on 4
-   threads, 130 s on 8 and 127 s on 12; two at once on 12 took 168 s each, with
-   about 4 GB of memory for each.
-8. **Start** with [steps 4 and 5](#back-up-and-restore), then set up the
+1. **Prepare the new machine**, with the [prerequisites](setup.md#prerequisites),
+   the [Host](setup.md#install-the-host) and the old one's time zone, in which a
+   Schedule's `at` is read. It must run the old Host's release or a newer one:
+   compare `root` in both `system host status` (it ends in `releases/<commit>`);
+   `system update --to <commit>` installs the same one.
+2. **Stop the timers that submit** on the old Host, such as the
+   [reports one](../../packages/reports/README.md#run-it):
+   `systemctl --user disable --now system-reports.timer`, then
+   `systemctl --user stop system-reports.service` ends a run still going. From
+   here on, neither you nor a session submits anything.
+3. **Set the Schedules aside:** in `~/.system/cordis.patch.yml`, comment out the
+   `schedules` list of the `schedule` row and write `schedules: []`. The comment
+   goes into the backup. The Host applies this live: go on once `schedules` in
+   `system host status` is empty and no `settings.reason` refuses the edit.
+4. **Let the Works end:** wait for `works.running` 0 there, which counts
+   publication tries in flight. `system work list` is not enough.
+5. **Stop the old Host and its backup timer**
+   (`systemctl --user disable --now system-host system-backup.timer`), then take
+   the last backup with `system backup` and bring it to `~/.system-backups/` on
+   the new machine.
+6. **Bring by hand** what [a backup does not hold](../../packages/host/README.md#backup):
+   `reports.yml`, your units and timers, and anything else you put in the home.
+   Copy the repositories to the **same paths**: Works and the settings name
+   absolute paths.
+7. **Restore** with [steps 1 to 3](#back-up-and-restore), signing in to every
+   Account again.
+8. **Size the new Host:** `slots` and `checks` on the `work` row
+   ([config](../../packages/work/README.md#config)) are 1 each by default. Allow
+   about 8 threads and 4 GB of memory for each Check of this repository: on a
+   16-thread Linux workstation (2026-12-23, commit `32dd0cb`) a whole Check took
+   210 s on 4 threads, 130 s on 8, 127 s on 12, and two at once on 12 took 168 s
+   each with about 4 GB each.
+9. **Start** with [steps 4 and 5](#back-up-and-restore) and set up the
    [backup timer](setup.md#back-up-every-day) and your other timers.
+10. **Put the Schedules back**, last, by restoring the commented list on the new
+    Host. A Schedule whose time has passed fires once.
 
-To give the move up, stop and disable the new Host and its timers, then enable
-the old ones again. Once the new Host has carried Works, the old store does not
-know them: going back would lose them or repeat them.
+To give the move up, stop and disable the new Host and its timers. On the old
+one, put the Schedules back and run `systemctl --user enable --now` on
+`system-host`, `system-backup.timer` and each other timer you disabled. Once the
+new Host has carried Works, the old store does not know them: going back would
+lose or repeat them.
 
 ### What has been tried
 
 As of 2026-12-23:
 
 - **Tried**, on a second Linux machine with stand-in Workers: a Host killed while
-  busy and started again, a backup, and its restore there, with ended Works and
+  busy and started again, a backup and its restore there, with ended Works and
   Artifacts unchanged. Development Works running in the backup failed at
-  integration, their branch having been made after it: hence step 2.
-- **Not tried:** moving a store in real use between machines, signing in the
-  Accounts again on the new machine, and the Host starting by itself after a
-  reboot.
-- **Not tried: a Mac.** The Host does not run on macOS itself: its lock refuses,
-  and bubblewrap, `/proc`, `systemd-analyze` and the unit need Linux. A Linux
-  virtual machine with systemd on the Mac is the expected way, only a proposal.
+  integration, their branch having been made after it: hence step 4.
+- **Not tried:** moving a store in real use between machines, signing in again on
+  the new machine, and the Host starting by itself after a reboot.
+- **Not tried: a Mac.** The Host does not run on macOS yet: its lock refuses, and
+  bubblewrap, `/proc`, `systemd-analyze` and the unit need Linux. Native support
+  is planned, and nothing of it has been tried.
 
 ## Release or rollback
 
