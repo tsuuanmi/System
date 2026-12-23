@@ -75,6 +75,11 @@ export interface WorkService extends Registry {
   /** Admit a Work, or find the one this request already admitted. */
   submit(params: Params<'work.submit'>): Promise<Receipt>
   show(id: string): WorkView | undefined
+  /**
+   * Why the Accounts cannot carry a new Work of this Workflow now, and when enough of them are back if that is known;
+   * undefined when they can. Only what routing already knows counts: no provider is asked.
+   */
+  shortage(request: Pick<Params<'work.submit'>, 'workflow' | 'tier'>): Promise<{ reason: string; until?: string } | undefined>
   wait(id: string, seconds: number, signal?: AbortSignal): Promise<Result<'work.wait'>>
   inspect(id: string): Promise<WorkView | undefined>
   publish(id: string): Promise<WorkView>
@@ -404,6 +409,44 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       // A rest can end before the window of the same Account resets.
       at = Date.parse(until)
     }
+  }
+  /** `returnOf` for a new Work: an over reading with no reset that routing would ask again before using it holds nothing back. */
+  const backFor = (worker: Worker, at: number): number | undefined => {
+    const { state, until } = rank([worker], at).states[worker.ref]!
+    const stale = worker.quota !== undefined && state === 'over' && until === undefined && at - known.get(worker.ref)!.at >= OVER_TTL_MS
+    return stale ? at : returnOf(worker, at)
+  }
+  /**
+   * A capability is short while fewer Accounts that offer it can work than a pool's `min`, one outside a pool, or they are
+   * of fewer providers. Where the Host has fewer of either than `min`, all it has are enough, as they are for routing.
+   */
+  const shortageOf = ({ workflow, tier }: Pick<Params<'work.submit'>, 'workflow' | 'tier'>, at: number): { reason: string; until?: string } | undefined => {
+    // Before every row is mounted an Account may still register. An unknown Workflow is for admission to refuse.
+    const declared = complete ? workflows[workflow] : undefined
+    if (!declared) return undefined
+    const needs = new Map<string, number>()
+    const need = (capability: string, min = 1) => needs.set(capability, Math.max(min, needs.get(capability) ?? 0))
+    for (const step of declared.steps) {
+      if (step.kind === 'worker') need(step.capability)
+      if (step.kind === 'pool') step.steps.forEach((one, index) => need(one.capability, index === 0 ? step.min : 1))
+    }
+    const short = [...needs].flatMap(([capability, min]) => {
+      const offering = capable([capability, ...(tier === undefined ? [] : [`tier.${tier}`])])
+      const count = (list: readonly Worker[], of: (worker: Worker) => string) => new Set(list.map(of)).size
+      const provider = (worker: Worker) => providerOf(worker.ref)
+      const enough = (list: readonly Worker[]) => [login, provider].every((of) => count(list, of) >= Math.min(min, count(offering, of)))
+      const back = offering.flatMap((worker) => { const then = backFor(worker, at); return then === undefined ? [] : [{ worker, then }] }).sort((a, b) => a.then - b.then)
+      const able = back.filter((one) => one.then === at).map((one) => one.worker)
+      // A capability no Worker offers needs none here: admission refuses it.
+      if (enough(able)) return []
+      const { states } = rank(offering, at)
+      const away = offering.filter((worker) => !able.includes(worker)).map((worker) => `${worker.ref} ${states[worker.ref]!.state}`)
+      const then = back.find((_, index) => enough(back.slice(0, index + 1).map((one) => one.worker)))?.then
+      return [{ reason: `too few Accounts for ${capability}: ${away.join(', ')}`, then }]
+    })
+    if (!short.length) return undefined
+    const reason = short.map((one) => one.reason).join('; ')
+    return short.some((one) => one.then === undefined) ? { reason } : { reason, until: new Date(Math.max(...short.map((one) => one.then!))).toISOString() }
   }
   /** The untried Workers a step may go to whose return is known, the first one back first. */
   const returns = (work: WorkState, move: Extract<Move, { kind: 'worker' }>, from: number): { worker: Worker; at: number }[] =>
@@ -1341,6 +1384,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         return { id: view.id, status: view.status, ...(title === undefined ? {} : { title }), workflow: view.workflow.id, ...(view.project === undefined ? {} : { project: view.project }), ...(view.repository === undefined ? {} : { repository: view.repository }), admittedAt: view.admittedAt, ...(view.reason === undefined ? {} : { reason: view.reason }) }
       }))
       return { works, ...(from + limit < all.length ? { next: page.at(-1)!.view.id } : {}) }
+    },
+    async shortage(request) {
+      await endRenewed()
+      return shortageOf(request, Date.now())
     },
     async report({ since, until }) {
       const from = since === undefined ? -Infinity : Date.parse(since)

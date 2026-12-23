@@ -80,7 +80,8 @@ filename), `last` (the Work, firing, filename, full request and retry flag),
 admission errors. It also holds `trouble`, `skipped` (the first skipped due time
 and consecutive count) and `settledFiring` (the last Firing whose final outcome
 was counted). A missed Firing still pending holds its due time as `missedAt`, so an
-uncertain receipt cannot lose that evidence, and every first request holds its due time as `due`. Missing fields are read as no
+uncertain receipt cannot lose that evidence, and every first request holds its due time as `due`. `resting` is
+kept while the Schedule [rests](#resting). Missing fields are read as no
 history; unknown fields are retained when writing state.
 A pending request is written before submission under
 `schedule/<name>/<firing>`. A matching receipt advances the position; a refused
@@ -98,13 +99,39 @@ times were missed, then asks for its next time. A changed `at` takes
 effect live: the stored time is discarded without a Firing for the earlier
 expression, and the new time is asked for. A stored time without an expression
 is discarded too. The position, last Work and pending request stay when `at` changes. A due Firing is skipped
-while the last Work, a retry included, runs; nothing is queued.
+while the last Work, a retry included, runs; nothing is queued. It is skipped too while the Schedule [rests](#resting).
 
 A failed Work's pinned request is submitted once more without waiting for the
 next calendar time, under `schedule/<name>/<firing>/retry`. Failure while the Host
 was down is handled at startup. A failed retry causes no further submission; the
 next Firing asks the next Question. A refused retry admission is not tried again;
 an uncertain retry receipt keeps its pending request and idempotency key.
+
+### Resting
+
+A due Schedule rests when the Host already knows that its Workflow cannot be carried now: it admits no Work, keeps
+its position and records the due time. It decides by what routing knows of each Account and asks no provider.
+An Account cannot work while it is over its quota, resting after a failure or signed out; a busy one can, and so can
+one of which nothing is known, as after a restart, and a program, which spends no Account.
+
+Each capability of the Workflow, with the Schedule's tier, needs one Account that can work. The capability of a
+pool's first step needs the pool's `min` Accounts, of as many providers. Where fewer Accounts or providers than
+`min` offer it at all, all of them are enough, so a Host with one provider does not rest for want of a second.
+The number of `reports` does not raise what is needed. A capability that no Worker offers is left to admission to
+refuse.
+
+It wakes by itself: at the first due time when enough Accounts can work, it asks the Question it skipped. A window
+that resets, a rest that ends and a new login of a signed-out Account count with no Work running. A reading over
+the ceiling that names no reset holds nothing back once routing would ask that Account again, 30 minutes after it
+was read. A quota that a provider gives back before the reset it named is seen only when some step asks that
+Account, so until then the Schedule may rest to the named reset.
+
+While it rests, `host.status.schedules` gives `resting`: `since` (the first due time it rested at), `reason`, which
+names each short capability and the Accounts that cannot work, and `until`, when enough of them are back, absent
+when nobody knows, as for a signed-out Account. It is as of the last due time. Resting is no trouble. A running
+Work, and the one retry of a failed one, are not affected.
+
+### Trouble
 
 Trouble is local to a Schedule. `host.status.schedules` gives each `name`,
 `nextAt` when known, `last` (`work`, `status`, `retry`) when admitted, and `reason`
@@ -142,6 +169,7 @@ of the due times that made no Firing on time, so a period can be judged afterwar
 | `delayed` | Passed while the row served and an earlier turn was not finished, as during a long admission or behind an uncertain one. |
 | `idle` | Passed while the row served and no turn of the Schedule ran for a minute or more: the machine slept, the Host's process stood still or the clock was set forward. |
 | `dropped` | Were due under a cadence that was changed, or in a Schedule that was removed, before they were asked. |
+| `resting` | Skipped while the Schedule [rested](#resting); `count` says how many. Due times in a row with the same reason under one cadence are one gap. |
 
 A span is recorded when the calendar next gives a time a minute or more after the last
 settled due time. A span with several reasons is one gap for each, in order; a part of
@@ -153,7 +181,8 @@ beyond 1,000; `recordedSince` moves past them. Until the next gap comes, older o
 record of a Schedule whose state file has no `cadences`, or a `seal` that does not fit, starts
 when this Host first reads it. So does one whose file is lost while its first Work
 exists. A release without the record reads the file, ignores these fields and
-keeps them.
+keeps them. A release with the record that does not know the kind `resting` reads the file too, but shows such a
+gap without a `message`, and a client that checks the report against that release's contract refuses it.
 
 `history({ since, until })` gives `dueTimes` of
 [`work.report`](../../docs/operations/work-and-clients.md#read-the-report), one entry

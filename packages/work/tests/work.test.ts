@@ -3473,6 +3473,59 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
   })
 })
 
+test('a new Work is short of Accounts by what routing knows: fewer able providers than the pool\'s `min`, until enough are back', { timeout: 300_000 }, async t => {
+  await ctx.fiber.dispose()
+  await start(6)
+  t.after(async () => { await ctx.fiber.dispose(); await start() })
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-21T00:00:00.000Z') })
+  t.after(registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.quote']))
+  behave.worker = async request => ({ status: 'succeeded', text: `Text of ${request.step}` })
+  type Answer = Awaited<ReturnType<NonNullable<Worker['quota']>>>
+  const answers = new Map<string, Answer>()
+  let asked = 0
+  let login = 'first'
+  const register = (ref: string) => work.registerWorker({
+    ref, runtime: 'fake', capabilities: ['research.investigate'], secrets: async () => [`${ref} ${login}`],
+    quota: async () => (asked++, answers.get(ref) ?? {}),
+    run: async request => ({ status: 'succeeded', text: `Report ${request.step}` }),
+  })
+  const over = (hour?: string): Answer => ({ quota: { observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed: 90, ...(hour === undefined ? {} : { resetsAt: `2026-12-21T${hour}:00:00.000Z` }) } } } })
+  const short = () => work.shortage({ workflow: 'research' })
+  let round = 0
+  /** Half an hour later one research is carried, so routing has asked every Account that does not rest. */
+  const learn = async (said: Record<string, Answer>) => {
+    t.mock.timers.tick(31 * 60_000)
+    answers.clear()
+    for (const [ref, answer] of Object.entries(said)) answers.set(ref, answer)
+    const task = { title: `Short ${++round}`, goal: 'Outside sources', decides: 'A course', evidence: 'Opened pages' }
+    await finished((await work.submit({ key: `schedule/short/${round}`, workflow: 'research', task })).work)
+  }
+  t.after(register('a/1'))
+  t.after(register('a/2'))
+  assert.equal(await short(), undefined, 'a Host with one provider is not short of a second one')
+  const removes = [register('b/1'), register('b/2')]
+  t.after(() => removes.forEach(remove => remove()))
+  assert.equal(await short(), undefined, 'an Account of which nothing is known counts as able')
+
+  await learn({ 'b/1': over('07'), 'b/2': over('05') })
+  const before = asked
+  assert.deepEqual(await short(), { reason: 'too few Accounts for research.investigate: b/1 over, b/2 over', until: '2026-12-21T05:00:00.000Z' }, 'two Accounts of one provider are one provider')
+  assert.equal(asked, before, 'no provider is asked')
+  t.mock.timers.setTime(Date.parse('2026-12-21T05:00:00.000Z'))
+  assert.equal(await short(), undefined, 'exactly `min` providers carry it, once a window has reset')
+
+  await learn({ 'b/1': { unavailable: 'signed-out' }, 'b/2': { unavailable: 'signed-out' } })
+  assert.deepEqual(await short(), { reason: 'too few Accounts for research.investigate: b/1 signed-out, b/2 signed-out' }, 'nobody knows when a signed-out Account is back')
+  login = 'second'
+  assert.equal(await short(), undefined, 'a new login ends it, with no Work running')
+
+  await learn({ 'b/1': over(), 'b/2': over() })
+  assert.equal((await short())?.until, undefined)
+  assert.ok(await short())
+  t.mock.timers.tick(30 * 60_000)
+  assert.equal(await short(), undefined, 'a reading with no reset that routing would ask again holds nothing back')
+})
+
 test('the number of reports is refused below the pool\'s minimum, when it is not a whole number, and for a Workflow without a pool', async t => {
   for (const ref of ['a/1', 'b/1']) t.after(registerWorker(ref, ['research.investigate', 'research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']))
   const count = work.counts().total
