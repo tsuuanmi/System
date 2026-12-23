@@ -913,14 +913,14 @@ The session of 2026-12-22 verified this profile with its six denies, without the
 `projects` while the working repository stayed read-only. Only the listed paths are
 denied: any other login file on the machine needs a line of its own.
 
-The skill is for a Coordinator. A Claude Code Worker is offered no personal skill,
+The skills are for a Coordinator. A Claude Code Worker is offered no personal skill,
 but a Codex Worker is offered those in `~/.agents/skills`
-([runtime](../../packages/runtime/README.md#known-limits)), so do not link the skill
-there. Instead, name it in `~/.codex/AGENTS.md`, which Codex reads from its own
+([runtime](../../packages/runtime/README.md#known-limits)), so do not link them
+there. Instead, name `system` in `~/.codex/AGENTS.md`, which Codex reads from its own
 home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)):
 tell the Coordinator to read
 `~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to
-System. The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
+System; that skill leads to `intent`. The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
 
 A dedicated login for the Coordinator keeps it apart from the Workers. Its
 `~/.codex/auth.json` is a regular file that a command can read unless the

@@ -8,8 +8,9 @@ description: Use when the operator asks for something in their own words and it 
 The operator says what they want in a line or two, often from a phone. A Task says it in full to a Worker who never
 saw that line. This skill is the way between them, and its test is that **the operator recognises the Task as theirs**.
 
-Paths below that start with `docs/`, `.agents/` or `packages/` are under `~/.system/current/`, the installed release; in System's own
-repository, use the checkout.
+Paths below that start with `docs/`, `.agents/` or `packages/` are under `~/.system/current/`, the installed release (another
+Host home has its own `current`); in System's own repository, use the checkout. The notes named below are in
+`projects/<name>/` of the Host home (`docs/operations/coordinator-notes.md`, "Which directory").
 
 ## 1. Keep their words
 
@@ -27,8 +28,9 @@ Read before you ask, and stop when you can say what exists today in the part the
 - the project's own words: its glossary, the decisions (ADRs) and the README of the part;
 - the code or the document as it is, and earlier Works or research results on the same subject.
 
-Three things found here go to the operator, because they change the wish: it **exists already**; it **goes against a
-decision** (name it and its reason); or their word **means something else** in this project (say which meaning you take).
+Two things found here are questions for step 3, because they can end the wish: it **exists already**, or it **goes against
+a decision** (name it and its reason). A word of theirs that **means something else** in this project is only told, in the
+reading: say which meaning you take.
 
 ## 3. Sort what is still open
 
@@ -42,11 +44,11 @@ Most small requests leave nothing in the last row: ask nothing and go on.
 
 Ask in **one message, at most three questions**, in their language. Number them. Give each your recommendation and the
 reason in a sentence, worded so that "yes" takes it, and one "ok" takes them all. A question that depends on
-another's answer waits for it. More than three means the request is too large for one Task: ask only which part comes
-first, and propose it.
+another's answer waits for it. With more than three, ask first the three that change the result most; the
+others wait for those answers. Write the question under `## Asked of the operator` in `HANDOFF.md` in the same turn
+(`docs/operations/coordinator-notes.md`, "The notes").
 
-While you wait, go on with what no answer changes. Work whose result can be thrown away may start on your
-recommendation; say so. What cannot be undone waits for the answer.
+While you wait, read and draft. Submit no Work whose Task an answer could change; other Works go on.
 
 When **they** ask to be questioned, the limit of three falls away: go on in rounds, each holding only questions whose
 earlier answers are known, until nothing that would change the result is open or they say it is enough.
@@ -60,11 +62,12 @@ In their language, short enough for one phone screen:
 - what is left out.
 
 If nothing is open, submit right after it, without waiting for a yes: a wrong reading is then corrected early. A
-correction after that is a new Task, because the Task of a Work never changes.
+correction after that is a new Task, because the Task of a Work never changes: a repair of the first Work where that has an
+open pull request (skill `system`, "Prove the result"), whose uncorrected head is not merged.
 
 ## 5. Write the Task
 
-Follow the skill `system`, "Write the Task" (`packages/mcp/skills/system/SKILL.md`). What they said they will do or see comes first
+Follow the skill `system`, "What may a Task say?" and "Write the Task" (`packages/mcp/skills/system/SKILL.md`). What they said they will do or see comes first
 among the criteria.
 
 **Development.** `goal` is their wish and its reason; `constraints` hold their limits, the decisions found in step 2 and
@@ -72,17 +75,18 @@ what is out of scope.
 
 **Research.** Ask for the end first: a direction ends in something that is put to use, such as a decision, a pipeline or
 a workflow, and `decides` names it. `evidence` says what would change their mind, `context` what they already know or
-have ruled out. A direction to follow over time is a Schedule, which is asked first (`.agents/skills/schedule-questions/SKILL.md`); each
-later steer from them changes its Questions. When a result is to be built, begin again at step 1 with their first words,
+have ruled out. A direction to follow over time is a Schedule: it changes the
+Host's settings, so ask the operator first. `.agents/skills/schedule-questions/SKILL.md` says how to write its Questions,
+and each later steer from them changes those. When a result is to be built, begin again at step 1 with their first words,
 and name the research Works in the `context` of the development Task.
 
-**Their words in the Task.** A development Task is public with its pull request, and a research Task goes to outside
-websites. Quote them, with a translation, only where every word may be published; otherwise say it in general terms and
+**Their words in the Task.** A development Task is shown on its pull request, which may be public, and a `research`,
+`attest`, `sort` or `brainstorm` Task can go to outside websites. Quote them, with a translation, only where every word may be published; otherwise say it in general terms and
 keep the original in the notes.
 
 ## 6. Compare the Task with their words
 
-Do this before every submission. Put the message of step 1 beside the Task and go both ways:
+Do this before every submission. Put the message of step 1 beside the Task and go both ways. In a Task without criteria, a sentence of its `goal`, `decides` or `evidence` stands for one.
 
 1. **From their words to the Task.** Each mark of step 1 has a criterion, a constraint or a line in the reading that says
    it is left out. Names, numbers and "not" are still exact: "only by editing the config" has not become "easier to
@@ -99,11 +103,12 @@ step 3.
 | --- | --- |
 | Their answer to a question | As `docs/operations/work-and-clients.md`, "Record an operator's answer", says |
 | A preference that holds beyond this Task | `coordinator.md`, so that nobody asks it again |
-| A new or sharper term; a choice that is hard to undo and would surprise a later reader | The project's glossary; an ADR. Both change the repository, so put them in the Task |
+| A new or sharper term; a choice that is hard to undo and would surprise a later reader | The project's glossary; an ADR. Both change the repository, so put them in a development Task |
 
 When the result is there, report it in the terms of your reading: what they can now do or see, then what differs from what
 they asked. Criterion IDs are for the Worker. If they have to explain the wish again, write in `HANDOFF.md` what this skill
-missed; the second time the same thing is missed, change the skill.
+missed; the second time the same thing is missed, the skill is changed by a pull request to System's repository, never in the
+installed copy.
 
 ## Example
 

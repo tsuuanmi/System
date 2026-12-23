@@ -65,7 +65,7 @@ repository without a profile, with its offer of `/craft:setup`, and the section
 | Adding, changing or retiring a Schedule or a Question; changing a cadence | [`schedule-questions`](skills/schedule-questions/SKILL.md) |
 | Something is broken, failing or slow | `mattpocock-skills:diagnosing-bugs`, then [`test`](skills/test/SKILL.md) |
 | A question to answer from sources: another project, a tool, this repository; a research record | [`research`](skills/research/SKILL.md) |
-| Stress-test a plan before building | `mattpocock-skills:grilling` |
+| Stress-test a plan that will not become a Task | `mattpocock-skills:grilling` |
 | Terms, `GLOSSARY.md`, an ADR | `mattpocock-skills:domain-modeling` |
 | A module's interface, a seam, testability | `mattpocock-skills:codebase-design` |
 | Writing a pull request body | `mattpocock-skills:pr` |
