@@ -1,8 +1,10 @@
 import { createHash } from 'node:crypto'
 import dns from 'node:dns/promises'
+import { once } from 'node:events'
 import { Agent, request } from 'undici'
 import { BlockList, isIP } from 'node:net'
 import { MIMEType } from 'node:util'
+import { Worker } from 'node:worker_threads'
 import { convert } from 'html-to-text'
 
 interface Quotation { passages: string[]; plainPassages?: string[]; address?: string }
@@ -98,13 +100,34 @@ async function abortable<T>(promise: Promise<T>, signal: AbortSignal): Promise<T
 
 const pageSizeLimit = 8 * 1024 * 1024
 const inlineTags = 'a article aside blockquote div footer form h1 h2 h3 h4 h5 h6 header hr img main nav ol p pre section table ul wbr'.split(' ')
-function pageText(body: string): string {
+export function pageText(body: string): string {
   return convert(body, {
     wordwrap: false,
     selectors: [...inlineTags.map(selector => ({ selector, format: 'inline' })),
       { selector: 'annotation', format: 'skip' }, { selector: 'annotation-xml', format: 'skip' }],
     limits: { maxInputLength: pageSizeLimit },
   }).replace(/\s+/g, ' ').trim()
+}
+/** The parser never pauses. A page up to this length holds the Host for some tenths of a second at most, about what a thread takes to start. */
+const shortPage = 64 * 1024
+/**
+ * The page text; that of a longer page is made in a thread that ends with the signal, as the parser takes time that is
+ * quadratic in the nesting. Undefined when the page needs more time, stack or memory than it has.
+ */
+async function boundedPageText(body: string, signal: AbortSignal): Promise<string | undefined> {
+  signal.throwIfAborted()
+  let thread: Worker | undefined
+  try {
+    if (body.length <= shortPage) return pageText(body)
+    thread = new Worker(new URL('./page-text.ts', import.meta.url), { workerData: body, resourceLimits: { stackSizeMb: 4 } })
+    // An error after the signal has no other listener, and would end the Host.
+    thread.on('error', () => {})
+    const [text] = await once(thread, 'message', { signal })
+    return text
+  } catch (error) {
+    if (signal.aborted || error instanceof RangeError || (error as NodeJS.ErrnoException).code === 'ERR_WORKER_OUT_OF_MEMORY') return undefined
+    throw error
+  } finally { await thread?.terminate() }
 }
 function charsetOf(type: string): string {
   try { return new MIMEType(type).params.get('charset') ?? '' } catch { return '' }
@@ -199,7 +222,9 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           chunks.push(Buffer.from(chunk))
         }
         const body = decodePage(Buffer.concat(chunks), contentType, type === 'text/html')
-        const text = type === 'text/html' ? pageText(body) : body.replace(/\s+/g, ' ').trim()
+        const text = type === 'text/html' ? await boundedPageText(body, signal) : body.replace(/\s+/g, ' ').trim()
+        attempt.throwIfAborted()
+        if (text === undefined) return { reason: 'page too complex' }
         // The length is tested first: a pattern never runs on a long string.
         if (type === 'text/html' && text.length <= 300 && (
           /^(?:Checking your browser before accessing|Request unsuccessful\.\s*Incapsula incident ID:)/i.test(text) ||

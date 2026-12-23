@@ -168,6 +168,11 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
       res.end(Buffer.concat([Buffer.from(head, 'latin1'), Buffer.from('The café is open on Sundays.', bytes), Buffer.from(tail, 'latin1')])); return
     }
     if (req.url === '/slow') return
+    if (req.url === '/unclosed') {
+      const tags = '<div>'.repeat(40_000)
+      res.setHeader('content-type', 'text/html')
+      res.end(`<body><ul>${'<li>Item<br>'.repeat(20_000)}</ul>${'<p>Word<img src="x">'.repeat(20_000)}<!-- ${tags} --><script>"${tags}"</script><p>End.`); return
+    }
     if (req.url === '/error') { res.writeHead(503); res.end(); return }
     if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.end('words'); return }
     if (req.url!.startsWith('/redirect/')) {
@@ -220,6 +225,21 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   assert.equal(page.text, 'Case mattersWords across tags & entities. Unchanged “quotes”—dashes.A © — ©')
   assert.match(page.body, /<b>across<\/b>/)
   assert.deepEqual(await openPage(`${base}/json`, signal, resolve), { body: '{"words":"Raw JSON"}', text: '{"words":"Raw JSON"}' })
+  const unclosed = await openPage(`${base}/unclosed`, signal, resolve)
+  assert.ok('text' in unclosed, JSON.stringify(unclosed))
+  assert.ok(unclosed.text === `${'Item '.repeat(20_000)}${'Word'.repeat(20_000)}End.`, `${unclosed.text.slice(0, 40)} … ${unclosed.text.slice(-40)}`)
+  // The time of the page, or the Attempt, ends when its HTML goes to a thread: the process is free to see it, and the thread is stopped.
+  for (const reason of ['page too complex', 'cancelled']) {
+    const time = new AbortController()
+    const attempt = new AbortController()
+    const timed = t.mock.method(AbortSignal, 'timeout', () => time.signal)
+    const end = () => (reason === 'cancelled' ? attempt : time).abort()
+    process.once('worker', end)
+    const stopped = await openPage(`${base}/unclosed`, attempt.signal, resolve)
+    process.off('worker', end)
+    timed.mock.restore()
+    assert.deepEqual(stopped, { reason })
+  }
   const limits = t.mock.method(AbortSignal, 'timeout').mock
   for (const [path, reason] of [['error', 'HTTP 503'], ['binary', 'not text'], ['large', 'page too large'], ['redirect/0', 'too many redirects'], ['private', 'not public'], ['slow', 'timed out']])
     assert.deepEqual(await openPage(`${base}/${path}`, signal, resolve), { reason }, path)
@@ -254,6 +274,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
       return
     }
     if (req.url === '/pending') { serving?.(); return }
+    if (req.url!.startsWith('/deep/')) { res.setHeader('content-type', 'text/html'); res.end(`<body>Deep words.${'<div>'.repeat(Number(req.url!.slice(6)))}`); return }
     res.setHeader('content-type', 'text/html')
     res.end('<body>Words <b>across</b> tags &amp;\nentities. <p>Case matters.</p><p>“Curly”—dash.</p><p>A mapping’s [keys] are “unique”.</p>Middle text.<p>The [aliases] end.</p><p>Retrieve <math><semantics><mrow><mi>K</mi><mo>=</mo><mn>5</mn></mrow><annotation encoding="application/x-tex">K=5</annotation><annotation-xml encoding="application/xml"><mi>K=5</mi></annotation-xml></semantics></math> web pages.</p><h2>v4.6.7</h2><p>5. Literal marker.</p><p>6. More literal.</p><p>Read <a href="https://example.org/words">linked words</a> here (today).</p><script>raw `**evidence**`|</script></body>')
   })
@@ -313,6 +334,12 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const overLimit = await gate.run(workerRequest(quote('Words near the end.', `${address}over-limit`)))
   assert.match(overLimit.text!, /1 quotations: 0 found, 0 not found, 1 not opened/)
   assert.ok(overLimit.text!.includes(`- not opened: ${address}over-limit (page too large)`))
+  // A short page is read in the process of the Host, a longer one in a thread.
+  for (const levels of [10_000, 40_000]) {
+    const deep = await gate.run(workerRequest([quote('Deep words.', `${address}deep/${levels}`), quote('Case matters.')].join('\n')))
+    assert.match(deep.text!, /: no verdict\n2 quotations: 1 found, 0 not found, 1 not opened/)
+    assert.ok(deep.text!.includes(`- not opened: ${address}deep/${levels} (page too complex)\n- found: [report:2] "Case matters."`), deep.text)
+  }
   const replacements = t.mock.method(String.prototype, 'replace')
   const prepared = await gate.run(workerRequest([quote('Prepared', `${address}prepared`), quote('“page”.', `${address}prepared`)].join('\n')))
   const normalizations = replacements.mock.calls.filter(call =>
