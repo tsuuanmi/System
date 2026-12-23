@@ -4,7 +4,7 @@
  * command line in another home on this machine, with nothing of the caller's environment. It knows the destinations
  * `checks@<host>` with a file `<host>.json` beside the link, which says which home, and what goes wrong: `faults` maps a
  * request to a fault for every call, or to a list, one for each call in turn. A line for each call, with
- * the names of its environment and the header of its bundle, goes to `<host>.log`.
+ * its options, the names of its environment and the header of its bundle, goes to `<host>.log`.
  */
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
@@ -40,7 +40,7 @@ let input = ''
 for await (const chunk of process.stdin.setEncoding('utf8')) input += chunk
 const { request, attempt, bundle } = JSON.parse(input)
 const turn = calls().filter((call) => call.request === request).length
-appendFileSync(log, `${JSON.stringify({ request, attempt, sent: Object.keys(process.env), ...(bundle && { bundle: Buffer.from(bundle, 'base64').toString('latin1').split('\n\n')[0] }) })}\n`)
+appendFileSync(log, `${JSON.stringify({ request, attempt, options: process.argv.slice(2, -2), sent: Object.keys(process.env), ...(bundle && { bundle: Buffer.from(bundle, 'base64').toString('latin1').split('\n\n')[0] }) })}\n`)
 const planned = plan.faults?.[request]
 const fault = Array.isArray(planned) ? planned[turn] : planned
 

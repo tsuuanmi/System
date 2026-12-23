@@ -145,6 +145,8 @@ const laterEvent = z.discriminatedUnion('type', [
       stderr: id.optional(),
       machine: z.string().optional(),
       returned: z.string().optional(),
+      returnedStdout: id.optional(),
+      returnedStderr: id.optional(),
     })
     .strict(),
   z.object({ type: z.literal('integrated'), at, branch: z.string(), commit: sha }).strict(),
@@ -253,6 +255,8 @@ export function fold(record: WorkRecord): WorkState {
           ...(event.stderr === undefined ? {} : { stderr: event.stderr }),
           ...(event.machine === undefined ? {} : { machine: event.machine }),
           ...(event.returned === undefined ? {} : { returned: event.returned }),
+          ...(event.returnedStdout === undefined ? {} : { returnedStdout: event.returnedStdout }),
+          ...(event.returnedStderr === undefined ? {} : { returnedStderr: event.returnedStderr }),
         }
         view.check = verdict
         if (event.verdict === 'pass') {

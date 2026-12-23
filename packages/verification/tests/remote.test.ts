@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes, randomInt } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -76,7 +76,7 @@ function elsewhere(t: TestContext) {
     kept,
     marked,
     faults,
-    calls: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { request: string; attempt?: string; sent: string[]; bundle?: string }) : []),
+    calls: () => (existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map((line) => JSON.parse(line) as { request: string; attempt?: string; options: string[]; sent: string[]; bundle?: string }) : []),
     /** The program as ssh starts it. */
     ask(question: object): any {
       const run = spawnSync(process.execPath, [program], { input: JSON.stringify(question), env: { PATH: path, HOME: home }, encoding: 'utf8', timeout: 120_000 })
@@ -194,7 +194,7 @@ test('the program refuses an Attempt ID that is not a plain name, and a bundle t
   assert.equal(runs(ran), 0)
 })
 
-test('the Check elsewhere sees nothing of the Host but the env of the row, a second one gets only the commits it lacks, and its place is taken until it ends', async (t) => {
+test('every call has the whole list of ssh options, the Check elsewhere sees nothing of the Host but the env of the row, a second one gets only the commits it lacks, and its place is taken until it ends', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' }, { 'a.txt': 'two\n', 'big.txt': 'x' })
   const other = elsewhere(t)
   const saved = { LANG: process.env.LANG, SYSTEM_TEST_CANARY: process.env.SYSTEM_TEST_CANARY }
@@ -208,6 +208,8 @@ test('the Check elsewhere sees nothing of the Host but the env of the row, a sec
   assert.deepEqual(Object.keys(env).filter((key) => !own.includes(key)), ['EXTRA'])
   assert.deepEqual([env.EXTRA, env.HOME, first.stdout.includes('canary')], ['yes', other.home, false])
   assert.ok(env.PWD!.length - other.home.length <= 60, `the checkout there has a short path, for the Unix sockets in it: ${env.PWD}`)
+  const options = ['BatchMode=yes', 'StrictHostKeyChecking=yes', 'UpdateHostKeys=no', 'ConnectTimeout=10', 'ConnectionAttempts=1', 'ServerAliveInterval=5', 'ServerAliveCountMax=3', 'ForwardAgent=no', 'GSSAPIDelegateCredentials=no', 'ForwardX11=no', 'ClearAllForwardings=yes', 'PermitLocalCommand=no', 'ControlMaster=no', 'ControlPath=none']
+  for (const call of other.calls()) assert.deepEqual(call.options, ['-T', ...options.flatMap((option) => ['-o', option]), '--'], call.request)
   // What a `SendEnv` of the operator's ssh configuration could send along.
   for (const call of other.calls()) assert.deepEqual(call.sent.filter((key) => !['PATH', 'HOME', 'SSH_AUTH_SOCK', 'SYSTEM_ATTEMPT'].includes(key)), [], call.request)
 
@@ -274,7 +276,8 @@ test('a lost connection ends in the result of the other machine when it answers 
 
 test('a machine that is away, cannot run a Check or gives no clean answer leads to a run here that says why', async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
-  const cases: [string, object, RegExp][] = [
+  // The last field: the result is one of this Check, so what the command printed there is kept.
+  const cases: [string, object, RegExp, true?][] = [
     ['away', { hello: 'down' }, /^other: it could not be reached$/],
     ['another protocol', { hello: { patch: { protocol: 2 } } }, /speaks protocol 2, and this Host 1$/],
     ['another platform', { hello: { patch: { platform: 'plan9-mips' } } }, /is plan9-mips, and this Host linux-/],
@@ -287,16 +290,27 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
     ['a refusal', { fetch: { answer: '{"refused":"the disk is full"}' } }, /refused fetch: the disk is full$/],
     ['a lost Check', { status: { answer: '{"state":"gone"}' } }, /it lost the Check$/],
     ['another commit', { fetch: { patch: { result: { commit: 'f'.repeat(40) } } } }, /result is of another Check$/],
-    ['ended from outside', { fetch: { patch: { result: { signal: 'SIGTERM', exitCode: null } } } }, /ended there from outside$/],
+    ['another name', { fetch: { patch: { result: { name: 'lint' } } } }, /result is of another Check$/],
+    ['another command', { fetch: { patch: { result: { run: 'true' } } } }, /result is of another Check$/],
+    ['timed out with status 0', { fetch: { patch: { result: { timedOut: true } } } }, /did not pass there: it timed out after 60 s, exit status 0$/, true],
+    ['ended from outside', { fetch: { patch: { result: { signal: 'SIGTERM', exitCode: null } } } }, /ended there from outside$/, true],
     ['past its limit', { status: { answer: '{"state":"running"}' } }, /still running there long after its limit$/],
   ]
-  await each(cases, async ([name, faults, why]) => {
+  await each(cases, async ([name, faults, why, printed]) => {
     const other = elsewhere(t)
     other.faults(faults)
     const result = await runner([other.machine], { overheadMs: 1_000 }).run(request(trees[0]!, check(where(join(other.dir, 'ran')), name === 'past its limit' ? 1 : 60)))
     assert.deepEqual([result.stdout, result.exitCode, result.machine], ['here\n', 0, undefined], name)
     assert.match(result.returned ?? '', why, name)
+    assert.deepEqual([result.returnedStdout, result.returnedStderr], printed ? ['elsewhere\n', ''] : [undefined, undefined], name)
   })
+  // The Node that counts here is the one a Check finds on the PATH, not the one that runs the Host.
+  const found = join(bin, 'node')
+  writeFileSync(found, `#!/bin/sh\n[ "$1" = --version ] && exec echo v1.2.3\nexec '${process.execPath}' "$@"\n`)
+  chmodSync(found, 0o755)
+  const old = elsewhere(t)
+  const differing = await runner([old.machine]).run(request(trees[0]!, check('true'))).finally(() => rmSync(found))
+  assert.equal(differing.returned, `other: it has Node ${process.version}, and this Host v1.2.3`)
   // The next machine is asked when nothing was started on the first. A patch release is no other version.
   const [first, second] = [elsewhere(t), elsewhere(t)]
   first.faults({ hello: 'down' })

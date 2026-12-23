@@ -512,6 +512,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     const stdout = await keep('check-stdout', result.stdout, id, move.attempt)
     const stderr = await keep('check-stderr', result.stderr, id, move.attempt)
+    const returnedStdout = await keep('check-stdout', result.returnedStdout, id, move.attempt)
+    const returnedStderr = await keep('check-stderr', result.returnedStderr, id, move.attempt)
     return {
       type: 'verified',
       at: now(),
@@ -529,6 +531,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       ...(stderr === undefined ? {} : { stderr }),
       ...(result.machine === undefined ? {} : { machine: result.machine }),
       ...(result.returned === undefined ? {} : { returned: result.returned }),
+      ...(returnedStdout === undefined ? {} : { returnedStdout }),
+      ...(returnedStderr === undefined ? {} : { returnedStderr }),
     }
   }
 

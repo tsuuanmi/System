@@ -284,6 +284,8 @@ and never more than `checks` of them run on the Host's own machine.
 
 1. It runs Linux on the same processor architecture as the Host, with `git`, `bwrap`, coreutils and what the Check itself needs.
    Its git has the major and minor version of the Host's, and its Node the major version; with another one no Check runs there.
+   Compared are the git and the Node that a Check finds: on the Host's machine those on the Host's `PATH`, whichever Node runs
+   the Host, and there those on the path below.
    Use a user of its own that holds no login: a Check runs without containment and can read that user's home.
 2. Clone System there, and in the clone run `corepack pnpm install --frozen-lockfile` with the Node that `node` names. Move the
    checkout when the Host moves to a release with another protocol; until then its Checks run on the Host's machine and the
@@ -302,10 +304,31 @@ and never more than `checks` of them run on the Host's own machine.
      /home/checks/node/bin/node /home/checks/System/packages/verification/bin/check-machine.ts
    ```
 
-The Check finds the `PATH` of a command over SSH there, with the directory of `node` before it.
+The Check finds the `PATH` of a command over SSH there, with the real directory of the running Node before it: where `node`
+is a symlink, the directory of the file it leads to. So `git` is taken from beside the real `node`, else from the `PATH` of a
+command over SSH. A `git` beside a symlink to `node` does not count. A login shell may have another `PATH`:
+`ssh checks@builder.example 'command -v git'` shows what is found after the directory of Node.
+
+Two things are left to you there:
+
+- **Processors.** Nothing bounds how many processors a Check uses: `checks` counts Checks only, and a test runner commonly starts
+  as many processes as it sees processors. To bound all Checks there together, let `node` on the row name a script, executable and at
+  an absolute path, that starts Node on some of them. What a Check starts stays on those, and `nproc` and Node count only
+  those:
+
+  ```sh
+  #!/bin/sh
+  exec taskset -c 0-15 /home/checks/node/bin/node "$@"
+  ```
+
+  A limit that the machine's administrator sets on that user, such as `CPUQuota=` on its systemd slice, bounds the
+  processor time too, but does not lower the number a test runner counts.
+- **The temporary directory.** System removes its own checkout and scratch directory. Whatever the project's tests leave in the
+  temporary directory of that machine (`/tmp`, unless the row's `env` sets `TMPDIR`) stays there, from every Check.
+  Watch its size, and clean it by the machine's own means, such as an age for `/tmp` in `tmpfiles.d`.
 
 To go back, remove `machines` and restart the Host; `~/.system-checks` on the other machine can then be deleted.
-A record that names a machine is not read by a release that does not know the field
+A record that names a machine, or leads to output from one, is not read by a release that does not know the field
 ([Update and go back](../../docs/operations/setup.md#update-and-go-back)).
 
 ### A Check there
@@ -331,7 +354,7 @@ Each request is one `ssh` call with one JSON object on stdin and one on stdout.
   bare repositories that only save sending commits again: they grow with each commit checked, and can be deleted while
   no Check runs.
 - **The ssh options.** `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=10`, `ServerAliveInterval=5` with
-  `ServerAliveCountMax=3`, no forwarding of agent, Kerberos ticket (`GSSAPIDelegateCredentials=no`), X11 or ports, no shared connection, no local
+  `ServerAliveCountMax=3`, one attempt to connect, no change to the known host keys, no forwarding of agent, Kerberos ticket (`GSSAPIDelegateCredentials=no`), X11 or ports, no shared connection, no local
   command. A call has 30 s, and a start 1 s more for each 256 KB of its bundle. The operator's `~/.ssh/config` gives the rest, such as the port and the key.
 
 ### When it comes back
@@ -352,7 +375,12 @@ stays taken until the machine confirms the stop, or the limit of the Check and 3
 
 The Check Verdict in `work show` has `machine`, the name on the row, when it ran elsewhere, and `returned`, which names
 the machines asked before and why the Check did not end there, for example `builder: the command did not pass there: exit
-status 128`. The output of that command is not kept. What `ssh` printed goes to the Host's stderr only, because it names addresses.
+status 128`. Beside `returned`, `returnedStdout` and `returnedStderr` name the Artifacts with the last 16 KiB of each stream of
+that command, kept as the output of every Check is; read one with `system artifact read --artifact <id>`. Compare them with `stdout` and `stderr`, which are of the run
+on the Host's machine: a failure that names a missing tool or a path points to a difference between the machines, a test that fails
+now and then may fail there and pass here. They are there when the command failed, timed out or was ended from outside, and absent when no
+result of this Check came back. When the Check could then not be run on the Host's machine either, there is no Verdict and the
+output is not kept. What `ssh` printed goes to the Host's stderr only, because it names addresses.
 
 ### Left behind
 
@@ -376,8 +404,17 @@ limit there can be more Checks there than `checks`. It writes only in its own ch
 - **The sandbox.** The containment is set up for the Host's machine. The row refuses `machines` with `sandbox: true`.
 - **Workers.** Only Checks run on another machine.
 
-Verified with a stand-in for `ssh` that runs the real program in another home of the same machine, and the option list
-with the parser of OpenSSH 8.2. Not verified: a real connection, a second machine, and a repository of hundreds of MiB.
+The tests use a stand-in for `ssh` that runs the real program in another home of the same machine; the option list was read
+by the parser of OpenSSH 8.2.
+
+A trial over a real SSH connection between two Linux machines ran 29 whole Checks of this repository there:
+
+- 28 passed there, in 152 to 184 s. One ended there with exit status 1, ran again on the Host's machine and passed. What
+  failed there is not known: that trial kept no output.
+- Cuts of the connection of 30 s and 60 s were ridden out. A cut of 200 s gave the Check back after 120 s.
+- A stop left nothing there.
+
+Not verified: a repository of hundreds of MiB.
 
 ## What the containment enforces
 

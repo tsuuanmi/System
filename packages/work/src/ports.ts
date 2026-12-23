@@ -132,6 +132,9 @@ export interface CheckResult {
   machine?: string
   /** Which other machines were asked before, and why the Check did not end there. */
   returned?: string
+  /** The end of each output stream of the command on the other machine, when it ended there without a pass. */
+  returnedStdout?: string
+  returnedStderr?: string
 }
 
 /**

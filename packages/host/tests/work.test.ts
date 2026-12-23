@@ -359,9 +359,9 @@ function checkWith(home: string, run: string, timeoutSeconds = 120): void {
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
 }
 
-test('a pass on another machine is the Verdict of a Work; a Check that fails or times out there gets its Verdict from a run on the machine of the Host, and the record says why', { timeout: 300_000 }, async (t) => {
+test('a pass on another machine is the Verdict of a Work; a Check that fails or times out there gets its Verdict from a run on the machine of the Host, and the record says why and leads to the end of what the command printed there', { timeout: 300_000 }, async (t) => {
   const there = (run: string) => `case $SYSTEM_ATTEMPT in *~machine) ${run};; esac; echo fine`
-  const scripts = { passing: 'cat README.md; echo warned >&2', failing: 'echo wrong; exit 3', late: 'echo begun; sleep 600', 'failing there': there('exit 128'), 'late there': there('sleep 600') }
+  const scripts = { passing: 'cat README.md; echo warned >&2', failing: 'echo wrong; exit 3', late: 'echo begun; sleep 600', 'failing there': there('seq 9999; echo broken; echo because >&2; exit 128'), 'late there': there('echo begun; sleep 600') }
   const outcomes = async (named: boolean) => {
     const { dir, home, repo } = site(t)
     checkWith(home, 'sh check.sh', 15)
@@ -373,9 +373,14 @@ test('a pass on another machine is the Verdict of a Work; a Check that fails or 
       const view = await finished(home, work)
       assert.ok(view.check, view.reason)
       assert.equal(view.check.subject, view.candidate!.commit)
-      const { verdict, exitCode, timedOut, stdout, stderr, machine, returned } = view.check
+      const { verdict, exitCode, timedOut, stdout, stderr, machine, returned, returnedStdout, returnedStderr } = view.check
       const text = async (artifact?: string) => (artifact === undefined ? '' : (await call(socketPath(home), 'artifact.read', { artifact })).text)
-      return { verdict: [name, view.status, verdict, exitCode, timedOut, await text(stdout), await text(stderr)], place: [name, machine, returned, readFileSync(ran(name), 'utf8').trim().split('\n').length] }
+      const printed = await Promise.all([returnedStdout, returnedStderr].map(async (artifact) => {
+        const kept = artifact && (await text(artifact))
+        assert.ok((kept ?? '').length <= 16 * 1024, 'the output from there is bounded')
+        return kept?.trimEnd().split('\n').at(-1)
+      }))
+      return { verdict: [name, view.status, verdict, exitCode, timedOut, await text(stdout), await text(stderr)], place: [name, machine, returned, readFileSync(ran(name), 'utf8').trim().split('\n').length, ...printed] }
     }))
     if (other) {
       // A failure there is not waited for to be removed.
@@ -396,13 +401,13 @@ test('a pass on another machine is the Verdict of a Work; a Check that fails or 
   assert.deepEqual(shared.verdicts, alone.verdicts)
   const late = 'other: the command did not pass there: it timed out after 15 s, exit status 124'
   assert.deepEqual(shared.places, [
-    ['passing', 'other', undefined, 1],
-    ['failing', undefined, 'other: the command did not pass there: exit status 3', 2],
-    ['late', undefined, late, 2],
-    ['failing there', undefined, 'other: the command did not pass there: exit status 128', 2],
-    ['late there', undefined, late, 2],
+    ['passing', 'other', undefined, 1, undefined, undefined],
+    ['failing', undefined, 'other: the command did not pass there: exit status 3', 2, 'wrong', ''],
+    ['late', undefined, late, 2, 'begun', ''],
+    ['failing there', undefined, 'other: the command did not pass there: exit status 128', 2, 'broken', 'because'],
+    ['late there', undefined, late, 2, 'begun', ''],
   ])
-  assert.deepEqual(alone.places, Object.keys(scripts).map((name) => [name, undefined, undefined, 1]))
+  assert.deepEqual(alone.places, Object.keys(scripts).map((name) => [name, undefined, undefined, 1, undefined, undefined]))
 })
 
 test('Checks that all come back from a lost machine at once run on the machine of the Host within its own limit, and no Work fails', { timeout: 300_000 }, async (t) => {

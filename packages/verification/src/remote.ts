@@ -72,7 +72,14 @@ const ANSWER_BYTES = 1024 * 1024
 /** Nothing is known of what the other machine did: the connection failed, was lost, or stayed silent. */
 class Silence extends Error {}
 /** The Check comes back to the Host's machine. The message is recorded, so it holds no output of ssh, which names addresses. */
-class Returned extends Error {}
+class Returned extends Error {
+  /** What the command printed there, when it is known how this Check ended there. Kept beside the message, never in it. */
+  readonly printed: Pick<CheckResult, 'returnedStdout' | 'returnedStderr'>
+  constructor(message: string, result?: CheckResult) {
+    super(message)
+    this.printed = result ? { returnedStdout: result.stdout, returnedStderr: result.stderr } : {}
+  }
+}
 
 const OPTIONS = {
   BatchMode: 'yes',
@@ -93,6 +100,10 @@ const OPTIONS = {
 }
 /** The first `parts` numbers of a version. */
 const release = (version: string, parts: number) => /\d+(\.\d+)*/.exec(version)?.[0].split('.').slice(0, parts).join('.')
+/** The version of the Node that a Check here finds on its `PATH`, which need not be the one that runs the Host. Empty without one. */
+const nodeOnPath = (signal: AbortSignal) => new Promise<string>((done) => {
+  execFile('node', ['--version'], { cwd: '/', timeout: 30_000, killSignal: 'SIGKILL', signal }, (error, stdout) => done(error ? '' : stdout))
+})
 const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
 
 /** Sends one request and gives the answer, checked for its shape. */
@@ -198,9 +209,10 @@ export function withMachines(local: Checker, machines: readonly Machine[], env: 
       const platform = `${process.platform}-${process.arch}`
       if (hello.platform !== platform) throw new Returned(`it is ${hello.platform.slice(0, 50)}, and this Host ${platform}`)
       // A test that skips itself for want of a feature would pass there and mean nothing here.
-      const own = { git: await git('/', ['--version']), node: process.version }
+      const own = { git: await git('/', ['--version']), node: await nodeOnPath(signal) }
+      signal.throwIfAborted()
       for (const [what, there, here, parts] of [['git', hello.git, own.git, 2], ['Node', hello.node, own.node, 1]] as const) {
-        const named = (version: string) => version.trim().replace(/^git version /, '').slice(0, 50)
+        const named = (version: string) => version.trim().replace(/^git version /, '').slice(0, 50) || 'none'
         if (release(there, parts) !== release(here, parts)) throw new Returned(`it has ${what} ${named(there)}, and this Host ${named(here)}`)
       }
       const sending = await bundle(subject.repository, subject.commit, hello.has)
@@ -238,10 +250,10 @@ export function withMachines(local: Checker, machines: readonly Machine[], env: 
       const { result } = await ask({ request: 'fetch', attempt })
       if (result.commit !== subject.commit || result.name !== check.name || result.run !== check.run) throw new Returned('its result is of another Check')
       // Then the command did not end: something outside ended the process that held it.
-      if (!result.timedOut && (result.exitCode === null || result.signal !== null)) throw new Returned('the Check was ended there from outside')
+      if (!result.timedOut && (result.exitCode === null || result.signal !== null)) throw new Returned('the Check was ended there from outside', result)
       if (result.timedOut || result.exitCode !== 0) {
         const status = result.exitCode === null ? undefined : exitStatus(result.exitCode)
-        throw new Returned(`the command did not pass there: ${[result.timedOut && `it timed out after ${check.timeoutSeconds} s`, status].filter(Boolean).join(', ')}`)
+        throw new Returned(`the command did not pass there: ${[result.timedOut && `it timed out after ${check.timeoutSeconds} s`, status].filter(Boolean).join(', ')}`, result)
       }
       parting = true
       return result
@@ -260,6 +272,7 @@ export function withMachines(local: Checker, machines: readonly Machine[], env: 
     async run(request) {
       const { signal } = request
       const back: string[] = []
+      let printed: Returned['printed'] = {}
       let sent = false
       for (const machine of machines) {
         if (sent) break
@@ -269,13 +282,14 @@ export function withMachines(local: Checker, machines: readonly Machine[], env: 
           return { ...result, machine: machine.name, ...(back.length ? { returned: back.join('; ') } : {}) }
         } catch (error) {
           signal.throwIfAborted()
+          if (error instanceof Returned) printed = error.printed
           back.push(`${machine.name}: ${error instanceof Error ? error.message : String(error)}`)
         }
       }
       const returned = back.join('; ')
       const leave = await request.hostPlace?.(signal)
       try {
-        return { ...(await local.run(request)), ...(returned ? { returned } : {}) }
+        return { ...(await local.run(request)), ...(returned ? { returned } : {}), ...printed }
       } catch (error) {
         signal.throwIfAborted()
         throw returned ? new Error(`${error instanceof Error ? error.message : String(error)} (before that, ${returned})`) : error

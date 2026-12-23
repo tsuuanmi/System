@@ -110,6 +110,9 @@ export const checkVerdict = z
     machine: z.string().optional(),
     /** Which other machines were asked before, and why the Check did not end there. */
     returned: z.string().optional(),
+    /** Artifacts holding the end of what the command printed on the other machine, when it ended there without a pass. */
+    returnedStdout: id.optional(),
+    returnedStderr: id.optional(),
   })
   .strict()
 export type CheckVerdict = z.infer<typeof checkVerdict>
