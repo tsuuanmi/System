@@ -108,6 +108,7 @@ function refusal(status: number, body: any): WebsiteError {
   const message = [body?.msg, body?.data?.biz_msg].find(value => typeof value === 'string' && value) as string | undefined
   const reason = `the website refused the request (HTTP ${status}${message ? `: ${message}` : ''})`
   if (saysTooLong(message ?? '')) return new WebsiteError(reason, 'too-long')
+  if (serverFault(status)) return noAnswer(reason)
   // The website's codes follow HTTP, also under HTTP 200: 4xxxx names the request as wrong, such as 40301 a proof-of-work.
   const wrongRequest = (status >= 400 && status < 500) || (body?.code >= 40_000 && body.code < 50_000)
   return wrongRequest ? new WebsiteError(reason) : noAnswer(reason)

@@ -79,7 +79,8 @@ export async function chatgptTurn(
   guardChallenge(reqRes)
   if (reqRes.status !== 200) { await reqRes.body?.cancel(); throw statusError(reqRes.status) }
   let requirements: { token?: string; proofofwork?: { required?: boolean; seed?: string; difficulty?: string } }
-  try { requirements = JSON.parse(await reqRes.text()) } catch { throw challenge() }
+  const answered = await reqRes.text()
+  try { requirements = JSON.parse(answered) } catch { throw challenge() }
   if (!requirements.token) throw noAnswer('the website returned no requirements token')
   const pow = requirements.proofofwork
   if (pow?.required !== false && !(pow?.seed && /^[0-9a-f]+$/.test(pow.difficulty ?? '')))
