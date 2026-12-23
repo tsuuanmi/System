@@ -50,6 +50,6 @@ What System already found out about this stack, with what was run and what was o
 
 ## Raising a version
 
-Change the catalog, install, run the Check, then read the diff of each package's `README.md` and
+Change the catalog, install, run the [checks of a change](../development/SKILL.md#4-fast-checks-then-the-check), then read the diff of each package's `README.md` and
 `lib/types/` between the two versions for what System calls. A trap above that the new version removes is
 deleted here in the same change.

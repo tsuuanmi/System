@@ -1,4 +1,4 @@
-import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
+import { ATTEMPT_ENV } from '@system/work/processes'
 /**
  * The Profile row `claude-code`: a Worker that runs the Claude Code CLI in the Attempt's worktree, confined by the CLI's own
  * sandbox, and returns what it changed as one commit.
@@ -13,7 +13,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, removeDirectory, resolveWritable, runAttempt, sandboxSetting, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, removeDirectory, resolveWritable, runAttempt, sandboxSetting, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -370,7 +370,7 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
     runtime: 'claude-code',
     concurrency: account ? account.maxConcurrentAttempts ?? config.maxConcurrentAttempts : 1,
     login: account ? `claude-code/credential/${account.tokenRef}` : 'claude-code/operator',
-    settle: (attempt) => settleAttempt(attempt),
+    settle: (attempt, ended) => settleIn(config.root, attempt, ended),
     async secrets() {
       try {
         const value = account && (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
@@ -380,9 +380,7 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
     capabilities,
     ...(account?.standby === undefined ? {} : { standby: account.standby }),
     run(request) {
-      mkdirSync(config.root, { recursive: true, mode: 0o700 })
-      const root = realpathSync(config.root)
-      return runAttempt({ request, root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, request, turn, account) })
+      return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, account) })
     },
     ...(account ? { quota: (signal: AbortSignal) => quotaOf(config, deps, account, signal) } : {}),
   })
@@ -441,8 +439,7 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime; c
 async function turnOf(
   config: Settled,
   deps: { subprocess: SubprocessRuntime; credentials?: Credentials },
-  request: WorkerRequest,
-  { worktree, dir, signal }: TurnContext,
+  { request, worktree, dir, signal }: TurnContext,
   account?: Signed,
 ): Promise<TurnOutcome> {
   const text = prompt(request, worktree)

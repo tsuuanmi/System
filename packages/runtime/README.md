@@ -1,6 +1,7 @@
 # runtime
 
-Runs one Attempt of a Worker: a git worktree at the pinned base commit, the Claude
+Runs one Attempt of a Worker: a git worktree at the pinned base commit or at the
+files an earlier Attempt of the step left on it, the Claude
 Code CLI or the Codex CLI in it, the result captured as one exact commit, and the
 cleanup. A text step instead runs in an empty directory and returns its text
 without capture. It implements the `Worker` of [`work`](../work/README.md).
@@ -15,12 +16,12 @@ service, which holds the token of each Account; and on
 
 | Path | What it is |
 | --- | --- |
-| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change or for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
+| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit, or of the request's `kept` commit, for a change, one of the base for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `settleIn` ends what a killed Host left of an Attempt ([settlement](#settlement-after-a-restart)). `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out or a Codex overload from any other failure. |
-| `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, without a login, where it is installed. |
+| `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. |
 
 ## The Attempt
 
@@ -30,22 +31,41 @@ that ends normally with a valid final result is captured and pinned even when
 the Worker reports `blocked` or a criterion not met. So is one that is cut off:
 the Worker is [unavailable](../work/README.md#routing) (such as out of quota,
 signed out or overloaded) or reaches the time limit. That Attempt stays failed;
-an unchanged failed Attempt carries no change. Cancelled, invalid-result and
-other CLI failures keep nothing. If capture fails, the reason includes both the
-step failure and the capture failure, and an unavailable Worker stays
-unavailable. Text steps keep no files. The commit's author is `System` and
+one whose files equal the base returns the base as its change, as a success does.
+Invalid-result and other CLI failures keep nothing and carry no
+change. If capture fails, the result carries no change either, the reason
+includes both the step failure and the capture failure, and an unavailable
+Worker stays unavailable. Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
 happens, and [a removal that fails](#when-a-directory-cannot-be-removed) costs the
 result nothing.
 
+A change step whose earlier Attempt was cut off carries that Attempt's commit as
+`kept`. The worktree is then a checkout of it, and the capture is still one commit on
+the base, with the parts of every Worker. The prompt says that an earlier Worker was
+stopped midway, that its files may be half written or wrong, that `git diff <base>`
+shows them, and that this Worker is responsible for the whole result and every
+criterion; it names no provider or Account. When the kept commit cannot be checked
+out, the Attempt starts from the base and its prompt says nothing of earlier files.
+No session of a CLI is continued.
+
+A **cancelled** change Attempt, stopped because the Host stops, keeps what it had
+written too. No process that carries its mark may be left before the files are read.
+Finding that out and the capture have 3 seconds together (`CANCELLED_LIMIT_MS`): the
+Host gives its whole stop 10, a Worker may use 5 of them to end, and 2 are left to
+remove the worktree and record the Attempt. A capture that fails or takes longer leaves
+the Attempt cancelled with no change, and its reason ends with
+`nothing was kept: <why>`. What a killed Host left is
+[settled after the restart](#settlement-after-a-restart).
+
 For a change step, the Worker reads what its Workflow says of the step (for
-`development`: write the test first), then the Task. The prompt names the workspace Check command and tells it to run that command
-in its working directory before reporting, fixing the change until it passes.
-When it cannot, it reports the affected criteria as unmet or blocked and says
-what failed. This is a Preflight: the Host still runs the Check on the exact
-candidate, and only that run is a Verdict. Workers never push. It ends with a
+`development`: write the test first), then the Task. The prompt tells it to run the tests its change can affect and the typecheck
+before reporting, fixing the change until they pass. When it cannot, it reports
+the affected criteria as unmet or blocked and says what failed. This is a
+Preflight. The prompt names the workspace Check command as the one to leave to the
+Host, which runs it on the exact candidate, and only that run is a Verdict. Workers never push. It ends with a
 structured result with `status` (`done` or `blocked`), `reason` and `criteria`.
 Each criterion entry holds its `id`, `status` (`met`, `unmet`, `blocked`) and
 nonempty `evidence`. Evidence for `met` names a test, a file and line, or a command
@@ -145,7 +165,7 @@ row should have.
 | `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. With the sandbox on its path must be short: [Temporary directories](#temporary-directories). |
 | `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement). `true` is [refused on macOS](#in-place-of-the-namespace-on-macos). |
-| `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home. |
+| `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home: [Paths of your own](#paths-of-your-own-denyread). |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. A symlink is resolved; the CLI skips a path that does not exist, without a word. |
 | `allowedDomains` | `[]` | With the sandbox on: domains its commands may reach. None: no network. |
 | `allowLocalSockets` | `false` | With the sandbox on: its commands may open and use Unix sockets. `/tmp` is then hidden too: [Sockets](#sockets-in-the-sandbox). |
@@ -234,6 +254,37 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | Push, stash, GitHub CLI | Denied by rule; `GIT_SSH_COMMAND` refuses. |
 | Environment | `PATH`, `HOME`, `LANG`, `LC_ALL`, `TZ` and System's commit identity. Nothing else of the Host's. |
 | An Account's token and directory | The CLI gets `CLAUDE_CODE_OAUTH_TOKEN` and `CLAUDE_CONFIG_DIR`. Its commands get neither: `CLAUDE_ENV_FILE` names a file in the Attempt directory that unsets the token before each command, and the Read and Edit tools are refused the directory. With the sandbox off a command can still read the credentials file, so this keeps the token out of a stray `env`, no more. `HOME` is the same on every Account, the operator's or, with the sandbox on, `commandHome`, so a command finds the same toolchain. |
+
+### Paths of your own: `denyRead`
+
+`denyRead` of the `claude-code` and the `codex` row lists the operator's own directories and files that a Worker may not
+read: absolute paths, `[]` by default. Each is one path, not a pattern, and a directory is hidden with all that is in it.
+
+| Row | Sandbox off | `sandbox: true` | With `allowLocalSockets: true` too |
+| --- | --- | --- | --- |
+| `claude-code` | Refused to the Read and Edit tools. **Hides nothing from commands** | Hidden from commands too | The same |
+| `codex` | **Hides nothing**: the field has no effect | Each Attempt fails: this sandbox has no list of denied paths | Hidden from commands |
+
+An entry may lie in another one or hold the Host home or the login, may hold sockets, and may be a symlink: the Codex row
+hides the place it leads to. One that does not exist is no obstacle. A path of `allowWrite`, or the `commandHome`, inside an
+entry stays open. The CLI itself is outside the sandbox and still reads its login.
+
+An Attempt fails before the CLI starts when an entry holds its worktree, on the `codex` row only with the sandbox on: set
+`root` elsewhere. With the sandbox on, the Codex row also refuses, with a reason that names the entry and what to change:
+
+- any entry with `allowLocalSockets` off;
+- an entry that is a path of `allowWrite` or the `commandHome`, or lies in one. A command could rename a directory around
+  it, and the next command would read the entry under the new name. The same holds for each symlink on the way to the entry,
+  which a command could point elsewhere;
+- an entry whose path, its symlinks resolved, has one of `*?[]{}\`: the CLI reads it as a pattern, so `notes[1]` hides
+  `notes1` and leaves the file `notes[1]` open. Name the directory it is in;
+- an entry that holds the CLI's own program, its symlinks resolved. The CLI starts itself again inside the sandbox of each
+  command, so no command would start. The standalone installer puts it in `~/.codex/packages`: with `~/.codex` in the list,
+  install the CLI elsewhere, or name what is beside `packages` instead, such as `~/.codex/auth.json`. **Known limit**: where
+  `command` is a script that starts a program elsewhere, as an npm install is, an entry that holds only that program is
+  not refused, and no command starts.
+
+An entry that goes during a turn can fail a command, as a [directory of a socket](#sockets-in-the-sandbox) can.
 
 ### The process namespace
 
@@ -383,7 +434,8 @@ the session bus, `tmux`, an editor or an ssh agent run commands or sign for the 
 - The Codex row names a hidden directory by its resolved path, and leaves out one that lies inside another hidden one,
   such as a login inside the Host home, because Codex starts no command with both
   ([seen](#seen-with-the-real-cli-1)). Where `allowWrite` or `commandHome` opens a directory between the two, the inner
-  one is named and stays hidden. A path that is itself hidden stays hidden when `allowWrite` or `commandHome` names it too.
+  one is named and stays hidden. **Known limit**: with one more writable directory around the outer hidden one, no command starts.
+  A path that is itself hidden stays hidden when `allowWrite` or `commandHome` names it too.
 - `allowNestedNamespaces` does not uncover what is hidden: in a user namespace of its own a command
   could not unmount, rebind or remount any of it (tried as below). Claude Code's documentation
   still says to rely on no restriction against a malicious command once it is on.
@@ -409,29 +461,9 @@ reference](https://code.claude.com/docs/en/settings-reference) and the strings o
 
 The tests of this repository listen on Unix sockets and loopback ports, start bubblewrap, write
 `/var/tmp` (`verification`) and, where the Check runner has its own sandbox off, write in `HOME`.
-This config opens that and no more:
+The [setup guide](../../docs/operations/setup.md#turn-the-sandbox-on-or-off) has the config that opens that.
 
-```yaml
-- id: claude-code
-  name: '@system/runtime/claude-code'
-  config:
-    sandbox: true
-    root: /tmp/sw
-    allowLocalSockets: true
-    allowNestedNamespaces: true
-    allowWrite: [/var/tmp]
-    commandHome: /home/me/system-worker
-- id: codex
-  name: '@system/runtime/codex'
-  config:
-    sandbox: true
-    root: /tmp/sw
-    allowLocalSockets: true
-    allowWrite: [/var/tmp]
-    commandHome: /home/me/system-worker
-```
-
-Each row keeps its `accounts` and other fields. Make the home once, under your own home and not
+Make the home that `commandHome` names once, under your own home and not
 under `/var/tmp`, where a test of `verification` finds it unhidden. Name a package store in it,
 and fill it, with the pinned pnpm, by one install in a checkout of this repository that has no
 `node_modules`:
@@ -459,7 +491,8 @@ HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
   leaves there, such as a changed package, runs in the next one's sandbox. Use it for nothing else.
 
 A real Claude Code 2.1.354 Worker on its own Host, under full machine load, 2026-12-22,
-with the options above, the default root and the CLI's own choice of temporary directory:
+with `sandbox: true`, `allowLocalSockets: true`, `allowNestedNamespaces: true`, `allowWrite: [/var/tmp]`,
+`commandHome`, the default root and the CLI's own choice of temporary directory:
 `corepack pnpm install --frozen-lockfile` used the named store, downloaded nothing and exited 0
 in 2 s; `node --test 'packages/*/tests/*.test.ts'` reported 374 pass, 0 fail and 1 skipped
 (the opt-in real-CLI test), in 363 s. Commands had the command home as `HOME` and no login
@@ -522,14 +555,24 @@ only.
 **What stays reachable.** Reading most of the disk, other projects included ([Known
 limits](#known-limits)), and without `allowLocalSockets` the [shared directory](#temporary-directories)
 of the Claude Code sessions; writing `/var/tmp` and the command home; a socket anywhere that is not
-hidden and that the operator may open, so name its directory in `denyRead` (the Codex row has no such field);
+hidden and that the operator may open, so name its directory in [`denyRead`](#paths-of-your-own-denyread);
 a socket created after the row scans the machine's sockets, one bound to a relative path, which does
 not say where it is, or one with a line break in its path, which the scan cannot read, can also
 escape that scan. The CLI itself
 and its Read and Edit tools are not in the sandbox.
 
-**Not tried with a real CLI**: a Codex turn under the permission profile that `allowLocalSockets` selects (its sandbox alone
-[was](#seen-with-the-real-cli-1)), `commandHome` and this repository's tests. Qualify them on a Host of its own before relying on them.
+Seen on a scratch Host, 2026-12-23, each with `allowLocalSockets` and `commandHome`. In every turn the probes of
+the Host home, the login, the home, `/etc`, `/opt` and the Docker sockets were refused:
+
+| CLI | Turns | What passed |
+| --- | --- | --- |
+| Codex CLI 0.171.0, the login inside the Host home, `root` under `/tmp` | `development` | An offline install, `codex.test.ts` (8 of 8) and the typecheck |
+| Claude Code 2.1.354, the settings of the setup guide | `development`, `review` and `investigate` | The install, the typecheck and the named tests; in the `development` turn the whole suite too (502 pass) |
+
+The whole suite does not pass in the Codex sandbox: 94 tests failed with a `root` in `/tmp`, where a store cannot sync
+its hidden parent directory, and 18 with one in `/var/tmp`, most of them for a path too long for a socket.
+
+**Not tried with a real CLI**: a `review` or an `investigate` turn of Codex. Its sandbox arguments do not depend on the step.
 
 ### Seen with the real CLI
 
@@ -606,7 +649,8 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 - The CLI's documentation says its sandbox is not a hard security boundary. Only
   Bash commands are sandboxed; the rules for the other tools match text.
 - Sandboxed commands can **read** most of the disk that is not denied: other
-  projects, other Attempts' worktrees, `~/.claude`. Put secrets in `denyRead`.
+  projects, other Attempts' worktrees, `~/.claude`. Put secrets in
+  [`denyRead`](#paths-of-your-own-denyread).
 - Without `allowLocalSockets`, a sandboxed Codex command can read the Host home.
 - The objects of the git directory stay writable.
 - A Codex Worker is still offered a personal skill from `.agents/skills` of the home
@@ -620,7 +664,8 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 
 Not verified: that the env file removes the token itself and not only a stand-in
 variable, the wording of a five-hour limit (the weekly one was seen),
-`allowedDomains` with a real domain in the real CLI, macOS.
+`allowedDomains` with a real domain in the real CLI (set in the runs of 2026-12-23, whose install passed from a
+filled store: no download was seen), macOS.
 
 ## The Codex row
 
@@ -665,8 +710,9 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | `timeoutMinutes` | `60` | The backstop for one Attempt. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. |
 | `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write` without network access, which also refuses every socket. |
+| `denyRead` | `[]` | Absolute paths its commands may not read, besides the Host home and the login. Needs the sandbox and `allowLocalSockets`: [Paths of your own](#paths-of-your-own-denyread). |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
-| `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. A permission profile takes the place of `-s`: it extends `:workspace` and denies the [directories of the machine's sockets](#sockets-in-the-sandbox), the Account's `home` and `/tmp`, naming only the outermost of them. |
+| `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. A permission profile takes the place of `-s`: it extends `:workspace` and denies the [directories of the machine's sockets](#sockets-in-the-sandbox), the Account's `home`, `denyRead` and `/tmp`, naming only the outermost of them. |
 | `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory: without it the Attempt fails and names `commandHome`. |
 | `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins, one Worker each. |
@@ -763,10 +809,15 @@ profile of `allowLocalSockets`, bubblewrap messages as printed, 2026-12-23:
 - With the arguments the row builds for a login inside the Host home, a command starts, reads neither
   `.credentials.yaml` of that home nor `auth.json` of the login, cannot list `/tmp` or write the home, and writes its working
   directory.
+- A denied file is there without its content, "Permission denied", and so is a denied socket: `connect` is refused.
+- A denied directory that holds the CLI's program: `bwrap: execvp <program>: Permission denied`, and no command starts, also
+  with the program or its directory named `read`.
+- A denied file in a directory inside a writable one: `mv` of that directory works, and the next command reads the file under
+  the new name.
 - A denied directory inside a writable one inside a denied one: the command starts, the writable one is open and the inner
   denied one is not. `/tmp` named writable beside a denied `:slash_tmp` stays denied.
 
-`real-cli.test.ts` repeats the third and the first half of the fourth. It shows the row only the socket the test itself holds, not
+`real-cli.test.ts` repeats the third and the first half of the last, and a `denyRead` of each kind of entry, with the login, a stand-in, as `CODEX_HOME`, as in a turn. It shows the row only the socket the test itself holds, not
 those of the machine's other programs, so the limit in the second cannot decide its result.
 
 What a Worker starts with, `codex-cli 0.171.0`, `--model gpt-6-luna`, the sandbox off,
@@ -811,6 +862,32 @@ hides its environment from its own user is not seen and never keeps an Attempt
 unconfirmed. Where the processes cannot be listed at all, the answer is false and
 the controller retains ownership and retries.
 
+Once no process is left, `settleIn` (`src/index.ts`, for both Runtimes) deals with the files
+of the Attempt, by the name the Runtime gives its directory, `<root>/<attempt>`; it never
+looks through the root:
+
+1. **Keep.** The worktree of a change step is captured as one commit on the base and kept
+   under `refs/system/attempts/<attempt>`; a cancelled Attempt's change is kept there
+   too. A Host that stops before it has recorded the change finds it there at the next
+   start. A text step keeps nothing, and an unchanged worktree gives no change.
+2. **Remove.** The worktree, its registration in the repository and the Attempt's directory.
+   This happens also when nothing could be kept.
+
+Each of the two has 30 seconds (`LOST_LIMIT_MS`), because the Attempt holds its Slot
+meanwhile: a capture reads what the Worker changed, which takes seconds even in a large
+repository on a busy machine, and more is a hang. Nothing here makes the answer false. A
+change that could not be kept is a `reason`, `nothing was kept: <why>`:
+
+- the capture failed or took longer than its limit;
+- the directory was gone;
+- the worktree was not whole: the file `turn` in the Attempt's directory is there only from the
+  end of the checkout to the start of the removal, and without it missing files would read
+  as deleted ones;
+- `work` is a directory that is not a worktree of the Work's repository. It is left alone.
+
+Files that could not be removed are named in the Host's standard error, and nothing looks for them again.
+So are those under an earlier `root`, when the row's `root` was changed while the Host was down:
+their Attempt reads as one whose directory was gone.
 
 The Codex Worker's `login` is the resolved login directory. Claude Code uses the
 credential name for a configured Account and `claude-code/operator` for the
