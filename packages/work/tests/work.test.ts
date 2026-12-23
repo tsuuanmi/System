@@ -3850,7 +3850,9 @@ test('research asks by default one report for each provider at once, each from a
   seen.worker.length = 0
   const failed = await finished((await work.submit({ workflow: 'research', task: { ...question, title: 'Another question' } })).work)
   assert.equal(failed.status, 'failed', 'one report is fewer than the pool needs')
-  assert.match(failed.reason!, /^step reports-\d\.report failed: .+; the pool reports needs 2 reports and has 1$/)
+  // Which lane has no Worker left decides whether the citations step of the one that wrote its report still ran.
+  const whole = lanes.filter(lane => failed.steps.filter(step => step.id.startsWith(`${lane}.`)).every(step => step.state === 'succeeded')).length
+  assert.match(failed.reason!, new RegExp(`^step reports-\\d\\.report failed: .+; the pool reports needs 2 reports and has ${whole}$`))
   assert.deepEqual(failed.steps.filter(step => step.id.endsWith('.report')).map(step => step.state).sort(), ['failed', 'failed', 'succeeded'], 'the Work ends once the reports still running have ended')
   const left = failed.steps.find(step => step.id.endsWith('.report') && step.reason)!
   assert.match(left.reason!, /no Worker is left for research\.investigate: pages-c\/1 \((?:out of quota|over the 80% ceiling(?: until [^)]+)?)\), pages-a\/1 \(asked by reports-\d\.report\), pages-a\/2 \([^)]+\), pages-b\/1 \(asked by reports-\d\.report\)/)

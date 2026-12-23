@@ -151,6 +151,33 @@ test('parameters that do not fit the contract never reach the handler', async (t
   await call(path, 'host.status', {})
 })
 
+test('a request line over 1 MiB is refused as invalid_params however it is cut, and neither it nor what follows it runs', async (t) => {
+  const seen: unknown[] = []
+  const path = await host(t, handlers(seen))
+  const params = (goal: string) => ({ repository: '/repo', task: { title: 'Long', goal } })
+  const line = (goal: string) => JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'work.submit', params: params(goal) })
+  const MiB = 1024 * 1024
+  const over = (bytes: number) => 'x'.repeat(MiB + bytes - line('').length)
+  // One byte over, the newline comes with the byte that is too many; 40,000 over, in a later chunk.
+  for (const bytes of [1, 40_000]) {
+    await assert.rejects(request(path, 'work.submit', params(over(bytes))), (error: unknown) => code('invalid_params')(error) && /longer than 1 MiB/.test((error as Error).message), `${bytes} over`)
+    for (const cut of [0, 1000, MiB + bytes]) {
+      const sent = `${line(over(bytes))}\n${line('short')}\n`
+      const replies = await new Promise<string>((resolve, reject) => {
+        const socket = connect(path)
+        let text = ''
+        socket.setEncoding('utf8').on('data', (chunk: string) => { text += chunk }).on('error', reject).on('close', () => resolve(text))
+        socket.write(sent.slice(0, cut), () => setImmediate(() => socket.write(sent.slice(cut))))
+      })
+      assert.deepEqual(replies.trim().split('\n').map((reply) => JSON.parse(reply).error?.code), [-32602], `${bytes} over, cut at ${cut}`)
+    }
+  }
+  await call(path, 'host.status', {})
+  assert.deepEqual(seen, [])
+  await request(path, 'work.submit', params(over(0)))
+  assert.equal(seen.length, 1, 'a line of 1 MiB runs')
+})
+
 test('an unexpected error while a request is answered is written to stderr, closes only that connection and leaves the Host serving', async (t) => {
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))

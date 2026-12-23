@@ -216,7 +216,9 @@ it reports none. A 5xx status (529 is the Claude API's "overloaded") ends it wit
 **Quota.** Every run of the CLI prints one `rate_limit_event` line with the share
 used of each of the Account's windows (`five_hour`, `seven_day`) and when each
 resets. The Worker returns the last one as the Quota reading of the result, on a
-succeeded and on a failed Attempt; a line of another shape gives no reading. A
+succeeded and on a failed Attempt; a line of another shape gives no reading. Its
+`observedAt` is the latest `timestamp` of an event printed before that line, else
+the start of the run, so it is never later than the line itself. A
 window that is `rejected` and gives no share is full. The Worker of an Account
 also answers `quota`: one small run of the CLI (the prompt `Reply with the single
 word: ok`, no tools, no session kept) at the Account's economy model, else its

@@ -254,11 +254,14 @@ test('a synthesis whose quotations step fails is asked once more, and only once'
   ]), '/w/pooled.yml'), () => ['a/1', 'b/1'].map(account => ({ account, provider: account.split('/')[0]! })), 2) })
   const resting: Later[] = [{ type: 'dispatched', at, step: 'lanes-1.quotes', attempt: 'w.lanes-1.quotes.2', worker: 'q/1' }, { type: 'observed', at, step: 'lanes-1.quotes', attempt: 'w.lanes-1.quotes.2', status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' }]
   const failedOnce = [...['lanes-1.report', 'lanes-2.report', 'lanes-2.quotes'].flatMap((step) => ran(step, 1, `${step}/1`)), ...ran('lanes-1.quotes', 1, 'q/1', 'failed'), ...ran('lanes-1.report', 2, 'a/1'), ...resting]
-  const moves = (min: number, ...events: Later[]) => nextMoves(fold({ id: 'w', events: [pooled(min), ...failedOnce, ...events] })).map((move) => move.kind === 'worker' ? { step: move.step, tried: move.tried } : move)
+  const movesOf = (min: number, events: Later[]) => nextMoves(fold({ id: 'w', events: [pooled(min), ...events] })).map((move) => move.kind === 'worker' ? { step: move.step, tried: move.tried } : move)
+  const moves = (min: number, ...events: Later[]) => movesOf(min, [...failedOnce, ...events])
   assert.deepEqual(moves(1), [{ step: 'lanes-1.quotes', tried: ['q/1'] }])
   const abandoned: Later = { type: 'abandoned', at, step: 'lanes-1.quotes', reason: 'no Worker is left' }
   assert.deepEqual(moves(1, abandoned), [{ step: 'end', tried: [] }])
   assert.deepEqual(moves(2, abandoned), [{ kind: 'finish', status: 'failed', reason: 'step lanes-1.quotes failed: no Worker is left; the pool lanes needs 2 reports and has 1' }])
+  // A report whose check has not run is not one the pool has.
+  assert.deepEqual(movesOf(2, [...ran('lanes-1.report', 1, 'a/1', 'failed'), ...ran('lanes-2.report', 1, 'b/1')]), [{ kind: 'finish', status: 'failed', reason: `${failedWith('lanes-1.report', 1).reason}; the pool lanes needs 2 reports and has 0` }])
 
   // A step that reads nothing has no text to ask for again.
   const alone = workflowSchema.parse({ id: 'quote', version: 1, steps: [{ id: 'quotations', kind: 'worker', capability: 'citations.quote', produces: 'text' }] })

@@ -14,9 +14,9 @@ export type Patches = NonNullable<ReturnType<typeof loadOptionalPatches>>
 type Settings = NonNullable<Result<'host.status'>['settings']>
 interface Row { id: string; config?: unknown; group?: boolean; [key: string]: unknown }
 
-/** The rows the Profile and these patches make, by id, with `!!js` expressions left unevaluated. */
-export function composition(profile: string, patches: Patches): Map<string, Row> {
-  const yaml = renderConfigDump('host', profile, [{ label: 'settings', patches }])
+/** The rows the Profile and these patches make, by id, with `!!js` expressions left unevaluated. `warn` is told of each patch that reaches no row; without it stderr is. */
+export function composition(profile: string, patches: Patches, warn?: (line: string) => void): Map<string, Row> {
+  const yaml = renderConfigDump('host', profile, [{ label: 'settings', patches }], warn)
   const rows = parse(yaml, { customTags: [{ tag: 'tag:yaml.org,2002:js', resolve: (value: string) => ({ __jsExpr: value }) }] }) as Row[]
   const result = new Map<string, Row>()
   function visit(rows: Row[]) {
@@ -116,7 +116,11 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       if (!settled || (inspected && contents === seen)) return
       inspected = true
       seen = contents
-      const desired = composition(profile, loadPatches(path, contents))
+      const refused: string[] = []
+      const desired = composition(profile, loadPatches(path, contents), (line) => {
+        process.stderr.write(`${line}\n`)
+        refused.push(message(line.replace('host: [settings] ', '')))
+      })
       const pendingRestart: string[] = []
       for (const id of new Set([...initial.keys(), ...desired.keys()])) {
         const before = initial.get(id)
@@ -126,7 +130,6 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
         if (!isDeepStrictEqual(compared(before), compared(after))) pendingRestart.push(id)
       }
       state = { ...state, pendingRestart }
-      const refused: string[] = []
       for (const [id, row] of desired) {
         if (!appliesLive(row) || pendingRestart.includes(id)) continue
         if (!unknown.has(id) && isDeepStrictEqual(applied.has(id) ? applied.get(id) : initial.get(id)!.config, row.config)) continue
@@ -138,6 +141,8 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       }
       state = { pendingRestart, ...(refused.length === 0 ? {} : { reason: `cordis.patch.yml: ${refused.join('; ')}` }) }
     } catch (error) {
+      // Nothing of the file was applied, so it is read again even when it comes back as it was.
+      inspected = false
       state = { ...state, reason: `cordis.patch.yml: settings refused: ${message(error)}` }
     }
   }

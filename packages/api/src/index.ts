@@ -649,7 +649,7 @@ export const operations = {
       .object({
         artifact: id.describe('The Artifact ID, as a Work names it.'),
         offset: count.default(0).describe('The byte to start from.'),
-        maxBytes: z.number().int().min(1).max(262144).default(65536).describe('The most bytes to return.'),
+        maxBytes: z.number().int().min(1).max(262144).default(65536).describe('The most bytes to return, or one whole character where that is longer.'),
       })
       .strict(),
     result: z

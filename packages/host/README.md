@@ -225,8 +225,10 @@ row are alike:
 Each live row is validated by its own rules, then replaced through DSH's
 `reconcileProfilePatches` with every other row left as it is. A row that refuses its
 edit goes on with the config it has, and the other rows of the same file still apply.
-`settings.reason` names each refused row and the fault until the file is fixed. A file
-that cannot be read as patches changes nothing; when it does not parse, the reason gives
+`settings.reason` names each refused row and the fault until the file is fixed, and each
+patch that reaches no row, such as one for a row that does not exist. A file
+that cannot be read or does not parse changes nothing, and the reason goes once it
+can be read, even with its contents unchanged. When it does not parse, the reason gives
 the kind, line and column of the error and none of the file's text. Any other reason can
 repeat a key or a value of the file, with `<email>` in place of an email, because every
 client reads it, the [read-only mode](../mcp/README.md#read-only-mode) included. As at a boot, a credential name that
