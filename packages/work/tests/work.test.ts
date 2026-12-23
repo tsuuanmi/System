@@ -1782,6 +1782,17 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   assert.deepEqual(await end(1, { status: 'succeeded', quota: reading(5) }), ['headroom'])
   remove()
 
+  // Where no return is known, an older reading is the best there is.
+  remove = add('older/1', { concurrency: 2 })
+  end = await together('older/1', 2)
+  const high = reading(90, 300)
+  minutes(1)
+  assert.deepEqual(await end(0, { unavailable: 'overloaded' }), ['resting', 10])
+  await end(1, { status: 'succeeded', quota: high })
+  minutes(10)
+  assert.deepEqual(marked('older/1'), ['over', 289])
+  remove()
+
   // An Account that can be asked is asked every thirty minutes of a rest after quota, and a reading with room ends the
   // rest, not the row of failures.
   let asked = 0

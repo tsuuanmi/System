@@ -458,15 +458,20 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   /** Take in what an Attempt or a question found. `read` is when its reading was taken: for a question, at the latest when it was asked. */
   const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }, read = begun.at): void => {
-    // A reading taken before the last failure says nothing newer than it: the rest and what is known stay as they are.
-    if (found.unavailable === undefined && found.quota !== undefined && read < (rests.get(ref)?.began ?? 0)) return
     const at = Date.now()
     const before = known.get(ref)?.reading
+    const full = (one: Quota | undefined) => countingWindows(one, at).filter((window) => window.percentUsed >= ceiling)
+    const returns = (one: Quota | undefined) => full(one).some((window) => window.resetsAt !== undefined)
+    // A reading taken before the last failure does not replace one that names a return. A quota failure settles that below.
+    const failed = rests.get(ref)
+    if (found.quota !== undefined && found.unavailable !== 'quota' && found.unavailable !== 'signed-out' && failed !== undefined && failed.state !== 'signed-out' && read < failed.began && returns(before)) {
+      if (found.unavailable === undefined) return
+      found = { unavailable: found.unavailable }
+    }
     // The reading of a login that was refused says nothing of the one that comes after it.
     let reading = found.quota ?? (found.unavailable === 'signed-out' ? undefined : before)
     if (ofAccount(found.unavailable)) {
-      const full = (one: Quota | undefined) => countingWindows(one, at).filter((window) => window.percentUsed >= ceiling)
-      const names = (one: Quota | undefined) => found.unavailable === 'quota' && full(one).some((window) => window.resetsAt !== undefined)
+      const names = (one: Quota | undefined) => found.unavailable === 'quota' && returns(one)
       // An answer that names no return does not end one that is known.
       if (!names(reading) && names(before)) reading = before
       const named = names(reading)
