@@ -533,17 +533,17 @@ test('brainstorm and research Works store their final texts and supply the earli
     assert.deepEqual(done.steps.map(step => step.attempts.map(attempt => attempt.status)), steps.map(() => ['succeeded']))
     assert.deepEqual([done.repository, done.project, done.memory, done.candidate, done.check, done.integration], [undefined, undefined, undefined, undefined, undefined, { state: 'none' }])
     const finalText = (await client.call('artifact_read', { artifact: done.result! })).structuredContent.text
-    assert.ok(finalText.startsWith(`Combined report.\n${quotation}`), finalText)
-    assert.match(finalText, /Citation check \(citations, version 5\).*: no verdict\n1 quotations: 0 found, 0 not found, 1 not opened, 0 without a source\./)
-    assert.ok(finalText.includes(`- not opened: ${address} (not public)`))
+    assert.ok(finalText.startsWith('Left out: a statement, as it rests on a quotation no citation check found.\n\n---\n'), finalText)
+    assert.match(finalText, /Citation check \(citations, version 5\).*: no verdict\n0 quotations: 0 found, 0 not found, 0 not opened, 0 without a source\./)
     assert.match(finalText, /words are on the page, not that the report's claim follows from them\.$/)
-    assert.equal(done.steps.at(-1)!.attempts[0]!.worker, 'citations/gate')
+    assert.equal(done.steps.at(-1)!.attempts[0]!.worker, 'citations/note')
     const prompt = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'synthesis')!.attempts[0]!.prompt! })).text
     const [first, second] = ['reports-1.report', 'reports-2.report'].map(id => done.steps.find(step => step.id === id)!.attempts[0]!.worker!)
     assert.deepEqual([first, second].sort(), ['claude-code/1', 'codex/1'])
     assert.ok(prompt.includes(`Text of step ${first}.citations:\nFirst report with sources.`) && prompt.includes(`Text of step ${second}.citations:\nSecond report with sources.`), prompt)
     assert.ok(prompt.includes(`Citation check (citations, version 5) of step ${first}.report,`), 'the labels of a report name who wrote it')
     assert.equal(prompt.match(/Citation check \(citations, version 5\)/g)?.length, 2)
+    assert.equal(prompt.split(`- not opened: ${address} (not public)`).length, 3, 'each report was checked')
     const lane = (await call(socketPath(home), 'artifact.read', { artifact: done.steps.find(step => step.id === 'reports-2.report')!.attempts[0]!.prompt! })).text
     for (const text of [prompt, lane]) {
       assert.ok(text.includes('decides:\nWhether to adopt the first course.') && text.includes('evidence:\nA quoted page that states the cost.'))
