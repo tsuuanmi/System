@@ -126,8 +126,11 @@ const installs = (m: Machine) => readFileSync(join(m.home, 'corepack.log'), 'utf
 
 test('one command installs a serving Host; run again it downloads, updates and restarts nothing, and leaves a stopped Host stopped', { timeout: 300_000 }, async (t) => {
   const m = machine(t)
+  // Says so if the unit file is there at the moment linger is asked for.
+  m.standIn('loginctl', `case "$*" in *show-user*) echo yes ;; *enable-linger*) [ ! -e '${unitFile(m)}' ] || echo 'unit before linger' >&2 ;; esac`)
   const run = await install(m)
   assert.equal(run.status, 0, run.stderr)
+  assert.doesNotMatch(run.stderr, /unit before linger/)
   assert.equal(current(m), `releases/${m.first}`)
   const unit = readFileSync(unitFile(m), 'utf8')
   assert.match(unit, /ExecStart=.*" serve\n/)
@@ -145,12 +148,13 @@ test('one command installs a serving Host; run again it downloads, updates and r
 
   writeFileSync(unitFile(m), `${unit}# the person's line\n`)
   const served = readFileSync(join(m.home, 'host.pid'), 'utf8')
-  commit(m.origin)
+  const newer = commit(m.origin)
   // The install is complete and its launcher names its own Node: there is nothing to fetch.
   rmSync(join(m.home, 'node'), { recursive: true })
   writeFileSync(join(m.home, 'bin', 'system'), launcherText(m.home, process.execPath))
-  const again = await install(m)
+  const again = await install(m, ['--to', newer])
   assert.equal(again.status, 0, again.stderr)
+  assert.ok(again.stderr.includes(`--to ${newer} is ignored: to move this install, run system update --to ${newer}\n`), again.stderr)
   assert.doesNotMatch(again.stderr, asked)
   assert.doesNotMatch(again.stdout, /log out/)
   assert.doesNotMatch(m.called(), /^curl/m)
@@ -217,12 +221,28 @@ test('a run after one that ended between the release and the launcher writes the
   // A home whose path a shell and a unit file both have to quote.
   const m = machine(t, { at: 'a 100% home' })
   // The git the Check runs with: an update of a release that is there needs a newer one than /usr/bin may hold.
-  symlinkSync(spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim(), join(m.bin, 'git'))
+  const realGit = spawnSync('/bin/sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  symlinkSync(realGit, join(m.bin, 'git'))
   writeFileSync(join(m.home, 'no-unit'), '')
   await install(m)
   rmSync(launcher(m))
   rmSync(join(m.home, 'no-unit'))
   commit(m.origin)
+
+  // With a git too old for that update it says so, and neither runs the update nor names its command.
+  rmSync(join(m.bin, 'git'))
+  m.standIn('git', `[ "$1" != --version ] || { echo 'git version 2.25.1'; exit 0; }\nexec '${realGit}' "$@"`)
+  for (const store of [true, false]) {
+    if (store) writeFileSync(join(m.home, 'state.sqlite'), 'store')
+    const old = await install(m)
+    assert.equal(old.status, 1, old.stderr)
+    assert.match(old.stderr, /needs git 2\.31 or later, and this is git 2\.25\.1/)
+    assert.doesNotMatch(old.stderr, /^PATH=/m)
+    assert.equal(existsSync(launcher(m)), false)
+    rmSync(join(m.home, 'state.sqlite'), { force: true })
+  }
+  rmSync(join(m.bin, 'git'))
+  symlinkSync(realGit, join(m.bin, 'git'))
 
   // With a store it runs nothing and names the command, which works in a shell that has no corepack.
   symlinkSync(join(fixtures, 'corepack'), join(m.home, 'node', `v${NODE_VERSION}`, 'bin', 'corepack'))
@@ -248,7 +268,10 @@ test('a run after one that ended between the release and the launcher writes the
   assert.equal(current(m), `releases/${m.first}`)
   assert.ok(existsSync(launcher(m)))
 
-  // The unit it wrote is known again as this home's, whatever its quoting.
+  // The unit it wrote is known again as this home's, whatever its quoting, also when the home is reached through a
+  // symlink and the unit names the real path.
+  m.env.SYSTEM_HOME = join(m.dir, 'linked')
+  symlinkSync(m.home, m.env.SYSTEM_HOME)
   const again = await install(m)
   assert.equal(again.status, 0, again.stderr)
 })
@@ -280,9 +303,14 @@ test('a clone that was cut short is made again', { timeout: 300_000 }, async (t)
   const m = machine(t)
   mkdirSync(join(m.home, 'source'))
   git(join(m.home, 'source'), 'init', '--quiet')
+  writeFileSync(join(m.home, 'source', 'theirs'), "the person's work\n")
   const run = await install(m)
   assert.equal(run.status, 0, run.stderr)
   assert.equal(current(m), `releases/${m.first}`)
+  const [aside, ...more] = readdirSync(m.home).filter((name) => /^source\.set-aside-\d{8}T\d{6}Z$/.test(name))
+  assert.ok(aside && more.length === 0, readdirSync(m.home).join(' '))
+  assert.equal(readFileSync(join(m.home, aside, 'theirs'), 'utf8'), "the person's work\n")
+  assert.ok(run.stderr.includes(`${join(m.home, 'source')} has no origin/main, so it was renamed to ${join(m.home, aside)}\n`), run.stderr)
 })
 
 test('Darwin, root and a store without an install are refused, and HOME stays as it was', async (t) => {
@@ -347,6 +375,8 @@ test('on a terminal the sudo commands run after y, and after no other answer', {
   }
   const yes = await onTerminal(m, 'y', m.text)
   assert.match(yes.output, /still cannot make a process namespace/)
+  assert.match(yes.output, /\/etc\/apparmor\.d\/system-bwrap was written[^]*sudo apparmor_parser -R \/etc\/apparmor\.d\/system-bwrap && sudo rm \/etc\/apparmor\.d\/system-bwrap/)
+  assert.doesNotMatch(yes.output, /when-something-fails/)
   assert.deepEqual(m.called().match(/^sudo .*$/gm)?.sort(), ['sudo apparmor_parser -r /etc/apparmor.d/system-bwrap', 'sudo tee /etc/apparmor.d/system-bwrap'])
 })
 

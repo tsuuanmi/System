@@ -95,7 +95,7 @@ need_packages() {
   say "with an AppArmor profile, any program of this machine can then make user namespaces through /usr/bin/bwrap, which the restriction otherwise prevents."
   as_root "printf '%s\\n' 'abi <abi/4.0>,' 'include <tunables/global>' 'profile system-bwrap /usr/bin/bwrap flags=(unconfined) {' '  userns,' '}' | sudo tee /etc/apparmor.d/system-bwrap >/dev/null" \
     "sudo apparmor_parser -r /etc/apparmor.d/system-bwrap"
-  why=$(namespace_works 2>&1) || die "bubblewrap still cannot make a process namespace (${why:-it exited with an error}); see $SETUP#when-something-fails."
+  why=$(namespace_works 2>&1) || die "bubblewrap still cannot make a process namespace (${why:-it exited with an error}). /etc/apparmor.d/system-bwrap was written; to remove it: sudo apparmor_parser -R /etc/apparmor.d/system-bwrap && sudo rm /etc/apparmor.d/system-bwrap"
 }
 
 # The Host's own Node, unpacked beside its place and renamed, so no half of one is ever used.
@@ -123,12 +123,24 @@ launcher_node() {
   NODE=$node
 }
 
+# An update of a release that is there asks git for `rev-parse --path-format`.
+need_git_for_update() {
+  local version major minor
+  read -r _ _ version _ < <(git --version)
+  major=${version%%.*}
+  minor=${version#*.}
+  minor=${minor%%.*}
+  ((major > 2 || (major == 2 && minor >= 31))) ||
+    die "$HOME_DIR/bin/system is missing, and writing it needs git 2.31 or later, and this is git $version: install a newer git and run this again."
+}
+
 # A run cut between the release and the launcher. Only an update writes the launcher: it is run to the commit current
 # names. With a store a Host has run here, so the command is left to the person.
 repair_launcher() {
   local commit update=$HOME_DIR/current/packages/host/bin/host.ts
   commit=$(readlink "$HOME_DIR/current")
   commit=${commit##*/}
+  need_git_for_update
   [[ ! -e $HOME_DIR/state.sqlite ]] || die "$HOME_DIR/bin/system is missing. Write it with this command, then run this again:
 $(printf 'PATH=%q:"$PATH" SYSTEM_HOME=%q %q %q update --to %q' "${NODE%/*}" "$HOME_DIR" "$NODE" "$update" "$commit")"
   "$NODE" "$update" update --to "$commit" </dev/null >&2
@@ -136,10 +148,18 @@ $(printf 'PATH=%q:"$PATH" SYSTEM_HOME=%q %q %q update --to %q' "${NODE%/*}" "$HO
 
 # Step 5: the first update, run from a clone that is removed again. It finds the origin itself.
 install_release() {
-  local clone args=()
+  local clone aside free n=1 args=()
   [[ -z $TO ]] || args=(--to "$TO")
   # A clone that was cut short has no origin/main, and the update would not clone again.
-  git --git-dir="$HOME_DIR/source/.git" rev-parse --verify --quiet 'origin/main^{commit}' >/dev/null 2>&1 || rm -rf -- "$HOME_DIR/source"
+  # It may be a person's own directory, so it is renamed to a free name and kept.
+  if [[ -e $HOME_DIR/source || -L $HOME_DIR/source ]] &&
+    ! git --git-dir="$HOME_DIR/source/.git" rev-parse --verify --quiet 'origin/main^{commit}' >/dev/null 2>&1; then
+    aside=$HOME_DIR/source.set-aside-$(date -u +%Y%m%dT%H%M%SZ)
+    free=$aside
+    while [[ -e $free || -L $free ]]; do n=$((n + 1)); free=$aside-$n; done
+    mv -- "$HOME_DIR/source" "$free"
+    say "$HOME_DIR/source has no origin/main, so it was renamed to $free"
+  fi
   clone=$(mktemp -d)
   TEMPORARY+=("$clone")
   git clone --quiet --depth 1 "$REPOSITORY" "$clone/System" </dev/null
@@ -197,7 +217,7 @@ Do not run these if the Host was moved to another machine: two Hosts would then 
 # Step 7: the service. A unit that is there means enable, start and reload nothing: its Host may have been stopped
 # on purpose. Else linger, then the unit file, written last so that a run cut short before it is finished by the next.
 start_unit() {
-  local unit=$HOME/.config/systemd/user/system-host.service path=$PATH user
+  local unit=$HOME/.config/systemd/user/system-host.service path=$PATH user new
   user=$(id -un)
   LINGER_OFF=''
   if [[ -n $UNIT ]]; then
@@ -214,9 +234,11 @@ Do not run that if the Host was moved to another machine: two Hosts would then r
   fi
   [[ :$path: == *":$HOME/.local/bin:"* ]] || path=$path:$HOME/.local/bin
   mkdir -p "${unit%/*}"
-  TEMPORARY+=("$unit.$$")
-  PATH=$path "$HOME_DIR/bin/system" unit >"$unit.$$"
-  mv "$unit.$$" "$unit"
+  new=$(mktemp "$unit.XXXXXX")
+  TEMPORARY+=("$new")
+  chmod =rw "$new" # as the umask has it, not mktemp's 600
+  PATH=$path "$HOME_DIR/bin/system" unit >"$new"
+  mv "$new" "$unit"
   systemctl --user daemon-reload
   systemctl --user enable --now system-host
 }
@@ -275,6 +297,7 @@ main() {
   if [[ -e $HOME_DIR/current || -L $HOME_DIR/current ]]; then
     installed=1
     say "an install is in $HOME_DIR; it is not updated here (system update does that)."
+    [[ -z $TO ]] || say "--to $TO is ignored: to move this install, run system update --to $TO"
   elif [[ -e $HOME_DIR/state.sqlite ]]; then
     die "$HOME_DIR holds a state.sqlite and no install, so its store belongs to a Host installed another way: see $SETUP#install-the-host."
   fi
