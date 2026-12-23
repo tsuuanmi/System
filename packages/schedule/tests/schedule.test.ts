@@ -542,7 +542,11 @@ test('a due time that fired nothing for another reason is recorded too', async t
   assert.match((await question.row.history(day))[0]!.gaps[0]!.message, /YAML map/)
 
   // A fault of the parser is told by kind and place: its own message quotes the file.
-  for (const [contents, fault] of [['contact: "ann@example.com" x\n', 'UNEXPECTED_TOKEN at line 1, column 28'], ['title: a\nto: *ann@example.com\n', 'ReferenceError at line 2, column 5']] as const) {
+  const warned: string[] = []
+  const warn = ({ message }: Error) => { warned.push(message) }
+  process.on('warning', warn)
+  t.after(() => { process.off('warning', warn) })
+  for (const [contents, fault] of [['contact: "ann@example.com" x\n', 'UNEXPECTED_TOKEN at line 1, column 28'], ['title: a\nto: *ann@example.com\n', 'ReferenceError at line 2, column 5'], ['? [ann@example.com]\n: 1\nto: *nobody\n', 'ReferenceError at line 3, column 5']] as const) {
     const unparsed = await started()
     const path = join(unparsed.h.questions, 'a.yml')
     writeFileSync(path, contents)
@@ -550,6 +554,8 @@ test('a due time that fired nothing for another reason is recorded too', async t
     assert.equal(unparsed.row.status()[0]!.reason, `${path}: ${fault}`)
     assert.equal((await unparsed.row.history(day))[0]!.gaps[0]!.message, `The due time ${utc('03')} admitted no Work: ${path}: ${fault}`)
   }
+  await new Promise(setImmediate)
+  assert.deepEqual(warned, [], 'the parser prints none of it either')
 
   const refused = await started()
   refused.h.answer(() => { throw new ApiError('refused', 'not admitted') })
@@ -755,7 +761,7 @@ test('the due times are unknown with the reason, never 0, where the state, its s
     writeFileSync(h.state, contents)
     for (const schedules of [[threeHourly], []]) {
       const [entry] = await createSchedules({ schedules }, h.io).history(day)
-      assert.equal(entry!.unknown, `${h.state}: ${fault}`)
+      assert.deepEqual([entry!.unknown, entry!.due, entry!.unreported], [`${h.state}: ${fault}`, undefined, undefined])
     }
   }
   rmSync(join(h.home, 'schedules'), { recursive: true })

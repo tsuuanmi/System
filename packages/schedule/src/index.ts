@@ -105,7 +105,7 @@ function readQuestion(path: string): unknown {
   const lines = new LineCounter()
   let document: Document.Parsed | undefined
   try {
-    document = parseDocument(contents, { lineCounter: lines })
+    document = parseDocument(contents, { lineCounter: lines, logLevel: 'error' })
     if (document.errors[0]) throw document.errors[0]
     return document.toJS()
   } catch (error) {
