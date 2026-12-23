@@ -21,7 +21,7 @@ service, which holds the token of each Account; and on
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out or a Codex overload from any other failure. |
-| `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, without a login, where it is installed. |
+| `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, with a stand-in login, where it is installed. |
 
 ## The Attempt
 
@@ -394,7 +394,8 @@ the session bus, `tmux`, an editor or an ssh agent run commands or sign for the 
 - The Codex row names a hidden directory by its resolved path, and leaves out one that lies inside another hidden one,
   such as a login inside the Host home, because Codex starts no command with both
   ([seen](#seen-with-the-real-cli-1)). Where `allowWrite` or `commandHome` opens a directory between the two, the inner
-  one is named and stays hidden. A path that is itself hidden stays hidden when `allowWrite` or `commandHome` names it too.
+  one is named and stays hidden. **Known limit**: with one more writable directory around the outer hidden one, no command starts.
+  A path that is itself hidden stays hidden when `allowWrite` or `commandHome` names it too.
 - `allowNestedNamespaces` does not uncover what is hidden: in a user namespace of its own a command
   could not unmount, rebind or remount any of it (tried as below). Claude Code's documentation
   still says to rely on no restriction against a malicious command once it is on.
@@ -769,7 +770,7 @@ profile of `allowLocalSockets`, bubblewrap messages as printed, 2026-12-23:
 - A denied directory inside a writable one inside a denied one: the command starts, the writable one is open and the inner
   denied one is not. `/tmp` named writable beside a denied `:slash_tmp` stays denied.
 
-`real-cli.test.ts` repeats the third and the first half of the fourth. It shows the row only the socket the test itself holds, not
+`real-cli.test.ts` repeats the third and the first half of the fourth, with the login, a stand-in, as `CODEX_HOME`, as in a turn. It shows the row only the socket the test itself holds, not
 those of the machine's other programs, so the limit in the second cannot decide its result.
 
 What a Worker starts with, `codex-cli 0.171.0`, `--model gpt-6-luna`, the sandbox off,
