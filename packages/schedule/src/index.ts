@@ -566,7 +566,10 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
 /** Read only systemd's UTC times, never the machine's local abbreviation. */
 export function parseTimes(output: string): string[] {
   if (/Failed to parse calendar specification/.test(output)) throw new Error(output.trim())
-  const found = [...output.matchAll(/(?:Next elapse:|Iter(?:\.|ation) #\d+:|\(in UTC\):)\s+\w+ (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC(?:\s|$)/g)]
+  // Where the zone is UTC, systemd prints no `(in UTC):` line and names the zone UTC or GMT. London in winter ends its
+  // local lines in GMT too, so an `(in UTC):` line leaves only such lines to count.
+  const label = output.includes('(in UTC):') ? String.raw`\(in UTC\):` : String.raw`Next elapse:|Iter(?:\.|ation) #\d+:`
+  const found = [...output.matchAll(new RegExp(String.raw`(?:${label})\s+\w+ (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) (?:UTC|GMT)(?:\s|$)`, 'g'))]
   if (!found.length && !/Next elapse:\s*never/.test(output)) throw new Error('systemd-analyze calendar gave no next UTC time')
   return found.map(([, date, clock]) => {
     const time = new Date(`${date}T${clock}Z`)

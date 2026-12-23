@@ -48,6 +48,14 @@ test('calendar output of systemd is read in UTC, including a UTC-only line and b
   // From systemd 253 on a later time is named `Iteration #2:`. In UTC no `(in UTC):` line says it again.
   assert.deepEqual(parseTimes('    Next elapse: Mon 2026-12-21 10:00:00 UTC\n       From now: 1 day left\n   Iteration #2: Mon 2026-12-21 11:00:00 UTC\n       From now: 1 day left\n'),
     ['2026-12-21T10:00:00.000Z', '2026-12-21T11:00:00.000Z'])
+  // A zone that is UTC under the name GMT has no `(in UTC):` line either.
+  for (const later of ['Iter. #2:', 'Iteration #2:']) {
+    assert.deepEqual(parseTimes(`    Next elapse: Thu 2026-01-01 09:00:00 GMT\n       From now: 1 day left\n       ${later} Fri 2026-01-02 09:00:00 GMT\n       From now: 2 days left\n`),
+      ['2026-01-01T09:00:00.000Z', '2026-01-02T09:00:00.000Z'])
+  }
+  // London in winter names its local time GMT too: the `(in UTC):` lines alone count.
+  assert.deepEqual(parseTimes('    Next elapse: Thu 2026-01-01 09:00:00 GMT\n       (in UTC): Thu 2026-01-01 09:00:00 UTC\n       Iter. #2: Fri 2026-01-02 09:00:00 GMT\n       (in UTC): Fri 2026-01-02 09:00:00 UTC\n'),
+    ['2026-01-01T09:00:00.000Z', '2026-01-02T09:00:00.000Z'])
   assert.throws(() => parseCalendar('    Next elapse: never\n'), /never/)
   assert.throws(() => parseCalendar('Failed to parse calendar specification \"wrong\": Invalid argument\n'), /Failed to parse/)
   assert.throws(() => parseCalendar('    Next elapse: Mon 2026-12-21 11:00:00 CET\n'), /UTC/)

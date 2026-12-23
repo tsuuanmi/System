@@ -43,9 +43,10 @@ for a settings example, a hand trial and recovery for each reason.
 `at` is read in the machine's time zone. On Linux only `systemd-analyze calendar <at>`
 determines the next elapse, and System does no calendar arithmetic there. The command runs
 with English output, `SYSTEMD_LOG_COLOR=0`, a 10-second limit and bounded output.
-`parseCalendar` reads its UTC time, including the separate `(in UTC)` line, and `parseTimes`
-reads each later time under either word systemd gives it, `Iter. #2:` or, from 253,
-`Iteration #2:`. System creates no units.
+`parseCalendar` reads its UTC time, and `parseTimes` reads each later time under either word
+systemd gives it, `Iter. #2:` or, from 253, `Iteration #2:`. Where the output has `(in UTC)` lines,
+only those are read; without them, as in a zone that is UTC, the times ending in `UTC` or `GMT` are.
+System creates no units.
 
 On macOS, which has no systemd, the row computes the times itself
 ([`calendar.ts`](src/calendar.ts)) and answers in the words of `systemd-analyze`. The zone rules there
