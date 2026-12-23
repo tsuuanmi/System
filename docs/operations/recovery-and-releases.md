@@ -156,9 +156,8 @@ As of 2026-12-23:
   their branch having been made after it: hence step 4.
 - **Not tried:** moving a store in real use between machines, signing in again on
   the new machine, and the Host starting by itself after a reboot.
-- **Not tried: a Mac.** The Host does not run on macOS yet: its lock refuses, and
-  bubblewrap, `/proc`, `systemd-analyze` and the unit need Linux. Native support
-  is planned, and nothing of it has been tried.
+- **Not tried: moving to a Mac.** A Host on macOS is not supported yet;
+  [what has been tried there](add-a-machine.md#what-has-been-tried).
 
 ## Release or rollback
 

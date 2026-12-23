@@ -1,0 +1,224 @@
+---
+type: operations
+status: active
+summary: Give the Host's machine a tested SSH connection to another Linux machine or Mac of the operator, choose what comes next, and take it back.
+related: [operations/setup, operations/recovery-and-releases]
+---
+
+# Add another machine
+
+The result is an account `system` on the other machine, without administrator
+rights, that the Host's user enters over SSH with one key and a pinned host key.
+What the machine then does is a [separate step](#what-comes-next). The other
+direction, a session elsewhere that reads this Host, is
+[Read from another device](setup.md#read-from-another-device).
+
+The operator runs what is marked **Operator**, at the other machine or in their own
+login there: it needs `sudo`. The Coordinator does the rest on the Host's machine, as
+the Host's user; where its session may not write `~/.ssh`, the operator does that too.
+No password goes into a chat or a file.
+
+In the commands, `<public key>` is the one line of `~/.ssh/system-machine.pub`,
+`<address>` the machine's Tailscale address and `system-builder` a name you choose.
+
+## Before you start
+
+- Both machines are in one Tailscale network, and a Linux machine runs `sshd`.
+- `id system` on the other machine says `no such user`. Otherwise stop: the name is
+  taken, and the commands below would replace that account's keys.
+- **A Mac with FileVault on** (`fdesetup status`) is away after a restart, also after a
+  power cut, until a person who may unlock its disk types their password: until then no key
+  login, no Tailscale and no launchd job. They type it at the machine or, from macOS 26 on
+  with Remote Login on, in `ssh <their account>@<its address on the local network>`, which
+  then closes the connection (`man apple_ssh_and_filevault`); the list of step 2 did not
+  refuse it. The account made here cannot unlock the disk: once it exists,
+  `sysadminctl -secureTokenStatus system` says `DISABLED`. The operator decides whether this is
+  acceptable; do not advise turning FileVault off.
+- **A Mac whose Remote Login is already on** serves somebody. The operator says who, so
+  that step 2 takes nobody's way in.
+- **A Mac that sleeps** is away too. The operator sets it not to sleep; a serving Host
+  [holds off idle sleep only](../../packages/host/README.md#a-mac-stays-awake).
+
+## 1. Make the key
+
+Once, for all machines, on the Host's machine. If `~/.ssh/system-machine` is there, use
+it: a new one would shut out every machine that trusts it. The key is for this use alone
+and opens only the accounts it is added to:
+
+```sh
+ssh-keygen -t ed25519 -N '' -C system-machine -f ~/.ssh/system-machine
+```
+
+It has no passphrase, because nobody is there to type one. A key with a passphrase must
+be held by an agent whose `SSH_AUTH_SOCK` the Host has.
+
+## 2. Make the account
+
+**Operator, Linux** (`adduser` as on Debian and Ubuntu). The account has no password
+and no sudo; only the key opens it:
+
+```sh
+sudo adduser --disabled-password --gecos "System" system
+sudo install -d -m 700 -o system -g system /home/system/.ssh
+echo '<public key>' | sudo tee /home/system/.ssh/authorized_keys
+sudo chown system:system /home/system/.ssh/authorized_keys
+sudo chmod 600 /home/system/.ssh/authorized_keys
+```
+
+**Operator, Mac.** The first command asks for the operator's password, then for a new
+one for the account:
+
+```sh
+sudo sysadminctl -addUser system -fullName "System" -password -
+sudo mkdir -p /Users/system/.ssh
+echo '<public key>' | sudo tee /Users/system/.ssh/authorized_keys
+sudo chown -R system:staff /Users/system/.ssh
+sudo chmod 700 /Users/system/.ssh
+sudo chmod 600 /Users/system/.ssh/authorized_keys
+```
+
+Then open System Settings > General > Sharing and the (i) of Remote Login:
+
+- **It was off:** turn it on, choose "Only these users" with only this account, and leave
+  "Allow full disk access for remote users" off.
+- **It was on:** with "Only these users", add this account and remove nobody. With "All
+  users" change nothing. Both settings are for every remote user, so the operator decides
+  about any other change.
+
+## 3. Name the machine
+
+**Operator:** `tailscale ip -4` on the machine gives the address; on a Mac without the
+command, the Tailscale menu shows it. It stays the same when the machine changes
+network.
+
+In `~/.ssh/config` of the Host's user, above any `Host *`:
+
+```text
+Host system-builder
+  HostName <address>
+  User system
+  IdentityFile ~/.ssh/system-machine
+  IdentitiesOnly yes
+  UserKnownHostsFile ~/.ssh/system-builder.known_hosts
+```
+
+The last line gives this machine a file of its own for its host key, so no key in your
+`~/.ssh/known_hosts` counts for it. System's settings then use the name `system-builder`. Only where the Host's machine runs
+Tailscale in userspace mode (without root), add a line that goes through it, with
+`--socket=<path>` after `tailscale` for a daemon with a socket of its own:
+
+```text
+  ProxyCommand <full path>/tailscale nc %h %p
+```
+
+## 4. Compare and pin the host key
+
+1. **Operator:** read the fingerprint on the machine itself, never over the connection
+   it is to prove, and give it to the Coordinator. It is no secret.
+
+   ```sh
+   ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub             # Linux
+   ssh-keyscan -t ed25519 localhost | ssh-keygen -lf -          # Mac
+   ```
+
+   On a Mac whose Remote Login was only just turned on, the file of the first command is
+   not there until the first connection.
+
+2. Read what the Host's machine is offered. The key goes to a scratch file and no login
+   is tried, so `Permission denied` is expected:
+
+   ```sh
+   offered=$(mktemp)
+   ssh -o BatchMode=yes -o PreferredAuthentications=none -o HostKeyAlgorithms=ssh-ed25519 \
+     -o StrictHostKeyChecking=accept-new -o UserKnownHostsFile="$offered" system-builder true
+   ssh-keygen -lf "$offered"
+   ```
+
+3. Only when both `SHA256:` values are equal, pin the key. Otherwise stop: something
+   else answers at that address. Stop too when `~/.ssh/system-builder.known_hosts` is there
+   and `ssh-keygen -lf` shows another value in it: ask the operator why the machine's key
+   changed before you replace it.
+
+   ```sh
+   mv "$offered" ~/.ssh/system-builder.known_hosts
+   ```
+
+## 5. Test the connection
+
+From the Host's machine, as the Host's user:
+
+```sh
+machine() { ssh -o BatchMode=yes -o StrictHostKeyChecking=yes system-builder "$@"; }
+for i in 1 2 3; do time machine true; done
+machine id -un
+machine sudo -n true; echo "exit $?"
+machine id -nG                                          # Linux
+machine dseditgroup -o checkmember -m system admin      # Mac
+tailscale ping <address>                                # with the `--socket` of step 3, if any
+```
+
+| Answer | Meaning |
+| --- | --- |
+| Three logins without a question | The key, the account and the pinned host key work. |
+| `Host key verification failed` | The key is not pinned, or another one answers. Go back to step 4; never turn the check off. |
+| `Permission denied` | The key is not accepted: look at `authorized_keys`, its owner and modes, and on a Mac at who Remote Login allows. |
+| No answer | The address, Tailscale or `sshd`; or a Mac that sleeps or waits for its disk to be unlocked. |
+| `id -un` says `system` | The right account. With another name, correct `User`. |
+| `sudo -n true` fails, with an exit status other than 255 | As it must: no sudo without a password. 255 is `ssh` itself failing. With exit 0, stop: the account has administrator rights. |
+| `id -nG` names no `sudo`, `admin` or `wheel`; `dseditgroup` says `no` | As it must: the account is no administrator. Otherwise stop. |
+| `tailscale ping` says `direct connection not established` | The traffic goes by way of a relay. It works, only slower. |
+
+Done when every line has the answer it must have.
+
+## What comes next
+
+| Purpose | Next |
+| --- | --- |
+| Checks, on Linux | [Set up a machine](../../packages/verification/README.md#set-up-a-machine). Git and Node need no sudo: both can stand in the account's home, git built from source where the distribution's does not fit. A missing `bwrap` is the operator's to install. |
+| Checks, on a Mac | Not possible: the program there refuses macOS. |
+| A Host, on Linux | [Install with one command](setup.md#install-with-one-command) for a new one; its `sudo` commands are the operator's, since the account has none. To bring the store along, [move the Host](recovery-and-releases.md#move-the-host-to-another-machine). |
+| A Host, on a Mac | Not supported. See [what has been tried](#what-has-been-tried); the job is described [here](../../packages/host/README.md#under-launchd-on-macos). |
+
+The login of a provider (its token or cookie) is not part of adding a machine. Each
+needs the operator's own word, for that one Account.
+
+## Undo
+
+1. On the Host's machine, take this machine's entry out of System's settings, and only
+   this one ([Checks](../../packages/verification/README.md#set-up-a-machine): the end of
+   that section). Stop a Host that runs there.
+2. **Operator:** remove the account, with its home and the key in it. On a Mac first turn
+   Remote Login off, unless somebody else uses it. On Linux end what the account still
+   runs, or `deluser` can refuse:
+
+   ```sh
+   sudo loginctl disable-linger system          # Linux
+   sudo loginctl terminate-user system          # Linux; an error when nothing runs is fine
+   sudo deluser --remove-home system            # Linux
+   sudo sysadminctl -deleteUser system          # Mac
+   ```
+
+   On Linux the home can stay behind. Only when `id system` says `no such user`, remove it
+   with `sudo rm -r /home/system`: a later account could get the same user number and read it.
+
+3. On the Host's machine, remove the entry in `~/.ssh/config` and
+   `~/.ssh/system-builder.known_hosts`. With the last machine, delete the key pair too.
+
+## What has been tried
+
+On 2026-12-23, from a Linux Host's machine with Tailscale in userspace mode:
+
+| Machine | Seen |
+| --- | --- |
+| An Ubuntu workstation on the same network | Connected; 0.15 s for each login, 1 ms for a ping. Git was built from source in the account's home. |
+| A Mac Mini (Apple M4, macOS 27) | Connected; 1.2 to 1.6 s for each login, 100 ms for a ping, through a relay. |
+
+A Host with a scratch home ran on that Mac as a [launchd job](../../packages/host/README.md#under-launchd-on-macos).
+The tests passed there but for those of `install.sh`, which refuses macOS. After a restart
+with FileVault on, its owner typed their password over SSH from a laptop on the same
+network, though step 2 lets only `system` in: the owner was logged in again with
+nobody at the machine, and the Host and Tailscale started within 3 seconds of that. The app of
+Tailscale does [not run before a login](https://tailscale.com/kb/1065/macos-variants). On a
+macOS 15 machine of GitHub `sysadminctl` made and deleted the account. Of [Undo](#undo) on Linux only `deluser`
+ran, on the workstation, for another account made the same way: it was gone and its home was still there. Its other steps, and Remote Login off,
+were not tried. Reading the offered key, comparing it and the whole of step 5 ran against both machines, over Tailscale.
