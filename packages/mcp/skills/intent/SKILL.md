@@ -1,6 +1,6 @@
 ---
 name: intent
-description: Use when the operator asks for something in their own words and it will become a Task for System - a feature, a fix, a question to research, a direction to follow - before the Task is written, and again to compare the written Task with their words. Also when the operator asks to be questioned about an idea or a plan ("grill me", "hỏi mình cho rõ"). Looks up what can be looked up, asks only what the operator alone can decide, and gives each criterion a source. Not for a Worker that the Host started, nor for a repair whose review already says what is wrong.
+description: Use when the operator asks for something in their own words and it will become a Task for System - a feature, a fix, a question to research, a direction to follow - before the Task is written, and again to compare the written Task with their words. Also when the operator asks to be questioned about an idea or a plan that is to become a Task ("grill me", "hỏi mình cho rõ"). Looks up what can be looked up, asks only what the operator alone can decide, and gives each criterion a source. Not for a Worker that the Host started, nor for a repair whose review already says what is wrong.
 ---
 
 # From an intent to a Task
@@ -30,7 +30,7 @@ Read before you ask, and stop when you can say what exists today in the part the
 
 Two things found here are questions for step 3, because they can end the wish: it **exists already**, or it **goes against
 a decision** (name it and its reason). A word of theirs that **means something else** in this project is only told, in the
-reading: say which meaning you take.
+reading: say which meaning you take. Where the two meanings give different results, it is a question too.
 
 ## 3. Sort what is still open
 
@@ -62,15 +62,17 @@ In their language, short enough for one phone screen:
 - what is left out.
 
 If nothing is open, submit right after it, without waiting for a yes: a wrong reading is then corrected early. A
-correction after that is a new Task, because the Task of a Work never changes: a repair of the first Work where that has an
-open pull request (skill `system`, "Prove the result"), whose uncorrected head is not merged.
+correction after that is a new Task, because the Task of a Work never changes. While the
+first Work runs, wait for it. If it opens a pull request, repair that Work (skill `system`, "Prove the result"), and say at
+once in a comment there and in `HANDOFF.md` that its head waits for the correction, so that nobody merges it. If it ends
+without one, submit the corrected Task.
 
 ## 5. Write the Task
 
 Follow the skill `system`, "What may a Task say?" and "Write the Task" (`packages/mcp/skills/system/SKILL.md`). What they said they will do or see comes first
 among the criteria.
 
-**Development.** `goal` is their wish and its reason; `constraints` hold their limits, the decisions found in step 2 and
+**Development.** `goal` is their wish and its reason; `constraints` hold their limits, the decisions found in step 2 that still hold and
 what is out of scope.
 
 **Research.** Ask for the end first: a direction ends in something that is put to use, such as a decision, a pipeline or
