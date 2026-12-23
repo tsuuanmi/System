@@ -34,7 +34,9 @@ const DELETE_RETRY_MS = 3_000
 const NO_REPORT_QUIET_MS = 5 * 60_000
 /** The pause between two reads while a report is waited for and the side chat has been quiet for settleSeconds, when it fits before the deadline: a failed read ends the Attempt, and a 429 rests the Account. */
 const QUIET_READ_MS = 30_000
-/** After login and quota failures are classified, other gateway 4xx refuse the request except timeouts and conflicts. */
+/** muse-cli makes this 429 itself when the gateway refuses the WebSocket's HTTP upgrade (0.3.35, gateway.py): a refused connection, not the Account's limit. */
+const CONNECTION_REFUSED_429 = /gateway status=429\b.*refused the WebSocket connection \(HTTP 429\)/i
+/** After login and 429 failures are classified, other gateway 4xx refuse the request except timeouts and conflicts. */
 const REQUEST_REFUSED = /^usage:|gateway status=4(?!08|09)\d\d/im
 
 const row = websiteRow({
@@ -87,7 +89,7 @@ async function museTurn(o: { credential: string; account: { command: string; wai
     const fail = (step: string, ran: Ran): never => {
       kept.raw += `${step}: exit ${ran.code}\n${ran.stderr}\n`
       if (/^auth error|gateway status=40[13]\b/im.test(ran.stderr)) throw new WebsiteError('muse.ai refused the login; a person must sign in again', 'signed-out')
-      const unavailable = /gateway status=429\b/i.test(ran.stderr) ? 'quota' : REQUEST_REFUSED.test(ran.stderr) ? undefined : 'overloaded'
+      const unavailable = CONNECTION_REFUSED_429.test(ran.stderr) ? 'overloaded' : /gateway status=429\b/i.test(ran.stderr) ? 'quota' : REQUEST_REFUSED.test(ran.stderr) ? undefined : 'overloaded'
       throw new WebsiteError(`muse-cli ${step} failed: ${ran.stderr.trim().split('\n').at(-1) || `exit ${ran.code}`}`, unavailable)
     }
     const json = (step: string, ran: Ran): any => {
