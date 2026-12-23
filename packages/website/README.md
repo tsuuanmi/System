@@ -129,18 +129,25 @@ refs:
   CHATGPT_WEBSITE_COOKIES_1: '<the Cookie header value copied from the browser>'
 ```
 
-For Gemini, take the header from a session that no browser goes on using:
+The value gets there without being shown by the
+[two steps of the setup guide](../../docs/operations/setup.md#send-a-login-to-the-hosts-machine).
 
-1. Open a new private window and sign in there with one Google Account only. A Google
-   login is the browser's default Account, so with a second one signed in the header
-   can hold another Account than the one on screen.
-2. Copy the complete Cookie header of a request to `gemini.google.com`.
-3. Close the window at once, without signing out. Signing out there ends the session the
-   Host was given.
+Take each website login, a DeepSeek or Kimi token too, from a private window of its
+own. Private windows of one browser that are open together share one session, so a
+second sign-in can give the login of the first (seen 2026-12-23).
 
-Google replaces the cookie `__Secure-1PSIDTS` of a session while a browser has it
-open, and the copy the Host holds then stops working. A login copied this way can
-still end within hours; replace the credential then by the same steps.
+1. Close every private window, open one and sign in there with one account only.
+2. Copy the value: for Gemini, the complete Cookie header of a request to
+   `gemini.google.com`.
+3. Close the window at once, without signing out, and only then go on to the next
+   Account. Signing out ends the session the Host was given.
+
+A Google login is the browser's default Account, so with a second one signed in the
+header can hold another Account than the one on screen. Google replaces the cookie
+`__Secure-1PSIDTS` of a session while a browser has it open, and the copy the Host
+holds then stops working. A login copied this way can still end within hours, as Muse
+logins have; replace the credential then by the same steps. How long a website login
+lasts is not known.
 
 For ChatGPT, copy the User-Agent the same browser sent and set it as the Account's
 `userAgent`; Cloudflare's `cf_clearance` cookie is bound to it. DeepSeek and Kimi
@@ -195,6 +202,51 @@ an Attempt's reason or log, which can be published.
 
 How to sign in so that the Cookie header holds the Google Account you mean is under
 [Website credential](#website-credential).
+
+### Two Accounts with one login
+
+A login that another Account holds is not kept: the operator is told which number
+holds it. For Gemini, ChatGPT and DeepSeek, `account list` finds it once the Account
+is listed. For Kimi no check is known: the operator says which email they signed in
+with. `account list` does not ask Claude Code and Codex, so for them the operator says
+which login it is.
+
+For Muse, `muse-cli status` (0.3.35) prints JSON with a `vm_id`, one for each person
+whatever cookies the login has; a refused login says `api/session -> 401`. The
+program below runs it for the [sent login file](../../docs/operations/setup.md#send-a-login-to-the-hosts-machine)
+and for each stored login named, each in a temporary home of its own, and prints a
+short hash of each `vm_id`, never the value. Equal hashes are one person: a new
+login must match none, a renewed one only its own number.
+
+```sh
+node - ~/muse2-login.txt MUSE_WEBSITE_COOKIES_1 <<'EOF'
+const fs = require('node:fs'), path = require('node:path'), os = require('node:os')
+const [file, ...names] = process.argv.slice(2)
+const home = process.env.SYSTEM_HOME || path.join(os.homedir(), '.system')
+const { parse } = require(require.resolve('yaml', { paths: [path.join(home, 'current/packages/host')] }))
+let refs
+try { refs = parse(fs.readFileSync(path.join(home, '.credentials.yaml'), 'utf8')).refs }
+catch { console.error('.credentials.yaml could not be read'); process.exit(1) }
+const sent = fs.readFileSync(file, 'utf8').replace(/[\r\n]+/g, '').trim().replace(/^cookie:\s*/i, '')
+for (const [name, cookie] of [['new', sent], ...names.map(name => [name, refs[name]])]) {
+  if (!cookie) { console.log(name + ': no login'); continue }
+  const own = fs.mkdtempSync(path.join(os.tmpdir(), 'muse-check-'))
+  try {
+    fs.mkdirSync(path.join(own, '.config/muse-cli'), { recursive: true, mode: 0o700 })
+    fs.writeFileSync(path.join(own, '.config/muse-cli/cookies.txt'), cookie + '\n', { mode: 0o600 })
+    const ran = require('node:child_process').spawnSync(path.join(os.homedir(), '.local/bin/muse-cli'), ['status'],
+      { encoding: 'utf8', timeout: 60000, env: { HOME: own, PATH: process.env.PATH, LANG: 'C.UTF-8', MUSE_NO_UPDATE_CHECK: '1' } })
+    let id
+    try { id = JSON.parse(ran.stdout).vm_id } catch {}
+    console.log(name + ': ' + (id ? require('node:crypto').createHash('sha256').update(String(id)).digest('hex').slice(0, 8)
+      : (ran.stdout + ran.stderr).includes('api/session -> 401') ? 'refused (api/session -> 401)' : 'no vm_id, exit ' + ran.status))
+  } finally { fs.rmSync(own, { recursive: true, force: true }) }
+}
+EOF
+```
+
+The comparison was made by hand on 2026-12-23 and found one such pair. This program
+was run only against a stand-in of `muse-cli`.
 
 ## One Attempt
 
@@ -329,7 +381,8 @@ The `deepseek-website` row replays the web client of `chat.deepseek.com`. The
 credential is the value of the `userToken` entry the signed-in page keeps in its
 local storage (the `value` inside its JSON), sent as `Authorization: Bearer`. A
 turn without it is refused by the website (code 40002), so an Account must be
-signed in.
+signed in. In the browser's developer tools, local storage is under Application or
+Storage; that path was not tried for this text.
 
 1. `POST /api/v0/chat_session/create` opens a chat session for this turn alone.
 2. `POST /api/v0/chat/create_pow_challenge` returns a proof-of-work challenge.
@@ -384,7 +437,8 @@ signed-in page keeps in its local storage: a JWT, valid for 90 days on
 access token of about 15 minutes; the new refresh token returned is not stored,
 since the old one stayed valid after use. A turn without a token is refused
 (401): an Account must be signed in. Both tokens are redacted like the
-credential.
+credential. The browser's developer tools show local storage as
+[DeepSeek](#deepseek) says.
 
 The turn is a Connect stream (`application/connect+json`) to
 `ChatService/Chat` with the website's search tool on. A mode is a Chat model's ID

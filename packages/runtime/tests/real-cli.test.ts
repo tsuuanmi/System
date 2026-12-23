@@ -1,7 +1,7 @@
 /**
  * The Workers against the real CLIs and their sandboxes. The run of `claude` costs a few cents and needs the operator's login,
  * so it runs only when asked: `SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts`. The sandbox of
- * `codex` needs no login and no model, so it runs wherever that CLI is installed.
+ * `codex` needs no real login and no model, so it runs wherever that CLI is installed.
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
@@ -50,8 +50,7 @@ test('the real CLI edits and tests in the worktree and is kept out of the denied
 })
 
 test("the sandbox of the installed codex starts a command with the row's own arguments and keeps the Host home hidden from it", { timeout: 300_000 }, async (t) => {
-  const env = { ...process.env, CODEX_HOME: scratch(t) }
-  if ((spawnSync('codex', ['sandbox', '--help'], { env }).error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return t.skip('codex is not installed')
+  if ((spawnSync('codex', ['sandbox', '--help'], { env: { ...process.env, CODEX_HOME: scratch(t) } }).error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return t.skip('codex is not installed')
   const hostHome = scratch(t, undefined, '/var/tmp')
   const { subprocess } = await bootTree(t, 'subprocess.yml', hostHome)
   quietHostHomes(t)
@@ -64,6 +63,8 @@ test("the sandbox of the installed codex starts a command with the row's own arg
   })
   const accounts = join(hostHome, 'accounts')
   const login = join(accounts, 'codex/2')
+  // As in a turn, where the login is in the hidden Host home.
+  const env = { ...process.env, CODEX_HOME: login }
   const secrets = [join(hostHome, '.credentials.yaml'), join(login, 'auth.json')]
   mkdirSync(login, { recursive: true })
   for (const file of secrets) writeFileSync(file, '{"stand-in":"SECRET-CANARY-31337"}')

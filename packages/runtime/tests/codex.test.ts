@@ -1,11 +1,11 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
-import { bootTree, fakeCodex, git, interpose, listening, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
+import { abandoned, bootTree, fakeCodex, git, interpose, listening, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
@@ -252,7 +252,7 @@ test("with the sandbox on, allowLocalSockets runs commands under a permission pr
   assert.equal(profile!.includes(gone), false, 'a directory that is gone before the CLI starts is not named')
 })
 
-test('the permission profile names a denied path inside another only where a writable path between them opens it again', BOUND, async (t) => {
+test('the permission profile names a denied path inside another only where a writable path between them opens it again', SANDBOXED, async (t) => {
   const repo = makeRepo(t)
   const hostHome = scratch(t, undefined, '/var/tmp')
   const { subprocess } = await bootTree(t, 'subprocess.yml', hostHome)
@@ -280,6 +280,7 @@ test('the permission profile names a denied path inside another only where a wri
     'in the directory of a socket': await named(program, [], join(program, 'login')),
     'in /tmp': await named('/tmp', [], join(inTmp, 'login')),
     'opened again between the two': await named(hostHome, [accounts]),
+    'the outer one in a writable directory': await named(hostHome, [dirname(hostHome)]),
     'opened again in /tmp': await named('/tmp', [inTmp], join(inTmp, 'login')),
     'the outer one also named writable, by its other name': await named(hostHome, [alias]),
     'the inner one also named writable': await named(hostHome, [login]),
@@ -289,6 +290,7 @@ test('the permission profile names a denied path inside another only where a wri
     'in the directory of a socket': { ...tmp, [program]: 'deny' },
     'in /tmp': tmp,
     'opened again between the two': { ...tmp, [hostHome]: 'deny', [accounts]: 'write', [login]: 'deny' },
+    'the outer one in a writable directory': { ...tmp, [hostHome]: 'deny' },
     'opened again in /tmp': { ...tmp, [inTmp]: 'write', [join(inTmp, 'login')]: 'deny' },
     'the outer one also named writable, by its other name': { ...tmp, [hostHome]: 'deny' },
     'the inner one also named writable': { ...tmp, [hostHome]: 'deny' },
@@ -367,8 +369,8 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
 })
 const quotaSeen2 = (home: string) => readFileSync(join(home, 'app-server-seen.json'), 'utf8')
 
-test('a text step runs in an empty directory and returns the text from the final output file', BOUND, async (t) => {
-  const { root, run, seen } = await setup(t, { sandbox })
+test('a text step runs in an empty directory and returns the text from the final output file, and a lost one leaves nothing', BOUND, async (t) => {
+  const { repo, root, worker, run, seen } = await setup(t, { sandbox })
   const result = await run({ mode: 'text', text: '# Recommendation', reason: 'a course' }, {
     produces: 'text', base: undefined, check: undefined, step: 'synthesis',
     memory: 'Prefer small experiments.', stepInstructions: 'Combine the proposals.',
@@ -397,4 +399,9 @@ test('a text step runs in an empty directory and returns the text from the final
 
   const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' }, { produces: 'text', base: undefined, check: undefined, step: 'synthesis' })
   assert.deepEqual([blocked.status, blocked.reason, blocked.text], ['failed', 'the Worker is blocked: needs a decision', undefined])
+
+  const lost = await makeRequest(repo, { produces: 'text', attempt: 'w-1.idea.1' })
+  delete (lost as { base?: unknown }).base
+  await abandoned(root, lost, { 'notes.txt': 'not kept' })
+  assert.deepEqual([await worker.settle!(lost.attempt, lost), readdirSync(root)], [{}, []], 'a lost text Attempt keeps nothing and leaves no directory')
 })

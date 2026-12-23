@@ -76,6 +76,11 @@ test('a stop of the Host opens each step once, keeps the Check subject, and leav
       assert.equal(state.view.steps.find(one => one.id === step)!.attempts[0]!.status, first)
       assert.equal(state.view.check, undefined)
       assert.deepEqual(nextMove(state), expected)
+      if (step === 'implement') {
+        const { candidate, steps } = fold(work(dispatched(step), { ...ended(first, 1), change, reason: 'why' } as Later)).view
+        const { change: kept, reason } = steps[0]!.attempts[0]!
+        assert.deepEqual([candidate, kept, reason], [undefined, change, first === 'lost' ? 'the Host stopped while the Attempt was running; why' : 'why'], 'a kept change is on its Attempt and never the candidate')
+      }
       // A terminal event on a stored Work still decides, even if its step could reopen.
       assert.deepEqual(move(...events, { type: 'terminal', at, status: 'failed', reason: 'recorded failure' }), { kind: 'none' })
       const second: Later = { ...dispatched(step), attempt: `w.${step}.2`, ...(step === 'implement' ? { worker: 'claude-code/2' } : {}) }
@@ -89,6 +94,25 @@ test('a stop of the Host opens each step once, keeps the Check subject, and leav
       assert.deepEqual(move(...events, second, failed), { kind: 'finish', status: 'failed', reason })
       assert.deepEqual(move(...prefix, dispatched(step), { ...failed, attempt: `w.${step}.1` }), { kind: 'finish', status: 'failed', reason })
     })
+  }
+})
+
+test('a step goes on from the change of its latest earlier Attempt that kept one, and the view says so', () => {
+  const kept = (letter: string) => ({ ...change, commit: letter.repeat(40) })
+  const cutOff = (number: number, change?: typeof base): Later[] => [
+    { ...dispatched('implement'), attempt: `w.implement.${number}`, worker: `fake/${number}` },
+    { type: 'observed', at, step: 'implement', attempt: `w.implement.${number}`, status: 'failed', reason: 'signed out', unavailable: 'signed-out', ...(change === undefined ? {} : { change }) },
+  ]
+  for (const [ends, commits] of [
+    [[undefined, undefined], [undefined, undefined, undefined]],
+    [[kept('1'), kept('2')], [undefined, '1', '2']],
+    [[kept('1'), undefined], [undefined, '1', '1']],
+  ] as const) {
+    const events = ends.flatMap((end, index) => cutOff(index + 1, end))
+    const next = move(...events)
+    assert.equal(next.kind === 'worker' ? next.kept : 'no Worker', commits[2]?.repeat(40))
+    const { view } = fold(work(...events, { ...dispatched('implement'), attempt: 'w.implement.3' }))
+    assert.deepEqual(view.steps[0]!.attempts.map((attempt) => attempt.startedFrom), commits.map((letter) => letter?.repeat(40)))
   }
 })
 

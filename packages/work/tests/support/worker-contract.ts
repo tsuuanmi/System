@@ -5,7 +5,7 @@
  * that takes a label and a factory; no code of it is here.
  */
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { once } from 'node:events'
 import { readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -51,6 +51,12 @@ const BOUND = { timeout: 300_000 }
 /** The live processes of the subject's Attempt: those that carry its mark, and those of its command. */
 function processes({ request, command }: Subject): number[] {
   const mark = `${ATTEMPT_ENV}=${request.attempt}`
+  if (process.platform === 'darwin') {
+    // The environment follows the command line, but is not shown for the programs of macOS itself: those that Node or Python runs are seen.
+    const { status, stdout } = spawnSync('/bin/ps', ['-axwwE', '-o', 'pid=,command='], { encoding: 'utf8', maxBuffer: Infinity })
+    assert.equal(status, 0, 'ps lists the processes')
+    return stdout.split('\n').filter(line => (command !== undefined && line.includes(command)) || `${line} `.includes(` ${mark} `)).map(line => Number.parseInt(line))
+  }
   return readdirSync('/proc').filter(name => /^\d+$/.test(name)).map(Number).filter(pid => {
     try {
       // A process that has ended and is not yet reaped has an empty command line and environment.
@@ -156,7 +162,7 @@ export function workerContract(row: string, contract: Contract): void {
     assertNoProcess(subject)
   })
 
-  test(`${row}: settle answers true only when no process of an Attempt is left, also of one a dead Host left`, BOUND, async t => {
+  test(`${row}: settle confirms only when no process of an Attempt is left, also of one a dead Host left`, BOUND, async t => {
     const subject = await contract.make(t, 'hangs', first)
     const { worker, request, host } = subject
     assert.ok(worker.settle, 'without settle, an Attempt an earlier Host left is never confirmed stopped')
@@ -173,7 +179,9 @@ export function workerContract(row: string, contract: Contract): void {
       earlier.kill('SIGKILL')
       await exited
     }
-    assert.equal(await worker.settle(request.attempt), true)
+    // `true`, or what a change step had written: both say that no process is left.
+    const left: unknown = await worker.settle(request.attempt, request)
+    assert.ok(left === true || (typeof left === 'object' && left !== null), `settle answered ${String(left)}`)
     assertNoProcess(subject)
   })
 }
