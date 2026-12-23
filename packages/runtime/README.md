@@ -188,7 +188,7 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | What | How |
 | --- | --- |
 | Reads of the Host home, `~/.dsh`, the CLI's login file and `denyRead` | Denied to the Read and Edit tools; with the sandbox on, to commands too. |
-| Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `hooks` and `info` are denied again, because the CLI opens the git directory so that a worktree can commit. |
+| Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `config.worktree`, `hooks` and `info` are denied again, each only if it exists when the Attempt starts, because the CLI opens the git directory so that a worktree can commit. The directory that all Claude Code sessions of the user share, `/tmp/claude-<uid>`, is denied too: [Temporary directories](#temporary-directories). |
 | Network, with the sandbox on | None but `allowedDomains`, through the CLI's proxy. A command has a loopback interface of its own, where it may listen; the machine's is out of reach. |
 | The machine's sockets, with the sandbox on | Unix sockets are refused (`allowAllUnixSockets: false`), and `/run`, `~/.docker/run`, `~/.docker/desktop` and the Host homes are hidden: [Sockets](#sockets-in-the-sandbox). |
 | The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
@@ -271,8 +271,8 @@ the session bus, `tmux`, an editor or an ssh agent run commands or sign for the 
   `/run/user`), `~/.docker/run`, `~/.docker/desktop`, the Host homes and `/tmp`. Whole
   directories, because bubblewrap before 0.5.0 cannot mount over a socket: denying
   `/run/docker.sock` itself makes every command fail.
-- In the hidden `/tmp` a Claude Code Worker keeps its worktree, the Attempt-local temporary directory selected by
-  `CLAUDE_CODE_TMPDIR` and the socket of the CLI's own proxy (`claude-http-*.sock`), without which
+- In the hidden `/tmp` a Claude Code Worker keeps its worktree, the [temporary directory](#temporary-directories)
+  of the Attempt and the socket of the CLI's own proxy (`claude-http-*.sock`), without which
   `allowedDomains` reaches nothing. A Codex Worker keeps its worktree and a `TMPDIR` of the Attempt.
 - The directory of any other socket that a program holds and the operator may open is hidden whole
   too, unless commands may write it. **That can be a repository's git directory**: git's fsmonitor
@@ -354,7 +354,7 @@ HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
   leaves there, such as a changed package, runs in the next one's sandbox. Use it for nothing else.
 
 A real Claude Code 2.1.354 Worker on its own Host, under full machine load, 2026-12-22,
-with the options above, the default root and no `CLAUDE_CODE_TMPDIR` override:
+with the options above, the default root and the CLI's own choice of temporary directory:
 `corepack pnpm install --frozen-lockfile` used the named store, downloaded nothing and exited 0
 in 2 s; `node --test 'packages/*/tests/*.test.ts'` reported 374 pass, 0 fail and 1 skipped
 (the opt-in real-CLI test), in 363 s. Commands had the command home as `HOME` and no login
@@ -363,30 +363,52 @@ token in their environment. Writes in the operator's home and `/etc` failed read
 refused, and the registry returned 403 from the proxy without `allowedDomains`.
 `/tmp` exposed the Attempt, the proxy socket and the shared `/tmp/claude-<uid>` (252 entries).
 
-With the sandbox on, the row creates `<Attempt>/tmp` and passes it as
-`CLAUDE_CODE_TMPDIR`, so the CLI's command temporary directory belongs to the Attempt.
-With `allowLocalSockets`, `/tmp` remains hidden without an exception for the shared
-`/tmp/claude-<uid>`. The row's test verifies the override; its real-CLI effect awaits a run.
+#### Temporary directories
+
+Every Claude Code session of a user keeps scratch files and scripts in `/tmp/claude-<uid>`, so a
+command that can write there could change a script that a session outside any sandbox runs next.
+With the sandbox on, a command of a Claude Code Worker is refused that directory and has the
+temporary directory of its own Attempt, `<Attempt>/tmp`, instead:
+
+- `CLAUDE_CODE_TMPDIR` names it to the CLI, which keeps its own files there. The CLI still sets
+  the `TMPDIR` of each command to the shared directory, so the file that `CLAUDE_ENV_FILE` names
+  exports `TMPDIR=<Attempt>/tmp`.
+- The CLI opens the shared directory for writing, inside a hidden `/tmp` too, so `denyWrite` names
+  it. The row makes the directory when it is not there, because one that another session makes
+  during the Attempt would be open. Where it is a symlink or no directory it is not named: the CLI
+  skips a writable path that is a symlink.
+- **The shared directory stays readable**, the names and the files of other sessions with it.
+  `denyRead` does not name it: with `allowLocalSockets` it already names `/tmp`, and naming the
+  directory as well did not hide it.
+- An Attempt whose `root` is inside the shared directory fails and says so. A path of `allowWrite`
+  inside it stays refused.
+
+Seen with the real CLI 2.1.354 on a Host of its own, 2026-12-23, `sandbox: true` and
+`allowLocalSockets: true`, with these settings and the shared directory in `denyRead` besides: a
+command had `TMPDIR=<Attempt>/tmp` and could write there, a write in `/tmp/claude-<uid>` was
+refused, and its entries could be listed. Without the export and the denial, `TMPDIR` was the
+shared directory and writable. Not tried with the real CLI: the same without `allowLocalSockets`,
+and a shared directory that is absent or a symlink; the row's tests cover the settings only.
 
 **Socket path budget.** Linux allows 108 bytes; System's `socketPath` guard permits at most
 100. The update tests append 38 bytes (`/system-update-XXXXXX/h o'me/host.sock`) to
-`TMPDIR`, leaving 62 bytes for its effective value. The default Attempt root can be too long,
-especially with a CLI-added subdirectory; use the short `root: /tmp/sw` above and check the
-effective command `TMPDIR` for long step names, Attempt IDs or user IDs. Do not change
-`TMPDIR` inside a Worker to work around the limit.
+`TMPDIR`, leaving 62 bytes for its value, `<root>/<Attempt ID>/tmp`. An Attempt ID such as
+`w-b7d3cb2fdd308934.implement.1` has 30: with `root: /tmp/sw` above that makes 42, and with the
+default root under `/tmp` 55. So the name of a step can have 29 bytes with the short root and 16
+with the default one, less for each further digit of the Attempt's number. Do not change `TMPDIR`
+inside a Worker to work around the limit.
 
 **What stays reachable.** Reading most of the disk, other projects included ([Known
-limits](#known-limits)); writing `/var/tmp` and the command home; a socket anywhere that is not
+limits](#known-limits)), and the [shared directory](#temporary-directories) of the Claude Code sessions; writing `/var/tmp` and the command home; a socket anywhere that is not
 hidden and that the operator may open, so name its directory in `denyRead` (the Codex row has no such field);
 a socket created after the row scans the machine's sockets, one bound to a relative path, which does
 not say where it is, or one with a line break in its path, which the scan cannot read, can also
 escape that scan. The CLI itself
 and its Read and Edit tools are not in the sandbox.
 
-**Not tried with a real CLI**: Claude Code's Attempt-local `CLAUDE_CODE_TMPDIR`, including
-shared-directory hiding and the test suite under its longer paths; Codex's permission profile
-selected by `allowLocalSockets`, `commandHome` and this repository's tests. No real CLI was run
-to verify these changes. Qualify them on a Host of its own before relying on them.
+**Not tried with a real CLI**: the test suite of this repository with the Attempt's `TMPDIR` and its
+longer paths; Codex's permission profile
+selected by `allowLocalSockets`, `commandHome` and this repository's tests. Qualify them on a Host of its own before relying on them.
 
 ### Seen with the real CLI
 
@@ -407,8 +429,8 @@ sandbox on:
   works. A denied path that does not exist breaks git, so only existing ones are listed.
 - Without the isolation flags a run loaded 27 MCP servers, 76 skills and the
   operator's hooks; with them none.
-- The CLI's own temporary directory (`/tmp/claude-<uid>`) is writable, so a probe of
-  "outside" placed there proves nothing; the test uses `/var/tmp`.
+- The CLI opens `/tmp/claude-<uid>` for writing by itself, so a probe of "outside" placed
+  there tests [its own denial](#temporary-directories) only; the test uses `/var/tmp`.
 - `CLAUDE_CONFIG_DIR` set to an empty directory, with no token: "Not logged in ·
   Please run /login", exit status 1, no cost. The operator's login is not used.
 - A token the API refuses: `api_error_status: 401`, "Failed to authenticate. API

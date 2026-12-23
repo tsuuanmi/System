@@ -21,6 +21,24 @@ export function scratch(t: TestContext, prefix = 'system-runtime-'): string {
   return dir
 }
 
+/**
+ * The homes of the Host, the one in use and the default ones, under a `HOME` of the test's own until it ends. No program holds
+ * a socket there: the directory of one is hidden for the socket's sake, as `~/.system` is where a Host serves, and a test
+ * could not tell that from the denial of the home. Call it after `bootTree`, which sets `DSH_HOME`.
+ */
+export function quietHostHomes(t: TestContext): string[] {
+  const saved = { HOME: process.env.HOME, SYSTEM_HOME: process.env.SYSTEM_HOME }
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+  const home = (process.env.HOME = scratch(t))
+  const named = (process.env.SYSTEM_HOME = scratch(t))
+  return [process.env.DSH_HOME!, named, join(home, '.system'), join(home, '.dsh')]
+}
+
 /** The directory, outside `/tmp`, of a socket that listens until the test ends: one the operator's programs could hold. */
 export async function listening(t: TestContext): Promise<string> {
   const dir = realpathSync(mkdtempSync('/var/tmp/system-runtime-socket-'))

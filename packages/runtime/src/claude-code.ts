@@ -3,7 +3,7 @@ import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
  * The Profile row `claude-code`: a Worker that runs the Claude Code CLI in the Attempt's worktree, confined by the CLI's own
  * sandbox, and returns what it changed as one commit.
  */
-import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
@@ -99,6 +99,27 @@ async function gitGuards(repository: string): Promise<string[]> {
   return ['refs', 'HEAD', 'packed-refs', 'config', 'config.worktree', 'hooks', 'info'].map((p) => join(common, p)).filter((p) => existsSync(p))
 }
 
+/** A line of the file that CLAUDE_ENV_FILE names, quoted for the shell. */
+const exported = (name: string, value: string) => `export ${name}='${value.replaceAll("'", "'\\''")}'\n`
+
+/** Where every Claude Code session of this user keeps scratch files and scripts. The CLI opens it for writing to each sandboxed command. */
+const sharedDirectory = () => `/tmp/claude-${process.getuid?.()}`
+
+/**
+ * The shared directory, to be denied for writing. It is made when it is not there, because one that another session makes
+ * during the Attempt would be open. Left out when it is no directory: the CLI skips a writable path that is a symlink, and a
+ * denied one that cannot be mounted breaks every command.
+ */
+function sharedGuard(): string[] {
+  const shared = sharedDirectory()
+  try {
+    mkdirSync(shared, { mode: 0o700 })
+  } catch {
+    // It is there already, or cannot be made; what counts is what is there now.
+  }
+  return lstatSync(shared, { throwIfNoEntry: false })?.isDirectory() ? [shared] : []
+}
+
 /** The Host's own homes and the CLI's login file, which a Worker never reads. */
 const hostPaths = () => [...hostHomes(), join(homedir(), '.claude', '.credentials.json')]
 
@@ -109,10 +130,11 @@ const PROXY_SOCKETS = ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock']
  * The CLI's per-run settings. Always: the Read and Edit tools are refused the Host home and any `denyRead`, and there is no
  * push, stash or GitHub CLI. With `sandbox` on, the CLI's own sandbox is on and required for every command: the same reads
  * refused, writes in the worktree and `allowWrite` only, no network but `allowedDomains`, and `denyWrite` takes back the
- * parts of the repository's git directory that would change the operator's repository (see `gitGuards`). On Linux the CLI
- * refuses every Unix socket or none, so `allowLocalSockets` opens all and hides the directories that hold the machine's; the
- * worktree and the temporary directory the CLI gives its commands stay open inside a hidden `/tmp`. With the sandbox off, a
- * command the Worker runs has the operator's own access.
+ * parts of the repository's git directory that would change the operator's repository (see `gitGuards`) and the directory that
+ * all sessions share (see `sharedGuard`). On Linux the CLI refuses every Unix socket or none, so `allowLocalSockets` opens all
+ * and hides the directories that hold the machine's; the worktree and the temporary directory of the Attempt stay open inside a
+ * hidden `/tmp`, and the shared directory can still be read there. With the sandbox off, a command the Worker runs has the
+ * operator's own access.
  */
 function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains' | 'allowLocalSockets' | 'allowNestedNamespaces' | 'commandHome'>, worktree: string, denied: string[], denyWrite: string[]) {
   const writable = [worktree, ...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
@@ -406,22 +428,28 @@ async function turnOf(
   const denied = [...new Set([...hostPaths(), ...(account ? [account.configDir] : []), ...config.denyRead])]
   const inside = denied.find((p) => worktree === p || worktree.startsWith(`${p}/`))
   if (inside !== undefined) return { failure: `the attempt root ${config.root} is inside ${inside}, which a Worker may not read: set root elsewhere`, prompt: text }
+  const shared = sharedDirectory()
+  if (config.sandbox && worktree.startsWith(`${shared}/`)) return { failure: `the attempt root ${config.root} is inside ${shared}, which a sandboxed command may not write: set root elsewhere`, prompt: text }
   config = resolveWritable(config)
   const settingsFile = join(dir, 'settings.json')
   // The CLI signs in with the token and keeps its state in the Account's directory. Its commands get neither: the CLI
   // sources CLAUDE_ENV_FILE before each one, which takes the token out of their environment, and the directory is denied.
   const login: Record<string, string> = account ? { CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token! } : {}
-  // The CLI opens its command temporary directory even inside a hidden /tmp. Keep it in this Attempt, not shared by sessions.
-  if (config.sandbox) mkdirSync((login.CLAUDE_CODE_TMPDIR = join(dir, 'tmp')), { mode: 0o700 })
+  // The CLI keeps its own temporary files where CLAUDE_CODE_TMPDIR says, but names the directory that all sessions share as the
+  // TMPDIR of its commands. The environment file is read after that, so it names the one of this Attempt.
+  const temporary = join(dir, 'tmp')
+  if (config.sandbox) mkdirSync((login.CLAUDE_CODE_TMPDIR = temporary), { mode: 0o700 })
   const commandEnv = [
     ...(account ? ['unset CLAUDE_CODE_OAUTH_TOKEN\n'] : []),
-    ...(config.sandbox && config.commandHome !== undefined ? [`export HOME='${config.commandHome.replaceAll("'", "'\\''")}'\n`] : []),
+    ...(config.sandbox && config.commandHome !== undefined ? [exported('HOME', config.commandHome)] : []),
+    ...(config.sandbox ? [exported('TMPDIR', temporary)] : []),
   ]
   if (commandEnv.length > 0) {
     login.CLAUDE_ENV_FILE = join(dir, 'env.sh')
     writeFileSync(login.CLAUDE_ENV_FILE, commandEnv.join(''), { mode: 0o600 })
   }
-  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, config.sandbox && request.base !== undefined ? await gitGuards(request.base!.repository) : []), null, 2)}\n`, { mode: 0o600 })
+  const denyWrite = config.sandbox ? [...(request.base === undefined ? [] : await gitGuards(request.base.repository)), ...sharedGuard()] : []
+  writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, denyWrite), null, 2)}\n`, { mode: 0o600 })
   const started = Date.now()
   let outcome: { exitCode: number | null; signal: string | null }
   const handle = (() => {
