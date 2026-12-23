@@ -11,7 +11,8 @@
 // { "writing": text } in that list is the next message at that read, still being written.
 import { appendFileSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join } from 'node:path'
-const [command, ...rest] = process.argv.slice(2)
+// The Python script started as muse-cli gives its arguments on stdin, so no command line here holds the text.
+const [command, ...rest] = JSON.parse(readFileSync(0, 'utf8'))
 const directory = dirname(process.argv[1])
 const log = join(directory, 'calls.jsonl')
 const { mode, text, later: messages = [] } = JSON.parse(readFileSync(join(directory, 'behave.json'), 'utf8'))
