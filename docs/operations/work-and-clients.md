@@ -215,6 +215,7 @@ opens no pull request, commits nothing and never merges it: read it for its find
 `engineering` answers whether a running system keeps the limits written for it, also when faults are injected.
 
 1. **Write the case and merge it** before the window it will judge, as `cases/<id>.yml`
+   or `<directories>/cases/<id>.yml`, such as beside the package whose commands it runs
    ([format](../../packages/verification/README.md#engineering-workers)). Review its two commands as code that runs
    as the operator: `measure` may only read the serving Host, and `faults` works on a scratch Host it starts itself.
 2. **Submit** with `system work submit --workflow engineering --repository <workspace> --ref <commit> --task judge.yml`,
@@ -222,7 +223,7 @@ opens no pull request, commits nothing and never merges it: read it for its find
 
    ```yaml
    title: Does the system keep its limits
-   case: small
+   case: small   # for cases/small.yml; a case elsewhere by its path, such as packages/x/cases/small.yml
    since: 2026-01-01T00:00:00Z
    until: 2026-01-08T00:00:00Z
    ```
