@@ -646,9 +646,12 @@ and 0.179.0 on 2026-12-22. Register the server:
 codex mcp add system -- ~/.local/bin/system mcp
 ```
 
-Then, in `~/.codex/config.toml`, select a read-only
-[permission profile](https://learn.chatgpt.com/docs/permissions), disable apps
-and plugins, and have the server's tools that are not marked read-only ask first
+Then, in `~/.codex/config.toml`, select a
+[permission profile](https://learn.chatgpt.com/docs/permissions) that extends
+`:read-only` and denies the login files, because `:read-only` alone forbids writes
+and still lets a command read them. This named profile is what was verified.
+Also disable apps and plugins, and have the server's tools
+that are not marked read-only ask first
 ([MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)). A login can bring
 connected apps, such as a GitHub app, that act outside the sandbox. The first line
 goes above every table, without a `sandbox_mode` beside it, and the last goes in
@@ -656,7 +659,18 @@ the `[mcp_servers.system]` table that `codex mcp add` wrote
 ([keys](https://learn.chatgpt.com/docs/config-file/config-reference)):
 
 ```toml
-default_permissions = ":read-only"
+default_permissions = "coordinator"
+
+[permissions.coordinator]
+extends = ":read-only"
+
+[permissions.coordinator.filesystem]
+"~/.system/.credentials.yaml" = "deny"
+"~/.system/accounts" = "deny"
+"~/.ssh" = "deny"
+"~/.claude" = "deny"
+"~/.gemini" = "deny"
+"~/.config/gh" = "deny"
 
 [features]
 apps = false
@@ -685,7 +699,11 @@ ln -s ~/.system/accounts/codex/1/auth.json ~/.codex/auth.json
 ```
 
 The Coordinator and the Workers of that Account then share its quota, and logging
-out in one signs out the other.
+out in one signs out the other. With the link, Codex stays logged in while its
+commands cannot read the target, which the deny on `~/.system/accounts` covers.
+Deny a linked `auth.json` by its target, never `~/.codex` or the link: a deny on
+`~/.codex` stops Codex from starting its sandbox, and one on the link makes the
+sandbox fail.
 
 Limits seen:
 
