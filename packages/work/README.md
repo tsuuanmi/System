@@ -23,6 +23,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
 | `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis, its quotations and a last citation note; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `sort`: research results in the Task merged into findings, with no repository; `engineering`: the limits of a running system, measured, explained and judged. |
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
+| `src/places.ts` | The places for Checks on the Host's own machine, taken in the order of asking. |
 | `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
 | `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares (the step, the Project's Memory, the Task, earlier texts and evidence), exported as `@system/work/step-text`. It imports nothing at run time. |
@@ -36,7 +37,7 @@ The operator sets them in `cordis.patch.yml` in the Host home:
 - id: work
   config:
     slots: 1                # positive whole number; default 1
-    checks: 1               # concurrent Checks; positive whole number; default 1
+    checks: 1               # Checks at once on this machine; positive whole number; default 1
     workspaces:
       - path: /home/me/workspaces/System
         pullRequest: { remote: origin, base: dev }
@@ -327,8 +328,12 @@ own worktree, with its own result branch. A path is approved only when listed.
 Repository identity for repairs is the resolved git common directory, so a listed
 linked worktree names the same repository as the one it was added to.
 
-A Check uses no Slot. Up to `checks` Checks run at once across the Host, including
-Checks of Works on the same repository. Branch creation stays inside the
+A Check uses no Slot. Up to `checks` Checks run at once on the Host's own machine, including
+Checks of Works on the same repository. A Check runner with places on
+[other machines](../verification/README.md#checks-on-other-machines) says how many (`Checker.elsewhere`), and that many
+Checks more are dispatched. When it runs one of them here after all, it first waits for one of the `checks` places
+(`CheckRequest.hostPlace`), in the order of asking; its Attempt is running meanwhile. The Check Verdict then
+names the machine (`machine`), or why the Check came back (`returned`) and the Artifacts with the end of what it printed there (`returnedStdout`, `returnedStderr`); one that did not pass elsewhere comes back too, so a failure is always of the Host's own machine. Branch creation stays inside the
 controller's lane, serializing writes to shared refs. Only that lane appends
 events: it reads the record, chooses, records dispatch, and awaits Worker, Check
 and publishing execution outside the lane. Their outcomes return to the lane.
@@ -350,7 +355,8 @@ or already tried, the step [waits for one that is back within the hour](#waiting
 or fails.
 
 After a restart, a recorded running Worker Attempt remains running and counts
-against the Slots and its login's limit; a Check Attempt counts against `checks`.
+against the Slots and its login's limit; a Check Attempt counts
+against `checks`, as one on the Host's own machine: the record does not say where it ran.
 The controller asks the
 Worker with the recorded `ref` to `settle(attempt, ended)`, with the Work, the step and the commit the
 Attempt was made on, or the Check runner to `settle(attempt, repository)`, with the repository its
@@ -860,6 +866,22 @@ Approvals and holds (off in the Development phase), a second try of a failed Tas
 request publishing and one comment of a review or of a research round.
 
 ## Tests
+
+**A new Worker joins the contract cases** in the `tests/contract.test.ts` of its package: give `workerContract`
+([`tests/support/worker-contract.ts`](tests/support/worker-contract.ts)) its row ID, the kinds of step it takes and a
+factory that builds it on a stand-in of its command or website, for each way of answering the cases ask for. A Worker
+that starts processes also names a script that runs its Attempt in a Host of its own. A new package adds such a file,
+calls `coversProfile`, and is added to the packages every call lists; until then a Worker row of the Profile that no
+file covers fails them.
+
+The cases run the Claude Code and Codex Workers and the five website Workers, and hold what the port in
+[`src/ports.ts`](src/ports.ts) lists: a result and never a rejection, `failed` with a reason where the command or website
+fails, refuses or is not there (`unavailable: quota` for want of quota); a result that fits its schemas; the text, or the
+report and change, of a successful step; `cancelled` within 30 s of an abort before or during the answer (after a
+complete answer `run` may return that answer, within the same 30 s); no process of
+the Attempt alive when `run` answers; and a `settle` that answers `true` with none alive, also after the Attempt's Host
+died. The citation and engineering Workers of [`packages/verification`](../verification/README.md) run under none of
+them, and no case here holds anything of `secrets`, `quota` or `account`.
 
 `node --test "packages/work/tests/*.test.ts"`: the controller with stand-in ports
 on real storage and real git, the record's moves alone, and the report over records written by hand. The whole path with the

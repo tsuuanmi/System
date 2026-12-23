@@ -12,6 +12,8 @@ generated from this table, so the two always offer the same operations. Built on
 | --- | --- | --- |
 | `status` | No | How System is doing, in one compact answer: the Host and its release, what runs and what it waits for, what ended in the last `hours` (24 by default, at most 168) and why Works failed, the Accounts, the Schedules in trouble, the open pull requests, and what waits for the operator. See [the status](#the-status). |
 | `host.status` | No | Whether the Host is ready, the rows its Profile mounted, how many Works it holds, and its Schedules with next times, last Work status, retry flag, reason and optional trouble list, plus `settings.pendingRestart` for row edits awaiting a restart and `settings.reason` for a refused settings edit. |
+| `todo.add` | Yes | Adds an item to the [work list](#the-operations-of-the-work-list) of a Project. |
+| `todo.change` | Yes | Changes, moves or removes an item of that list. |
 | `work.submit` | Yes | Admits a Work: `task` (an object matching its Workflow), `workflow` (`development` by default, or `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering`), `tier` (`economy`, `standard` or `frontier`), `reports` (how many reports a `research` asks for), `key`. Development requires `repository`, with optional `ref` (default `HEAD`); its receipt names the exact base. Investigate and engineering also require an approved `repository`, pin `ref` (default `HEAD`) and read its files, with the tree shown as `source` and no base in its receipt. Research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest checks a report given in its Task against its sources. Brainstorm, research, attest and sort refuse `repository` and `ref`, accept an optional approved workspace name as `project` for its Memory, and have no base in their receipts; a `research` Task with `round` needs that `project`, and the Host posts its result on the round's pull request. The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved. |
 | `work.show` | No | One Work by its ID: status, the tier it was submitted with, what it waits for, its steps and Attempts (including each change Attempt’s criterion `report`), its Project name when pinned, the candidate or text `result`, the Check result, the integration and the events. A prose Work has no repository, base, candidate or Check Verdict; an investigate Work shows the tree it reads as `source`; each Attempt names its text Artifact as `output`, and the last step's output is the Work's `result`, with `integration.state: none`. |
 | `work.wait` | No | A wait of at most 20 seconds for a Work’s ID, status and optional reason; the command line repeats calls up to its own limit. See [waiting](../../docs/operations/work-and-clients.md#wait-for-a-work). |
@@ -40,8 +42,9 @@ These rules hold for every operation, through either route.
 | Parameter `maxBytes` | the argument `maxBytes` | the flag `--maxBytes <value>` |
 
 The command line converts a value to a number when the schema says so, reads an
-object parameter such as `task` as a YAML map from a file, and reads any value
-given as `-` from standard input.
+object parameter such as `task` as a YAML map from a file, takes a list with commas
+between its values (`--pulls 12,15`) and `true` or `false` for a boolean, and reads
+any value given as `-` from standard input.
 
 ### Answers
 
@@ -59,11 +62,11 @@ the code at `_meta["system/errorCode"]`. The command line prints it on stderr.
 | --- | --- | --- |
 | `invalid_params` | The parameters do not fit the operation's schema. Nothing was done. | Safe, with the same answer: correct the parameters. |
 | `unknown_operation` | The Host offers no operation of this name. Nothing was done. | Safe, with the same answer. |
-| `not_found` | The Host holds no Work or Artifact of this ID. Nothing was done. | Safe, with the same answer. |
+| `not_found` | The Host holds no Work or Artifact of this ID, or no such Project, `TODO.yml` or item. Nothing was done. | Safe, with the same answer. |
 | `refused` | The Host will not carry out the request as things stand. This request changed nothing. | Safe; it succeeds only once what the message names has changed. |
-| `internal` | The Host or the route failed. A write may have been carried out in part or whole. | Safe for a read and for `work.publish`. Before another `work.submit`: sending exactly the same request again is safe when it has a `key`, names no repository and no pull request, or has a full commit ID as `ref` ([it stays one Work](../../docs/operations/work-and-clients.md#after-a-late-answer)). Otherwise, or if that fails too, do not send it: find the Work with `work.list` among those admitted since you first sent it, by its `title` and then its Task (`work.show`, `artifact.read`); if it is not there, look again, then ask the operator. |
-| `not_connected` | No Host is listening, or it closed before it answered. A write sent to it may have been carried out. | Safe for a read and for `work.publish`. Before another `work.submit`, wait until a Host answers, then do as the row `internal` says: send the same request again only if it stays one Work, and otherwise find the Work with `work.list`. Submit no new Work to recover an old one. |
-| `not_answering` | No reply within 30 seconds. A write may have been carried out. | Safe for a read and for `work.publish`. For `work.submit` follow the message ([after a late answer](../../docs/operations/work-and-clients.md#after-a-late-answer)). |
+| `internal` | The Host or the route failed. A write may have been carried out in part or whole. | Safe for a read, `work.publish`, `todo.add` and `todo.change`. Before another `work.submit`: sending exactly the same request again is safe when it has a `key`, names no repository and no pull request, or has a full commit ID as `ref` ([it stays one Work](../../docs/operations/work-and-clients.md#after-a-late-answer)). Otherwise, or if that fails too, do not send it: find the Work with `work.list` among those admitted since you first sent it, by its `title` and then its Task (`work.show`, `artifact.read`); if it is not there, look again, then ask the operator. |
+| `not_connected` | No Host is listening, or it closed before it answered. A write sent to it may have been carried out. | Safe for a read, `work.publish`, `todo.add` and `todo.change`. Before another `work.submit`, wait until a Host answers, then do as the row `internal` says: send the same request again only if it stays one Work, and otherwise find the Work with `work.list`. Submit no new Work to recover an old one. |
+| `not_answering` | No reply within 30 seconds. A write may have been carried out. | Safe for a read, `work.publish`, `todo.add` and `todo.change`. For `work.submit` follow the message ([after a late answer](../../docs/operations/work-and-clients.md#after-a-late-answer)). |
 
 ### Exit statuses
 
@@ -147,6 +150,31 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   68 KB with every list full of long Vietnamese texts and every field filled
   (`packages/host/tests/status.test.ts`).
 - It stores nothing, and asks no Account and no website.
+
+### The operations of the work list
+
+`todo.add` and `todo.change` write the [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work)
+of a Project, which stays the one list: the Host keeps no copy, and the fields are
+those of the file. They submit, stop and publish no Work.
+
+| | `todo.add` | `todo.change` |
+| --- | --- | --- |
+| Required | `project`, `id`, `title`, `when` | `project`, `id` |
+| Optional | `works`, `pulls`, `waiting`, `doing`, `more`, `note` | the same, `title`, `when` and `done` |
+| `before` or `after` another item's `id` | Its place. Without one, after the last item with the same `when`, else at the end. | Moves it. |
+| `remove: true` | | Deletes the item; it goes with no other field. |
+
+- An empty value (an empty text or list, `false` for `more`) removes an optional
+  field. `works` and `pulls` are given whole. The `id` never changes.
+- The answer has the `path` of the file and the `item` with its `state` and `because`,
+  derived as `status` does; `removed: true` with an item as it was. The git host is
+  asked, after the file is written, only for an item with pull requests.
+- A refusal starts with the parameter or the file and says what is wrong in it: an
+  unknown Project, a missing or unreadable file, a list that does not fit its form, an
+  `id` that is repeated or unknown, a field that does not fit. A `state` is no field. A
+  symbolic link on the way from the Host home to the file is refused too.
+- Sent again after a lost answer, a `todo.add` that was carried out is `refused` for
+  its `id`, and a removal is `not_found`: nothing is done twice.
 
 ## What is here
 

@@ -279,8 +279,8 @@ export async function settleIn(root: string, attempt: string, ended: EndedAttemp
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const { root } = o
   let { request } = o
-  const place = placeOf(root, request.attempt)
-  const { dir, worktree, env: attemptEnv } = place
+  let place = placeOf(root, request.attempt)
+  let { dir, worktree, env: attemptEnv } = place
   const text = request.produces === 'text'
   const stopper = new AbortController()
   const forward = () => stopper.abort()
@@ -307,6 +307,9 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     if (request.signal.aborted) return cancelled()
     try {
       mkdirSync(dir, { recursive: true, mode: 0o700 })
+      // The Attempt runs under the real path of the root.
+      place = placeOf(realpathSync(root), request.attempt)
+      ;({ dir, worktree, env: attemptEnv } = place)
       if (text && !request.base) mkdirSync(worktree)
       else {
         const { repository, commit } = request.base!

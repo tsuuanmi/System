@@ -129,6 +129,19 @@ refs:
   CHATGPT_WEBSITE_COOKIES_1: '<the Cookie header value copied from the browser>'
 ```
 
+For Gemini, take the header from a session that no browser goes on using:
+
+1. Open a new private window and sign in there with one Google Account only. A Google
+   login is the browser's default Account, so with a second one signed in the header
+   can hold another Account than the one on screen.
+2. Copy the complete Cookie header of a request to `gemini.google.com`.
+3. Close the window at once, without signing out. Signing out there ends the session the
+   Host was given.
+
+Google replaces the cookie `__Secure-1PSIDTS` of a session while a browser has it
+open, and the copy the Host holds then stops working. A login copied this way can
+still end within hours; replace the credential then by the same steps.
+
 For ChatGPT, copy the User-Agent the same browser sent and set it as the Account's
 `userAgent`; Cloudflare's `cf_clearance` cookie is bound to it. DeepSeek and Kimi
 take one token each, under names such as `DEEPSEEK_WEBSITE_TOKEN_1` and
@@ -141,7 +154,7 @@ Turnstile, `so`, WAF, JavaScript or attestation challenge is answered. Two thing
 a web client does are done: the ChatGPT and DeepSeek rows compute the
 proof-of-work their website sets, and the Kimi row exchanges its token for a
 short-lived access token at every turn.
-When an Attempt reports `signed-out`, sign in again in the browser with the email
+When an Attempt reports `signed-out`, sign in again as described above with the email
 [`account list`](#which-login-an-account-holds) names and replace
 that Account’s credential with the fresh complete Cookie header. Keep the same
 Account reference; the credentials service reloads the file for later Attempts.
@@ -180,9 +193,8 @@ A website that does not answer within 20 seconds leaves the state `unknown`. An
 email is a personal detail: it is in the settings and in this answer only, never in
 an Attempt's reason or log, which can be published.
 
-A Google login is the browser's default Account. Copy Gemini cookies from a private
-window with one Google Account signed in, or the header can hold another Account
-than the one on screen.
+How to sign in so that the Cookie header holds the Google Account you mean is under
+[Website credential](#website-credential).
 
 ## One Attempt
 
@@ -404,7 +416,7 @@ process and takes none of its code. Installing it is in the
 
 A turn makes a home of its own in the system's temporary directory, writes the
 credential there as `~/.config/muse-cli/cookies.txt` (mode 600), and runs
-`muse-cli`, in a [process namespace](../runtime/README.md#the-process-namespace) that ends with the turn or the Host, with that `HOME`, `PATH`, `LANG` and the `MUSE_*` variables only:
+`muse-cli`, in a [process namespace](../runtime/README.md#the-process-namespace) that ends with the turn or the Host, with that `HOME`, `PATH`, `LANG`, the `MUSE_*` variables and the Attempt's mark `SYSTEM_ATTEMPT` only:
 `session-start` opens a side chat, `send <text> --thread <id> --wait <waitSeconds>`
 sends the step's text once ([not on a command line](#the-text-is-not-on-a-command-line)) and returns the first finished reply,
 `history --thread <id> --limit 20 --raw` is then read, every 5 seconds (or every `settleSeconds`
@@ -449,7 +461,10 @@ run. Each hands the step to another Worker that offers it, such as a
 [stand-by](../work/README.md#routing); the text is never sent to Muse again. A request
 refused for itself is a plain failure and ends the Work: arguments the command does not take (`usage:`) and a
 gateway 4xx other than 401, 403, 408, 409 and 429. So is output that cannot be read.
-Cancelling the Attempt stops the command. Muse acts on whatever apps
+Cancelling the Attempt stops the command, or the pause between two reads. From the cancel on, all tries to
+delete the side chat together get at most 15 seconds, a running call included: the side chat may then stay, and
+the log says so. The row's `settle` ends what still carries
+the Attempt's mark, and answers `true` only when no such process is left. Muse acts on whatever apps
 the Account has connected, so an Account for System has none.
 
 ### The text is not on a command line
