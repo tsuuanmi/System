@@ -347,7 +347,23 @@ function foundPassages(sources: Map<string, Map<number, Passage>>): (quotation: 
 const ownWords = 'a quotation no citation check found'
 
 /**
- * Replaces the quotations of the text by the passages their labels name, with their addresses. Words of the text's own
+ * The lines, with `>` first on two more that Markdown shows in a quotation: one that opens in a list item, and one
+ * without `>` that continues the paragraph of the quotation line above. Under a line with labels a line is prose.
+ */
+function withAllQuotationLines(lines: string[]): string[] {
+  let continues = false
+  return lines.map(written => {
+    let line = written.replace(/^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)+(?=>\s*\S)/, '')
+    if (continues && line.trim() && !listItem.test(line) && !notAStatement.test(line)) line = `> ${line}`
+    const words = line.match(/^\s*>[\s>]*(.*)/)?.[1]
+    continues = !!words && !notAStatement.test(words) && line.search(labelPattern) < 0
+    return line
+  })
+}
+
+/**
+ * Replaces the quotations of the text by the passages their labels name, with their addresses. What
+ * stands beside a label on its line is dropped. The words of a quotation line without a label are the text's own: they
  * count as a wrong label, unless a check found them at their address. When none of the labels is of a passage listed as
  * found, the lines of the statement above give way to a line that names them; where what is above is no statement or
  * ends in a colon, it stays and the line stands in place of the labels.
@@ -355,12 +371,7 @@ const ownWords = 'a quotation no citation check found'
 export function writeQuotations(input: { text: string }, checkedTexts: { text: string }[]): { text: string } | { reason: string } {
   const sources = checkedSources(checkedTexts)
   const foundAs = foundPassages(sources)
-  const lines = input.text.split(/\r?\n/)
-  const labelsOf = (line: string) => {
-    const trimmed = line.trimStart()
-    const labels = trimmed.startsWith('>') ? [...trimmed.slice(1).matchAll(labelPattern)] : []
-    return labels.length && !trimmed.slice(1).replace(labelPattern, '').trim() ? labels as unknown as [string, string, string][] : undefined
-  }
+  const lines = withAllQuotationLines(input.text.split(/\r?\n/))
   const empty = (line: string) => line.trimStart().startsWith('>') && !line.trimStart().slice(1).trim()
   /** What the lines of a quotation name, in order: each label, and each passage in words of the text's own. */
   const itemsOf = ({ start, end, address }: Written) => {
@@ -371,15 +382,15 @@ export function writeQuotations(input: { text: string }, checkedTexts: { text: s
       words = []
     }
     for (const line of lines.slice(start, end).filter(line => line.trimStart().startsWith('>'))) {
-      const labels = labelsOf(line)
-      if (!labels && !empty(line)) { words.push(line); continue }
+      const labels = [...line.matchAll(labelPattern)] as unknown as [string, string, string][]
+      if (!labels.length && !empty(line)) { words.push(line); continue }
       close()
-      for (const [name, step, n] of labels ?? []) items.push({ name, passage: meant(sources, step)?.get(Number(n)) })
+      for (const [name, step, n] of labels) items.push({ name, passage: meant(sources, step)?.get(Number(n)) })
     }
     close()
     return items
   }
-  const quotations = new Map(parseQuotations(input.text).map(quotation => [quotation.start, quotation]))
+  const quotations = new Map(parseQuotations(lines.join('\n')).map(quotation => [quotation.start, quotation]))
   const out: string[] = []
   let kept = 0
   const leftOut = new Set<string>()
@@ -407,7 +418,8 @@ export function writeQuotations(input: { text: string }, checkedTexts: { text: s
     // The quotations from here on that only blank lines part, each a group; one of empty quotation lines names nothing.
     const groups: ReturnType<typeof itemsOf>[] = []
     let end = i
-    for (let k = i; k < lines.length;) {
+    let k = i
+    while (k < lines.length) {
       const quotation = quotations.get(k)
       if (!quotation && (k === i || lines[k]!.trim())) break
       const items = quotation ? itemsOf(quotation) : []
@@ -416,7 +428,8 @@ export function writeQuotations(input: { text: string }, checkedTexts: { text: s
     }
     if (!groups.length) {
       if (floor && out.length === floor && lines[i]!.trim() && !listItem.test(lines[i]!)) out.push('') // Else it renders as part of the "Left out" line.
-      out.push(lines[i++]!)
+      // All that was scanned goes at once: to scan it again from each of its lines takes quadratic time.
+      do out.push(lines[i++]!); while (i < k)
       continue
     }
     i = end

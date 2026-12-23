@@ -329,9 +329,9 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const checkedLane = `${lane}\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n4 quotations.\n- found: [lane.report:1] "First line second line."\n- found: [lane.report:2] "Other passage."\n- not found: [lane.report:3] "Third." at ${address}x\n- found: [lane.report:4] "Fourth."\n`
   const quoted = (text: string, ...checked: string[]) => quoter.run({ ...workerRequest(text), step: 'quotations',
     inputs: [text, ...checked].map((body, i) => ({ step: i ? `lane-${i}.citations` : 'synthesis', text: body })) })
-  const wrote = await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:4]\n>\n> [lane.report:2]\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n>\n> [lane.report:1]\n>\nEnd.`, checkedLane)
+  const wrote = await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:4]\n>\n> [lane.report:2]\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n>\n> [lane.report:2]\n>\nEnd.`, checkedLane)
   assert.deepEqual(wrote, {
-    status: 'succeeded', text: `Claim.\n\n> Other passage.\n>\n> First line\n> second line.\n\nSource: ${address}\n\n> Fourth.\n\nSource: ${address}y\n\n> Other passage.\n\nSource: ${address}\nProse [lane.report:1].\n\n> First line\n> second line.\n\nSource: ${address}\nEnd.`,
+    status: 'succeeded', text: `Claim.\n\n> Other passage.\n>\n> First line\n> second line.\n\nSource: ${address}\n\n> Fourth.\n\nSource: ${address}y\n\n> Other passage.\n\nSource: ${address}\nProse [lane.report:1].\n\n> First line\n> second line.\n>\n> Other passage.\n\nSource: ${address}\nEnd.`,
   })
   assert.ok(readQuotations(wrote.text!).every(quotation => quotation.passages.every(Boolean)))
   const apart = await quoted('> [lane.report:1]\nProse\n> [lane.report:2]', checkedLane)
@@ -383,6 +383,23 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   await rewritten(`A claim.\n> First line second\n> line.\n\n> Other passage.\nSource: ${address}\nAfter.`, `A claim.\n\n${first}\n\n${other}\nAfter.`)
   for (const near of [`> Other passage.\nSource: ${address}y`, '> Other passage.', `> Other\nSource: ${address}`, `> Third.\nSource: ${address}x`])
     await rewritten(`A claim.\n${near}`, ownStatement)
+  // A label counts whatever stands beside it on its line, and what stands there is dropped.
+  await rewritten('A claim.\n> [lane.report:1], [lane.report:2]\nAfter.', `A claim.\n\n> First line\n> second line.\n>\n> Other passage.\n\nSource: ${address}\nAfter.`)
+  for (const beside of ['> [lane.report:1].', '> **[lane.report:1]**', '> - [lane.report:1]', '> [lane.report:1] Prices fell in May.', '- > [lane.report:1]'])
+    await rewritten(`A claim.\n${beside}\nAfter.`, `A claim.\n\n${first}\nAfter.`)
+  // A quotation in a list item is one, and so is a line that Markdown reads as the continuation of a quotation line.
+  for (const hidden of ['- > Costs doubled in July.\n  ', '2. - > Costs doubled in July.\n     ', '> Costs doubled\nin\nJuly.\n', '- > Costs doubled\n  in July.\n\n  '])
+    await rewritten(`A claim.\n${hidden}Source: ${address}\n\nAfter.`, `${ownStatement}\n\nAfter.`)
+  // What starts a block of its own, or stands under what is no paragraph, is no continuation.
+  for (const [last, below] of [['> Own.', '- Item.'], ['> Own.', '## Heading'], ['> Own.\n>', 'Prose.'], ['> ## Own', 'Prose.']] as const)
+    await rewritten(`A claim.\n${last}\n${below}`, `${ownStatement}\n${below.startsWith('-') ? '' : '\n'}${below}`)
+  // The time grows with the length of the text, not with its square: that would be tens of seconds here.
+  const empties = Array.from({ length: 8000 }, () => '>').join('\n\n')
+  const began = performance.now()
+  await rewritten(empties, empties)
+  const took = performance.now() - began
+  t.diagnostic(`8000 empty quotation lines: ${Math.round(took)} ms`)
+  assert.ok(took < 5000, `${took} ms`)
   assert.deepEqual(await quoted(`A claim.\n${own}`, checkedLane), {
     status: 'failed', reason: 'the text keeps no passage by its label, although the citation checks given to this step found 3; left out as not listed as found: a quotation no citation check found',
   })

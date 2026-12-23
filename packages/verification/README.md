@@ -55,10 +55,10 @@ the others `note` reads are texts of the same Work with their own result blocks.
 - `citations.quote` fetches nothing and uses no model. It reads two or more texts: the first is the
   text to complete, the others carry a citation result block. The result quotes only passages those
   blocks list as found. In the first text, a quotation line that
-  holds nothing but labels (a label line) is replaced by quotations of the labelled passages; apart
-  from what is left out, as below, every line that is no quotation is returned as written. The
-  `Source:` line of a quotation goes with it. An empty quotation
-  line (`>` and nothing else) in a quotation with other lines is dropped, and
+  holds a label (a label line) is replaced by quotations of the labelled passages: every label on it
+  counts, and what stands beside them is dropped. Apart from what is left out, as below, every line
+  that is no quotation is returned as written. The `Source:` line of a quotation goes with it.
+  An empty quotation line (`>` and nothing else) in a quotation with other lines is dropped, and
   label lines with nothing between them but such lines form one group. A group's labels are taken in
   order: passages next to each other with the same address form one quotation (each passage as its
   checked text wrote it, one empty quotation line between passages, an empty line and one `Source:`
@@ -71,10 +71,15 @@ the others `note` reads are texts of the same Work with their own result blocks.
   label's name followed by a dot and a last part (`x` for `x.report`), if exactly one is; no other
   likeness counts.
 
-  Quotation lines with other words than labels are the text's own quotation. Its passages are read as
+  Only in this first text, two more lines count as quotation lines, as Markdown shows them in a
+  quotation: one that opens in a list item (`- > words`), and one without `>` directly under a
+  quotation line whose paragraph it continues. A line directly under a label line is prose and
+  stays, as does a list item, a heading or another line that is never part of a statement (below).
+
+  Quotation lines without a label are the text's own quotation. Its passages are read as
   the check reads them. One with the words, normalised as for matching, and the address of a found
   passage counts as that passage and is written as its report wrote it. Any other counts as a wrong
-  label, also when a found label stands on the same line.
+  label.
 
   A label that is not listed as found is left out. Quotations that only blank lines part count
   together: with one found passage among them, the others just disappear. With none, the statement
