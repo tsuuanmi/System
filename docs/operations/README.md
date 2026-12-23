@@ -5,13 +5,15 @@ related: [governance/documentation]
 # Operations
 
 Operator checklists for running, observing and recovering System. Apart from the
-setup guide and the project notes, these describe the intended operating contract,
-not a shipped install.
+setup guide, the guide to another machine and the project notes, these describe
+the intended operating contract, not a shipped install.
 Publish provider commands, service units and release-specific troubleshooting only
 when they are supported and tested.
 
 - [Set up a development workspace](setup.md): install the toolchain, run the
   Check, boot a Host from a checkout and carry one Work through it. This one is tested.
+- [Add another machine](add-a-machine.md): give the Host's machine a tested SSH
+  connection to another Linux machine or Mac, and take it back.
 - [Use System through a client](work-and-clients.md): submit or reopen Work,
   follow evidence and hand off safely.
 - [Keep a project's notes](coordinator-notes.md): what a Coordinator of any product reads

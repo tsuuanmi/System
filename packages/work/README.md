@@ -215,9 +215,15 @@ At integration the Host makes `<branch>-w<first eight hexadecimal digits of the 
 `feat/workflow-uses-workflow-w169eb439`. Without the field it makes `system/<work id>`.
 The `integrated` event records the name; publication and repair admission read
 that name, so the local branch, pushed branch and pull request head agree.
-A name git still refuses when the Host makes the branch (one that appeared after
-submission, for instance) ends the Work as `failed`, with the reason git gave, after its
-Check and with nothing published. A push the remote refuses is a failed publication,
+Before each Attempt of a Worker the Host looks whether that branch is there already, as
+after [restoring a backup](../../docs/operations/recovery-and-releases.md#back-up-and-restore).
+If it is, the Work ends as `failed` and no Worker starts: the reason names the branch and
+the commit it is at, and says to read the result there or send the Task again under
+another key. A branch that appears later gives the same reason when the Host comes to make
+it, after the Check and with nothing published. One at the Work's recorded candidate is
+its own, made by a Host that died before recording it, and the Work is integrated. The
+Host never moves a branch. It does not look for a repair. Any other refusal by git ends
+the Work as `failed` with the reason git gave. A push the remote refuses is a failed publication,
 and `work publish` tries it again.
 Stored Works keep their recorded names; no branch is renamed. Prose and review
 Workflows declare no `branch`. Names made by people and sessions follow
@@ -256,7 +262,7 @@ fields ([runtime](../runtime/README.md#the-codex-row)). The Host looks for exact
 values in the candidate's added lines against the pinned base (the pinned pull request head for a repair), reading every file as
 text and the whole diff regardless of size, and in its commit messages. Removed
 lines alone do not refuse publication. It also checks
-the title and both forms of the body or repair comment before rendering, and the
+the title, each requirement as submitted and both forms of the body or repair comment before rendering, and the
 forms of a review comment before rendering or posting. It guesses at no other secret.
 An unreadable diff or commit message refuses publication. A matching value refuses
 the whole publication: nothing is pushed, created or posted, and no value is masked.
@@ -267,28 +273,39 @@ This check writes no credential to a record, event, Artifact or log; stored Work
 Artifacts and logs are outside its scope.
 
 Bodies and repair comments begin with `System Host: Work <id>`, then the Markdown
-sections Task, Worker's report, Check and Work. Task fields follow the Workflow's
-declared order, with paragraphs and list bullets preserved and criterion IDs
-shown beside requirements. The pull request title supplies the Task title; a
-repair comment includes it first. The Task stays exactly as submitted and must
-be fit to publish. Worker statements are fenced as inert text, with a fence
+sections, each left out with its heading when it has nothing in it:
+
+| Section | Holds |
+| --- | --- |
+| What changes | The Task's goal, then the Worker's summary, marked as its own statement and not a Verdict. A repair comment has its Task's title first; a pull request has it as its title |
+| Acceptance criteria | A table row for each criterion: its ID, the status the Worker reported last and the requirement |
+| Check | One line: its name, Verdict, commit and minutes |
+| Details | Folded, each under a line that says what is inside: the other fields of the Task, the Worker's evidence for each criterion, and the record of the Work |
+
+Where more than one Attempt says something, its step and ID stand beside it. The fields
+of the Task follow the Workflow's declared order, with paragraphs and list bullets
+preserved. The Task must be fit to publish. A field is posted as submitted; one that could
+reach past its place when rendered (a fence left open, an HTML tag or comment outside
+code, or a form where the Host cannot tell) is posted in a fenced block. A requirement
+stands on one line of its cell with its pipes escaped, in a code span where a field would
+be fenced. Worker statements are fenced as inert text, with a fence
 longer than any backtick run in the statement: markup, mentions and issue
-references cannot act on GitHub. Only their paths are mapped from Attempt and
+references cannot act on GitHub. GitHub wraps no code block, so their lines are broken at spaces to at
+most 100 characters; a longer word stays whole. Only their paths are mapped from Attempt and
 repository directories to repository paths; other absolute paths are redacted.
 Before the Host opens a pull request or posts a repair comment it asks the git host
 how the text renders (`gh api markdown`, as for a review below), only when it is about to
 post: a pull request or a comment already there asks nothing. If the rendering holds a
-`user-mention` or `team-mention` link, the same text is posted with every field of the
-Task in a fenced block, as submitted, under one sentence saying the fields are shown as
-written because rendered they would notify a user or a team; a Task that notifies nobody
-is posted unchanged. If the render request fails, nothing is posted (the branch may
+`user-mention` or `team-mention` link, folded parts included, the same text is posted with every
+field of the Task in a fenced block and every requirement in a code span, under one sentence before the
+sections saying the fields are shown as written because rendered they would notify a user or a team. If the render request fails, nothing is posted (the branch may
 already be pushed), the outcome is `failed` with the reason, and `work.publish` tries again.
 Memory is excluded: a line of the Memory the Work was given (at least 20 characters
 trimmed, without a leading list marker) that a Worker's report quotes verbatim is posted
 as `[line of the Memory]`; a paraphrase is not caught. The Task's own fields are posted as
-written, and the title is mapped for paths like the body. Check name, Verdict, commit, command and seconds, Work ID,
-Workflow/version, tier, base commit, and each Attempt's Worker and usage (tokens,
-minutes and cost when supplied) complete the record. Statistics use Work records,
+written, and the title is mapped for paths like the body. The record of the Work holds the Work ID,
+Workflow/version, tier, base commit, each Attempt's Worker and usage (tokens,
+minutes and cost when supplied), and the Check's name, Verdict, commit, command, seconds, exit status and output hashes. Statistics use Work records,
 not the published prose.
 
 For a prose Workflow, admission needs a Worker for each capability, but no
@@ -400,6 +417,8 @@ and never keeps an Attempt unconfirmed. Stopping the Host cancels every active A
 has 3 seconds to keep its change ([the Attempt](../runtime/README.md#the-attempt)),
 waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
 While the ledger cannot be written that wait goes on, and the Host's stop limit ends it.
+From the signal on, before the Host has closed its calls, a move that fails ends no Work: a service stop
+also kills the git a move runs, and the next Host decides that move again.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
