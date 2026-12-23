@@ -11,7 +11,9 @@ const fail = (reason, code = 1) => { process.stderr.write(`${reason}\n`); proces
 const statuses = args[1] === 'list' && args.includes('--head') && args[0] !== 'api' && process.env.FAKE_GH_HOST && flag('--repo') === 'test/project'
   ? await (async socket => (await (await import('../../../api/src/index.ts')).everyWork(params => socket.call(socket.socketPath(process.env.FAKE_GH_HOST), 'work.list', params))).map(work => [work.id, work.status]))(await import('../../../api/src/socket.ts'))
   : undefined
-const repository = flag('--repo')
+const field = name => args.find(arg => arg.startsWith(`${name}=`))?.slice(name.length + 1)
+const graphql = args[0] === 'api' && args[1] === 'graphql'
+const repository = graphql ? `${field('owner')}/${field('name')}` : flag('--repo')
 // The repository of `unreadable` fails after each other one was asked, so its failure is the last answer.
 const { unreadable } = readState(file)
 if (unreadable && repository === unreadable.repository) {
@@ -59,7 +61,13 @@ save()
 if (state.mode === 'signed-out') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
 if (state.mode === 'unreachable') fail('could not reach github.com')
 if (state.mode === 'hang') await new Promise(done => setTimeout(done, 300_000))
-if (command === 'list') {
+if (graphql) {
+  // As the real one: what was found is printed, and a number that names no pull request is null, an error and exit 1.
+  const asked = [...field('query').matchAll(/(\w+): pullRequest\(number: (\d+)\)/g)].map(([, alias, number]) => [alias, Number(number), state.prs.find(pr => (pr.repository ?? 'test/project') === repository && pr.number === Number(number))])
+  const missing = asked.filter(([, , pr]) => !pr).map(([, number]) => `Could not resolve to a PullRequest with the number of ${number}.`)
+  process.stdout.write(JSON.stringify({ data: { repository: Object.fromEntries(asked.map(([alias, , pr]) => [alias, pr ? { state: pr.state, mergedAt: pr.mergedAt ?? null, mergeCommit: pr.mergeCommit ?? null } : null])) }, ...(missing.length ? { errors: missing.map(message => ({ type: 'NOT_FOUND', message })) } : {}) }))
+  if (missing.length) fail(`gh: ${missing.join('\n')}`)
+} else if (command === 'list') {
   // Newest first, and 30 unless a limit is given.
   const wanted = flag('--state') ?? 'open'
   const found = state.prs.filter(pr => (pr.repository ?? 'test/project') === repository && (flag('--head') === undefined || pr.headRefName === flag('--head')) && (wanted === 'all' || pr.state.toLowerCase() === wanted))

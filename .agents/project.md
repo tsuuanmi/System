@@ -12,7 +12,7 @@ From the repository root.
 | Setup | `pnpm install --frozen-lockfile` |
 | Build | None: Node runs the TypeScript sources. `pnpm typecheck` is the compile check |
 | One test | `node --test [--test-name-pattern '<name>'] <file>` |
-| Affected tests | The test files of each package you changed: `node --test "packages/<package>/tests/*.test.ts"` |
+| Affected tests | The test files of each package you changed, and of each package that uses what you changed: `node --test "packages/<package>/tests/*.test.ts"` |
 | Full checks | `pnpm check` (the documentation check, the typecheck, then every test). It needs `python3`, `bwrap`, and a user that is not root, as the Host runs: root can read the environment of a process that hides it, so `packages/work/tests/processes.test.ts` fails under root (seen in a cloud container on 2026-12-21). CI runs the same command: `.github/workflows/check.yml` |
 | Typecheck, lint | `pnpm typecheck`; no linter yet |
 | Docs checks | `python3 scripts/docs.py check`, `python3 scripts/docs.py sync --check`, `python3 scripts/docs.py impact origin/dev`. `pnpm check` runs the first two (`node --run docs`). CI runs all three on a pull request that touches documents: `.github/workflows/docs.yml` |
@@ -26,13 +26,14 @@ From the repository root.
 - `packages/<package>/tests/*.test.ts`, beside the package they test, run with `node:test`.
 - A test that needs a Host boots a real one through `packages/host/bin/host.ts` in its own temporary home ([boot.test.ts](../packages/host/tests/boot.test.ts) has the helper). It asserts the exit code and the JSON on stdout.
 - The whole path of a Work is [work.test.ts](../packages/host/tests/work.test.ts): a real `host serve`, the real MCP server and command line, the real Check runner, and a stand-in for the `claude` CLI.
-- Shared stand-ins, each with one home: the `claude` CLI is `packages/runtime/tests/fixtures/fake-claude.mjs` (a line `FAKE {json}` in the structured Task’s `goal` tells it what to do; change plans report criteria with evidence); the MCP test client is `packages/mcp/tests/support/client.ts`; the GitHub CLI is `packages/work/tests/fixtures/gh.mjs`, with a temporary bare remote and no network.
+- Shared stand-ins, each with one home: the `claude` CLI is `packages/runtime/tests/fixtures/fake-claude.mjs` (a line `FAKE {json}` in the structured Task’s `goal` tells it what to do; change plans report criteria with evidence); the MCP test client is `packages/mcp/tests/support/client.ts`; the GitHub CLI is `packages/work/tests/fixtures/gh.mjs`, with a temporary bare remote and no network; the `ssh` client is `packages/verification/tests/fixtures/ssh.mjs`, which runs the real command line in another home of this machine.
 
 ## Evidence map
 
 | Claim | Evidence |
 |---|---|
-| The Check passes on a commit | `pnpm check` exits 0 on a clean tree at that commit, or the `check` run of the pull request is green for that commit |
+| The tests pass on a Worker's change | The affected tests and the typecheck exit 0 on the final tree. The whole Check is the Host's |
+| The Check passes on a commit | The Host's Check Verdict names that commit, `pnpm check` exits 0 on a clean tree at it, or the `check` run of the pull request is green for that commit |
 | A Work ran, and how it ended | `pnpm --silent system work show --work <id>` on the Host that holds it: `status`, the `check` result with its `subject` commit, and `integration` |
 | The Host boots | `pnpm host check` exits 0 and its JSON has `"ready": true`; a row's state is read from that report, never from the Profile file |
 | Which code a Host runs | `root` in `system host status`: a checkout, or `<home>/releases/<commit>` for the install. `readlink ~/.system/current` only says what the next start runs |
@@ -47,4 +48,5 @@ From the repository root.
 - A Host test never uses the default Host home: it passes `SYSTEM_HOME`.
 - A test that can hang gets a bound that fails it, as `spawnSync`'s `timeout` does in the boot tests.
 - A stand-in refuses what the real program refuses.
+- A passing run covers only what it selected: `node --test` exits 0 when its pattern matches no file, so read the count of tests, and see that a check you rely on was selected for that event and those paths.
 - A test meets what the code meets on a real machine. A change that deletes a test, skips it, loosens it or runs it in an isolation that hides the machine says so, and a review names each such test.

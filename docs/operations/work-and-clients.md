@@ -305,21 +305,26 @@ recorded as above is asked again.
 
 ## Read a failed Worker's change
 
-A failed Attempt of a change step can leave a pinned commit when:
+An Attempt of a change step that did not succeed can leave a kept commit when:
 
 - it ends with a valid final result but reports `blocked` or a criterion not met;
 - it is cut off because the Worker is unavailable (such as out of quota, signed
   out or overloaded);
-- it is cut off by the time limit.
+- it is cut off by the time limit;
+- it is `cancelled` or `lost`: the Host stopped or was killed. Its reason says so when
+  nothing could be kept.
 
-Cancelled and `lost` Attempts (the Host stopped or was killed), invalid results
-and other CLI failures keep nothing. An Attempt that changed nothing has no
-commit. The kept commit is never the Work's candidate: no Check, branch or pull
-request follows from it. After an unavailable Worker the step goes to another
-Worker, which starts from the Work's base, so the Work can still succeed. A
-cut-off Worker's files may be half written.
+Invalid results and other CLI failures keep nothing. An Attempt whose files equal the base has
+no commit. The kept commit is never the Work's candidate: no Check, branch or pull
+request follows from it. After an unavailable Worker or a stop of the Host the step goes to another
+Worker, which starts from the kept files and finishes the work, so the Work can
+still succeed with one commit on its base. `startedFrom` on that Attempt in
+`work show` names the kept commit it was given. If that commit is gone from the
+repository, the Attempt starts from the Work's base. A cut-off Worker's files may
+be half written, and the next Worker is told so. Use the steps below when the
+Work has failed.
 
-1. Run `system work show --work <work id>`. Read the failed Attempt,
+1. Run `system work show --work <work id>`. Read the Attempt,
    its reason, report (absent when it was cut off) and optional `change.commit`. A capture failure is included
    in the reason alongside the step failure.
 2. In the approved repository, run `git show <commit>` to read that exact change.
@@ -341,19 +346,23 @@ For a workspace with a [pull request destination](setup.md#add-a-project), the
 Host records the finished Work and its branch, then pushes the candidate that
 passed its Check and opens a draft pull request to the configured base
 ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). It uses the Task's
-title. The Markdown body starts with `System Host: Work <id>` and has Task,
-Worker's report, Check and Work sections. The Task's paragraphs, lists and
-criterion IDs follow the Workflow's declared order, unchanged; its title is
-already the pull request title and is the first field in a repair comment.
+title. The Markdown body starts with `System Host: Work <id>`, then says under
+What changes the Task's goal and the Worker's summary, which is its own statement
+and not a Verdict; under Acceptance criteria each criterion with the status the Worker
+reported; and under Check the Verdict, commit and minutes. Details holds the rest,
+folded: the other fields of the Task, the Worker's evidence for each criterion, and the
+record of the Work with the Check's command and output hashes, the Workflow, tier,
+base commit, and each Attempt's Worker and usage. A part with nothing in it is left out.
+A repair comment has the same order, with its Task's title first.
+
 Worker statements are inert fenced text: mentions, issue references and markup
-cannot act on GitHub. Only Worker statements have paths mapped to repository
+cannot act on GitHub. A Task field that could reach past its place is fenced too.
+Only Worker statements have paths mapped to repository
 paths or redacted for other absolute paths; a path under the home or the temporary
 directory is redacted wherever it stands, and so is one in the title. Memory is excluded:
 a line of it that a Worker's statement quotes verbatim (at least 20 characters) is posted
-as `[line of the Memory]`; a paraphrase is not caught. The Check gives
-its name, Verdict, commit, command and seconds; Work gives the ID, Workflow and
-version, tier, base commit, and each Attempt's Worker and usage in tokens,
-minutes and cost when supplied.
+as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
+[package's README](../../packages/work/README.md).
 
 1. Reopen with `system work show --work <id>`. Read the Work's result and the
    `publication` attempts separately. Its number and URL are recorded; its
@@ -394,14 +403,15 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 2. Resolve there text both sides only added or moved, or one side renamed and the other uses.
    For a choice about behaviour, a repair Work whose Task names both changes comes first;
    then make the merge of step 1 and take the repaired text for those lines.
-3. Run the typecheck and the conflicted files' tests; break each side's added rule once to see both hold.
+3. Run the typecheck and the conflicted files' tests.
 4. Push. The new head needs everything that
-   [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks.
+   [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks. The
+   `context` of its review names each side's added rule, for the reviewer to break.
 
 ## Ask for a review
 
-`review` is a Workflow that changes no repository. A Worker whose login wrote no
-Attempt of the change reads a pull request the Host recorded, at its head, against
+`review` is a Workflow that changes no repository. A Worker whose login is
+[no writer of the change](../../packages/work/README.md#review) reads a pull request the Host recorded, at its head, against
 the Task, and the Host posts its text as one comment. A Coordinator submits it after
 a pull request is opened, and again after a repair or a human commit; the Host
 starts none.
@@ -409,7 +419,9 @@ starts none.
 1. **Let an Account take it.** Give the capability `review.finding` to an Account
    other than the one that writes ([setup](setup.md#ask-for-a-brainstorm)).
 2. **Submit.** Write `review.yml` with `title`, `reviews: <work id>` and optionally
-   `context` (what to look at), then
+   `context` (what to look at; after a repair, where
+   [step 5 of the skill](../../.agents/skills/orchestration/SKILL.md#5-prove-the-result)
+   allows it, the last reviewed head and the earlier findings), then
    `system work submit --workflow review --task review.yml`. Give no repository or
    ref. The Host refuses a Work that is unknown, has no recorded pull request or
    whose pull request is not open, and pins the head it reads.
@@ -419,9 +431,16 @@ starts none.
    cause and run `system work publish --work <id>`; it posts one comment only.
 
 A review informs whoever merges: it says whether each criterion's evidence holds,
-what was run for real, which tests were deleted, skipped, loosened or isolated, and
-ranked findings. It is no Verdict, merges nothing and blocks nothing; the Coordinator
-still decides. It is about the head it read: a later push needs a new review. With
+what was run for real, what was broken and what went red, which tests were deleted,
+skipped, loosened or isolated, ranked findings and, apart from them, the faults it judges
+older than the change and not made worse by it. It never runs the whole Check, whose
+recorded Verdict is in its Evidence. It is no Verdict, merges nothing and blocks
+nothing; the Coordinator still decides. It is about the head it read: a later push needs a new review, unless
+[step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) counts the
+earlier one. A review whose `context` names the last reviewed head reads what changed since
+then, the code that this touches and whether each earlier finding is closed. It leaves out
+only what a merge of the base brought in without a conflict, and it reads the whole
+change when more than half of it is new since then. Without that head it reads the whole. With
 only the writer's Account offering the capability, the Work fails and says so.
 
 ## Run a recorded Task again
@@ -462,8 +481,8 @@ not its own commit reached the pull request: a repair that failed is still a rep
   (`count`, `medianMs`, `longestMs`).
 - `failures`: the failed Works by class, with their IDs: `criterion-not-met`, `check-failed`,
   `check-no-verdict`, `attempt-lost`, `no-worker` (out of quota, signed out, a text too long, none capable, the writer of the
-  change under review, or the Host could not carry out the move to a Worker: the Worker step is still pending and
-  the record does not tell the two apart), `branch-not-made` (also a Work whose steps all succeeded and that
+  change under review, the Work's own branch already there, or the Host could not carry out the move to a Worker:
+  the Worker step is still pending and the class does not tell them apart), `branch-not-made` (also a Work whose steps all succeeded and that
   produced no candidate), and `other` with its reason. The class is read from the record's
   steps, Attempts and Verdict, not from the words of a reason.
 - `workers`: each Worker, by its ref, that made a Worker Attempt in a Work of the period: `attempts`, `byStatus`

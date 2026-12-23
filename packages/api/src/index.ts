@@ -65,8 +65,10 @@ export const attemptView = z
     unavailable: unavailable.optional(),
     summary: z.string().optional(),
     report: workerReport.optional(),
-    /** The change kept from a failed final result; a successful change is the Work's candidate. */
+    /** The change kept from an Attempt that failed, was cancelled or was lost; a successful change is the Work's candidate. */
     change: gitTree.optional(),
+    /** The commit it was given to start from when that is not the Work's base: the change an earlier Attempt of the step kept. */
+    startedFrom: sha.optional(),
     /** Artifacts: what the Worker printed, and the prompt it was given. */
     log: id.optional(),
     prompt: id.optional(),
@@ -106,6 +108,13 @@ export const checkVerdict = z
     /** Artifacts holding the end of each output stream. */
     stdout: id.optional(),
     stderr: id.optional(),
+    /** The other machine it ran on, by its name on the `checks` row; absent for the Host's own. */
+    machine: z.string().optional(),
+    /** Which other machines were asked before, and why the Check did not end there. */
+    returned: z.string().optional(),
+    /** Artifacts holding the end of what the command printed on the other machine, when it ended there without a pass. */
+    returnedStdout: id.optional(),
+    returnedStderr: id.optional(),
   })
   .strict()
 export type CheckVerdict = z.infer<typeof checkVerdict>
@@ -224,12 +233,74 @@ const failureClass = z.enum(['criterion-not-met', 'check-failed', 'check-no-verd
 /** Each ended Work is counted once: one that succeeded and whose last publication attempt failed is `notPublished`. */
 const endedCount = z.object({ succeeded: count, failed: count, notPublished: count }).strict()
 
+/** The name of a Project, which is also its directory under `projects/` in the Host home. */
+export const projectName = z.string().regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/, 'a Project name is letters, digits, ".", "_" and "-", and does not start with a dot')
+
+const line = z.string().trim().min(1)
+/** The fields of an item in the `TODO.yml` of a Project; `docs/operations/coordinator-notes.md` says what each holds. */
+export const todoFields = {
+  id: slug,
+  title: line,
+  when: slug,
+  works: z.array(z.string().regex(/^w-[0-9a-f]{16}$/, 'not a Work ID')).optional(),
+  pulls: z.array(z.int32().positive()).optional(),
+  waiting: line.optional(),
+  doing: line.optional(),
+  more: z.boolean().optional(),
+  done: z.iso.date().optional(),
+  note: z.string().optional(),
+}
+const todoState = z.enum(['to do', 'in progress', 'waiting', 'done', 'unknown'])
+/** What both writes of the list take beside `project` and `id`. An empty value stands for a field the item does not have. */
+const todoParams = {
+  works: todoFields.works.describe('The whole list of Work IDs that were not submitted with the key <id>/<n>; empty for none. On the command line, with commas between them.'),
+  pulls: todoFields.pulls.describe('The whole list of numbers of pull requests that no Work of the item made; empty for none. On the command line, with commas between them.'),
+  waiting: z.string().trim().optional().describe('The question or the cause it waits for; empty for none.'),
+  doing: z.string().trim().optional().describe('Work by hand that the Host cannot see, and since when; empty for none.'),
+  more: todoFields.more.describe('true when a merge does not finish the item; false for not.'),
+  note: todoFields.note.describe('Free text, which status does not show; empty for none.'),
+}
+const place = (more: string) => ({
+  before: slug.optional().describe(`The id of the item to stand directly before.${more}`),
+  after: slug.optional().describe(`The id of the item to stand directly after.${more}`),
+})
+const onePlace = ({ before, after }: { before?: string | undefined; after?: string | undefined }) => before === undefined || after === undefined
+const twoPlaces = { path: ['after'], error: 'give before or after, not both' }
+const project = projectName.describe('The Project: the name of its directory under projects/ in the Host home.')
+/** What `research.list` and `research.show` both say of a result. */
+const researchFields = {
+  work: id,
+  status: workStatus,
+  title: z.string().optional(),
+  project: z.string().optional(),
+  /** The Schedule or the Topic that asked; absent for a Work submitted by hand. */
+  topic: z.string().optional(),
+  admittedAt: z.string(),
+  endedAt: z.string().optional(),
+  /** The Workers whose reports the result was written from. */
+  answeredBy: z.array(z.string()),
+  conclusion: z.string().optional(),
+  /** Whether the reports found the evidence the Task asked for, as the synthesis states it. */
+  evidence: z.enum(['found', 'partly found', 'not found']).optional(),
+  reason: z.string().optional(),
+}
+const todoResult = z.object({
+  /** The file that was changed. */
+  path: z.string(),
+  /** The item as the file has it, or had it, with the state that `status` derives. */
+  item: z.object({ ...todoFields, state: todoState, because: z.string() }).strict(),
+  removed: z.literal(true).optional(),
+}).strict()
+
+const sandboxState = z.enum(['on', 'off', 'unknown'])
+
 export const operations = {
   status: operation({
     summary:
-      'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, and what waits for the operator. ' +
-      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. ' +
-      'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked once for each repository, for at most 10 seconds; nothing is stored and no Account is asked.',
+      'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, what waits for the operator, and todo: the work each Project lists in its TODO.yml as to do, in progress, waiting or done, a state that follows from the Works and pull requests of the item. ' +
+      'The items of a list that wait or are in progress stand first, then those to do or unknown, then at most 5 done, the last done first. At most 60 items that are not done are shown, fewer where the rest of the answer leaves them no room under 68 KB; omittedNotDone says how many of the omitted ones are not done. ' +
+      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. todo.unlisted names the running Works and open pull requests that belong to no item. ' +
+      'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked at most twice for each repository, both at once, for at most 10 seconds; nothing is stored and no Account is asked.',
     read: true,
     params: z.object({ hours: z.number().int().min(1).max(168).default(24).describe('How many hours back the ended Works go, at most 168.') }).strict(),
     result: z.object({
@@ -242,6 +313,8 @@ export const operations = {
         /** Attempts of an earlier Host not confirmed stopped. */
         unconfirmed: cutList(z.string()),
         notMounted: cutList(z.string()),
+        /** Whether each of these rows that is mounted runs with its sandbox on now; unknown where another plugin has its place. */
+        sandbox: z.object({ 'claude-code': sandboxState, codex: sandboxState, checks: sandboxState }).partial().strict(),
         settings: z.object({ pendingRestart: cutList(z.string()), reason: z.string().optional() }).strict(),
       }).strict(),
       /** Oldest first. */
@@ -275,6 +348,18 @@ export const operations = {
         /** What the notes of each Project say was asked. `omitted` counts the characters cut from `text`. `unknown` beside `items` says why the directories of notes could not be listed. */
         asked: cutList(z.object({ project: z.string(), changedAt: z.string().optional(), text: z.string().optional(), omitted: count.optional(), unknown: z.string().optional() }).strict()).extend({ unknown: z.string().optional() }),
       }).strict(),
+      /** The work each Project lists in its `TODO.yml`: the `list`, `none` without the file, or `unknown` with what is wrong with it. `unknown` beside `items` says why the directories of notes could not be listed. */
+      todo: cutList(z.object({
+        project: z.string(),
+        /** What waits or is in progress first, then what is to do or unknown, each in the order of the file, then what is done, the last done first. `omittedNotDone` of the `omitted` items are not done. `because` is what the state rests on, `released` whether the commit the Host runs contains what was merged. `doneEarlier` counts the items done more than 7 days ago. */
+        list: cutList(z.object({ id, title: z.string(), when: z.string(), state: todoState, because: z.string(), released: z.enum(['yes', 'no', 'unknown']).optional() }).strict()).extend({ omittedNotDone: count, doneEarlier: count }).optional(),
+        none: z.literal(true).optional(),
+        unknown: z.string().optional(),
+      }).strict()).extend({
+        unknown: z.string().optional(),
+        /** Running Works a Coordinator submitted and open pull requests, as `owner/name#number`, that belong to no item. `unknown` names the repositories whose open pull requests were not read. */
+        unlisted: z.object({ works: cutList(id), pullRequests: cutList(z.string()).extend({ atLeast: z.literal(true).optional() }), unknown: z.string().optional() }).strict(),
+      }),
     }).strict(),
   }),
   'host.status': operation({
@@ -282,6 +367,39 @@ export const operations = {
     read: true,
     params: z.object({}).strict(),
     result: z.object({ ready: z.boolean(), root: z.string(), pid: z.number().int().positive(), rows: z.array(rowView), slots: z.number().int().min(1), unconfirmed: z.array(z.string()), schedules: z.array(scheduleView), settings: z.object({ pendingRestart: z.array(z.string()), reason: z.string().optional() }).strict().optional(), works: z.object({ total: count, running: count }).strict() }).strict(),
+  }),
+  'todo.add': operation({
+    summary:
+      'Add one item to the work list of a Project, its TODO.yml, in the order of priority: before or after another item, or by default after the last item with the same when, else at the end. ' +
+      'It answers with the item, the state that follows from its Works and pull requests, and the path of the file. A state is never given: to have a Work move the item, submit it with the key <id>/<n>. This submits no Work and commits nothing.',
+    read: false,
+    params: z.object({
+      project,
+      id: todoFields.id.describe('A lower-case slug, new in the list. It never changes.'),
+      title: todoFields.title.describe('What the work is, on one line.'),
+      when: todoFields.when.describe('A slug of your choice, such as now or before-12-30.'),
+      ...todoParams,
+      ...place(''),
+    }).strict().refine(onePlace, twoPlaces),
+    result: todoResult,
+  }),
+  'todo.change': operation({
+    summary:
+      'Change one item of the work list of a Project, its TODO.yml: set the fields given, with an empty value to remove an optional one; move it with before or after; or delete it with remove. A comment directly above an item, or directly under it and farther in, goes with it; everything else in the file stays as it is. ' +
+      'It answers with the item, the state that follows from its Works and pull requests, and the path of the file. A state is never given: set done only where nothing else closes the item. This stops no Work and commits nothing.',
+    read: false,
+    params: z.object({
+      project,
+      id: todoFields.id.describe('The id of the item, which cannot be changed.'),
+      title: todoFields.title.optional().describe('What the work is, on one line.'),
+      when: todoFields.when.optional().describe('A slug of your choice. Changing it does not move the item.'),
+      ...todoParams,
+      done: z.union([z.iso.date(), z.literal('')]).optional().describe('The date, such as 2026-12-23, only where nothing else closes the item; empty for none.'),
+      ...place(' This moves it.'),
+      remove: z.boolean().optional().describe('true deletes the item; give nothing else with it.'),
+    }).strict().refine(onePlace, twoPlaces)
+      .refine(({ project: _project, id: _id, remove, ...rest }) => !remove || Object.values(rest).every((value) => value === undefined), { path: ['remove'], error: 'an item that is removed takes no other field and no place' }),
+    result: todoResult,
   }),
   'work.submit': operation({
     summary:
@@ -340,6 +458,49 @@ export const operations = {
         works: z.array(z.object({ id, status: workStatus, title: z.string().optional(), workflow: z.string().optional(), project: z.string().optional(), repository: z.string().optional(), admittedAt: z.string(), reason: z.string().optional() }).strict()),
         /** Set when there are more Works: what to pass as `after`. */
         next: id.optional(),
+      })
+      .strict(),
+  }),
+  'research.list': operation({
+    summary: 'List the results of research Works, newest first, by Project, topic, time, status or words, each with its conclusion, whether the evidence was found, and how many findings and checked quotations it has. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
+    read: true,
+    params: z
+      .object({
+        project: projectName.optional().describe('Only the results of this Project.'),
+        topic: id.optional().describe('Only the results of this Schedule or Topic, as the list names it.'),
+        status: workStatus.optional().describe('Only Works with this status; without it running and failed ones are listed too.'),
+        since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'),
+        until: time.optional().describe('Include Works admitted before this time, written as since is.'),
+        text: z.string().trim().min(1).optional().describe('Only results whose title or final text holds these words, whatever their case.'),
+        after: id.optional().describe('The next of the answer before: list the results that follow it.'),
+        limit: z.number().int().min(1).max(100).default(20).describe('The most results to give.'),
+      })
+      .strict(),
+    result: z
+      .object({
+        /** `conclusion` is cut to 400 characters here. */
+        results: z.array(z.object({ ...researchFields, findings: count, citations: z.object({ found: count, total: count }).strict() }).strict()),
+        /** Set when there are more results: what to pass as `after`. */
+        next: id.optional(),
+      })
+      .strict(),
+  }),
+  'research.show': operation({
+    summary: 'See one research result field by field: the question and what it decides, the conclusion, the findings, and every quotation with its source and whether the citation check found it there. The findings are proposals of a Worker, not facts.',
+    read: true,
+    params: z.object({ work: id.describe('The Work ID, as research.list gives it.') }).strict(),
+    result: z
+      .object({
+        ...researchFields,
+        question: z.object({ goal: z.string().optional(), decides: z.string().optional(), evidence: z.string().optional() }).strict(),
+        /** What the synthesis says beside `evidence`, mostly what is missing. */
+        missing: z.string().optional(),
+        findings: z.array(z.string()),
+        /** One for each passage. `reason` says why a page was `not opened`; `unchecked` is a passage no check speaks of. */
+        citations: z.array(z.object({ quote: z.string(), source: z.string().optional(), state: z.enum(['found', 'not found', 'not opened', 'unchecked']), reason: z.string().optional() }).strict()),
+        /** The Artifacts of the Task and of the whole final text. */
+        task: id,
+        result: id.optional(),
       })
       .strict(),
   }),
@@ -418,7 +579,7 @@ export const operations = {
   }),
   'worker.list': operation({
     summary:
-      'List the Workers ready on this Host, each with what it can do, its state (headroom, blind, over the quota ceiling, signed out, or resting for 10 minutes), the last quota reading and, when over or resting, until when.',
+      'List the Workers ready on this Host, each with what it can do, its state (headroom, blind, over the quota ceiling, signed out, or resting after an overloaded answer), the last quota reading and, when over, resting or signed out, until when if that is known.',
     read: true,
     params: z.object({}).strict(),
     result: z

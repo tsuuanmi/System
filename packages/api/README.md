@@ -12,13 +12,17 @@ generated from this table, so the two always offer the same operations. Built on
 | --- | --- | --- |
 | `status` | No | How System is doing, in one compact answer: the Host and its release, what runs and what it waits for, what ended in the last `hours` (24 by default, at most 168) and why Works failed, the Accounts, the Schedules in trouble, the open pull requests, and what waits for the operator. See [the status](#the-status). |
 | `host.status` | No | Whether the Host is ready, the rows its Profile mounted, how many Works it holds, and its Schedules with next times, last Work status, retry flag, reason and optional trouble list, plus `settings.pendingRestart` for row edits awaiting a restart and `settings.reason` for a refused settings edit. |
+| `todo.add` | Yes | Adds an item to the [work list](#the-operations-of-the-work-list) of a Project. |
+| `todo.change` | Yes | Changes, moves or removes an item of that list. |
 | `work.submit` | Yes | Admits a Work: `task` (an object matching its Workflow), `workflow` (`development` by default, or `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering`), `tier` (`economy`, `standard` or `frontier`), `reports` (how many reports a `research` asks for), `key`. Development requires `repository`, with optional `ref` (default `HEAD`); its receipt names the exact base. Investigate and engineering also require an approved `repository`, pin `ref` (default `HEAD`) and read its files, with the tree shown as `source` and no base in its receipt. Research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest checks a report given in its Task against its sources. Brainstorm, research, attest and sort refuse `repository` and `ref`, accept an optional approved workspace name as `project` for its Memory, and have no base in their receipts; a `research` Task with `round` needs that `project`, and the Host posts its result on the round's pull request. The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved. |
 | `work.show` | No | One Work by its ID: status, the tier it was submitted with, what it waits for, its steps and Attempts (including each change Attempt’s criterion `report`), its Project name when pinned, the candidate or text `result`, the Check result, the integration and the events. A prose Work has no repository, base, candidate or Check Verdict; an investigate Work shows the tree it reads as `source`; each Attempt names its text Artifact as `output`, and the last step's output is the Work's `result`, with `integration.state: none`. |
 | `work.wait` | No | A wait of at most 20 seconds for a Work’s ID, status and optional reason; the command line repeats calls up to its own limit. See [waiting](../../docs/operations/work-and-clients.md#wait-for-a-work). |
 | `work.publish` | Yes | Tries the publication of a finished Work again, returning the Work with its publishing outcome: the draft pull request of a candidate that passed its Check, the comment of a review, or the comment of a research Work on the pull request of its round. |
 | `work.list` | No | The Works, newest first, [in pages](#lists-in-pages): of each its ID, `status`, `title` (of its Task), `workflow` (the ID of its Workflow), `project` when it has one, `repository` when it changes one, `admittedAt`, and the `reason` of one that ended with a reason. |
+| `research.list` | No | The `research` Works, newest first, [in pages](#lists-in-pages) of 20: of each its `work` ID, `status`, `title`, `project`, `topic`, times, the Workers it was `answeredBy`, the start of its `conclusion`, whether the `evidence` was found, and how many `findings` and `citations` it has. `project`, `topic`, `status`, `since`, `until` and `text` (words of the title or the final text) narrow it. See [a research result](#a-research-result). |
+| `research.show` | No | One research result field by field: the `question`, the whole `conclusion`, each finding, and each quotation with its source and `state`. See [a research result](#a-research-result). |
 | `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host, and what became of the due times of each Schedule (`dueTimes`); `since` and `until` (times) bound the period by admission, and nothing is stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
-| `worker.list` | No | The Workers ready on the Host: what each offers, what it offers only as a stand-by (`standby`), its `state` (`headroom`, `blind`, `over` the quota ceiling, `signed-out` or `resting` for 10 minutes), the last Quota reading, and `until` when it is over or resting. |
+| `worker.list` | No | The Workers ready on the Host: what each offers, what it offers only as a stand-by (`standby`), its `state` (`headroom`, `blind`, `over` the quota ceiling, `signed-out` or `resting` after an overloaded answer), the last Quota reading, and `until` when it is over, resting or signed out and the end is known. |
 | `account.list` | No | The website Accounts of the Host: the `email` the operator declared, the `reportedEmail` the website gives, the `state` (`signed-in`, `signed-out` or `unknown`) and `warnings`. Each website that can say is asked at the call. See [which login an Account holds](../website/README.md#which-login-an-account-holds). |
 | `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. |
 
@@ -40,8 +44,9 @@ These rules hold for every operation, through either route.
 | Parameter `maxBytes` | the argument `maxBytes` | the flag `--maxBytes <value>` |
 
 The command line converts a value to a number when the schema says so, reads an
-object parameter such as `task` as a YAML map from a file, and reads any value
-given as `-` from standard input.
+object parameter such as `task` as a YAML map from a file, takes a list with commas
+between its values (`--pulls 12,15`) and `true` or `false` for a boolean, and reads
+any value given as `-` from standard input.
 
 ### Answers
 
@@ -59,11 +64,11 @@ the code at `_meta["system/errorCode"]`. The command line prints it on stderr.
 | --- | --- | --- |
 | `invalid_params` | The parameters do not fit the operation's schema. Nothing was done. | Safe, with the same answer: correct the parameters. |
 | `unknown_operation` | The Host offers no operation of this name. Nothing was done. | Safe, with the same answer. |
-| `not_found` | The Host holds no Work or Artifact of this ID. Nothing was done. | Safe, with the same answer. |
+| `not_found` | The Host holds no Work or Artifact of this ID, or no such Project, `TODO.yml` or item. Nothing was done. | Safe, with the same answer. |
 | `refused` | The Host will not carry out the request as things stand. This request changed nothing. | Safe; it succeeds only once what the message names has changed. |
-| `internal` | The Host or the route failed. A write may have been carried out in part or whole. | Safe for a read and for `work.publish`. Before another `work.submit`: sending exactly the same request again is safe when it has a `key`, names no repository and no pull request, or has a full commit ID as `ref` ([it stays one Work](../../docs/operations/work-and-clients.md#after-a-late-answer)). Otherwise, or if that fails too, do not send it: find the Work with `work.list` among those admitted since you first sent it, by its `title` and then its Task (`work.show`, `artifact.read`); if it is not there, look again, then ask the operator. |
-| `not_connected` | No Host is listening, or it closed before it answered. A write sent to it may have been carried out. | Safe for a read and for `work.publish`. Before another `work.submit`, wait until a Host answers, then do as the row `internal` says: send the same request again only if it stays one Work, and otherwise find the Work with `work.list`. Submit no new Work to recover an old one. |
-| `not_answering` | No reply within 30 seconds. A write may have been carried out. | Safe for a read and for `work.publish`. For `work.submit` follow the message ([after a late answer](../../docs/operations/work-and-clients.md#after-a-late-answer)). |
+| `internal` | The Host or the route failed. A write may have been carried out in part or whole. | Safe for a read, `work.publish`, `todo.add` and `todo.change`. Before another `work.submit`: sending exactly the same request again is safe when it has a `key`, names no repository and no pull request, or has a full commit ID as `ref` ([it stays one Work](../../docs/operations/work-and-clients.md#after-a-late-answer)). Otherwise, or if that fails too, do not send it: find the Work with `work.list` among those admitted since you first sent it, by its `title` and then its Task (`work.show`, `artifact.read`); if it is not there, look again, then ask the operator. |
+| `not_connected` | No Host is listening, or it closed before it answered. A write sent to it may have been carried out. | Safe for a read, `work.publish`, `todo.add` and `todo.change`. Before another `work.submit`, wait until a Host answers, then do as the row `internal` says: send the same request again only if it stays one Work, and otherwise find the Work with `work.list`. Submit no new Work to recover an old one. |
+| `not_answering` | No reply within 30 seconds. A write may have been carried out. | Safe for a read, `work.publish`, `todo.add` and `todo.change`. For `work.submit` follow the message ([after a late answer](../../docs/operations/work-and-clients.md#after-a-late-answer)). |
 
 ### Exit statuses
 
@@ -87,6 +92,25 @@ most the first 200 characters, and is absent only when the Task cannot be read o
 parsed. In code, `everyWork` follows the pages for a
 caller that needs every Work.
 
+`research.list` pages the same way, 20 at a time without a `limit` and at most 100.
+Send the same filters with `after`: the ID must be of a result that fits them, `text` aside.
+
+### A research result
+
+`research.list` and `research.show` read the fields off the Work's record, its Task
+and its final text at the call; nothing more is stored, so they also cover the Works
+that ended before these operations were there. The final text itself is the Artifact
+`result`.
+
+| Field | Where it comes from |
+| --- | --- |
+| `topic` | The Work's key: the name of the [Schedule](../schedule/README.md) that asked, or the Topic whose Question the [`reports`](../reports/README.md) command asked. Absent for a Work submitted another way. |
+| `answeredBy` | The Workers whose report steps succeeded. |
+| `conclusion` | The prose before the `Evidence:` line or the first section. The list cuts it to 400 characters. |
+| `evidence`, `missing` | The `Evidence:` line of the synthesis: `found`, `partly found` or `not found`, and what it says beside. Absent when the text has no such line in English. |
+| `findings` | The items of the last section headed `Findings`. They are a Worker's proposals, not facts. A sentence that nothing should change counts as one; a statement that the Host left out does not. |
+| `citations` | One for each passage of a quotation, in order: `quote`, `source` and `state`, which is what the last citation check says: `found`, `not found`, `not opened` (with the `reason`), or `unchecked` where it does not name the passage, as in the checks up to version 4 of `citations`. `found` says that the words are on the page, not that the claim follows from them. |
+
 ### The status
 
 `status` is what a Coordinator calls first when the operator asks how System is
@@ -94,13 +118,38 @@ doing. Every list in it is `items` and `omitted`, the number left out.
 
 | Part | What it gives | Most items |
 | --- | --- | --- |
-| `host` | `ready`, the `release` (the commit of a release of the install, else the path the code runs from), `slots`, `unconfirmed` Attempts, rows `notMounted`, and the `settings` that wait for a restart or were refused. | 10 of each |
-| `running` | The running Works, oldest first, each with `waiting`. A Work whose result is still being published is here and says so, as `host.status` counts it. | 12 |
+| `host` | `ready`, the `release` (the commit of a release of the install, else the path the code runs from), `slots`, `unconfirmed` Attempts, rows `notMounted`, the `sandbox` of each mounted row `claude-code`, `codex` and `checks` (`on` or `off` as the row runs now, whatever the settings file says, and `unknown` where the row runs another plugin than System's), and the `settings` that wait for a restart or were refused. | 10 of each |
+| `running` | The running Works, oldest first, each with `waiting`. A Work whose result is still being published is here and says so, as `host.status` counts it. | 30 |
 | `ended` | Counts of the Works that ended since `since`, each counted once as `succeeded`, `failed` or [`notPublished`](#not-published): `submitted` by a Coordinator, and of `schedules` (their key starts with `schedule/`). `failures` groups the failed and the not published ones of both by class and reason, the largest group first; `<work>`, `<commit>`, `<time>`, `<number>` and `<Workers>` (the list after "no Worker is left for ...:") stand where the reasons of a group differ only in those. `latest` holds the last ones a Coordinator submitted, with the pull request (for a review, the one it read) or the result's Artifact. | 10 groups with 3 Work IDs each; 10 latest |
 | `accounts` | The Accounts a Provider limits, those that need attention first: `state` and `until` as in `worker.list`, `used` (the percent of each quota window that has not reset) and `signedOutSince`. The built-in programs are not listed. | 15 |
 | `schedules` | How many there are, and those with a reason or trouble. | 10 |
 | `pullRequests` | For each repository a workspace names as its destination, the `open` pull requests with `checks` (`passed`, `failing`, `pending` or `none`), or `unknown` with the reason. Of a check that was run again the last attempt counts, one that has not finished first. Where its workflow ran more than once for the head, each run counts, except a cancelled one that a later one replaced. | 5 repositories; 15 pull requests in all, shared equally |
 | `operator` | What waits for the operator: signed-out Accounts, refused `settings`, and `asked`, the text under `## Asked of the operator` up to the next heading outside a fenced block, in each Project's [`HANDOFF.md`](../../docs/operations/coordinator-notes.md#the-notes) with the time the file changed. Without that heading or file, or when it cannot be read, `unknown` says that the notes do not tell; `unknown` beside `items` says why the directories of notes could not be listed. | 15 Accounts; 8 Projects, 1,500 bytes each and 4,500 in all, shared equally |
+| `todo` | The work each Project lists in its [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work): [below](#the-work-list). | 8 Projects; 60 items in all that are not done and 5 done ones of each list, fewer where [the size](#the-size) leaves no room; 30 `unlisted` Works and 15 pull requests |
+
+<a id="the-work-list"></a>**`todo`** has for each Project its `list`, `none: true`
+without a file, or `unknown` with the path of what is wrong in it; `unknown` beside
+`items` says why the directories of notes could not be listed.
+
+- An item has `id`, `title`, `when`, `state` (`to do`, `in progress`, `waiting`,
+  `done` or `unknown`) and `because`, what the state rests on: Work IDs, pull request
+  numbers, or the text of `waiting` or `doing`. The
+  [states and what belongs to an item](../../docs/operations/coordinator-notes.md#the-list-of-the-work)
+  are in the notes' own guide.
+- The items `waiting` or `in progress` stand first, then those `to do` or
+  `unknown`, each in the order of the file, then the `done` ones, the last done first.
+- The lists take one item each in turn, so they share equally and what one does not
+  need goes to the others. No done item is shown while an item that is not done is
+  left out of any list. `omittedNotDone` says how many of the `omitted` items of a
+  list are not done.
+  `doneEarlier` counts the ones done more than 7 days ago, which are not shown.
+- `released`, on a done item with merged pull requests, says whether the commit the
+  Host runs contains all of them: `yes`, `no`, or `unknown` when that cannot be told,
+  as for a repository that is not the `origin` of the code the Host runs.
+- `unlisted` names the running Works a Coordinator submitted, and the open pull
+  requests, that belong to no item. Those of a Project whose list is `unknown` are
+  left out. Its `unknown` names the repositories whose open pull requests were not
+  read, and `atLeast` says that more are open than were read.
 
 - <a id="not-published"></a>**`notPublished`**: the Work succeeded and its last
   publication attempt failed, a review whose comment was not posted among them. It
@@ -114,16 +163,45 @@ doing. Every list in it is `items` and `omitted`, the number left out.
   found signed out is then named once a probe or an Attempt finds it so again, and one
   that only a probe found signed in again is named until an Attempt succeeds.
 - **The git host** is asked once for each repository, for its newest 101 open pull
-  requests, and has 10 seconds. With 101 more may be open: `atLeast` then says that
-  `omitted` is a lower bound. A failure leaves every other part as it is.
+  requests, and at the same time once for the state of the pull requests that items
+  of `todo` have, if any. Each call has 10 seconds. With 101 more may be open:
+  `atLeast` then says that `omitted` is a lower bound. A failure leaves every other
+  part as it is; an item whose state needs the answer is `unknown`, and `because`
+  says why.
 - **Texts** are cut, in bytes of UTF-8, of which a Vietnamese letter takes up to
   three: a title at 120, a reason at 200, and at 120 in `latest`, whose group in
-  `failures` has the longer one. An email in one is shown as `[email]`, and a busy
+  `failures` has the longer one; `because` at 220, `id` and `when` of an item at 40. An email in one is shown as `[email]`, and a busy
   Account by its name, not its login.
-- **The size.** These bounds keep the answer, as the command line prints it, under
-  48 KB with every list full of long Vietnamese texts and every field filled
-  (`packages/host/tests/status.test.ts`).
+- <a id="the-size"></a>**The size.** These bounds keep the answer, as the command
+  line prints it, under 68 KB with every list full of long Vietnamese texts and
+  every field filled (`packages/host/tests/status.test.ts`). The items of `todo`
+  have the room the other parts leave, so a very full answer shows fewer of them.
 - It stores nothing, and asks no Account and no website.
+
+### The operations of the work list
+
+`todo.add` and `todo.change` write the [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work)
+of a Project, which stays the one list: the Host keeps no copy, and the fields are
+those of the file. They submit, stop and publish no Work.
+
+| | `todo.add` | `todo.change` |
+| --- | --- | --- |
+| Required | `project`, `id`, `title`, `when` | `project`, `id` |
+| Optional | `works`, `pulls`, `waiting`, `doing`, `more`, `note` | the same, `title`, `when` and `done` |
+| `before` or `after` another item's `id` | Its place. Without one, after the last item with the same `when`, else at the end. | Moves it. |
+| `remove: true` | | Deletes the item; it goes with no other field. |
+
+- An empty value (an empty text or list, `false` for `more`) removes an optional
+  field. `works` and `pulls` are given whole. The `id` never changes.
+- The answer has the `path` of the file and the `item` with its `state` and `because`,
+  derived as `status` does; `removed: true` with an item as it was. The git host is
+  asked, after the file is written, only for an item with pull requests.
+- A refusal starts with the parameter or the file and says what is wrong in it: an
+  unknown Project, a missing or unreadable file, a list that does not fit its form, an
+  `id` that is repeated or unknown, a field that does not fit. A `state` is no field. A
+  symbolic link on the way from the Host home to the file is refused too.
+- Sent again after a lost answer, a `todo.add` that was carried out is `refused` for
+  its `id`, and a removal is `not_found`: nothing is done twice.
 
 ## What is here
 

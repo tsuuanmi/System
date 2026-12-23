@@ -6,7 +6,7 @@
  */
 import { gitTree, quota, unavailable, usage, workerReport, type Quota, type Usage } from '@system/api'
 import { z } from 'zod'
-import type { CheckResult, WorkerResult } from './ports.ts'
+import type { CheckResult, Left, WorkerResult } from './ports.ts'
 
 const text = z.string().optional()
 /** The parts of a result the controller reads, without the figures. */
@@ -22,6 +22,7 @@ const workerResult = z.object({
   prompt: text,
   model: text,
 })
+const leftBehind = z.object({ change: gitTree.optional(), reason: text })
 const figures = z.object({ quota: quota.optional(), usage: usage.optional() })
 const checkResult = z.object({
   commit: z.string(),
@@ -32,6 +33,10 @@ const checkResult = z.object({
   durationMs: z.number().max(Number.MAX_SAFE_INTEGER),
   stdout: z.string(),
   stderr: z.string(),
+  machine: text,
+  returned: text,
+  returnedStdout: text,
+  returnedStderr: text,
 })
 
 type Issues = readonly z.core.$ZodIssue[]
@@ -99,6 +104,13 @@ export function fitWorkerResult(returned: WorkerResult, attempt: string): Worker
   // Only a Worker that said it failed was unavailable: otherwise the step would open again for another.
   if (status !== 'failed') delete kept.unavailable
   return { ...kept, status: 'failed', reason: `the Worker returned a result that does not fit: ${describe(issues)}` }
+}
+
+/** What an ended Attempt left, as the record can hold it: the Attempt is lost either way, so a part that does not fit costs only the change. */
+export function fitLeft(returned: Left): Left {
+  const left = plain(returned, Object.keys(leftBehind.shape))
+  const issues = issuesOf(leftBehind, left)
+  return issues.length === 0 ? left : { reason: `nothing was kept: the Worker answered with what does not fit: ${describe(issues)}` }
 }
 
 /** A Check runner's result as the controller can use it, or why it is no Verdict. */

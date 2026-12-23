@@ -1,11 +1,11 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
-import { bootTree, fakeCodex, git, interpose, listening, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
+import { abandoned, bootTree, fakeCodex, git, interpose, listening, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
@@ -38,7 +38,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   const saved = process.env.SYSTEM_TEST_CANARY
   t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
   process.env.SYSTEM_TEST_CANARY = 'canary'
-  const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, allowWrite: ['/store'], commandHome: '/srv/worker' })
+  const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, denyRead: ['/store'], allowWrite: ['/store'], commandHome: '/srv/worker' })
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
   const criteria = [{ id: 'readme-edited', status: 'met', evidence: 'README.md:1' }]
   // A directory left without write permission is removed like the rest.
@@ -130,7 +130,7 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
   assert.match(badExit.reason!, /the Worker is blocked: the schema is missing/)
   const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
-  assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
+  assert.deepEqual([blockedNoChange.status, blockedNoChange.change?.commit], ['failed', base])
   const quota = await failed("You've hit your usage limit. Try again later.")
   assert.deepEqual([quota.status, quota.unavailable], ['failed', 'quota'])
   assert.equal(git(repo, 'show', `${quota.change!.commit}:half.txt`), 'interrupted edit\n', 'what a cut-off Worker wrote is kept')
@@ -188,6 +188,7 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.throws(() => codexWorkers({ bogus: 1 }, { subprocess }), /bogus/)
   assert.throws(() => codexWorkers({ allowLocalSockets: 'yes' }, { subprocess }), /boolean[^]*allowLocalSockets/)
   assert.throws(() => codexWorkers({ allowWrite: ['store'] }, { subprocess }), /absolute path[^]*allowWrite/)
+  assert.throws(() => codexWorkers({ denyRead: ['private'] }, { subprocess }), /absolute path[^]*denyRead/)
   assert.throws(() => codexWorkers({ commandHome: 'relative' }, { subprocess }), /absolute path[^]*commandHome/)
   const home = scratch(t)
   const alias = join(scratch(t), 'alias')
@@ -252,7 +253,7 @@ test("with the sandbox on, allowLocalSockets runs commands under a permission pr
   assert.equal(profile!.includes(gone), false, 'a directory that is gone before the CLI starts is not named')
 })
 
-test('the permission profile names a denied path inside another only where a writable path between them opens it again', BOUND, async (t) => {
+test('the permission profile names a denied path inside another only where a writable path between them opens it again', SANDBOXED, async (t) => {
   const repo = makeRepo(t)
   const hostHome = scratch(t, undefined, '/var/tmp')
   const { subprocess } = await bootTree(t, 'subprocess.yml', hostHome)
@@ -265,8 +266,8 @@ test('the permission profile names a denied path inside another only where a wri
   const inTmp = scratch(t, undefined, '/tmp')
   const program = await listening(t)
   /** What the profile says of the paths in `under`, for an Account with its login in `home`. */
-  const named = async (under: string, allowWrite: string[], home?: string) => {
-    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: true, allowWrite, accounts: [{ ref: 'codex/2', home }] }, { subprocess })
+  const named = async (under: string, allowWrite: string[], home?: string, denyRead: string[] = []) => {
+    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: true, allowWrite, denyRead, accounts: [{ ref: 'codex/2', home }] }, { subprocess })
     writeFileSync(join(worker!.login!, 'auth.json'), '{"stand-in":true}')
     const out = join(scratch(t), 'seen.json')
     const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
@@ -274,25 +275,68 @@ test('the permission profile names a denied path inside another only where a wri
     const paths = access(JSON.parse(readFileSync(out, 'utf8')).argv)
     return Object.fromEntries(Object.entries(paths).filter(([path]) => path === ':slash_tmp' || path === alias || path.startsWith(under)))
   }
+  // One entry inside another, a symlink to a third, and one that leads to nothing yet.
+  const own = scratch(t, undefined, '/var/tmp')
+  for (const directory of ['private/inner', 'linked']) mkdirSync(join(own, directory), { recursive: true })
+  symlinkSync('linked', join(own, 'link'))
+  symlinkSync('later', join(own, 'dangling'))
   const tmp = { ':slash_tmp': 'deny' }
   const found = {
     'the standard layout': await named(hostHome, []),
     'in the directory of a socket': await named(program, [], join(program, 'login')),
     'in /tmp': await named('/tmp', [], join(inTmp, 'login')),
     'opened again between the two': await named(hostHome, [accounts]),
+    'the outer one in a writable directory': await named(hostHome, [dirname(hostHome)]),
     'opened again in /tmp': await named('/tmp', [inTmp], join(inTmp, 'login')),
     'the outer one also named writable, by its other name': await named(hostHome, [alias]),
     'the inner one also named writable': await named(hostHome, [login]),
+    'paths of the operator': await named(own, [], undefined, ['private', 'private/inner', 'link', 'dangling'].map((path) => join(own, path))),
   }
   assert.deepEqual(found, {
     'the standard layout': { ...tmp, [hostHome]: 'deny' },
     'in the directory of a socket': { ...tmp, [program]: 'deny' },
     'in /tmp': tmp,
     'opened again between the two': { ...tmp, [hostHome]: 'deny', [accounts]: 'write', [login]: 'deny' },
+    'the outer one in a writable directory': { ...tmp, [hostHome]: 'deny' },
     'opened again in /tmp': { ...tmp, [inTmp]: 'write', [join(inTmp, 'login')]: 'deny' },
     'the outer one also named writable, by its other name': { ...tmp, [hostHome]: 'deny' },
     'the inner one also named writable': { ...tmp, [hostHome]: 'deny' },
+    'paths of the operator': { ...tmp, [join(own, 'private')]: 'deny', [join(own, 'linked')]: 'deny', [join(own, 'later')]: 'deny' },
   })
+})
+
+test('a denyRead that the sandbox cannot hide fails the Attempt before the CLI starts, and names the entry and what to change', SANDBOXED, async (t) => {
+  const path = process.env.PATH
+  t.after(() => (process.env.PATH = path))
+  const own = scratch(t, undefined, '/var/tmp')
+  const at = (name: string) => join(own, name)
+  for (const directory of ['root', 'store', 'house', 'bin']) mkdirSync(at(directory))
+  symlinkSync(at('store'), at('alias'))
+  symlinkSync(at('other'), join(at('store'), 'link'))
+  // As an installer leaves it: a link on the PATH to the program, which is in a directory that the entry holds.
+  symlinkSync(fakeCodex, join(at('bin'), 'codex'))
+  process.env.PATH = `${at('bin')}:${path}`
+  const open = { sandbox: true, allowLocalSockets: true, root: at('root') }
+  const refused: [string, CodexConfig, RegExp][] = [
+    [at('other'), { sandbox: true }, /set allowLocalSockets: true/],
+    [at('root'), open, /holds the worktree.*set root elsewhere/],
+    [join(at('alias'), 'entry'), { ...open, allowWrite: [at('store')] }, /may write (?:as|in) \S+\/store: take one of the two out/],
+    [at('store'), { ...open, allowWrite: [at('alias')] }, /may write (?:as|in) \S+\/store: take one of the two out/],
+    [join(at('store'), 'link'), { ...open, allowWrite: [at('store')] }, /may write in \S+\/store: take one of the two out/],
+    [join(at('alias'), 'later'), { ...open, allowWrite: [at('store')] }, /may write in \S+\/store: take one of the two out/],
+    [at('notes[1]'), open, /as a pattern.*rename it/],
+    [at('house'), { ...open, commandHome: at('house') }, /may write as \S+\/house: take one of the two out/],
+    [dirname(dirname(fakeCodex)), { ...open, command: 'codex' }, /holds the CLI.*install it elsewhere/],
+  ]
+  mkdirSync(join(at('store'), 'entry'))
+  for (const [entry, config, change] of refused) {
+    const { run, seen } = await setup(t, { ...config, denyRead: [entry] })
+    const result = await run({ mode: 'noop' })
+    assert.equal(result.status, 'failed', `${entry} is refused`)
+    assert.ok(result.reason!.includes(`denyRead names ${entry}`), result.reason)
+    assert.match(result.reason!, change)
+    assert.throws(seen, /ENOENT/, 'the CLI was not started')
+  }
 })
 
 /** What `quota` reads: the stand-in answers `app-server` from `app-server.json` in the Account's home. */
@@ -367,8 +411,8 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
 })
 const quotaSeen2 = (home: string) => readFileSync(join(home, 'app-server-seen.json'), 'utf8')
 
-test('a text step runs in an empty directory and returns the text from the final output file', BOUND, async (t) => {
-  const { root, run, seen } = await setup(t, { sandbox })
+test('a text step runs in an empty directory and returns the text from the final output file, and a lost one leaves nothing', BOUND, async (t) => {
+  const { repo, root, worker, run, seen } = await setup(t, { sandbox })
   const result = await run({ mode: 'text', text: '# Recommendation', reason: 'a course' }, {
     produces: 'text', base: undefined, check: undefined, step: 'synthesis',
     memory: 'Prefer small experiments.', stepInstructions: 'Combine the proposals.',
@@ -397,4 +441,9 @@ test('a text step runs in an empty directory and returns the text from the final
 
   const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' }, { produces: 'text', base: undefined, check: undefined, step: 'synthesis' })
   assert.deepEqual([blocked.status, blocked.reason, blocked.text], ['failed', 'the Worker is blocked: needs a decision', undefined])
+
+  const lost = await makeRequest(repo, { produces: 'text', attempt: 'w-1.idea.1' })
+  delete (lost as { base?: unknown }).base
+  await abandoned(root, lost, { 'notes.txt': 'not kept' })
+  assert.deepEqual([await worker.settle!(lost.attempt, lost), readdirSync(root)], [{}, []], 'a lost text Attempt keeps nothing and leaves no directory')
 })

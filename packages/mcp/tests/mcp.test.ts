@@ -15,6 +15,8 @@ const base = { repository: '/repo', commit: SHA, tree: SHA }
 const handlers: Handlers = {
   status: () => { throw new ApiError('refused', 'not asked here') },
   'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
+  'todo.add': () => { throw new ApiError('refused', 'not asked here') },
+  'todo.change': () => { throw new ApiError('refused', 'not asked here') },
   'work.submit': () => ({ work: 'work:1', status: 'running', base, key: 'k', duplicate: false }),
   'work.show': ({ work }) => {
     throw new ApiError('not_found', `no Work ${work}`)
@@ -22,6 +24,8 @@ const handlers: Handlers = {
   'work.wait': ({ work }) => ({ id: work, status: 'running' }),
   'work.publish': () => { throw new ApiError('refused', 'no passed candidate') },
     'work.list': () => ({ works: [] }),
+    'research.list': () => ({ results: [] }),
+    'research.show': () => { throw new ApiError('refused', 'not asked here') },
     'work.report': () => ({ works: { total: 0, byWorkflow: {}, byStatus: { succeeded: 0, failed: 0, running: 0 } }, pullRequests: { recorded: 0, open: 0, merged: 0, closed: 0, mergedWithoutRepair: 0, repairWorks: 0, repairsPerPullRequest: 0, unknown: [] }, acceptedOutcomes: { count: 0, inputTokens: 0, outputTokens: 0, costUsd: 0, durationMs: 0, attempts: 0, attemptsWithoutUsage: 0, attemptsWithoutCost: 0 }, criteria: { declared: 0, met: 0, worksWithoutReport: 0 }, timeToMerge: { count: 0 }, failures: [], workers: [], schedules: [], scheduleDuration: { count: 0 }, replays: [] }),
   'worker.list': () => ({ workers: [] }),
   'account.list': () => ({ accounts: [] }),
@@ -82,6 +86,7 @@ test('with --read-only, tools/list holds the operations that change nothing, wit
   const c = await connect(t, await withHost(t), ['--read-only'])
   assert.match(c.initialized.instructions, /^This session can read System but cannot submit/)
   assert.doesNotMatch(c.initialized.instructions, /work_submit|work_publish|account_list/, 'no line sends the session to a tool it does not have')
+  assert.match(c.initialized.instructions, /asks how System is doing, call status first/)
   const { tools } = (await c.rpc('tools/list')).result
   assert.deepEqual(
     tools.map((tool: any) => tool.name).sort(),

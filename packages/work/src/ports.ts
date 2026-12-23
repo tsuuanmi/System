@@ -29,6 +29,8 @@ export interface WorkerRequest {
   memory?: string
   /** The pinned commit the change is made on; for a text step, the commit its Worker reads in a worktree that is thrown away. */
   base?: GitTree
+  /** For a change step: the commit on `base` with the files of an earlier Attempt of this step that was stopped midway. The Worker starts from it when it can be checked out. */
+  kept?: string
   /** The evidence a text step reads besides the Task: what the Host pinned for it. */
   evidence?: string
   /** The Check the result will have to pass, so the Worker can be told what to run before it finishes. */
@@ -36,23 +38,28 @@ export interface WorkerRequest {
   /** A prose step returns text and reads the full texts of the named earlier steps, in order. */
   produces?: 'text' | 'change'
   inputs?: { step: string; text: string }[]
-  /** Aborted when the Attempt must stop: the Host is stopping. */
   /** The tier the Work asks for; absent, the Worker uses its standard model. */
   tier?: Tier
+  /**
+   * Aborted when the Attempt must stop: the Host is stopping. Aborted before `run` or while the command or website is
+   * answering, the result is `cancelled`; after a complete answer, `run` may return that answer. Either way it returns
+   * within 30 s, and no process of the Attempt is left.
+   */
   signal: AbortSignal
 }
 
-
+/** `report`, `usage`, `quota`, `unavailable` and `change` each fit their schema in `@system/api`, whatever the status. */
 export interface WorkerResult {
   status: 'succeeded' | 'failed' | 'cancelled'
-  /** The validated final result of a change step, including a blocked one. */
+  /** The validated final result of a change step, including a blocked one. Required when a change step succeeds. */
   report?: WorkerReport
   /**
    * The captured change: one commit on `base` holding the worktree as the Worker left it. Required when a change step succeeds.
-   * A Worker that changed nothing returns `base` itself here; the controller decides what that means.
+   * A Worker that left the files of `base` returns `base` itself here, also when it failed; the controller decides what that means.
+   * A failed result without it does not say whether anything was changed.
    */
   change?: GitTree
-  /** The full output of a step that produces a text. */
+  /** The full output of a step that produces a text. Required when a text step succeeds; the controller fails a blank one. */
   text?: string
   /** Why the Attempt failed or was cancelled, in one line a Coordinator can act on. */
   reason?: string
@@ -63,15 +70,40 @@ export interface WorkerResult {
   /** What the Worker printed, and the prompt it was given; the controller stores both as Artifacts. */
   log?: string
   prompt?: string
-  /** What the Runtime reported the Attempt used. A figure it did not report is left out, never guessed. */
   /** The Quota reading the Runtime reported during the Attempt, whether it succeeded or failed. */
   quota?: Quota
+  /** What the Runtime reported the Attempt used. A figure it did not report is left out, never guessed. */
   usage?: { inputTokens?: number; outputTokens?: number; costUsd?: number; durationMs?: number }
   /** The model the Runtime passed to its CLI; absent when it passed none. */
   model?: string
 }
 
-/** A Worker never throws for a failed Attempt: it returns `failed` with a reason. */
+/** What the Runtime is told of an Attempt that ended with its Host, as its `WorkerRequest` said it. */
+export type EndedAttempt = Pick<WorkerRequest, 'work' | 'step' | 'produces' | 'base'>
+
+/** What an ended Attempt left. A text step leaves nothing. */
+export interface Left {
+  /** The files its Worker had written, as one commit on `base`; absent when it had changed nothing. */
+  change?: GitTree
+  /** Why nothing could be kept, in one line. */
+  reason?: string
+}
+
+/**
+ * The cases of `tests/support/worker-contract.ts` hold the following rules, which the types cannot state, for the Claude
+ * Code and Codex Workers and the five website Workers, on stand-ins of their commands and websites:
+ * - `run` resolves to a result, also when the command or website fails, refuses or is not there. It is then `failed`,
+ *   and for a refusal for want of quota `unavailable` is `quota`.
+ * - Every `failed` result has a `reason` that is not blank, and every result fits the schemas named on `WorkerResult`.
+ * - A successful text step has text; a successful change step has a report and a change on `base`.
+ * - A signal aborted before `run`, or while the command or website is answering, gives `cancelled`. After a complete answer,
+ *   `run` may return that answer. The cases allow 30 s either way.
+ * - No process of the Attempt is alive when `run` answers, after success, failure or cancel.
+ * - The Worker has `settle`. It answers `true`, or what the Attempt left, with no process of the Attempt alive, also
+ *   for the Attempt of a Host that died, where the Worker starts processes.
+ * The citation and engineering Workers of `packages/verification` run under none of these cases, and the cases hold
+ * nothing of `secrets`, `quota` or `account`.
+ */
 export interface Worker {
   /** Names the Worker in records, for example `claude-code/1`; the part before the slash is its provider. */
   ref: string
@@ -87,15 +119,16 @@ export interface Worker {
   /** Maximum simultaneous Attempts for this login; absent means one. Shared logins use the smallest limit. */
   concurrency?: number
   /**
-   * End processes left by an earlier Host; true only when none remain. `repository` is the one the Work records, for a
-   * port that also removes a checkout.
+   * End processes left by an earlier Host; false while one may remain. Once none does, `true` or what the Attempt left:
+   * the Worker then also removes its files. That takes a bounded time and never makes the answer false.
    */
-  settle?(attempt: string, repository?: string): Promise<boolean>
+  settle?(attempt: string, ended: EndedAttempt): Promise<boolean | Left>
   /** Current login values, read when asked. Never throws; unreadable values are omitted. */
   secrets?(): Promise<readonly string[]>
   capabilities: readonly string[]
   /** Capabilities offered only as a stand-by: a step goes to this Worker when no regular Worker is left for it. */
   standby?: readonly string[]
+  /** Never throws or rejects: a failed Attempt is a `failed` result with a reason. */
   run(request: WorkerRequest): Promise<WorkerResult>
   /**
    * Asks the Account how much quota is used, without an Attempt. It never throws: an Account it cannot read gives `{}`.
@@ -111,6 +144,11 @@ export interface CheckRequest {
   subject: GitTree
   check: Check
   signal: AbortSignal
+  /**
+   * Waits for one of the Checks the Host may run at once on its own machine, and gives the function that frees it. A
+   * runner with `elsewhere` calls it before it runs a Check there; for any other runner the controller has counted already.
+   */
+  hostPlace?(signal: AbortSignal): Promise<() => void>
 }
 
 /** What happened when the Check's command ran. The controller turns it into the Check Verdict. */
@@ -126,6 +164,13 @@ export interface CheckResult {
   /** The end of each output stream. */
   stdout: string
   stderr: string
+  /** The name of the other machine it ran on; absent for the Host's own. */
+  machine?: string
+  /** Which other machines were asked before, and why the Check did not end there. */
+  returned?: string
+  /** The end of each output stream of the command on the other machine, when it ended there without a pass. */
+  returnedStdout?: string
+  returnedStderr?: string
 }
 
 /**
@@ -133,7 +178,9 @@ export interface CheckResult {
  * for example when the containment is not available: that is no Verdict, and the controller fails the Attempt.
  */
 export interface Checker {
-  /** As a Worker's. */
+  /** How many Checks it runs at once on other machines, besides those of the Host's own. Absent, none. */
+  elsewhere?: number
+  /** End processes left by an earlier Host; true only when none remain. `repository` is the one the Work records, for a port that also removes a checkout. */
   settle?(attempt: string, repository?: string): Promise<boolean>
   run(request: CheckRequest): Promise<CheckResult>
 }

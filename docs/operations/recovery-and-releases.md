@@ -17,7 +17,7 @@ safe to repeat just because no response arrived.
 |---|---|
 | Client disconnected | Reconnect to the same authority and follow the same Work ID from the last observed cursor. |
 | Host unavailable or stalled | Distinguish endpoint failure from slow Work, record the release and environment, and inspect redacted diagnostics before restarting. |
-| Attempt interrupted by a Host stop | Follow the same Work ID. The Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources. A lost or cancelled Attempt reopens its step once, using another Worker from the Work's base or repeating the Check on the same candidate. A second such interruption of that step fails the Work. Inspect its reason rather than submitting the Task again for the first interruption. |
+| Attempt interrupted by a Host stop | Follow the same Work ID. The Host confirms a killed Attempt's processes stopped before recording it lost; until then it holds its resources. A lost or cancelled Attempt of a change step keeps the files it had written as `change` ([read it](work-and-clients.md#read-a-failed-workers-change)), and its worktree and directory are removed; a text step keeps nothing. The capture has 3 seconds when the Host stops, and 30 after a killed Host, with 30 more for the removal ([why](../../packages/runtime/README.md#settlement-after-a-restart)). When nothing could be kept, the Attempt's reason says why and the step goes on all the same. A lost or cancelled Attempt reopens its step once, using another Worker, which starts from the latest change an earlier Attempt of the step kept or else from the Work's base, or repeating the Check on the same candidate. A second such interruption of that step fails the Work. Inspect its reason rather than submitting the Task again for the first interruption. |
 | External effect outcome unknown | Reconcile with the receiving system and recorded effect identity before retrying. No duplicate publish, merge or notification. |
 | Check inconclusive or Gate held | Compare the exact candidate and base, inspect the recorded reason and evidence, and leave approval to the authorized operator. Do not count a skipped or unavailable check as pass. |
 
@@ -76,9 +76,15 @@ To restore one:
 4. **Before the first start**, know that a Host continues the unfinished Works of
    its store, and that the store does not know what happened after the backup was
    taken. A branch or pull request made since then exists outside: reconcile it
-   before anything is repeated. To read the records first with no Worker able to
-   run, follow [Open a copy of the store](#open-a-copy-of-the-store) on a second
-   copy.
+   before anything is repeated. A continued development Work whose own branch was
+   made since then ends as `failed` before a Worker starts, or at integration when
+   the branch appears later; the branch is not moved. Its reason names the branch
+   and the commit it is at. Read the result there, with its pull request if one was
+   opened, and use it; or send the Task again with another `--key`, because the same
+   key finds the failed Work. A Task sent again under the key of a Work the backup
+   does not hold gets that Work's ID, so its branch may be there too, and it ends
+   the same way. To read the records first with no Worker able to run, follow
+   [Open a copy of the store](#open-a-copy-of-the-store) on a second copy.
 5. **Start and look.** `systemctl --user start system-host`, then
    `system host status` is `ready` and `system work list` names the Works. Start
    the timer again.
@@ -146,13 +152,12 @@ As of 2026-12-23:
 
 - **Tried**, on a second Linux machine with stand-in Workers: a Host killed while
   busy and started again, a backup and its restore there, with ended Works and
-  Artifacts unchanged. Development Works running in the backup failed at
-  integration, their branch having been made after it: hence step 4.
+  Artifacts unchanged. Development Works running in the backup failed,
+  their branch having been made after it: hence step 4.
 - **Not tried:** moving a store in real use between machines, signing in again on
   the new machine, and the Host starting by itself after a reboot.
-- **Not tried: a Mac.** The Host does not run on macOS yet: its lock refuses, and
-  bubblewrap, `/proc`, `systemd-analyze` and the unit need Linux. Native support
-  is planned, and nothing of it has been tried.
+- **Not tried: moving to a Mac.** A Host on macOS is not supported yet;
+  [what has been tried there](add-a-machine.md#what-has-been-tried).
 
 ## Release or rollback
 

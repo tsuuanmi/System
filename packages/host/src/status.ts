@@ -1,13 +1,15 @@
 /**
  * The answer of `status`: how this System is doing, computed when asked from what the rows hold, the notes in the Host
- * home and one question to the git host for each repository. It stores nothing and asks no Account.
+ * home and at most two questions to the git host for each repository. It stores nothing and asks no Account.
  */
 import { lstatSync, readdirSync, readFileSync, realpathSync, statSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import type { Result } from '@system/api'
-import { countingWindows, destinationRepository, failureClass, openPullRequests, type Facts, type WorkService } from '@system/work'
+import { git } from '@system/git'
+import { countingWindows, destinationRepository, failureClass, openPullRequests, pullRequestStates, type Facts, type PullRequestState, type WorkService } from '@system/work'
 import type { Readiness } from './index.ts'
 import { inRelease } from './release.ts'
+import { linkedTo, nameOf, readList, runs, stateOf, type Item, type Linked, type Lookup, type Stated } from './todo.ts'
 
 type Status = Result<'status'>
 type Work = Facts['works'][number]
@@ -17,17 +19,26 @@ export interface Sources {
   home: string
   root: string
   readiness: Readiness
+  sandbox: Status['host']['sandbox']
   settings: NonNullable<Result<'host.status'>['settings']>
   schedules: Result<'host.status'>['schedules']
   work: Pick<WorkService, 'facts' | 'show' | 'workers' | 'capacity'>
 }
 
 /** The most items of each list; `pullRequests` for one repository. */
-const MOST = { names: 10, running: 12, failures: 10, works: 3, latest: 10, accounts: 15, schedules: 10, repositories: 5, pullRequests: 15, notes: 8 }
+const MOST = { names: 10, running: 30, failures: 10, works: 3, latest: 10, accounts: 15, schedules: 10, repositories: 5, pullRequests: 15, notes: 8, lists: 8, unlistedPullRequests: 15 }
 /** The most pull requests of all repositories together, which share them equally. */
 const PULL_REQUESTS = 15
+/** The most items of all lists that are not done, the most done ones of each list, and how long a done item is shown. */
+const ITEMS = 60
+const DONE_ITEMS = 5
+const DONE_MS = 7 * 24 * 3_600_000
+/** The most bytes of the answer as the command line prints it: the items of the lists have the room the other parts leave. */
+const BYTES = 68 * 1024
 /** The most bytes of each text (a reason in `latest` has those of a title: its group in `failures` has the longer one), and of what all notes say together, which the Projects shown share equally. */
 const TITLE = 120
+const SLUG = 40
+const BECAUSE = 220
 const REASON = 200
 const NOTE = 1500
 const NOTES = 4500
@@ -157,29 +168,169 @@ function accountsOf(sources: Sources, facts: Facts, now: number): Status['accoun
     .sort((a, b) => attention(a) - attention(b))
 }
 
-async function pullRequestsOf(projects: Facts['projects']): Promise<Status['pullRequests']> {
-  const repositories = new Map<string, string | undefined>()
+/** The repository each Project publishes to, or in its place a text that names it, with why it is `unknown`. */
+async function destinationsOf(projects: Facts['projects']): Promise<Map<string, { repository: string; unknown?: string }>> {
+  const destinations = new Map<string, { repository: string; unknown?: string }>()
   for (const { name, path, pullRequest } of projects) {
     if (!pullRequest) continue
     try {
-      repositories.set(await destinationRepository(path, pullRequest), undefined)
+      destinations.set(name, { repository: await destinationRepository(path, pullRequest) })
     } catch (error) {
-      repositories.set(`the destination of the Project ${name}`, line(message(error)))
+      destinations.set(name, { repository: `the destination of the Project ${name}`, unknown: line(message(error)) })
     }
   }
+  return destinations
+}
+
+type Unknown = { unknown: string }
+const orUnknown = <T>(asked: Promise<T>): Promise<T | Unknown> => asked.catch((error) => ({ unknown: line(message(error)) }))
+
+/** The open pull requests of each destination, and the state of each one an item needs: `wanted` has their numbers. */
+async function gitHostOf(destinations: Awaited<ReturnType<typeof destinationsOf>>, wanted: Map<string, Set<number>>) {
+  const repositories = new Map([...destinations.values()].map(({ repository, unknown }) => [repository, unknown]))
   const { items, omitted } = cut([...repositories], MOST.repositories)
   const most = Math.min(MOST.pullRequests, Math.floor(PULL_REQUESTS / items.length))
-  return {
+  const read = new Map(await Promise.all(items.map(async ([repository, unknown]) => {
+    const numbers = [...(wanted.get(repository) ?? [])]
+    const [open, states] = unknown !== undefined ? [{ unknown }, { unknown }] : await Promise.all([
+      orUnknown(openPullRequests(repository)),
+      numbers.length === 0 ? new Map<number, PullRequestState>() : orUnknown(pullRequestStates(repository, numbers)),
+    ])
+    return [repository, { open, states }] as const
+  })))
+  const pullRequests: Status['pullRequests'] = {
     omitted,
-    items: await Promise.all(items.map(async ([repository, unknown]) => {
-      if (unknown !== undefined) return { repository, unknown }
-      try {
-        const { read, more } = await openPullRequests(repository)
-        return { repository, open: { ...cut(read.map((one) => ({ ...one, title: line(one.title, TITLE) })), most), ...(more ? { atLeast: true as const } : {}) } }
-      } catch (error) {
-        return { repository, unknown: line(message(error)) }
-      }
+    items: [...read].map(([repository, { open }]) => ('unknown' in open ? { repository, unknown: open.unknown } : {
+      repository, open: { ...cut(open.read.map((one) => ({ ...one, title: line(one.title, TITLE) })), most), ...(open.more ? { atLeast: true as const } : {}) },
     })),
+  }
+  const lookup: Lookup = ({ repository, number }) => {
+    const host = read.get(repository)
+    if (host === undefined) return { unknown: `the pull requests of ${repository} were not read` }
+    const { states } = host
+    return 'unknown' in states ? states : states.get(number) ?? { unknown: `${repository} has no pull request #${number}` }
+  }
+  return {
+    pullRequests, lookup,
+    open: [...read].flatMap(([repository, { open }]) => ('unknown' in open ? [] : open.read.map(({ number }) => ({ repository, number })))),
+    more: [...read.values()].some(({ open }) => !('unknown' in open) && open.more),
+    unread: [...repositories.keys()].filter((repository) => { const open = read.get(repository)?.open; return open === undefined || 'unknown' in open }),
+  }
+}
+
+/** Whether the commit the Host runs contains a merged commit; `unknown` for the code of another repository. */
+async function containsOf(root: string): Promise<(repository: string, commit: string) => 'yes' | 'no' | 'unknown'> {
+  try {
+    const own = (await destinationRepository(root, { remote: 'origin' })).toLowerCase()
+    const commits = new Set((await git(root, ['rev-list', 'HEAD'])).split('\n'))
+    const shallow = (await git(root, ['rev-parse', '--is-shallow-repository'])).trim() !== 'false'
+    return (repository, commit) => (repository.toLowerCase() !== own ? 'unknown' : commits.has(commit) ? 'yes' : shallow ? 'unknown' : 'no')
+  } catch {
+    return () => 'unknown'
+  }
+}
+
+const oldestFirst = ({ works }: Facts) => works.toSorted((a, b) => Date.parse(a.view.admittedAt) - Date.parse(b.view.admittedAt))
+/** Where the pull request numbers of a list count; without a destination, a text that names the Project. */
+const repositoryOf = (destinations: Awaited<ReturnType<typeof destinationsOf>>, project: string) => destinations.get(project)?.repository ?? `the Project ${project}, which has no destination,`
+const wantedOf = (pulls: Linked['pulls']) => {
+  const wanted = new Map<string, Set<number>>()
+  for (const { repository, number } of pulls) wanted.set(repository, (wanted.get(repository) ?? new Set()).add(number))
+  return wanted
+}
+
+/** The state of one item, as `status` gives it. The git host is asked only when the item has pull requests. */
+export async function itemState(facts: Facts, project: string, item: Item): Promise<Pick<Stated, 'state' | 'because'>> {
+  const destinations = await destinationsOf(facts.projects.filter(({ name }) => name === project))
+  const repository = repositoryOf(destinations, project)
+  const linked = linkedTo(item, project, oldestFirst(facts), repository)
+  const { lookup } = await gitHostOf(linked.pulls.length === 0 ? new Map() : destinations, wantedOf(linked.pulls))
+  const { state, because } = stateOf(item, linked, repository, lookup)
+  return { state, because }
+}
+
+type List = NonNullable<Status['todo']['items'][number]['list']>
+type Row = List['items'][number]
+/** A list and what it may show: all that is not done, then the done ones, the last done first. */
+interface Queue { list: List; open: Row[]; done: Row[] }
+
+/**
+ * Puts items into the lists while `room` bytes last. The lists take one each in turn, so they share equally and what one
+ * does not need goes to the others. No done item of any list is shown while an item that is not done is left out.
+ */
+function fill(queues: Queue[], room: number): void {
+  for (const part of ['open', 'done'] as const) {
+    let left = part === 'open' ? ITEMS : Infinity
+    for (let n = 0; queues.some((one) => n < one[part].length); n++) {
+      for (const { list, [part]: rows } of queues) {
+        const row = rows[n]
+        if (row === undefined) continue
+        const text = JSON.stringify(row, null, 2)
+        // In the answer each of its lines is indented by 12 spaces, and a comma and a line break end it.
+        room -= Buffer.byteLength(text) + 12 * text.split('\n').length + 2
+        if (room < 0 || left-- === 0) return
+        list.items.push(row)
+        list.omitted--
+        if (part === 'open') list.omittedNotDone--
+      }
+    }
+  }
+}
+
+/** The work each Project lists, with the states that follow from its Works and pull requests, and what no list names. */
+async function todoOf({ home, root }: Sources, facts: Facts, now: number): Promise<Pick<Status, 'pullRequests' | 'todo'> & { fill: (room: number) => void }> {
+  const destinations = await destinationsOf(facts.projects)
+  const works = oldestFirst(facts)
+  const { names, unknown } = projectsOf(home, facts.projects, 'TODO.yml')
+  const lists = names.map((project) => {
+    const read = readList(home, project)
+    const repository = repositoryOf(destinations, project)
+    return { project, repository, ...('items' in read ? { items: read.items.map((item) => ({ item, linked: linkedTo(item, project, works, repository) })) } : read) }
+  })
+  const linked = lists.flatMap((one) => ('items' in one ? one.items.map((item) => item.linked) : []))
+  const [host, contains] = await Promise.all([gitHostOf(destinations, wantedOf(linked.flatMap(({ pulls }) => pulls))), linked.some(({ pulls }) => pulls.length > 0) ? containsOf(root) : () => 'unknown' as const])
+
+  const releasedOf = ({ merged }: Stated): { released?: 'yes' | 'no' | 'unknown' } => {
+    if (!merged?.length) return {}
+    const answers = merged.map(({ repository, commit }) => (commit === undefined ? 'unknown' : contains(repository, commit)))
+    return { released: answers.includes('no') ? 'no' : answers.includes('unknown') ? 'unknown' : 'yes' }
+  }
+  // The Projects that have something to say first.
+  const shown = cut(lists.toSorted((a, b) => Number('none' in a) - Number('none' in b)), MOST.lists)
+  const queues: Queue[] = []
+  const items = shown.items.map((one): Status['todo']['items'][number] => {
+    const { project, repository } = one
+    if (!('items' in one)) return 'none' in one ? { project, none: true } : { project, unknown: line(one.unknown) }
+    const stated = one.items.map(({ item, linked }) => ({ item, stated: stateOf(item, linked, repository, host.lookup) }))
+    const current = stated.filter(({ stated: { doneAt } }) => doneAt === undefined || now - Date.parse(doneAt) <= DONE_MS)
+    const rank = ({ stated: { state } }: (typeof stated)[number]) => (state === 'waiting' || state === 'in progress' ? 0 : state === 'done' ? 2 : 1)
+    const doneAt = (one: (typeof stated)[number]) => Date.parse(one.stated.doneAt ?? '') || 0
+    const sorted = current.toSorted((a, b) => rank(a) - rank(b) || doneAt(b) - doneAt(a))
+    const rows = sorted.map(({ item, stated }): Row => ({ id: line(item.id, SLUG), title: line(item.title, TITLE), when: line(item.when, SLUG), state: stated.state, because: line(stated.because, BECAUSE), ...releasedOf(stated) }))
+    const open = rows.filter(({ state }) => state !== 'done')
+    const list = { items: [] as Row[], omitted: rows.length, omittedNotDone: open.length, doneEarlier: stated.length - current.length }
+    queues.push({ list, open, done: rows.slice(open.length, open.length + DONE_ITEMS) })
+    return { project, list }
+  })
+
+  /** A list that cannot be read may name them, so what is of its Project is not said to belong to no item. */
+  const unread = lists.filter((one) => 'unknown' in one)
+  const byId = new Map(works.map(({ view }) => [view.id, view]))
+  /** A review has no Project of its own: it is of the one whose Work it reads. */
+  const projectOf = (view: Work['view']): string | undefined => view.project ?? (view.reviews && byId.has(view.reviews.work) ? projectOf(byId.get(view.reviews.work)!) : undefined)
+  const linkedWorks = new Set(linked.flatMap(({ works }) => works))
+  const linkedPulls = new Set(linked.flatMap(({ pulls }) => pulls.map(nameOf)))
+  return {
+    fill: (room) => fill(queues, room),
+    pullRequests: host.pullRequests,
+    todo: {
+      items, omitted: shown.omitted, ...(unknown === undefined ? {} : { unknown }),
+      unlisted: {
+        works: cut(works.filter((work) => runs(work) && !scheduled(work) && !linkedWorks.has(work) && !unread.some(({ project }) => project === projectOf(work.view))).map(({ view }) => view.id), MOST.running),
+        pullRequests: { ...cut(host.open.filter((pull) => !linkedPulls.has(nameOf(pull)) && !unread.some(({ repository }) => repository === pull.repository)).map(nameOf), MOST.unlistedPullRequests), ...(host.more ? { atLeast: true as const } : {}) },
+        ...(host.unread.length === 0 ? {} : { unknown: line(`the open pull requests of ${host.unread.join(', ')} were not read`) }),
+      },
+    },
   }
 }
 
@@ -216,8 +367,8 @@ function askedOf(home: string, project: string, most: number): Status['operator'
   }
 }
 
-/** The approved Projects, and every other directory of notes: a repository that is not approved has them too. */
-function notesOf(home: string, projects: Facts['projects']): Status['operator']['asked'] {
+/** The approved Projects, and every other directory that holds `file`: a repository that is not approved has notes too. */
+function projectsOf(home: string, projects: Facts['projects'], file: string): { names: string[]; unknown?: string } {
   const directory = join(home, 'projects')
   let unknown: string | undefined
   let names: string[] = []
@@ -229,12 +380,16 @@ function notesOf(home: string, projects: Facts['projects']): Status['operator'][
   /** False for a file, and for a directory without the notes; a directory that cannot be read may have them. */
   const kept = names.filter((name) => {
     try {
-      return lstatSync(join(directory, name, 'HANDOFF.md')) !== undefined
+      return lstatSync(join(directory, name, file)) !== undefined
     } catch (error) {
       return !['ENOENT', 'ENOTDIR'].includes(codeOf(error))
     }
   })
-  const all = [...new Set([...kept, ...projects.map(({ name }) => name)])]
+  return { names: [...new Set([...kept, ...projects.map(({ name }) => name)])], ...(unknown === undefined ? {} : { unknown }) }
+}
+
+function notesOf(home: string, projects: Facts['projects']): Status['operator']['asked'] {
+  const { names: all, unknown } = projectsOf(home, projects, 'HANDOFF.md')
   const most = Math.min(NOTE, Math.floor(NOTES / Math.min(all.length, MOST.notes)))
   const asked = all.map((name) => askedOf(home, name, most)).sort((a, b) => ((a.changedAt ?? '') < (b.changedAt ?? '') ? 1 : -1))
   return { ...cut(asked, MOST.notes), ...(unknown === undefined ? {} : { unknown }) }
@@ -245,20 +400,20 @@ export async function status(sources: Sources, hours: number): Promise<Status> {
   const { work, settings, schedules, home, root } = sources
   const facts = work.facts()
   const { slots, unconfirmed } = work.capacity()
-  const running = cut(facts.works.filter(({ view, publishing }) => view.status === 'running' || publishing).sort((a, b) => Date.parse(a.view.admittedAt) - Date.parse(b.view.admittedAt)), MOST.running)
+  const running = cut(facts.works.filter(runs).sort((a, b) => Date.parse(a.view.admittedAt) - Date.parse(b.view.admittedAt)), MOST.running)
   /** The controller names a busy Account by its login, which is no part of this answer. */
   const waiting = (id: string) => {
     const text = work.show(id)?.waiting
     return text === undefined ? {} : { waiting: line(facts.accounts.reduce((said, { ref, login }) => said.replaceAll(`${login} runs `, `${ref} runs `), text)) }
   }
   const accounts = accountsOf(sources, facts, now)
-  const [runs, ended, pullRequests] = await Promise.all([
+  const [shown, ended, { pullRequests, todo, fill }] = await Promise.all([
     Promise.all(running.items.map(async (one) => ({ ...(await describe(one)), admittedAt: one.view.admittedAt, ...(one.publishing ? { waiting: 'the git host: its result is being published' } : waiting(one.view.id)) }))),
     endedOf(facts.works, now - hours * 3_600_000),
-    pullRequestsOf(facts.projects),
+    todoOf(sources, facts, now),
   ])
   const reason = settings.reason === undefined ? undefined : line(settings.reason)
-  return {
+  const answer: Status = {
     at: new Date(now).toISOString(),
     host: {
       ready: sources.readiness.ready,
@@ -266,9 +421,10 @@ export async function status(sources: Sources, hours: number): Promise<Status> {
       slots,
       unconfirmed: cut(unconfirmed, MOST.names),
       notMounted: cut(sources.readiness.rows.filter((row) => row.state === 'not mounted').map((row) => row.id), MOST.names),
+      sandbox: sources.sandbox,
       settings: { pendingRestart: cut(settings.pendingRestart, MOST.names), ...(reason === undefined ? {} : { reason }) },
     },
-    running: { items: runs, omitted: running.omitted },
+    running: { items: shown, omitted: running.omitted },
     ended,
     accounts: cut(accounts, MOST.accounts),
     schedules: {
@@ -285,5 +441,9 @@ export async function status(sources: Sources, hours: number): Promise<Status> {
       ...(reason === undefined ? {} : { settings: reason }),
       asked: notesOf(home, facts.projects),
     },
+    todo,
   }
+  // A list that gets an item takes under 10 bytes more than its items.
+  fill(BYTES - Buffer.byteLength(JSON.stringify(answer, null, 2)) - 10 * MOST.lists)
+  return answer
 }

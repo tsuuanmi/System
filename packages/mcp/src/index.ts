@@ -44,9 +44,10 @@ ${reading}
 Every tool is also a command: system <operation>, for example system work show --work <id>.`
 
 /** The instructions of the read-only mode, whose session has no tool that starts, publishes or changes anything. */
-const readOnlyInstructions = `This session can read System but cannot submit: no tool here starts, publishes or changes a Work, and none lists Accounts. If the operator wants work done, tell them that this session cannot submit it.
+const readOnlyInstructions = `This session can read System but cannot submit: no tool here starts, publishes or changes a Work. If the operator wants work done, tell them that this session cannot submit it.
 
 System holds durable Works, each carried by Workers on the operator's Host. Find a Work with work_list and see it with work_show. work_wait waits briefly for one that is running; call it again if it still runs.
+When the operator asks how System is doing, call status first: one answer has the Host, the Works, the failures, the open pull requests and what waits for the operator. unknown there means not known, never that nothing waits.
 If a call says "not connected", the Host is not running or cannot be reached: say so and stop.
 ${reading}`
 
