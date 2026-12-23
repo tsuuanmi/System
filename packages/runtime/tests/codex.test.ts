@@ -138,6 +138,9 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   for (const [message, unavailable] of [
     ['Selected model is at capacity. Please try a different model.', 'overloaded'],
     ['We’re currently experiencing high demand, which may cause temporary errors.', 'overloaded'],
+    ["We're currently experiencing high demand.", 'overloaded'],
+    ['stream disconnected before completion: Incomplete response returned, reason: max_output_tokens', undefined],
+    ['unexpected status 400 Bad Request: Connection failed: Error while reading the server response: x', undefined],
     ['unexpected status 503 Service Unavailable: upstream connect error', 'overloaded'],
     ['Connection failed: error sending request', 'overloaded'],
     ['request timed out', 'overloaded'],

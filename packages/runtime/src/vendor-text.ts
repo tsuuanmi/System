@@ -26,11 +26,11 @@ const TOOLCHAIN =
 const ADAPTER = /invalid model selection/i
 
 /**
- * Codex's words for a service that is overloaded, down or cut the connection: it reports no HTTP status of its own. A stream
- * cut by the content filter is about the Task. Claude Code is not read for these: its row has the status of a 5xx.
+ * Codex's words for a service that is overloaded, down or cut the connection: it reports no HTTP status of its own. An
+ * incomplete response (a content filter, an output limit) is about the Task. Claude Code is not read for these: its row has the status of a 5xx.
  */
 const CODEX_OVERLOADED =
-  /selected model is at capacity|we['’]re currently experiencing high demand|stream disconnected before completion(?!.*content_filter)|(?:exceeded retry limit, last status:?|unexpected status) 5\d\d\b|^connection failed:|^request timed out$|^error while reading the server response:/is
+  /selected model is at capacity|we['’]re currently experiencing high demand|stream disconnected before completion(?!.*incomplete response returned)|(?:exceeded retry limit, last status:?|unexpected status) 5\d\d\b|^connection failed:|^request timed out$|^error while reading the server response:/is
 
 export type VendorFailure = 'quota' | 'signed-out' | 'overloaded' | 'toolchain' | 'adapter'
 
