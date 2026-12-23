@@ -91,7 +91,8 @@ What must stay on the machine is read on the machine, and the question is asked 
 
 To ask with a `research` or `investigate` Work, in order:
 
-1. Look for an earlier result: the notes, the project's documents, `work_list`.
+1. Look for an earlier result: the notes, the project's documents, `research_list` with words of the question in
+   `text`, then `research_show`. A Host without them: `work_list`.
 2. Ask one question a Work: with several, the check does not reach the later ones once its limits are used up.
 3. Say in the Task what the answer decides, what counts as evidence, and "at most 15 quotations, those that carry
    the decision", or about that many.
