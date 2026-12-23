@@ -1,7 +1,7 @@
 /** What `status` makes of more than a test can carry through a Host: the Works are records folded as the Host folds them. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -30,7 +30,8 @@ function record(n: number, end?: { status: 'succeeded' | 'failed'; reason?: stri
 }
 
 function sourcesOf(t: TestContext, works: Work[], over: Partial<Sources['work']> = {}): Sources {
-  const home = mkdtempSync(join(tmpdir(), 'system-status-'))
+  // The Host knows its release by the real path, and /var is a symlink on macOS.
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'system-status-')))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   return {
     home,

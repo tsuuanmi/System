@@ -448,7 +448,9 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   assert.deepEqual([(await closed)[0], kept.map(existsSync)], [0, [true, true]], stderr)
   const named = stderr.split('\n').filter((each) => each.startsWith('host scratch: removing '))
   assert.deepEqual(named.map((each) => each.slice('host scratch: removing '.length).split(': ')[0]), kept, `each that stays is named: ${stderr}`)
-  assert.ok(named.every((each) => /EACCES|permission denied/i.test(each)), stderr)
+  // On macOS Node says what stands in the way of the directory, not why that stays.
+  const why = process.platform === 'darwin' ? /ENOTEMPTY/ : /EACCES|permission denied/i
+  assert.ok(named.every((each) => why.test(each)), stderr)
 
   assert.equal(readFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'utf8'), 'kept', 'the logins are used in place')
   assert.deepEqual([existsSync(join(home, 'state.sqlite')), git(repo, 'branch', '--list', 'system/*')], [false, ''], 'the installed home and its workspace are untouched')
