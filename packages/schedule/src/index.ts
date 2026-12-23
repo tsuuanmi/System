@@ -1,14 +1,13 @@
 /** Schedules declared in the Host's settings. */
-import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { promisify } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
-import { parse } from 'yaml'
+import { LineCounter, parseDocument, visit, type Document, type YAMLError } from 'yaml'
 import { ApiError, operations, type Params, type Result } from '@system/api'
 import { hostHome } from '@system/api/socket'
 import { reportsRefusal, workIdOf, type WorkService } from '@system/work'
+import { machineCalendar, type Calendar } from './calendar.ts'
 
 interface Declaration {
   name: string
@@ -23,8 +22,7 @@ interface Io {
   home: string
   work: Pick<WorkService, 'submit' | 'show'>
   now(): number
-  /** What systemd says of `at`: its next time, or with `list` the first `count` times after `after`. */
-  calendar(at: string, list?: { after: string; count: number }): Promise<string>
+  calendar: Calendar
 }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -97,8 +95,41 @@ const LIST_SIZE = 1000
 const LIST_PAGES = 100
 const iso = (time: number) => new Date(time).toISOString()
 
+/** A parser's own message quotes the file and every client reads a reason, so a fault is told by its kind and place only. */
+const fault = (kind: string, at?: { line: number; col: number }) => `${kind}${at ? ` at line ${at.line}, column ${at.col}` : ''}`
+
+function readQuestion(path: string): unknown {
+  const contents = readFileSync(path, 'utf8')
+  const lines = new LineCounter()
+  let document: Document.Parsed | undefined
+  try {
+    document = parseDocument(contents, { lineCounter: lines, logLevel: 'error' })
+    if (document.errors[0]) throw document.errors[0]
+    return document.toJS()
+  } catch (error) {
+    const { name, code = name, linePos } = error as Partial<YAMLError> & Error
+    let at = linePos?.[0]
+    // An alias without its anchor is found only as the value is made, by an error with no place.
+    if (!at && document) {
+      const parsed = document
+      visit(parsed, { Alias(_, alias) {
+        if (alias.resolve(parsed)) return
+        at = lines.linePos(alias.range![0])
+        return visit.BREAK
+      } })
+    }
+    throw new Error(`${path}: ${fault(code, at)}`)
+  }
+}
+
 function readState(path: string): State {
-  const saved = JSON.parse(readFileSync(path, 'utf8'))
+  const contents = readFileSync(path, 'utf8')
+  let saved: unknown
+  try { saved = JSON.parse(contents) } catch (error) {
+    // The state holds the Question's text. The parser names a place only for some faults.
+    const at = /\(line (\d+) column (\d+)\)$/.exec(message(error))
+    throw new Error(fault('SyntaxError', at ? { line: Number(at[1]), col: Number(at[2]) } : undefined))
+  }
   if (!isMap(saved) || !Number.isSafeInteger(saved.next) || (saved.next as number) < 0) throw new Error('state is not one this Schedule wrote')
   return saved as unknown as State
 }
@@ -284,7 +315,7 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
     if (!files.length) throw new Error(`${directory}: Question directory is empty`)
     const file = files.find(file => state.lastQuestion === undefined || file > state.lastQuestion) ?? files[0]!
     const path = join(directory, file)
-    const task: unknown = parse(readFileSync(path, 'utf8'))
+    const task = readQuestion(path)
     if (!isMap(task)) throw new Error(`${path}: Question must be a YAML map`)
     if (plan.round !== undefined && 'round' in task) throw new Error(`${path}: Question holds round beside the Schedule's round`)
     return { file, request: {
@@ -566,9 +597,12 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
 }
 
 /** Read only systemd's UTC times, never the machine's local abbreviation. */
-function parseTimes(output: string): string[] {
+export function parseTimes(output: string): string[] {
   if (/Failed to parse calendar specification/.test(output)) throw new Error(output.trim())
-  const found = [...output.matchAll(/(?:Next elapse:|Iter\. #\d+:|\(in UTC\):)\s+\w+ (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC(?:\s|$)/g)]
+  // Where the zone is UTC, systemd prints no `(in UTC):` line and names the zone UTC or GMT. London in winter ends its
+  // local lines in GMT too, so an `(in UTC):` line leaves only such lines to count.
+  const label = output.includes('(in UTC):') ? String.raw`\(in UTC\):` : String.raw`Next elapse:|Iter(?:\.|ation) #\d+:`
+  const found = [...output.matchAll(new RegExp(String.raw`(?:${label})\s+\w+ (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) (?:UTC|GMT)(?:\s|$)`, 'g'))]
   if (!found.length && !/Next elapse:\s*never/.test(output)) throw new Error('systemd-analyze calendar gave no next UTC time')
   return found.map(([, date, clock]) => {
     const time = new Date(`${date}T${clock}Z`)
@@ -591,19 +625,8 @@ declare module '@deepseek-ai/cordis' {
 }
 
 export function apply(ctx: Context, config: unknown): void {
-  const execute = promisify(execFile)
   const service = createSchedules(config ?? { schedules: [] }, {
-    home: hostHome(), work: ctx.work, now: Date.now,
-    async calendar(at, list) {
-      const range = list ? [`--base-time=${list.after.slice(0, 19).replace('T', ' ')} UTC`, `--iterations=${list.count}`] : []
-      try {
-        const { stdout } = await execute('systemd-analyze', ['calendar', ...range, at], { env: { ...process.env, LC_ALL: 'C', SYSTEMD_LOG_COLOR: '0' }, timeout: 10_000, maxBuffer: 1024 * 1024 })
-        return stdout
-      } catch (error) {
-        const failure = error as Error & { stderr?: string }
-        throw new Error(`systemd-analyze calendar: ${failure.stderr?.trim() || failure.message}`)
-      }
-    },
+    home: hostHome(), work: ctx.work, now: Date.now, calendar: machineCalendar(process.platform, Date.now),
   })
   ctx.provide('schedule', service)
   ctx.effect(() => () => service.stop(), 'Schedules')

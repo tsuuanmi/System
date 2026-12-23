@@ -14,13 +14,13 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
-| `src/publish.ts` | GitHub CLI lookup, draft publishing and repair comments, and the body made from Task and evidence. |
+| `src/publish.ts` | GitHub CLI lookup, the open pull requests of a repository for [`status`](../api/README.md#the-status), draft publishing and repair comments, and the body made from Task and evidence. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a client sees) and `nextMove` (events to what happens next). Both are pure. |
 | `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and, through `src/pull-requests.ts`, the git host (`gh pr list`, once for each repository of the recorded pull requests, the 1000 newest of it; a pull request the list does not hold is unknown) and gives them to it; nothing is stored; each Worker's Attempts are in `workers`; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
-| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis and a citation gate; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `sort`: research results in the Task merged into findings, with no repository; `engineering`: the limits of a running system, measured, explained and judged. |
+| `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis, its quotations and a last citation note; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `sort`: research results in the Task merged into findings, with no repository; `engineering`: the limits of a running system, measured, explained and judged. |
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
 | `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
@@ -337,7 +337,8 @@ out or already tried) still fail the step.
 After a restart, a recorded running Worker Attempt remains running and counts
 against the Slots and its login's limit; a Check Attempt counts against `checks`.
 The controller asks the
-Worker with the recorded `ref`, or the Check runner, to `settle(attempt)`. A missing
+Worker with the recorded `ref`, or the Check runner, to `settle(attempt, repository)`, with the repository its
+record names as the one the Work changes, or else as the one its text steps read, if any. A missing
 port or method, `false`, or an exception leaves it unconfirmed. It asks at startup,
 port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
 Attempt remains. There is no manual release. Only `true` records it lost and releases
@@ -455,7 +456,7 @@ and closes with `Findings`: proposals tied to passages, or that no change is sug
 It says what it did not find, answers nothing from memory and changes nothing that lasts.
 No citation Verifier checks its file quotations.
 
-[`research.yml`](workflows/research.yml), version 9, declares the same Task and an
+[`research.yml`](workflows/research.yml), version 10, declares the same Task and an
 optional `round`. Its pool `reports` (at least two reports, preferably of different providers) has two steps
 for each lane, and three steps follow:
 
@@ -465,7 +466,7 @@ for each lane, and three steps follow:
 | `reports-<n>.citations` | `citations.note` | `reports-<n>.report` |
 | `synthesis` | `research.synthesis` | every `reports-<n>.citations` |
 | `quotations` | `citations.quote` | `synthesis`, every `reports-<n>.citations` |
-| `citations` | `citations.gate` | `quotations` |
+| `citations` | `citations.note` | `quotations`, every `reports-<n>.citations` |
 
 `reports` on `work.submit`, a whole number from 2 to 100, is how many reports the Work asks for;
 a Schedule has the same field ([schedule](../schedule/README.md#settings-and-questions)). Another
@@ -482,7 +483,8 @@ in place of the lane's, as `gemini-website/2.report`; no two lanes have one Acco
 and each passage label made from it, is unique in the Work.
 
 A Work admitted with version 7 or earlier keeps the steps it pinned: in version 7 a pool member is a
-provider, named in its step IDs, and only Accounts of that provider take its first step.
+provider, named in its step IDs, and only Accounts of that provider take its first step. In version 9 or
+earlier the last step is `citations.gate`, which fails the Work for a passage absent from an opened page.
 
 Each report asks for opened web pages, with verbatim quotations and `Source:` addresses
 of the pages holding the words themselves. Passages apart on a page are separated by
@@ -491,11 +493,12 @@ Synthesis reads the reports with citation result blocks, keeps a passage by writ
 (`[gemini-website/2.report:3]`) alone on a quotation line, only for labels a block lists as found, marks unopened
 sources unchecked and adds no claim that no report sources. It never writes the words of a quotation
 or a `Source:` line: `quotations` replaces each label by the passage as its report wrote it and its
-address, leaves out what has no label of a found passage and says so in its place
+address, leaves out what rests on no found passage, a quotation the synthesis wrote itself included, and says so in its place
 ([which lines go](../verification/README.md#citation-workers)), and fails a synthesis that keeps no passage while the
 checks found some, which asks the synthesis [once more](#routing). Synthesis opens with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
-Words absent from an opened page fail the final gate. The result is its text with
-its citation block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
+The last step looks at every page again. A passage that is then absent, or whose page does not open, was found
+earlier in the Work: the block names it, or the address, for the reader, and the Work succeeds. The result is the text with
+that block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
 for Account capabilities and submission of either kind.
 
 **A report written elsewhere.** [`attest.yml`](workflows/attest.yml), version 1, checks a report that System did not
@@ -504,7 +507,7 @@ optional `decides`, `context` (text) and `constraints` (list). Step `attest`, wi
 opens the sources the report cites and writes each claim with the passage that supports it, quoted with its `Source:`
 address, or says that its source contradicts it, does not support it or could not be opened. It opens with the count of
 each kind and ends with the claims that did not hold. Step `citations`, with `citations.gate`, reads it: words absent from
-an opened page fail the Work, as in `research`. One Worker answers, the one [Routing](#routing) picks; the report itself is
+an opened page fail the Work. One Worker answers, the one [Routing](#routing) picks; the report itself is
 not rewritten.
 
 **Sorting results into findings.** [`sort.yml`](workflows/sort.yml), version 1, merges what repeats in research results

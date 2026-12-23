@@ -541,6 +541,52 @@ Account, which must be one [with no connected apps](#a-muse-account):
 The edit applies without a restart; `worker list` shows the capability. A `sort` Task given to a website Account goes to
 that website. Then [submit a Work](work-and-clients.md#ask-for-research).
 
+## Install with one command
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash
+```
+
+[`install.sh`](../../install.sh) carries out [Install the Host](#install-the-host)
+on a new machine, without a checkout: it installs the released code in the Host
+home, links `~/.local/bin/system`, writes and starts the unit `system-host`, and
+prints what is left for you. `bash -s -- --to <commit>` in place of `bash`
+installs that commit instead of the head of `main`; where an install is there,
+the script says that `--to` is ignored and names `system update --to`.
+
+| Topic | Behaviour |
+| --- | --- |
+| Which machines | Linux on x86_64 or aarch64 (macOS is not supported yet), with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. |
+| Node | Its own, checked against a SHA-256 sum in the script, in `node/` of the Host home. The machine's Node is not used. A complete install (`current` and `bin/system`) runs on the Node its launcher names, and none is downloaded. |
+| sudo | Only to install a missing git or bubblewrap, where Ubuntu's AppArmor restricts user namespaces to allow them to `/usr/bin/bwrap` alone, and, where `loginctl` refuses it, to enable linger. With `apt-get`, it reads the package lists first. Before the AppArmor commands it says that with that profile any program of the machine can make user namespaces through `/usr/bin/bwrap`, which the restriction otherwise prevents; when the first `bwrap` on `PATH` is another one, it says so and stops without asking. When bubblewrap still fails after those commands ran, it says that `/etc/apparmor.d/system-bwrap` was written and how to remove it: unload it with `sudo apparmor_parser -R`, then delete the file. It prints the commands and runs them after your `y`; without a terminal it prints them and stops, except for linger: there, and on any other answer, the install goes on. |
+| Linger | Without it, systemd stops the Host when you log out. When `loginctl` grants it, the script says so in one line. While it is off, the script says so with `sudo loginctl enable-linger <user>` before the list of what is left; a run that finds the unit file there does not ask. |
+| What it does not do | It signs in no Account and restores no store. It refuses a home that holds a `state.sqlite` and no install. |
+| Running it again | It never updates or moves an install, replaces a unit file or restarts a serving Host; [update](#update-and-go-back) does the first. A run cut short before it wrote the unit file is finished by the next, except in the cases below. |
+| A unit `system-host` is there | The unit file, or one that systemd knows from another directory. If its text does not name `current/` in this Host home, the script says whose Host it runs, changes nothing and exits 1. Otherwise it writes, enables, starts and reloads nothing: when the Host does not answer and the unit is active, it waits, one minute at most; when the unit is not active, it prints `systemctl --user enable --now system-host` and exits 1. So a run cut after the unit file and before the unit was enabled is not finished: the next one names that command. Do not run it when the Host was moved to another machine: two Hosts would run on copies of one store. |
+| A Host has served, and no unit | With `current` and `state.sqlite` in the home, a unit that is gone was removed, perhaps because the Host was moved. The script changes nothing, prints the commands that write and start the unit and the same warning, and exits 1. |
+| `current` without `bin/system` | Without a `state.sqlite`, it runs `host update --to` the commit `current` names, which writes the launcher, and goes on. With one, it prints that command, to paste into a shell, and exits 1. That update needs git 2.31 or later: with an older one the script says so and exits 1, before it runs the update or prints its command. |
+| A clone cut short | With neither `current` nor `state.sqlite`, a `source/` in which `origin/main` names no commit is renamed to `source.set-aside-<UTC time>` beside it (with a number after it when that name is taken), and the script says so and clones again. Nothing in it is deleted. |
+| `~/.local/bin/system` is something else | It is left as it is, and the script names the command to use. |
+
+How far it has been run: its tests use stand-ins for systemd, sudo, curl and
+bubblewrap, and answer its sudo question on a pseudo-terminal. Runs were made
+over SSH on a clean x86_64 virtual machine with a minimal Ubuntu 24.04 cloud
+image, as an ordinary user with sudo. In one, the package install, the AppArmor
+profile for `/usr/bin/bwrap` with the restriction left on, the Node download and
+its checksum, the release, the unit, a second run that changed nothing and a
+reboot worked. `loginctl` refused linger with "Access denied", and the Host
+stopped at logout; after `sudo loginctl enable-linger` and a reboot, the unit
+started before any login. The Host took about 40 seconds from the start of its
+unit until it answered. The script at commit `c6e2659` was run there with the
+linger question answered `y`, followed by a logout after which the Host went on,
+a second run and a run on a stopped Host. Commit `cd04e75` was also run there:
+an install, a logout, a second run that recognised its own unit, a stopped Host
+and a removed unit. The wait for an active unit has not been run there, nor has
+what the script does with another Host's unit, a missing launcher, an old git, a
+`source/` with no `origin/main`, `--to` on an install, another `bwrap` or a
+bubblewrap that still fails with the AppArmor profile. aarch64, other
+distributions and a run with real Accounts have not been tried.
+
 ## Install the Host
 
 A Host that carries Works runs from an **install** in the Host home, not from a
@@ -1018,6 +1064,7 @@ cat > .gitignore <<'EOF'
 /source/
 /current
 /bin/
+/node/
 /host.sock
 /state.sqlite*
 /schedules/

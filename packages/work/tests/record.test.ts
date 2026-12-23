@@ -104,7 +104,7 @@ test('a Workflow file is refused for a field the schema lacks, a key written twi
   assert.throws(() => parseWorkflow(text + '  - id: a\n    kind: check\n', '/w/one.yml'), /one\.yml[^]*distinct/)
   assert.throws(() => parseWorkflow(fileText('one', [{ id: 'lane', kind: 'workflow', uses: 'investigate' }], { ...titleTask, goal: { kind: 'text', required: true } }), '/w/one.yml'), /one\.yml[^]*kind/)
   assert.deepEqual(Object.keys(workflows), ['attest', 'brainstorm', 'development', 'engineering', 'investigate', 'research', 'review', 'sort'], 'the Workflows distributed with the Host are the files of the package')
-  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [3, 9, 3])
+  assert.deepEqual([workflows.investigate!.version, workflows.research!.version, workflows.review!.version], [3, 10, 3])
 })
 
 test('a pool becomes lanes at admission, one per provider but at least `min`, or as many as asked for, and a read of the pool reads every lane', () => {
@@ -192,11 +192,11 @@ test('a synthesis whose quotations step fails is asked once more, and only once'
   const again = [...once, ...ran('synthesis', 2, 'claude-code/1')]
   assert.deepEqual(asked(...again), { step: 'quotations', attempt: 'w.quotations.2', tried: [], inputs: 'synthesis-2' })
   const done = [...again, ...ran('quotations', 2, 'citations/quote')]
-  assert.deepEqual(asked(...done, ...ran('citations', 1, 'citations/gate')), { kind: 'finish', status: 'succeeded' })
+  assert.deepEqual(asked(...done, ...ran('citations', 1, 'citations/note')), { kind: 'finish', status: 'succeeded' })
 
   assert.deepEqual(asked(...again, ...ran('quotations', 2, 'citations/quote', 'failed')), failedWith('quotations', 2))
   assert.deepEqual(asked(...once, ...ran('synthesis', 2, 'claude-code/1', 'failed')), failedWith('synthesis', 2))
-  assert.deepEqual(asked(...done, ...ran('citations', 1, 'citations/gate', 'failed')), failedWith('citations', 1))
+  assert.deepEqual(asked(...done, ...ran('citations', 1, 'citations/note', 'failed')), failedWith('citations', 1))
 
   // A Worker that was out of quota says nothing about the text: the failure after it is the first one.
   const away: Later[] = [{ type: 'dispatched', at, step: 'quotations', attempt: 'w.quotations.1', worker: 'citations/quote' }, { type: 'observed', at, step: 'quotations', attempt: 'w.quotations.1', status: 'failed', reason: 'out of quota', unavailable: 'quota' }]

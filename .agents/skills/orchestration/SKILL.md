@@ -12,8 +12,9 @@ disagrees.
 ## 1. Take over
 
 Read the [project's notes](../../../docs/operations/coordinator-notes.md), then
-the live state, which wins over the notes: `system host status`, `system work list`,
-the open pull requests. The list of Works
+the live state, which wins over the notes: `system status` has the Host, the Works and
+the open pull requests in [one answer](../../../packages/api/README.md#the-status).
+The whole list of Works, `system work list`,
 [comes in pages](../../../packages/api/README.md#lists-in-pages). The [MCP tools](../../../packages/mcp/README.md) offer the
 same operations. **Not connected** means no Host answers: say so, and never submit a
 Work again to find out.

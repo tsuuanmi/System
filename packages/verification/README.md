@@ -7,8 +7,8 @@ run it, and `sandbox: true` on the row turns the containment on.
 
 ## Built on
 
-Built on [bubblewrap](https://github.com/containers/bubblewrap) for the containment, `timeout` of coreutils for the limit,
-the DSH subprocess service for the process and [`git`](../git/README.md) for the checkout.
+Built on [bubblewrap](https://github.com/containers/bubblewrap) for the containment, `timeout` of coreutils for the limit
+(on macOS, which has none, [a `perl` script](#the-limit-on-macos)), the DSH subprocess service for the process and [`git`](../git/README.md) for the checkout.
 Citation fetching reuses `undici` with a pinned lookup, and Node's `net.BlockList` for address ranges.
 Page text uses MIT [html-to-text](https://github.com/html-to-text/node-html-to-text), version 10.0.1,
 with inline formatting so headings, links and lists do not change the words or punctuation.
@@ -24,6 +24,7 @@ no implementation was copied. The package has no install script.
 | --- | --- |
 | `src/contain.ts` | The bubblewrap argument list for a policy (`containArgs`), the directories of the root to hide (`dataRoots`), the toolchain directories to bind back (`toolchainRoots`), and the trial run (`probe`). It only reads: the file system, and the machine's list of Unix sockets. |
 | `src/checks.ts` | The `checks` row and `checkRunner(config, { subprocess })`, which returns the `Checker` of `@system/work`. |
+| `src/scratch.ts` | The scratch directory of an Attempt of a Check or a case: its name, its removal and its settlement. |
 | `src/index.ts` | The `verifiers` row, registering the citation and engineering Workers through `Worker`. |
 | `src/citations.ts` | Quotation parsing, public-address policy, bounded page fetching and the result block. |
 | `src/engineering.ts` | The case file, its two commands and the table of limits. |
@@ -39,19 +40,26 @@ no implementation was copied. The package has no install script.
 ### Citation Workers
 
 The three Workers use runtime `citations`, offer all three `tier.*` capabilities and report no
-usage, model or quota. Instructions do not select their behaviour. `note` and `gate` read exactly one
-text from `inputs`, and return it unchanged followed by their result block.
+usage, model or quota. Instructions do not select their behaviour. `note` and `gate` check the first
+text of `inputs`, and return it unchanged followed by their result block. `gate` reads no other text;
+the others `note` reads are texts of the same Work with their own result blocks.
 
 - `citations.note` always succeeds after a completed check, even with a `fail` Verdict. `research`
-  runs it after each lane's `report`, so its synthesis reads each lane's report and check together.
+  runs it after each lane's `report`, so its synthesis reads each lane's report and check together,
+  and as its last step, on the text `citations.quote` wrote: a page that answers differently than it
+  did for the checks of the reports is told to the reader and does not fail the Work. That step also
+  reads the checked reports. When they list as found, at the same address, every passage that is now
+  not found or not opened, the block says so in one line.
 - `citations.gate` fails its Attempt on `fail`, naming the counts and first absent quotation with
-  its address in one line. `research` runs it after `synthesis`; a failure ends the Work.
+  its address in one line. `attest` ends with it: there an absent quotation is the answer, and ends the Work.
   Aborting either Worker cancels its Attempt and stops fetches.
 - `citations.quote` fetches nothing and uses no model. It reads two or more texts: the first is the
-  text to complete, the others carry a citation result block. In the first, a quotation line that
-  holds nothing but labels (a label line) is replaced by quotations of the labelled passages; apart
-  from a statement left out, as below, every other line is returned as written. An empty quotation
-  line (`>` and nothing else) directly before or after a label line, or between two, is dropped, and
+  text to complete, the others carry a citation result block. The result quotes only passages those
+  blocks list as found. In the first text, a quotation line that
+  holds a label (a label line) is replaced by quotations of the labelled passages: every label on it
+  counts, and what stands beside them is dropped. Apart from what is left out, as below, every line
+  that is no quotation is returned as written. The `Source:` line of a quotation goes with it.
+  An empty quotation line (`>` and nothing else) in a quotation with other lines is dropped, and
   label lines with nothing between them but such lines form one group. A group's labels are taken in
   order: passages next to each other with the same address form one quotation (each passage as its
   checked text wrote it, one empty quotation line between passages, an empty line and one `Source:`
@@ -64,8 +72,21 @@ text from `inputs`, and return it unchanged followed by their result block.
   label's name followed by a dot and a last part (`x` for `x.report`), if exactly one is; no other
   likeness counts.
 
-  A label that is not listed as found is left out. Label lines that only blank lines part count
-  together: with one found label among them, the others just disappear. With none, the statement
+  Only in this first text, two more lines count as quotation lines. One opens in a list item
+  (`- > words`): it is a quotation, unless it holds no label and the next line that is not blank is
+  a label line; then it is a statement (`- > 50% more was sold.`) and stays. The other has no `>` and
+  continues the paragraph of a quotation line directly above it. Such lines count only when a
+  `Source:` line ends them, directly or after one blank line, with no label, quotation line, other
+  blank line, list item, heading or other line that is never part of a statement (below) between.
+  Otherwise they are prose and stay, as does a line directly under a label line.
+
+  Quotation lines without a label are the text's own quotation. Its passages are read as
+  the check reads them. One with the words, normalised as for matching, and the address of a found
+  passage counts as that passage and is written as its report wrote it. Any other counts as a wrong
+  label.
+
+  A label that is not listed as found is left out. Quotations that only blank lines part count
+  together: with one found passage among them, the others just disappear. With none, the statement
   directly above gives way to one line, which says that a statement was left out and names the
   labels. The statement is all the neighbouring lines there that are not blank, list items included,
   as one label line may bear a whole list; the line takes the form of the first of them. A heading, a
@@ -74,13 +95,14 @@ text from `inputs`, and return it unchanged followed by their result block.
   give way, as at the start of the text, the line says that a passage was left out and stands in place
   of the labels. Empty quotation lines between the statement and the labels do not part them. A blank
   line is added between a "Left out" line and text directly below it that is no list item, so the two
-  do not render as one paragraph.
+  do not render as one paragraph. For a quotation of the text's own the line says that no citation
+  check found it, and repeats none of its words.
 
   A text that keeps no passage fails the step when the given blocks list any passage as found, naming
   how many and the wrong labels: it rests on nothing the checks found, as a synthesis that only
   announced its work did on a live Host (2 of 14). With no passage found, such a text succeeds.
   `research` runs it after `synthesis`, reading `synthesis` and every `reports-<n>.citations`, so the
-  synthesis never writes a quotation, and the gate checks the result.
+  last step looks up only passages that a check of the Work found.
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white
 space before `>` and `Source:` is ignored. A `Source:` line follows after at most one empty
@@ -157,6 +179,7 @@ Citation check (citations, version 5) of step <step id>, sha256 <hash>: <pass | 
 - found: [<step id>:<n>] "<first words, at most 80 characters>"
 - not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>
 - not opened: <address> (<reason>)
+The passages not found or not opened here were found by an earlier citation check of this Work.
 This check shows the words are on the page, not that the report's claim follows from them.
 ```
 
@@ -212,8 +235,7 @@ fails, the step fails with `no process namespace can be made`, the command does 
 the only other variables. A command has 30 minutes. When it ends, runs out of time, its Attempt is cancelled or the subprocess service fails to wait for it, every process that carries the mark is ended
 before the step answers ([settlement](#settlement-after-a-restart)), and so is what is left in the range the subprocess
 service follows. Then the checkout and its scratch directory, `system-case-<attempt>` under the system temp directory,
-are removed. After a Host was killed, the next one removes them when it settles the Attempt; what cannot be removed is reported
-on stderr and does not keep the Attempt. Nothing contains the command: that `measure` only reads, and that `faults` leaves the serving Host alone, is for the review of the case to establish.
+are removed. After a Host was killed, the next one [removes them](#settlement-after-a-restart). Nothing contains the command: that `measure` only reads, and that `faults` leaves the serving Host alone, is for the review of the case to establish.
 
 The last line of a command's stdout is one JSON object that maps a limit ID to
 `{"value": <number>, "source": "<where it was read>"}` or to `{"unknown": "<why it was not measured>"}`. The output of
@@ -250,26 +272,49 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 
 ## What a run does
 
-1. Makes a scratch directory (`system-check-*` under the system temp directory, mode 0700), and a linked worktree of the
+1. Makes a scratch directory (`system-check-<attempt>` under the system temp directory, mode 0700), and a linked worktree of the
    subject commit in `<scratch>/work`. `git rev-parse HEAD` there must equal the subject's commit.
 2. With `sandbox: true`: builds the policy, and runs `/bin/true` under the same arguments. If `bwrap` is missing or that fails, the run rejects
    and the command never runs unconfined. It rejects too when the containment fails at the run itself, after a trial that
    worked: the script of step 3 makes a file in the scratch directory just before the command, and without it there is no
    Verdict. With `sandbox: false` the same trial is made of the process namespace alone, so a bubblewrap that fails gives no Verdict.
 3. Runs `/bin/sh -c <check.run>` under `timeout -s INT -k 10 <limit>`, in a small script that also waits for every
-   process holding the output, inside the containment when the sandbox is on, and else in a
+   process holding the output, through a fifo in the scratch directory, inside the containment when the sandbox is on, and else in a
    [process namespace](../runtime/README.md#the-process-namespace) of its own: the Check cannot see or signal a process of
    an Attempt, of another Check or of the Host, and none of them but the Host can reach it. That is no file or network
    containment. The commands of a case (`measure`, `faults`) run in one too; `measure` still reads the serving Host over its socket. The environment is nothing of the Host's, then
    `PATH` (the Host's), `HOME` (`<scratch>/home` with the sandbox on, the operator's otherwise), `LANG`, `CI=1`, `SYSTEM_CHECK_NAME` and the config `env`.
 4. Keeps the last 16 KiB of each stream. `timedOut` is true when the backstop (limit + 20 s) fired or the status is 124.
-   A command that ignores the interrupt is killed after 10 s with status 137 and is not `timedOut`.
+   A command that ignores the interrupt is killed after 10 s with status 137 and is not `timedOut`
+   ([on macOS](#the-limit-on-macos) it is).
    A command ended by its own signal gives the exit status 128 and the signal's number, and no `signal`, as a shell does:
    the reason of the Attempt reads `exit status 137, as of a command ended by SIGKILL`. A command that exits with such a
    status by itself reads the same. `signal` is set only when the signal reached bubblewrap itself.
-5. Removes the worktree (and its registration) and the scratch directory, also after a failure or an abort. An abort of
+5. Removes the worktree (and its registration) and the scratch directory, also after a failure or an abort.
+   The registration goes too when the command deleted or replaced the scratch directory; that changes no result, and
+   [what is in its place](#settlement-after-a-restart) is left and reported on stderr.
+   After a Host was killed, the next one [removes them](#settlement-after-a-restart). With the sandbox off a run puts
+   nothing of its own in the operator's `HOME`, however it ends. An abort of
    `request.signal` stops the command and rejects with the signal's reason. A checkout that fails or a containment that
    cannot be established rejects too: that is no result.
+
+### The limit on macOS
+
+The runner chooses by platform how a Check is held to its limit (`Platform` in `src/checks.ts`). On macOS the script
+uses `perl` in place of `timeout`, besides `sh`, `cat`, `rm`, `kill`, `mkfifo` and `mktemp`. As on Linux, the Check's
+process group gets an interrupt at the limit, what still holds the output 10 s after the command ended is killed, the
+output and a status the command gave by itself are kept, and an abort is passed on as an interrupt. It differs in three
+points:
+
+- A command that ignores the interrupt is killed after 10 s and has status 124: it is `timedOut`.
+- A signal the Check sends to its own process group starts no clock. On Linux `timeout` takes a HUP, INT or TERM for its
+  own end, passes it on and kills the command 10 s later.
+- After an abort, what ignores the interrupt is killed after 4 s, within the 5 s the subprocess service gives the script,
+  because no namespace is counted on to end it.
+
+`sandbox: true` is refused: the run rejects with `containment is not available`, naming bubblewrap and macOS. The process
+namespace of step 3 is bubblewrap's on every platform, so with the sandbox off a run on a machine without bubblewrap
+rejects too.
 
 ## What the containment enforces
 
@@ -368,6 +413,9 @@ node --test packages/verification/tests/*.test.ts     # about 10 s
 node --run typecheck
 ```
 
+The tests of the macOS script run on Linux too: they give the runner the platform and stand in for bubblewrap with a
+command that makes no namespace. Tests that need the containment, `/proc` or `timeout` are skipped elsewhere.
+
 The tests use `/var/tmp` for directories that must lie outside the Check's private `/tmp`, a `TMPDIR` of
 their own, and `python3` for a socket whose name is not UTF-8. They connect to `/run/docker.sock` where it exists, and send nothing.
 
@@ -388,12 +436,14 @@ On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4,
 - Bubblewrap inside bubblewrap works here: the tests that start `bwrap` themselves passed in that Check.
 
 Not verified: other bubblewrap versions, other kernels, a setuid bubblewrap, a Check that uses a display server or Docker.
+The macOS script was run on Linux only, with `dash` and `bash --posix` 5.0 as the shell: not on macOS, its bash 3.2,
+its `perl` or its signals.
 
 ## Settlement after a restart
 
 Every Attempt process carries `SYSTEM_ATTEMPT` with its Attempt ID, inherited by
 its children. Quota reads carry no Attempt mark. The ports implement
-`settle(attempt)` using the shared helper in `work/src/processes.ts`: scan this
+`settle(attempt, repository?)` using the shared helper in `work/src/processes.ts`: scan this
 user's `/proc/<pid>/environ`, send TERM to marked processes, then KILL after a
 one-second grace, and confirm only when a fresh scan finds none. However long a
 scan takes, a process that outlives its KILL is reported as remaining only by a
@@ -404,9 +454,23 @@ hides its environment from its own user is not seen and never keeps an Attempt
 unconfirmed. Where the processes cannot be listed at all, the answer is false and
 the controller retains ownership and retries.
 
+Once the processes of an Attempt of a Check or a case are confirmed gone, its `settle` also removes the checkout, its
+registration in the repository, and the scratch directory, which is named by the Attempt, so that no other Attempt's is
+touched. What cannot be removed is reported on stderr and does not keep the Attempt. When files of the checkout cannot be
+deleted, the registration is removed all the same, and they stay in the scratch directory under `left-<random>`.
+
+A command can write in its scratch directory, so no file there says where the Host runs git: `repository` is the one the
+Work records, passed by the Work Controller. Without it the directory is removed and no git runs. Git has 30 seconds to
+remove the registration; when it fails or takes longer, that is reported and the rest is removed. The registration goes
+also when the scratch directory is gone. Anything in its place but a directory of the Host's own user, such as a link, is
+left as it is and reported. It is renamed while git runs, because git would delete a checkout behind a link; when
+it cannot be renamed, no git runs and the registration stays.
+
 ### Known limits
 
 A process that clears its environment is invisible to the mark; it ends with the process namespace it is in.
-Settlement on Linux requires `/proc`; without it the answer is false. [macOS](../runtime/README.md#in-place-of-the-namespace-on-macos) has its own. A process that
+A scratch directory is looked for under the system temp directory of the settling Host: one left by a Host with another
+`TMPDIR` stays. Settlement on Linux requires `/proc`; without it the answer is false.
+[macOS](../runtime/README.md#in-place-of-the-namespace-on-macos) has its own. A process that
 hides its environment from its own user is not seen. This mark is cleanup
 identity, not containment against a hostile process.

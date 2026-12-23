@@ -2,13 +2,14 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import type { Worker } from '@system/work'
-import { runAttempt, spawn } from '../src/index.ts'
+import { removeDirectory, runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
 import { bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
@@ -63,6 +64,17 @@ const temporaryOf = (root: string, attempt: string) => join(root, createHash('sh
 
 /** Whether a command line of the machine holds `text`; a process of an Attempt knows itself by another ID. */
 const runs = (text: string) => spawnSync('pgrep', ['-f', '--', text]).status === 0
+/** Puts `stand` in the place of a call of `node:fs/promises`, for the code under test too, until it is restored. */
+function standIn(t: TestContext, name: 'open' | 'chmod', stand: (real: (...args: any[]) => Promise<any>, path: string, ...args: any[]) => Promise<any>): () => void {
+  const real = promises[name] as (...args: any[]) => Promise<any>
+  const mocked = t.mock.method(promises as any, name, (path: string, ...args: any[]) => stand(real, path, ...args))
+  const restore = () => (mocked.mock.restore(), syncBuiltinESMExports())
+  t.after(restore)
+  syncBuiltinESMExports()
+  return restore
+}
+/** For a test that replaces a call on an open directory: elsewhere the removal goes by names. */
+const HELD_OPEN = { ...BOUND, skip: !existsSync('/proc/self/fd') && 'directories are held open through /proc/self/fd, which is Linux only' }
 const worktrees = (repo: string) => git(repo, 'worktree', 'list', '--porcelain').split('worktree ').length - 1
 
 test("a successful Attempt returns one commit by System on the base with the CLI's edits, what it used, and leaves nothing behind", BOUND, async (t) => {
@@ -229,6 +241,198 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   assert.ok(homeless.reason!.includes(`commandHome ${commandHome} is not a directory`), homeless.reason)
 })
 
+test('a directory its owner may not write costs a good turn nothing: it is removed and no link out of it followed, and an Attempt directory that stays is named', BOUND, async (t) => {
+  // Opened again before the directories that hold them are removed.
+  const closed: string[] = []
+  t.after(() => closed.forEach((path) => chmodSync(path, 0o700)))
+  const { repo, root, worker, instructions } = await setup(t)
+  const files = scratch(t)
+  const ran = join(files, 'ran')
+  const run = async (command: string, plan: Record<string, unknown>, over = {}) => {
+    const result = await worker.run(await makeRequest(repo, { instructions: instructions({ run: ['sh', '-c', command], ran, ...plan }), ...over }))
+    assert.equal(readFileSync(ran, 'utf8'), '0', command)
+    return result
+  }
+  const mode = (path: string) => (lstatSync(path).mode & 0o777).toString(8)
+  const criteria = [{ id: 'finish-edit', status: 'met', evidence: 'README.md:1' }]
+  const shut = 'mkdir ro && touch ro/f && chmod 500 ro'
+  const said: string[] = []
+  const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
+
+  // What the links name is another's: a directory, and a file with a second name, as a package store has.
+  const linked = join(files, 'linked')
+  mkdirSync(linked)
+  writeFileSync(join(linked, 'file'), 'kept', { mode: 0o400 })
+  linkSync(join(linked, 'file'), join(files, 'second-name'))
+  chmodSync(linked, 0o500)
+  closed.push(linked, root)
+  // The last one may not even be listed, and holds another.
+  const edited = await run(`mkdir ro && ln -s '${linked}' ro/link && ln '${files}/second-name' ro/file && mkdir -p ro/deep/er && touch ro/deep/er/f && chmod 500 ro/deep/er && chmod 0 ro/deep && chmod 500 ro`, { mode: 'edit', criteria })
+  assert.deepEqual([edited.status, edited.report?.criteria, edited.usage?.outputTokens], ['succeeded', criteria, 50], edited.reason)
+  assert.equal(git(repo, 'show', `${edited.change!.commit}:new.txt`), 'a new file\n')
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+  assert.deepEqual([mode(linked), mode(join(linked, 'file')), readFileSync(join(linked, 'file'), 'utf8')], ['500', '400', 'kept'])
+
+  const text = await run(shut, { mode: 'text', text: 'an answer' }, { produces: 'text', base: undefined })
+  assert.deepEqual([text.status, text.text, text.usage?.outputTokens, readdirSync(root)], ['succeeded', 'an answer', 50, []], text.reason)
+
+  // git finds no worktree in a directory it may not enter.
+  await run('chmod 0 .', { mode: 'noop' })
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'the registration goes with the directory')
+  // Nor in one without its `.git` file, which leaves nothing closed.
+  await run('rm .git', { mode: 'noop' })
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'the registration goes with the directory')
+  assert.deepEqual(said, [], 'nothing stayed')
+
+  // Where a mode cannot be changed, as of another user's directory, the line names what is in the way, however deep and long its path, and the rest goes.
+  const deep = join('ro', ...Array.from({ length: 5 }, () => 'd'.repeat(100)))
+  const restore = standIn(t, 'chmod', async (real, path, ...args) => {
+    if (basename(realpathSync(String(path))) === basename(deep)) throw Object.assign(new Error('EPERM: operation not permitted'), { code: 'EPERM' })
+    return real(path, ...args)
+  })
+  const others = '1 2 3 4 5 6 7 8'
+  const blocked = await run(`mkdir -p ${deep} ${others} && touch ${deep}/f && for d in ${others}; do touch $d/f; done && chmod 500 ${deep} ${others}`, { mode: 'edit', criteria })
+  restore()
+  const inTheWay = join(root, 'w-1_a-1', 'work', deep, 'f')
+  assert.deepEqual([blocked.status, existsSync(inTheWay), readdirSync(join(root, 'w-1_a-1', 'work'))], ['succeeded', true, ['ro']], blocked.reason)
+  assert.deepEqual(said.splice(0), [`runtime: removing ${join(root, 'w-1_a-1')}, the directory of Attempt w-1/a-1: rm: ${process.platform === 'linux' ? `cannot remove '${inTheWay}'` : inTheWay}: Permission denied\n`])
+  chmodSync(join(inTheWay, '..'), 0o700)
+  rmSync(join(root, 'w-1_a-1'), { recursive: true })
+
+  // The root keeps its entries, whatever is done to the directory itself.
+  const kept = await run(`${shut} && chmod 500 ../..`, { mode: 'edit', criteria })
+  write.mock.restore()
+  const rootMode = mode(root)
+  chmodSync(root, 0o700)
+  assert.deepEqual([kept.status, kept.report?.criteria, kept.usage?.outputTokens], ['succeeded', criteria, 50], kept.reason)
+  assert.equal(git(repo, 'show', `${kept.change!.commit}:new.txt`), 'a new file\n')
+  assert.deepEqual([readdirSync(root), rootMode, worktrees(repo)], [['w-1_a-1'], '500', 1])
+  const [line = '', ...more] = said
+  assert.ok(line.startsWith(`runtime: removing ${join(root, 'w-1_a-1')}, the directory of Attempt w-1/a-1: `), `the Host says what it left: ${said}`)
+  assert.match(line, /: .*(EACCES|permission denied).*\n$/i)
+  assert.deepEqual(more, [], 'in one line')
+})
+
+test('a long removal leaves the event loop free and starts two processes at most', BOUND, async (t) => {
+  const files = scratch(t)
+  const tree = join(files, 'tree')
+  const COUNT = 1000
+  const closed = Array.from({ length: COUNT }, (_, n) => join(tree, `d${n}`))
+  for (const path of closed) {
+    mkdirSync(path, { recursive: true })
+    writeFileSync(join(path, 'file'), '')
+    chmodSync(path, 0o500)
+  }
+  const bin = join(files, 'bin')
+  const calls = join(files, 'calls')
+  mkdirSync(bin)
+  writeFileSync(calls, '')
+  // Each process waits for an answer of the event loop, and says when none came.
+  for (const name of ['chmod', 'find', 'rm']) writeFileSync(join(bin, name), `#!/bin/sh
+PATH="\${PATH#*:}"
+echo ${name} $$ >> '${calls}'
+n=0
+until [ -e '${files}'/$$ ]; do
+  n=$((n + 1))
+  [ $n -lt 200 ] || { echo unanswered >> '${calls}'; break; }
+  sleep 0.05
+done
+exec ${name} "$@"
+`, { mode: 0o755 })
+  const path = process.env.PATH
+  t.after(() => void (process.env.PATH = path))
+  process.env.PATH = `${bin}:${path}`
+
+  // Measured in directories dealt with between two firings, not in time: a slow machine slows both.
+  const dealtWith = () => closed.filter((each) => ((lstatSync(each, { throwIfNoEntry: false })?.mode ?? 0o700) & 0o200) !== 0).length
+  let before = 0
+  let most = 0
+  const look = () => {
+    const now = dealtWith()
+    most = Math.max(most, now - before)
+    before = now
+    for (const [, pid] of readFileSync(calls, 'utf8').matchAll(/ (\d+)\n/g)) writeFileSync(join(files, pid!), '')
+  }
+  const timer = setInterval(look, 5)
+  await removeDirectory(tree, 'w-1/a-1', 'runtime', 'directory')
+  clearInterval(timer)
+  look()
+  assert.deepEqual([existsSync(tree), before], [false, COUNT])
+  assert.ok(most < COUNT / 4, `the timer did not fire while ${most} of ${COUNT} directories were dealt with`)
+  assert.deepEqual(readFileSync(calls, 'utf8').replace(/ \d+/g, '').split('\n'), ['rm', 'rm', ''], 'processes started, each answered')
+})
+
+test('a very deep tree with long names costs a good turn nothing and the Host little memory, and where too many files are open the line says so', HELD_OPEN, async (t) => {
+  // Opened again before the directory that holds it is removed.
+  t.after(() => spawnSync('chmod', ['-R', 'u+rwx', files]))
+  const files = scratch(t)
+  // In a process of its own, whose memory and open files are bounded. The lowest directory is closed, so each level is walked.
+  const turn = `
+    import { chmodSync, mkdirSync, writeFileSync } from 'node:fs'
+    import { runAttempt } from ${JSON.stringify(join(import.meta.dirname, '..', 'src', 'index.ts'))}
+    const result = await runAttempt({
+      root: process.argv[1],
+      request: { attempt: 'w-1/a-1', work: 'w-1', step: 'answer', produces: 'text', signal: new AbortController().signal },
+      async turn({ worktree }) {
+        process.chdir(worktree)
+        for (let level = 0; level < 5000; level++) {
+          mkdirSync('d'.repeat(250))
+          process.chdir('d'.repeat(250))
+        }
+        writeFileSync('f', '')
+        chmodSync('.', 0o500)
+        process.chdir('/')
+        return { completed: true, text: 'an answer' }
+      },
+    })
+    process.stdout.write(JSON.stringify([result.status, result.text]))`
+  const run = (root: string, limits: string) => {
+    mkdirSync(root)
+    const { status, stdout, stderr } = spawnSync('sh', ['-c', `${limits} exec "$@"`, 'sh', process.execPath, '--max-old-space-size=64', '--input-type=module', '--eval', turn, root], { encoding: 'utf8' })
+    return { ended: [status, stdout, readdirSync(root).length], stderr }
+  }
+  const good = JSON.stringify(['succeeded', 'an answer'])
+  const removed = run(join(files, 'removed'), '')
+  assert.deepEqual(removed.ended, [0, good, 0], removed.stderr.slice(0, 2000))
+  assert.equal(removed.stderr, '')
+
+  const stays = run(join(files, 'stays'), 'ulimit -n 256;')
+  assert.deepEqual(stays.ended, [0, good, 1], stays.stderr.slice(0, 2000))
+  assert.match(stays.stderr, /^runtime: removing \S+, the directory of Attempt w-1\/a-1: EMFILE: too many open files, .*; rm: cannot remove '.*\n$/)
+  assert.ok(stays.stderr.length < 32_768, `a line of ${stays.stderr.length} characters`)
+})
+
+test('a closed directory that becomes a link while its tree is removed leaves the mode outside as it was', HELD_OPEN, async (t) => {
+  // Opened again before the directory that holds it is removed.
+  t.after(() => chmodSync(outside, 0o700))
+  const files = scratch(t)
+  const outside = join(files, 'outside')
+  mkdirSync(outside)
+  writeFileSync(join(outside, 'file'), 'kept')
+  chmodSync(outside, 0o500)
+  const tree = join(files, 'tree')
+  // One is replaced after the listing and before it is opened, the other after that and before its mode changes.
+  const swapped: string[] = []
+  for (const name of ['open', 'chmod'] as const) {
+    const victim = join(tree, name)
+    mkdirSync(victim, { recursive: true })
+    writeFileSync(join(victim, 'file'), '')
+    chmodSync(victim, 0o500)
+    standIn(t, name, (real, path, ...args) => {
+      if (!swapped.includes(name) && realpathSync(String(path)) === victim) {
+        chmodSync(victim, 0o700)
+        rmSync(victim, { recursive: true })
+        symlinkSync(outside, victim)
+        swapped.push(name)
+      }
+      return real(path, ...args)
+    })
+  }
+  await removeDirectory(tree, 'w-1/a-1', 'runtime', 'directory')
+  assert.deepEqual([(lstatSync(outside).mode & 0o777).toString(8), readFileSync(join(outside, 'file'), 'utf8')], ['500', 'kept'])
+  assert.deepEqual([swapped.sort(), existsSync(tree)], [['chmod', 'open'], false])
+})
+
 test("with the sandbox on, the CLI is given a private temporary directory of the Attempt that is gone when the turn ends however it ends, and one that cannot be removed costs the turn nothing", SANDBOXED, async (t) => {
   const { repo, root, subprocess, instructions, worker } = await setup(t, { sandbox: true })
   sharedDirectory(t)
@@ -288,19 +492,13 @@ test("with the sandbox on, the CLI is given a private temporary directory of the
   assert.ok(lstatSync(taken).isSymbolicLink())
   rmSync(taken)
 
-  // The same directory, where the Host's `chmod` cannot open it.
-  const bin = join(files, 'bin')
-  mkdirSync(bin)
-  writeFileSync(join(bin, 'chmod'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
-  const path = process.env.PATH
-  t.after(() => void (process.env.PATH = path))
-  process.env.PATH = `${bin}:${path}`
+  // The same directory, where the Host cannot open it.
+  const restore = standIn(t, 'chmod', async () => undefined)
   const said: string[] = []
   const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
-  const run = ['sh', '-c', left.run[2]!.replace('chmod', '/bin/chmod')]
-  const kept = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'edit', run, ran, criteria: [{ id: 'finish-edit', status: 'met', evidence: 'README.md:1' }] }) }))
+  const kept = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'edit', ...left, criteria: [{ id: 'finish-edit', status: 'met', evidence: 'README.md:1' }] }) }))
   write.mock.restore()
-  process.env.PATH = path
+  restore()
   const remains = readdirSync(root)
   chmodSync(join(taken, 'kept'), 0o700)
   assert.deepEqual([kept.status, kept.report?.status, kept.usage?.outputTokens], ['succeeded', 'done', 50], kept.reason)

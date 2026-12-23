@@ -20,7 +20,7 @@ service, which holds the token of each Account; and on
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out or a Codex overload from any other failure. |
-| `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real CLI, only when asked. |
+| `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, without a login, where it is installed. |
 
 ## The Attempt
 
@@ -37,7 +37,8 @@ unavailable. Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
-happens.
+happens, and [a removal that fails](#when-a-directory-cannot-be-removed) costs the
+result nothing.
 
 For a change step, the Worker reads what its Workflow says of the step (for
 `development`: write the test first), then the Task. The prompt tells it to run the tests its change can affect and the typecheck
@@ -76,7 +77,43 @@ reading, log and stored prompt are carried as for a change step; Claude Code's
 sandbox settings have git guards for a text step only when it has a `base`.
 Each result carries `model`, the model passed to the CLI (`--model`, `-m`), and
 absent when the CLI chose its own; the Attempt's record holds it. Cancel, time limit and turn
-failure have the same order, and the whole Attempt directory is always removed.
+failure have the same order, and the Attempt directory is removed the same way.
+
+### When a directory cannot be removed
+
+A command can leave a directory that its owner may not write, as a package cache does.
+`removeDirectory` in `src/index.ts` removes the Attempt directory and the
+[temporary directory](#temporary-directories) of a sandboxed Claude Code Attempt:
+
+- It runs `rm -rf`. Only where that fails, it walks the tree once, gives the owner access to
+  each directory that lacks it, and runs `rm -rf` once more: two processes at most, whatever the
+  size of the tree. Other work of the Host goes on meanwhile. The Attempt is reported only after it.
+- The walk deletes nothing, follows no link and changes the mode of no file, because a file can
+  have a second name outside, as one linked from a package store has. It holds one open file for
+  each level it is deep. When it cannot go on, because too many files are open for example, it
+  stops there, and `rm -rf` still runs once more.
+- On Linux the walk holds each directory open and reaches it through `/proc/self/fd`, so where a
+  process replaces one by a link meanwhile, no mode outside changes. **Where the system has no
+  `/proc/self/fd`, as on macOS, the walk goes by names**: a link that is already there is not
+  followed, but one that takes the place of a directory after the walk looked at it is, and the
+  modes of what it leads to can change. A tree with paths longer than the system takes is not
+  opened to its end there. Deleting is left to the `rm` of the system on both.
+- What still cannot be removed stays in `root`, and the result stands. The Host writes one
+  line to its standard error, the journal of an installed Host:
+  `runtime: removing <path>, the directory of Attempt <ID>: <error>`, or
+  `claude-code: removing <path>, the temporary directory of Attempt <ID>: <error>`. The error is
+  the first that the last `rm` wrote, which names the entry that was in the way, cut after 16 KiB;
+  where the walk could not go on, the reason stands before it. Everything else that could go is gone.
+  The Work does not show it. No later Host removes it: delete it yourself.
+- **A tree that a live process still changes can stay in part**: what the process writes after
+  `rm` passed is not looked for a third time, and the line names the entry
+  or the directory that was not empty.
+- **A Host stopped during a long removal does not wait for its end**: it exits after its stop
+  limit of 10 seconds, with status 1, and what is not yet removed can stay, with no line about it.
+- The registration of the worktree in the repository goes whenever the directory is gone, also
+  when the turn deleted the worktree's `.git` file. Where the directory stays without that file,
+  the registration can stay too, locked: `git worktree remove --force --force <path>` takes it
+  out once you deleted the directory.
 
 ## The row
 
@@ -250,7 +287,8 @@ What the serving Host starts outside a namespace:
   sandbox off, runs outside the namespace.
 - `gh`, for pull requests.
 - `systemd-analyze`, which reads the calendar of a Schedule.
-- `chmod`, before a checkout is removed, and where the temporary directory of an Attempt cannot be removed without it.
+- `chmod`, before a checkout of a Check is removed.
+- `rm`, which removes [the directories of an Attempt](#when-a-directory-cannot-be-removed).
 - The `systemd-run` and `systemctl` calls of the DSH subprocess service.
 - The Codex quota reading (`codex app-server`), which runs no command of a Worker.
 
@@ -334,6 +372,18 @@ the session bus, `tmux`, an editor or an ssh agent run commands or sign for the 
   daemon keeps its socket there, and `git` in the worktree needs that directory. Stop the daemon
   (`git fsmonitor--daemon stop`) in a repository whose Works run with `allowLocalSockets`. A socket
   directly in the home, or in a directory above it, fails the Attempt instead.
+- The directories of these other sockets are listed once, when the turn starts. One that is already gone then is not named, and
+  one made later is not hidden.
+- **Known limit of Codex: a listed directory that goes during the turn can fail a command.** For each command the CLI looks
+  which denied directories exist, and bubblewrap then covers those. One that goes between the two cannot be covered, because
+  the place above it is read-only, so that command does not start. A command that starts after the directory is gone does
+  ([seen](#seen-with-the-real-cli-1)). The operator sees `bwrap: Can't mkdir <path>: Read-only file system` as the output of the
+  command, not a failure of the row; the Worker may run the command again, or end blocked or with a criterion unmet. The row
+  does not open the directory instead.
+- The Codex row names a hidden directory by its resolved path, and leaves out one that lies inside another hidden one,
+  such as a login inside the Host home, because Codex starts no command with both
+  ([seen](#seen-with-the-real-cli-1)). Where `allowWrite` or `commandHome` opens a directory between the two, the inner
+  one is named and stays hidden. A path that is itself hidden stays hidden when `allowWrite` or `commandHome` names it too.
 - `allowNestedNamespaces` does not uncover what is hidden: in a user namespace of its own a command
   could not unmount, rebind or remount any of it (tried as below). Claude Code's documentation
   still says to rely on no restriction against a malicious command once it is on.
@@ -440,10 +490,8 @@ to each command as `TMPDIR`.
   for one of 6. With a longer user ID, or a `TMPDIR` of the Host that is longer than `/tmp`, the
   default can be too long: set `root` there.
 - The row makes it with mode 0700 just before the CLI starts, fails the Attempt when anything has
-  that name already, a link too, and removes it when the turn ends, however it ends. **One that cannot
-  be removed costs the turn nothing**: the result stands, the directory stays in `root`, and the Host
-  writes a line `claude-code: removing <path>, the temporary directory of Attempt <ID>: <error>` to
-  its standard error, the journal of an installed Host. The Work does not show it.
+  that name already, a link too, and removes it when the turn ends, however it ends. One that
+  cannot be removed [costs the turn nothing](#when-a-directory-cannot-be-removed).
 - **What a Host that died leaves is not removed**, neither the Attempt's directory nor this one:
   the [settlement](#settlement-after-a-restart) ends processes only. The name is the start of the
   SHA-256 of the Attempt ID, so `printf %s <Attempt ID> | sha256sum | cut -c1-9` finds it.
@@ -480,8 +528,8 @@ not say where it is, or one with a line break in its path, which the scan cannot
 escape that scan. The CLI itself
 and its Read and Edit tools are not in the sandbox.
 
-**Not tried with a real CLI**: Codex's permission profile
-selected by `allowLocalSockets`, `commandHome` and this repository's tests. Qualify them on a Host of its own before relying on them.
+**Not tried with a real CLI**: a Codex turn under the permission profile that `allowLocalSockets` selects (its sandbox alone
+[was](#seen-with-the-real-cli-1)), `commandHome` and this repository's tests. Qualify them on a Host of its own before relying on them.
 
 ### Seen with the real CLI
 
@@ -618,7 +666,7 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. |
 | `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write` without network access, which also refuses every socket. |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
-| `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. A permission profile takes the place of `-s`: it extends `:workspace` and denies the [directories of the machine's sockets](#sockets-in-the-sandbox), the Account's `home` and `/tmp`. |
+| `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. A permission profile takes the place of `-s`: it extends `:workspace` and denies the [directories of the machine's sockets](#sockets-in-the-sandbox), the Account's `home` and `/tmp`, naming only the outermost of them. |
 | `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory: without it the Attempt fails and names `commandHome`. |
 | `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins, one Worker each. |
@@ -702,6 +750,25 @@ name.
   files, a model cache and a few directories, 3 MB after that one run. Nothing of it
   is read by System, and nothing but `auth.json` is needed to move an Account.
 
+The sandbox alone, `codex sandbox` of `codex-cli 0.171.0` with an empty `CODEX_HOME`, no login and the permission
+profile of `allowLocalSockets`, bubblewrap messages as printed, 2026-12-23:
+
+- A denied directory inside a denied one starts no command: `bwrap: Can't mkdir parents for <path>: Read-only file
+  system`, or `Can't mkdir <path>` directly inside, also in `/tmp` beside `:slash_tmp`. So does a denied symlink: `Can't mount tmpfs on <path>`. A denied path
+  that does not exist when the command starts is no obstacle.
+- A denied directory in `/var/tmp` that goes while a command starts: `bwrap: Can't mkdir <path>: Read-only file system`, and
+  that command does not start. Seen in three runs of three beside a program that kept 200 socket directories there and replaced
+  one every 50 ms. That the CLI looks again for each command is read in the source of the installed version (`bwrap.rs`,
+  `append_unreadable_root_args`), not tried in a turn of `codex exec`.
+- With the arguments the row builds for a login inside the Host home, a command starts, reads neither
+  `.credentials.yaml` of that home nor `auth.json` of the login, cannot list `/tmp` or write the home, and writes its working
+  directory.
+- A denied directory inside a writable one inside a denied one: the command starts, the writable one is open and the inner
+  denied one is not. `/tmp` named writable beside a denied `:slash_tmp` stays denied.
+
+`real-cli.test.ts` repeats the third and the first half of the fourth. It shows the row only the socket the test itself holds, not
+those of the machine's other programs, so the limit in the second cannot decide its result.
+
 What a Worker starts with, `codex-cli 0.171.0`, `--model gpt-6-luna`, the sandbox off,
 the same Task on a scratch Host, 2026-12-20:
 
@@ -725,7 +792,7 @@ Attempt on the same Account.
 ## Tests
 
 ```sh
-node --test "packages/runtime/tests/*.test.ts"                           # about 15 s
+node --test "packages/runtime/tests/*.test.ts"                           # about 90 s at low priority; runs `codex sandbox` where codex is installed
 SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts # the real CLI: a few cents, needs the login
 ```
 
