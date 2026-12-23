@@ -73,7 +73,7 @@ seen in; and, once decided, the Work and pull request.
 | `new` | Not sorted. |
 | `waiting` | A real gap that nothing admits yet under [Add on evidence](../../../docs/requirements/philosophy.md#add-on-evidence). |
 | `propose` | Ready for the operator to decide. |
-| `doing` | The operator answered to do it. |
+| `doing` | The operator answered to do it, or the [findings loop](../../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop) took it under its grant. |
 | `done` | Its evidence was seen after the release, not at the merge. |
 | `closed` | In System already, against a decision, disproved, or set aside by the operator. |
 
@@ -87,7 +87,8 @@ seen in; and, once decided, the Work and pull request.
 3. Write the list from their results: you or a program give the IDs, and a sort never
    changes what the operator decided. Note which result Works are sorted.
 4. Send the operator one page a day with at most three proposals over all Topics, to
-   be answered by ID. A finding becomes a `development` Task only on that answer.
+   be answered by ID. A finding becomes a `development` Task only on that answer, or within the grant of the
+   [findings loop](../../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop).
 5. Correct from the `closed` rows what each Question's `context` says System does
    today. Keep the list out of Questions' Tasks, so answers stay independent;
    a `sort` on the same Account does not break this: each Task is its own chat.

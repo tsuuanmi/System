@@ -22,11 +22,13 @@ function machine(t: TestContext, platform: string, script = STAND_IN) {
   const home = mkdtempSync(join(tmpdir(), 'system-awake-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const caffeinate = join(home, 'caffeinate')
+  const log = `${caffeinate}.log`
   writeFileSync(caffeinate, script, { mode: 0o755 })
   const { SYSTEM_HOME: _system, DSH_HOME: _dsh, ...rest } = process.env
   const env = { ...rest, SYSTEM_HOME: home, FAKE_PLATFORM: platform, FAKE_CAFFEINATE: caffeinate }
-  const started = () => (existsSync(`${caffeinate}.log`) ? readFileSync(`${caffeinate}.log`, 'utf8').trim().split('\n') : [])
-  return { home, caffeinate, env, started }
+  // Only whole lines: the shell creates the log before it writes the line.
+  const started = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1) : [])
+  return { home, caffeinate, log, env, started }
 }
 
 async function until(holds: () => boolean, what: string): Promise<void> {
@@ -56,7 +58,7 @@ const alive = (pid: number) => {
 }
 
 test('on macOS serve starts caffeinate once for its own pid, and none is left after the Host stops', { timeout: 300_000 }, async (t) => {
-  const { env, started } = machine(t, 'darwin')
+  const { env, log, started } = machine(t, 'darwin')
   const host = await serve(t, env)
   await until(() => started().length > 0, 'caffeinate was not started')
   const [pid, ...args] = started()[0]!.split(' ')
@@ -64,7 +66,8 @@ test('on macOS serve starts caffeinate once for its own pid, and none is left af
   assert.ok(alive(Number(pid)), 'it lives while the Host does')
   assert.equal(await host.stop(), 0)
   await until(() => !alive(Number(pid)), 'caffeinate outlived the Host')
-  assert.equal(started().length, 1)
+  // The whole log: a second start whose line is not finished counts too.
+  assert.equal(readFileSync(log, 'utf8'), `${pid} -i -w ${host.pid}\n`)
   assert.equal(host.output.stderr, '')
 })
 
@@ -83,7 +86,7 @@ test('a caffeinate that ends early or cannot be started is told once, and the Ho
 test('nothing starts caffeinate on Linux, nor does another command than serve on macOS', { timeout: 300_000 }, async (t) => {
   const linux = machine(t, 'linux')
   assert.equal(await (await serve(t, linux.env)).stop(), 0)
-  assert.deepEqual(linux.started(), [])
+  assert.equal(existsSync(linux.log), false, 'no caffeinate log on Linux')
 
   const mac = machine(t, 'darwin')
   for (const command of ['check', 'unit']) {
@@ -93,5 +96,5 @@ test('nothing starts caffeinate on Linux, nor does another command than serve on
   writeFileSync(join(mac.home, 'cordis.patch.yml'), JSON.stringify([{ id: 'codex', config: { accounts: [{ ref: 'codex/1' }] } }]))
   const scratch = await serve(t, mac.env, ['scratch', '--accounts', 'codex/1'])
   assert.equal(await scratch.stop(), 0)
-  assert.deepEqual(mac.started(), [])
+  assert.equal(existsSync(mac.log), false, 'no caffeinate log for the commands other than serve')
 })
