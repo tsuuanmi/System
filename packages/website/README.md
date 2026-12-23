@@ -272,8 +272,11 @@ The `chatgpt-website` row replays the ChatGPT web client's own request flow on
    each marker as its address in parentheses, without `utm_source`, and drops
    a marker whose address the stream did not give.
 
-The turn is complete when the stream ends with `[DONE]` or a finished assistant
-message. A stream that ends otherwise fails, even with partial text. A proof-of-work challenge without a seed or a hex difficulty fails
+The turn is complete when the stream ends with `[DONE]`. Without it, the last
+assistant message with text parts must be finished and no assistant message after
+it unfinished, whether the stream says so in the message or by a later patch. A
+stream that ends otherwise fails, even with partial text.
+A proof-of-work challenge without a seed or a hex difficulty fails
 before the turn is sent. An HTTP 5xx is a server fault: its body is not read for
 a sign-in or usage-limit state. The access token is redacted from every recorded
 field, like the cookie values. Each turn is a temporary chat
