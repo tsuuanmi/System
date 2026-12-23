@@ -356,6 +356,11 @@ names the machine (`machine`), or why the Check came back (`returned`) and the A
 controller's lane, serializing writes to shared refs. Only that lane appends
 events: it reads the record, chooses, records dispatch, and awaits Worker, Check
 and publishing execution outside the lane. Their outcomes return to the lane.
+A write to the ledger that fails ends no Work and loses no outcome of an Attempt: the lane makes it
+again one second later, until it succeeds, and stderr names the Work once. An outcome that does not fit
+the ledger is not written again; it ends its Attempt failed.
+The outcome of a publication is written once: when that write fails, `work.publish` fails, the record does not say
+that this try was made, and calling it again is safe.
 An admission creates its record itself, so it does not wait for the lane, which
 may be asking a Worker for its quota. Admissions read repositories and the git
 host side by side and record one at a time, so one key makes one Work.
@@ -394,6 +399,7 @@ it can read; a process that hides its environment from its own user is not seen
 and never keeps an Attempt unconfirmed. Stopping the Host cancels every active Attempt, whose Runtime
 has 3 seconds to keep its change ([the Attempt](../runtime/README.md#the-attempt)),
 waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
+While the ledger cannot be written that wait goes on, and the Host's stop limit ends it.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason

@@ -289,6 +289,8 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    an Attempt, of another Check or of the Host, and none of them but the Host can reach it. That is no file or network
    containment. The commands of a case (`measure`, `faults`) run in one too; `measure` still reads the serving Host over its socket. The environment is nothing of the Host's, then
    `PATH` (the Host's), `HOME` (`<scratch>/home` with the sandbox on, the operator's otherwise), `LANG`, `CI=1`, `SYSTEM_CHECK_NAME` and the config `env`.
+   On Linux the command starts only when `timeout` waits for it, which its state in `/proc` says: a signal that the command
+   sends to its own group before that would end `timeout` and not the command. Where that state cannot be read, the command starts at once.
 4. Keeps the last 16 KiB of each stream. `timedOut` is true when the backstop (limit + 20 s) fired or the status is 124.
    A command that ignores the interrupt is killed after 10 s with status 137 and is not `timedOut`
    ([on macOS](#the-limit-on-macos) it is).

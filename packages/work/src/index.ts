@@ -115,6 +115,11 @@ export function workIdOf(key: string): string {
   return `w-${hashDomain('system.work/v1', key).slice('sha256:'.length, 'sha256:'.length + 16)}`
 }
 
+/** A write that the ledger's storage refused: the record is as it was, so the same write can be made again. */
+class WriteFailed extends Error {}
+/** How long the lane waits before it makes a failed write again. */
+const WRITE_RETRY_MS = 1_000
+
 /** How long what routing learned about a Worker's quota is fresh. */
 export const SETTLE_INTERVAL_MS = 1_000
 export const QUOTA_TTL_MS = 10 * 60_000
@@ -241,7 +246,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   const executing = new Map<string, Promise<void>>()
   const settling = new Set<string>()
+  /** Each stays in the queue until it is written. */
   const outcomes: (() => Promise<unknown>)[] = []
+  /** The lane's next pass after a failed write, while it waits for it. */
+  let retrying: Promise<void> | undefined
+  const retryLater = (): void => {
+    retrying ??= new Promise<void>((done) => setTimeout(done, WRITE_RETRY_MS)).then(() => {
+      retrying = undefined
+      kick()
+    })
+  }
   let settleRequested = true
 
   /** What each stored record folds to. The storage replaces a record and never changes it, so its state stands as long as it does; nobody changes a state. */
@@ -261,9 +275,18 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   let active: { of: readonly Worker[]; list: ReturnType<typeof listAttempts> } | undefined
   /** Who waits for the end of a Work: `append` wakes them once that end is recorded. */
   const waiters = new Map<string, Set<() => void>>()
+  /** The Works whose last write failed: that is said once, not at each retry. */
+  const unwritten = new Set<string>()
   const append = async (id: string, event: Exclude<WorkEvent, Admitted>): Promise<void> => {
     mustFit(laterEvent, event)
-    await table.update(id, (record) => ({ ...record, events: [...record.events, event] }))
+    try {
+      await table.update(id, (record) => ({ ...record, events: [...record.events, event] }))
+    } catch (error) {
+      if (!unwritten.has(id)) process.stderr.write(`work: a write to the ledger for Work ${id} failed: ${message(error)}\n`)
+      unwritten.add(id)
+      throw new WriteFailed(message(error), { cause: error })
+    }
+    unwritten.delete(id)
     active = undefined
     if (event.type === 'terminal') for (const wake of waiters.get(id) ?? []) wake()
   }
@@ -754,17 +777,21 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   /** Executions return outcomes to the lane. Only the lane writes events. */
   const launch = (work: WorkState, move: Extract<Move, { kind: 'worker' | 'check' }>, run: () => Promise<Exclude<WorkEvent, Admitted>>) => {
-    const task = Promise.resolve().then(run).then(event => {
+    const { id } = work.view
+    const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: 'failed', reason })
+    const task = Promise.resolve().then(run).catch(error => failed(`the Attempt could not be run: ${message(error)}`)).then(event => {
       outcomes.push(async () => {
-        await append(work.view.id, event)
+        try {
+          await append(id, event)
+        } catch (error) {
+          if (error instanceof WriteFailed) throw error
+          // What does not fit the ledger never will.
+          await append(id, failed(`the outcome of the Attempt could not be recorded: ${message(error)}`))
+        }
         executing.delete(move.attempt)
       })
-    }, error => {
-      outcomes.push(async () => {
-        await append(work.view.id, { type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: 'failed', reason: `the Attempt could not be run: ${message(error)}` })
-        executing.delete(move.attempt)
-      })
-    }).finally(() => kick())
+      kick()
+    })
     executing.set(move.attempt, task)
   }
   const settle = () => {
@@ -784,12 +811,14 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         // An answer that comes as the Host stops is not recorded: the next Host asks again.
         // Only `true` and an object confirm that no process is left; anything else a port answers does not.
         const confirmed = answer === true || (typeof answer === 'object' && answer !== null)
+        // Not asked again before this is written, or it would be recorded twice.
         if (confirmed && !stopping.signal.aborted) outcomes.push(async () => {
           const { change, reason } = answer === true ? {} as Left : fitLeft(answer)
           await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id, ...(text || change === undefined ? {} : { change }), ...(reason === undefined ? {} : { reason }) })
+          settling.delete(attempt.id)
         })
-      }).catch(() => {}).finally(() => {
-        settling.delete(attempt.id)
+        else settling.delete(attempt.id)
+      }).catch(() => settling.delete(attempt.id)).finally(() => {
         if (!stopping.signal.aborted) kick()
       })
     }
@@ -887,25 +916,38 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           return true
         }
       } catch (error) {
+        // The store failed, not the move: a later pass makes the move again.
+        if (error instanceof WriteFailed) throw error
         await append(id, { type: 'terminal', at: now(), status: 'failed', reason: `the Host could not carry out the ${move.kind} move: ${message(error)}` })
         return true
       }
     }
     return false
   }
+  /** Write the queued outcomes. One whose write fails keeps its place and holds up no other. */
+  const record = async (): Promise<void> => {
+    for (let next = 0; next < outcomes.length;) {
+      try {
+        await outcomes[next]!()
+        outcomes.splice(next, 1)
+      } catch {
+        next++
+        retryLater()
+      }
+    }
+  }
   const pump = async (): Promise<void> => {
     while (requested) {
       requested = false
       try {
-        while (outcomes.length) await outcomes.shift()!()
+        await record()
         if (settleRequested && !stopping.signal.aborted) { settleRequested = false; settle() }
-        while (await advance()) {
-          while (outcomes.length) await outcomes.shift()!()
-        }
+        while (await advance()) await record()
         clearTimeout(returnTimer)
         if (nextReturn < Infinity && !stopping.signal.aborted) returnTimer = setTimeout(kick, Math.min(TIMER_MAX_MS, Math.max(0, nextReturn - Date.now()))).unref()
       } catch (error) {
-        process.stderr.write(`work: the lane stopped: ${message(error)}\n`)
+        if (error instanceof WriteFailed) retryLater()
+        else process.stderr.write(`work: the lane stopped: ${message(error)}\n`)
       }
     }
     hostPlaces.seat()
@@ -1449,8 +1491,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       kick()
       await pumping
       await Promise.allSettled(publishing.values())
-      while (executing.size) {
+      while (executing.size || outcomes.length || retrying) {
         await Promise.all(executing.values())
+        // Between two tries the event loop is free, so a caller can bound this wait with a timer.
+        await retrying
         kick()
         await pumping
       }
