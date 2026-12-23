@@ -106,7 +106,8 @@ async function deepseekTurn(o: { http: typeof fetch; credential: string; mode: s
 
 function refusal(status: number, body: any): WebsiteError {
   const message = [body?.msg, body?.data?.biz_msg].find(value => typeof value === 'string' && value) as string | undefined
-  const reason = `the website refused the request (HTTP ${status}${message ? `: ${message.slice(0, 200)}` : ''})`
+  const reason = `the website refused the request (HTTP ${status}${message ? `: ${message}` : ''})`
+  if (saysTooLong(message ?? '')) return new WebsiteError(reason, 'too-long')
   // The website's codes follow HTTP, also under HTTP 200: 4xxxx names the request as wrong, such as 40301 a proof-of-work.
   const wrongRequest = (status >= 400 && status < 500) || (body?.code >= 40_000 && body.code < 50_000)
   return wrongRequest ? new WebsiteError(reason) : noAnswer(reason)
@@ -141,6 +142,6 @@ function resetTime(message: string): number | undefined {
   const [month, day, year, hour, minute] = [MONTHS.indexOf(found[1]!), Number(found[2]), Number(found[3]), Number(found[4]), Number(found[5])]
   const written = new Date(Date.UTC(year, month, day, hour, minute))
   // `Date.UTC` rolls a day or an hour that does not exist over into the next one.
-  if (month < 0 || written.getUTCDate() !== day || written.getUTCHours() !== hour || minute > 59) return undefined
+  if (month < 0 || written.getUTCDate() !== day || written.getUTCHours() !== hour) return undefined
   return written.getTime() - 8 * 60 * 60_000
 }

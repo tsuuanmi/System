@@ -4,7 +4,7 @@
  * License: ../../../LICENSE.agx. Node fetch replaces curl; only the HTTP text route is carried.
  */
 import { Agent } from 'undici'
-import { WebsiteError, noAnswer, serverFault } from '../../errors.ts'
+import { WebsiteError, noAnswer, saysTooLong, serverFault, tooLong } from '../../errors.ts'
 import { ORIGIN, endpoints, emailFromPage, sessionFromPage, payload, extension, GraphQLStream, summarize, errorCode, unavailableForCode, isWrongRequest, isXsrf400, type Answer } from './protocol.ts'
 
 // Google returns response headers larger than Node fetch's default limit.
@@ -13,6 +13,7 @@ const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
 const challenge = () => new WebsiteError('the website requires a person to sign in again', 'signed-out')
 function checkStatus(status: number): void {
   if (status >= 200 && status < 300) return
+  if (status === 413) throw tooLong()
   const unavailable = unavailableForCode(String(status))
   throw new WebsiteError(unavailable === 'signed-out' ? 'the Account is signed out; a person must sign in again' : unavailable === 'quota' ? 'the Account has reached a website usage limit' : `the website returned HTTP ${status}`, unavailable ?? serverFault(status))
 }
@@ -62,6 +63,7 @@ export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: 
         token = await xsrf()
         continue
       }
+      throw saysTooLong(rejected) ? tooLong() : new WebsiteError('the website returned HTTP 400')
     }
     if (response.status >= 300 && response.status < 400) { await response.body?.cancel(); throw challenge() }
     try { checkStatus(response.status) } catch (error) { await response.body?.cancel(); throw error }
@@ -88,6 +90,7 @@ export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: 
       if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
     }
     if (kept.answer.errors.length) {
+      if (kept.answer.errors.some(error => saysTooLong(`${errorCode(error)} ${error?.message ?? ''}`))) throw tooLong()
       const reason = 'the website reported a GraphQL error'
       throw kept.answer.errors.some(error => isWrongRequest(errorCode(error))) ? new WebsiteError(reason) : noAnswer(reason)
     }

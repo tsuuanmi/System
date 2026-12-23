@@ -7,7 +7,7 @@
  * ../../../LICENSE.chat2api.
  */
 import { Agent } from 'undici'
-import { WebsiteError, noAnswer, saysTooLong, serverFault } from '../../errors.ts'
+import { WebsiteError, noAnswer, saysTooLong, serverFault, tooLong } from '../../errors.ts'
 import {
   ChatGPTStream, type ChatAnswer, proofConfig, requirementsToken, answerToken, ProofError, renderCitations,
   unavailableForChatStatus, unavailableForChatError,
@@ -18,8 +18,6 @@ const ORIGIN = 'https://chatgpt.com'
 const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
 
 const challenge = () => new WebsiteError('the website requires a person to sign in again', 'signed-out')
-
-const tooLong = () => new WebsiteError('the website says the text is too long', 'too-long')
 
 function cookieValue(cookie: string, name: string): string | undefined {
   const match = cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`))
@@ -115,8 +113,9 @@ export async function chatgptTurn(
     kept.raw += body
     // A server fault is not read for an Account state: its body can name an account, a limit or a challenge by chance.
     if (serverFault(turnRes.status)) throw statusError(turnRes.status)
-    if (saysTooLong(body)) throw tooLong()
-    const unavailable = unavailableForChatStatus(turnRes.status) ?? unavailableForChatError(body)
+    const refused = unavailableForChatStatus(turnRes.status)
+    if (!refused && (turnRes.status === 413 || saysTooLong(body))) throw tooLong()
+    const unavailable = refused ?? unavailableForChatError(body)
     if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
     if (/turnstile|enforcement|unsupported_country|cf-|challenge/i.test(body)) throw challenge()
     throw new WebsiteError(`the website refused the turn with HTTP ${turnRes.status}`)

@@ -184,6 +184,10 @@ test('a refused or cut turn is classified, never repeated, and its chat is still
     ['challenge', { completion: res => { res.writeHead(503, { 'cf-mitigated': 'challenge' }).end() } }, 'signed out', 'signed-out'],
     ['no stream', { completion: res => json(res, { code: 0, msg: '', data: { biz_code: 0, biz_data: {} } }) }, 'no answer stream', 'overloaded'],
     ['too long', { completion: res => sse(res, ['event: hint', data({ type: 'error', content: 'Content is too long.', finish_reason: 'input_exceeds_limit' }), '']) }, 'too long', 'too-long'],
+    ['refused as too long', { completion: res => json(res, { code: 0, msg: '', data: { biz_code: 9, biz_msg: 'content is too long' } }) }, 'too long', 'too-long'],
+    ['too large', { completion: res => { res.writeHead(413).end() } }, 'too long', 'too-long'],
+    ['slow', { completion: res => sse(res, ['event: hint', data({ type: 'error', content: 'The server took too long to respond.', finish_reason: 'x' }), '']) }, 'took too long', 'overloaded'],
+    ['echoed token', { completion: res => json(res, { code: 1, msg: `${'x'.repeat(190)}${TOKEN}`, data: null }, 400) }, 'HTTP 400', undefined],
     ['WAF', { completion: res => { res.writeHead(202, { 'x-amzn-waf-action': 'challenge' }).end() } }, 'WAF challenge', undefined],
     ['busy', { completion: res => json(res, { code: 0, msg: '', data: { biz_code: 3, biz_msg: 'server busy' } }, 200) }, 'server busy', 'overloaded'],
     ['other hint', { completion: res => sse(res, ['event: hint', data({ type: 'error', content: 'Something went wrong.', finish_reason: 'server_error' }), '']) }, 'Something went wrong', 'overloaded'],
@@ -197,6 +201,7 @@ test('a refused or cut turn is classified, never repeated, and its chat is still
     const result = await worker.run(request())
     assert.equal(result.status, 'failed')
     assert.match(result.reason!, new RegExp(reason))
+    assert.ok(!result.reason!.includes(TOKEN.slice(0, 8)), 'no part of the token')
     assert.equal(result.unavailable, unavailable)
     assert.equal(posts['/api/v0/chat/completion']!.length, 1)
     assert.equal(posts['/api/v0/chat_session/delete']!.length, 1)
@@ -225,6 +230,7 @@ test('a refused or cut turn is classified, never repeated, and its chat is still
     const { worker, posts } = await setup(t, { create })
     const result = await worker.run(request())
     assert.match(result.reason!, new RegExp(reason))
+    assert.equal(result.unavailable, name === 'signed out' ? 'signed-out' : 'overloaded')
     assert.equal(posts['/api/v0/chat/create_pow_challenge'], undefined)
     assert.equal(posts['/api/v0/chat_session/delete'], undefined)
   })

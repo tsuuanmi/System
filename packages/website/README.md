@@ -221,8 +221,8 @@ A failed turn ends the Attempt, and why it failed says what happens to the step,
   holding a line break or longer than 512 characters) and an HTML or Cloudflare (`cf-mitigated`) challenge. A person
   must sign in again.
 - **`quota`**: HTTP 429 (but for a connection [Muse](#muse) refuses) and a usage-limit error.
-- **`too-long`**: an error that says the text is longer than the website takes. Another provider may take the step.
-- **`overloaded`**: nothing says the Account is at fault or the request is wrong. A 5xx from the website, the Attempt
+- **`too-long`**: HTTP 413 and an error that says the text is longer than the website takes. Another provider may take the step.
+- **`overloaded`**: nothing says the Account is at fault or the request is wrong. A 5xx or 408 from the website, the Attempt
   time limit, a connection that failed or broke off (Node's `fetch failed` and `terminated`), a stream that ends before
   the turn completed, an error the website reports on the turn (a content filter included, since another provider may
   answer), a completed turn without text, a refused fresh XSRF token, and the

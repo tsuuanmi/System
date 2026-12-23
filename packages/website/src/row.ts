@@ -135,7 +135,8 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
             // A timeout or a connection that failed is the service's, not the Task's: another Worker may take the step.
             if (timeout.aborted) return { ...record(), status: 'failed', reason: 'the website request timed out; the request was not repeated', unavailable: 'overloaded' }
             if (!(error instanceof WebsiteError)) return { ...record(), status: 'failed', reason: redact(requestFailure(error)), ...(connectionFailed(error) ? { unavailable: 'overloaded' as const } : {}) }
-            return { ...record(), status: 'failed', reason: redact(error.message), ...(error.unavailable ? { unavailable: error.unavailable } : {}), ...(error.quota ? { quota: error.quota } : {}) }
+            // Cut after the redaction: a cut before it could leave a part of a credential.
+            return { ...record(), status: 'failed', reason: redact(error.message).slice(0, 1_000), ...(error.unavailable ? { unavailable: error.unavailable } : {}), ...(error.quota ? { quota: error.quota } : {}) }
           } finally {
             running--
           }

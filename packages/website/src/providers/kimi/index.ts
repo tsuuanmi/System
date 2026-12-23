@@ -1,7 +1,7 @@
 /** The kimi-website Profile row: one text Worker per explicitly listed website Account. */
 import { Agent } from 'undici'
 import { z } from 'zod'
-import { WebsiteError, guardAccount, noAnswer, outOfQuota, serverFault, signedOut } from '../../errors.ts'
+import { WebsiteError, guardAccount, noAnswer, outOfQuota, saysTooLong, serverFault, signedOut, tooLong } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 import { KimiStream, answerText, emptyKimiAnswer, envelope, unavailableFor } from './protocol.ts'
 
@@ -95,6 +95,7 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
       Object.assign(kept, { conversation: answer.chatId, model: answer.model, text: answerText(answer) })
     }
     for (const error of answer.errors) {
+      if (saysTooLong(`${error.code} ${error.message}`)) throw tooLong()
       const unavailable = unavailableFor(error.code, error.message)
       if (unavailable) throw unavailable === 'quota' ? outOfQuota() : signedOut()
     }

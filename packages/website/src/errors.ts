@@ -22,16 +22,17 @@ export const signedOut = (): WebsiteError => new WebsiteError('the Account is si
 export const outOfQuota = (): WebsiteError => new WebsiteError('the Account has reached a website usage limit', 'quota')
 
 /** Whether a website's error says the text is longer than it takes: another provider may take the step, no other Account of this one. */
-export const saysTooLong = (message: string): boolean => /length_exceeds|length_exceeded|input_exceeds|too long/i.test(message)
+export const saysTooLong = (message: string): boolean => /length_exceeds|length_exceeded|input_exceeds|\b(?:text|content|message|input|prompt)\b[^.]{0,30}\b(?:is|was) too long/i.test(message)
+export const tooLong = (): WebsiteError => new WebsiteError('the website says the text is too long', 'too-long')
 
-/** Throws for a response that says the Account cannot be used: 401, 403, a redirect or a Cloudflare challenge, and 429. */
+/** Throws for a response that says the Account cannot be used: 401, 403, a redirect or a Cloudflare challenge, and 429; or that the text is too large, 413. */
 export async function guardAccount(response: Response): Promise<void> {
   const { status, headers } = response
-  const refused = status === 429 ? outOfQuota() : status === 401 || status === 403 || (status >= 300 && status < 400) || headers.get('cf-mitigated') ? signedOut() : undefined
+  const refused = status === 429 ? outOfQuota() : status === 413 ? tooLong() : status === 401 || status === 403 || (status >= 300 && status < 400) || headers.get('cf-mitigated') ? signedOut() : undefined
   if (!refused) return
   await response.body?.cancel()
   throw refused
 }
 
-/** A server fault (HTTP 5xx) says the service is overloaded or down, not that the Task or the Account is wrong. */
-export const serverFault = (status: number): 'overloaded' | undefined => status >= 500 && status < 600 ? 'overloaded' : undefined
+/** A server fault (HTTP 5xx) or a request timeout (408) says the service is overloaded or down, not that the Task or the Account is wrong. */
+export const serverFault = (status: number): 'overloaded' | undefined => status === 408 || (status >= 500 && status < 600) ? 'overloaded' : undefined

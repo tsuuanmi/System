@@ -132,6 +132,8 @@ test('a refused or cut turn is classified, never repeated, and its chat is still
     ['invalid argument', { chat: res => stream(res, frames(false), { error: { code: 'invalid_argument', message: 'no such model' } }) }, 'invalid_argument', undefined, 1],
     ['out of range', { chat: res => stream(res, frames(false), { error: { code: 'out_of_range', message: 'no' } }) }, 'out_of_range', undefined, 1],
     ['unimplemented', { chat: res => stream(res, frames(false), { error: { code: 'unimplemented', message: 'no' } }) }, 'unimplemented', undefined, 1],
+    ['too long', { chat: res => stream(res, frames(false), { error: { code: 'invalid_argument', message: 'input is too long' } }) }, 'too long', 'too-long', 1],
+    ['too large', { chat: res => { res.writeHead(413).end() } }, 'too long', 'too-long', 0, 1],
     ['rate limit', { chat: res => stream(res, frames(false), { error: { code: 'resource_exhausted', message: 'try later' } }) }, 'usage limit', 'quota', 1],
     ['usage reason', { chat: res => stream(res, frames(false), { error: { code: 'unknown', message: 'TEXT_USAGE_EXCEEDED' } }) }, 'usage limit', 'quota', 1],
     ['other', { chat: res => stream(res, frames(false), { error: { code: 'internal', message: 'LLM_UNAVAILABLE' } }) }, 'internal', 'overloaded', 1],
