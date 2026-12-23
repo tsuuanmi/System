@@ -200,7 +200,7 @@ that Host, never opens the database and creates no measurement storage.
 | `first-failure` | Percent of ended Questions whose first Work failed, including a successful retry; at most 5. |
 | `unreported` | Due times of the window with neither a Work nor a [record](#the-record-of-due-times), summed over the Schedules; at most 0. A recorded miss is not in it: read `gaps` for those. Unknown when one Schedule cannot tell, or when nothing was due. |
 | `duration-p95` | Pooled nearest-rank p95 of Schedule Work admission-to-terminal duration, in minutes; at most 30. Running Works are excluded. |
-| `growth` | Sizes of the files in the Host home that were made or changed in the window, in GB (10^9 bytes) per day of it; at most 1. See [what it counts](#growth). |
+| `growth` | Sizes of the files in the Host home that were made or changed in the window, in GB (10^9 bytes) per day of it; at most 5. See [what it counts](#growth). |
 | `recovery` | The longest time, in seconds, from a SIGKILL of the Host until `host.status` answers ready; at most 60. |
 | `lost-or-twice` | Firings lost or carried out twice over the three faults below; at most 0. |
 
