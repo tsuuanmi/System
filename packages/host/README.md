@@ -19,6 +19,7 @@ only the plugins the Profile names are installed.
 | `src/index.ts` | The readiness report: the state of every row the Loader mounted; and which rows run with their sandbox on. |
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
 | `src/status.ts` | The answer of [`status`](../api/README.md#the-status): from the rows' services, the notes in the Host home and the git host. |
+| `src/todo.ts` | Reads the [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) of a Project for `status`, and gives each item its state. |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
 | `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
 | `src/lock.ts` | The [locks](#locks) of a home: `Host`, `Host update` and `Host backup`. |
@@ -177,7 +178,7 @@ the home alone. `projects/<name>/` is where the people and sessions that work on
 project keep its `memory.md` (facts that stay true), which the Host reads at
 admission and gives to every Worker of a Work on that Project. The
 [other notes](../../docs/operations/coordinator-notes.md) a coordinator keeps beside
-it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md`. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. A Host never writes under
+it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md` and `TODO.yml`. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. A Host never writes under
 `projects/`.
 
 An operator's own settings go in `cordis.patch.yml` in the Host home, a list of

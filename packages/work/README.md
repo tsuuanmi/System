@@ -14,7 +14,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
-| `src/publish.ts` | GitHub CLI lookup, the open pull requests of a repository for [`status`](../api/README.md#the-status), draft publishing and repair comments, and the body made from Task and evidence. |
+| `src/publish.ts` | GitHub CLI lookup, the open pull requests of a repository and the states of given ones for [`status`](../api/README.md#the-status), draft publishing and repair comments, and the body made from Task and evidence. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a client sees) and `nextMove` (events to what happens next). Both are pure. |
 | `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and, through `src/pull-requests.ts`, the git host (`gh pr list`, once for each repository of the recorded pull requests, the 1000 newest of it; a pull request the list does not hold is unknown) and gives them to it; nothing is stored; each Worker's Attempts are in `workers`; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
@@ -819,7 +819,7 @@ on real storage and real git, the record's moves alone, and the report over reco
 real Worker adapter and the real Check runner is
 [`packages/host/tests/work.test.ts`](../host/tests/work.test.ts).
 
-The one GitHub CLI stand-in (its state may hold `mergedAt` for a merged pull request) is `tests/fixtures/gh.mjs`, used by in-process Work
+The one GitHub CLI stand-in (its state may hold `mergedAt` and `mergeCommit` for a merged pull request) is `tests/fixtures/gh.mjs`, used by in-process Work
 and real Host publishing tests with a temporary bare remote. It checks explicit repository
 selection and refuses duplicate open pull requests, missing branches and signed-out
 logins as the supplied GitHub CLI contract does. Its state is locked for each call, from the read to the last write, and
