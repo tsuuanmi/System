@@ -9,7 +9,8 @@ import { perform, type Handlers, type WorkView } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
 import { Repository } from '@system/reports/github'
 import { commitTree, git, tipOf, treeOn } from '../../reports/tests/support/remote.ts'
-import { asks, isRead } from '../src/rule.ts'
+import { workflows } from '../../work/src/workflows.ts'
+import { asks, evidenceOf, isRead } from '../src/rule.ts'
 
 const ROOT = join(import.meta.dirname, '..', '..', '..')
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'gate.ts')
@@ -20,6 +21,21 @@ const ADDRESS = 'https://github.com/example/system.git'
 const URL = 'https://github.com/example/system/pull/7'
 const CLEAN = 'The change holds.\n\nMerge evidence: important=0; tests-weakened=0; always-asked=none\n'
 const line = (important: number, tests: number, asked: string) => `Read.\n\nMerge evidence: important=${important}; tests-weakened=${tests}; always-asked=${asked}\n`
+
+test('the last line `review.yml` asks for is read, with each kind it names', () => {
+  const instructions = workflows.review!.steps.flatMap(step => step.kind === 'worker' ? [step.instructions!] : []).join('\n')
+  const form = /`(Merge evidence: [^`]*<kinds>)`/.exec(instructions)![1]!
+  // Every word in backticks on the line that names the kinds, but the name of the field itself.
+  const words = [...instructions.match(/^\s*`always-asked` .*$/m)![0].matchAll(/`([^`]+)`/g)].map(match => match[1]!).slice(1)
+  assert.ok(words.includes('none'))
+  const kinds = words.filter(word => word !== 'none')
+  assert.ok(kinds.length > 0)
+  for (const asked of ['none', ...kinds, kinds.join(', ')]) {
+    const written = form.replace('<number>', '2').replace('<number>', '3').replace('<kinds>', asked)
+    assert.deepEqual(evidenceOf(`Read.\n\n${written}\n`), { important: 2, weakened: 3, kinds: asked }, written)
+  }
+})
+
 const lines = (count: number, word = 'line') => Array.from({ length: count }, (_, at) => `${word} ${at}\n`).join('')
 
 const catalog = (more = '', allow = 'false') => `packages:\n  - "packages/*"\nallowBuilds:\n  koffi: ${allow}\ncatalog:\n  zod: ~4.6.6\n${more}`

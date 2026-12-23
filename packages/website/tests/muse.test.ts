@@ -20,12 +20,16 @@ const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
   work: 'w-1', attempt: 'w-1/idea-a/1', step: 'idea-a', produces: 'text', instructions: 'Name one idea.', signal: new AbortController().signal, ...over,
 })
 
-/** A step that asks for quotations with their addresses, as `report` of the research Workflow does. */
-const quoting = { stepInstructions: 'Quote each supporting passage on lines beginning with >, then Source: and its address.\nIf you have no way to open sources, say so in the first line.' }
+/** The worker steps of the research Workflow as its file gives them, those of its pool among them. */
+const research = workflows.research!.steps.flatMap(step => step.kind === 'pool' ? step.steps : step.kind === 'worker' ? [step] : [])
+const instructionsOf = (id: string): string => research.find(step => step.id === id)!.instructions!
+
+/** The report step of the research Workflow: it asks for quotations with their addresses. */
+const quoting = { stepInstructions: instructionsOf('report') }
 
 /** The synthesis of the research Workflow: it reads the reports and is told to keep their passages by their labels. */
 const synthesis = {
-  stepInstructions: workflows.research!.steps.flatMap(step => step.kind === 'worker' && step.id === 'synthesis' ? [step.instructions!] : [])[0]!,
+  stepInstructions: instructionsOf('synthesis'),
   inputs: [{ step: 'gemini-website.report', text: 'The limit is 20.' }],
 }
 
@@ -189,9 +193,9 @@ test('a short text without a quotation or an address is no report, and only a st
     longest,
   ]) assert.equal(isNoReport(text), true, text)
   for (const text of ['Read https://example.org/limits: the limit is 20.', 'The limit:\n> at most 20 events']) assert.equal(isNoReport(text), false, text)
-  assert.equal(asksReport(request(quoting)), true)
+  const asking = research.filter(({ instructions, reads }) => asksReport(request({ stepInstructions: instructions, inputs: reads?.map(step => ({ step, text: 'The limit is 20.' })) })))
+  assert.deepEqual(asking.map(step => step.id), ['report', 'synthesis'], 'of every step of the research Workflow')
   assert.equal(asksReport(request({ ...quoting, inputs: [{ step: 'report', text: 'The limit is 20.' }] })), false)
-  assert.equal(asksReport(request(synthesis)), true)
 })
 
 test('a refused login, no reply, a failed command and a refused request end the Attempt after at most one send, each in its class, and the side chat is still deleted', async t => {
