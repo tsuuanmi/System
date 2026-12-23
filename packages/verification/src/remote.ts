@@ -2,13 +2,14 @@
  * Checks on other machines that the operator names on the `checks` row. The Host calls the program there
  * (`bin/check-machine.ts`) through the installed `ssh`, one short call for each request; the other machine never calls.
  *
- * Only a clean result of the exact Check on the exact commit is taken from another machine. Anything else, silence too,
- * ends in a run on the Host's own machine: a Check writes nothing outside its own checkout, and one result is taken for
- * an Attempt, so a second run is harmless (ADR-0004).
+ * Only a pass of the exact Check on the exact commit is taken from another machine. Anything else, a command that failed
+ * and silence too, ends in a run on the Host's own machine: a failure may come from a difference between the machines. A
+ * Check writes nothing outside its own checkout, and one result is taken for an Attempt, so a second run is harmless
+ * (ADR-0004).
  */
 import { git } from '@system/git'
 import type { Checker, CheckRequest, CheckResult } from '@system/work'
-import { ATTEMPT_ENV } from '@system/work/processes'
+import { ATTEMPT_ENV, exitStatus } from '@system/work/processes'
 import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
@@ -52,7 +53,7 @@ export function splitMachines(raw: unknown): { machines: Machine[]; own: unknown
 export const CLOCKS = {
   /** One call, from the connection to the answer. A start gets the time of its bundle on top. */
   callMs: 30_000,
-  /** Without an answer for this long, the Check is run here. */
+  /** Without an answer for this long, no new call is made, and the Check is run here. */
   silenceMs: 120_000,
   /** The wait before asking again, doubled each time up to the most. */
   askMs: 1_000,
@@ -82,6 +83,7 @@ const OPTIONS = {
   ServerAliveInterval: 5,
   ServerAliveCountMax: 3,
   ForwardAgent: 'no',
+  GSSAPIDelegateCredentials: 'no',
   ForwardX11: 'no',
   ClearAllForwardings: 'yes',
   PermitLocalCommand: 'no',
@@ -89,6 +91,8 @@ const OPTIONS = {
   ControlMaster: 'no',
   ControlPath: 'none',
 }
+/** The first `parts` numbers of a version. */
+const release = (version: string, parts: number) => /\d+(\.\d+)*/.exec(version)?.[0].split('.').slice(0, parts).join('.')
 const quoted = (word: string) => `'${word.replaceAll("'", `'\\''`)}'`
 
 /** Sends one request and gives the answer, checked for its shape. */
@@ -193,17 +197,23 @@ export function withMachines(local: Checker, machines: readonly Machine[], env: 
       if (hello.unable !== undefined) throw new Returned(`it cannot run a Check: ${hello.unable.slice(0, 500)}`)
       const platform = `${process.platform}-${process.arch}`
       if (hello.platform !== platform) throw new Returned(`it is ${hello.platform.slice(0, 50)}, and this Host ${platform}`)
+      // A test that skips itself for want of a feature would pass there and mean nothing here.
+      const own = { git: await git('/', ['--version']), node: process.version }
+      for (const [what, there, here, parts] of [['git', hello.git, own.git, 2], ['Node', hello.node, own.node, 1]] as const) {
+        const named = (version: string) => version.trim().replace(/^git version /, '').slice(0, 50)
+        if (release(there, parts) !== release(here, parts)) throw new Returned(`it has ${what} ${named(there)}, and this Host ${named(here)}`)
+      }
       const sending = await bundle(subject.repository, subject.commit, hello.has)
 
       /** The last answer. Nothing was asked while the bundle was made. */
       let heard = performance.now()
-      /** Asks until there is an answer, or none has come for too long. Every request may be sent twice. */
-      const ask = async <Name extends Request['request']>(question: Extract<Request, { request: Name }>, extraMs = 0): Promise<z.infer<(typeof answers)[Name]>> => {
+      /** Asks until there is an answer, or none has come for too long. Every request may be sent twice. A call has `sendMs` on top of its limit. */
+      const ask = async <Name extends Request['request']>(question: Extract<Request, { request: Name }>, sendMs = 0): Promise<z.infer<(typeof answers)[Name]>> => {
         for (const pause of pauses()) {
-          const left = heard + clocks.silenceMs + extraMs - performance.now()
+          const left = heard + clocks.silenceMs - performance.now()
           if (left <= 0) break
           try {
-            const answer = await call(machine, question, { ...options, timeoutMs: Math.min(clocks.callMs + extraMs, left) })
+            const answer = await call(machine, question, { ...options, timeoutMs: Math.min(clocks.callMs, left) + sendMs })
             heard = performance.now()
             return answer
           } catch (error) {
@@ -211,7 +221,7 @@ export function withMachines(local: Checker, machines: readonly Machine[], env: 
           }
           await delay(Math.min(pause, clocks.silenceMs), undefined, { signal })
         }
-        throw new Returned(`it gave no answer to ${question.request} for ${Math.round((clocks.silenceMs + extraMs) / 1000)} s`)
+        throw new Returned(`it gave no answer to ${question.request} for ${Math.round(clocks.silenceMs / 1000)} s`)
       }
 
       started = true
@@ -229,6 +239,10 @@ export function withMachines(local: Checker, machines: readonly Machine[], env: 
       if (result.commit !== subject.commit || result.name !== check.name || result.run !== check.run) throw new Returned('its result is of another Check')
       // Then the command did not end: something outside ended the process that held it.
       if (!result.timedOut && (result.exitCode === null || result.signal !== null)) throw new Returned('the Check was ended there from outside')
+      if (result.timedOut || result.exitCode !== 0) {
+        const status = result.exitCode === null ? undefined : exitStatus(result.exitCode)
+        throw new Returned(`the command did not pass there: ${[result.timedOut && `it timed out after ${check.timeoutSeconds} s`, status].filter(Boolean).join(', ')}`)
+      }
       parting = true
       return result
     } finally {

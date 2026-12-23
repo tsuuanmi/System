@@ -4,8 +4,8 @@
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
-import { randomInt } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { randomBytes, randomInt } from 'node:crypto'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -43,6 +43,11 @@ function elsewhere(t: TestContext) {
   const home = join(dir, 'home')
   const host = `host-${++hosts}`
   mkdirSync(home)
+  // The remote shell gets these paths in one command line.
+  const odd = join(dir, "it's odd")
+  mkdirSync(odd)
+  symlinkSync(checkout, join(odd, 'System'))
+  symlinkSync(process.execPath, join(odd, 'node'))
   const kept = join(home, '.system-checks')
   /** The processes of the Attempts there: they carry the mark of the other machine, and its home. */
   const marked = () => readdirSync('/proc').filter((name) => {
@@ -65,7 +70,8 @@ function elsewhere(t: TestContext) {
   }
   faults()
   return {
-    machine: { ...machine, ssh: `checks@${host}` },
+    machine: { ...machine, ssh: `checks@${host}`, checkout: join(odd, 'System'), node: join(odd, 'node') },
+    home,
     dir,
     kept,
     marked,
@@ -79,7 +85,7 @@ function elsewhere(t: TestContext) {
     },
     /** Nothing of any Attempt is there: no directory, no worktree and no process. */
     async assertClean(when: string) {
-      assert.deepEqual(existsSync(join(kept, 'attempts')) ? readdirSync(join(kept, 'attempts')) : [], [], when)
+      for (const place of ['attempts', 'tmp']) assert.deepEqual(existsSync(join(kept, place)) ? readdirSync(join(kept, place)) : [], [], `${when}: ${place}`)
       for (const name of existsSync(join(kept, 'repositories')) ? readdirSync(join(kept, 'repositories')) : []) {
         assert.equal((await git(join(kept, 'repositories', name), ['worktree', 'list'])).trim().split('\n').length, 1, `${when}: a worktree is still registered`)
       }
@@ -112,24 +118,38 @@ async function startRequest(dir: string, subject: GitTree, command: Check, bundl
   return { request: 'start', attempt: `w-${process.pid}.check.${++attempts}`, repository: 'repo', commit: subject.commit, check: command, env: {}, bundle: readFileSync(file, 'base64') }
 }
 
-test('a start sent twice at the same moment, and again later, runs the command once, and a stop at the end or in the middle leaves nothing of the Attempt', async (t) => {
+test('a start sent twice at the same moment, and again later, runs the command once, and a stop at the end, in the middle or before the start leaves nothing of the Attempt', async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const other = elsewhere(t)
   const ran = join(other.dir, 'ran')
   const start = await startRequest(other.dir, trees[0]!, check(`${where(ran)}; cat a.txt; mkdir locked && touch locked/f && chmod 555 locked; exit 3`))
-  const { attempt } = start
+  // The pair is for a commit that is there already: without a bundle to wait for, nothing but the claim keeps the second runner from the command.
+  const { bundle: _, ...pair } = { ...start, attempt: `${start.attempt}.pair` }
+  const { attempt } = pair
+  other.ask({ ...start, check: check('true') })
+  await until(() => other.ask({ request: 'status', attempt: start.attempt }).state === 'done', 'the arrival of the commit')
+  other.ask({ request: 'stop', attempt: start.attempt })
+  // Each runner waits until there are two, so both starts have found none.
+  const [hold, gathered] = [join(other.dir, 'hold.mjs'), join(other.dir, 'gathered')]
+  mkdirSync(gathered)
+  writeFileSync(hold, `import { readdirSync, writeFileSync } from 'node:fs'
+if (process.argv[2] === 'run') {
+  writeFileSync('${gathered}/' + process.pid, '')
+  while (readdirSync('${gathered}').length < 2) await new Promise((wake) => setTimeout(wake, 20))
+}
+`)
   const both = await Promise.all([1, 2].map(async () => {
-    const child = spawn(process.execPath, [program], { env: { PATH: process.env.PATH, HOME: join(other.dir, 'home') }, stdio: ['pipe', 'pipe', 'inherit'] })
-    child.stdin.end(JSON.stringify(start))
+    const child = spawn(process.execPath, [program], { env: { PATH: process.env.PATH, HOME: other.home, NODE_OPTIONS: `--import=${hold}` }, stdio: ['pipe', 'pipe', 'inherit'] })
+    child.stdin.end(JSON.stringify(pair))
     let text = ''
     for await (const chunk of child.stdout) text += chunk
     return JSON.parse(text)
   }))
   assert.deepEqual(both, [{ state: 'started' }, { state: 'started' }])
   await until(() => other.ask({ request: 'status', attempt }).state === 'done', 'the end of the Check')
-  assert.deepEqual(other.ask(start), { state: 'started' })
+  assert.deepEqual(other.ask(pair), { state: 'started' })
   await until(() => other.marked().length === 0, 'the end of every runner')
-  assert.match(other.ask({ ...start, check: check('true') }).refused, /started for another Check/)
+  assert.match(other.ask({ ...pair, check: check('true') }).refused, /started for another Check/)
   const first = other.ask({ request: 'fetch', attempt })
   assert.deepEqual([first.result.exitCode, first.result.stdout, first.result.commit], [3, 'elsewhere\none\n', trees[0]!.commit])
   assert.deepEqual(other.ask({ request: 'fetch', attempt }), first, 'a fetch may be repeated')
@@ -147,6 +167,12 @@ test('a start sent twice at the same moment, and again later, runs the command o
   assert.deepEqual(other.ask({ request: 'stop', attempt: long.attempt }), { state: 'stopped' })
   assert.equal(sleeping(), 0)
   await other.assertClean('after a stop in the middle')
+
+  const overtaken = { ...start, attempt: `${attempt}.overtaken` }
+  assert.deepEqual(other.ask({ request: 'stop', attempt: overtaken.attempt }), { state: 'stopped' })
+  assert.match(other.ask(overtaken).refused, /was stopped/)
+  await other.assertClean('after a start overtaken by its stop')
+  assert.equal(runs(ran), 1)
 })
 
 test('the program refuses an Attempt ID that is not a plain name, and a bundle that holds another commit than the one asked for', async (t) => {
@@ -180,7 +206,8 @@ test('the Check elsewhere sees nothing of the Host but the env of the row, a sec
   const env = Object.fromEntries(first.stdout.trim().split('\n').map((line) => [line.slice(0, line.indexOf('=')), line.slice(line.indexOf('=') + 1)]))
   const own = ['PATH', 'HOME', 'LANG', 'CI', 'SYSTEM_CHECK_NAME', 'SYSTEM_ATTEMPT', 'PWD', 'SHLVL', '_', 'OLDPWD']
   assert.deepEqual(Object.keys(env).filter((key) => !own.includes(key)), ['EXTRA'])
-  assert.deepEqual([env.EXTRA, env.HOME, first.stdout.includes('canary')], ['yes', join(other.dir, 'home'), false])
+  assert.deepEqual([env.EXTRA, env.HOME, first.stdout.includes('canary')], ['yes', other.home, false])
+  assert.ok(env.PWD!.length - other.home.length <= 60, `the checkout there has a short path, for the Unix sockets in it: ${env.PWD}`)
   // What a `SendEnv` of the operator's ssh configuration could send along.
   for (const call of other.calls()) assert.deepEqual(call.sent.filter((key) => !['PATH', 'HOME', 'SSH_AUTH_SOCK', 'SYSTEM_ATTEMPT'].includes(key)), [], call.request)
 
@@ -251,6 +278,8 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
     ['away', { hello: 'down' }, /^other: it could not be reached$/],
     ['another protocol', { hello: { patch: { protocol: 2 } } }, /speaks protocol 2, and this Host 1$/],
     ['another platform', { hello: { patch: { platform: 'plan9-mips' } } }, /is plan9-mips, and this Host linux-/],
+    ['another git', { hello: { patch: { git: 'git version 1.9.5' } } }, /has git 1\.9\.5, and this Host \d+\.\d+/],
+    ['another Node', { hello: { patch: { node: 'v1.2.3' } } }, /has Node v1\.2\.3, and this Host v\d+\./],
     ['no Check there', { hello: { patch: { unable: 'no namespace' } } }, /cannot run a Check: no namespace$/],
     ['broken JSON', { status: { answer: '{"state":' } }, /answer to status was no JSON$/],
     ['another shape', { start: { answer: '{"state":"yes"}' } }, /answer to start was not a clean one$/],
@@ -268,14 +297,30 @@ test('a machine that is away, cannot run a Check or gives no clean answer leads 
     assert.deepEqual([result.stdout, result.exitCode, result.machine], ['here\n', 0, undefined], name)
     assert.match(result.returned ?? '', why, name)
   })
-  // The next machine is asked when nothing was started on the first.
+  // The next machine is asked when nothing was started on the first. A patch release is no other version.
   const [first, second] = [elsewhere(t), elsewhere(t)]
   first.faults({ hello: 'down' })
+  const [gitHere] = /\d+\.\d+/.exec(await git('/', ['--version']))!
+  second.faults({ hello: { patch: { git: `git version ${gitHere}.999`, node: `${process.version.split('.')[0]}.999.0` } } })
   const result = await runner([first.machine, { ...second.machine, name: 'second' }]).run(request(trees[0]!, check('true')))
   assert.deepEqual([result.machine, result.returned], ['second', 'other: it could not be reached'])
+  // After a start it is not.
+  first.faults()
+  second.faults()
+  const failed = await runner([first.machine, { ...second.machine, name: 'second' }]).run(request(trees[0]!, check('case $SYSTEM_ATTEMPT in *~machine) exit 128;; esac')))
+  assert.deepEqual([failed.exitCode, failed.machine, failed.returned], [0, undefined, 'other: the command did not pass there: exit status 128'])
+  assert.deepEqual(second.calls(), [], 'the second machine is not asked')
+
+  // A bundle that may take a minute to send gives its time to the call, not to the wait for a machine that is away.
+  const { trees: large } = await makeRepo(t, { 'large.txt': randomBytes(15 * 1024 * 1024).toString('base64') })
+  first.faults({ start: 'down' })
+  const began = performance.now()
+  const silent = await runner([first.machine], { silenceMs: 1_000 }).run(request(large[0]!, check('true')))
+  assert.equal(silent.returned, 'other: it gave no answer to start for 1 s')
+  assert.ok(performance.now() - began < 45_000, 'the wait is not longer for a large bundle')
 })
 
-test('an abort stops the Check elsewhere; after a restart the settlement does too, and holds nobody up when the machine is away', async (t) => {
+test('an abort stops the Check elsewhere; after a restart the settlement does too, and holds nobody up when the machine is away; what still stays there goes at a later hello', async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const other = elsewhere(t)
   const ran = join(other.dir, 'ran')
@@ -295,6 +340,26 @@ test('an abort stops the Check elsewhere; after a restart the settlement does to
   other.faults()
   assert.equal(await runner([other.machine]).settle!(start.attempt), true)
   await other.assertClean('after a settlement')
+
+  // The machine goes down in the middle of two Checks, and no Host asks for them again.
+  const hours = (count: number, file: string) => utimesSync(file, new Date(Date.now() - count * 3_600_000), new Date(Date.now() - count * 3_600_000))
+  const [old, recent] = ['old', 'recent'].map((name) => ({ ...start, attempt: `${start.attempt}.${name}` }))
+  for (const one of [old!, recent!]) other.ask(one)
+  await until(() => runs(ran) === 4, 'both Checks')
+  for (const pid of other.marked()) process.kill(Number(pid), 'SIGKILL')
+  // Their limit is ten minutes.
+  hours(1.5, join(other.kept, 'attempts', old!.attempt, 'request.json'))
+  hours(1, join(other.kept, 'attempts', recent!.attempt, 'request.json'))
+  hours(25, join(other.kept, 'stopped', start.attempt))
+  const hello = { request: 'hello', protocol: 1, repository: 'repo' }
+  assert.deepEqual(other.ask(hello).has, [trees[0]!.commit])
+  assert.deepEqual(readdirSync(join(other.kept, 'attempts')), [recent!.attempt], 'the limit of the other has not long passed')
+  assert.equal(readdirSync(join(other.kept, 'tmp')).length, 1)
+  assert.ok(!readdirSync(join(other.kept, 'stopped')).includes(start.attempt), 'a mark of a stop goes after a day')
+  assert.ok(readdirSync(join(other.kept, 'stopped')).includes(old!.attempt), 'and not before')
+  hours(1.5, join(other.kept, 'attempts', recent!.attempt, 'request.json'))
+  other.ask(hello)
+  await other.assertClean('after the hello')
 })
 
 test('a mistake in the machines of the checks row is refused with the name of the field, and so is the sandbox with them', () => {

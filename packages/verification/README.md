@@ -261,7 +261,8 @@ Every field is optional; a mistake in one stops the row from mounting and names 
 ## Checks on other machines
 
 `machines` names machines that run Checks for the Host, each with a number of places. A Check goes to the first of them
-with a free place, and to the Host's own machine when there is none. The Host calls out over SSH; the other machine
+with a free place, and to the Host's own machine when there is none. Only a pass is taken from there: a Check that does
+not pass is run again on the Host's own machine, and that run gives the Verdict ([when it comes back](#when-it-comes-back)). The Host calls out over SSH; the other machine
 never calls the Host, listens on no port of its own and holds no queue.
 
 ```yaml
@@ -282,16 +283,18 @@ and never more than `checks` of them run on the Host's own machine.
 ### Set up a machine
 
 1. It runs Linux on the same processor architecture as the Host, with `git`, `bwrap`, coreutils and what the Check itself needs.
+   Its git has the major and minor version of the Host's, and its Node the major version; with another one no Check runs there.
    Use a user of its own that holds no login: a Check runs without containment and can read that user's home.
 2. Clone System there, and in the clone run `corepack pnpm install --frozen-lockfile` with the Node that `node` names. Move the
    checkout when the Host moves to a release with another protocol; until then its Checks run on the Host's machine and the
-   record says so.
+   record says so. `PROTOCOL` in `src/protocol.ts` is raised by each change to a request or an answer, to what one means, or to
+   how the program runs a Check.
 3. Let the Host's user in with a key that asks for no passphrase, or one held by an agent whose `SSH_AUTH_SOCK` the Host has.
 4. Pin the machine's host key: get its fingerprint from the machine itself, connect once by hand, compare, and accept.
    An unknown or changed key is refused.
 5. Where the machine ends the processes of a user who logs out (`KillUserProcesses=yes` of systemd-logind), run
    `loginctl enable-linger <user>`: a Check goes on after the call that started it.
-6. Try it from the Host's user. The answer names the protocol and the platform, and has `unable` when no Check can run there:
+6. Try it from the Host's user. The answer names the protocol, the platform and the versions of git and Node, and has `unable` when no Check can run there:
 
    ```sh
    echo '{"request":"hello","protocol":1,"repository":"try"}' |
@@ -311,8 +314,8 @@ Each request is one `ssh` call with one JSON object on stdin and one on stdout.
 
 | Request | What it does |
 | --- | --- |
-| `hello` | Gives the protocol version, the commit of System, the platform, whether Checks can run there, and the commits it has. |
-| `start` | Keeps the request and starts the Check, which outlives the connection. Sent again with the same Attempt ID it starts nothing. |
+| `hello` | Gives the protocol version, the versions of git and Node, the platform, whether Checks can run there, and the commits it has. First it removes what was [left behind](#left-behind). |
+| `start` | Keeps the request and starts the Check, which outlives the connection. Sent again with the same Attempt ID it starts nothing, and after a `stop` of that ID it is refused. |
 | `status` | `running`, `done`, `gone` (it ended without a result) or `unknown`. |
 | `fetch` | The result, as often as it is asked. |
 | `stop` | Ends the Check and removes everything of the Attempt. May be repeated. |
@@ -323,33 +326,55 @@ Each request is one `ssh` call with one JSON object on stdin and one on stdout.
   Attempt's mark, so a `SendEnv` finds nothing to send. A bundle over 256 MiB is not sent, and the Check runs on the Host's machine.
 - **What is checked there.** An Attempt ID that is not a plain name is refused before it is used in a path, and so is a
   bundle that holds another commit than the one asked for. The Check runs through the same `checkRunner`.
-- **What is kept there.** `~/.system-checks/attempts/<Attempt ID>` until the stop, and `~/.system-checks/repositories`,
+- **What is kept there**, in `~/.system-checks`: `attempts/<Attempt ID>` and the checkout in `tmp` until the stop; an empty
+  file `stopped/<Attempt ID>` for each stop, so that a start that arrives after its stop is refused; and `repositories`,
   bare repositories that only save sending commits again: they grow with each commit checked, and can be deleted while
-  no Check runs. When the machine did not answer the last stop, the small result of that Attempt stays until it is deleted by hand.
+  no Check runs.
 - **The ssh options.** `BatchMode=yes`, `StrictHostKeyChecking=yes`, `ConnectTimeout=10`, `ServerAliveInterval=5` with
-  `ServerAliveCountMax=3`, no forwarding of agent, X11 or ports, no shared connection, no local command. A call has 30 s,
-  and a start more by the size of its bundle. The operator's `~/.ssh/config` gives the rest, such as the port and the key.
+  `ServerAliveCountMax=3`, no forwarding of agent, Kerberos ticket (`GSSAPIDelegateCredentials=no`), X11 or ports, no shared connection, no local
+  command. A call has 30 s, and a start 1 s more for each 256 KB of its bundle. The operator's `~/.ssh/config` gives the rest, such as the port and the key.
 
 ### When it comes back
 
-Silence is not a failure. The Host asks again until 120 s after the last answer, on its own monotonic clock. Then, and
-at once when the machine cannot be reached before the start or gives an answer that is not a clean result, the Check runs on the Host's own machine. It
-waits there for a place like every other. An unclean answer is another protocol or platform, a refusal, a Check that
+A command that failed or timed out there is run again on the Host's own machine, and that run gives the Verdict. A
+failure there may come from a difference between the machines, and it would cost a Work; a real failure costs a second run.
+
+Silence is not a failure. The Host asks again until 120 s after the last answer, on its own monotonic clock. A call begun
+before that may finish: a start of a large bundle on a connection that stays open and silent can take its whole time, about
+20 minutes for the largest. Then, and
+at once when the machine cannot be reached before the start or gives an answer that is not a clean result, the Check runs on the Host's own machine too. It
+waits there for a place like every other. An unclean answer is another protocol, platform, git or Node, a refusal, a Check that
 could not run, was lost, was ended from outside or runs 300 s past its limit, broken or overlong JSON, and a result of another Check or commit.
 Before anything was started, the next machine with a free place is asked first.
 
-A command that failed or timed out is a result, and is not run again. A late result is never asked for. The place there
+After a start the next machine is not asked. A late result is never asked for. The place there
 stays taken until the machine confirms the stop, or the limit of the Check and 300 s have passed.
 
 The Check Verdict in `work show` has `machine`, the name on the row, when it ran elsewhere, and `returned`, which names
-the machines asked before and why the Check did not end there. What `ssh` printed goes to the Host's stderr only, because it names addresses.
+the machines asked before and why the Check did not end there, for example `builder: the command did not pass there: exit
+status 128`. The output of that command is not kept. What `ssh` printed goes to the Host's stderr only, because it names addresses.
+
+### Left behind
+
+A machine that is away does not hear the stop, and one that went down in the middle keeps a whole checkout. The program
+removes them itself: at the next `hello`, an Attempt whose limit passed more than an hour ago goes with its processes and its
+checkout, and a file in `stopped` goes after a day, longer than a call with a start can last. A large checkout may take
+longer to remove than the 30 s of that call: then that Check runs on the Host's machine, and the removal goes on. A machine that is asked nothing more keeps what it has.
+
+After a restart the Host asks each machine once to stop the Checks of the earlier Host, and then counts all its places
+as free. Where a machine did not answer, a Check of the earlier Host may still run beside the new ones, so for up to its
+limit there can be more Checks there than `checks`. It writes only in its own checkout and its result is never read.
 
 ### What is not covered
 
+- **A false pass.** A test that skips itself, or does less, for want of something the Host's machine has, passes there. The
+  versions of git and Node are compared, and no other tool: install there what the Check looks for. What else differs there:
+  - The refs. Only the commit and what it reaches is there, under `refs/checks/`: no branch, no tag and no `origin`.
+  - The path of the checkout, `~/.system-checks/tmp/<12 characters>/system-check-<6>/work`: 57 characters after the home, against
+    29 in all in the `/tmp` of the Host. A Unix socket's path has at most 107.
+  - `LANG`, which is that of a command over SSH there, and the git settings of the user and the machine there.
 - **The sandbox.** The containment is set up for the Host's machine. The row refuses `machines` with `sandbox: true`.
 - **Workers.** Only Checks run on another machine.
-- A slow machine can make a Check time out that would pass on the Host's: that is a Verdict, as the limit is the same.
-- A Check whose processes the other machine kills one by one, for want of memory for example, fails there as it would here.
 
 Verified with a stand-in for `ssh` that runs the real program in another home of the same machine, and the option list
 with the parser of OpenSSH 8.2. Not verified: a real connection, a second machine, and a repository of hundreds of MiB.

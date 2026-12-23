@@ -1040,16 +1040,29 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   assert.equal(work.show(checkOrphan)?.steps[1]?.attempts.length, 1)
   assert.equal(work.show(checkOrphan)?.check, undefined)
   unregister.check()
-  unregister.check = work.registerCheck({ run: request => {
+  // A runner whose two other Checks come back to this machine while the orphan may still run on it.
+  const waiting = Promise.withResolvers<void>()
+  let asking = 0
+  let tooSoon = 0
+  unregister.check = work.registerCheck({ elsewhere: 2, run: async request => {
     seen.check.push(request)
+    const place = request.hostPlace!(request.signal)
+    if (++asking === 2) setImmediate(waiting.resolve)
+    const leave = await place
+    if (work.capacity().unconfirmed.length) tooSoon++
+    leave()
     if (request.work === checkOrphan) {
       assert.equal(request.attempt, `${checkOrphan}.check.2`)
       assert.deepEqual(request.subject, baseline.candidate)
       assert.equal(work.show(checkOrphan)?.check, undefined, 'the lost Check produced no Verdict')
     }
     return behave.check(request)
-  }, settle: async attempt => attempt === checkAttempt })
+  }, settle: async attempt => {
+    await waiting.promise
+    return attempt === checkAttempt
+  } })
   const lostCheck = await finished(checkOrphan)
+  assert.equal(tooSoon, 0, 'no Check gets the place that a Check of an earlier Host may still hold')
   assert.equal(lostCheck.steps[1]?.attempts[0]?.status, 'lost')
   assert.equal(lostCheck.status, 'succeeded', lostCheck.reason)
   assert.equal(lostCheck.check?.subject, baseline.candidate!.commit)

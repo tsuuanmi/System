@@ -2,21 +2,24 @@
 /**
  * The program on another machine that carries Checks for a Host, called over ssh for one request at a time (`protocol.ts`).
  * It never calls the Host and holds no queue. Everything it keeps is in `~/.system-checks`: `repositories/<name>.git`, bare
- * repositories that only save sending the same commits again, and `attempts/<Attempt ID>`, all there is of one Attempt
- * outside the repository's list of worktrees:
+ * repositories that only save sending the same commits again, and for each Attempt, outside the repository's list of
+ * worktrees, `attempts/<Attempt ID>`:
  *
  *   request.json   what was asked; the directory gets its name with this in it, or not at all
  *   bundle         the commit, until it is in the repository
  *   runner         the process that runs the Check: whoever makes this file runs it, so it runs once
- *   tmp            the scratch directory of the Check runner
  *   result.json    the outcome, written whole or not at all
  *
- * `<Attempt ID>~...` beside it is a directory that is being filled or removed. `check-machine.ts run <Attempt ID>` is the
- * runner; `start` leaves it behind in a session of its own, so it outlives the connection.
+ * `<Attempt ID>~...` beside it is a directory that is being filled or removed. `tmp/<digest of the Attempt ID>` is the
+ * scratch directory of its Check runner, on a short path because a Unix socket in the checkout may have 107 characters.
+ * `stopped/<Attempt ID>` says that a stop has come, so a start that comes after it does nothing.
+ *
+ * `check-machine.ts run <Attempt ID>` is the runner; `start` leaves it behind in a session of its own, so it outlives the
+ * connection.
  */
 import { spawn } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { delimiter, dirname, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -31,9 +34,15 @@ import { BUNDLE_REF, PROTOCOL, requestSchema, type Request, type Start } from '.
 /** By its real path, as git names a worktree. */
 const ROOT = join(realpathSync(homedir()), '.system-checks')
 const ATTEMPTS = join(ROOT, 'attempts')
+const STOPPED = join(ROOT, 'stopped')
+/** How long after its limit an Attempt that no Host has stopped is removed. A Host has given it up long before. */
+const ABANDONED_MS = 3_600_000
+/** How long a stop is remembered: longer than any call that carries a start can last. */
+const STOPPED_MS = 86_400_000
 /** How long a runner may take to begin: under the Host's limit for a call. */
 const BEGIN_MS = 20_000
 const repositoryPath = (name: string) => join(ROOT, 'repositories', `${name}.git`)
+const scratchPath = (attempt: string) => join(ROOT, 'tmp', createHash('sha256').update(attempt).digest('hex').slice(0, 12))
 /**
  * The mark of the Attempt's processes here. It differs from the Host's, because a Host may name its own machine: there a
  * stop of this Check must not end the Check the Host runs in its place.
@@ -41,6 +50,17 @@ const repositoryPath = (name: string) => join(ROOT, 'repositories', `${name}.git
 const mark = (attempt: string) => `${attempt}~machine`
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).slice(0, 2000)
 const taken = (error: unknown) => ['EEXIST', 'ENOTEMPTY'].includes((error as NodeJS.ErrnoException).code ?? '')
+const list = (dir: string) => (existsSync(dir) ? readdirSync(dir) : [])
+/** In milliseconds; of what another call has just removed, none. */
+const age = (path: string) => Date.now() - (statSync(path, { throwIfNoEntry: false })?.mtimeMs ?? Infinity)
+/** What was asked for the Attempt kept in `dir`; undefined where a machine that went down left it unwritten. */
+function askedIn(dir: string): Start | undefined {
+  try {
+    return JSON.parse(readFileSync(join(dir, 'request.json'), 'utf8')) as Start
+  } catch {
+    return undefined
+  }
+}
 /** A directory made elsewhere gets its name at once and whole; one that is already there stays. */
 function settleIn(made: string, path: string): void {
   try {
@@ -51,12 +71,32 @@ function settleIn(made: string, path: string): void {
   }
 }
 
+/** Removes what nobody will ask for: an Attempt long past its limit, and an old mark of a stop. What fails is left for the next time. */
+async function sweep(): Promise<void> {
+  for (const name of list(ATTEMPTS)) {
+    const dir = join(ATTEMPTS, name)
+    const asked = askedIn(dir)
+    try {
+      if (age(asked ? join(dir, 'request.json') : dir) > (asked?.check.timeoutSeconds ?? 0) * 1000 + ABANDONED_MS) await stop(name.split('~')[0]!)
+    } catch (error) {
+      process.stderr.write(`${name} was not removed: ${message(error)}\n`)
+    }
+  }
+  for (const name of list(STOPPED)) {
+    if (age(join(STOPPED, name)) > STOPPED_MS) rmSync(join(STOPPED, name), { force: true })
+  }
+}
+
 async function hello({ repository }: Extract<Request, { request: 'hello' }>) {
+  await sweep()
   const kept = repositoryPath(repository)
-  const unable = await git('/', ['--version']).then(() => probeNamespace()).then(() => undefined, message)
-  const commit = await git(import.meta.dirname, ['rev-parse', 'HEAD']).then((out) => out.trim(), () => null)
+  let version = ''
+  const unable = await git('/', ['--version']).then((out) => {
+    version = out.trim()
+    return probeNamespace()
+  }).then(() => undefined, message)
   const has = existsSync(kept) ? (await git(kept, ['for-each-ref', '--sort=-creatordate', '--count=64', '--format=%(objectname)', 'refs/checks/'])).split('\n').filter(Boolean) : []
-  return { protocol: PROTOCOL, commit, platform: `${process.platform}-${process.arch}`, ...(unable === undefined ? {} : { unable }), has }
+  return { protocol: PROTOCOL, git: version, node: process.version, platform: `${process.platform}-${process.arch}`, ...(unable === undefined ? {} : { unable }), has }
 }
 
 async function start({ request: _, attempt, bundle, ...asked }: Start) {
@@ -66,17 +106,21 @@ async function start({ request: _, attempt, bundle, ...asked }: Start) {
     const made = mkdtempSync(join(ATTEMPTS, `${attempt}~`))
     writeFileSync(join(made, 'request.json'), JSON.stringify(asked))
     if (bundle !== undefined) writeFileSync(join(made, 'bundle'), bundle, 'base64')
-    mkdirSync(join(made, 'tmp'))
     settleIn(made, dir)
   }
-  if (!isDeepStrictEqual(JSON.parse(readFileSync(join(dir, 'request.json'), 'utf8')), asked)) throw new Error(`Attempt ${attempt} was started for another Check`)
+  // Looked for after the directory has its name: a stop leaves its mark first, so either it removes the directory or it is seen here.
+  if (existsSync(join(STOPPED, attempt))) {
+    await stop(attempt)
+    throw new Error(`Attempt ${attempt} was stopped`)
+  }
+  if (!isDeepStrictEqual(askedIn(dir), asked)) throw new Error(`Attempt ${attempt} was started for another Check`)
   // A second start may find that the first got no further than the directory. Two runners settle who runs the Check.
   if (!existsSync(join(dir, 'runner'))) {
     spawn(process.execPath, [import.meta.filename, 'run', attempt], {
       cwd: '/',
       detached: true,
       stdio: 'ignore',
-      env: { ...process.env, TMPDIR: join(dir, 'tmp'), [ATTEMPT_ENV]: mark(attempt) },
+      env: { ...process.env, TMPDIR: scratchPath(attempt), [ATTEMPT_ENV]: mark(attempt) },
     }).unref()
   }
   // Then it is known that a runner lives without this connection, or lived.
@@ -110,6 +154,8 @@ async function stop(attempt: string) {
   const end = async () => {
     if (!(await settleAttempt(mark(attempt)))) throw new Error(`processes of Attempt ${attempt} remain`)
   }
+  mkdirSync(STOPPED, { recursive: true, mode: 0o700 })
+  writeFileSync(join(STOPPED, attempt), '')
   await end()
   try {
     renameSync(join(ATTEMPTS, attempt), join(ATTEMPTS, `${attempt}~${randomUUID()}`))
@@ -118,18 +164,19 @@ async function stop(attempt: string) {
   }
   // A start still under way may have left a runner behind since. A later one finds no request, and ends by itself.
   await end()
-  for (const name of existsSync(ATTEMPTS) ? readdirSync(ATTEMPTS).filter((name) => name.startsWith(`${attempt}~`)) : []) {
-    const left = join(ATTEMPTS, name)
-    const request = join(left, 'request.json')
-    if (existsSync(request)) {
-      const repository = repositoryPath((JSON.parse(readFileSync(request, 'utf8')) as Start).repository)
-      // It is registered under the name the directory had, and still is where the stop ended the runner between the two removals.
-      const registered = existsSync(repository) ? (await git(repository, ['worktree', 'list', '--porcelain', '-z'])).split('\0') : []
-      for (const line of registered) if (line.startsWith(`worktree ${join(ATTEMPTS, attempt)}/`)) await removeWorktree(repository, line.slice('worktree '.length))
-    }
-    unlock(left, {})
-    rmSync(left, { recursive: true, force: true })
+  const scratch = scratchPath(attempt)
+  const left = list(ATTEMPTS).filter((name) => name.startsWith(`${attempt}~`)).map((name) => join(ATTEMPTS, name))
+  for (const dir of left) {
+    const asked = askedIn(dir)
+    const repository = asked && repositoryPath(asked.repository)
+    // A stop that ended the runner between its two removals leaves the worktree registered.
+    const registered = repository && existsSync(repository) ? (await git(repository, ['worktree', 'list', '--porcelain', '-z'])).split('\0') : []
+    for (const line of registered) if (line.startsWith(`worktree ${scratch}/`)) await removeWorktree(repository!, line.slice('worktree '.length))
   }
+  unlock(scratch, {})
+  rmSync(scratch, { recursive: true, force: true })
+  // Last, because a removal that was cut short is found again by these.
+  for (const dir of left) rmSync(dir, { recursive: true, force: true })
   return { state: 'stopped' }
 }
 
@@ -151,7 +198,8 @@ async function run(attempt: string): Promise<void> {
   const ctx = new Context()
   let outcome: object
   try {
-    const { repository: name, commit, check, env } = JSON.parse(readFileSync(join(dir, 'request.json'), 'utf8')) as Start
+    mkdirSync(scratchPath(attempt), { recursive: true, mode: 0o700 })
+    const { repository: name, commit, check, env } = askedIn(dir)!
     const repository = await receive(name, commit, join(dir, 'bundle'), { [ATTEMPT_ENV]: mark(attempt) })
     const tree = (await resolve(repository, commit, 'tree'))!
     await ctx.plugin(LocalSubprocess)

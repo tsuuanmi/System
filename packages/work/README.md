@@ -315,7 +315,7 @@ Checks of Works on the same repository. A Check runner with places on
 [other machines](../verification/README.md#checks-on-other-machines) says how many (`Checker.elsewhere`), and that many
 Checks more are dispatched. When it runs one of them here after all, it first waits for one of the `checks` places
 (`CheckRequest.hostPlace`), in the order of asking; its Attempt is running meanwhile. The Check Verdict then
-names the machine (`machine`), or why the Check came back (`returned`). Branch creation stays inside the
+names the machine (`machine`), or why the Check came back (`returned`); one that did not pass elsewhere comes back too, so a failure is always of the Host's own machine. Branch creation stays inside the
 controller's lane, serializing writes to shared refs. Only that lane appends
 events: it reads the record, chooses, records dispatch, and awaits Worker, Check
 and publishing execution outside the lane. Their outcomes return to the lane.

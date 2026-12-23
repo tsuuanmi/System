@@ -1,6 +1,9 @@
 /**
  * What the Host and the program on another machine (`bin/check-machine.ts`) say to each other: one JSON request on the
- * program's stdin, one JSON answer on its stdout. A change that an earlier side would misread raises `PROTOCOL`.
+ * program's stdin, one JSON answer on its stdout.
+ *
+ * The two sides are updated apart, so `PROTOCOL` is raised in the change that alters a request or an answer, what one
+ * means, or how the program runs a Check. The Host then takes no Check from a machine until its checkout is moved.
  */
 import { z } from 'zod'
 
@@ -39,8 +42,10 @@ export type Start = Extract<Request, { request: 'start' }>
 export const answers = {
   hello: z.object({
     protocol: z.literal(PROTOCOL),
-    /** The commit of System in the checkout there. */
-    commit: z.string().nullable(),
+    /** What `git --version` prints there; empty without a git. */
+    git: z.string(),
+    /** The version of the Node there. */
+    node: z.string(),
     platform: z.string(),
     /** Why no Check can run there; absent when one can. */
     unable: z.string().optional(),

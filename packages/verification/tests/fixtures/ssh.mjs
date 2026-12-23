@@ -29,7 +29,7 @@ while (args[0] !== '--') {
   options[key] = value
 }
 const [, destination, command, ...rest] = args
-if (options.BatchMode !== 'yes' || options.StrictHostKeyChecking !== 'yes' || options.ForwardAgent !== 'no') fail('the options leave the peer unverified, may ask, or forward the agent')
+if (options.BatchMode !== 'yes' || options.StrictHostKeyChecking !== 'yes' || options.ForwardAgent !== 'no' || options.GSSAPIDelegateCredentials !== 'no') fail('the options leave the peer unverified, may ask, or forward the agent or a ticket')
 if (!(options.ConnectTimeout > 0) || !(options.ServerAliveInterval > 0) || !(options.ServerAliveCountMax > 0)) fail('no limit on connecting or on silence')
 const host = /^checks@([a-z0-9-]+)$/.exec(destination)?.[1]
 if (!existsSync(join(here, `${host}.json`)) || !command || rest.length) fail(`could not resolve ${destination}`)

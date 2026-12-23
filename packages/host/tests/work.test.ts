@@ -359,33 +359,50 @@ function checkWith(home: string, run: string, timeoutSeconds = 120): void {
   writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(settings))
 }
 
-test('a Check on another machine gives a Work the Verdict, exit code and output of one on the machine of the Host, and the record says where it ran', { timeout: 300_000 }, async (t) => {
-  const scripts = { passing: 'cat README.md; echo warned >&2', failing: 'echo wrong; exit 3', late: 'echo begun; sleep 600' }
+test('a pass on another machine is the Verdict of a Work; a Check that fails or times out there gets its Verdict from a run on the machine of the Host, and the record says why', { timeout: 300_000 }, async (t) => {
+  const there = (run: string) => `case $SYSTEM_ATTEMPT in *~machine) ${run};; esac; echo fine`
+  const scripts = { passing: 'cat README.md; echo warned >&2', failing: 'echo wrong; exit 3', late: 'echo begun; sleep 600', 'failing there': there('exit 128'), 'late there': there('sleep 600') }
   const outcomes = async (named: boolean) => {
     const { dir, home, repo } = site(t)
     checkWith(home, 'sh check.sh', 15)
-    const other = named ? elsewhere(dir, home, 3) : undefined
+    const other = named ? elsewhere(dir, home, 5) : undefined
     await serve(t, home)
-    const works = await Promise.all(Object.entries(scripts).map(async ([name, script]) => [name, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(`Be ${name}.`, { mode: 'write', files: { 'check.sh': script } }) })).work] as const))
+    const ran = (name: string) => join(dir, `ran ${name}`)
+    const works = await Promise.all(Object.entries(scripts).map(async ([name, script]) => [name, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(`Be ${name}.`, { mode: 'write', files: { 'check.sh': `echo ran >> '${ran(name)}'; ${script}` } }) })).work] as const))
     const seen = await Promise.all(works.map(async ([name, work]) => {
       const view = await finished(home, work)
       assert.ok(view.check, view.reason)
       assert.equal(view.check.subject, view.candidate!.commit)
-      assert.equal(view.check.machine, named ? 'other' : undefined, view.check.returned)
-      const { verdict, exitCode, timedOut, stdout, stderr } = view.check
+      const { verdict, exitCode, timedOut, stdout, stderr, machine, returned } = view.check
       const text = async (artifact?: string) => (artifact === undefined ? '' : (await call(socketPath(home), 'artifact.read', { artifact })).text)
-      return [name, view.status, verdict, exitCode, timedOut, await text(stdout), await text(stderr)]
+      return { verdict: [name, view.status, verdict, exitCode, timedOut, await text(stdout), await text(stderr)], place: [name, machine, returned, readFileSync(ran(name), 'utf8').trim().split('\n').length] }
     }))
-    if (other) assert.deepEqual(readdirSync(join(other.home, '.system-checks', 'attempts')), [], 'nothing of the Attempts is left there')
-    return seen
+    if (other) {
+      // A failure there is not waited for to be removed.
+      const left = () => readdirSync(join(other.home, '.system-checks', 'attempts'))
+      for (const end = Date.now() + 60_000; left().length && Date.now() < end; ) await new Promise((wake) => setTimeout(wake, 50))
+      assert.deepEqual(left(), [], 'nothing of the Attempts is left there')
+    }
+    return { verdicts: seen.map((one) => one.verdict), places: seen.map((one) => one.place) }
   }
-  const [there, here] = await Promise.all([outcomes(true), outcomes(false)])
-  assert.deepEqual(there, [
+  const [shared, alone] = await Promise.all([outcomes(true), outcomes(false)])
+  assert.deepEqual(shared.verdicts, [
     ['passing', 'succeeded', 'pass', 0, false, 'A repository for the tests.\n', 'warned\n'],
     ['failing', 'failed', 'fail', 3, false, 'wrong\n', ''],
     ['late', 'failed', 'fail', 124, true, 'begun\n', ''],
+    ['failing there', 'succeeded', 'pass', 0, false, 'fine\n', ''],
+    ['late there', 'succeeded', 'pass', 0, false, 'fine\n', ''],
   ])
-  assert.deepEqual(there, here)
+  assert.deepEqual(shared.verdicts, alone.verdicts)
+  const late = 'other: the command did not pass there: it timed out after 15 s, exit status 124'
+  assert.deepEqual(shared.places, [
+    ['passing', 'other', undefined, 1],
+    ['failing', undefined, 'other: the command did not pass there: exit status 3', 2],
+    ['late', undefined, late, 2],
+    ['failing there', undefined, 'other: the command did not pass there: exit status 128', 2],
+    ['late there', undefined, late, 2],
+  ])
+  assert.deepEqual(alone.places, Object.keys(scripts).map((name) => [name, undefined, undefined, 1]))
 })
 
 test('Checks that all come back from a lost machine at once run on the machine of the Host within its own limit, and no Work fails', { timeout: 300_000 }, async (t) => {
