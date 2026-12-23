@@ -262,7 +262,8 @@ and [Add an Account](#add-an-account).
    Check Verdict and publication in `work show`.
 
 7. **Two Projects on one Host.** They share the Host's Slots, the limit of Checks
-   at once (`checks` on the `work` row), and Accounts. These are Host-wide pools,
+   at once (`checks` on the `work` row, and the places on
+   [other machines](../../packages/verification/README.md#checks-on-other-machines)), and Accounts. These are Host-wide pools,
    not allocations per Project. Each Project has its own workspace, Check,
    Memory and optional pull request destination.
 
@@ -994,6 +995,8 @@ Not tried: the three registrations over SSH from another machine.
 ## Update and go back
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
+
+Before going back to a release without the read-only mode, [revoke the key](#revoke-a-key) of a Coordinator on another device.
 
 ```sh
 system update                  # to the head of origin/main

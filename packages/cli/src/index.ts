@@ -27,6 +27,8 @@ export interface Io {
 interface Flag {
   name: string
   type: string
+  /** The type of the values of an `array`. */
+  items?: string
   required: boolean
   default?: unknown
   maximum?: number
@@ -41,6 +43,7 @@ function flagsOf(name: OperationName): Flag[] {
   return Object.entries(schema.properties ?? {}).map(([flag, property]) => ({
     name: flag,
     type: typeof property.type === 'string' ? property.type : property.const !== undefined ? typeof property.const : 'string',
+    items: (property.items as { type?: string } | undefined)?.type,
     required: schema.required?.includes(flag) ?? false,
     default: property.default,
     maximum: typeof property.maximum === 'number' ? property.maximum : undefined,
@@ -49,6 +52,11 @@ function flagsOf(name: OperationName): Flag[] {
 }
 
 function convert(flag: Flag, value: string): unknown {
+  if (flag.type === 'array') return value.trim() === '' ? [] : value.split(',').map((one) => convert({ ...flag, type: flag.items ?? 'string' }, one.trim()))
+  if (flag.type === 'boolean') {
+    if (!['true', 'false', ''].includes(value.trim())) throw new Usage(`--${flag.name} takes true or false, not ${JSON.stringify(value)}`)
+    return value.trim() === 'true'
+  }
   if (flag.type !== 'number' && flag.type !== 'integer') return value
   const number = Number(value)
   if (value.trim() === '' || !Number.isFinite(number)) {
@@ -81,7 +89,7 @@ function detail(name: OperationName): string {
   if (flags.length === 0) lines.push('  (none)')
   for (const flag of flags) {
     const notes = flag.required ? 'required' : flag.default !== undefined ? `default ${JSON.stringify(flag.default)}` : 'optional'
-    lines.push(`  --${flag.name} <${flag.type}>  (${notes})${flag.description ? `  ${flag.description}` : ''}`)
+    lines.push(`  --${flag.name} <${flag.items === undefined ? flag.type : `${flag.items},...`}>  (${notes})${flag.description ? `  ${flag.description}` : ''}`)
   }
   if (flags.some(flag => flag.type === 'object')) lines.push('Object parameters read a YAML map from a file, or from standard input with -.')
   lines.push('')

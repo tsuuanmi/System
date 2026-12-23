@@ -212,9 +212,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
       capabilities: [...account.capabilities, ...tiers],
       ...(account.standby === undefined ? {} : { standby: account.standby }),
       run(request) {
-        mkdirSync(config.root, { recursive: true, mode: 0o700 })
-        const root = realpathSync(config.root)
-        return runAttempt({ request, root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, signed) })
+        return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, signed) })
       },
       quota: (signal) => quotaOf(config, deps, signed, signal),
     }
