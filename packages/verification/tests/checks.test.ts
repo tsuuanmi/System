@@ -11,7 +11,8 @@ import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
-import { homedir, userInfo } from 'node:os'
+import { syncBuiltinESMExports } from 'node:module'
+import os, { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -49,13 +50,14 @@ const RUNS = [
 ]
 
 /**
- * Until the test ends, `bwrap` on the PATH only runs the command it is given, and `timeout`, which macOS lacks, fails.
+ * Until the test ends, `bwrap` on the PATH only runs the command it is given, and `timeout` and `systemd-run`, which macOS
+ * lacks, fail: so the subprocess service holds a run by its process group, as it does there.
  */
 function asOnMac(t: TestContext): void {
   const path = process.env.PATH
   const bin = mkdtempSync(join(tmp, 'mac-bin-'))
   writeFileSync(join(bin, 'bwrap'), '#!/bin/sh\nwhile [ "$1" != -- ]; do shift; done\nshift\nexec "$@"\n', { mode: 0o755 })
-  writeFileSync(join(bin, 'timeout'), '#!/bin/sh\necho "there is no timeout command" >&2\nexit 99\n', { mode: 0o755 })
+  for (const lacking of ['timeout', 'systemd-run']) writeFileSync(join(bin, lacking), `#!/bin/sh\necho "there is no ${lacking} command" >&2\nexit 99\n`, { mode: 0o755 })
   process.env.PATH = `${bin}:${path}`
   t.after(() => {
     process.env.PATH = path
@@ -116,7 +118,7 @@ test('a command that outlives its limit times out, with the limit and the kill d
     // A background command of a non-interactive shell ignores the interrupt, so it holds the output until the kill delay.
     // Neither sleep ends by itself, and the backstop, which also ends a run, gives another status than the limit: 124 says
     // that the limit ended the command and the kill delay the background one.
-    const result = await runner({ sandbox }, { platform, killAfterMs: 10_000, backstopMs: 240_000 }).run(request(trees[0]!, check(`tr '\\0' ' ' < /proc/$PPID/cmdline; ${nap(7)} & ${nap(7)}`, 1)))
+    const result = await runner({ sandbox }, { platform, killAfterMs: 10_000, backstopMs: 240_000 }).run(request(trees[0]!, check(`ps -o args= -p $PPID; ${nap(7)} & ${nap(7)}`, 1)))
     assert.deepEqual([result.timedOut, result.exitCode], [true, 124])
     // The command prints its parent, the `timeout` that holds it to both: seconds, whatever the machine takes to run it.
     if (platform === 'linux') assert.match(result.stdout, /^timeout -s INT -k 10 1 /)
@@ -410,6 +412,21 @@ test("reads: the operator's home, the Host home, the runtime directory and a hid
   assert.equal(hidden, 'bin\nopen\n', 'the secret is gone; only the directories bound back are there')
   assert.equal(bound, 'readable-text')
   assert.equal(elsewhere, '', 'a directory outside the system directories is hidden without being named')
+
+  // Those homes lie in directories that are hidden for every Check. In a system directory, which stays in view, only their own
+  // denial hides them. The test cannot make one there, so two that every machine has stand for them.
+  const [inUse, operator] = ['/usr/share', '/etc/pam.d']
+  for (const path of [inUse, operator]) assert.ok(readdirSync(path).length > 0, path)
+  process.env.DSH_HOME = inUse
+  const account = userInfo()
+  t.mock.method(os, 'userInfo', () => ({ ...account, homedir: operator }))
+  syncBuiltinESMExports()
+  t.after(() => {
+    t.mock.restoreAll()
+    syncBuiltinESMExports()
+  })
+  const system = await runner().run(request(trees[0]!, check(`ls -A ${inUse}; echo ---; ls -A ${operator}`)))
+  assert.deepEqual([system.exitCode, system.stdout], [0, '---\n'], "the Host home and the operator's home are hidden wherever they are")
 })
 
 test('writes: only the checkout, its HOME and a writable path the row names; the repository is read-only, and git works in the checkout', { skip: onlyLinux }, async (t) => {
@@ -529,9 +546,14 @@ test('the shared network keeps name resolution, the loopback address and abstrac
   const abstract = `\0system-test-${RUN}`
   await listen(t, abstract)
   const { port } = await listen(t, 0) as AddressInfo
-  const command = check(`${connects([port, abstract])}; tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | sort | head -c 200 >&2; cat /etc/resolv.conf`)
+  // A sandbox around this test can hide the file, and then there is no name resolution to keep.
+  let resolver: string | undefined
+  try {
+    resolver = readFileSync('/etc/resolv.conf', 'utf8')
+  } catch {}
+  const command = check(`${connects([port, abstract])}; tail -n +3 /proc/net/dev | cut -d: -f1 | tr -d ' ' | sort | head -c 200 >&2${resolver === undefined ? '' : '; cat /etc/resolv.conf'}`)
   const shared = await runner().run(request(trees[0]!, command))
-  assert.equal(shared.stdout, `[true,true]\n${readFileSync('/etc/resolv.conf', 'utf8')}`)
+  assert.equal(shared.stdout, `[true,true]\n${resolver ?? ''}`)
   const own = await runner({ network: false }).run(request(trees[0]!, command))
   assert.equal(own.stdout.split('\n')[0], '[false,false]')
   assert.equal(own.stderr.trim(), 'lo')

@@ -175,8 +175,10 @@ Three Workers with runtime `engineering` carry the program steps of the
 [`engineering`](../work/README.md#engineering) Workflow: `engineering.measure`, `engineering.faults` and
 `engineering.verdict`. They offer all three `tier.*` capabilities and use no model.
 
-Each reads the case itself from the commit the Work pinned, `cases/<id>.yml`. The case and the checkout come from that
-commit as it is: replacement refs (`git replace`) of the repository are not followed.
+Each reads the case itself from the commit the Work pinned. The Task's `case` is either the ID of a case, for the file
+`cases/<id>.yml`, or the path of the file from the root of the repository, `<directories>/cases/<id>.yml`. A value with a
+`/` is a path: one that is absolute, has an empty, `.` or `..` part, or does not end in `cases/<id>.yml` is refused. No
+directory is searched, and neither form falls back to the other. The case and the checkout come from that commit as it is: replacement refs (`git replace`) of the repository are not followed.
 
 ```yaml
 id: small                       # the name of the file
@@ -429,6 +431,6 @@ the controller retains ownership and retries.
 ### Known limits
 
 A process that clears its environment is invisible to the mark; it ends with the process namespace it is in.
-Settlement requires Linux `/proc`; without it the answer is false. A process that
+Settlement on Linux requires `/proc`; without it the answer is false. [macOS](../runtime/README.md#in-place-of-the-namespace-on-macos) has its own. A process that
 hides its environment from its own user is not seen. This mark is cleanup
 identity, not containment against a hostile process.

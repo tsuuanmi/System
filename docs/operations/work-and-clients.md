@@ -129,7 +129,24 @@ opened on the web. Use `investigate` to ask the project's own sources: files in 
 repository at a pinned commit. Both take a Task with required `title` (one line),
 `goal` (the question as text), `decides` (text: what the answer would change) and
 `evidence` (text: what counts as an answer, and what does not), with optional
-`context` (text) and `constraints` (a list).
+`context` (text) and `constraints` (a list). When to ask at all, and what each
+state of a citation check asks of the reader, is in the
+[skill `system`](../../packages/mcp/skills/system/SKILL.md#look-something-up).
+
+Keep a question small enough for the check to open all it quotes: it reads a
+limited number of quotations and addresses of each text
+([limits](../../packages/verification/README.md#citation-workers)), and with many
+questions in one Task the later ones can go unchecked. One question and a cap on
+the quotations keep a report within them:
+
+```yaml
+title: Which of two retry methods suits a client of a rate-limited service
+goal: Compare fixed-delay retry with exponential backoff and jitter for many clients of one rate-limited service.
+decides: Which method our client design document names.
+evidence: >
+  Official documentation or published measurements count; a forum post alone does not. At most 15
+  quotations, those that carry the decision.
+```
 
 For `research`, give Accounts the capabilities `research.investigate` and
 `research.synthesis` whose Workers can open pages: today the website Workers.
@@ -172,6 +189,9 @@ passage and its address in its place. The deterministic
 pages separately and append a Verdict block bound to the report text. Absent words
 on an opened page fail `research`; unopened pages leave quotations unchecked.
 Citation matching does not judge entailment or establish acceptance.
+The pages a report quoted and the check did not open are listed in that report's own
+block, the output of its `reports-<n>.citations` step; a Work that the gate failed
+keeps the text it checked as an earlier step's output, without the gate's block.
 The [Workflow definitions](../../packages/work/README.md#investigate-and-research)
 name the steps of both kinds.
 
@@ -215,6 +235,7 @@ opens no pull request, commits nothing and never merges it: read it for its find
 `engineering` answers whether a running system keeps the limits written for it, also when faults are injected.
 
 1. **Write the case and merge it** before the window it will judge, as `cases/<id>.yml`
+   or `<directories>/cases/<id>.yml`, such as beside the package whose commands it runs
    ([format](../../packages/verification/README.md#engineering-workers)). Review its two commands as code that runs
    as the operator: `measure` may only read the serving Host, and `faults` works on a scratch Host it starts itself.
 2. **Submit** with `system work submit --workflow engineering --repository <workspace> --ref <commit> --task judge.yml`,
@@ -222,7 +243,7 @@ opens no pull request, commits nothing and never merges it: read it for its find
 
    ```yaml
    title: Does the system keep its limits
-   case: small
+   case: small   # for cases/small.yml; a case elsewhere by its path, such as packages/x/cases/small.yml
    since: 2026-01-01T00:00:00Z
    until: 2026-01-08T00:00:00Z
    ```
@@ -411,8 +432,10 @@ only the writer's Account offering the capability, the Work fails and says so.
 a period. A Work is in the period by its admission time: at or after `since`, before `until`; without bounds,
 every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of that day in UTC) or a date and a time
 that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
-read once for each pull request the period recorded (`gh` missing or signed out leaves each of them under
-`pullRequests.unknown` with the reason, and the rest of the report is given). It stores nothing.
+asked for one list of the pull requests of each repository the period recorded one in, its 1000 newest. A pull request
+the list does not hold, and every one of a repository whose list cannot be read (`gh` missing or signed out, the git
+host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given. It stores
+nothing.
 
 A pull request and the Works on it are one group: the Work that opened it and each repair that names that Work. A repair is counted when it names the Work that opened the pull request, whether or
 not its own commit reached the pull request: a repair that failed is still a repair Task of that pull request, in

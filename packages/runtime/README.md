@@ -18,7 +18,7 @@ service, which holds the token of each Account; and on
 | `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change or for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
-| `src/prompt.ts` | The pure shared prompt, exported as `@system/runtime/prompt` and re-exported by `index.ts`; the CLI and website Workers use it without sharing their execution code. |
+| `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out or a Codex overload from any other failure. |
 | `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real CLI, only when asked. |
 
@@ -106,8 +106,8 @@ row should have.
 | `command` | `claude` | The CLI. |
 | `model` | the CLI's default | `--model`, where an Account maps no model. |
 | `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. |
-| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. |
-| `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement). |
+| `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. With the sandbox on its path must be short: [Temporary directories](#temporary-directories). |
+| `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement). `true` is [refused on macOS](#in-place-of-the-namespace-on-macos). |
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home. |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. A symlink is resolved; the CLI skips a path that does not exist, without a word. |
 | `allowedDomains` | `[]` | With the sandbox on: domains its commands may reach. None: no network. |
@@ -189,7 +189,7 @@ run in the Attempt directory (not in the worktree, so it is never captured). The
 | What | How |
 | --- | --- |
 | Reads of the Host home, `~/.dsh`, the CLI's login file and `denyRead` | Denied to the Read and Edit tools; with the sandbox on, to commands too. |
-| Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `hooks` and `info` are denied again, because the CLI opens the git directory so that a worktree can commit. |
+| Writes, with the sandbox on | Only the worktree, `allowWrite`, `commandHome` and the Attempt's temporary directory. Of the repository's git directory, `refs`, `HEAD`, `packed-refs`, `config`, `config.worktree`, `hooks` and `info` are denied again, each only if it exists when the Attempt starts, because the CLI opens the git directory so that a worktree can commit. The directory that all Claude Code sessions of the user share, `/tmp/claude-<uid>`, is not writable either: [Temporary directories](#temporary-directories). |
 | Network, with the sandbox on | None but `allowedDomains`, through the CLI's proxy. A command has a loopback interface of its own, where it may listen; the machine's is out of reach. |
 | The machine's sockets, with the sandbox on | Unix sockets are refused (`allowAllUnixSockets: false`), and `/run`, `~/.docker/run`, `~/.docker/desktop` and the Host homes are hidden: [Sockets](#sockets-in-the-sandbox). |
 | The operator's own setup | `--setting-sources project` and an empty MCP configuration: none of the operator's hooks, plugins, personal skills or MCP servers. The repository's own skills reach a Worker, with the skills built into the command line. Its instruction files are the worktree's `CLAUDE.md` and `AGENTS.md`. |
@@ -250,7 +250,7 @@ What the serving Host starts outside a namespace:
   sandbox off, runs outside the namespace.
 - `gh`, for pull requests.
 - `systemd-analyze`, which reads the calendar of a Schedule.
-- `chmod`, before a checkout is removed.
+- `chmod`, before a checkout is removed, and where the temporary directory of an Attempt cannot be removed without it.
 - The `systemd-run` and `systemctl` calls of the DSH subprocess service.
 - The Codex quota reading (`codex app-server`), which runs no command of a Worker.
 
@@ -258,6 +258,60 @@ The commands an operator runs, such as `system update` with its `git`, `pnpm` an
 `systemctl`, are outside too.
 
 Each start costs about 60 ms (bubblewrap 0.4.0, Linux 5.4).
+
+### In place of the namespace on macOS
+
+macOS has no process namespace. There `inNamespace` runs each command in a launchd
+job of its own (`work/src/macos.ts`, `work/bin/macos-namespace.ts`). The kernel puts
+all that a job starts in one coalition, which a process cannot leave by a fork, a
+session or an emptied environment.
+
+- The caller starts the outside part. It makes a private directory in `/tmp`, starts
+  the job in the domain `user/<uid>`, and hands the inside part the command, its
+  directory and its environment over a Unix socket. The environment is in no file, no
+  property list and no argument list. The streams have a socket each.
+- The inside part runs the command under `sandbox-exec`, with a profile that lets it
+  signal its own children and nothing else. **A command sees every process of the machine**,
+  so process IDs do not repeat there.
+- **A command can read the environment of the Host user's other processes** (`ps -E`):
+  the Host's, and those of other Attempts and Checks, with any login or token in them. On
+  Linux it sees only the processes of its own namespace.
+- When the command ends, the inside part kills what is left in the coalition and looks
+  again until only itself is there. Then the exit status goes out, with the same numbers
+  as on Linux. The outside part removes the job and the directory. When a look at the
+  coalition fails, the run ends at once with 125, without the rest of the output, which a
+  process that is left may hold open.
+- TERM, INT and HUP to the outside part reach the command's process group, which has its
+  grace. When either part is killed, the other ends the command and removes the job.
+  After a KILL of the outside part that takes a moment longer than the end of its group.
+  The directory and the job are made and removed by a shell in a session of its own, which
+  goes on when the outside part is killed meanwhile.
+  The [settlement](#settlement-after-a-restart) sends TERM to all of the coalition: the
+  inside part then waits for the command, which has the same grace as on Linux.
+- With `--die-with-parent` the outside part gets the process ID of its caller, and ends
+  the command without a grace when its parent is another process, from its start on.
+- A signal that comes before the command has started ends the run with 128 and its number,
+  and the command does not run.
+- `namespaces/` in the Host home holds a record of each running job of an Attempt: its
+  label, its directory, its coalition and the boot session. The
+  [settlement](#settlement-after-a-restart) ends the coalitions recorded for the
+  Attempt and what still has its mark, removes the jobs, and answers false when `ps`,
+  `perl`, `sysctl` or `launchctl` fails. A record from before a restart of the machine
+  is dropped, because the number of its coalition means nothing any more.
+- `sandbox: true` is refused on the `claude-code` and `codex` rows: macOS allows no
+  `sandbox-exec` inside another.
+
+Known limits there:
+
+- The coalition of a process is read with a system call Apple does not document, by
+  `/usr/bin/perl`. Where it fails, the answer is that the processes cannot be listed,
+  never that there are none, and a Host that cannot use it does not start.
+- System Integrity Protection hides the environment of Apple's own programs, so the mark
+  of a `/bin/sleep` is not found. Its coalition is.
+- What another service starts for a command, such as a launchd job the command itself
+  makes, is in another coalition and does not end with it.
+- A website turn has no mark and no record. When both parts of its job are killed at
+  once, no later Host finds what `muse-cli` left.
 
 ### Sockets in the sandbox
 
@@ -272,8 +326,8 @@ the session bus, `tmux`, an editor or an ssh agent run commands or sign for the 
   `/run/user`), `~/.docker/run`, `~/.docker/desktop`, the Host homes and `/tmp`. Whole
   directories, because bubblewrap before 0.5.0 cannot mount over a socket: denying
   `/run/docker.sock` itself makes every command fail.
-- In the hidden `/tmp` a Claude Code Worker keeps its worktree, the Attempt-local temporary directory selected by
-  `CLAUDE_CODE_TMPDIR` and the socket of the CLI's own proxy (`claude-http-*.sock`), without which
+- In the hidden `/tmp` a Claude Code Worker keeps its worktree, the [temporary directory](#temporary-directories)
+  of the Attempt and the socket of the CLI's own proxy (`claude-http-*.sock`), without which
   `allowedDomains` reaches nothing. A Codex Worker keeps its worktree and a `TMPDIR` of the Attempt.
 - The directory of any other socket that a program holds and the operator may open is hidden whole
   too, unless commands may write it. **That can be a repository's git directory**: git's fsmonitor
@@ -355,7 +409,7 @@ HOME=$HOME/system-worker corepack pnpm install --frozen-lockfile
   leaves there, such as a changed package, runs in the next one's sandbox. Use it for nothing else.
 
 A real Claude Code 2.1.354 Worker on its own Host, under full machine load, 2026-12-22,
-with the options above, the default root and no `CLAUDE_CODE_TMPDIR` override:
+with the options above, the default root and the CLI's own choice of temporary directory:
 `corepack pnpm install --frozen-lockfile` used the named store, downloaded nothing and exited 0
 in 2 s; `node --test 'packages/*/tests/*.test.ts'` reported 374 pass, 0 fail and 1 skipped
 (the opt-in real-CLI test), in 363 s. Commands had the command home as `HOME` and no login
@@ -364,30 +418,70 @@ token in their environment. Writes in the operator's home and `/etc` failed read
 refused, and the registry returned 403 from the proxy without `allowedDomains`.
 `/tmp` exposed the Attempt, the proxy socket and the shared `/tmp/claude-<uid>` (252 entries).
 
-With the sandbox on, the row creates `<Attempt>/tmp` and passes it as
-`CLAUDE_CODE_TMPDIR`, so the CLI's command temporary directory belongs to the Attempt.
-With `allowLocalSockets`, `/tmp` remains hidden without an exception for the shared
-`/tmp/claude-<uid>`. The row's test verifies the override; its real-CLI effect awaits a run.
+#### Temporary directories
 
-**Socket path budget.** Linux allows 108 bytes; System's `socketPath` guard permits at most
-100. The update tests append 38 bytes (`/system-update-XXXXXX/h o'me/host.sock`) to
-`TMPDIR`, leaving 62 bytes for its effective value. The default Attempt root can be too long,
-especially with a CLI-added subdirectory; use the short `root: /tmp/sw` above and check the
-effective command `TMPDIR` for long step names, Attempt IDs or user IDs. Do not change
-`TMPDIR` inside a Worker to work around the limit.
+Every Claude Code session of a user keeps scratch files and scripts in `/tmp/claude-<uid>`, so a
+command that can write there could change a script that a session outside any sandbox runs next.
+With the sandbox on, the row gives the CLI a temporary directory of the Attempt in
+`CLAUDE_CODE_TMPDIR`. The CLI makes `claude-<uid>` in it, keeps its own files there and names that
+to each command as `TMPDIR`.
+
+- **The path of the CLI's own directory, `<CLAUDE_CODE_TMPDIR>/claude-<uid>`, has at most 44 bytes.**
+  Measured with the real CLI 2.1.354, 2026-12-23: with 42, 43 and 44 bytes the `TMPDIR` of a command
+  is that directory; with 45, 48 and 54 bytes it is the shared directory, and only the debug log
+  (`--debug-file`) says so ("too long for AF_UNIX sockets"). A sandboxed Attempt whose path would be
+  longer therefore fails before the CLI starts, and its reason names the path, its length and how
+  long `root` may be on this machine.
+- **It is `<root>/<name>`, beside the Attempt's directory**, because an Attempt ID such as
+  `w-b7d3cb2fdd308934.implement.1` has 30 bytes by itself. In `root` it is on the disk the operator
+  chose for Attempts, under a directory made for this user alone, and one setting shortens it. The
+  name has 9 characters, so `root`, its symlinks resolved, can have 26 bytes less one for each digit
+  of the user ID: 22 for one of 4 digits, and 20, the length of the default `/tmp/system-attempts`,
+  for one of 6. With a longer user ID, or a `TMPDIR` of the Host that is longer than `/tmp`, the
+  default can be too long: set `root` there.
+- The row makes it with mode 0700 just before the CLI starts, fails the Attempt when anything has
+  that name already, a link too, and removes it when the turn ends, however it ends. **One that cannot
+  be removed costs the turn nothing**: the result stands, the directory stays in `root`, and the Host
+  writes a line `claude-code: removing <path>, the temporary directory of Attempt <ID>: <error>` to
+  its standard error, the journal of an installed Host. The Work does not show it.
+- **What a Host that died leaves is not removed**, neither the Attempt's directory nor this one:
+  the [settlement](#settlement-after-a-restart) ends processes only. The name is the start of the
+  SHA-256 of the Attempt ID, so `printf %s <Attempt ID> | sha256sum | cut -c1-9` finds it.
+- With `allowLocalSockets`, `/tmp` is hidden and the shared directory with it. `denyWrite` names the
+  shared directory where a command could still reach it: without `allowLocalSockets`, where `/tmp`
+  stays in view, and where a path of `allowWrite` or the `commandHome` holds it or lies in it. The
+  row then makes the directory when it is not there, because one that another session makes during
+  the Attempt would be open. Where it is a symlink or no directory it is not named: the CLI skips a
+  writable path that is a symlink. **A shared directory that is a link into a writable path stays
+  writable**, through the place it leads to.
+- With `allowLocalSockets`, an `allowWrite` that holds the shared directory, such as `/tmp`, opens it
+  for reading: `denyWrite` takes back the writing only.
+- An Attempt whose `root` is inside the shared directory fails and says so.
+
+Seen with the real CLI 2.1.354, 2026-12-23, `sandbox: true`, `allowLocalSockets: true` and
+`CLAUDE_CODE_TMPDIR=/tmp/sw/t19685`, without a denial of the shared directory: `TMPDIR`,
+`CLAUDE_TMPDIR` and `CLAUDE_CODE_TMPDIR` of each command were `/tmp/sw/t19685/claude-<uid>`, on disk
+and writable; a file there and a `cd` lasted to the next command; no command was reported as failed;
+`/tmp/claude-<uid>` showed no entries and refused a write.
+
+Seen the same day with the directory this row makes and its denial of the shared one, with and
+without `allowLocalSockets`: a command was reported right, `cd` and files in `TMPDIR` lasted from one
+command to the next, and a write in the shared directory was refused. Without `allowLocalSockets` the
+names in it could be listed; with it, it showed no entries. The whole test run of this repository
+passed inside that sandbox. The row's tests cover the environment, the directory and the settings
+only.
 
 **What stays reachable.** Reading most of the disk, other projects included ([Known
-limits](#known-limits)); writing `/var/tmp` and the command home; a socket anywhere that is not
+limits](#known-limits)), and without `allowLocalSockets` the [shared directory](#temporary-directories)
+of the Claude Code sessions; writing `/var/tmp` and the command home; a socket anywhere that is not
 hidden and that the operator may open, so name its directory in `denyRead` (the Codex row has no such field);
 a socket created after the row scans the machine's sockets, one bound to a relative path, which does
 not say where it is, or one with a line break in its path, which the scan cannot read, can also
 escape that scan. The CLI itself
 and its Read and Edit tools are not in the sandbox.
 
-**Not tried with a real CLI**: Claude Code's Attempt-local `CLAUDE_CODE_TMPDIR`, including
-shared-directory hiding and the test suite under its longer paths; Codex's permission profile
-selected by `allowLocalSockets`, `commandHome` and this repository's tests. No real CLI was run
-to verify these changes. Qualify them on a Host of its own before relying on them.
+**Not tried with a real CLI**: Codex's permission profile
+selected by `allowLocalSockets`, `commandHome` and this repository's tests. Qualify them on a Host of its own before relying on them.
 
 ### Seen with the real CLI
 
@@ -408,8 +502,9 @@ sandbox on:
   works. A denied path that does not exist breaks git, so only existing ones are listed.
 - Without the isolation flags a run loaded 27 MCP servers, 76 skills and the
   operator's hooks; with them none.
-- The CLI's own temporary directory (`/tmp/claude-<uid>`) is writable, so a probe of
-  "outside" placed there proves nothing; the test uses `/var/tmp`.
+- The CLI opens a temporary directory for writing by itself, `/tmp/claude-<uid>` unless it is given
+  [another](#temporary-directories), so a probe of "outside" placed there proves nothing; the test
+  uses `/var/tmp`.
 - `CLAUDE_CONFIG_DIR` set to an empty directory, with no token: "Not logged in ·
   Please run /login", exit status 1, no cost. The operator's login is not used.
 - A token the API refuses: `api_error_status: 401`, "Failed to authenticate. API
@@ -449,8 +544,8 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 ### Known limits
 
 - A process that clears its environment is invisible to the Attempt mark; it ends with
-  the [process namespace](#the-process-namespace) it is in. Settlement
-  requires Linux `/proc`; without it the answer is false. A process that hides its
+  the [process namespace](#the-process-namespace) it is in. Settlement on Linux
+  requires `/proc`; without it the answer is false. A process that hides its
   environment from its own user is not seen. The mark is cleanup identity, not
   containment against a hostile process.
 

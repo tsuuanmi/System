@@ -3,17 +3,18 @@
  * The Host launcher. It boots the Profile, the Cordis configuration file beside this package, in this process: DSH's boot
  * library starts Cordis, mounts the Loader on the file and waits for the rows. `check` reports the rows and exits;
  * `serve` keeps the Host running and answers clients on a socket in the Host home. `unit`, `update` and `backup` boot
- * nothing in this process: `unit` prints the systemd unit that runs `serve`, `update` installs a release into the Host
+ * nothing in this process: `unit` prints the systemd unit (on macOS the launchd property list) that runs `serve`, `update` installs a release into the Host
  * home and switches the Host to it, and `backup` copies what the Host knows out of the home. `scratch` serves like
  * `serve`, on a temporary home and repository it removes when it stops.
  */
 import { mkdirSync, realpathSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
 import { perform } from '@system/api'
 import { hostHome, serve, socketPath } from '@system/api/socket'
-import { probeNamespace } from '@system/work/processes'
+import { namespaceRemedy, probeNamespace } from '@system/work/processes'
 import { keepAwake } from '../src/awake.ts'
 import { backupHome, BackupFailed } from '../src/backup.ts'
 import { handlers } from '../src/handlers.ts'
@@ -22,12 +23,12 @@ import { acquireLock, LockHeld } from '../src/lock.ts'
 import { unitLauncher, update, UpdateFailed } from '../src/release.ts'
 import { limitWorks, prepareScratch, ScratchRefused, type Scratch } from '../src/scratch.ts'
 import { followSettings } from '../src/settings.ts'
-import { unitText } from '../src/unit.ts'
+import { plistText, unitText } from '../src/unit.ts'
 
 const NAME = 'host'
 const USAGE = `usage: host check    boot the Profile, print the state of every row as JSON, and exit
        host serve    boot the Profile and answer clients until stopped (SIGTERM or SIGINT)
-       host unit     print the systemd user unit that runs serve from this checkout or install, and exit
+       host unit     print the ${process.platform === 'darwin' ? 'launchd property list' : 'systemd user unit'} that runs serve from this checkout or install, and exit
        host update [--to <rev>]
                      install a release (origin/main, or <rev>) in the Host home and switch the Host to it
        host backup [--to <directory>] [--keep <n>]
@@ -71,12 +72,18 @@ if (!shaped || (command !== 'check' && command !== 'serve' && command !== 'unit'
   process.exit(2)
 }
 if (command === 'unit') {
+  // Under `sudo`, say: the list would name root, and the Host and its Workers would run as root.
+  if (process.platform === 'darwin' && process.geteuid?.() === 0) {
+    process.stderr.write('host unit: run as root, this would print a property list that runs the Host and its Workers as root; run it as the user the Host is for, without sudo\n')
+    process.exit(2)
+  }
   const canonical = hostHome()
   // A home that does not exist yet holds no release.
   const real = (() => { try { return realpathSync(canonical) } catch { return canonical } })()
   const launcher = unitLauncher(real, ROOT, import.meta.filename)
   // The default Host home needs no line.
-  process.stdout.write(unitText({ node: process.execPath, launcher, path: process.env.PATH ?? '', ...(process.env.SYSTEM_HOME ? { home: canonical } : {}) }))
+  const input = { node: process.execPath, launcher, path: process.env.PATH ?? '', ...(process.env.SYSTEM_HOME ? { home: canonical } : {}) }
+  process.stdout.write(process.platform === 'darwin' ? plistText({ ...input, user: userInfo().username, logs: join(canonical, 'logs') }) : unitText(input))
   process.exit(0)
 }
 if (command === 'update') {
@@ -113,7 +120,7 @@ if (copying) {
 try {
   await probeNamespace()
 } catch (error) {
-  process.stderr.write(`host: ${(error as Error).message}. Attempts and Checks run in one of their own, so the Host does not start: install bubblewrap and allow unprivileged user namespaces (docs/operations/setup.md)\n`)
+  process.stderr.write(`host: ${(error as Error).message}. ${namespaceRemedy}\n`)
   process.exit(1)
 }
 
@@ -171,8 +178,6 @@ const operations = trial ? limitWorks(answers, trial.works) : answers
 const path = socketPath(home)
 const served = await serve(path, (name, params, signal) => perform(operations, name, params, signal))
 if (command === 'serve') keepAwake()
-process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository } : {}) })}\n`)
-
 let stopping = false
 async function stop(): Promise<void> {
   if (stopping) return
@@ -192,3 +197,5 @@ process.on('SIGTERM', () => void stop())
 process.on('SIGINT', () => void stop())
 process.off('SIGTERM', interrupted)
 process.off('SIGINT', interrupted)
+// Only now, with the handlers in place: a program that waits for this line may end the Host at once.
+process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository } : {}) })}\n`)

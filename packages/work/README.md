@@ -16,13 +16,15 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
 | `src/publish.ts` | GitHub CLI lookup, draft publishing and repair comments, and the body made from Task and evidence. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a client sees) and `nextMove` (events to what happens next). Both are pure. |
-| `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored; each Worker's Attempts are in `workers`; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
+| `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and, through `src/pull-requests.ts`, the git host (`gh pr list`, once for each repository of the recorded pull requests, the 1000 newest of it; a pull request the list does not hold is unknown) and gives them to it; nothing is stored; each Worker's Attempts are in `workers`; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
 | `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis and a citation gate; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `sort`: research results in the Task merged into findings, with no repository; `engineering`: the limits of a running system, measured, explained and judged. |
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
+| `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
+| `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares (the step, the Project's Memory, the Task, earlier texts and evidence), exported as `@system/work/step-text`. It imports nothing at run time. |
 
 ## Config
 
@@ -532,9 +534,9 @@ pull-request figures of `work.report`.
 
 ### `engineering`
 
-[`engineering.yml`](workflows/engineering.yml), version 1, says whether a running system keeps the limits of a
-**case**, a file `cases/<id>.yml` of the repository at the pinned commit. Its Task requires `title`, `case` (the
-case's ID), `since` and `until` (the window that is judged), each one line, with optional `context` (text). Every
+[`engineering.yml`](workflows/engineering.yml), version 2, says whether a running system keeps the limits of a
+**case**, a file of the repository at the pinned commit. Its Task requires `title`, `case` (the case's ID, for
+`cases/<id>.yml`, or the path of its file, `<directories>/cases/<id>.yml`), `since` and `until` (the window that is judged), each one line, with optional `context` (text). Every
 step reads the repository:
 
 | Step | Capability | Reads |

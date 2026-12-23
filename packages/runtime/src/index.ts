@@ -181,6 +181,9 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
   }
 }
 
+/** The `sandbox` of a Worker row. macOS refuses a sandbox-exec inside another one, and there every command is in one (`work/src/macos.ts`). */
+export const sandboxSetting = z.boolean().default(false).refine((on) => !on || process.platform !== 'darwin', "on macOS a command already runs under sandbox-exec, which refuses the CLI's own sandbox inside it: leave it false")
+
 /** The Host home, which the launcher sets for every row. */
 export const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
 
@@ -196,7 +199,8 @@ export function hostHomes(): string[] {
  */
 export const SOCKET_DIRECTORIES = ['/run', join(homedir(), '.docker', 'run'), join(homedir(), '.docker', 'desktop')]
 
-const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
+/** Whether `path` is `directory` or lies in it, as written. */
+export const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
 
 /** The path without symlinks; as written where nothing can be resolved, such as a directory that does not exist. */
 function resolved(path: string): string {

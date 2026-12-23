@@ -24,9 +24,9 @@ record; a provider supplies only its turn. Each Account implements
 each cookie value of 20 characters or more, so the Host can withhold them from
 anything it publishes; an unreadable credential gives none, and the call never
 throws).
-This is layer 2: it imports `work` for that port and the pure shared
-[`runtime/prompt`](../runtime/src/prompt.ts) for text-step content. The Host loads
-the rows through its Profile; this package imports no Host code.
+This is layer 2: it imports `work` for that port, and for text-step content
+[`work/step-text`](../work/src/step-text.ts). The Host loads the rows through its
+Profile; this package imports no Host code.
 
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
 governs Account isolation, send-once and unavailability.
@@ -188,7 +188,7 @@ than the one on screen.
 
 Only `produces: text` without a `base` is accepted. Other requests fail before
 any website access. The Worker builds a [website prompt](src/prompt.ts) from the
-shared [text-step content](../runtime/src/prompt.ts): the step and its instructions,
+shared [text-step content](../work/src/step-text.ts): the step and its instructions,
 Memory, Task, earlier texts and evidence, followed by a request for Markdown text.
 It includes no working directory, command rules or structured-result instructions.
 The Worker sends it as one BG3 GraphQL HTTP subscription in a new temporary
@@ -272,8 +272,11 @@ The `chatgpt-website` row replays the ChatGPT web client's own request flow on
    each marker as its address in parentheses, without `utm_source`, and drops
    a marker whose address the stream did not give.
 
-The turn is complete when the stream ends with `[DONE]` or a finished assistant
-message. A stream that ends otherwise fails, even with partial text. A proof-of-work challenge without a seed or a hex difficulty fails
+The turn is complete when the stream ends with `[DONE]`. Without it, the last
+assistant message with text parts must be finished and no assistant message after
+it unfinished, whether the stream says so in the message or by a later patch. A
+stream that ends otherwise fails, even with partial text.
+A proof-of-work challenge without a seed or a hex difficulty fails
 before the turn is sent. An HTTP 5xx is a server fault: its body is not read for
 a sign-in or usage-limit state. The access token is redacted from every recorded
 field, like the cookie values. Each turn is a temporary chat
@@ -402,7 +405,7 @@ A turn makes a home of its own in the system's temporary directory, writes the
 credential there as `~/.config/muse-cli/cookies.txt` (mode 600), and runs
 `muse-cli`, in a [process namespace](../runtime/README.md#the-process-namespace) that ends with the turn or the Host, with that `HOME`, `PATH`, `LANG` and the `MUSE_*` variables only:
 `session-start` opens a side chat, `send <text> --thread <id> --wait <waitSeconds>`
-sends the step's text once and returns the first finished reply,
+sends the step's text once ([not on a command line](#the-text-is-not-on-a-command-line)) and returns the first finished reply,
 `history --thread <id> --limit 20 --raw` is then read, every 5 seconds (or every `settleSeconds`
 when that is shorter, at least 1), until it has stayed quiet for
 `settleSeconds` with no reply still being written, and `session-delete <id>` deletes
@@ -447,6 +450,19 @@ refused for itself is a plain failure and ends the Work: arguments the command d
 gateway 4xx other than 401, 403, 408, 409 and 429. So is output that cannot be read.
 Cancelling the Attempt stops the command. Muse acts on whatever apps
 the Account has connected, so an Account for System has none.
+
+### The text is not on a command line
+
+Every user of the machine can read the command line of a process, and `muse-cli` takes
+the text only as an argument of `send`. So `send` is started as the interpreter that the
+command's first line names, with `-c` and a launcher of a few lines: the launcher reads
+the text from stdin, puts it among the arguments inside the process and runs the script
+as `__main__`, with the script's directory on the module path. The command must therefore
+be a readable Python script whose first line is `#!<path to python>` or
+`#!/usr/bin/env python3`. Another command, such as a shell wrapper or a compiled program,
+fails the Attempt as `overloaded` before anything is started; the text is never put on a
+command line instead. `session-start`, `history` and `session-delete` carry no text and
+start the command itself.
 
 muse-cli sends a text as one encrypted message of at most 65,535 bytes, its envelope
 included, and does not split it. It writes the text into JSON with every character

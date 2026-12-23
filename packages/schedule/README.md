@@ -155,8 +155,9 @@ use a new name: an existing name's firing keys still find its Works.
 
 ## The Schedule case
 
-[`cases/schedules.yml`](../../cases/schedules.yml) declares the seven limits and
-its commands. Each command installs the dependencies, with the install's output
+[`cases/schedules.yml`](cases/schedules.yml) declares the seven limits and
+its commands. A Task of [`engineering`](../work/README.md#engineering) names it by its path,
+`packages/schedule/cases/schedules.yml`. Each command installs the dependencies, with the install's output
 on stderr, so it runs in a fresh checkout. From the repository root, after the
 install, run `node packages/schedule/bin/measure.ts` with `SYSTEM_HOME`
 pointing at the serving Host and `SYSTEM_SINCE` and `SYSTEM_UNTIL` holding
@@ -203,7 +204,8 @@ Ordinary Works and replays enter none of these figures, `growth` excepted.
 `node packages/schedule/bin/faults.ts` measures `recovery` and `lost-or-twice`. It
 boots the real launcher on scratch homes under its `TMPDIR`, with the tests'
 stand-in for the `claude` CLI on two Accounts, and uses no real Account and no
-network. It refuses to run, with exit status 2, when `SYSTEM_HOME` is set, and says so
+network. It needs Linux, for `/proc`, and refuses to run, with exit status 2, on another platform
+or when `SYSTEM_HOME` is set. It says so
 when `TMPDIR` is too long for the Host's socket. Each home has one Schedule that fires
 every two seconds. Its name is random, so its Works and their Attempt marks are its
 own: runs side by side, or beside a serving Host, stop none of each other's processes.

@@ -178,7 +178,7 @@ no running Work.
 `system host status` names the rows that wait for a restart in
 `settings.pendingRestart`; after a restart that list is empty. Invalid YAML changes
 nothing, a refused row goes on as it was, and `settings.reason` says why until the
-file is fixed.
+file is fixed; for invalid YAML it gives the kind, line and column of the error.
 See [Schedule as a Coordinator](execution-and-portability.md#schedule-as-a-coordinator)
 and [Add an Account](#add-an-account).
 
@@ -343,7 +343,8 @@ uses your own `~/.codex`.
 
 Use each login in one place. The refresh token changes when the CLI renews it,
 so a copy of `auth.json` left in another directory stops working once the Host
-has used the Account. The [`runtime`](../../packages/runtime/README.md#the-codex-row)
+has used the Account. A Coordinator that shares the login
+[links the file](#connect-a-coordinator) instead. The [`runtime`](../../packages/runtime/README.md#the-codex-row)
 package owns the fields and what was seen with the real CLI.
 
 ### A Muse Account
@@ -363,6 +364,10 @@ one ([the row](../../packages/website/README.md#muse)).
    ```
 
    `uv tool install muse-cli` installs the command alone.
+
+   The Account's `command` must be a readable Python script, not a shell wrapper or a
+   compiled program: `head -n 1 ~/.local/bin/muse-cli` shows a first line that names a
+   Python interpreter ([which lines are taken, and why](../../packages/website/README.md#the-text-is-not-on-a-command-line)).
 
 2. **Store the login.** Signed in at https://muse.ai/, copy the `Cookie` header of a
    request to `muse.ai` from the browser's developer tools (it holds `hatch_sess`)
@@ -588,6 +593,9 @@ server, the skill `system` ([what it holds](../../packages/mcp/README.md#what-is
 and a setting that makes the client ask before it runs a command. Do this for each
 client you use. The skill is reached through `current`, so it follows each update
 and each way back. In each project, [begin its notes](coordinator-notes.md#begin-in-a-project).
+With a Host home other than `~/.system`, put the real one in place of `~/.system`
+below: in the skill links, the Codex profile, the `auth.json` link and the skill's
+path in `~/.codex/AGENTS.md`.
 
 **Claude Code.** Register the server and link the skill:
 
@@ -638,38 +646,222 @@ In a session of Antigravity CLI 1.6.x on 2026-12-22 with these settings, the
 command `date` and the server's `work_submit` both asked before they ran. In print
 mode, where nobody can answer, both were refused.
 
-**Codex CLI.** No Codex session has coordinated a Work. Registering the server has
-been tried, and `codex mcp get` reads the approval mode below back; a session that
-calls the server, reads the skill or asks before a command or a tool has not.
+**Codex CLI.** What follows was verified as a Coordinator with Codex CLI 0.171.0
+and 0.179.0 on 2026-12-22, except where it says otherwise. Register the server:
 
 ```sh
 codex mcp add system -- ~/.local/bin/system mcp
 ```
 
+Then, in `~/.codex/config.toml`, select a
+[permission profile](https://learn.chatgpt.com/docs/permissions) that extends
+`:read-only`, lets the notes be written and denies the login files, because
+`:read-only` alone forbids every write and still lets a command read them. A change
+to the repository, `AGENTS.md` included, goes through a Work or another client.
+Also disable apps and plugins, and have the server's tools
+that are not marked read-only ask first
+([MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)). A login can bring
+connected apps, such as a GitHub app, that act outside the sandbox. The first line
+goes above every table, without a `sandbox_mode` beside it
+([keys](https://learn.chatgpt.com/docs/config-file/config-reference)):
+
+```toml
+default_permissions = "coordinator"
+
+[permissions.coordinator]
+extends = ":read-only"
+
+[permissions.coordinator.filesystem]
+"~/.system/projects" = "write"
+"~/.system/.credentials.yaml" = "deny"
+"~/.system/accounts" = "deny"
+"~/.ssh" = "deny"
+"~/.claude" = "deny"
+"~/.gemini" = "deny"
+"~/.config/gh" = "deny"
+
+[features]
+apps = false
+plugins = false
+```
+
+In the `[mcp_servers.system]` table that `codex mcp add` wrote, add the line
+`default_tools_approval_mode = "writes"`.
+
+The `write` line covers the notes of every Project: also each `memory.md`, which
+reaches Workers, and the Task files of
+[Schedules](execution-and-portability.md#schedule-as-a-coordinator). For a session
+that keeps one Project's notes, name `~/.system/projects/<name>` instead.
+
+The session of 2026-12-22 verified this profile with its six denies, without the
+`write` line. That line was tried only with `codex sandbox` of 0.171.0 on
+2026-12-23, on a profile that extends `:read-only`: a command wrote a file under
+`projects` while the working repository stayed read-only. Only the listed paths are
+denied: any other login file on the machine needs a line of its own.
+
 The skill is for a Coordinator. A Claude Code Worker is offered no personal skill,
 but a Codex Worker is offered those in `~/.agents/skills`
 ([runtime](../../packages/runtime/README.md#known-limits)), so do not link the skill
-there. Instead, tell the Coordinator to read
+there. Instead, name it in `~/.codex/AGENTS.md`, which Codex reads from its own
+home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)):
+tell the Coordinator to read
 `~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to
-System, in your first message or in `~/.codex/AGENTS.md`, which Codex reads from
-its own home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)).
-The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
+System. The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
+
+A dedicated login for the Coordinator keeps it apart from the Workers. Its
+`~/.codex/auth.json` is a regular file that a command can read unless the
+filesystem table also has `"~/.codex/auth.json" = "deny"`. That line was tried only
+with `codex sandbox` of 0.171.0 on 2026-12-23, on a dummy file; an interactive
+session, and whether Codex stays logged in with this line, were not tried. To reuse
+the login of a [Codex Account](#a-codex-account) instead, link its `auth.json`,
+never copy it, where `~/.codex` holds none:
+
+```sh
+ln -s ~/.system/accounts/codex/1/auth.json ~/.codex/auth.json
+```
+
+The Coordinator and the Workers of that Account then share its quota, and logging
+out in one signs out the other. With the link, Codex stays logged in while its
+commands cannot read the target, which the deny on `~/.system/accounts` covers.
+Deny a linked `auth.json` by its target, never `~/.codex` or the link, so it must
+not have the line above: a deny on `~/.codex` stops Codex from starting its
+sandbox, and one on the link makes the sandbox fail.
+
+Limits seen:
+
+- In non-interactive `codex exec`, a tool that needs approval, such as
+  `work_submit`, is refused.
+- The read-only sandbox blocks `gh`, so the session cannot inspect or merge a
+  GitHub pull request.
 
 To be asked before a command, mark the project untrusted in `~/.codex/config.toml`
 and set no `approval_policy`, which would override it. Commands then ask unless an
 execution-policy rule allows them, and the project's own `.codex/` configuration is
 not loaded ([approvals](https://learn.chatgpt.com/docs/agent-approvals-security)).
 The setting is one entry for each directory, so add one for each directory you
-coordinate in:
+coordinate in. A session asking before a command has not been tried.
 
 ```toml
 [projects."/path/to/project"]
 trust_level = "untrusted"
 ```
 
-For the server's tools, add `default_tools_approval_mode = "writes"` to the
-`[mcp_servers.system]` table that `codex mcp add` wrote: it asks for the tools that
-are not marked read-only ([MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)).
+### Read from another device
+
+A session on another machine of yours can read this Host over SSH, with a key
+that sshd ties to one command,
+[`system mcp --read-only`](../../packages/mcp/README.md#read-only-mode). It can
+neither start nor publish anything. It needs the Host's machine to accept SSH
+from that device and an [install](#install-the-host) whose release has the
+read-only mode. No port is opened for System.
+
+A key whose command is `system mcp` without `--read-only` can submit Works,
+which run commands as you while no sandbox is on. What a read-only session reads,
+such as Tasks, Worker logs and Check output, goes to the provider of its client.
+
+1. **Make a key on the other device**, for this use alone:
+
+   ```sh
+   ssh-keygen -t ed25519 -f ~/.ssh/system_read -C system-read
+   ```
+
+2. **Check the installed release** on the Host's machine, before any key is live:
+
+   ```sh
+   ~/.system/bin/system mcp --help </dev/null; echo "exit $?"
+   ```
+
+   A release with the read-only mode prints `usage: system mcp [--read-only]` and
+   `exit 2`. One without it prints only `exit 0`: it ignores its arguments and would
+   serve every tool to the key. [Update](#update-and-go-back) before you go on.
+
+3. **Allow it on the Host's machine**: add one line to `~/.ssh/authorized_keys`,
+   with the public key of `system_read.pub`, the absolute path of the launcher
+   (`bin/system` in the Host home) and a date after which sshd refuses the key:
+
+   ```text
+   restrict,expiry-time="20270401",command="/home/me/.system/bin/system mcp --read-only" ssh-ed25519 AAAA... system-read
+   ```
+
+   `restrict` turns off forwarding and a terminal, and `command` replaces
+   whatever the client asks to run. The limit holds for this key only: a device
+   that also holds another way into your account is not limited by it. The
+   command runs through your login shell, which must print nothing on such a
+   start, or the protocol breaks.
+
+4. **Connect once by hand** from the other device, to accept the Host's key,
+   since the clients below cannot answer a question of `ssh`:
+
+   ```sh
+   ssh -T -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host </dev/null
+   ```
+
+   A key with a passphrase has to be in the device's `ssh-agent`.
+
+5. **Register the server on the other device**, in the client you use there:
+
+   ```sh
+   # Claude Code
+   claude mcp add --scope user system -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   # Codex CLI
+   codex mcp add system -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   # Antigravity CLI
+   agy mcp add system ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   ```
+
+6. **Look.** The client lists no tool `work_submit`, `work_publish` or
+   `account_list`. If it does, [revoke the key](#revoke-a-key), then look at its
+   command and repeat step 2.
+
+Before you [go back](#update-and-go-back) to a release without the read-only
+mode, revoke the key: such a release serves every tool to it.
+
+#### Revoke a key
+
+1. **Remove its line** from `authorized_keys`. That refuses new connections, as
+   the expiry date does. A connection that is already open goes on, and its client
+   can start new sessions over it.
+
+2. **End the open connections.** List every SSH connection into your account on
+   the Host's machine, with or without a session:
+
+   ```sh
+   pgrep -u "$USER" -ax 'sshd(-session)?'
+   ```
+
+   The list does not say which key opened a connection. Searching for the server
+   instead (`pgrep -af 'mcp\.ts --read-only'`) finds only sessions: an empty answer
+   does not prove that no connection is open.
+
+   To be sure, end them all. **This also ends your own SSH connections to this
+   machine**, from every device and with every key, the one you type in included,
+   and what runs in them unless it is in `tmux` or alike. An `sshd` you run
+   yourself ends too:
+
+   ```sh
+   pkill -u "$USER" -x 'sshd(-session)?'
+   ```
+
+   To keep a connection you know to be yours, use `kill <PID>` on each of the
+   others instead; `pstree -sp $$` shows the PID of the one you type in.
+
+3. **Look again** with the `pgrep` of step 2, from the machine itself or a new
+   connection: it lists only what you kept or opened since.
+
+Tried by hand on 2026-12-23 with OpenSSH 8.2 and `sshd -i`, which serves one
+connection without a port:
+
+- With such a line, the seven read-only tools were served over `ssh -T`, and
+  another command asked for with the key (`id`) was not run.
+- Forwarding a port, and the Host's Unix socket with `-L`, was refused.
+- A key past its `expiry-time` was refused.
+- After the line was removed, a new connection was refused, but a new session over
+  a connection held open without one (`ssh -M -N`) was still served.
+- The `pgrep` of step 2 listed such a connection without a session, and `kill` on
+  the PIDs it listed ended it. That `sshd` ran as the user; one that the system
+  runs as root, and the `pkill` line, have not been tried.
+
+Not tried: the three registrations over SSH from another machine.
 
 ## Update and go back
 
