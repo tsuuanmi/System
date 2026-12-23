@@ -64,6 +64,10 @@ ${['zod@4.6.6', 'yaml@2.9.1', ...packages].map(key => `  '${key}':\n    resoluti
   yaml@2.9.1: {}
 ${more}`
 
+/** The log of a job as `actions/checkout` writes it for a pull request: its first lines name the merge commit it tests. */
+const checkedOut = (head: string, base: string) => ['Run actions/checkout@v7', "Note: switching to 'refs/remotes/pull/7/merge'.", `HEAD is now at 1a2b3c4 Merge ${head} into ${base}`, 'Run pnpm check']
+  .map(one => `2026-12-01T00:00:00.0000000Z ${one}\r\n`).join('')
+
 /** A check run as GitHub lists one: a newer run has a higher ID, and one that has not ended has no conclusion. */
 const ran = (id: number, name: string, conclusion: string | null = 'success') => ({ id, name, status: conclusion === null ? 'in_progress' : 'completed', conclusion })
 
@@ -110,6 +114,7 @@ async function site(t: TestContext, { base: more = {}, change = { 'packages/api/
     checks: [ran(2, 'check'), ran(1, 'docs')],
     statuses: [] as { context: string; state: string }[],
     threads: [{ isResolved: true, path: 'README.md' }],
+    logs: {} as Record<string, string>,
   }
   const save = () => writeFileSync(state, JSON.stringify(github))
   save()
@@ -406,6 +411,49 @@ describe('the command', () => {
     assert.equal(readFileSync(seen, 'utf8'), '/run/agent.sock')
   })
 
+  test('a `check` that ran on a merge with an older dev covers the join until dev changes a package of the change or what all packages share', { timeout: LIMIT }, async t => {
+    const here = await site(t)
+    // The newest run of `check` counts, and so does its log.
+    here.github.checks = [ran(5, 'check'), ran(2, 'check'), ran(1, 'docs')]
+    here.github.logs['2'] = checkedOut(here.head, 'b'.repeat(40))
+    const tested = (base: string) => { here.github.logs['5'] = checkedOut(here.head, base); here.save() }
+    tested(here.base)
+    const dev = here.advance({ 'packages/web/src/b.ts': 'b\n', 'docs/package.json': '{}\n', 'packages/README.md': 'all\n' })
+    await answers(here, 'merge', /met: /, new RegExp(`met: the run of \\\`check\\\` tested the join with dev ${here.base}, .*${dev}.* no package of the pull request`), /met: /, /met: /)
+
+    for (const path of ['packages/api/tests/new.test.ts', 'package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', 'tsconfig.json', '.nvmrc', 'scripts/docs.py', '.github/workflows/check.yml']) {
+      const before = tipOf(here.remote, 'dev')!
+      tested(before)
+      here.advance({ [path]: `${path}\n` })
+      const named = path.startsWith('packages/') ? 'packages/api' : path
+      await answers(here, 'not-yet', new RegExp(`missing: the run of \\\`check\\\` tested the join with dev ${before}, .*changed ${named.replaceAll('.', '\\.')}$`))
+    }
+    // Since the first run, dev has had all of them: each is named once.
+    tested(here.base)
+    await answers(here, 'not-yet', /changed \.github\/workflows\/check\.yml, \.nvmrc, package\.json, packages\/api, pnpm-lock\.yaml, pnpm-workspace\.yaml, scripts\/docs\.py, tsconfig\.json$/)
+  })
+
+  test('when which dev `check` tested cannot be told, the answer is `not-yet` and says so', { timeout: LIMIT }, async t => {
+    const here = await site(t)
+    here.advance({ 'other.md': 'x\n' })
+    const untold = async (log: string | undefined, why: RegExp) => {
+      if (log === undefined) delete here.github.logs['2']
+      else here.github.logs['2'] = log
+      here.save()
+      await answers(here, 'not-yet', new RegExp(`missing: the head does not hold the newest dev [0-9a-f]{40}, and which dev the run of \\\`check\\\` tested cannot be told: .*${why.source}`))
+    }
+    // No log, as when GitHub has removed it.
+    await untold(undefined, /HTTP 404/)
+    await untold('2026-12-01T00:00:00.0000000Z Run pnpm check\n', /names no merge commit/)
+    // Only the first such line is the checkout's: what a test prints later is not read.
+    await untold(checkedOut('a'.repeat(40), here.base) + checkedOut(here.head, here.base), /of another head, a{40}/)
+    const side = here.commit([here.base], { 'side.md': 'side\n' })
+    git(here.remote, ['update-ref', 'refs/heads/side', side])
+    here.local('fetch', '--quiet', 'origin')
+    await untold(checkedOut(here.head, side), new RegExp(`${side}, which is not a commit of dev`))
+    await untold(checkedOut(here.head, 'b'.repeat(40)), /b{40}, which is not a commit of dev/)
+  })
+
   test('of several runs of one check only the newest counts, wherever it is in the list', { timeout: LIMIT }, async t => {
     const here = await site(t)
     here.github.checks = [ran(9, 'docs'), ran(3, 'docs', 'failure'), ran(4, 'check', 'cancelled'), ran(8, 'check'), ran(2, 'lint', null), ran(7, 'lint')]
@@ -431,7 +479,7 @@ describe('the command', () => {
         here.advance({ 'other.md': 'x\n' })
       },
       /missing: .*closed/, /missing: .*`check` ended failure/, /missing: .*`docs.*` is in_progress/, /missing: .*`more 99` ended cancelled/, /missing: .*`deploy` is pending/,
-      /missing: .*does not hold the newest dev/, /missing: .*conversation .*packages\/api\/src\/a\.ts/, /missing: no review Work/, /ask: .*CI, the Check/,
+      /missing: .*does not hold the newest dev [0-9a-f]{40}, and no run of `check` that succeeded/, /missing: .*conversation .*packages\/api\/src\/a\.ts/, /missing: no review Work/, /ask: .*CI, the Check/,
     ],
     [
       'no `check` at all, and only a review of another head,', { reviews: [{ head: 'a'.repeat(40) }] }, here => { here.github.checks = [ran(1, 'docs')] },

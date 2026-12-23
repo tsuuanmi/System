@@ -29,6 +29,22 @@ export const isTest = (path: string): boolean => /^packages\/[^/]+\/tests\/|\.te
 export const size = (changes: Change[]): number =>
   changes.filter(({ path }) => !isTest(path) && !path.endsWith('.md')).reduce((sum, { added = 0, deleted = 0 }) => sum + added + deleted, 0)
 
+/** What every package shares: a change to it can break any of them. */
+const SHARED = /^(?:(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|tsconfig\.json|\.nvmrc)$|(?:scripts|\.github)\/)/
+const packageOf = (path: string): string | undefined => /^packages\/[^/]+(?=\/)/.exec(path)?.[0]
+
+/**
+ * What of the files `dev` changed after a run of the Check makes that run out of date for a pull request that changes
+ * `paths`: each package both change, and each file all packages share.
+ */
+export function outdating(paths: string[], since: string[]): string[] {
+  const own = new Set(paths.flatMap(path => packageOf(path) ?? []))
+  return [...new Set(since.flatMap(path => {
+    const found = packageOf(path)
+    return SHARED.test(path) ? [path] : found && own.has(found) ? [found] : []
+  }))].sort()
+}
+
 const CHECK = 'CI, the Check or the code that runs or contains it'
 const LOGINS = 'logins or credentials'
 const PERMISSIONS = 'permissions'

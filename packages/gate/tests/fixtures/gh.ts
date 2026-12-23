@@ -31,5 +31,8 @@ const rest = path!.slice(under.length)
 if (rest === `pulls/${state.pull.number}`) answer(state.pull)
 if (rest === 'git/ref/heads/dev') answer({ object: { sha: tipOf(state.remote, 'dev') } })
 if (rest === `commits/${state.pull.head.sha}/check-runs`) answer({ total_count: state.checks.length, check_runs: page(state.checks, query) })
+// The log of a job is plain text, and the ID of a job is that of its check run.
+const job = /^actions\/jobs\/(\d+)\/logs$/.exec(rest)?.[1]
+if (job && job in state.logs) { process.stdout.write(state.logs[job]); process.exit(0) }
 if (rest === `commits/${state.pull.head.sha}/status`) answer({ total_count: state.statuses.length, statuses: page(state.statuses, query) })
 missing()

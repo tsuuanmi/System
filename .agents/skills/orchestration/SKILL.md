@@ -133,7 +133,8 @@ the operator afterwards, with the link. The conditions are:
   more than 200 lines added or deleted outside tests and documents needs two such
   reviews of its exact head, by Accounts of two providers. A review of an earlier
   commit counts for the head when only merges of `dev` came after it that git makes
-  without a conflict ([gate](../../../packages/gate/README.md#what-it-reads));
+  without a conflict and that nobody edited
+  ([gate](../../../packages/gate/README.md#what-it-reads));
 - no review that counts for the head names an important finding. A repair and a new
   review close one, never the Coordinator's own answer; a disputed one goes to the
   operator. A fault that the review lists as older than the change and not made worse
@@ -141,13 +142,19 @@ the operator afterwards, with the link. The conditions are:
   that count differ on that, it is an important finding;
 - it touches nothing that is always asked.
 
+When more than one ready pull request changes the same package, keep one order for
+them in the project's `HANDOFF.md`, under `## Merge order`: smallest first, unless one
+waits for another. Only the first in line joins `dev` or runs CI again; the next
+starts when it is merged or taken out of the line. Pull requests that share no
+package need no order.
+
 After each merge, read the run of `check` on `dev`. While it still goes, merge only a
-pull request that changes other packages than the merges it has not yet proven; a
-release waits for the last run. While it is red, merge nothing but its repair or
-revert, and release nothing. When it is red because two pull requests that were each
-green do not work together, even once, tell the operator and write in the project's
-`coordinator.md` that from then on CI tests the join with the newest `dev` before every
-merge.
+pull request that changes other packages than the merges it has not yet proven and
+nothing that all packages share; a release waits for the last run. While it is red,
+merge nothing but its repair or revert, and release nothing. When it is red because
+two pull requests that were each green do not work together, even once, tell the
+operator and write in the project's `coordinator.md` that from then on CI tests the
+join with the newest `dev` before every merge.
 
 Always asked, whatever the size:
 

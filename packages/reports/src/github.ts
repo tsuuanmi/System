@@ -34,13 +34,27 @@ export class Repository {
     return this.#api(method, `repos/${this.name}${path && `/${path}`}`, body)
   }
 
+  /** The log of one job of GitHub Actions, as plain text. The ID of a job is that of its check run. */
+  log(job: number): Promise<string> {
+    return this.#gh('GET', `repos/${this.name}/actions/jobs/${job}/logs`)
+  }
+
   async #api(method: string, address: string, body?: unknown): Promise<unknown> {
+    const answer = await this.#gh(method, address, body)
+    try {
+      return JSON.parse(answer)
+    } catch (error) {
+      throw new Error(`${method} ${address}: ${(error as Error).message}`)
+    }
+  }
+
+  async #gh(method: string, address: string, body?: unknown): Promise<string> {
     const call = run('gh', ['api', '--method', method, address, ...(body === undefined ? [] : ['--input', '-'])], { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: 60_000, maxBuffer: 256 * 1024 * 1024 })
     // A `gh` that exits before it reads closes the pipe: its exit status is the answer.
     call.child.stdin?.on('error', () => {})
     call.child.stdin?.end(body === undefined ? undefined : JSON.stringify(body))
     try {
-      return JSON.parse((await call).stdout)
+      return (await call).stdout
     } catch (error) {
       const failure = error as Error & { code?: string | number; stderr?: string }
       throw new Error(failure.code === 'ENOENT' ? 'gh is not installed' : `${method} ${address}: ${failure.stderr || failure.message}`)
