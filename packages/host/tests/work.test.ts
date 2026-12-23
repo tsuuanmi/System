@@ -830,6 +830,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   const fenced = '- Run this?\n  ```sh\n# build it\n  ```\n~~~~md\n## Next step\n~~~\n## Asked of the operator\n~~~~\n'
   writeFileSync(join(home, 'projects', 'repo', 'HANDOFF.md'), `# Handoff: repo\n\n## Asked of the operator\n- Merge #1? ops@example.com asked - no answer yet\n${fenced}${'x'.repeat(2000)}\n\n## Next step\nNOT ASKED\n`)
   writeFileSync(join(home, 'projects', 'other', 'HANDOFF.md'), '# Handoff: other\n\n## Next step\nGo on.\n')
+  writeFileSync(join(home, 'projects', 'repo', 'TODO.yml'), 'items:\n  - { id: idle, title: Do nothing yet, when: later }\n  - { id: sum, title: Have a sum, when: soon }\n')
   await serve(t, home)
   const submit = async (words: string, plan: object, key?: string) => (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, plan), ...(key === undefined ? {} : { key }) })).work
 
@@ -837,7 +838,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   for (const work of failed) assert.equal((await finished(home, work)).check?.verdict, 'fail')
   const scheduled = await submit('Fire.', { mode: 'write', files: {}, criteria: [{ ...criteria[0], status: 'unmet' }] }, 'schedule/watch/1')
   assert.equal((await finished(home, scheduled)).status, 'failed')
-  const opened = await publication(home, await submit('Publish sum.', adds))
+  const opened = await publication(home, await submit('Publish sum.', adds, 'sum/1'))
   setGithub(home, (state) => {
     // `check` failed first and passed when it was run again; another run of its workflow, which a newer one replaced, was cancelled. `lint` still runs in the second pull request. In the third `check` failed in another run of its workflow, as for another event. In the last two `check` is queued again: gh gives such a run no start time, or the zero date.
     const run = (name: string, conclusion: string, startedAt: string, id = 1) => ({ __typename: 'CheckRun', workflowName: 'CI', name, status: conclusion ? 'COMPLETED' : 'IN_PROGRESS', conclusion, startedAt, detailsUrl: `https://github.com/test/project/actions/runs/${id}/job/${startedAt.length}` })
@@ -876,6 +877,13 @@ test('status tells in one answer, alike through both routes, what runs and waits
   assert.deepEqual(status.pullRequests.items.map(({ repository, open }) => [repository, open?.items.map(({ number, draft, checks }) => [number, draft, checks])]), [['test/project', [[5, false, 'pending'], [4, false, 'pending'], [3, false, 'failing'], [2, false, 'pending'], [1, true, 'passed']]]])
   assert.equal(status.pullRequests.items[0]!.open!.items.at(-1)!.title, 'Publish sum.')
 
+  const idle = { id: 'idle', title: 'Do nothing yet', when: 'later', state: 'to do', because: 'nothing is linked' }
+  const sum = { id: 'sum', title: 'Have a sum', when: 'soon' }
+  assert.deepEqual(status.todo, {
+    items: [{ project: 'repo', list: { items: [{ ...sum, state: 'in progress', because: '#1 is open' }, idle], omitted: 0, doneEarlier: 0 } }], omitted: 0,
+    unlisted: { works: { items: [running, waiting], omitted: 0 }, pullRequests: { items: [5, 4, 3, 2].map((number) => `test/project#${number}`), omitted: 0 } },
+  })
+
   const asked = new Map(status.operator.asked.items.map((one) => [one.project, one]))
   assert.ok(asked.get('repo')!.text!.startsWith(`- Merge #1? [email] asked - no answer yet\n${fenced}xxx`), asked.get('repo')!.text)
   assert.equal(asked.get('repo')!.text!.length, 1500)
@@ -888,7 +896,10 @@ test('status tells in one answer, alike through both routes, what runs and waits
     setGithub(home, (state) => { state.mode = mode })
     const without = await call(socketPath(home), 'status', {})
     assert.match(without.pullRequests.items[0]!.unknown!, why)
-    assert.deepEqual({ ...still(without), pullRequests: 0 }, { ...still(status), pullRequests: 0 }, 'every other part stands')
+    const [first, second] = without.todo.items[0]!.list!.items
+    assert.deepEqual([first, second!.id, second!.state], [idle, 'sum', 'unknown'])
+    assert.match(second!.because, why)
+    assert.deepEqual({ ...still(without), pullRequests: 0, todo: 0 }, { ...still(status), pullRequests: 0, todo: 0 }, 'every other part stands')
   }
   setGithub(home, (state) => { delete state.mode })
   writeFileSync(release, '')

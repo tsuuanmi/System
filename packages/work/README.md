@@ -14,7 +14,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
-| `src/publish.ts` | GitHub CLI lookup, the open pull requests of a repository for [`status`](../api/README.md#the-status), draft publishing and repair comments, and the body made from Task and evidence. |
+| `src/publish.ts` | GitHub CLI lookup, the open pull requests of a repository and the states of given ones for [`status`](../api/README.md#the-status), draft publishing and repair comments, and the body made from Task and evidence. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a client sees) and `nextMove` (events to what happens next). Both are pure. |
 | `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and, through `src/pull-requests.ts`, the git host (`gh pr list`, once for each repository of the recorded pull requests, the 1000 newest of it; a pull request the list does not hold is unknown) and gives them to it; nothing is stored; each Worker's Attempts are in `workers`; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
@@ -153,9 +153,9 @@ outside the wait. See [waiting through a client](../../docs/operations/work-and-
    posted, and `publish` says the Work is a replay. A `review` and a repair are refused as replays. The label
    is stored in the first event and shown by `work.show` as `replay`.
 2. **Worker step.** A Worker is chosen ([Routing](#routing)). It gets the pinned
-   base and the Check command to run before reporting, fixing it until it passes or
-   reporting affected criteria as unmet or blocked with the failure. This Preflight
-   is not the Host's Verdict. Its change is accepted only as exactly one commit on the base, present in
+   base, and runs the tests its change can affect and the typecheck before reporting,
+   fixing the change until they pass or reporting affected criteria as unmet or blocked
+   with the failure. This Preflight is not the Host's Verdict: the whole Check is the next step. Its change is accepted only as exactly one commit on the base, present in
    the repository. An unchanged worktree is a failed step.
 3. **Check step.** The Check runs on that exact commit and the result must name it.
    A failure or a time-out is a `fail` Verdict.
@@ -421,7 +421,7 @@ A Workflow is a file in `workflows/`, named `<id>.yml`:
 ```yaml
 # A change to a repository: one Worker makes it, test first, and the Check runs on the exact result.
 id: development
-version: 5
+version: 6
 task:
   title: { kind: line, required: true }
   goal: { kind: text, required: true }
@@ -590,7 +590,7 @@ and what makes a limit met, broken or not measured.
 
 ### `review`
 
-[`review.yml`](workflows/review.yml), version 2, has one step, `review`, with
+[`review.yml`](workflows/review.yml), version 3, has one step, `review`, with
 capability `review.finding`, that produces a text and reads a repository. Its Task
 declares `title`, `reviews` (required: the ID of the Work whose pull request is
 read) and `context`. A Coordinator submits it; the Host starts none by itself.
@@ -750,6 +750,8 @@ Admission asks only whether a Worker with the capabilities, regular or stand-by,
 learned is kept in memory, and a Host that restarts asks idle Workers afresh; only the row of failures and a rest after an
 overloaded answer are read back, from the Attempts in the records, by the Worker's `ref`. A signed-out Worker is tried
 once after a restart, because its login may be new.
+The records do not say whether a failure after `quota` had a named end, so after a restart it rests nobody, and an overloaded
+answer of an Attempt that ran beside it rests the Account.
 `worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading and, when `over`, `resting` or `signed-out`, `until` if the end is known.
 `account.list` says which login each website Account holds; routing does not use it.
 
@@ -853,7 +855,7 @@ on real storage and real git, the record's moves alone, and the report over reco
 real Worker adapter and the real Check runner is
 [`packages/host/tests/work.test.ts`](../host/tests/work.test.ts).
 
-The one GitHub CLI stand-in (its state may hold `mergedAt` for a merged pull request) is `tests/fixtures/gh.mjs`, used by in-process Work
+The one GitHub CLI stand-in (its state may hold `mergedAt` and `mergeCommit` for a merged pull request) is `tests/fixtures/gh.mjs`, used by in-process Work
 and real Host publishing tests with a temporary bare remote. It checks explicit repository
 selection and refuses duplicate open pull requests, missing branches and signed-out
 logins as the supplied GitHub CLI contract does. Its state is locked for each call, from the read to the last write, and

@@ -44,10 +44,15 @@ There is no build step: Node runs the sources, and `pnpm typecheck` is the compi
 check. A checkout that does not install or run is set up by the
 [setup guide](../../../docs/operations/setup.md).
 
-Fastest first, each green before the next: the changed package's tests, then
-`pnpm typecheck` ([commands](../../project.md#commands)). Repeat steps 3 and 4
-until the Task's acceptance holds, then run the whole Check, `pnpm check`, once on
-the final tree.
+Fastest first, each green before the next: the affected tests, then
+`pnpm typecheck`, then for documents the documentation checks
+([commands](../../project.md#commands)). Repeat steps 3 and 4 until the Task's
+acceptance holds and all of them are green on the final tree.
+
+In a Work, do not run the whole Check: the Host runs it on the exact result. What you
+cannot make green, report as unmet or blocked and say what failed. A session outside
+a Work has no Host Check: it runs `pnpm check` once on the final tree before the push,
+or has a green CI run before the merge.
 
 A change at a boundary with the outside (an agent CLI, the git host, the update
 path) also needs one real run on a Host booted on its own `SYSTEM_HOME`
@@ -64,6 +69,6 @@ the [`docs`](../docs/SKILL.md) skill.
 Run [`verify`](../verify/SKILL.md) on each claim you are about to make. In a Work,
 report and do not push or open a pull request. A session outside a Work pushes and
 opens one pull request to `dev`. The body and the report say which behaviours
-you saw fail first, which you did not, and whether the whole Check ran
+you saw fail first, which you did not, and which tests you ran
 ([Your report](../../../AGENTS.md#work-in-the-workspace)). Merging is the
 Coordinator's ([From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev)).
