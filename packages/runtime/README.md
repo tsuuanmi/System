@@ -244,11 +244,13 @@ it to check each finding before it acts on it. The sandbox and the settings are 
 
 The results of such a run include what the session used before. The Worker takes that off,
 by the last `cost-state` line of the kept session, so `usage` is of this Attempt alone.
-Without the session or that line it starts a session of its own, from the Task.
+Without the session or that line it starts a session of its own, from the Task. It does so
+once more in the same Attempt when the run in the earlier session fails before the Worker
+used a tool, unless the Account was the cause; the log keeps both.
 
-Seen with the CLI 2.1.354 in the sandbox, 2026-12-23: three real repairs done again from the sessions of their writers,
-which held 54,000 to 76,000 tokens, less than an hour after the last read. They cost 0.29, 0.20 and 0.40 USD, against 0.39, 0.25 and 0.47
-when another session did them from the Task, and met every criterion. Reading such a session again after the hour cost 0.22 to 0.28 USD by itself.
+Seen with the CLI 2.1.354 in the sandbox, 2026-12-23: four real repairs done again from the sessions of their writers,
+which held 54,000 to 115,000 tokens, less than an hour after the last read. They cost 0.29, 0.20, 0.40 and 0.44 USD, against 0.39, 0.25, 0.47 and 0.58
+when another session did them from the Task, and met every criterion. Reading such a session again after the hour cost 0.22 to 0.40 USD by itself.
 
 The Codex Worker keeps no sessions (`--ephemeral`) and always starts from the Task.
 

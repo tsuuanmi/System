@@ -3013,6 +3013,20 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.deepEqual([cheap.steps[0]!.attempts[0]!.worker, otherModel], ['second/1', undefined], 'another model reads the session anew')
   const [warm, fresh] = await repairAgain('Repair it after the tier.')
   assert.deepEqual([warm.steps[0]!.attempts[0]!.worker, fresh], ['second/1', undefined])
+  // Somebody else pushes while the first login repairs, so its change never reaches the pull request.
+  secondWriter()
+  const repairs = behave.worker
+  behave.worker = async (request, ref) => {
+    const human = await change(request.base!, 'human-late.txt')
+    await git(repo, ['push', 'origin', `${human.commit}:system/${written.id}`])
+    return repairs(request, ref)
+  }
+  const [unlanded] = await repairAgain('Repair a branch that moves.')
+  behave.worker = repairs
+  secondWriter = registerWorker('second/1', both)
+  assert.deepEqual([unlanded.steps[0]!.attempts[0]!.worker, unlanded.status, unlanded.publication!.attempts.at(-1)!.outcome], ['first/1', 'succeeded', 'failed'])
+  const [landed, from] = await repairAgain('Repair the moved branch.')
+  assert.deepEqual([landed.steps[0]!.attempts[0]!.worker, from?.commit], ['second/1', warm.candidate!.commit], 'only a change that is on the pull request counts')
   const hour = Date.now() + 60 * 60_000
   const clock = t.mock.method(Date, 'now', () => hour)
   const [late, cold] = await repairAgain('Repair it an hour later.')

@@ -822,12 +822,12 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           // A lane passes over by what the readings say, so all it may go to are read first.
           const idle = capable(move.capabilities, barred, otherLanes(work, move.step) ? undefined : passedOver(work, move, at)).filter(worker => !move.tried.includes(worker.ref) && !busy(worker))
           const asked = await refresh(idle, at)
+          const last = asked ? undefined : await lastWriter(work)
           if (stopping.signal.aborted) continue
           // The Workers are being replaced, and the end of that wakes the lane; or they were while asked, or the answers took time: decide again.
           if (staged) continue
           if (asked || workers !== before) return true
           const passed = passedOver(work, move, at)
-          const last = lastWriter(work)
           const wrote = (worker: Worker) => last !== undefined && last.login === login(worker)
           // One never asked for the step first, then the login that wrote the change a repair is of, then the login running the fewest Attempts; the sort is stable, so ties keep the order of the ranking.
           const [worker] = candidates(work, move, barred, passed, at).filter(worker => !busy(worker))
@@ -836,7 +836,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
             .map(one => one.worker)
           if (worker) {
             await append(id, { type: 'dispatched', at: now(), step: move.step, attempt: move.attempt, worker: worker.ref, login: login(worker) })
-            const continues = last && wrote(worker) && askedFor(work, move.step).length === 0 && last.tier === (work.admitted.tier ?? 'standard') && at - last.at < SESSION_MS
+            const continues = last && wrote(worker) && last.tier === (work.admitted.tier ?? 'standard') && at - last.at < SESSION_MS
             launch(work, move, () => runWorker(work, move, worker, continues ? { attempt: last.attempt, commit: last.commit } : undefined))
             return true
           }
@@ -963,18 +963,25 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return work.view.steps.flatMap(step => step.kind === 'worker' ? step.attempts.flatMap(attempt => leftNothing.has(attempt.id) ? [] : loginOf(work, attempt) ?? []) : [])
   }
 
-  /** For a repair: the Attempt that changed the pull request last, before this Work did. */
-  const lastWriter = (work: WorkState): { attempt: string; commit: string; login: string | undefined; tier: Tier; at: number } | undefined => {
-    const root = work.admitted.repair?.work
+  /** For a repair: the last Attempt whose change is on the pull request, at the head the repair starts from. */
+  const lastWriter = async ({ admitted }: WorkState): Promise<{ attempt: string; commit: string; login: string | undefined; tier: Tier; at: number } | undefined> => {
+    const root = admitted.repair?.work
     if (root === undefined) return undefined
-    return [...table.entries()].map(([, record]) => stateOf(record))
-      .filter(other => (other.view.id === root || other.admitted.repair?.work === root) && other.view.status === 'succeeded')
+    const written = [...table.entries()].map(([, record]) => stateOf(record))
+      .filter(other => other.view.id === root || other.admitted.repair?.work === root)
       .flatMap(other => {
-        const end = table.get(other.view.id)!.events.findLast(event => event.type === 'observed' && event.change !== undefined && event.change.commit === other.view.candidate?.commit)
+        const commit = other.view.candidate?.commit
+        const end = table.get(other.view.id)!.events.findLast(event => event.type === 'observed' && event.change !== undefined && event.change.commit === commit)
         const attempt = other.view.steps.flatMap(step => step.attempts).find(one => end?.type === 'observed' && one.id === end.attempt)
-        return end === undefined || attempt === undefined ? [] : [{ attempt: attempt.id, commit: other.view.candidate!.commit, login: loginOf(other, attempt), tier: other.admitted.tier ?? 'standard', at: Date.parse(end.at) }]
+        return end === undefined || attempt === undefined ? [] : [{ attempt: attempt.id, commit: commit!, login: loginOf(other, attempt), tier: other.admitted.tier ?? 'standard', at: Date.parse(end.at) }]
       })
-      .sort((a, b) => a.at - b.at).at(-1)
+      .sort((a, b) => b.at - a.at)
+    for (const one of written) {
+      // A push can have been refused, or come after this repair took the head.
+      const shared = await git(admitted.repository!, ['merge-base', one.commit, admitted.base!.commit]).catch(() => '')
+      if (shared.trim() === one.commit) return one
+    }
+    return undefined
   }
 
   /** What a review reads: the pull request the Host recorded for a Work, open now, its head and merge base as the remote has them, and the evidence. */

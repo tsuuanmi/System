@@ -321,7 +321,7 @@ function readQuota(stdout: string): Quota | undefined {
   return found
 }
 
-/** `stream-json` prints one `result` per turn, so a follow-up turn adds one; usage is summed over all of them. */
+/** `stream-json` prints one `result` per turn, so a follow-up turn adds one. */
 function parse(stdout: string, produces?: WorkerRequest['produces']): Parsed {
   const results: ClaudeResult[] = []
   for (const line of stdout.split('\n')) {
@@ -340,7 +340,8 @@ function parse(stdout: string, produces?: WorkerRequest['produces']): Parsed {
   const last = terminal.is_error === false ? (results.findLast((r) => r.structured_output !== undefined) ?? terminal) : terminal
   // `modelUsage` counts subagents, `usage` does not; use it when every result has it.
   const byModel = results.every((r) => r.modelUsage && Object.keys(r.modelUsage).length > 0)
-  const usage = totalUsage(results, byModel)
+  // Each `modelUsage` counts the whole session so far, so the last one is the total.
+  const usage = totalUsage(byModel ? [terminal] : results, byModel)
   const base = { ...(usage ? { usage } : {}), ...(quota ? { quota } : {}) }
   if (last.is_error !== false) {
     const apiStatus = typeof last.api_error_status === 'number' ? { apiStatus: last.api_error_status } : {}
@@ -417,7 +418,7 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
     capabilities,
     ...(account?.standby === undefined ? {} : { standby: account.standby }),
     run(request) {
-      return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => turnOf(config, deps, turn, account) })
+      return runAttempt({ request, root: config.root, timeoutMs: config.timeoutMinutes * 60_000, turn: (turn) => goOnOrStart(config, deps, turn, account) })
     },
     ...(account ? { quota: (signal: AbortSignal) => quotaOf(config, deps, account, signal) } : {}),
   })
@@ -473,21 +474,40 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime; c
   }
 }
 
+/**
+ * One turn, in the session of an earlier Attempt when the request names one the CLI still keeps. A session the CLI cannot go
+ * on in costs the Attempt nothing: a run that failed before the Worker did anything, and not for its Account, is started
+ * once more from the Task.
+ */
+async function goOnOrStart(config: Settled, deps: { subprocess: SubprocessRuntime; credentials?: Credentials }, turn: TurnContext, account?: Signed): Promise<TurnOutcome> {
+  const { continues, ...alone } = turn.request
+  const fresh = { ...turn, request: alone }
+  if (continues === undefined) return turnOf(config, deps, fresh, account)
+  const id = sessionOf(continues.attempt)
+  // Without what the session used before, what this run uses could not be told.
+  const used = usedBy(sessionFile(configDirOf(account), id))
+  if (used === undefined) return turnOf(config, deps, fresh, account)
+  const outcome = await turnOf(config, deps, turn, account, { id, used })
+  const log = outcome.log ?? ''
+  if (outcome.failure === undefined || outcome.unavailable !== undefined || outcome.report !== undefined || turn.signal.aborted || log.includes('"type":"tool_use"')) return outcome
+  const again = await turnOf(config, deps, fresh, account)
+  return { ...again, log: `${log}\n[the session of ${continues.attempt} could not be gone on in: ${outcome.failure}]\n${again.log ?? ''}` }
+}
+
+/** Where the CLI keeps the state of a login. */
+const configDirOf = (account?: Signed) => account?.configDir ?? join(homedir(), '.claude')
+
 async function turnOf(
   config: Settled,
   deps: { subprocess: SubprocessRuntime; credentials?: Credentials },
   { request, worktree, dir, signal }: TurnContext,
   account?: Signed,
+  earlier?: { id: string; used: Usage },
 ): Promise<TurnOutcome> {
-  const configDir = account?.configDir ?? join(homedir(), '.claude')
   const own = sessionOf(request.attempt)
-  const earlier = request.continues && sessionOf(request.continues.attempt)
-  // Without what the session used before, what this run uses could not be told.
-  const before = earlier === undefined ? undefined : usedBy(sessionFile(configDir, earlier))
-  const goesOn = earlier !== undefined && before !== undefined
   // A fork: the session of the earlier Attempt stays as it was. The CLI refuses a session ID it already keeps.
-  const session = [...(goesOn ? ['--resume', earlier, '--fork-session'] : []), ...(sessionFile(configDir, own) ? [] : ['--session-id', own])]
-  const text = prompt(goesOn ? request : { ...request, continues: undefined }, worktree)
+  const session = [...(earlier ? ['--resume', earlier.id, '--fork-session'] : []), ...(sessionFile(configDirOf(account), own) ? [] : ['--session-id', own])]
+  const text = prompt(request, worktree)
   // The token is read for each Attempt, so a token the operator replaced is used by the next one.
   const token = account && (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
   if (account && !token) return { failure: `the credential ${account.tokenRef} of the Account ${account.ref} is not set`, unavailable: 'signed-out', prompt: text }
@@ -541,7 +561,7 @@ async function turnOf(
   const log = handle.stdout()
   const durationMs = Date.now() - started
   const parsed = parse(log, request.produces)
-  const usage: WorkerResult['usage'] = { ...since(before, parsed.usage), durationMs }
+  const usage: WorkerResult['usage'] = { ...since(earlier?.used, parsed.usage), durationMs }
   const kept = { log, prompt: text, usage, ...(model === undefined ? {} : { model }), ...(parsed.report === undefined ? {} : { report: parsed.report }), ...(parsed.quota ? { quota: parsed.quota } : {}) }
   const stderr = handle.stderr().trim()
   const exited = outcome.exitCode !== 0 || outcome.signal !== null

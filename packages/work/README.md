@@ -233,16 +233,16 @@ The passed repair is pushed plainly to the original branch. A moved branch is
 refused and asks for a new repair. Its Task and evidence are posted as one comment,
 identified by the first line `System Host: Work <id>`; retry looks for it first.
 
-A repair goes back to the login that changed the pull request last (the original Work or
-its latest repair that succeeded), when one of its Workers can take the step now: it is
+A repair goes back to the login that changed the pull request last (by the original Work or
+its latest repair whose commit is in the head this one starts from), when one of its Workers can take the step now: it is
 among those that [Routing](#routing) allows and is not busy. It comes before the login
 that runs fewer Attempts, so a pull request has fewer writers and more Accounts may
 [review](#review) it. A repair never waits for that login: any other Worker does it from the Task.
 
 Within 55 minutes of that Attempt, and at the same tier, the request also names the Attempt
 and its commit (`WorkerRequest.continues`), so that a Worker that still holds the session
-goes on in it ([Claude Code](../runtime/README.md#going-on-in-a-session)). Later, or with
-another model, reading the long session again costs more than starting from the Task. No process, Slot or Account is
+goes on in it ([Claude Code](../runtime/README.md#going-on-in-a-session)). Later, or at
+another tier, reading the long session again costs more than starting from the Task. No process, Slot or Account is
 held while the pull request is reviewed. Only the Task reaches the Worker: no comment of
 the pull request is read or passed on.
 

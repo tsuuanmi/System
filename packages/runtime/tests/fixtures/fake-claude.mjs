@@ -6,6 +6,8 @@
  * (argv, environment, prompt, working directory, the settings file it was given), `until` a file the mode `write` waits for, for five minutes at most.
  * `pids` is a file written once the CLI hangs; its name is on the command line of the process the CLI started. `run` is a
  * command run before the mode, whose exit status goes to the file `ran`.
+ * `modelUsages` gives the mode `noop` one result for each, with that `modelUsage`.
+ * `refuseResume` makes it refuse to go on in a session.
  * It prints stream-json events like the real CLI, ending with a `result` event.
  */
 import { spawn, spawnSync } from 'node:child_process'
@@ -42,6 +44,10 @@ if (plan.out) {
   }
   const envFile = process.env.CLAUDE_ENV_FILE ? readFileSync(process.env.CLAUDE_ENV_FILE, 'utf8') : undefined
   writeFileSync(plan.out, JSON.stringify({ argv, env: process.env, prompt, cwd: process.cwd(), entries: readdirSync('.'), git: spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' }).status === 0, settings, envFile }))
+}
+if (plan.refuseResume && argv.includes('--resume')) {
+  process.stderr.write('No conversation found\n')
+  process.exit(1)
 }
 say({ type: 'system', subtype: 'init', mcp_servers: [], plugins: [], tools: ['Bash'] })
 // `rate` is the `rate_limit_info` of the line the real CLI prints in every run.
@@ -93,7 +99,7 @@ switch (mode) {
     result({ structured_output: { status: 'done', reason: `wrote ${Object.keys(plan.files).join(', ')}` } })
     break
   case 'noop':
-    result({ structured_output: { status: plan.status ?? 'done', reason: 'nothing to change' } })
+    for (const modelUsage of plan.modelUsages ?? [undefined]) result({ structured_output: { status: plan.status ?? 'done', reason: 'nothing to change' }, modelUsage })
     break
   case 'blocked':
     writeFileSync('half.txt', 'half done\n')
