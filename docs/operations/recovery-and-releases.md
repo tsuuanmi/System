@@ -188,7 +188,8 @@ Steps, with `<...>` for what differs between machines:
    pnpm --silent host scratch --accounts <ref> --works <n>
    ```
 
-   It prints the `home` and the `repository` it made; ask it with
+   It prints the `home`, the `repository` and the directory of its Attempts,
+   `attempts`, that it made; ask it with
    `SYSTEM_HOME=<home> pnpm --silent system ...`. The installed Host is not
    touched. What the scratch Host takes from the installed settings, and what it
    leaves out, is in the [host package](../../packages/host/README.md#a-scratch-host).
@@ -220,8 +221,9 @@ Steps, with `<...>` for what differs between machines:
    three minutes.
 5. **Afterwards.** Stop the scratch Host with Ctrl-C, or SIGTERM to the `pid` it
    printed: it removes its home, its repository and the directory of its Attempts.
-   After a SIGKILL, delete `system-scratch-*` and `sysa-*` in the system temp
-   directory yourself, once no other scratch Host runs. Look for process
+   One it cannot remove it names on stderr. After a SIGKILL, delete the directory
+   that holds the `home` it printed, `system-scratch-*`, and the one it printed as
+   `attempts`, `sysa-*`, yourself. Look for process
    scopes the run left behind:
    `systemctl --user list-units --all 'dsh-subprocess-*'`.
 6. **Update path.** When the update path changed, try `system update` and the
