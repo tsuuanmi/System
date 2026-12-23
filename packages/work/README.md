@@ -367,8 +367,9 @@ candidate, once, as described above.
 
 A stored record that does not fit its schema stops the `work` row from starting, so what a
 Worker or the Check runner returns is checked before its outcome is queued. Of a Worker's result
-and of its `quota` answer, the fields of the port's type are read once, a getter of a class like
-any value; what is checked and used is their JSON form, which is what the store writes.
+and of its `quota` answer, only the fields of the port's type are read by name, once, a getter of a
+class like any value; a part of them, such as `change` or `usage`, is not read field by field but
+taken whole in its JSON form, which is what is checked, used and written to the store.
 
 - A `usage` or `quota` that does not fit is left out whole, also a `quota` asked of the Worker
   between Attempts. One line on stderr names the Attempt (or the Worker) and the field, and the

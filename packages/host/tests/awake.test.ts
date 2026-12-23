@@ -22,12 +22,13 @@ function machine(t: TestContext, platform: string, script = STAND_IN) {
   const home = mkdtempSync(join(tmpdir(), 'system-awake-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   const caffeinate = join(home, 'caffeinate')
+  const log = `${caffeinate}.log`
   writeFileSync(caffeinate, script, { mode: 0o755 })
   const { SYSTEM_HOME: _system, DSH_HOME: _dsh, ...rest } = process.env
   const env = { ...rest, SYSTEM_HOME: home, FAKE_PLATFORM: platform, FAKE_CAFFEINATE: caffeinate }
   // Only whole lines: the shell creates the log before it writes the line.
-  const started = () => (existsSync(`${caffeinate}.log`) ? readFileSync(`${caffeinate}.log`, 'utf8').split('\n').slice(0, -1) : [])
-  return { home, caffeinate, env, started }
+  const started = () => (existsSync(log) ? readFileSync(log, 'utf8').split('\n').slice(0, -1) : [])
+  return { home, caffeinate, log, env, started }
 }
 
 async function until(holds: () => boolean, what: string): Promise<void> {
@@ -84,7 +85,7 @@ test('a caffeinate that ends early or cannot be started is told once, and the Ho
 test('nothing starts caffeinate on Linux, nor does another command than serve on macOS', { timeout: 300_000 }, async (t) => {
   const linux = machine(t, 'linux')
   assert.equal(await (await serve(t, linux.env)).stop(), 0)
-  assert.deepEqual(linux.started(), [])
+  assert.equal(existsSync(linux.log), false, 'no caffeinate log on Linux')
 
   const mac = machine(t, 'darwin')
   for (const command of ['check', 'unit']) {
@@ -94,5 +95,5 @@ test('nothing starts caffeinate on Linux, nor does another command than serve on
   writeFileSync(join(mac.home, 'cordis.patch.yml'), JSON.stringify([{ id: 'codex', config: { accounts: [{ ref: 'codex/1' }] } }]))
   const scratch = await serve(t, mac.env, ['scratch', '--accounts', 'codex/1'])
   assert.equal(await scratch.stop(), 0)
-  assert.deepEqual(mac.started(), [])
+  assert.equal(existsSync(mac.log), false, 'no caffeinate log for the commands other than serve')
 })
