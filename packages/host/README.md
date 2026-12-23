@@ -18,12 +18,13 @@ only the plugins the Profile names are installed.
 | `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit`, `update`, `backup` and `scratch`. |
 | `src/index.ts` | The readiness report: the state of every row the Loader mounted. |
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
-| `src/unit.ts` | The systemd user unit that `host unit` prints. |
+| `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
+| `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
 | `src/lock.ts` | The locks of a home, `Host` (one Host per home), `Host update` (one update per home) and `Host backup` (one backup of a home, and into a destination), held by the kernel and released when the process dies. Linux only. |
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
 | `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
 | `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
-| `tests/` | `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `readiness.test.ts` covers the report alone; `work.test.ts` is the whole path of a Work through a real `host serve`, and `host backup` on its home. |
+| `tests/` | `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `service.test.ts` drives launchd's side of an update through stand-in commands and a clock; `readiness.test.ts` covers the report alone; `work.test.ts` is the whole path of a Work through a real `host serve`, and `host backup` on its home. |
 
 ## Rows
 
@@ -54,7 +55,7 @@ decided in [Component Boundaries](../../docs/architecture/component-boundaries.m
 ```sh
 pnpm host check    # boot, print every row's state as JSON, exit
 pnpm host serve    # boot and serve clients until SIGTERM or SIGINT
-pnpm host unit    # print the systemd user unit that runs serve from this checkout or install
+pnpm host unit    # print the systemd user unit (macOS: launchd property list) that runs serve from this checkout or install
 pnpm host update [--to <rev>]    # install origin/main (or <rev>) in the Host home and switch to it
 pnpm host backup [--to <directory>] [--keep <n>]    # copy what the Host knows out of its home
 pnpm host scratch --accounts <ref>[,<ref>...] [--works <n>]    # serve this code on a temporary home and repository
@@ -72,7 +73,7 @@ with and the `PATH` of the shell that asked, and boots nothing. Run from a relea
 of [the install](#the-install) the unit serves whatever `current` names; run from
 a checkout it serves that checkout. [Install the Host](../../docs/operations/setup.md#install-the-host)
 says how to install it, and [Update and go back](../../docs/operations/setup.md#update-and-go-back)
-how `update` is used.
+how `update` is used. On macOS it prints a [property list](#under-launchd-on-macos) instead.
 
 A row is `mounted`, `disabled` or `not mounted`. The Host is ready when no enabled
 row is `not mounted`. `check` writes only the report to stdout; pnpm adds its own
@@ -242,6 +243,35 @@ else (the store, the attachments and `accounts/` are never read or changed):
 
 It prints `{"release": "<commit>", "previous": "<commit>" | null, "restarted": true | false}`
 on success; progress and errors go to stderr. The update never writes a unit file.
+
+### Under launchd on macOS
+
+The steps above name systemd, which keeps the Host on Linux. On macOS `host unit`
+and `host update` speak to launchd instead, and differ only as follows. Neither
+installs anything or asks for root.
+
+`host unit` prints a LaunchDaemon for `/Library/LaunchDaemons`, because a
+LaunchAgent starts only when the person logs in. Its `Label` is `system-host`,
+its `UserName` is who ran the command, its `PATH` and `SYSTEM_HOME` are those of
+the unit, and it has `RunAtLoad`, `KeepAlive`, `ExitTimeOut` 30 and
+`ThrottleInterval` 5. Output goes to `logs/host.out.log` and `logs/host.err.log`
+in the Host home; make the `logs` directory before the job is loaded.
+
+| Step of `update` | Under launchd |
+| --- | --- |
+| Main process | `launchctl print system/system-host`, of which only the `pid = <n>` line is read; Apple does not promise that output. When the command fails or prints no such line, the answer is unknown, never "no process": the update exits 1 before it waits or switches, changes nothing and quotes what `launchctl` said. So an update of a Host that runs from a release needs the job loaded and running. |
+| Restart | No root, so no `launchctl` restart: the update sends SIGTERM to the Host, a process of its own user, waits for it to end (SIGKILL after 30 s), and launchd starts it again because of `KeepAlive`. |
+| A release that exits at start | launchd shows no main process between its tries, so the update gives up after the 60 s and then goes back. |
+
+launchd cannot except single exit statuses from `KeepAlive`, as the unit does for
+2 (usage) and 3 (another Host serves the home). After either, launchd starts the
+job again every 5 seconds for as long as it is loaded: `logs/host.err.log` gains
+the same usage text, or `host: a Host is already running on ...`, each time, and
+`launchctl print system/system-host` shows the job without a lasting `pid`. It
+ends when the cause is removed (the other Host is stopped, or the property list
+is corrected) or the job is unloaded with `sudo launchctl bootout
+system/system-host`. A Host that the job keeps is stopped the same way: after a
+plain SIGTERM it is started again.
 
 For a workspace with an explicit pull request destination, the Host publishes a
 passed candidate after recording the Work's final result. `work.publish` retries

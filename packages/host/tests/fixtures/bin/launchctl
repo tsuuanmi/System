@@ -1,0 +1,36 @@
+#!/usr/bin/env node
+// Stands in for launchd and `launchctl` with the job `system-host`, KeepAlive on. Every call is recorded in `launchctl.log`
+// in the home. Only `print` answers: asking the system domain to change a job needs root. The job's process is the pid in
+// `host.pid`; when it has ended, the next `print` starts the release `current` names and, as for a job launchd has not
+// started yet, shows no pid line. While the file `no-job` is in the home, `print` fails as it does for a job that is not
+// loaded; while `no-pid` is, the job is loaded and never runs.
+import { spawn } from 'node:child_process'
+import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
+
+const home = process.env.SYSTEM_HOME
+const call = process.argv.slice(2).join(' ')
+appendFileSync(`${home}/launchctl.log`, `${call}\n`)
+if (call !== 'print system/system-host') {
+  console.error('Operation not permitted')
+  process.exit(1)
+}
+if (existsSync(`${home}/no-job`)) {
+  console.error('Could not find service "system-host" in domain for system')
+  process.exit(113)
+}
+const alive = (pid) => {
+  try { process.kill(pid, 0); return true } catch { return false }
+}
+let pid = 0
+try { pid = Number(readFileSync(`${home}/host.pid`, 'utf8')) } catch {}
+const running = !existsSync(`${home}/no-pid`) && pid > 0 && alive(pid)
+console.log(`system/system-host = {
+\tactive count = ${running ? 1 : 0}
+\ttype = LaunchDaemon
+\tstate = ${running ? 'running' : 'not running'}
+${running ? `\tpid = ${pid}\n` : ''}}`)
+if (!running && !existsSync(`${home}/no-pid`)) {
+  const child = spawn(process.execPath, [`${home}/current/packages/host/bin/host.ts`, 'serve'], { detached: true, stdio: 'ignore' })
+  child.unref()
+  writeFileSync(`${home}/host.pid`, String(child.pid))
+}

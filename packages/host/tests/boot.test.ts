@@ -4,8 +4,8 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 
@@ -96,7 +96,7 @@ test('without a command the Host prints its usage and exits 2', (t) => {
 })
 
 /** The operator's own layer over the Profile: `cordis.patch.yml` in the Host home. */
-test('unit prints a systemd user unit that serves from this checkout with this Node, and boots nothing', (t) => {
+test('unit prints a systemd user unit that serves from this checkout with this Node, and boots nothing', { skip: process.platform === 'darwin' && 'Linux: on macOS `unit` prints a launchd property list' }, (t) => {
   const home = scratch(t)
   const node = resolve(process.execPath, '..')
   const result = host(['unit'], { SYSTEM_HOME: home, PATH: `/opt/a/bin:/usr/bin::/opt/a/bin:${node}` })
@@ -114,6 +114,45 @@ test('unit prints a systemd user unit that serves from this checkout with this N
   assert.equal(own.status, 0, own.stderr)
   assert.doesNotMatch(own.stdout, /SYSTEM_HOME/, 'the default Host home needs no line')
   assert.deepEqual(readdirSync(home), [])
+})
+
+/** What a real XML parser reads in a property list: Python's, which takes it through expat. */
+function plist(text: string): unknown {
+  const run = spawnSync('python3', ['-I', '-c', 'import json, plistlib, sys; print(json.dumps(plistlib.loads(sys.stdin.buffer.read())))'], { input: text, encoding: 'utf8', timeout: 60_000 })
+  assert.equal(run.status, 0, run.stderr)
+  return JSON.parse(run.stdout)
+}
+
+test('unit prints on macOS a launchd property list whose strings are read back as they were, and boots nothing', (t) => {
+  const dir = scratch(t)
+  const home = join(dir, `a home & "its" 'logs' <here>`)
+  mkdirSync(home)
+  const node = resolve(process.execPath, '..')
+  const odd = `/opt/a b/&amp;/"q"/'s'/<bin>`
+  // The platform is what the launcher is given; on macOS this changes nothing.
+  const asMac = `data:text/javascript,Object.defineProperty(process,'platform',{value:'darwin'})`
+  const run = spawnSync(process.execPath, ['--import', asMac, launcher, 'unit'], { env: { ...process.env, SYSTEM_HOME: home, PATH: `${odd}:/usr/bin::${odd}:${node}` }, encoding: 'utf8', timeout: 120_000 })
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(plist(run.stdout), {
+    Label: 'system-host',
+    UserName: userInfo().username,
+    ProgramArguments: [process.execPath, launcher, 'serve'],
+    EnvironmentVariables: { PATH: `${node}:${odd}:/usr/bin`, SYSTEM_HOME: home },
+    RunAtLoad: true,
+    KeepAlive: true,
+    ExitTimeOut: 30,
+    ThrottleInterval: 5,
+    StandardOutPath: join(home, 'logs', 'host.out.log'),
+    StandardErrorPath: join(home, 'logs', 'host.err.log'),
+  })
+  assert.deepEqual(readdirSync(home), [], 'printing it boots nothing and writes nothing')
+
+  // The default Host home needs no variable, and its logs are still named in full.
+  const { SYSTEM_HOME: _system, ...rest } = process.env
+  const own = spawnSync(process.execPath, ['--import', asMac, launcher, 'unit'], { env: { ...rest, HOME: dir }, encoding: 'utf8', timeout: 120_000 })
+  const read = plist(own.stdout) as { EnvironmentVariables: object; StandardOutPath: string }
+  assert.deepEqual(Object.keys(read.EnvironmentVariables), ['PATH'])
+  assert.equal(read.StandardOutPath, join(dir, '.system', 'logs', 'host.out.log'))
 })
 
 function overrides(home: string, text: string): string {

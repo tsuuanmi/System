@@ -3,11 +3,12 @@
  * The Host launcher. It boots the Profile, the Cordis configuration file beside this package, in this process: DSH's boot
  * library starts Cordis, mounts the Loader on the file and waits for the rows. `check` reports the rows and exits;
  * `serve` keeps the Host running and answers clients on a socket in the Host home. `unit`, `update` and `backup` boot
- * nothing in this process: `unit` prints the systemd unit that runs `serve`, `update` installs a release into the Host
+ * nothing in this process: `unit` prints the systemd unit (on macOS the launchd property list) that runs `serve`, `update` installs a release into the Host
  * home and switches the Host to it, and `backup` copies what the Host knows out of the home. `scratch` serves like
  * `serve`, on a temporary home and repository it removes when it stops.
  */
 import { mkdirSync, realpathSync } from 'node:fs'
+import { userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { boot, loadOptionalPatches } from '@deepseek-ai/dsh-app-boot'
@@ -21,7 +22,7 @@ import { acquireLock, LockHeld } from '../src/lock.ts'
 import { unitLauncher, update, UpdateFailed } from '../src/release.ts'
 import { limitWorks, prepareScratch, ScratchRefused, type Scratch } from '../src/scratch.ts'
 import { followSettings } from '../src/settings.ts'
-import { unitText } from '../src/unit.ts'
+import { plistText, unitText } from '../src/unit.ts'
 
 const NAME = 'host'
 const USAGE = `usage: host check    boot the Profile, print the state of every row as JSON, and exit
@@ -75,7 +76,8 @@ if (command === 'unit') {
   const real = (() => { try { return realpathSync(canonical) } catch { return canonical } })()
   const launcher = unitLauncher(real, ROOT, import.meta.filename)
   // The default Host home needs no line.
-  process.stdout.write(unitText({ node: process.execPath, launcher, path: process.env.PATH ?? '', ...(process.env.SYSTEM_HOME ? { home: canonical } : {}) }))
+  const input = { node: process.execPath, launcher, path: process.env.PATH ?? '', ...(process.env.SYSTEM_HOME ? { home: canonical } : {}) }
+  process.stdout.write(process.platform === 'darwin' ? plistText({ ...input, user: userInfo().username, logs: join(canonical, 'logs') }) : unitText(input))
   process.exit(0)
 }
 if (command === 'update') {
