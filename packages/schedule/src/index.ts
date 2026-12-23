@@ -1,14 +1,13 @@
 /** Schedules declared in the Host's settings. */
-import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, readdirSync, renameSync, writeFileSync } from 'node:fs'
 import { basename, dirname, join } from 'node:path'
-import { promisify } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import { parse } from 'yaml'
 import { ApiError, operations, type Params, type Result } from '@system/api'
 import { hostHome } from '@system/api/socket'
 import { reportsRefusal, workIdOf, type WorkService } from '@system/work'
+import { machineCalendar, type Calendar } from './calendar.ts'
 
 interface Declaration {
   name: string
@@ -23,8 +22,7 @@ interface Io {
   home: string
   work: Pick<WorkService, 'submit' | 'show'>
   now(): number
-  /** What systemd says of `at`: its next time, or with `list` the first `count` times after `after`. */
-  calendar(at: string, list?: { after: string; count: number }): Promise<string>
+  calendar: Calendar
 }
 const isMap = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 
@@ -566,9 +564,12 @@ export function createSchedules(raw: unknown, io: Io): ScheduleService {
 }
 
 /** Read only systemd's UTC times, never the machine's local abbreviation. */
-function parseTimes(output: string): string[] {
+export function parseTimes(output: string): string[] {
   if (/Failed to parse calendar specification/.test(output)) throw new Error(output.trim())
-  const found = [...output.matchAll(/(?:Next elapse:|Iter\. #\d+:|\(in UTC\):)\s+\w+ (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) UTC(?:\s|$)/g)]
+  // Where the zone is UTC, systemd prints no `(in UTC):` line and names the zone UTC or GMT. London in winter ends its
+  // local lines in GMT too, so an `(in UTC):` line leaves only such lines to count.
+  const label = output.includes('(in UTC):') ? String.raw`\(in UTC\):` : String.raw`Next elapse:|Iter(?:\.|ation) #\d+:`
+  const found = [...output.matchAll(new RegExp(String.raw`(?:${label})\s+\w+ (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}:\d{2}) (?:UTC|GMT)(?:\s|$)`, 'g'))]
   if (!found.length && !/Next elapse:\s*never/.test(output)) throw new Error('systemd-analyze calendar gave no next UTC time')
   return found.map(([, date, clock]) => {
     const time = new Date(`${date}T${clock}Z`)
@@ -591,19 +592,8 @@ declare module '@deepseek-ai/cordis' {
 }
 
 export function apply(ctx: Context, config: unknown): void {
-  const execute = promisify(execFile)
   const service = createSchedules(config ?? { schedules: [] }, {
-    home: hostHome(), work: ctx.work, now: Date.now,
-    async calendar(at, list) {
-      const range = list ? [`--base-time=${list.after.slice(0, 19).replace('T', ' ')} UTC`, `--iterations=${list.count}`] : []
-      try {
-        const { stdout } = await execute('systemd-analyze', ['calendar', ...range, at], { env: { ...process.env, LC_ALL: 'C', SYSTEMD_LOG_COLOR: '0' }, timeout: 10_000, maxBuffer: 1024 * 1024 })
-        return stdout
-      } catch (error) {
-        const failure = error as Error & { stderr?: string }
-        throw new Error(`systemd-analyze calendar: ${failure.stderr?.trim() || failure.message}`)
-      }
-    },
+    home: hostHome(), work: ctx.work, now: Date.now, calendar: machineCalendar(process.platform, Date.now),
   })
   ctx.provide('schedule', service)
   ctx.effect(() => () => service.stop(), 'Schedules')
