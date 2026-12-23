@@ -10,7 +10,7 @@ import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolveWritable, runAttempt, settleIn, SOCKET_DIRECTORIES, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolved, resolveWritable, runAttempt, sandboxSetting, settleIn, SOCKET_DIRECTORIES, spawn, within, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -33,6 +33,8 @@ const accountSchema = z
     maxConcurrentAttempts: z.number().int().min(1).optional(),
     /** The steps this Account may take. */
     capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
+    /** The steps it takes only when no regular Worker is left for them. */
+    standby: z.array(z.string().min(1)).min(1).optional(),
   })
   .strict()
 
@@ -45,7 +47,7 @@ const configSchema = z
     /** Where Attempt directories go. */
     root: absolute.default(join(tmpdir(), 'system-attempts')),
     /** The CLI's own sandbox. Off in the Development phase (ADR-0009): `danger-full-access`; true: `workspace-write`. */
-    sandbox: z.boolean().default(false),
+    sandbox: sandboxSetting,
     /** Paths the Worker's commands may write besides the worktree, for example a package manager's store. */
     allowWrite: z.array(absolute).default([]),
     /** The Worker's commands may open Unix sockets and loopback ports, in a network of their own. The directories that hold the machine's sockets are hidden, `/tmp` too. */
@@ -110,6 +112,11 @@ const toml = (value: string | string[]) => JSON.stringify(value)
  * `allowLocalSockets` selects a permission profile instead: the CLI's proxy, which gives commands a network of their own and,
  * with no domain allowed, reaches nothing; every Unix socket; and the directories that hold the machine's sockets hidden. A
  * sandbox mode (`-s`) would win over a profile, so it is left out there.
+ *
+ * The CLI covers a denied directory with an empty read-only one, in which it cannot make the place for another: with a denied
+ * path inside a denied one, or one that is a symlink, no command starts. So denied paths are resolved, and one inside another
+ * is left out, unless a writable path between them opens it again: there the CLI can deny it, and must. A path both denied
+ * and writable is denied.
  */
 function sandboxArgs(config: Settled, home: string): string[] {
   if (!config.sandbox) return ['-s', 'danger-full-access']
@@ -119,9 +126,13 @@ function sandboxArgs(config: Settled, home: string): string[] {
     const roots = writable.length === 0 ? [] : ['-c', `sandbox_workspace_write.writable_roots=${toml(writable)}`]
     return ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false', ...roots, ...env]
   }
-  const hidden = [...hostHomes(), home, ...SOCKET_DIRECTORIES]
-  const denied = [':slash_tmp', ...hidden, ...listeningDirectories(['/tmp', ...hidden], writable)]
-  const paths = new Map([...denied.map((path) => [path, 'deny'] as const), ...writable.map((path) => [path, 'write'] as const)])
+  const tmp = resolved('/tmp')
+  const hidden = [tmp, ...[...hostHomes(), home, ...SOCKET_DIRECTORIES].map(resolved)]
+  const denied = [...hidden, ...listeningDirectories(hidden, writable)]
+  const opened = writable.filter((path) => !denied.includes(path))
+  const covers = (outer: string, path: string) => outer !== path && within(path, outer) && !opened.some((open) => within(path, open) && within(open, outer))
+  const named = denied.filter((path) => !denied.some((outer) => covers(outer, path)))
+  const paths = new Map([...named.map((path) => [path === tmp ? ':slash_tmp' : path, 'deny'] as const), ...opened.map((path) => [path, 'write'] as const)])
   const filesystem = [...paths].map(([path, access]) => `${toml(path)}=${toml(access)}`).join(',')
   return [
     '-c', 'default_permissions="system"',
@@ -165,6 +176,10 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
   const refs = config.accounts.map((account) => account.ref)
   const twice = refs.find((ref, index) => refs.indexOf(ref) !== index)
   if (twice !== undefined) throw new Error(`the config of the codex row lists the Account ${twice} twice`)
+  for (const { ref, capabilities, standby } of config.accounts) {
+    const both = standby?.find((capability) => capabilities.includes(capability))
+    if (both !== undefined) throw new Error(`the config of the codex row: the Account ${ref} names ${both} in both capabilities and standby`)
+  }
   return config.accounts.map((account) => {
     const given = account.home ?? account.ref
     const dir = isAbsolute(given) ? given : join(hostHome(), 'accounts', given)
@@ -195,6 +210,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
         } catch { return [] }
       },
       capabilities: [...account.capabilities, ...tiers],
+      ...(account.standby === undefined ? {} : { standby: account.standby }),
       run(request) {
         mkdirSync(config.root, { recursive: true, mode: 0o700 })
         const root = realpathSync(config.root)

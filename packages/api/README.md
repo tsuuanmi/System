@@ -10,6 +10,7 @@ generated from this table, so the two always offer the same operations. Built on
 
 | Operation | Changes state | What it does |
 | --- | --- | --- |
+| `status` | No | How System is doing, in one compact answer: the Host and its release, what runs and what it waits for, what ended in the last `hours` (24 by default, at most 168) and why Works failed, the Accounts, the Schedules in trouble, the open pull requests, and what waits for the operator. See [the status](#the-status). |
 | `host.status` | No | Whether the Host is ready, the rows its Profile mounted, how many Works it holds, and its Schedules with next times, last Work status, retry flag, reason and optional trouble list, plus `settings.pendingRestart` for row edits awaiting a restart and `settings.reason` for a refused settings edit. |
 | `work.submit` | Yes | Admits a Work: `task` (an object matching its Workflow), `workflow` (`development` by default, or `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering`), `tier` (`economy`, `standard` or `frontier`), `reports` (how many reports a `research` asks for), `key`. Development requires `repository`, with optional `ref` (default `HEAD`); its receipt names the exact base. Investigate and engineering also require an approved `repository`, pin `ref` (default `HEAD`) and read its files, with the tree shown as `source` and no base in its receipt. Research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest checks a report given in its Task against its sources. Brainstorm, research, attest and sort refuse `repository` and `ref`, accept an optional approved workspace name as `project` for its Memory, and have no base in their receipts; a `research` Task with `round` needs that `project`, and the Host posts its result on the round's pull request. The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved. |
 | `work.show` | No | One Work by its ID: status, the tier it was submitted with, what it waits for, its steps and Attempts (including each change Attempt’s criterion `report`), its Project name when pinned, the candidate or text `result`, the Check result, the integration and the events. A prose Work has no repository, base, candidate or Check Verdict; an investigate Work shows the tree it reads as `source`; each Attempt names its text Artifact as `output`, and the last step's output is the Work's `result`, with `integration.state: none`. |
@@ -35,6 +36,7 @@ These rules hold for every operation, through either route.
 | | MCP | Command line |
 | --- | --- | --- |
 | Operation `work.show` | the tool `work_show` | `system work show` or `system work.show` |
+| Operation `status` | the tool `status` | `system status` |
 | Parameter `maxBytes` | the argument `maxBytes` | the flag `--maxBytes <value>` |
 
 The command line converts a value to a number when the schema says so, reads an
@@ -85,12 +87,50 @@ most the first 200 characters, and is absent only when the Task cannot be read o
 parsed. In code, `everyWork` follows the pages for a
 caller that needs every Work.
 
+### The status
+
+`status` is what a Coordinator calls first when the operator asks how System is
+doing. Every list in it is `items` and `omitted`, the number left out.
+
+| Part | What it gives | Most items |
+| --- | --- | --- |
+| `host` | `ready`, the `release` (the commit of a release of the install, else the path the code runs from), `slots`, `unconfirmed` Attempts, rows `notMounted`, and the `settings` that wait for a restart or were refused. | 10 of each |
+| `running` | The running Works, oldest first, each with `waiting`. A Work whose result is still being published is here and says so, as `host.status` counts it. | 12 |
+| `ended` | Counts of the Works that ended since `since`, each counted once as `succeeded`, `failed` or [`notPublished`](#not-published): `submitted` by a Coordinator, and of `schedules` (their key starts with `schedule/`). `failures` groups the failed and the not published ones of both by class and reason, the largest group first; `<work>`, `<commit>`, `<time>`, `<number>` and `<Workers>` (the list after "no Worker is left for ...:") stand where the reasons of a group differ only in those. `latest` holds the last ones a Coordinator submitted, with the pull request (for a review, the one it read) or the result's Artifact. | 10 groups with 3 Work IDs each; 10 latest |
+| `accounts` | The Accounts a Provider limits, those that need attention first: `state` and `until` as in `worker.list`, `used` (the percent of each quota window that has not reset) and `signedOutSince`. The built-in programs are not listed. | 15 |
+| `schedules` | How many there are, and those with a reason or trouble. | 10 |
+| `pullRequests` | For each repository a workspace names as its destination, the `open` pull requests with `checks` (`passed`, `failing`, `pending` or `none`), or `unknown` with the reason. Of a check that was run again the last attempt counts, one that has not finished first. Where its workflow ran more than once for the head, each run counts, except a cancelled one that a later one replaced. | 5 repositories; 15 pull requests in all, shared equally |
+| `operator` | What waits for the operator: signed-out Accounts, refused `settings`, and `asked`, the text under `## Asked of the operator` up to the next heading outside a fenced block, in each Project's [`HANDOFF.md`](../../docs/operations/coordinator-notes.md#the-notes) with the time the file changed. Without that heading or file, or when it cannot be read, `unknown` says that the notes do not tell; `unknown` beside `items` says why the directories of notes could not be listed. | 15 Accounts; 8 Projects, 1,500 bytes each and 4,500 in all, shared equally |
+
+- <a id="not-published"></a>**`notPublished`**: the Work succeeded and its last
+  publication attempt failed, a review whose comment was not posted among them. It
+  has the status `not-published` with the `reason` in `latest`, the class
+  `not-published` in `failures`, and counts from the time of that attempt.
+- **`signedOutSince`** is when an Attempt or a quota probe first found the Account
+  signed out after the last one that succeeded; a probe succeeds when it gives a
+  reading. The state `signed-out` of `worker.list` expires; this stays until one
+  succeeds, so it also stays for a while after the operator signed in. What a probe
+  found is only in the memory of the Host: a restart loses it. An Account a probe
+  found signed out is then named once a probe or an Attempt finds it so again, and one
+  that only a probe found signed in again is named until an Attempt succeeds.
+- **The git host** is asked once for each repository, for its newest 101 open pull
+  requests, and has 10 seconds. With 101 more may be open: `atLeast` then says that
+  `omitted` is a lower bound. A failure leaves every other part as it is.
+- **Texts** are cut, in bytes of UTF-8, of which a Vietnamese letter takes up to
+  three: a title at 120, a reason at 200, and at 120 in `latest`, whose group in
+  `failures` has the longer one. An email in one is shown as `[email]`, and a busy
+  Account by its name, not its login.
+- **The size.** These bounds keep the answer, as the command line prints it, under
+  48 KB with every list full of long Vietnamese texts and every field filled
+  (`packages/host/tests/status.test.ts`).
+- It stores nothing, and asks no Account and no website.
+
 ## What is here
 
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params, signal?)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
-| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A handler’s abort signal ends when its connection closes or the server stops. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
+| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
 In code an error is an `ApiError` with one of the [codes](#errors); the transport
 raises `not_connected` and `not_answering`.

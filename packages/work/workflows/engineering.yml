@@ -1,7 +1,7 @@
-# Whether a running system keeps the limits written for it in a case, cases/<id>.yml of the repository at the pinned
-# commit. Programs measure, inject the faults and give the verdict on each limit; one Worker explains.
+# Whether a running system keeps the limits written for it in a case, a file <directories>/cases/<id>.yml or cases/<id>.yml
+# of the repository at the pinned commit. Programs measure, inject the faults and give the verdict on each limit; one Worker explains.
 id: engineering
-version: 1
+version: 2
 task:
   title: { kind: line, required: true }
   case: { kind: line, required: true }
@@ -28,7 +28,7 @@ steps:
     repository: read
     reads: [measure, faults]
     instructions: |
-      Explain whether the system of the case keeps the limits written for it. The case is the file cases/<case>.yml of your checkout, with <case> from the Task.
+      Explain whether the system of the case keeps the limits written for it. The case is a file of your checkout, named by `case` of the Task: a `case` with a `/` is the path of the file, and any other is the file cases/<case>.yml.
       The text of step measure is what the case's measure command printed about the running system from `since` to `until`; the text of step faults is what its faults command printed about a scratch system in which it injected faults. `results` holds the value and source of each limit, or why it is unknown.
       For each limit of the case: give the number and where it was read, explain its cause from the outputs and the files of your checkout, and name the risk that remains, also when the limit is kept.
       For a limit that was not measured, say why and what would measure it. Never estimate a number.

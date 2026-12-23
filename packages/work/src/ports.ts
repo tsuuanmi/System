@@ -146,8 +146,8 @@ export interface CheckResult {
  * for example when the containment is not available: that is no Verdict, and the controller fails the Attempt.
  */
 export interface Checker {
-  /** End processes left by an earlier Host; true only when none remain. */
-  settle?(attempt: string): Promise<boolean>
+  /** End processes left by an earlier Host; true only when none remain. `repository` is the one the Work records, for a port that also removes a checkout. */
+  settle?(attempt: string, repository?: string): Promise<boolean>
   run(request: CheckRequest): Promise<CheckResult>
 }
 

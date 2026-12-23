@@ -15,8 +15,10 @@ export class ScratchRefused extends Error {}
 export interface Scratch {
   home: string
   repository: string
+  /** The root of the Attempts, beside the home: the one thing that ties it to this Host once the Host is gone. */
+  attempts: string
   patches: Patches
-  /** Deletes the home, the repository and the Attempts' worktrees. The link to the logins goes, the logins stay. */
+  /** Deletes the home, the repository and the Attempts' worktrees. The link to the logins goes, the logins stay. It never throws: stderr names what stays. */
   remove(): void
 }
 
@@ -37,8 +39,19 @@ export async function prepareScratch(installed: string, profile: string, account
   if (missing.length > 0) throw new ScratchRefused(`the settings list no Account ${missing.join(', ')}; they list ${refs.join(', ') || 'none'}`)
 
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'system-scratch-')))
-  const remove = () => rmSync(base, { recursive: true, force: true })
+  let root: string | undefined
+  const remove = () => {
+    for (const directory of root === undefined ? [base] : [base, root]) {
+      try {
+        rmSync(directory, { recursive: true, force: true })
+      } catch (error) {
+        process.stderr.write(`host scratch: removing ${directory}: ${error instanceof Error ? error.message : String(error)}\n`)
+      }
+    }
+  }
   try {
+    // Beside the base and with a short name: the sandbox of Claude Code takes only a short path here (runtime README).
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'sysa-')))
     const home = join(base, 'home')
     const repository = join(base, 'repository')
     mkdirSync(home, { mode: 0o700 })
@@ -59,12 +72,12 @@ export async function prepareScratch(installed: string, profile: string, account
       // Disabled, not emptied: a Claude Code row without Accounts runs on the operator's own login.
       if (kept.length === 0) overrides.push({ id, disabled: true })
       else {
-        const config = { ...configOf(id), accounts: kept, ...(RUNTIMES.includes(id) ? { root: join(base, 'attempts') } : {}) }
+        const config = { ...configOf(id), accounts: kept, ...(RUNTIMES.includes(id) ? { root } : {}) }
         // The Runtime refuses its Workers the home it serves; the installed one needs saying.
         overrides.push({ id, config: id === 'claude-code' ? { ...config, denyRead: [...((configOf(id).denyRead as string[] | undefined) ?? []), installed] } : config })
       }
     }
-    return { home, repository, patches: [...settings, ...overrides], remove }
+    return { home, repository, attempts: root, patches: [...settings, ...overrides], remove }
   } catch (error) {
     remove()
     throw error

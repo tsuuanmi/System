@@ -105,7 +105,7 @@ const admitted = z
     return present === 0 || present === 3
   }, 'repository, base and check must be present together or absent together')
 
-const laterEvent = z.discriminatedUnion('type', [
+export const laterEvent = z.discriminatedUnion('type', [
   publicationAttempt.extend({ type: z.literal('published'), repository: z.string().optional() }).strict(),
   z.object({ type: z.literal('dispatched'), at, step: id, attempt: id, worker: z.string().optional(), login: z.string().optional() }).strict(),
   z

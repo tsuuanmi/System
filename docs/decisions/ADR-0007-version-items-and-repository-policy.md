@@ -2,7 +2,7 @@
 id: ADR-0007
 type: decision
 status: superseded-in-part
-date: 2026-12-20
+date: 2026-12-23
 summary: "Use pinned, immutable Item and repo-config versions with guarded current pointers."
 related: [architecture/system-architecture, ADR-0009, ADR-0010, RES-0003]
 ---
@@ -60,7 +60,7 @@ to change the Item or verification rules for the Work it is carrying out.
 
 ## Consequences
 
-ADR-0009 leaves the anchor check and gate paths off during the Development phase; they are enabled with the full set of Checks.
+The anchor check is not built: it belongs to the Item part, which ADR-0010 supersedes. The files the operator is always asked about are in the [gate command](../../packages/gate/src/rule.ts).
 
 Test two concurrent edits, restart with a stale pointer, immutable history,
 bad anchors, policy changes during Work, no-effect success and skipped-step
@@ -73,3 +73,4 @@ configuration metadata.
 - 2026-12-19: the Item part is superseded by [ADR-0010](ADR-0010-task-and-pull-request.md).
   No Work needed a planning layer, and a pull request already records what a Work did.
 - 2026-12-20: aligned role and client wording with the glossary; no decision changed.
+- 2026-12-23: corrected what the Consequences say of the anchor check and of the files the operator is asked about, because they tied both to the full set of Checks, which has neither as a member; no decision changed.

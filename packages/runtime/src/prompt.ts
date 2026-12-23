@@ -1,6 +1,7 @@
 import type { WorkerRequest } from '@system/work'
+import { textStepContent } from '@system/work/step-text'
 
-/** The shared prompt: the role, step, Memory, Task and the instructions for its kind of result. */
+/** The prompt of the CLI Workers: the role, step, Memory, Task and the instructions for its kind of result. */
 export function prompt(request: WorkerRequest, worktree: string): string {
   if (request.produces === 'text') return [
     'You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.',
@@ -43,18 +44,4 @@ export function prompt(request: WorkerRequest, worktree: string): string {
     'End with the structured result: status "done" when the change is complete, or "blocked" with the reason when you cannot complete it.',
     'Include criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository.',
   ].join('\n')
-}
-
-/** The ordered step, Memory, Task, earlier texts and evidence for a text Worker. */
-export function textStepContent(request: WorkerRequest): string[] {
-  return [
-    `Step: ${request.step}`,
-    ...(request.stepInstructions ? ['', request.stepInstructions.trimEnd()] : []),
-    ...(request.memory ? ['', 'Memory of this Project: facts about it that stay true, written by the operator and by coordinators.', '', request.memory.trimEnd()] : []),
-    '',
-    'Instructions:',
-    request.instructions,
-    ...(request.inputs ?? []).flatMap((input) => ['', `Text of step ${input.step}:`, input.text]),
-    ...(request.evidence ? ['', 'Evidence:', request.evidence.trimEnd()] : []),
-  ]
 }

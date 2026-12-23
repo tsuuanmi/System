@@ -25,6 +25,8 @@ after the last. Files are read afresh, so changing or adding one needs no restar
 The Task must be a YAML map. A Schedule's `round` is written into its Task as digits;
 a file that holds `round` beside the Schedule's is refused for that Firing.
 Without a Schedule round, the Task's own round passes through.
+A Question or state file that does not parse is refused by its path, the kind of the fault and, where the
+parser names a place, its line and column. The parser's own message quotes the file, and every client reads the reason.
 
 The running Host applies changes to the `schedule` row's config from
 `cordis.patch.yml`: changes of cadence or of `reports`, additions and removals need
@@ -40,10 +42,35 @@ for a settings example, a hand trial and recovery for each reason.
 
 ## Time and state
 
-Only `systemd-analyze calendar <at>` determines the next elapse, in the machine's
-time zone. The command runs with English output, `SYSTEMD_LOG_COLOR=0`, a
-10-second limit and bounded output. `parseCalendar` reads its UTC time, including systemd 245's separate
-`(in UTC)` line. System does no calendar arithmetic and creates no units.
+`at` is read in the machine's time zone. On Linux only `systemd-analyze calendar <at>`
+determines the next elapse, and System does no calendar arithmetic there. The command runs
+with English output, `SYSTEMD_LOG_COLOR=0`, a 10-second limit and bounded output.
+`parseCalendar` reads its UTC time, and `parseTimes` reads each later time under either word
+systemd gives it, `Iter. #2:` or, from 253, `Iteration #2:`. Where the output has `(in UTC)` lines,
+only those are read; without them, as in a zone that is UTC, the times ending in `UTC` or `GMT` are.
+System creates no units.
+
+On macOS, which has no systemd, the row computes the times itself
+([`calendar.ts`](src/calendar.ts)) and answers in the words of `systemd-analyze`. The zone rules there
+are those of Node's own data. Each calculation reads the machine's time zone again, so a Host that runs
+on after the zone changed gives the next time in the new one. It reads only
+`[weekdays] year-month-day hour:minute:second`:
+
+- each of the six fields is `*`, or a list with commas of numbers, ranges `a..b` and steps `a/n`;
+- the weekdays, when given, are a list of names and ranges such as `Mon..Fri`.
+
+Any other form, a shorthand such as `daily` or a time zone included, is the Schedule's `reason`,
+which names the expression and what is not supported or is invalid. For what it reads it gives the
+times of systemd 255, and at daylight saving changes those of systemd 245, these included:
+
+- a step or a listed day ends with its field, so `0/5` in the hours gives 20:00 and then 00:00, and
+  `2,31` in the days gives 2 March after 2 February. This holds at the end of a month or a year too,
+  where releases of systemd up to 262 can still leave out the first value;
+- a time the clock jumps to and finds skipped by daylight saving is read as the one after the change,
+  and the search goes on from there, so `2:30:00` has no time on that day;
+- a repeated time is taken once, the first unless the search begins after the clock was set back.
+
+Another release of systemd can differ at these changes.
 
 `<Host home>/schedules/<name>.json` is written whole and renamed into place. It
 holds `next` (the firing number, from zero), `at` (the expression used for
@@ -64,12 +91,12 @@ sent to the old one, a retry included: a pending request that already admitted a
 Work takes that Work as its receipt, and one that did not is dropped with a
 `reason`, so the next Firing asks in the new Project.
 
-The row checks time and Work outcomes every second. It asks systemd at first
+The row checks time and Work outcomes every second. It asks for the next time at first
 start and after a due time, rather than on each check. A new Schedule waits for
 its first time. A stored time in the past fires once at startup, however many
-times were missed, then asks systemd for its next time. A changed `at` takes
+times were missed, then asks for its next time. A changed `at` takes
 effect live: the stored time is discarded without a Firing for the earlier
-expression, and systemd supplies the new time. A stored time without an expression
+expression, and the new time is asked for. A stored time without an expression
 is discarded too. The position, last Work and pending request stay when `at` changes. A due Firing is skipped
 while the last Work, a retry included, runs; nothing is queued.
 
@@ -111,12 +138,12 @@ of the due times that made no Firing on time, so a period can be judged afterwar
 | `overrun` | Skipped while `work` ran; `count` says how many. Skips behind one Work under one cadence are one gap. One skip is recorded, though it is not trouble. |
 | `refused` | Admitted no Work: the Question could not be read or admission refused it. |
 | `uncertain` | The admission gave no receipt at once. The request is sent again, so a Work may exist. |
-| `calendar` | Passed while systemd could not be asked. |
+| `calendar` | Passed while the calendar could not be read. |
 | `delayed` | Passed while the row served and an earlier turn was not finished, as during a long admission or behind an uncertain one. |
 | `idle` | Passed while the row served and no turn of the Schedule ran for a minute or more: the machine slept, the Host's process stood still or the clock was set forward. |
 | `dropped` | Were due under a cadence that was changed, or in a Schedule that was removed, before they were asked. |
 
-A span is recorded when systemd next gives a time a minute or more after the last
+A span is recorded when the calendar next gives a time a minute or more after the last
 settled due time. A span with several reasons is one gap for each, in order; a part of
 less than a minute joins its neighbour. A cadence of less than a minute can lose a due time without a
 record, and it is then counted as unreported.
@@ -131,8 +158,8 @@ keeps them.
 `history({ since, until })` gives `dueTimes` of
 [`work.report`](../../docs/operations/work-and-clients.md#read-the-report), one entry
 for each state file, a removed Schedule's included. For each cadence in the period it
-asks `systemd-analyze calendar` with `--base-time` and `--iterations` for the due
-times, and counts those with neither a first Work admitted from that due time to
+asks for the due times from a given time (on Linux `systemd-analyze calendar` with
+`--base-time` and `--iterations`), and counts those with neither a first Work admitted from that due time to
 the next nor a gap. The newest 100 gaps are shown and `gapsOmitted` counts the rest.
 Due times before a Schedule existed, after its removal or under another cadence are
 not counted. A Schedule added again under its name starts a new cadence: its stored time
@@ -155,8 +182,9 @@ use a new name: an existing name's firing keys still find its Works.
 
 ## The Schedule case
 
-[`cases/schedules.yml`](../../cases/schedules.yml) declares the seven limits and
-its commands. Each command installs the dependencies, with the install's output
+[`cases/schedules.yml`](cases/schedules.yml) declares the seven limits and
+its commands. A Task of [`engineering`](../work/README.md#engineering) names it by its path,
+`packages/schedule/cases/schedules.yml`. Each command installs the dependencies, with the install's output
 on stderr, so it runs in a fresh checkout. From the repository root, after the
 install, run `node packages/schedule/bin/measure.ts` with `SYSTEM_HOME`
 pointing at the serving Host and `SYSTEM_SINCE` and `SYSTEM_UNTIL` holding
@@ -203,7 +231,8 @@ Ordinary Works and replays enter none of these figures, `growth` excepted.
 `node packages/schedule/bin/faults.ts` measures `recovery` and `lost-or-twice`. It
 boots the real launcher on scratch homes under its `TMPDIR`, with the tests'
 stand-in for the `claude` CLI on two Accounts, and uses no real Account and no
-network. It refuses to run, with exit status 2, when `SYSTEM_HOME` is set, and says so
+network. It needs Linux, for `/proc`, and refuses to run, with exit status 2, on another platform
+or when `SYSTEM_HOME` is set. It says so
 when `TMPDIR` is too long for the Host's socket. Each home has one Schedule that fires
 every two seconds. Its name is random, so its Works and their Attempt marks are its
 own: runs side by side, or beside a serving Host, stop none of each other's processes.
@@ -283,7 +312,9 @@ A value clearly within the limit therefore holds for the home the Host served, m
 ended and no such directory was moved in. It does not hold for a copy of a home: a copy holds only what was copied, and
 its files are new ones. The `source` gives the count and bytes of the files skipped for being made after the window
 ended. When the store, `state.sqlite`, was made after the window ended, as in a home copied or restored since,
-`growth` is unknown with the reason. For a value above the limit, compare the two parts in the `source` first. A window
+`growth` is unknown with the reason. It is unknown too when a file of the home is on a file system that records no time
+of creation, such as a tmpfs on Linux 5.4: Node then gives 0, and what was made in the window cannot be told from
+what was made before or after it. For a value above the limit, compare the two parts in the `source` first. A window
 that ends in the future is measured up to now; a home that cannot be read or holds no `state.sqlite` is unknown.
 
 ## Tests
@@ -294,12 +325,23 @@ one real Profile in a temporary home with a stand-in calendar command and Worker
 CLI. That Host carries a Firing to a successful Work of its named Project while
 serving another Schedule's reason. Its settings fixture injects a pre-apply
 reconcile failure, observes that invalid edits stop and reconcile nothing, and
-holds an admission receipt across a cadence edit to check the Work and position.
+holds an admission receipt across a cadence edit to check the Work and position. It stands in for
+`systemd-analyze`, so macOS skips it.
+
+`tests/calendar.test.ts` compares the calculation with the real `systemd-analyze` where the machine
+has it, at daylight saving changes only with systemd 245. A systemd before 251 can leave out the first
+value after a step or a listed day runs past the end of its field, so the forms that show this are
+compared from 251 on, without the base times where a release up to 262 still leaves one out. It holds
+the calculation everywhere to fixed values: of systemd without that fault, and of 245 at daylight
+saving changes.
+It shows the row choosing by platform. It changes the machine's time zone under a running process in a
+mount namespace of its own, and skips that where the system allows no such namespace without root.
 
 `tests/faults.test.ts` runs the faults command whole, stops it with each signal, and
 runs the exercise on Hosts made wrong as they load: they lose running Works, leave a
 Worker running, repeat a step, ask a Question again, never end a Work or are never
 ready.
 `tests/measure.test.ts` checks the case, the absent-Host output, `growth` on a home with
-known files and `unreported` against a stand-in for the Host's answer. The real Host
+known files and on a file system that records no time of creation, each skipped where the
+machine has no such file system, and `unreported` against a stand-in for the Host's answer. The real Host
 measurement is exercised in `packages/host/tests/work.test.ts` alongside prose Works.

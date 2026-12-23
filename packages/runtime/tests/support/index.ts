@@ -2,7 +2,8 @@
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { createServer } from 'node:net'
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import fs, { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import type { TestContext } from 'node:test'
@@ -16,10 +17,40 @@ export const here = resolve(import.meta.dirname, '..')
 export const fakeClaude = join(here, 'fixtures', 'fake-claude.mjs')
 export const fakeCodex = join(here, 'fixtures', 'fake-codex.mjs')
 
-export function scratch(t: TestContext, prefix = 'system-runtime-'): string {
-  const dir = realpathSync(mkdtempSync(join(tmpdir(), prefix)))
+/** A directory of the test's own. In `/var/tmp` it is one that a sandbox hiding `/tmp` does not hide by that. */
+export function scratch(t: TestContext, prefix = 'system-runtime-', parent = tmpdir()): string {
+  const dir = realpathSync(mkdtempSync(join(parent, prefix)))
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   return dir
+}
+
+/**
+ * A root of `bytes` bytes for the Attempts of a sandboxed Claude Code Worker: by default the most that a user ID of ten digits
+ * leaves. Under `/var/tmp`, because the test's own `TMPDIR` can be longer.
+ */
+export function shortRoot(t: TestContext, bytes = 16): string {
+  const dir = mkdtempSync('/var/tmp/'.padEnd(bytes - 6, 's'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  return dir
+}
+
+/**
+ * The homes of the Host, the one in use and the default ones, under a `HOME` of the test's own until it ends. No program holds
+ * a socket there: the directory of one is hidden for the socket's sake, as `~/.system` is where a Host serves, and a test
+ * could not tell that from the denial of the home. They are outside `/tmp`, which hides what is in it. Call it after
+ * `bootTree`, which sets `DSH_HOME`.
+ */
+export function quietHostHomes(t: TestContext): string[] {
+  const saved = { HOME: process.env.HOME, SYSTEM_HOME: process.env.SYSTEM_HOME }
+  t.after(() => {
+    for (const [key, value] of Object.entries(saved)) {
+      if (value === undefined) delete process.env[key]
+      else process.env[key] = value
+    }
+  })
+  const home = (process.env.HOME = scratch(t, undefined, '/var/tmp'))
+  const named = (process.env.SYSTEM_HOME = scratch(t, undefined, '/var/tmp'))
+  return [process.env.DSH_HOME!, named, join(home, '.system'), join(home, '.dsh')]
 }
 
 /** The directory, outside `/tmp`, of a socket that listens until the test ends: one the operator's programs could hold. */
@@ -45,6 +76,17 @@ export async function datagram(t: TestContext): Promise<string> {
   })
   await Promise.race([once(holder.stdout, 'data'), once(holder, 'exit').then(() => Promise.reject(new Error('python3 bound no socket')))])
   return dir
+}
+
+/** Puts `make(real)` in the place of a function of `node:fs`, for every module, until the test ends. */
+export function interpose(t: TestContext, name: 'readFileSync' | 'realpathSync', make: (real: (path: string, ...rest: unknown[]) => unknown) => (path: string, ...rest: unknown[]) => unknown): void {
+  const real = fs[name]
+  const put = (value: unknown) => {
+    Object.assign(fs, { [name]: value })
+    syncBuiltinESMExports()
+  }
+  t.after(() => put(real))
+  put(Object.assign(make(real as never), real))
 }
 
 const sh = (cwd: string, ...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' })
@@ -89,9 +131,8 @@ export async function abandoned(root: string, request: WorkerRequest, files: Rec
   })
 }
 
-/** Boots a real Cordis tree from `<name>.yml` beside the tests, in a temporary DSH home. */
-export async function bootTree(t: TestContext, file: string) {
-  const home = scratch(t, 'system-runtime-home-')
+/** Boots a real Cordis tree from `<name>.yml` beside the tests, in a temporary DSH home outside `/tmp`. */
+export async function bootTree(t: TestContext, file: string, home = scratch(t, 'system-runtime-home-', '/var/tmp')) {
   const before = process.env.DSH_HOME
   process.env.DSH_HOME = home
   const ctx = await boot('runtime-test', join(here, file), [])
