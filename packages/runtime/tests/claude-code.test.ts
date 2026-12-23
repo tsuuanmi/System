@@ -260,7 +260,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.deepEqual(await one!.quota!(new AbortController().signal), { unavailable: 'signed-out' }, 'an unset credential is signed out')
 })
 
-test('how the CLI ends decides the Attempt: final blocked and unmet results keep a pinned change, and other failures keep nothing', { timeout: 300_000 }, async (t) => {
+test('how the CLI ends decides the Attempt: final blocked and unmet results and an unavailable Worker keep a pinned change, and other failures keep nothing', { timeout: 300_000 }, async (t) => {
   // What a message says when no HTTP status comes with it. The documented wordings are those of https://code.claude.com/docs/en/errors.
   const said: [ReturnType<typeof vendorFailure>, string[]][] = [
     ['quota', [
@@ -313,8 +313,14 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results keep
   ]
   for (const [mode, reason, unavailable] of ends) {
     const result = await run({ mode, criteria: [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }] })
-    assert.deepEqual([result.status, result.change, result.unavailable], ['failed', undefined, unavailable], mode)
+    assert.deepEqual([result.status, result.unavailable], ['failed', unavailable], mode)
     assert.match(result.reason!, reason, mode)
+    // The `quota` stand-in writes a file before it is cut off; the other modes change nothing.
+    if (mode !== 'quota') assert.equal(result.change, undefined, mode)
+    else {
+      assert.equal(git(repo, 'show', `${result.change!.commit}:half.txt`), 'interrupted edit\n')
+      assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change!.commit}`).trim(), result.change!.commit)
+    }
     assert.ok(result.log !== undefined && result.prompt !== undefined, `${mode}: what the CLI printed and was given is kept`)
   }
   const criteria = [{ id: 'finish-edit', status: 'unmet', evidence: 'README.md:1' }]
@@ -337,7 +343,7 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results keep
     assert.equal(git(repo, 'show', `${result.change.commit}:${file}`), content)
     assert.equal(git(repo, 'rev-parse', `refs/system/artifacts/${result.change.commit}`).trim(), result.change.commit)
   }
-  // A CLI that did not end normally was interrupted, whatever it printed: nothing is kept.
+  // A CLI that did not end normally, and did not say it could not work, keeps nothing, whatever it printed.
   const badExit = await run({ mode: 'blocked', criteria, exit: 2 })
   assert.deepEqual([badExit.status, badExit.change], ['failed', undefined])
   assert.match(badExit.reason!, /the Worker is blocked: the schema is missing/)
@@ -356,6 +362,17 @@ test('how the CLI ends decides the Attempt: final blocked and unmet results keep
   assert.equal(captureFailed.status, 'failed')
   assert.equal(captureFailed.change, undefined)
   assert.match(captureFailed.reason!, /^the Worker is blocked: needs a decision; could not capture the change:/)
+  const lostRequest = await makeRequest(repo)
+  const lost = await runAttempt({
+    root,
+    request: lostRequest,
+    turn: async () => {
+      lostRequest.base.commit = 'f'.repeat(40)
+      return { failure: 'out of quota', unavailable: 'quota' }
+    },
+  })
+  assert.deepEqual([lost.status, lost.unavailable, lost.change], ['failed', 'quota', undefined], 'a failed capture still lets another Worker take the step')
+  assert.match(lost.reason!, /^out of quota; could not capture the change:/)
   const extra = await run({ mode: 'text', text: 'a text nobody asked for' })
   assert.deepEqual([extra.status, extra.change], ['failed', undefined], 'a change step cannot return text in place of criteria')
   assert.match(extra.reason!, /invalid structured final result/)
@@ -421,8 +438,9 @@ test('the time limit fails the Attempt with a reason that says it timed out, and
   assert.ok(limit, 'the time limit of the Attempt is still set while the CLI hangs')
   limit.act()
   const result = await running
-  assert.deepEqual([result.status, result.change], ['failed', undefined])
-  assert.match(result.reason!, /timed out/)
+  assert.equal(result.status, 'failed')
+  assert.match(result.reason!, /^attempt timed out after 1\.8 s$/)
+  assert.equal(git(repo, 'show', `${result.change!.commit}:half.txt`), 'interrupted edit\n')
   assert.deepEqual([runs(root), runs(pids)], [false, false])
   assert.deepEqual(readdirSync(root), [])
 })

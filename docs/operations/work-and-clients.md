@@ -282,15 +282,22 @@ recorded as above is asked again.
 
 ## Read a failed Worker's change
 
-A change step that ends with a valid final result but reports `blocked` or a
-criterion not met can leave a pinned commit on its failed Attempt. The Work
-stays failed and has no candidate, Check Attempt, branch or pull request.
-Interrupted Attempts (cancelled or timed out), unavailable logins (out of quota
-or signed out), CLI failures and invalid results keep nothing. A blocked Attempt
-that changed nothing has no commit.
+A failed Attempt of a change step can leave a pinned commit when:
 
-1. Run `system work show --work <work id>`. Read the failed step's Attempt,
-   its reason, report and optional `change.commit`. A capture failure is included
+- it ends with a valid final result but reports `blocked` or a criterion not met;
+- it is cut off because the Worker is unavailable (such as out of quota, signed
+  out or overloaded);
+- it is cut off by the time limit.
+
+Cancelled and `lost` Attempts (the Host stopped or was killed), invalid results
+and other CLI failures keep nothing. An Attempt that changed nothing has no
+commit. The kept commit is never the Work's candidate: no Check, branch or pull
+request follows from it. After an unavailable Worker the step goes to another
+Worker, which starts from the Work's base, so the Work can still succeed. A
+cut-off Worker's files may be half written.
+
+1. Run `system work show --work <work id>`. Read the failed Attempt,
+   its reason, report (absent when it was cut off) and optional `change.commit`. A capture failure is included
    in the reason alongside the step failure.
 2. In the approved repository, run `git show <commit>` to read that exact change.
    The commit is one commit on that Work's `base`, which for a repair is the

@@ -105,10 +105,13 @@ invalid final result. Any criterion not met blocks the step, even with
 the Attempt keeps its reason followed by the IDs of criteria not met. `work.show` returns the report on the Attempt, including a blocked
 one. A failed Attempt's captured commit is returned as `change` on that Attempt,
 never as the Work's candidate: no Check, branch or pull request follows it.
-The Runtime keeps a change only after a valid final result, including blocked
-or unmet criteria; interrupted, unavailable and invalid-result Attempts keep
-nothing, and a blocked Attempt that changed nothing has no commit. A capture
-failure is kept alongside the step's failure reason.
+The Runtime keeps a change after a valid final result, including blocked
+or unmet criteria, and from a cut-off Attempt: an unavailable Worker (such as
+out of quota, signed out or overloaded) or the time limit. Cancelled and `lost`
+Attempts (the Host stopped or was killed), invalid results and other CLI failures
+keep nothing, and a failed Attempt that changed nothing has no commit. The next
+Worker of an open step starts from the Work's base, not from a kept change. A
+capture failure is kept alongside the step's failure reason.
 A Coordinator can read or reuse the commit through the
 [recovery procedure](../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
 System checks presence and IDs, never the truth of evidence. Text steps
