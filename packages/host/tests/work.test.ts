@@ -4,19 +4,19 @@
  * real git repository.
  */
 import assert from 'node:assert/strict'
-import { createHash } from 'node:crypto'
+import { createHash, randomInt } from 'node:crypto'
 import { createServer } from 'node:http'
 import { connect as socketConnect, type AddressInfo } from 'node:net'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { chmodSync, cpSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { dirname, isAbsolute, join, resolve } from 'node:path'
 import { createInterface } from 'node:readline'
 import { test, type TestContext } from 'node:test'
 import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, request, socketPath } from '@system/api/socket'
-import { acquireLock } from '../src/lock.ts'
+import { acquireLock, defaultPlatform } from '../src/lock.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
@@ -351,38 +351,63 @@ test('a home has one Host: a second one does not start, and SIGTERM stops the fi
   assert.equal(await exited(first), 0)
   await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
   assert.equal(host(home, 'check').status, 0)
+  // A signal sent in the very write of the line that says it listens stops it in order too.
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    const atOnce = `data:text/javascript,const write = process.stdout.write.bind(process.stdout); process.stdout.write = (chunk, ...rest) => { const done = write(chunk, ...rest); if (String(chunk).startsWith('{"listening"')) process.kill(process.pid, '${signal}'); return done }`
+    const run = spawnSync(process.execPath, ['--import', atOnce, launcher, 'serve'], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+    assert.deepEqual([run.status, run.signal], [0, null], `${signal}: ${run.stderr}`)
+  }
 })
 
 test('host scratch serves only the Accounts named, on a home and a repository of its own, admits the Works allowed and leaves nothing behind', { timeout: 300_000 }, async (t) => {
   const account = (n: number) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })
-  const { home, repo } = site(t, [account(2), account(3)])
+  const { dir, home, repo } = site(t, [account(2), account(3)])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_2: stand-in\n', { mode: 0o600 })
   mkdirSync(join(home, 'accounts', 'claude-code', '2'), { recursive: true })
   writeFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'kept')
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   const schedules = [{ name: 'watch', project: 'repo', workflow: 'research', at: '*-*-* *:*:00' }]
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'schedule', config: { schedules } }]))
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'schedule', config: { schedules } }].map((row) => (row.id === 'claude-code' ? { ...row, config: { ...row.config, sandbox: true } } : row))))
+  // A user ID of six digits, the longest the root allows for, that nobody has here: the sandbox names a directory for it.
+  let uid: number
+  do uid = randomInt(100_000, 1_000_000)
+  while (existsSync(`/tmp/claude-${uid}`))
+  t.after(() => rmSync(`/tmp/claude-${uid}`, { recursive: true, force: true }))
+  const asUser = ['--import', `data:text/javascript,process.getuid = () => ${uid}`]
+  // Not the test's own temporary directory, which can be too long for the sandbox.
+  const temp = process.env.TMPDIR
+  t.after(() => {
+    if (temp === undefined) delete process.env.TMPDIR
+    else process.env.TMPDIR = temp
+  })
+  process.env.TMPDIR = '/var/tmp'
 
   const unknown = spawnSync(process.execPath, [launcher, 'scratch', '--accounts', 'claude-code/9'], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
   assert.deepEqual([unknown.status, unknown.stderr], [1, 'host scratch: the settings list no Account claude-code/9; they list claude-code/2, claude-code/3, codex/1\n'])
 
   let line = ''
-  const child = await serve(t, home, ['scratch', '--accounts', 'claude-code/2', '--works', '1'], (heard) => (line = heard))
+  const child = await serve(t, home, ['scratch', '--accounts', 'claude-code/2', '--works', '1'], (heard) => (line = heard), asUser)
   const scratch = JSON.parse(line) as { home: string; repository: string }
   const socket = socketPath(scratch.home)
   const { workers } = await call(socket, 'worker.list', {})
   assert.deepEqual(workers.map((worker) => worker.ref).filter((ref) => /^(claude-code|codex)/.test(ref)), ['claude-code/2'])
   assert.deepEqual((await call(socket, 'host.status', {})).schedules, [])
 
-  const first = { repository: scratch.repository, task: task('Add sum with a test.', adds) }
+  const seen = join(dir, 'seen.json')
+  const mode = join(dir, 'mode')
+  const looks = { out: seen, run: ['sh', '-c', `stat -c %a "$(dirname "$CLAUDE_CODE_TMPDIR")" > '${mode}'`], ran: `${mode}.ran` }
+  const first = { repository: scratch.repository, task: task('Add sum with a test.', { ...adds, ...looks }) }
   const { work } = await call(socket, 'work.submit', first)
   const view = await finished(scratch.home, work)
   assert.deepEqual([view.status, view.steps[0]!.attempts[0]!.worker, view.check?.verdict], ['succeeded', 'claude-code/2', 'pass'], view.reason)
+  const { env, settings: given } = JSON.parse(readFileSync(seen, 'utf8'))
+  const root = dirname(env.CLAUDE_CODE_TMPDIR)
+  assert.deepEqual([given.sandbox.enabled, readFileSync(mode, 'utf8')], [true, '700\n'], 'the sandbox is on, and the root of the Attempts is for this user alone')
   await assert.rejects(call(socket, 'work.submit', { ...first, task: task('Add another.', adds) }), /this scratch Host admits 1 Work/)
 
   child.kill('SIGTERM')
   assert.equal(await exited(child), 0)
-  assert.deepEqual([existsSync(scratch.home), existsSync(scratch.repository)], [false, false])
+  assert.deepEqual([existsSync(dirname(scratch.home)), existsSync(root)], [false, false])
 
   await serve(t, home, ['scratch', '--accounts', 'codex/1'], (heard) => (line = heard))
   const other = await call(socketPath(JSON.parse(line).home), 'worker.list', {})
@@ -443,7 +468,8 @@ test('brainstorm and research Works store their final texts and supply the earli
   assert.match(measured['duration-p95'].source, /7 ended Works; 0 Schedule Works still running/)
   assert.match(measured['duration-p95'].source, /work.report/)
   assert.match(measured.unreported.unknown, /case.*no state file/)
-  assert.ok(measured.growth.value > 0 && measured.growth.source)
+  if (lstatSync(join(home, 'state.sqlite')).birthtimeMs === 0) assert.match(measured.growth.unknown, /records no time of creation/, 'as on a tmpfs')
+  else assert.ok(measured.growth.value > 0 && measured.growth.source)
   rmSync(join(home, 'schedules'), { recursive: true, force: true })
   writeFileSync(join(home, 'schedules'), '')
   const { dueTimes, ...figures } = await call(socketPath(home), 'work.report', {})
@@ -832,6 +858,8 @@ function tree(dir: string, under = ''): string[] {
     return [`${path} ${stat.mode} ${stat.nlink} ${stat.isFile() ? createHash('sha256').update(readFileSync(join(dir, path))).digest('hex') : ''}`]
   })
 }
+/** The file a backup leaves in the home it copies and in its destination: the lock of macOS is a file, that of Linux is not. */
+const backupLockFiles = defaultPlatform === 'darwin' ? ['host-backup.lock'] : []
 const backup = (home: string, ...args: string[]) => spawnSync(process.execPath, [launcher, 'backup', ...args], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
 /** The attachment that holds the bytes of an Artifact of `text`, below a home. */
 function attachment(text: string): string {
@@ -870,7 +898,7 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   symlinkSync(join(home, 'schedules', 'watch.json'), join(home, 'projects', 'repo', 'scheduled-watch'))
   writeFileSync(join(home, 'schedules', 'watch.json'), '{"next":3}\n')
 
-  // With no Host on the home, a backup writes nothing to it at all.
+  // With no Host on the home, a backup writes nothing to it but, on macOS, its lock file.
   const host = await serve(t, home)
   assert.equal((await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum first.', adds) })).work)).status, 'succeeded')
   host.kill('SIGTERM')
@@ -878,7 +906,8 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   const stopped = [tree(home), readdirSync(home).sort()]
   const cold = backup(home, '--to', join(dir, 'cold'))
   assert.equal(cold.status, 0, cold.stderr)
-  assert.deepEqual([tree(home), readdirSync(home).sort()], stopped)
+  const unlocked = tree(home).filter((entry) => !backupLockFiles.includes(entry.split(' ')[0]!))
+  assert.deepEqual([unlocked, readdirSync(home).sort()], [stopped[0], [...stopped[1]!, ...backupLockFiles].sort()])
 
   await serve(t, home)
   const before = tree(home).filter((entry) => !entry.startsWith('state.sqlite'))
@@ -935,6 +964,37 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   assert.deepEqual(JSON.parse((await call(socketPath(restored), 'artifact.read', { artifact: view.task })).text).title, 'Add sum first.')
 })
 
+test('a Host opens the store of the previous release: its Works, Attempts, Verdicts and Artifacts read as that release answered, and the Work it left running goes on', { timeout: 300_000 }, async (t) => {
+  const { home } = site(t, [{ ref: 'claude-code/3', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }], 1, true)
+  writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
+  // Made by `make.ts` beside it, which also wrote down what the release answers on it.
+  const store = resolve(import.meta.dirname, 'fixtures', 'previous-release')
+  for (const name of ['state.sqlite', 'attachments']) cpSync(join(store, name), join(home, name), { recursive: true })
+  type View = Result<'work.show'>
+  const { ended, running, key, pullRequests, artifacts } = JSON.parse(readFileSync(join(store, 'expected.json'), 'utf8')) as { ended: View[]; running: View; key: string; pullRequests: object[]; artifacts: Record<string, { kind: string; text: string }> }
+  // The stand-in `gh` holds the pull requests the release left, so that a view reads their state from it.
+  updateState(join(home, 'github.json'), (state) => void (state.prs = pullRequests))
+  await serve(t, home)
+
+  const listed = await everyWork((params) => call(socketPath(home), 'work.list', params))
+  assert.deepEqual(listed.map((work) => work.id), [running, ...ended.toReversed()].map((work) => work.id), 'no Work is lost')
+  // A view may say more than the release did, never less or something else; `events` in it shows that nothing was added to the record.
+  for (const old of ended) assert.partialDeepStrictEqual(await call(socketPath(home), 'work.show', { work: old.id }), old)
+  for (const [artifact, old] of Object.entries(artifacts)) assert.partialDeepStrictEqual(await call(socketPath(home), 'artifact.read', { artifact }), old, artifact)
+  const again = await call(socketPath(home), 'work.submit', { workflow: 'brainstorm', project: 'repo', task: JSON.parse(artifacts[running.task]!.text), key })
+  assert.deepEqual([again.work, again.duplicate], [running.id, true], 'a request sent again finds its Work')
+
+  const view = await finished(home, running.id)
+  assert.equal(view.status, 'succeeded', view.reason)
+  assert.partialDeepStrictEqual(view.steps, running.steps.map((step) => ({ ...step, state: 'succeeded' })), 'the stopped Attempt keeps what it recorded')
+  assert.deepEqual(view.steps.map((step) => step.attempts.map((attempt) => [attempt.id, attempt.status, attempt.worker])), [
+    [[`${running.id}.idea-a.1`, 'succeeded', 'claude-code/1']],
+    [[`${running.id}.idea-b.1`, 'succeeded', 'claude-code/1']],
+    [[`${running.id}.synthesis.1`, 'cancelled', 'claude-code/2'], [`${running.id}.synthesis.2`, 'succeeded', 'claude-code/3']],
+  ], 'what was finished is not done again')
+  assert.equal((await call(socketPath(home), 'artifact.read', { artifact: view.result! })).text, artifacts[ended[2]!.result!]!.text, 'both choices were given the same text')
+})
+
 test('a backup refuses a damaged attachment and a second run, keeps the newest n, and removes only what it made', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t)
   const host = await serve(t, home)
@@ -971,7 +1031,7 @@ test('a backup refuses a damaged attachment and a second run, keeps the newest n
   const third = run(2)
   const inside = backup(home, '--to', join(home, 'copies'))
   assert.deepEqual([inside.status, existsSync(join(home, 'copies'))], [1, false], inside.stderr)
-  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', second, third], 'the oldest one only is removed, and a directory the command did not make stays')
+  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', second, third, ...backupLockFiles], 'the oldest one only is removed, and a directory the command did not make stays')
   const beside = readdirSync(dir).sort()
   const around = backup(home, '--to', dir)
   assert.deepEqual([around.status, readdirSync(dir).sort()], [1, beside], around.stderr)
@@ -983,7 +1043,7 @@ test('a backup refuses a damaged attachment and a second run, keeps the newest n
   const theirs = (JSON.parse(backup(other, '--to', to).stdout) as { path: string }).path.slice(to.length + 1)
   assert.notEqual(inode(theirs), inode(third))
   const last = run(1)
-  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', theirs, last])
+  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', theirs, last, ...backupLockFiles])
 
   const lock = await acquireLock(home, 'Host backup')
   const refused = backup(home, '--to', join(dir, 'elsewhere'))

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { execFile, spawnSync } from 'node:child_process'
-import { appendFileSync, linkSync, mkdirSync, mkdtempSync, renameSync, rmSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { appendFileSync, existsSync, linkSync, lstatSync, mkdirSync, mkdtempSync, renameSync, rmSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { test } from 'node:test'
+import { test, type TestContext } from 'node:test'
 import { promisify } from 'node:util'
 import { parse } from 'yaml'
 import { serve, socketPath } from '@system/api/socket'
@@ -28,15 +28,28 @@ test('measurement without an answering Host gives reasons, never zero; the case 
   assert.equal(specification.faults, 'corepack pnpm install --frozen-lockfile >&2 && node packages/schedule/bin/faults.ts')
 })
 
-test('growth is the bytes of the files made or changed in the window, per day, and says which way it errs', async t => {
-  const home = mkdtempSync(join(tmpdir(), 'system-growth-'))
-  const elsewhere = mkdtempSync(join(tmpdir(), 'system-growth-elsewhere-'))
-  t.after(() => { for (const path of [home, elsewhere]) rmSync(path, { force: true, recursive: true }) })
-  const growth = (since: number, until: number) => {
-    const run = spawnSync(process.execPath, [join(bin, 'measure.ts')], { env: { ...process.env, SYSTEM_HOME: home, SYSTEM_SINCE: new Date(since).toISOString(), SYSTEM_UNTIL: new Date(until).toISOString() }, encoding: 'utf8', timeout: 120_000 })
-    assert.equal(run.status, 0, run.stderr)
-    return JSON.parse(run.stdout.trim().split('\n').at(-1)!).growth as { value: number; source: string; unknown?: string }
+/** A directory in the first of `places` whose file system records the time a file is made, or records none. */
+function directoryWhere(t: TestContext, recorded: boolean, places: string[]): string | undefined {
+  for (const place of places.filter(place => existsSync(place))) {
+    const directory = mkdtempSync(join(place, 'system-growth-'))
+    t.after(() => rmSync(directory, { force: true, recursive: true }))
+    if ((lstatSync(directory).birthtimeMs !== 0) === recorded) return directory
   }
+}
+const growthIn = (home: string) => (since: number, until: number) => {
+  const run = spawnSync(process.execPath, [join(bin, 'measure.ts')], { env: { ...process.env, SYSTEM_HOME: home, SYSTEM_SINCE: new Date(since).toISOString(), SYSTEM_UNTIL: new Date(until).toISOString() }, encoding: 'utf8', timeout: 120_000 })
+  assert.equal(run.status, 0, run.stderr)
+  return JSON.parse(run.stdout.trim().split('\n').at(-1)!).growth as { value: number; source: string; unknown?: string }
+}
+
+test('growth is the bytes of the files made or changed in the window, per day, and says which way it errs', async t => {
+  // In a contained Check every temporary directory is a tmpfs, and the checkout is on the disk.
+  const base = directoryWhere(t, true, [tmpdir(), resolve(import.meta.dirname, '../node_modules')])
+  if (!base) return t.skip('no file system here records when a file was made')
+  const home = join(base, 'home')
+  const elsewhere = join(base, 'elsewhere')
+  for (const path of [home, elsewhere]) mkdirSync(path)
+  const growth = growthIn(home)
   const bytes = (entry: { value: number; unknown?: string }, since: number, until: number) => {
     assert.equal(entry.unknown, undefined)
     return Math.round(entry.value * 1e9 * (until - since) / 86_400_000)
@@ -80,6 +93,16 @@ test('growth is the bytes of the files made or changed in the window, per day, a
   const storeless = growth(since, until)
   assert.equal(storeless.value, undefined, 'files without a store do not show what the Host wrote')
   assert.match(storeless.unknown!, /holds no store, state\.sqlite/)
+})
+
+test('growth is unknown where the file system records no time of creation', async t => {
+  const home = directoryWhere(t, false, [tmpdir(), '/dev/shm'])
+  if (!home) return t.skip('every file system here records when a file was made')
+  const since = Date.now() - 60_000
+  writeFileSync(join(home, 'state.sqlite'), Buffer.alloc(1_000))
+  const measured = growthIn(home)(since, Date.now() + 60_000)
+  assert.equal(measured.value, undefined)
+  assert.match(measured.unknown!, /state\.sqlite.*records no time of creation/)
 })
 
 test('unreported is the sum over the Schedules, and unknown when one of them cannot tell or nothing was due', async t => {

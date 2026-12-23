@@ -1,0 +1,2 @@
+{"type":"system","subtype":"init","mcp_servers":[],"plugins":[],"tools":["Bash"]}
+{"type":"result","subtype":"success","is_error":true,"result":"You have hit your usage limit","api_error_status":429,"usage":{},"total_cost_usd":0}

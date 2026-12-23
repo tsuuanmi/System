@@ -1,12 +1,11 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
-import { bootTree, fakeCodex, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
+import { bootTree, fakeCodex, git, listening, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 
@@ -125,14 +124,38 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
   assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
   const quota = await failed("You've hit your usage limit. Try again later.")
-  assert.deepEqual([quota.status, quota.unavailable, quota.change], ['failed', 'quota', undefined])
+  assert.deepEqual([quota.status, quota.unavailable], ['failed', 'quota'])
+  assert.equal(git(repo, 'show', `${quota.change!.commit}:half.txt`), 'interrupted edit\n', 'what a cut-off Worker wrote is kept')
   assert.match(quota.reason!, /Codex is out of quota.*usage limit/)
 
   const out = await failed('Your refresh token was already used. Please log out and sign in again.')
   assert.deepEqual([out.status, out.unavailable], ['failed', 'signed-out'])
 
   const other = await failed('the model exploded')
-  assert.deepEqual([other.reason, other.unavailable], ['the model exploded', undefined])
+  assert.deepEqual([other.reason, other.unavailable, other.change], ['the model exploded', undefined, undefined])
+
+  // The service's failures leave the Task and the Account alone; the last status of the retries says whose a refusal is.
+  for (const [message, unavailable] of [
+    ['Selected model is at capacity. Please try a different model.', 'overloaded'],
+    ['We’re currently experiencing high demand, which may cause temporary errors.', 'overloaded'],
+    ["We're currently experiencing high demand.", 'overloaded'],
+    ['stream disconnected before completion: Incomplete response returned, reason: max_output_tokens', undefined],
+    ['unexpected status 400 Bad Request: Connection failed: Error while reading the server response: x', undefined],
+    ['unexpected status 503 Service Unavailable: upstream connect error', 'overloaded'],
+    ['Connection failed: error sending request', 'overloaded'],
+    ['request timed out', 'overloaded'],
+    ['Error while reading the server response: connection reset', 'overloaded'],
+    ['unexpected status 400 Bad Request: request timed out of range', undefined],
+    ['stream disconnected before completion: stream closed before response.completed', 'overloaded'],
+    ['exceeded retry limit, last status: 503 Service Unavailable', 'overloaded'],
+    ['exceeded retry limit, last status: 429 Too Many Requests', 'quota'],
+    ['exceeded retry limit, last status: 401 Unauthorized', 'signed-out'],
+    ['stream disconnected before completion: Incomplete response returned, reason: content_filter', undefined],
+  ] as const) {
+    const result = await failed(message)
+    assert.deepEqual([result.status, result.unavailable], ['failed', unavailable], message)
+    assert.ok(result.reason!.endsWith(message), message)
+  }
 
   const recovered = await run({ mode: 'errorthendone' })
   assert.deepEqual([recovered.status, recovered.summary], ['succeeded', 'recovered'])
@@ -172,6 +195,13 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   }
   const account = { ref: 'codex/1', home }
   assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
+  const standing = { ...account, capabilities: ['review.finding'], standby: ['develop.implement'] }
+  const [stand, plain] = codexWorkers({ accounts: [standing, { ref: 'codex/2', home }] }, { subprocess })
+  assert.deepEqual([stand!.capabilities, stand!.standby], [['review.finding'], ['develop.implement']])
+  assert.equal(Object.hasOwn(plain!, 'standby'), false)
+  assert.throws(() => codexWorkers({ accounts: [{ ...standing, capabilities: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
+  assert.throws(() => codexWorkers({ accounts: [{ ...account, standby: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
+  assert.throws(() => codexWorkers({ accounts: [{ ...standing, standby: [] }] }, { subprocess }), /standby/)
   const { run, seen } = await setup(t, { sandbox: true, allowWrite: ['/store'], commandHome: alias })
   await run({ mode: 'noop' })
   assert.equal(seen().argv[seen().argv.indexOf('-s') + 1], 'workspace-write')
@@ -179,13 +209,14 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.deepEqual(overrides(seen().argv), ['sandbox_workspace_write.network_access=false', `sandbox_workspace_write.writable_roots=["/store","${home}"]`, `shell_environment_policy.set={HOME="${home}"}`])
 })
 
-test("with the sandbox on, allowLocalSockets runs commands under a permission profile that hides the machine's sockets", BOUND, async (t) => {
+test("with the sandbox on, allowLocalSockets runs commands under a permission profile that hides the Host homes and the machine's sockets", BOUND, async (t) => {
   const program = await listening(t)
   const opened = await listening(t)
   const store = join(scratch(t), 'store')
   symlinkSync(opened, store)
   const commandHome = scratch(t)
   const { home, run, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowWrite: [store, '/absent'], commandHome })
+  const homes = quietHostHomes(t)
   await run({ mode: 'noop' })
   const { argv, cwd, env } = seen()
   assert.equal(argv.includes('-s'), false, 'a sandbox mode would win over the profile')
@@ -193,7 +224,7 @@ test("with the sandbox on, allowLocalSockets runs commands under a permission pr
   assert.equal(env.TMPDIR, tmp, 'a temporary directory of the Attempt, because /tmp is hidden')
   const [selected, proxy, profile, ...rest] = overrides(argv)
   assert.deepEqual([selected, proxy, rest], ['default_permissions="system"', 'features.network_proxy=true', [`shell_environment_policy.set={HOME="${commandHome}"}`]])
-  for (const part of ['extends=":workspace"', '"/run"="deny"', '":slash_tmp"="deny"', `"${join(homedir(), '.system')}"="deny"`, `"${home}"="deny"`, `"${program}"="deny"`, `"${opened}"="write"`, `"${commandHome}"="write"`, '"/absent"="write"', 'network={enabled=true,dangerously_allow_all_unix_sockets=true}']) assert.ok(profile!.includes(part), part)
+  for (const part of ['extends=":workspace"', '"/run"="deny"', '":slash_tmp"="deny"', ...homes.map((path) => `"${path}"="deny"`), `"${home}"="deny"`, `"${program}"="deny"`, `"${opened}"="write"`, `"${commandHome}"="write"`, '"/absent"="write"', 'network={enabled=true,dangerously_allow_all_unix_sockets=true}']) assert.ok(profile!.includes(part), part)
   assert.equal(profile!.includes(`"${opened}"="deny"`), false, 'a socket in a directory that commands may write, here named through a symlink, does not hide it from them')
 })
 

@@ -1158,8 +1158,19 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.deepEqual(work.workers().map((worker) => worker.state), ['headroom', 'headroom'], 'after their rest the Workers are ranked by their readings again')
 
   // Out of quota makes the Worker over for the next Work, whatever its reading said.
-  behave.worker = async (request, ref) => (ref === 'fake/2' ? { status: 'failed', reason: 'the Account is out of quota', unavailable: 'quota', quota: reading(10) } : { ...(await succeed(request, ref)), quota: reading(60) })
+  // The change a cut-off Attempt kept stays on that Attempt: the next Worker starts from the Work's base.
+  const bases: string[] = []
+  let kept: string | undefined
+  behave.worker = async (request, ref) => {
+    bases.push(request.base!.commit)
+    if (ref !== 'fake/2') return { ...(await succeed(request, ref)), quota: reading(60) }
+    const cut = await change(request.base!, 'half.txt')
+    kept = cut.commit
+    return { status: 'failed', reason: 'the Account is out of quota', unavailable: 'quota', quota: reading(10), change: cut }
+  }
   const moved = await run()
+  assert.deepEqual([moved.steps[0]!.attempts[0]!.change?.commit, bases[1]], [kept, bases[0]])
+  assert.notEqual(moved.candidate?.commit, kept)
   assert.deepEqual([moved.status, attempts(moved)], ['succeeded', [['fake/2', 'failed', 'quota'], ['fake/1', 'succeeded', undefined]]], 'the same Work goes on with the next Worker')
   const states = work.workers()
   assert.deepEqual(states.map((worker) => [worker.ref, worker.state]), [['fake/1', 'headroom'], ['fake/2', 'over']])
@@ -2456,7 +2467,7 @@ test('publication renders a summary without criteria as inert text', () => {
   assert.ok(body.includes('\n```\n@someone fixes #12 <b>summary</b>\n```\n'))
 })
 
-test('the report reads each recorded pull request from the git host once, stores nothing, and gives every one as unknown when gh is signed out', { timeout: 300_000 }, async t => {
+test('the report asks the git host once for a repository, stores nothing, and gives a pull request it cannot read as unknown', { timeout: 300_000 }, async t => {
   await gitHost(t)
   behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria: [{ id: 'add-file', status: 'met', evidence: 'x.txt:1' }] }, usage: { inputTokens: 7, outputTokens: 3 } })
   const first = await publication((await submit()).work)
@@ -2478,17 +2489,23 @@ test('the report reads each recorded pull request from the git host once, stores
   reads.length = 0
   const events = () => listed.map(id => [id, work.show(id)!.events])
   const before = events()
-  const calls = () => github().calls.filter((c: any) => c.args[1] === 'view').length
+  const calls = () => github().calls.filter((c: any) => c.args[0] === 'pr').length
   const viewed = calls()
+  // More newer pull requests than `gh` lists by itself: the recorded ones are still found.
+  const others = Array.from({ length: 40 }, (_, index) => ({ number: 1000 + index, state: 'OPEN', headRefName: `other-${index}` }))
+  setGithub(s => { s.prs.push(...others) })
   const result = await work.report(period)
-  assert.deepEqual([calls() - viewed, puts.length, reads.length, events()], [2, 0, 0, before], 'two reads of the git host, no Task read, and no event or Artifact written')
+  assert.deepEqual([calls() - viewed, puts.length, reads.length, events()], [1, 0, 0, before], 'one call of the git host for two pull requests, no Task read, and no event or Artifact written')
+  setGithub(s => { s.prs = s.prs.filter((p: any) => p.number < 1000) })
   assert.equal(result.works.total, 3)
   assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.timeToMerge.count], [1, 7, 1])
   assert.deepEqual(result.criteria, { declared: 2, met: 2, worksWithoutReport: 0 }, 'the two first Works; the repair is no first Work')
   assert.equal(result.timeToMerge.longestMs, Date.parse('2026-12-05T00:00:00Z') - Date.parse(second.admittedAt))
   // Bounds: a Work is in the period by its admission time.
+  const unasked = calls()
   assert.deepEqual((await work.report({ ...period, since: repair.admittedAt })).works.byWorkflow, { development: 1 })
+  assert.equal(calls() - unasked, 0, 'the git host is read only for the pull requests of the period, and this one holds none')
   assert.equal((await work.report({ ...period, until: repair.admittedAt })).works.total, result.works.total - 1, 'the end of the period is excluded')
   assert.equal((await work.report({ until: '2000-01-01T00:00:00Z' })).works.total, 0)
 
@@ -2499,9 +2516,7 @@ test('the report reads each recorded pull request from the git host once, stores
   assert.deepEqual(cut.pullRequests, { recorded: 2, open: 0, merged: 2, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([cut.acceptedOutcomes.count, cut.acceptedOutcomes.inputTokens], [2, 21], 'the repair costs into the accepted outcome of the first Work')
   // A repair in the period whose first Work is before it is in the Works and in no group.
-  const viewedBefore = calls()
   const late = await work.report({ since: second.admittedAt, until: period.until })
-  assert.equal(calls() - viewedBefore, 1, 'the git host is read only for the pull requests of the period')
   assert.equal(late.works.total, 2)
   assert.deepEqual([late.pullRequests.recorded, late.pullRequests.repairWorks, late.pullRequests.unknown], [1, 0, []])
   // A pull request the git host gives as closed is closed, and no accepted outcome.
@@ -2528,6 +2543,18 @@ test('the report reads each recorded pull request from the git host once, stores
   assert.match(odd.pullRequests.unknown[0]!.reason, /no time/)
   assert.equal(odd.acceptedOutcomes.count, 0)
   assert.equal(odd.timeToMerge.count, 0)
+
+  // A pull request the git host does not name is unknown, and the others are read.
+  const kept = github().prs
+  setGithub(s => { s.prs = s.prs.filter((p: any) => p.number !== first.publication!.number) })
+  const unnamed = await work.report(period)
+  assert.deepEqual([unnamed.pullRequests.merged, unnamed.pullRequests.closed, unnamed.pullRequests.unknown.map(one => one.work)], [0, 1, [first.id]])
+  assert.match(unnamed.pullRequests.unknown[0]!.reason, /did not name/)
+  setGithub(s => { s.prs = kept })
+
+  setGithub(s => { s.mode = 'unreachable' })
+  const unreached = await work.report(period)
+  assert.deepEqual([unreached.works.total, unreached.pullRequests.unknown.map(one => one.reason)], [3, ['could not reach github.com', 'could not reach github.com']])
 
   setGithub(s => { s.mode = 'signed-out' })
   const unread = await work.report(period)
@@ -2761,7 +2788,7 @@ test('research asks by default one report for each provider at once, each from a
   const receipt = await work.submit({ workflow: 'research', task: question })
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
-  assert.equal(done.workflow.version, 8)
+  assert.equal(done.workflow.version, 9)
   assert.equal(most, 3, 'the three reports run at once')
   const lanes = ['reports-1', 'reports-2', 'reports-3']
   assert.deepEqual(new Set(dispatched.slice(0, 3).map(([step]) => step)), new Set(lanes.map(lane => `${lane}.report`)))

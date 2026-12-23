@@ -56,22 +56,30 @@ each stack version once. DSH is a library of plugins here, not an application
 
 ## Layers
 
-A package follows the imports in the table below; otherwise it imports only
-packages of a lower layer. The general rule of dependency direction is in
+A package imports only what the table below allows it: itself and the names in
+code in the last column. A package name allows every entry of that package, and a
+name with a path only that entry. The general rule of dependency direction is in
 [Component Boundaries](../docs/architecture/component-boundaries.md#dependency-direction).
 
 | Layer | Packages | May import |
 | --- | --- | --- |
 | 0. Contracts and libraries | `api`, `git`, `artifacts` | Nothing of System |
-| 1. The authority | `work` | Layer 0 |
-| 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement, and layer 0; `website` also imports the pure shared `runtime/prompt` |
-| 2. Declared submission | `schedule` | `work` for admission and status, and layer 0 |
-| 3. The composition root | `host` | Any layer below; it names the rows of layer 2 in the Profile and imports none of their code |
-| Clients, outside the Host | `mcp`, `cli`, `reports`, `gate` | `api`, and for `gate` also `git` and the GitHub reader of `reports`; they reach a Host through its socket |
+| 1. The authority | `work` | `api`, `git`, `artifacts` |
+| 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement; `api`, `git`, `artifacts` |
+| 2. Declared submission | `schedule` | `work` for admission and status; `api`, `git`, `artifacts` |
+| 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the rows of layer 2 in the Profile and imports none of their code |
+| Clients, outside the Host | `mcp`, `cli`, `reports` | `api`; they reach a Host through its socket |
+| A client that reads a change | `gate` | `api`, `git` and the GitHub reader, `reports/github` |
+
+The table covers the code in `src` and `bin`, not tests and their helpers. A
+type-only import (`import type`, `export type ... from`) is allowed from any package,
+because it loads nothing at run time. A relative import that leaves its package
+counts as an import of the package it reaches.
 
 So a new Worker adapter or Check runner changes layer 2 alone, and a new client
-route needs nothing but `api`. No test enforces the layers yet: package-layer tests
-are off as a merge gate in the Development phase.
+route needs nothing but `api`. [`host/tests/layers.test.ts`](host/tests/layers.test.ts)
+reads this table and the imports, and fails the Check on an import outside the table
+or a package missing from it.
 
 ## Contracts
 
@@ -82,7 +90,7 @@ stored, as a schema that is checked at run time.
 | --- | --- | --- |
 | `api` | The operations a client may ask, their parameters, results and error codes | `operations` in `api/src/index.ts`: a zod schema per operation, checked on the way in and on the way out |
 | `artifacts` | `ctx.artifacts` (`Artifacts`): `putText`, `get`, `readText` | `artifacts/src/index.ts`; the stored record is a zod schema |
-| `work` | `ctx.work` (`WorkService`) for the Host; `Worker` and `Checker` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema |
+| `work` | `ctx.work` (`WorkService`) for the Host; `Worker` and `Checker` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema; `textStepContent` (the lines of a text step's prompt, shared by the `runtime` and `website` prompts) is in `work/src/step-text.ts`, exported as `@system/work/step-text` |
 | `runtime` | The `claude-code` and `codex` rows and their config; it implements `Worker` | `ClaudeCodeConfig`, `CodexConfig` and the [README](runtime/README.md#the-row) |
 | `verification` | The `checks` row and its config implement `Checker`; `verifiers` has no config and registers the citation and engineering `Worker`s | `ChecksConfig` and the [README](verification/README.md#checks-config) |
 | `website` | The five website rows and their config; it implements `Worker` | `GeminiConfig`, `ChatgptConfig`, `DeepseekConfig`, `KimiConfig`, `MuseConfig` and the [README](website/README.md#the-rows) |

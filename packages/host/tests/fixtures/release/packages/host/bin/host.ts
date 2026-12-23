@@ -1,8 +1,8 @@
-// A fake release of the Host: `check` and `serve` behave as the files `fail-check`, `unmounted-check` and `fail-serve` in
-// the release say. While the file `silent` in the home holds a number above 0, `serve` leaves that many asks unanswered
-// for longer than a client waits, and counts them down. With `FAKE_HOST_SRC` naming the real `src/` of this package, as the
-// test of `install.sh` sets it, `update` and `unit` are the real ones, run from this code; while the home holds the file
-// `no-unit`, `unit` fails.
+// A fake release of the Host: `check` and `serve` behave as the files `fail-check`, `unmounted-check`, `fail-serve` and
+// `hang-serve` (it lives and never listens) in the release say. While the file `silent` in the home holds a number above 0,
+// `serve` leaves that many asks unanswered for longer than a client waits, and counts them down. With `FAKE_HOST_SRC`
+// naming the real `src/` of this package, as the test of `install.sh` sets it, `update` and `unit` are the real ones, run
+// from this code; while the home holds the file `no-unit`, `unit` fails.
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
@@ -23,9 +23,14 @@ if (command === 'check') {
   console.log(JSON.stringify({ ready: true, rows: [] }))
 } else if (command === 'serve') {
   if (existsSync(join(root, 'fail-serve'))) process.exit(1)
+  if (existsSync(join(root, 'hang-serve'))) {
+    setInterval(() => {}, 1000)
+    await new Promise(() => {})
+  }
   const { serve, socketPath } = await import(process.env.FAKE_SOCKET_MODULE!)
   const running = () => (existsSync(join(home, 'running')) ? Number(readFileSync(join(home, 'running'), 'utf8')) : 0)
   const served = await serve(socketPath(home), async () => {
+    if (existsSync(join(root, 'error-serve'))) throw new Error('fake serve: this release answers with an error')
     const silent = existsSync(join(home, 'silent')) ? Number(readFileSync(join(home, 'silent'), 'utf8')) : 0
     if (silent > 0) {
       writeFileSync(join(home, 'silent'), String(silent - 1))

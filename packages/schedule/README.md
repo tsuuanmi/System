@@ -203,7 +203,8 @@ Ordinary Works and replays enter none of these figures, `growth` excepted.
 `node packages/schedule/bin/faults.ts` measures `recovery` and `lost-or-twice`. It
 boots the real launcher on scratch homes under its `TMPDIR`, with the tests'
 stand-in for the `claude` CLI on two Accounts, and uses no real Account and no
-network. It refuses to run, with exit status 2, when `SYSTEM_HOME` is set, and says so
+network. It needs Linux, for `/proc`, and refuses to run, with exit status 2, on another platform
+or when `SYSTEM_HOME` is set. It says so
 when `TMPDIR` is too long for the Host's socket. Each home has one Schedule that fires
 every two seconds. Its name is random, so its Works and their Attempt marks are its
 own: runs side by side, or beside a serving Host, stop none of each other's processes.
@@ -282,7 +283,9 @@ A value clearly within the limit therefore holds for the home the Host served, m
 ended and no such directory was moved in. It does not hold for a copy of a home: a copy holds only what was copied, and
 its files are new ones. The `source` gives the count and bytes of the files skipped for being made after the window
 ended. When the store, `state.sqlite`, was made after the window ended, as in a home copied or restored since,
-`growth` is unknown with the reason. For a value above the limit, compare the two parts in the `source` first. A window
+`growth` is unknown with the reason. It is unknown too when a file of the home is on a file system that records no time
+of creation, such as a tmpfs on Linux 5.4: Node then gives 0, and what was made in the window cannot be told from
+what was made before or after it. For a value above the limit, compare the two parts in the `source` first. A window
 that ends in the future is measured up to now; a home that cannot be read or holds no `state.sqlite` is unknown.
 
 ## Tests
@@ -300,5 +303,6 @@ runs the exercise on Hosts made wrong as they load: they lose running Works, lea
 Worker running, repeat a step, ask a Question again, never end a Work or are never
 ready.
 `tests/measure.test.ts` checks the case, the absent-Host output, `growth` on a home with
-known files and `unreported` against a stand-in for the Host's answer. The real Host
+known files and on a file system that records no time of creation, each skipped where the
+machine has no such file system, and `unreported` against a stand-in for the Host's answer. The real Host
 measurement is exercised in `packages/host/tests/work.test.ts` alongside prose Works.

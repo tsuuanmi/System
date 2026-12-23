@@ -97,7 +97,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
 
 /**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
- * failure, then success. A completed final result keeps its change even when blocked. It never throws: whatever goes
+ * failure, then success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
+ * the Worker was unavailable and when it reached the time limit. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
  * the Attempt directory are removed whatever happens.
  */
@@ -141,19 +142,23 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       clearTimeout(timer)
     }
     if (request.signal.aborted) return cancelled()
-    if (timedOut) return { ...carry(outcome), status: 'failed', reason: `attempt timed out after ${describe(o.timeoutMs!)}` }
-    if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker is blocked'
-    if (failure !== undefined && (text || !outcome.completed)) return { ...carry(outcome), status: 'failed', reason: failure, ...(outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }) }
+    if (timedOut) failure = `attempt timed out after ${describe(o.timeoutMs!)}`
+    else if (failure === undefined && outcome.completed && outcome.report?.criteria.some(c => c.status !== 'met')) failure = 'the Worker is blocked'
+    // The time limit says nothing about the Worker's availability, whatever the turn said as it was stopped.
+    const away = timedOut || outcome.unavailable === undefined ? {} : { unavailable: outcome.unavailable }
+    const failed = (reason: string): WorkerResult => ({ ...carry(outcome), status: 'failed', reason, ...away })
+    const cutOff = timedOut || outcome.unavailable !== undefined
+    if (failure !== undefined && (text || !(outcome.completed || cutOff))) return failed(failure)
     if (text) return { ...carry(outcome), status: 'succeeded', text: outcome.text }
     try {
       const { repository, commit } = request.base!
       const subject = request.step
       const change = await captureTree(repository, worktree, commit, `system: ${subject} of ${request.work}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`, attemptEnv)
       await pin(repository, change.commit, attemptEnv)
-      if (failure !== undefined) return { ...carry(outcome), status: 'failed', reason: failure, ...(change.commit === commit ? {} : { change }) }
+      if (failure !== undefined) return { ...failed(failure), ...(change.commit === commit ? {} : { change }) }
       return { ...carry(outcome), status: 'succeeded', change }
     } catch (error) {
-      return { ...carry(outcome), status: 'failed', reason: `${failure === undefined ? '' : `${failure}; `}could not capture the change: ${message(error)}` }
+      return failed(`${failure === undefined ? '' : `${failure}; `}could not capture the change: ${message(error)}`)
     }
   } finally {
     clearTimeout(timer)
@@ -191,7 +196,8 @@ export function hostHomes(): string[] {
  */
 export const SOCKET_DIRECTORIES = ['/run', join(homedir(), '.docker', 'run'), join(homedir(), '.docker', 'desktop')]
 
-const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
+/** Whether `path` is `directory` or lies in it, as written. */
+export const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
 
 /** The path without symlinks; as written where nothing can be resolved, such as a directory that does not exist. */
 function resolved(path: string): string {

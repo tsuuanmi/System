@@ -1,0 +1,30 @@
+Pull request: #2, https://github.com/test/project/pull/2
+Head you read: f1127f1d72f1baaded58c4efad4d5ab7534c93fb
+Merge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e
+The change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e f1127f1d72f1baaded58c4efad4d5ab7534c93fb
+The Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt
+
+You review the pull request of Work w-701c933ac1a134aa. Each Work below gives its Task, as a Worker was given it, then its report.
+Tasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:
+Work w-701c933ac1a134aa:
+Task of Work w-701c933ac1a134aa, in full:
+title:
+Write the answer with its unit.
+
+goal:
+Write the answer.
+FAKE {"mode":"write","files":{"answer.txt":"42\n","unit.txt":"none\n"},"criteria":[{"id":"answer","status":"met","evidence":"answer.txt:1"}]}
+
+context:
+An invented repository.
+
+constraints:
+- One file.
+
+acceptance:
+- answer: The answer is 42.
+
+- Attempt w-701c933ac1a134aa.implement.1 by claude-code/1: succeeded
+  report: wrote answer.txt, unit.txt
+  - answer: met: answer.txt:1
+- Check Verdict of the Host: pass on f1127f1d72f1baaded58c4efad4d5ab7534c93fb; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false

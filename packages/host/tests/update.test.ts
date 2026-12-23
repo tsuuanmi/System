@@ -1,16 +1,19 @@
 /**
  * `host update` run for real on a scratch home against a scratch origin whose commits are fake releases
- * (`tests/fixtures/release`). `corepack` and `systemctl` are stand-ins first on PATH; the Hosts the tests start are the
+ * (`tests/fixtures/release`). `corepack`, `systemctl` and `launchctl` are stand-ins first on PATH; the Hosts the tests start are the
  * fake release's `serve`, which answers `host.status` through the real socket module.
  */
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { pathToFileURL } from 'node:url'
 import { test, type TestContext } from 'node:test'
 import { call, socketPath } from '@system/api/socket'
-import { inRelease, launcherText, unitLauncher } from '../src/release.ts'
+import { inRelease, launcherText, notUp, ready, unitLauncher } from '../src/release.ts'
+import { serviceFor, type Known } from '../src/service.ts'
 import { unitText } from '../src/unit.ts'
 import { commit, git } from './fixtures/origin.ts'
 
@@ -59,6 +62,9 @@ async function until(what: string, ok: () => boolean | Promise<boolean>, limitMs
   }
   assert.fail(`timed out waiting for ${what}`)
 }
+
+/** The tests that keep their Host with the stand-in `systemctl`: on macOS `host update` asks launchd instead. */
+const systemd = process.platform === 'darwin' && 'Linux: on macOS the Host is kept by launchd, not systemd'
 
 const current = (home: string) => readlinkSync(join(home, 'current'))
 const pid = (home: string) => Number(readFileSync(join(home, 'host.pid'), 'utf8'))
@@ -113,7 +119,7 @@ test('a first update installs a release and writes a launcher that runs it; one 
   assert.ok(existsSync(fallbackRelease), 'the release before it is kept')
 })
 
-test('an update waits for the running Works, then restarts the Host on the new release; older releases are pruned and --to goes back', { timeout: 300_000 }, async (t) => {
+test('an update waits for the running Works, then restarts the Host on the new release; older releases are pruned and --to goes back', { timeout: 300_000, skip: systemd }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   const spawnHost = () => spawn(process.execPath, [join(s.home, 'current', 'packages', 'host', 'bin', 'host.ts'), 'serve'], { env: s.env, detached: true, stdio: 'ignore' })
@@ -161,7 +167,7 @@ test('an update waits for the running Works, then restarts the Host on the new r
   assert.deepEqual(readdirSync(join(s.home, 'releases')).sort(), [second, third].sort(), 'the other release is kept')
 })
 
-test('an update that cannot ask systemd which process the unit runs fails before it switches', { timeout: 300_000 }, async (t) => {
+test('an update that cannot ask systemd which process the unit runs fails before it switches', { timeout: 300_000, skip: systemd }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   const hostPid = await startHost(s, true)
@@ -192,7 +198,7 @@ test('an update that cannot ask systemd which process the unit runs fails before
   assert.deepEqual(JSON.parse(again.stdout), { release: second, previous: s.first, restarted: true }, again.stderr)
 })
 
-test('a release that does not boot is not switched to, and one that boots but does not serve is switched back from', { timeout: 300_000 }, async (t) => {
+test('a release that does not boot is not switched to, and one that boots but does not serve is switched back from', { timeout: 300_000, skip: systemd }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   const started = spawn(process.execPath, [join(s.home, 'current', 'packages', 'host', 'bin', 'host.ts'), 'serve'], { env: s.env, detached: true, stdio: 'ignore' })
@@ -292,7 +298,7 @@ async function startHost(s: Site, known: boolean): Promise<number> {
 }
 const strays = new Set<number>()
 
-test('a Host the unit does not run is not restarted, whether or not it reports its root and pid', { timeout: 300_000 }, async (t) => {
+test('a Host the unit does not run is not restarted, whether or not it reports its root and pid', { timeout: 300_000, skip: systemd }, async (t) => {
   t.after(() => {
     for (const id of strays) try { process.kill(id, 'SIGKILL') } catch {}
     strays.clear()
@@ -321,7 +327,7 @@ test('a Host the unit does not run is not restarted, whether or not it reports i
   assert.doesNotMatch(readFileSync(join(s.home, 'systemctl.log'), 'utf8'), /restart/)
 })
 
-test('a unit that starts another release than current fails the update within seconds and current goes back', { timeout: 300_000 }, async (t) => {
+test('a unit that starts another release than current fails the update within seconds and current goes back', { timeout: 300_000, skip: systemd }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   await startHost(s, true)
@@ -336,7 +342,7 @@ test('a unit that starts another release than current fails the update within se
   assert.equal((await ask(s.home)).root, old)
 })
 
-test('the release a failed update goes back to is the one the Host runs, not the one current names', { timeout: 300_000 }, async (t) => {
+test('the release a failed update goes back to is the one the Host runs, not the one current names', { timeout: 300_000, skip: systemd }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   await startHost(s, true)
@@ -352,6 +358,241 @@ test('the release a failed update goes back to is the one the Host runs, not the
   assert.equal(current(s.home), `releases/${second}`)
   assert.equal((await ask(s.home)).root, join(s.home, 'releases', second))
   assert.ok(readdirSync(join(s.home, 'releases')).includes(second), 'the release the Host runs was not pruned')
+})
+
+/**
+ * `update` as macOS runs it, on any system: the platform and a clock ten times as fast are what it is given, so the
+ * minute it waits for a Host passes in seconds. The commands are the stand-ins on PATH.
+ */
+function launchdUpdate(s: Site): Promise<Run> {
+  const script = `import { update } from ${JSON.stringify(pathToFileURL(resolve(import.meta.dirname, '..', 'src', 'release.ts')).href)}
+const [home, root] = process.argv.slice(1)
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms / 10))
+try { console.log(JSON.stringify(await update({ home, root, platform: 'darwin', sleep }))) } catch (error) { console.error(error.message); process.exitCode = 1 }`
+  const child = spawn(process.execPath, ['--input-type=module', '-e', script, s.home, resolve(import.meta.dirname, '..', '..', '..')], { env: s.env, timeout: 240_000, killSignal: 'SIGKILL' })
+  let stdout = ''
+  let stderr = ''
+  child.stdout.on('data', (chunk) => (stdout += chunk))
+  child.stderr.on('data', (chunk) => (stderr += chunk))
+  return new Promise((finished) => child.on('close', (status) => finished({ status, stdout, stderr })))
+}
+
+/** Make the stand-in `launchctl` fail the prints these patterns name (`<switch>.<n>`), counted from here. */
+function silence(s: Site, patterns: string): void {
+  writeFileSync(join(s.home, 'silent-prints'), patterns)
+  rmSync(join(s.home, 'prints'), { force: true })
+}
+
+const launchctlCalls = (home: string) => [...new Set(readFileSync(join(home, 'launchctl.log'), 'utf8').trim().split('\n'))]
+
+test('under launchd an update ends the Host for launchd to start the new release, and goes back when that does not come up', { timeout: 300_000 }, async (t) => {
+  const s = site(t)
+  assert.equal((await update(s).done).status, 0)
+  const before = await startHost(s, true)
+  const second = commit(s.origin)
+  const run = await launchdUpdate(s)
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(JSON.parse(run.stdout), { release: second, previous: s.first, restarted: true })
+  const status = await ask(s.home)
+  assert.equal(status.root, join(s.home, 'releases', second))
+  assert.notEqual(status.pid, before)
+
+  const broken = commit(s.origin, 'fail-serve')
+  const failed = await launchdUpdate(s)
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.match(failed.stderr, new RegExp(`did not come up on ${broken}; the update is back on ${second}, and current names ${second} and the Host answers on it`))
+  assert.equal(current(s.home), `releases/${second}`)
+  assert.equal((await ask(s.home)).root, join(s.home, 'releases', second), 'the Host answers from the previous release')
+
+  const erring = commit(s.origin, 'error-serve')
+  const refused = await launchdUpdate(s)
+  assert.equal(refused.status, 1, refused.stderr)
+  assert.match(refused.stderr, new RegExp(`did not come up on ${erring}; the update is back on ${second}, and current names ${second} and the Host answers on it`))
+  assert.equal(current(s.home), `releases/${second}`)
+  assert.equal((await ask(s.home)).root, join(s.home, 'releases', second))
+
+  assert.deepEqual(launchctlCalls(s.home), ['print system/system-host'], 'nothing that needs root was asked')
+  assert.equal(existsSync(join(s.home, 'systemctl.log')), false)
+})
+
+test('an update that launchd gives no pid line says what launchctl said, and that the Host still answers on the release before', { timeout: 300_000 }, async (t) => {
+  const s = site(t)
+  assert.equal((await update(s).done).status, 0)
+  const hostPid = await startHost(s, true)
+  const target = commit(s.origin)
+  const faults = [['silent-prints', '*', /launchctl said: Could not find service "system-host"/], ['no-pid', '', /launchctl said: it printed no pid line: .*state = not running/s]] as const
+  for (const [fault, text, said] of faults) {
+    writeFileSync(join(s.home, fault), text)
+    const run = await launchdUpdate(s)
+    assert.equal(run.status, 1, run.stderr)
+    assert.match(run.stderr, said)
+    assert.match(run.stderr, /nothing was changed/)
+    assert.doesNotMatch(run.stderr, /could not be asked/, 'launchctl may have answered')
+    assert.equal(current(s.home), `releases/${s.first}`)
+    assert.equal((await ask(s.home)).pid, hostPid, 'the Host was not ended')
+    rmSync(join(s.home, fault))
+  }
+
+  // No answer from the switch on: neither restart was made, and the same Host still serves.
+  silence(s, '[12].*')
+  const run = await launchdUpdate(s)
+  assert.equal(run.status, 1, run.stderr)
+  assert.match(run.stderr, new RegExp(`could not be confirmed on ${target}; current names ${s.first} and the Host answers on it; .*launchctl said: Could not find service "system-host"`))
+  assert.equal(current(s.home), `releases/${s.first}`)
+  assert.equal((await ask(s.home)).pid, hostPid, 'the Host was not ended')
+
+  // No answer only while current names the new release: the restart going back is made and confirmed.
+  silence(s, '1.*')
+  const recovered = await launchdUpdate(s)
+  assert.equal(recovered.status, 1, recovered.stderr)
+  assert.match(recovered.stderr, new RegExp(`could not be confirmed on ${target}; current names ${s.first} and the Host answers on it; .*launchctl said: Could not find service "system-host"`))
+  assert.equal(current(s.home), `releases/${s.first}`)
+  const status = await ask(s.home)
+  assert.equal(status.root, join(s.home, 'releases', s.first))
+  assert.notEqual(status.pid, hostPid)
+})
+
+test('one print that fails at a restart under launchd is asked again, after the switch and going back', { timeout: 300_000 }, async (t) => {
+  const s = site(t)
+  assert.equal((await update(s).done).status, 0)
+  await startHost(s, true)
+  const second = commit(s.origin)
+  silence(s, '1.1')
+  const run = await launchdUpdate(s)
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(JSON.parse(run.stdout), { release: second, previous: s.first, restarted: true })
+  assert.equal((await ask(s.home)).root, join(s.home, 'releases', second))
+
+  const hung = commit(s.origin, 'hang-serve')
+  silence(s, '2.1')
+  const failed = await launchdUpdate(s)
+  assert.equal(failed.status, 1, failed.stderr)
+  assert.match(failed.stderr, new RegExp(`did not come up on ${hung}; .*current names ${second} and the Host answers on it`))
+  assert.equal(current(s.home), `releases/${second}`)
+  assert.equal((await ask(s.home)).root, join(s.home, 'releases', second), 'the release that hangs was ended')
+})
+
+test('an update that could not restart the Host going back names the release that answers, or says that none does', { timeout: 300_000 }, async (t) => {
+  const s = site(t)
+  assert.equal((await update(s).done).status, 0)
+  await startHost(s, true)
+  // Only the first print after the switch is answered: the Host was restarted on a good release, and stays there.
+  const second = commit(s.origin)
+  silence(s, '1.[!1] 1.??* 2.*')
+  const serves = await launchdUpdate(s)
+  assert.equal(serves.status, 1, serves.stderr)
+  assert.match(serves.stderr, new RegExp(`could not be confirmed on ${second}; current names ${s.first} and the Host answers on ${join(s.home, 'releases', second)}; .*launchctl said: Could not find`))
+  assert.equal(current(s.home), `releases/${s.first}`)
+  assert.equal((await ask(s.home)).root, join(s.home, 'releases', second))
+
+  // The Host that stays on a release which answers with an error: the last ask does not replace the message.
+  const erring = commit(s.origin, 'error-serve')
+  silence(s, '1.[!1] 1.??* 2.*')
+  const errs = await launchdUpdate(s)
+  assert.equal(errs.status, 1, errs.stderr)
+  assert.match(errs.stderr, new RegExp(`could not be confirmed on ${erring}; current names ${second} and the Host does not answer on it; `))
+  assert.equal(current(s.home), `releases/${second}`)
+
+  // The Host of the erring release is ended for one that answers, as an operator would.
+  process.kill(pid(s.home), 'SIGKILL')
+  await startHost(s, true)
+  const hung = commit(s.origin, 'hang-serve')
+  silence(s, '2.*')
+  const hangs = await launchdUpdate(s)
+  assert.equal(hangs.status, 1, hangs.stderr)
+  assert.match(hangs.stderr, new RegExp(`could not be confirmed on ${hung}; current names ${second} and the Host does not answer on it; .*launchctl said: Could not find`))
+  assert.equal(current(s.home), `releases/${second}`)
+})
+
+test('the wait for a restarted Host asks again after an error or a reply it cannot read, and its limit counts the time its asks take', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'system-wait-'))
+  let clock = 0
+  let asks = 0
+  const status = (ready: boolean) => ({ result: { ready, root: '/h/releases/new', pid: 4321, works: { running: 0 } } })
+  const replies: (object | string)[] = ['not JSON', { error: { code: -32601, message: 'unknown' } }, { error: { code: -32603, message: 'internal' } }, status(true)]
+  const host = createServer((socket) => socket.once('data', () => {
+    asks++
+    clock += 2000
+    const reply = replies.shift() ?? status(false)
+    socket.end(`${typeof reply === 'string' ? reply : JSON.stringify(reply)}\n`)
+  }))
+  t.after(() => {
+    host.close()
+    rmSync(home, { recursive: true, force: true })
+  })
+  await new Promise<void>((listening) => host.listen(socketPath(home), listening))
+  const service = serviceFor('linux', {
+    capture: async () => ((clock += 1000), { code: 0, stdout: '4321\n', stderr: '', missing: false }),
+    run: () => assert.fail(),
+    signal: () => assert.fail(),
+    sleep: () => assert.fail(),
+  })
+  const wait = () => ready(service, home, '/h/releases/new', async (ms) => void (clock += ms), () => clock)
+
+  assert.equal(await wait(), true)
+  assert.equal(asks, 4)
+  clock = 0
+  assert.equal(await wait(), false)
+  assert.ok(clock >= 60_000 && clock <= 63_500, `the wait took ${clock} ms, one round is 3500 ms`)
+})
+
+test('under launchd a release that exits at start did not come up whatever the last print of the wait names; it is unconfirmed when that print fails or none names a process', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'system-ready-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const prints = {
+    pid: { code: 0, stdout: '\tpid = 4321\n', stderr: '', missing: false },
+    none: { code: 0, stdout: 'state = not running\n', stderr: '', missing: false },
+    fails: { code: 113, stdout: '', stderr: 'E1', missing: false },
+  }
+  type Print = keyof typeof prints
+  /** The message when the wait's prints begin with `begins`, go on with `none` and end with `last`; no Host answers in `home`. */
+  const says = async (begins: Print[], last: Print) => {
+    let waited = 0
+    const service = serviceFor('darwin', {
+      capture: async () => prints[waited === 59_500 ? last : (begins[waited / 500] ?? 'none')],
+      run: () => assert.fail(),
+      signal: () => assert.fail(),
+      sleep: () => assert.fail(),
+    })
+    // A clock that stands still: only the sleeps count towards the limit, so the number of prints is exact.
+    const came = await ready(service, home, '/h/releases/new', async (ms) => void (waited += ms), () => 0)
+    assert.equal(waited, 60_000, 'the print at 59.5 s was the last')
+    return notUp({ service, commit: 'new', to: '/h/releases/old', came, back: true, status: undefined })
+  }
+  const failed = 'the Host did not come up on new; the update is back on old, and current names old and the Host answers on it'
+  const unsure = (said: string) => `the Host could not be confirmed on new; current names old and the Host answers on it; launchd named no process of the job system-host (launchctl said: ${said})`
+  assert.equal(await says(['pid'], 'pid'), failed)
+  assert.equal(await says(['pid'], 'none'), failed)
+  assert.equal(await says(['pid', 'fails'], 'none'), failed, 'a print that failed in between does not make the output unreadable')
+  assert.equal(await says(['pid'], 'fails'), unsure('E1'))
+  assert.equal(await says(['fails'], 'none'), unsure('it printed no pid line: "state = not running"'))
+})
+
+test('a failed update says what is known of its two restarts, and which release answers', () => {
+  const given = { capture: () => assert.fail(), run: () => assert.fail(), signal: () => assert.fail(), sleep: () => assert.fail() }
+  const [old, target] = ['/h/releases/old', '/h/releases/new']
+  const on = (root?: string, ready = true) => ({ ready, root, works: { running: 0 } })
+  const [first, second] = [{ unknown: 'E1' }, { unknown: 'E2' }]
+  const lost = (said: string) => `; launchd named no process of the job system-host (launchctl said: ${said})`
+  const says = (platform: 'darwin' | 'linux', came: Known, back: Known | undefined, status?: ReturnType<typeof on>) =>
+    notUp({ service: serviceFor(platform, given), commit: 'new', to: back === undefined ? undefined : old, came, back, status })
+
+  const failed = 'the Host did not come up on new; the update is back on old, and current names old and the Host '
+  const unsure = 'the Host could not be confirmed on new; current names old and the Host '
+  assert.equal(says('darwin', false, true), `${failed}answers on it`)
+  assert.equal(says('darwin', false, false), `${failed}does not answer on it`)
+  assert.equal(says('darwin', false, false, on(old, false)), `${failed}answers, not ready, on it`)
+  assert.equal(says('darwin', false, second, on(old)), `${unsure}answers on it${lost('E2')}`)
+  assert.equal(says('darwin', first, true), `${unsure}answers on it${lost('E1')}`)
+  assert.equal(says('darwin', first, false), `${unsure}does not answer on it${lost('E1')}`)
+  assert.equal(says('darwin', first, second, on(target)), `${unsure}answers on ${target}${lost('E2')}`)
+  assert.equal(says('darwin', first, second, on()), `${unsure}answers on a release it does not name${lost('E2')}`)
+  // No earlier release to go back to.
+  assert.equal(says('darwin', false, undefined), 'the Host did not come up on new; the update is back on nothing, and current names nothing and the Host does not answer on it')
+  assert.equal(says('darwin', first, undefined, on(target, false)), `the Host could not be confirmed on new; current names nothing and the Host answers, not ready, on ${target}${lost('E1')}`)
+
+  assert.equal(says('linux', first, true), `${failed}answers on it`)
+  assert.equal(says('linux', false, second), `${failed}does not answer on it`)
 })
 
 test('a root under <home>/releases is a release of the home, and a unit from one serves current', () => {
