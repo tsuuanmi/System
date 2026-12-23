@@ -171,7 +171,6 @@ const operations = trial ? limitWorks(answers, trial.works) : answers
 const path = socketPath(home)
 const served = await serve(path, (name, params, signal) => perform(operations, name, params, signal))
 if (command === 'serve') keepAwake()
-
 let stopping = false
 async function stop(): Promise<void> {
   if (stopping) return
@@ -191,5 +190,5 @@ process.on('SIGTERM', () => void stop())
 process.on('SIGINT', () => void stop())
 process.off('SIGTERM', interrupted)
 process.off('SIGINT', interrupted)
-// Printed last: whoever reads it may stop the Host at once, so the handlers are already in place.
+// Only now, with the handlers in place: a program that waits for this line may end the Host at once.
 process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository } : {}) })}\n`)
