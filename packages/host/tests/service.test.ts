@@ -6,15 +6,15 @@ import { serviceFor, type Given } from '../src/service.ts'
 type Answer = Awaited<ReturnType<Given['capture']>>
 const answer = (over: Partial<Answer>): Answer => ({ code: 0, stdout: '', stderr: '', missing: false, ...over })
 
-/** launchd answering `print` with `said`, and a process that ends at the signal `endsAt`. */
-function launchd(said: Partial<Answer>, endsAt: NodeJS.Signals | 'never' = 'SIGTERM', refuses = false) {
+/** launchd answering `print` with `said` (the first `lost` of them with a failure), and a process that ends at the signal `endsAt`. */
+function launchd(said: Partial<Answer>, endsAt: NodeJS.Signals | 'never' = 'SIGTERM', refuses = false, lost = 0) {
   const signals: NodeJS.Signals[] = []
   let alive = true
   let slept = 0
   const service = serviceFor('darwin', {
     capture: async (command, args) => {
       assert.deepEqual([command, ...args], ['launchctl', 'print', 'system/system-host'])
-      return answer(said)
+      return answer(lost-- > 0 ? { code: 1, stderr: 'no answer' } : said)
     },
     run: async () => assert.fail('a restart under launchd runs no command'),
     signal: (pid, signal) => {
@@ -40,7 +40,7 @@ test('launchd names the main process by the pid line alone, and is unknown, neve
   assert.deepEqual(await main({ code: null, missing: true, stderr: 'spawn launchctl ENOENT' }), { unknown: 'spawn launchctl ENOENT' })
 })
 
-test('a restart under launchd ends the process and returns once it is gone, killing one that outlasts 30 seconds', async () => {
+test('a restart under launchd ends the process and returns once it is gone, killing one that outlasts 30 seconds; with no pid for 30 seconds it is unknown', async () => {
   const said = { stdout: '\tpid = 4321\n' }
   const ends = launchd(said)
   assert.equal(await ends.service.restart(), true)
@@ -53,8 +53,13 @@ test('a restart under launchd ends the process and returns once it is gone, kill
 
   assert.equal(await launchd(said, 'never').service.restart(), false, 'a process that does not end was not restarted')
   assert.equal(await launchd(said, 'never', true).service.restart(), false, 'nor one that may not be signalled')
-  // With no process there is nothing to end: launchd starts the job by itself.
+
+  const late = launchd(said, 'SIGTERM', false, 3)
+  assert.equal(await late.service.restart(), true, 'it asks again until there is a pid to signal')
+  assert.deepEqual(late.signals, ['SIGTERM'])
+
   const none = launchd({ stdout: 'state = not running\n' })
-  assert.equal(await none.service.restart(), true)
+  assert.deepEqual(await none.service.restart(), { unknown: 'it printed no pid line: "state = not running"' }, 'no restart was made, and none is claimed')
   assert.deepEqual(none.signals, [])
+  assert.equal(none.slept(), 30_000)
 })

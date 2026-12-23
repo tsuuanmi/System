@@ -13,7 +13,7 @@ import { ApiError } from '@system/api'
 import { call, socketPath } from '@system/api/socket'
 import { addWorktree, git, removeWorktree, resolve } from '@system/git'
 import { acquireLock } from './lock.ts'
-import { serviceFor, type Service } from './service.ts'
+import { serviceFor, type Known, type Service } from './service.ts'
 
 /** The update failed and `current` names what it named before; the message says why. */
 export class UpdateFailed extends Error {}
@@ -76,12 +76,19 @@ async function ask(home: string, timeoutMs: number): Promise<Status | undefined 
   }
 }
 
-/** What the Host of `home` says, or undefined when none listens. A Host that does not answer is asked again; one that stays silent fails the update. */
-async function askHost(home: string, timeoutMs: number): Promise<Status | undefined> {
+/** What `ask` says; a Host that does not answer is asked again. */
+async function askAgain(home: string, timeoutMs: number): Promise<Status | undefined | 'silent'> {
   for (let silent = 0; silent < SILENT_ASKS; silent++) {
     const status = await ask(home, timeoutMs)
     if (status !== 'silent') return status
   }
+  return 'silent'
+}
+
+/** What the Host of `home` says before the switch, or undefined when none listens. One that stays silent fails the update. */
+async function askHost(home: string, timeoutMs: number): Promise<Status | undefined> {
+  const status = await askAgain(home, timeoutMs)
+  if (status !== 'silent') return status
   throw new UpdateFailed(`a Host of ${home} listens and does not answer (${SILENT_ASKS} asks in a row); nothing was changed. Run the update again once it answers or is stopped`)
 }
 
@@ -194,12 +201,9 @@ async function runsHost(service: Service, status: Status): Promise<boolean> {
   return main.pid > 0 && status.pid === main.pid
 }
 
-/** True when the Host is up; `unknown`, with what was said, when the wait ran out and the last ask of the service got no answer. */
-type Came = boolean | { unknown: string }
-
-/** Wait until the Host of the service is ready on `root`; false as soon as the service runs nothing or runs another root, or after the limit. An unknown answer asks again. */
-async function ready(service: Service, home: string, root: string, wait: Sleep): Promise<Came> {
-  let came: Came = false
+/** Wait until the Host of the service is ready on `root`; false as soon as the service runs nothing or runs another root, or after the limit. An unknown answer asks again, and is the result when it is the last one. */
+async function ready(service: Service, home: string, root: string, wait: Sleep): Promise<Known> {
+  let came: Known = false
   for (let waited = 0; waited < VERIFY_LIMIT_MS; waited += 500) {
     const main = await service.main()
     came = 'unknown' in main ? main : false
@@ -213,8 +217,33 @@ async function ready(service: Service, home: string, root: string, wait: Sleep):
   return came
 }
 
-async function restart(service: Service, home: string, root: string, wait: Sleep): Promise<Came> {
-  return (await service.restart()) && (await ready(service, home, root, wait))
+async function restart(service: Service, home: string, root: string, wait: Sleep): Promise<Known> {
+  const restarted = await service.restart()
+  return restarted === true ? ready(service, home, root, wait) : restarted
+}
+
+/** What an update knows when the Host was not seen up on `commit`. */
+interface NotUp {
+  service: Service
+  commit: string
+  /** The directory of the release `current` names again; undefined when there is none to go back to. */
+  to: string | undefined
+  /** Did the Host come up on `commit`, and then on `to`; `back` is undefined without one. */
+  came: Known
+  back: Known | undefined
+  /** What the Host said at the end; undefined when it was not asked or gave no answer. */
+  status: Status | undefined
+}
+
+/** The one message of a failed switch: only what is known of the two restarts, and the release that answers. */
+export function notUp({ service, commit, to, came, back, status }: NotUp): string {
+  const on = to === undefined ? 'nothing' : basename(to)
+  const unanswered = [back, came].find((known) => typeof known === 'object')
+  const lost = unanswered && service.lost?.(unanswered.unknown)
+  const root = status?.root ?? 'a release it does not name'
+  const answers = back === true ? 'answers on it' : status ? `answers${status.ready ? '' : ', not ready,'} on ${root === to ? 'it' : root}` : 'does not answer on it'
+  const now = `current names ${on} and the Host ${answers}`
+  return lost ? `the Host could not be confirmed on ${commit}; ${now}; ${lost}` : `the Host did not come up on ${commit}; the update is back on ${on}, and ${now}`
 }
 
 export interface UpdateInput {
@@ -322,16 +351,11 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
       if (came !== true) {
         if (previous) point(home, previous)
         else rmSync(link, { force: true })
-        const back = previous ? await restart(service, home, realpathSync(join(home, 'releases', previous)), wait) : came
-        const on = previous ?? 'nothing'
-        // An unknown answer of either restart: it is then not known that the Host did not come up.
-        const unanswered = typeof back === 'object' ? back : typeof came === 'object' ? came : undefined
-        const lost = unanswered && service.lost?.(unanswered.unknown)
-        if (lost) {
-          const after = typeof back === 'object' ? `; ${lost}, so it is not known which process runs` : ` and the Host ${back ? 'answers' : 'does not answer'} on it; ${lost}`
-          throw new UpdateFailed(`the Host could not be confirmed on ${commit}; the update is back on ${on}, and current names ${on}${after}`)
-        }
-        throw new UpdateFailed(`the Host did not come up on ${commit}; the update is back on ${on}, and current names ${on} and the Host ${back === true ? 'answers' : 'does not answer'} on it`)
+        const to = previous ? realpathSync(join(home, 'releases', previous)) : undefined
+        const back = to === undefined ? undefined : await restart(service, home, to, wait)
+        // A service that can lose its answers is not the one to say what serves now: the Host is.
+        const said = service.lost && back !== true ? await askAgain(home, 3000) : undefined
+        throw new UpdateFailed(notUp({ service, commit, to, came, back, status: said === 'silent' ? undefined : said }))
       }
       restarted = true
     }

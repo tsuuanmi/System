@@ -6,14 +6,17 @@
 /** A pid, none (0), or unknown with what was said. */
 export type Main = { pid: number } | { unknown: string }
 
+/** Whether something is so, or unknown with what was said. */
+export type Known = boolean | { unknown: string }
+
 export interface Service {
   /** What a message calls it. */
   name: string
   /** What an operator does with what `host unit` prints, so that it keeps the Host. */
   installed: string
   main(): Promise<Main>
-  /** Ask for the Host to be started again from what it is configured to run; false when that could not be done. */
-  restart(): Promise<boolean>
+  /** Ask for the Host to be started again from what it is configured to run; false when that could not be done, unknown when it is not known what to end, and nothing was. */
+  restart(): Promise<Known>
   /** Why an update that got `said` for an answer changes nothing. */
   cannotAsk(said: string): string
   /** What is told when an update got `said` for an answer after it switched; a service without it tells only whether the Host answers. */
@@ -51,13 +54,15 @@ function systemd({ capture, run }: Given): Service {
 
 /** How long a process has to end after SIGTERM before it is killed: the `ExitTimeOut` of the job, which launchd applies only to a stop it makes itself. */
 const EXIT_LIMIT_MS = 30_000
+/** How long a restart asks for the pid of the process to end: longer than the job's `ThrottleInterval`, which launchd lets pass before it starts an ended job again. */
+const PID_LIMIT_MS = 30_000
 
 /**
  * launchd's job `system-host` in the system domain. Asking that domain to change a job needs root, so a restart ends the
  * job's process, which is the user's own, and launchd starts it again because the job has `KeepAlive`.
  */
 function launchd({ capture, signal, sleep }: Given): Service {
-  const unasked = (said: string) => `launchd could not be asked which process the job system-host runs (launchctl said: ${said})`
+  const unnamed = (said: string) => `launchd named no process of the job system-host (launchctl said: ${said})`
   // `launchctl print` is not an interface Apple promises: only its pid line is read, and no answer is never "no process".
   async function main(): Promise<Main> {
     const print = await capture('launchctl', ['print', 'system/system-host'])
@@ -88,12 +93,15 @@ function launchd({ capture, signal, sleep }: Given): Service {
     installed: 'the property list that `system unit` prints is installed and loaded',
     main,
     async restart() {
-      const now = await main()
-      // With no pid there is nothing to end; `KeepAlive` starts the job by itself.
-      if (!('pid' in now)) return true
+      let now = await main()
+      for (let waited = 0; 'unknown' in now && waited < PID_LIMIT_MS; waited += 500) {
+        await sleep(500)
+        now = await main()
+      }
+      if ('unknown' in now) return now
       return (await end(now.pid, 'SIGTERM')) || (await end(now.pid, 'SIGKILL'))
     },
-    lost: unasked,
-    cannotAsk: (said) => `${unasked(said)}; nothing was changed. Load the property list that \`system unit\` prints, or stop the Host, and run the update again`,
+    lost: unnamed,
+    cannotAsk: (said) => `${unnamed(said)}; nothing was changed. Load the property list that \`system unit\` prints, or stop the Host, and run the update again`,
   }
 }
