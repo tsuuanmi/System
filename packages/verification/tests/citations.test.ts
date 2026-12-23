@@ -329,9 +329,6 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const checkedLane = `${lane}\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n4 quotations.\n- found: [lane.report:1] "First line second line."\n- found: [lane.report:2] "Other passage."\n- not found: [lane.report:3] "Third." at ${address}x\n- found: [lane.report:4] "Fourth."\n`
   const quoted = (text: string, ...checked: string[]) => quoter.run({ ...workerRequest(text), step: 'quotations',
     inputs: [text, ...checked].map((body, i) => ({ step: i ? `lane-${i}.citations` : 'synthesis', text: body })) })
-  assert.deepEqual(await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:2]\n>\n> [lane.report:3]\nProse [lane.report:3].\n> [lane.report:1] with words of its own\n>\n> [lane.report:1]\n>\nEnd.`, checkedLane), {
-    status: 'failed', reason: 'label [lane.report:3] is not listed as found in a citation check given to this step',
-  })
   const wrote = await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:4]\n>\n> [lane.report:2]\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n>\n> [lane.report:1]\n>\nEnd.`, checkedLane)
   assert.deepEqual(wrote, {
     status: 'succeeded', text: `Claim.\n\n> Other passage.\n>\n> First line\n> second line.\n\nSource: ${address}\n\n> Fourth.\n\nSource: ${address}y\n\n> Other passage.\n\nSource: ${address}\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n\n> First line\n> second line.\n\nSource: ${address}\nEnd.`,
@@ -343,9 +340,41 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const ownBlock = checkedLane.replace('Report.', `Report.\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n- found: [lane.report:3] "Third."\n`)
   assert.equal((await quoted('> [lane.report:3]', ownBlock)).status, 'failed')
   assert.equal((await quoted('> [lane.report:1]', ownBlock)).status, 'succeeded')
-  for (const label of ['[lane.report:3]', '[lane.report:5]', '[other.report:1]']) {
-    assert.deepEqual(await quoted(`> ${label}`, checkedLane), { status: 'failed', reason: `label ${label} is not listed as found in a citation check given to this step` })
-  }
+  // A name that can mean only one checked text is read as that one: another last part, or the part before it alone.
+  assert.deepEqual(await quoted('> [lane.citations:2]\n> [lane:1]', checkedLane), await quoted('> [lane.report:2]\n> [lane.report:1]', checkedLane))
+  // Every other label that is not listed as found just disappears where its statement keeps a passage.
+  const wrong = ['[lane.report:3]', '[lane.citations:3]', '[lane:5]', '[lane2.report:1]', '[l.ne:1]', '[other.report:1]']
+  const first = `> First line\n> second line.\n\nSource: ${address}`
+  const other = `> Other passage.\n\nSource: ${address}`
+  assert.deepEqual(await quoted(`Claim.\n> [lane.report:2] ${wrong.join(' ')}\n> [lane.report:1]\nEnd.`, checkedLane), {
+    status: 'succeeded', text: `Claim.\n\n> Other passage.\n>\n> First line\n> second line.\n\nSource: ${address}\nEnd.`,
+  })
+  assert.equal((await quoted('Claim.\n\n> [lane.report:3]\n\n> [lane.report:2]\nEnd.', checkedLane)).text, `Claim.\n\n${other}\nEnd.`)
+  // A name that fits two checked texts means neither, also when the check of one found nothing.
+  const sibling = checkedLane.replace(/- found: [^\n]*\n/g, '').replace('of step lane.report,', 'of step lane.other,')
+  const two = await quoted('> [lane.report:1]\n> [lane.citations:1]\n> [lane:1]', checkedLane, sibling)
+  assert.equal(two.text, first)
+  // A statement with no good label goes, and one line in its form stands for it. Every other line stays.
+  const one = (...labels: string[]) => `Left out: a statement, as no citation check lists its passage as found (${labels.join(', ')}).`
+  const passage = `Left out: a passage, as no citation check lists it as found ([lane:5]).`
+  const stays = '\n\nKept.\n> [lane.report:1]'
+  const rewritten = async (text: string, expected: string) =>
+    assert.deepEqual(await quoted(text + stays, checkedLane), { status: 'succeeded', text: `${expected}\n\nKept.\n\n${first}` }, text)
+  await rewritten('Before.\n\nA claim over\ntwo lines.\n\n> [lane.report:3]\n>\n\n> [lane:5]\n\nAfter.', `Before.\n\n${one('[lane.report:3]', '[lane:5]')}\n\nAfter.`)
+  // Neighbouring items are one statement, as one label line bears them all; an item with its own good label stays.
+  await rewritten('- Good.\n> [lane.report:1]\n- One.\n- Two,\n  on two lines.\n- Three.\n\n> [lane:5]\n- After.', `- Good.\n\n${first}\n- ${one('[lane:5]')}\n- After.`)
+  // Each statement has its own line, which the text right below it neither takes along nor runs into when rendered.
+  await rewritten('A.\n> [lane:5]\nB.\n> [lane:6]', `${one('[lane:5]')}\n\n${one('[lane:6]')}`)
+  // A lone empty quotation line parted from the labels does not shield the statement above it.
+  await rewritten('A claim.\n>\n\n> [lane:5]', one('[lane:5]'))
+  // What is no statement stays, as does a lead-in: a line in place of the labels says so.
+  for (const above of ['Two things:', '- **Two things:**', '## Heading', '| a |\n|---|\n| b |', '> Own words.',
+    'Source: https://source.test/own', '```\ncode\n```', 'Heading\n---']) await rewritten(`${above}\n> [lane:5]`, `${above}\n\n${passage}`)
+  await rewritten('> [lane:5]\nAfter.', `${passage}\n\nAfter.`)
+  // With no label left, while the checks found passages, the step fails and names what it left out.
+  assert.deepEqual(await quoted(`Claim.\n> ${wrong.join(' ')}\n> [lane.report:3]`, checkedLane), {
+    status: 'failed', reason: `the text keeps no passage by its label, although the citation checks given to this step found 3; left out as not listed as found: ${wrong.join(', ')}`,
+  })
   assert.equal((await quoter.run({ ...workerRequest('> [a:1]') })).status, 'failed')
   // A text that keeps no passage, while the checks found some, is a preamble or a summary without evidence; with none found it stands.
   assert.deepEqual(await quoted('Synthesizing the three investigation reports…', checkedLane), {
