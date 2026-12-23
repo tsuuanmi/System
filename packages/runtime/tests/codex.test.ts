@@ -137,7 +137,12 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   // The service's failures leave the Task and the Account alone; the last status of the retries says whose a refusal is.
   for (const [message, unavailable] of [
     ['Selected model is at capacity. Please try a different model.', 'overloaded'],
-    ["We're currently experiencing high demand, which may cause temporary errors.", 'overloaded'],
+    ['We’re currently experiencing high demand, which may cause temporary errors.', 'overloaded'],
+    ['unexpected status 503 Service Unavailable: upstream connect error', 'overloaded'],
+    ['Connection failed: error sending request', 'overloaded'],
+    ['request timed out', 'overloaded'],
+    ['Error while reading the server response: connection reset', 'overloaded'],
+    ['unexpected status 400 Bad Request: request timed out of range', undefined],
     ['stream disconnected before completion: stream closed before response.completed', 'overloaded'],
     ['exceeded retry limit, last status: 503 Service Unavailable', 'overloaded'],
     ['exceeded retry limit, last status: 429 Too Many Requests', 'quota'],

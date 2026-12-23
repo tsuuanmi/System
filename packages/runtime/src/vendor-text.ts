@@ -30,7 +30,7 @@ const ADAPTER = /invalid model selection/i
  * cut by the content filter is about the Task. Claude Code is not read for these: its row has the status of a 5xx.
  */
 const CODEX_OVERLOADED =
-  /selected model is at capacity|we['’]re currently experiencing high demand|stream disconnected before completion(?!.*content_filter)|exceeded retry limit, last status:? 5\d\d\b/is
+  /selected model is at capacity|we['’]re currently experiencing high demand|stream disconnected before completion(?!.*content_filter)|(?:exceeded retry limit, last status:?|unexpected status) 5\d\d\b|^connection failed:|^request timed out$|^error while reading the server response:/is
 
 export type VendorFailure = 'quota' | 'signed-out' | 'overloaded' | 'toolchain' | 'adapter'
 

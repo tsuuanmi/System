@@ -552,7 +552,8 @@ also rests:
 - `Selected model is at capacity`
 - `We're currently experiencing high demand`
 - `stream disconnected before completion`, unless the message names `content_filter`
-- `exceeded retry limit, last status` with a 5xx (429 is `quota`, 401 `signed-out`)
+- `exceeded retry limit, last status` and `unexpected status` with a 5xx (429 is `quota`, 401 `signed-out`)
+- `Connection failed:`, `Error while reading the server response:` and `request timed out`, where the message begins
 
 A stream cut for a content filter is about the Task. It ends the Work, as does any
 failure message that names none of these, a missing toolchain or a refused model
