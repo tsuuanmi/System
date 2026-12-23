@@ -129,6 +129,19 @@ refs:
   CHATGPT_WEBSITE_COOKIES_1: '<the Cookie header value copied from the browser>'
 ```
 
+For Gemini, take the header from a session that no browser goes on using:
+
+1. Open a new private window and sign in there with one Google Account only. A Google
+   login is the browser's default Account, so with a second one signed in the header
+   can hold another Account than the one on screen.
+2. Copy the complete Cookie header of a request to `gemini.google.com`.
+3. Close the window at once, without signing out. Signing out there ends the session the
+   Host was given.
+
+Google replaces the cookie `__Secure-1PSIDTS` of a session while a browser has it
+open, and the copy the Host holds then stops working. A login copied this way can
+still end within hours; replace the credential then by the same steps.
+
 For ChatGPT, copy the User-Agent the same browser sent and set it as the Account's
 `userAgent`; Cloudflare's `cf_clearance` cookie is bound to it. DeepSeek and Kimi
 take one token each, under names such as `DEEPSEEK_WEBSITE_TOKEN_1` and
@@ -141,7 +154,7 @@ Turnstile, `so`, WAF, JavaScript or attestation challenge is answered. Two thing
 a web client does are done: the ChatGPT and DeepSeek rows compute the
 proof-of-work their website sets, and the Kimi row exchanges its token for a
 short-lived access token at every turn.
-When an Attempt reports `signed-out`, sign in again in the browser with the email
+When an Attempt reports `signed-out`, sign in again as described above with the email
 [`account list`](#which-login-an-account-holds) names and replace
 that Account’s credential with the fresh complete Cookie header. Keep the same
 Account reference; the credentials service reloads the file for later Attempts.
@@ -180,9 +193,8 @@ A website that does not answer within 20 seconds leaves the state `unknown`. An
 email is a personal detail: it is in the settings and in this answer only, never in
 an Attempt's reason or log, which can be published.
 
-A Google login is the browser's default Account. Copy Gemini cookies from a private
-window with one Google Account signed in, or the header can hold another Account
-than the one on screen.
+How to sign in so that the Cookie header holds the Google Account you mean is under
+[Website credential](#website-credential).
 
 ## One Attempt
 
@@ -352,7 +364,8 @@ full and ends at that time. The website names no time zone; Attempts of 2026-12-
 showed it is UTC+8. A time written another way, past or more than 31 days away gives
 `quota` without a reading. A turn sent too soon after others gets a stream that holds
 only the hint "Messages too frequent", with the same `rate_limit_reached` (seen
-2026-12-22) and no reset: it reports `overloaded`, so the Account rests for 10 minutes.
+2026-12-22) and no reset: it reports `overloaded`, so the Account
+[rests](../work/README.md#how-long-an-account-rests).
 The model the
 stream reports is recorded (`default` in every mode on 2026-12-21). The web
 client's `expert` model is not a mode here: a turn that asked for it was answered
@@ -441,7 +454,7 @@ when no newer event restarted the quiet and no other reply is still being writte
 A refused login (`auth error`, gateway status 401 or 403) reports `signed-out`.
 A gateway status 429 reports the Account's limit as `quota`, except the one `muse-cli` makes when the
 gateway refuses its connection ("Muse's gateway refused the WebSocket connection (HTTP 429)."): that
-is no limit, and reports `overloaded`, so the Account rests 10 minutes. A failure that says the service did
+is no limit, and reports `overloaded`, so the Account [rests](../work/README.md#how-long-an-account-rests). A failure that says the service did
 not answer reports `overloaded`: no reply in time, a reply still being written when the
 wait ends, no report, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
 run. Each hands the step to another Worker that offers it, such as a
