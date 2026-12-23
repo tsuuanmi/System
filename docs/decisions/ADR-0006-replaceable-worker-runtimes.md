@@ -4,7 +4,7 @@ type: decision
 status: proposed
 date: 2026-12-20
 summary: "Keep every kind of Worker (CLI, website, API) behind one contract, with System choosing the Account."
-related: [architecture/component-boundaries, operations/execution-and-portability, RES-0007, RES-0013, RES-0018]
+related: [architecture/component-boundaries, operations/execution-and-portability, RES-0013, RES-0018]
 ---
 
 # Use one Worker registry for every kind of Worker

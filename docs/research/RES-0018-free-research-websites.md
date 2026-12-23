@@ -4,7 +4,7 @@ type: research
 status: active
 date: 2026-12-21
 summary: Map free consumer research websites, maintained website-quota clients and whether OmniRoute can replace direct provider adapters without transferring System control.
-related: [ADR-0006, RES-0007, RES-0013, architecture/component-boundaries]
+related: [ADR-0006, RES-0013, architecture/component-boundaries]
 ---
 
 # Free-first research websites and open-source website-quota clients

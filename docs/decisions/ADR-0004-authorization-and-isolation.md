@@ -4,7 +4,7 @@ type: decision
 status: proposed
 date: 2026-12-20
 summary: "Keep protected operations separate from untrusted Work and candidate code."
-related: [operations/execution-and-portability, ADR-0009, RES-0004]
+related: [operations/execution-and-portability, ADR-0009]
 ---
 
 # Enforce operator authority at the execution boundary

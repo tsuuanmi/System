@@ -4,7 +4,7 @@ type: decision
 status: proposed
 date: 2026-12-22
 summary: "Resume by exact Work and Artifact identity, not by session or model judgment."
-related: [architecture/system-architecture, RES-0003, RES-0006]
+related: [architecture/system-architecture]
 ---
 
 # Pin Work and bind acceptance to immutable evidence
