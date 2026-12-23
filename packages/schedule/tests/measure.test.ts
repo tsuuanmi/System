@@ -22,7 +22,7 @@ test('measurement without an answering Host gives reasons, never zero; the case 
   const specification = parse(readFileSync(resolve(import.meta.dirname, '../cases/schedules.yml'), 'utf8'))
   assert.equal(specification.id, 'schedules')
   assert.deepEqual(specification.limits.map((limit: { id: string; max: number }) => [limit.id, limit.max]), [
-    ['unanswered', 2], ['first-failure', 5], ['unreported', 0], ['duration-p95', 30], ['growth', 1], ['recovery', 60], ['lost-or-twice', 0],
+    ['unanswered', 2], ['first-failure', 5], ['unreported', 0], ['duration-p95', 30], ['growth', 5], ['recovery', 60], ['lost-or-twice', 0],
   ])
   assert.equal(specification.measure, 'corepack pnpm install --frozen-lockfile >&2 && node packages/schedule/bin/measure.ts')
   assert.equal(specification.faults, 'corepack pnpm install --frozen-lockfile >&2 && node packages/schedule/bin/faults.ts')

@@ -468,13 +468,15 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   writeFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'kept')
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
   const schedules = [{ name: 'watch', project: 'repo', workflow: 'research', at: '*-*-* *:*:00' }]
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'schedule', config: { schedules } }].map((row) => (row.id === 'claude-code' ? { ...row, config: { ...row.config, sandbox: true } } : row))))
+  // A row refuses it on macOS. The rest of the test does not need it.
+  const sandbox = process.platform !== 'darwin'
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, accounts: [{ ref: 'codex/1' }] } }, { id: 'schedule', config: { schedules } }].map((row) => (row.id === 'claude-code' ? { ...row, config: { ...row.config, sandbox } } : row))))
   // A user ID of six digits, the longest the root allows for, that nobody has here: the sandbox names a directory for it.
   let uid: number
   do uid = randomInt(100_000, 1_000_000)
   while (existsSync(`/tmp/claude-${uid}`))
   t.after(() => rmSync(`/tmp/claude-${uid}`, { recursive: true, force: true }))
-  const asUser = ['--import', `data:text/javascript,process.getuid = () => ${uid}`]
+  const asUser = sandbox ? ['--import', `data:text/javascript,process.getuid = () => ${uid}`] : []
   // Not the test's own temporary directory, which can be too long for the sandbox.
   const temp = process.env.TMPDIR
   t.after(() => {
@@ -496,15 +498,17 @@ test('host scratch serves only the Accounts named, on a home and a repository of
 
   const seen = join(dir, 'seen.json')
   const mode = join(dir, 'mode')
-  const looks = { out: seen, run: ['sh', '-c', `stat -c %a "$(dirname "$CLAUDE_CODE_TMPDIR")" > '${mode}'`], ran: `${mode}.ran` }
+  const looks = { out: seen, run: [process.execPath, '-e', `fs.writeFileSync(${JSON.stringify(mode)}, (fs.statSync('../..').mode & 0o7777).toString(8))`], ran: `${mode}.ran` }
   const first = { repository: scratch.repository, task: task('Add sum with a test.', { ...adds, ...looks }) }
   const { work } = await call(socket, 'work.submit', first)
   const view = await finished(scratch.home, work)
   assert.deepEqual([view.status, view.steps[0]!.attempts[0]!.worker, view.check?.verdict], ['succeeded', 'claude-code/2', 'pass'], view.reason)
-  const { env, settings: given } = JSON.parse(readFileSync(seen, 'utf8'))
-  const root = dirname(env.CLAUDE_CODE_TMPDIR)
+  const { cwd, env, settings: given } = JSON.parse(readFileSync(seen, 'utf8'))
+  // An Attempt works in <root>/<Attempt>/work.
+  const root = dirname(dirname(cwd))
   assert.equal(scratch.attempts, root, 'the line that names the home names the root of the Attempts')
-  assert.deepEqual([given.sandbox.enabled, readFileSync(mode, 'utf8')], [true, '700\n'], 'the sandbox is on, and the root of the Attempts is for this user alone')
+  assert.equal(readFileSync(mode, 'utf8'), '700', 'the root of the Attempts is for this user alone')
+  assert.deepEqual([given.sandbox.enabled, env.CLAUDE_CODE_TMPDIR && dirname(env.CLAUDE_CODE_TMPDIR)], sandbox ? [true, root] : [false, undefined], 'the sandbox is as set, its temporary directory in that root')
   await assert.rejects(call(socket, 'work.submit', { ...first, task: task('Add another.', adds) }), /this scratch Host admits 1 Work/)
 
   child.kill('SIGTERM')
@@ -535,7 +539,9 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   assert.deepEqual([(await closed)[0], kept.map(existsSync)], [0, [true, true]], stderr)
   const named = stderr.split('\n').filter((each) => each.startsWith('host scratch: removing '))
   assert.deepEqual(named.map((each) => each.slice('host scratch: removing '.length).split(': ')[0]), kept, `each that stays is named: ${stderr}`)
-  assert.ok(named.every((each) => /EACCES|permission denied/i.test(each)), stderr)
+  // On macOS Node says what stands in the way of the directory, not why that stays.
+  const why = process.platform === 'darwin' ? /ENOTEMPTY/ : /EACCES|permission denied/i
+  assert.ok(named.every((each) => why.test(each)), stderr)
 
   assert.equal(readFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'utf8'), 'kept', 'the logins are used in place')
   assert.deepEqual([existsSync(join(home, 'state.sqlite')), git(repo, 'branch', '--list', 'system/*')], [false, ''], 'the installed home and its workspace are untouched')
