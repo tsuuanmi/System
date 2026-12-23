@@ -27,11 +27,13 @@ service, which holds the token of each Account; and on
 The result is, in this order: **cancelled** (the request's signal), **failed by the
 time limit**, **failed by the turn** (its reason), **succeeded**. A change step
 that ends normally with a valid final result is captured and pinned even when
-the Worker reports `blocked` or a criterion not met. That Attempt stays failed;
-an unchanged failed Attempt carries no change. Cancelled, timed-out, unavailable
-(out of quota or signed out), invalid-result and CLI failures keep nothing.
-If capture fails, the reason includes both the step failure and the capture
-failure. Text steps keep no files. The commit's author is `System` and
+the Worker reports `blocked` or a criterion not met. So is one that is cut off:
+the Worker is [unavailable](../work/README.md#routing) (such as out of quota,
+signed out or overloaded) or reaches the time limit. That Attempt stays failed;
+an unchanged failed Attempt carries no change. Cancelled, invalid-result and
+other CLI failures keep nothing. If capture fails, the reason includes both the
+step failure and the capture failure, and an unavailable Worker stays
+unavailable. Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
