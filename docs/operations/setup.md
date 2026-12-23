@@ -671,6 +671,90 @@ For the server's tools, add `default_tools_approval_mode = "writes"` to the
 `[mcp_servers.system]` table that `codex mcp add` wrote: it asks for the tools that
 are not marked read-only ([MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)).
 
+A permission profile that lets a session write the
+[notes](coordinator-notes.md) should name its own project only,
+`~/.system/projects/<name>`. Write access to all of `~/.system/projects` also
+covers every Project's `memory.md`, which reaches Workers, and the Task files of
+[Schedules](execution-and-portability.md#schedule-as-a-coordinator).
+
+### Read from another device
+
+A session on another machine of yours can read this Host over SSH, with a key
+that sshd ties to one command,
+[`system mcp --read-only`](../../packages/mcp/README.md#read-only-mode). It can
+neither start nor publish anything. It needs the Host's machine to accept SSH
+from that device and an [install](#install-the-host) whose release has the
+read-only mode. No port is opened for System.
+
+A key whose command is `system mcp` without `--read-only` can submit Works,
+which run commands as you while no sandbox is on. What a read-only session reads,
+such as Tasks, Worker logs and Check output, goes to the provider of its client.
+
+1. **Make a key on the other device**, for this use alone:
+
+   ```sh
+   ssh-keygen -t ed25519 -f ~/.ssh/system_read -C system-read
+   ```
+
+2. **Allow it on the Host's machine**: add one line to `~/.ssh/authorized_keys`,
+   with the public key of `system_read.pub`, the absolute path of the launcher
+   (`bin/system` in the Host home) and a date after which sshd refuses the key:
+
+   ```text
+   restrict,expiry-time="20270401",command="/home/me/.system/bin/system mcp --read-only" ssh-ed25519 AAAA... system-read
+   ```
+
+   `restrict` turns off forwarding and a terminal, and `command` replaces
+   whatever the client asks to run. The limit holds for this key only: a device
+   that also holds another way into your account is not limited by it. The
+   command runs through your login shell, which must print nothing on such a
+   start, or the protocol breaks.
+
+3. **Connect once by hand** from the other device, to accept the Host's key,
+   since the clients below cannot answer a question of `ssh`:
+
+   ```sh
+   ssh -T -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host </dev/null
+   ```
+
+   A key with a passphrase has to be in the device's `ssh-agent`.
+
+4. **Register the server on the other device**, in the client you use there:
+
+   ```sh
+   # Claude Code
+   claude mcp add --scope user system -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   # Codex CLI
+   codex mcp add system -- ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   # Antigravity CLI
+   agy mcp add system ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i ~/.ssh/system_read me@host
+   ```
+
+5. **Look.** The client lists no tool `work_submit`, `work_publish` or
+   `account_list`. If it does, remove the key's line, then look at its command
+   and at the installed release: a release without the read-only mode ignores
+   `--read-only`.
+
+Before you [go back](#update-and-go-back) to a release without the read-only
+mode, remove the line: such a release serves every tool to the key.
+
+**Revoke a key** by removing its line from `authorized_keys`. That stops new
+connections, as does the expiry date; an open session goes on until its `sshd`
+process ends. To end the open ones, find each read-only server and the processes
+above it, and end the last `sshd` in that chain (`sshd-session` in newer
+OpenSSH), the one next to the server:
+
+```sh
+pgrep -af 'mcp\.ts --read-only'   # one line for each open session
+pstree -sp <PID of that line>
+kill <PID of the last sshd shown>
+```
+
+With OpenSSH 8.2, on 2026-12-23, such a line with `restrict` and `command`
+carried the protocol over `ssh -T`, another command asked for with the key was
+not run, and port forwarding was refused. The expiry date, the three
+registrations over SSH and ending a session this way have not been tried.
+
 ## Update and go back
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
