@@ -269,12 +269,15 @@ An entry may lie in another one or hold the Host home or the login, may hold soc
 hides the place it leads to. One that does not exist is no obstacle. A path of `allowWrite`, or the `commandHome`, inside an
 entry stays open. The CLI itself is outside the sandbox and still reads its login.
 
-On both rows an Attempt fails before the CLI starts when an entry holds its worktree: set `root` elsewhere. The Codex row
-also refuses, with a reason that names the entry and what to change:
+An Attempt fails before the CLI starts when an entry holds its worktree, on the `codex` row only with the sandbox on: set
+`root` elsewhere. With the sandbox on, the Codex row also refuses, with a reason that names the entry and what to change:
 
-- any entry with the sandbox on and `allowLocalSockets` off;
+- any entry with `allowLocalSockets` off;
 - an entry that is a path of `allowWrite` or the `commandHome`, or lies in one. A command could rename a directory around
-  it, and the next command would read the entry under the new name;
+  it, and the next command would read the entry under the new name. The same holds for each symlink on the way to the entry,
+  which a command could point elsewhere;
+- an entry whose path, its symlinks resolved, has one of `*?[]{}\`: the CLI reads it as a pattern, so `notes[1]` hides
+  `notes1` and leaves the file `notes[1]` open. Name the directory it is in;
 - an entry that holds the CLI's own program, its symlinks resolved. The CLI starts itself again inside the sandbox of each
   command, so no command would start. The standalone installer puts it in `~/.codex/packages`: with `~/.codex` in the list,
   install the CLI elsewhere, or name what is beside `packages` instead, such as `~/.codex/auth.json`. **Known limit**: where

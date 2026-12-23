@@ -3,10 +3,10 @@ import { ATTEMPT_ENV } from '@system/work/processes'
  * The Profile row `codex`: one Worker for each Codex Account it lists, each running the Codex CLI (`codex exec`) in the
  * Attempt's worktree and returning what it changed as one commit.
  */
-import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, readlinkSync, realpathSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { createInterface } from 'node:readline'
-import { delimiter, isAbsolute, join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join, resolve, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
@@ -130,7 +130,7 @@ function sandboxArgs(config: Settled, home: string): string[] {
     return ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false', ...roots, ...env]
   }
   const tmp = resolved('/tmp')
-  const hidden = [tmp, ...[...hostHomes(), home, ...SOCKET_DIRECTORIES, ...config.denyRead].map(resolved)]
+  const hidden = [tmp, ...[...hostHomes(), home, ...SOCKET_DIRECTORIES].map(resolved), ...config.denyRead.map((entry) => placesOf(entry).at(-1)!)]
   const denied = [...hidden, ...listeningDirectories(hidden, writable)]
   const opened = writable.filter((path) => !denied.includes(path))
   const covers = (outer: string, path: string) => outer !== path && within(path, outer) && !opened.some((open) => within(path, open) && within(open, outer))
@@ -159,9 +159,37 @@ function programOf(command: string): string | undefined {
   return undefined
 }
 
+/** Every place that `path` passes through, each symlink on the way included, a missing part as written; the last is where it leads. */
+function placesOf(path: string): string[] {
+  const places: string[] = []
+  const left = path.split(sep)
+  let at: string = sep
+  // As many symlinks as Linux follows, so a loop ends.
+  for (let links = 0; left.length > 0;) {
+    const next = resolve(at, left.shift()!)
+    places.push(next)
+    let target: string | undefined
+    try {
+      if (links < 40) target = readlinkSync(next)
+    } catch {
+      // No symlink, or not there.
+    }
+    if (target === undefined) at = next
+    else {
+      links++
+      at = dirname(next)
+      if (isAbsolute(target)) at = sep
+      left.unshift(...target.split(sep))
+    }
+  }
+  return places
+}
+
 /**
  * Why the sandbox cannot hide an entry of `denyRead`, and what to change; undefined when it hides them all. Commands could move
- * a directory around an entry that lies where they may write, and the next command would read the entry under its new name.
+ * a directory around an entry that lies where they may write, and the next command would read the entry under its new name; a
+ * symlink there on the way to it they could point elsewhere, and the next Attempt would hide that place instead. The CLI reads
+ * a denied path as a pattern: `notes[1]` hides `notes1` and leaves the file of that name open.
  * The CLI starts itself again inside the sandbox of each command, so none starts where its program is hidden, and a program
  * opened for reading inside a denied directory is not found. The writable paths are resolved (`resolveWritable`).
  */
@@ -171,9 +199,11 @@ function unhidden(config: Settled, worktree: string): string | undefined {
   for (const entry of config.denyRead) {
     const refuse = (why: string) => `the codex row's denyRead names ${entry}, ${why}`
     if (!config.allowLocalSockets) return refuse('which its sandbox can hide only with allowLocalSockets: set allowLocalSockets: true, or empty denyRead')
-    const path = resolved(entry)
+    const places = placesOf(entry)
+    const path = places.at(-1)!
+    if (/[*?[\]{}\\]/.test(path)) return refuse(`which its sandbox reads as a pattern and not as the one path ${path}: name the directory it is in, or rename it`)
     if (within(worktree, path)) return refuse(`which holds the worktree: set root elsewhere than ${config.root}, or name less`)
-    const open = [...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])].find((writable) => within(path, writable))
+    const open = [...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])].find((writable) => places.some((place) => within(place, writable)))
     if (open !== undefined) return refuse(`which commands may write ${open === path ? 'as' : 'in'} ${open}: take one of the two out of the row`)
     if (program !== undefined && within(program, path)) return refuse(`which holds the CLI, ${program}, without which no command starts: install it elsewhere, or name what is beside it`)
   }

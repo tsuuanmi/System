@@ -266,8 +266,8 @@ test('the permission profile names a denied path inside another only where a wri
   const inTmp = scratch(t, undefined, '/tmp')
   const program = await listening(t)
   /** What the profile says of the paths in `under`, for an Account with its login in `home`. */
-  const named = async (under: string, allowWrite: string[], home?: string) => {
-    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: true, allowWrite, accounts: [{ ref: 'codex/2', home }] }, { subprocess })
+  const named = async (under: string, allowWrite: string[], home?: string, denyRead: string[] = []) => {
+    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: true, allowWrite, denyRead, accounts: [{ ref: 'codex/2', home }] }, { subprocess })
     writeFileSync(join(worker!.login!, 'auth.json'), '{"stand-in":true}')
     const out = join(scratch(t), 'seen.json')
     const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
@@ -275,6 +275,11 @@ test('the permission profile names a denied path inside another only where a wri
     const paths = access(JSON.parse(readFileSync(out, 'utf8')).argv)
     return Object.fromEntries(Object.entries(paths).filter(([path]) => path === ':slash_tmp' || path === alias || path.startsWith(under)))
   }
+  // One entry inside another, a symlink to a third, and one that leads to nothing yet.
+  const own = scratch(t, undefined, '/var/tmp')
+  for (const directory of ['private/inner', 'linked']) mkdirSync(join(own, directory), { recursive: true })
+  symlinkSync('linked', join(own, 'link'))
+  symlinkSync('later', join(own, 'dangling'))
   const tmp = { ':slash_tmp': 'deny' }
   const found = {
     'the standard layout': await named(hostHome, []),
@@ -285,6 +290,7 @@ test('the permission profile names a denied path inside another only where a wri
     'opened again in /tmp': await named('/tmp', [inTmp], join(inTmp, 'login')),
     'the outer one also named writable, by its other name': await named(hostHome, [alias]),
     'the inner one also named writable': await named(hostHome, [login]),
+    'paths of the operator': await named(own, [], undefined, ['private', 'private/inner', 'link', 'dangling'].map((path) => join(own, path))),
   }
   assert.deepEqual(found, {
     'the standard layout': { ...tmp, [hostHome]: 'deny' },
@@ -295,6 +301,7 @@ test('the permission profile names a denied path inside another only where a wri
     'opened again in /tmp': { ...tmp, [inTmp]: 'write', [join(inTmp, 'login')]: 'deny' },
     'the outer one also named writable, by its other name': { ...tmp, [hostHome]: 'deny' },
     'the inner one also named writable': { ...tmp, [hostHome]: 'deny' },
+    'paths of the operator': { ...tmp, [join(own, 'private')]: 'deny', [join(own, 'linked')]: 'deny', [join(own, 'later')]: 'deny' },
   })
 })
 
@@ -305,6 +312,7 @@ test('a denyRead that the sandbox cannot hide fails the Attempt before the CLI s
   const at = (name: string) => join(own, name)
   for (const directory of ['root', 'store', 'house', 'bin']) mkdirSync(at(directory))
   symlinkSync(at('store'), at('alias'))
+  symlinkSync(at('other'), join(at('store'), 'link'))
   // As an installer leaves it: a link on the PATH to the program, which is in a directory that the entry holds.
   symlinkSync(fakeCodex, join(at('bin'), 'codex'))
   process.env.PATH = `${at('bin')}:${path}`
@@ -314,6 +322,9 @@ test('a denyRead that the sandbox cannot hide fails the Attempt before the CLI s
     [at('root'), open, /holds the worktree.*set root elsewhere/],
     [join(at('alias'), 'entry'), { ...open, allowWrite: [at('store')] }, /may write (?:as|in) \S+\/store: take one of the two out/],
     [at('store'), { ...open, allowWrite: [at('alias')] }, /may write (?:as|in) \S+\/store: take one of the two out/],
+    [join(at('store'), 'link'), { ...open, allowWrite: [at('store')] }, /may write in \S+\/store: take one of the two out/],
+    [join(at('alias'), 'later'), { ...open, allowWrite: [at('store')] }, /may write in \S+\/store: take one of the two out/],
+    [at('notes[1]'), open, /as a pattern.*rename it/],
     [at('house'), { ...open, commandHome: at('house') }, /may write as \S+\/house: take one of the two out/],
     [dirname(dirname(fakeCodex)), { ...open, command: 'codex' }, /holds the CLI.*install it elsewhere/],
   ]
