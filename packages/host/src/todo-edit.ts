@@ -172,7 +172,10 @@ function put(text: string, block: string, n: number): string {
     const [start, end] = entry.value!.range!
     // A comment with an empty line under it was above the items.
     const at = lineEnd(text, end) + (/^(?:[ \t]*\r?\n)*(?:[ \t]*#.*\n)+(?:[ \t]*\r?\n)+/.exec(text.slice(lineEnd(text, end)))?.[0].length ?? 0)
-    return text.slice(0, start).trimEnd() + text.slice(end, at) + block + text.slice(at)
+    // The brackets may stand on a line of their own, under a comment that is not of the item.
+    const above = text.slice(0, start).trimEnd()
+    const gap = /(?:^|\n)[^#\n]*:$/.test(above) ? '' : eolOf(text)
+    return above + text.slice(end, at) + gap + block + text.slice(at)
   }
   // Where an empty line stands between all items, one stands beside this one too.
   const blank = (one: { start: number; end: number }) => BLANK_END.test(text.slice(one.start, one.end))

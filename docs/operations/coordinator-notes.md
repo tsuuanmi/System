@@ -132,7 +132,8 @@ system todo change --project <name> --id csv-export --remove true
   ([Begin in a project](#begin-in-a-project)).
 - Everything that is not of the item stays byte for byte, and an edit by hand made
   before the call is kept. A comment directly above an item is of that item: it moves
-  and is deleted with it. Leave an empty line under a comment that is of several.
+  and is deleted with it. One directly under an item and farther in than its `-` is of that item too.
+  Leave an empty line around a comment that is of several.
   A comment inside an item is lost with the field it stands in, when that is changed.
 - A call cannot change a list whose items are written in brackets, `[{ ... }]`, and
   refuses a change that would break an item, as where one uses the anchor of
