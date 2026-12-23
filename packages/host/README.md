@@ -16,7 +16,7 @@ only the plugins the Profile names are installed.
 | --- | --- |
 | `cordis.yml` | The Profile: the rows a Host mounts and which are enabled. A plain Cordis configuration file, read as it is. |
 | `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit`, `update`, `backup` and `scratch`. |
-| `src/index.ts` | The readiness report: the state of every row the Loader mounted. |
+| `src/index.ts` | The readiness report: the state of every row the Loader mounted; and which rows run with their sandbox on. |
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
 | `src/status.ts` | The answer of [`status`](../api/README.md#the-status): from the rows' services, the notes in the Host home and the git host. |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
