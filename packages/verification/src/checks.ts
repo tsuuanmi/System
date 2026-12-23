@@ -254,6 +254,31 @@ function hiddenRoots(config: ChecksConfig): string[] {
   return [...new Set(roots.filter((p): p is string => typeof p === 'string' && isAbsolute(p) && existsSync(p)).map(real))]
 }
 
+/**
+ * The bubblewrap command of the containment, up to the command it runs. Nothing runs in it unless the same arguments have
+ * just worked on /bin/true. `needs` is what the Check itself needs in view besides what the config opens.
+ */
+async function contain(config: ChecksConfig, needs: { readable: string[]; writable: string[]; cwd: string }, env: Record<string, string> = {}): Promise<string[]> {
+  const bwrap = config.bwrap ?? 'bwrap'
+  const hidden = hiddenRoots(config)
+  // Often a symlink into /run; without it no name resolves.
+  const resolver = existsSync('/etc/resolv.conf') ? [real('/etc/resolv.conf')] : []
+  const args = containArgs({
+    hidden,
+    readable: [...toolchainRoots(process.env.PATH, [...hidden, '/tmp']), ...needs.readable, ...resolver, ...(config.readable ?? [])],
+    writable: [...needs.writable, ...(config.writable ?? [])],
+    network: config.network ?? true,
+    cwd: needs.cwd,
+  })
+  await probe(bwrap, args, env)
+  return [resolveBwrap(bwrap), ...args]
+}
+
+/** Rejects with the reason when this machine cannot contain a Check under `config`. */
+export async function probeContainment(config: ChecksConfig): Promise<void> {
+  await contain(config, { readable: [], writable: [], cwd: '/' })
+}
+
 /** The Check runner of one row. Its config is validated here, so a mistake fails when the row is mounted. */
 export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker {
   const config = parseConfig(rawConfig)
@@ -282,20 +307,8 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
       // processes are its own either way: a kill by name in another Attempt must not decide its Verdict.
       let contained = inNamespace([])
       if (config.sandbox) {
-        const hidden = hiddenRoots(config)
-        // Often a symlink into /run; without it no name resolves.
-        const resolver = existsSync('/etc/resolv.conf') ? [real('/etc/resolv.conf')] : []
-        const args = containArgs({
-          hidden,
-          readable: [...toolchainRoots(path, [...hidden, '/tmp']), common, ...resolver, ...(config.readable ?? [])],
-          writable: [scratch, ...(config.writable ?? [])],
-          network: config.network ?? true,
-          cwd: worktree,
-        })
-        // Nothing runs unless the same arguments have just worked on /bin/true.
-        await probe(bwrap, args, attemptEnv)
+        contained = await contain(config, { readable: [common], writable: [scratch], cwd: worktree }, attemptEnv)
         signal.throwIfAborted()
-        contained = [resolveBwrap(bwrap), ...args]
       } else {
         // Without it bubblewrap itself would fail as the Check's command, and that would be a Verdict.
         await probeNamespace(attemptEnv)
@@ -349,8 +362,8 @@ export function checkRunner(rawConfig: unknown, deps: CheckRunnerDeps): Checker 
 }
 
 export function apply(ctx: Context, config: unknown): void {
-  const { machines, own, env } = splitMachines(config)
+  const { machines, own, everywhere } = splitMachines(config)
   const local = checkRunner(own, { subprocess: ctx.subprocess })
-  const port = machines.length ? withMachines(local, machines, env) : local
+  const port = machines.length ? withMachines(local, machines, everywhere) : local
   ctx.effect(() => ctx.work.registerCheck(port))
 }

@@ -14,12 +14,11 @@ import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { isAbsolute, join, resolve } from 'node:path'
+import { join, resolve } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { z } from 'zod'
-import { answers, BUNDLE_REF, PROTOCOL, refusal, type Request } from './protocol.ts'
+import { absolute, answers, BUNDLE_REF, PROTOCOL, refusal, type Request } from './protocol.ts'
 
-const absolute = z.string().refine(isAbsolute, 'must be an absolute path')
 const machineSchema = z
   .object({
     /** What the record of a Check calls the machine. */
@@ -32,22 +31,30 @@ const machineSchema = z
     node: absolute,
     /** How many Checks it runs at once. */
     checks: z.number().int().positive(),
+    /** Paths there that a contained Check may read, as `readable` of the row opens paths of the Host's machine. */
+    readable: z.array(absolute).optional(),
   })
   .strict()
 export type Machine = z.infer<typeof machineSchema>
 
+/** The settings of the row that hold on every machine. Its paths are of the Host's machine and are not among them. */
+export interface Everywhere {
+  env: Record<string, string>
+  /** Undefined with the sandbox off. */
+  sandbox: { network: boolean } | undefined
+}
+
 /** Take `machines` off the config of the row. A mistake is an Error that names the field. */
-export function splitMachines(raw: unknown): { machines: Machine[]; own: unknown; env: Record<string, string> } {
-  if (typeof raw !== 'object' || raw === null || !('machines' in raw)) return { machines: [], own: raw, env: {} }
-  const { machines: listed, ...own } = raw as { machines: unknown; sandbox?: unknown; env?: Record<string, string> }
-  if (listed === undefined) return { machines: [], own, env: {} }
+export function splitMachines(raw: unknown): { machines: Machine[]; own: unknown; everywhere: Everywhere } {
+  const none: Everywhere = { env: {}, sandbox: undefined }
+  if (typeof raw !== 'object' || raw === null || !('machines' in raw)) return { machines: [], own: raw, everywhere: none }
+  const { machines: listed, ...own } = raw as { machines: unknown; sandbox?: boolean; network?: boolean; env?: Record<string, string> }
+  if (listed === undefined) return { machines: [], own, everywhere: none }
   const parsed = z.array(machineSchema).safeParse(listed)
   if (!parsed.success) throw new Error(`checks: ${parsed.error.issues.map((issue) => `${['machines', ...issue.path].join('.')}: ${issue.message}`).join('; ')}`)
   const machines = parsed.data
   if (new Set(machines.map((one) => one.name)).size !== machines.length) throw new Error('checks: machines must have distinct names')
-  // The containment is set up for the Host's machine. A Check that needs it must not run without it elsewhere.
-  if (machines.length && own.sandbox === true) throw new Error('checks: machines cannot be used with sandbox: true: another machine runs a Check without the sandbox')
-  return { machines, own, env: own.env ?? {} }
+  return { machines, own, everywhere: { env: own.env ?? {}, sandbox: own.sandbox ? { network: own.network ?? true } : undefined } }
 }
 
 export const CLOCKS = {
@@ -133,6 +140,8 @@ function call<Name extends Request['request']>(machine: Machine, request: Extrac
         return fail(new Returned(`its answer to ${request.request} was no JSON`))
       }
       const refused = refusal.safeParse(answer)
+      // A program of an earlier protocol may know no field that the sandbox adds, and then it does not say which protocol it speaks.
+      if (refused.success && request.request === 'hello' && refused.data.refused.startsWith('the request is not valid')) return fail(new Returned(`it does not take the hello of protocol ${PROTOCOL}: ${refused.data.refused.slice(0, 500)}`))
       if (refused.success) return fail(new Returned(`it refused ${request.request}: ${refused.data.refused.slice(0, 500)}`))
       const spoken = (answer as { protocol?: unknown } | null)?.protocol
       if (request.request === 'hello' && spoken !== PROTOCOL) return fail(new Returned(`it speaks protocol ${String(spoken).slice(0, 20)}, and this Host ${PROTOCOL}`))
@@ -170,7 +179,7 @@ async function bundle(repository: string, commit: string, has: string[]): Promis
 }
 
 /** The runner `local` with `machines` before it: a Check goes to the first machine with a free place, else it runs here. */
-export function withMachines(local: Checker, machines: readonly Machine[], env: Record<string, string>, given: Partial<typeof CLOCKS> = {}): Checker {
+export function withMachines(local: Checker, machines: readonly Machine[], { env, sandbox: contained }: Everywhere, given: Partial<typeof CLOCKS> = {}): Checker {
   const clocks = { ...CLOCKS, ...given }
   const used = new Map(machines.map((machine) => [machine, 0]))
   const pauses = function* () {
@@ -195,13 +204,14 @@ export function withMachines(local: Checker, machines: readonly Machine[], env: 
   async function onMachine(machine: Machine, request: CheckRequest, sent: () => void): Promise<CheckResult> {
     const { attempt, subject, check, signal } = request
     const options = { signal, attempt }
+    const sandbox = contained && { sandbox: { ...contained, readable: machine.readable ?? [] } }
     let started = false
     let parting = false
     used.set(machine, used.get(machine)! + 1)
     const free = () => used.set(machine, used.get(machine)! - 1)
     try {
       const repository = createHash('sha256').update(subject.repository).digest('hex').slice(0, 32)
-      const hello = await call(machine, { request: 'hello', protocol: PROTOCOL, repository }, { ...options, timeoutMs: clocks.callMs }).catch((error: unknown) => {
+      const hello = await call(machine, { request: 'hello', protocol: PROTOCOL, repository, ...sandbox }, { ...options, timeoutMs: clocks.callMs }).catch((error: unknown) => {
         // Nothing was started, so there is nothing to wait for.
         throw error instanceof Silence ? new Returned('it could not be reached') : error
       })
@@ -238,7 +248,7 @@ export function withMachines(local: Checker, machines: readonly Machine[], env: 
 
       started = true
       sent()
-      await ask({ request: 'start', attempt, repository, commit: subject.commit, check: { name: check.name, run: check.run, timeoutSeconds: check.timeoutSeconds }, env, ...(sending === undefined ? {} : { bundle: sending.toString('base64') }) }, (sending?.length ?? 0) / BYTES_PER_MS)
+      await ask({ request: 'start', attempt, repository, commit: subject.commit, check: { name: check.name, run: check.run, timeoutSeconds: check.timeoutSeconds }, env, ...sandbox, ...(sending === undefined ? {} : { bundle: sending.toString('base64') }) }, (sending?.length ?? 0) / BYTES_PER_MS)
       const endsAt = performance.now() + check.timeoutSeconds * 1000 + clocks.overheadMs
       for (const pause of pauses()) {
         const { state } = await ask({ request: 'status', attempt })
