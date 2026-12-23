@@ -67,6 +67,9 @@ writes another section of it.
 
 ## 3. Write the Task and submit once
 
+A wish in the operator's own words goes through the
+[`intent`](../../../packages/mcp/skills/intent/SKILL.md) skill, which asks only what they
+alone can decide and compares the Task with their words before it is submitted.
 Follow [Write a Task](../../../docs/operations/work-and-clients.md#write-a-task) and
 [Submit once](../../../docs/operations/work-and-clients.md#submit-once). Read the
 Task as the Worker will: it has the Task, the Memory and its checkout, and a website

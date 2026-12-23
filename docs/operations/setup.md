@@ -801,20 +801,21 @@ What to know about the unit:
 ### Connect a Coordinator
 
 A Coordinator is a session of a client on the Host's machine. It needs the MCP
-server, the skill `system` ([what it holds](../../packages/mcp/README.md#what-is-here))
+server, the skills `system` and `intent` ([what they hold](../../packages/mcp/README.md#what-is-here))
 and a setting that makes the client ask before it runs a command. Do this for each
-client you use. The skill is reached through `current`, so it follows each update
+client you use. The skills are reached through `current`, so they follow each update
 and each way back. In each project, [begin its notes](coordinator-notes.md#begin-in-a-project).
 With a Host home other than `~/.system`, put the real one in place of `~/.system`
 below: in the skill links, the Codex profile, the `auth.json` link and the skill's
 path in `~/.codex/AGENTS.md`.
 
-**Claude Code.** Register the server and link the skill:
+**Claude Code.** Register the server and link the skills:
 
 ```sh
 claude mcp add --scope user system -- ~/.local/bin/system mcp
 mkdir -p ~/.claude/skills
 ln -sfn ~/.system/current/packages/mcp/skills/system ~/.claude/skills/system
+ln -sfn ~/.system/current/packages/mcp/skills/intent ~/.claude/skills/intent
 ```
 
 To be asked, start in Manual mode, with this in `~/.claude/settings.json`
@@ -825,13 +826,14 @@ To be asked, start in Manual mode, with this in `~/.claude/settings.json`
 ```
 
 **Antigravity CLI.** [Sign in](#sign-in-to-the-antigravity-cli), then register the
-server, which writes `~/.gemini/config/mcp_config.json`, and link the skill into its
+server, which writes `~/.gemini/config/mcp_config.json`, and link the skills into its
 [personal skills](https://antigravity.google/docs/skills/):
 
 ```sh
 agy mcp add system ~/.local/bin/system mcp
 mkdir -p ~/.gemini/config/skills
 ln -sfn ~/.system/current/packages/mcp/skills/system ~/.gemini/config/skills/system
+ln -sfn ~/.system/current/packages/mcp/skills/intent ~/.gemini/config/skills/intent
 ```
 
 With Antigravity CLI 1.6.1, a session has loaded a repository's `AGENTS.md` and

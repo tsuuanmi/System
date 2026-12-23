@@ -53,6 +53,7 @@ repository without a profile, with its offer of `/craft:setup`, and the section
 | Situation | Skill |
 | --- | --- |
 | Coordinating: choosing the Workflow, writing a Task, following a Work, review, repair, merge, handover | [`orchestration`](skills/orchestration/SKILL.md) |
+| Turning what the operator said into a Task; being questioned about an idea before it becomes one | [`intent`](../packages/mcp/skills/intent/SKILL.md), which ships with a release beside `system` |
 | Implementing, fixing, refactoring or building, from the first read to the pull request | [`development`](skills/development/SKILL.md) |
 | Releasing, updating the installed Host or going back | [`release`](skills/release/SKILL.md) |
 | Adding an Account or signing one in again; an Account that shows `signed-out` | [`account-login`](skills/account-login/SKILL.md) |

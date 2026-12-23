@@ -151,6 +151,9 @@ Owner: `docs/decisions/ADR-0010-task-and-pull-request.md`.
 The Worker does not see this conversation. It has the Task, the Project's Memory and, for `development`,
 `investigate`, `engineering` and `review`, a checkout. Write down what you know that it needs.
 
+A Task that comes from the operator's own words goes through the skill `intent` first (`packages/mcp/skills/intent/SKILL.md`):
+what to look up, what little to ask, and how to compare the Task with what they said.
+
 | Workflow | Required fields | Optional fields | Submit with |
 | --- | --- | --- | --- |
 | `development` | `title`, `goal`, `acceptance` | `context`, `constraints`, `branch`, `repairs` | `repository`, maybe `ref` |
