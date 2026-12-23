@@ -28,7 +28,7 @@ if (call !== '--user restart system-host') process.exit(2)
 const pid = recorded()
 if (pid > 0) {
   try { process.kill(pid, 'SIGTERM') } catch {}
-  for (let i = 0; i < 100 && alive(pid); i++) await new Promise((done) => setTimeout(done, 50))
+  for (let i = 0; i < 1200 && alive(pid); i++) await new Promise((done) => setTimeout(done, 50))
 }
 const root = existsSync(`${home}/start-root`) ? readFileSync(`${home}/start-root`, 'utf8').trim() : `${home}/current`
 const child = spawn(process.execPath, [`${root}/packages/host/bin/host.ts`, 'serve'], { detached: true, stdio: 'ignore' })

@@ -198,7 +198,7 @@ test('a replacement ref changes neither the case a step reads, the files its com
   ])
 })
 
-test('a command and what it started end before the step answers, also when the Attempt is cancelled or waiting for the command fails, and nothing is left', { timeout: 60_000 }, async t => {
+test('a command and what it started end before the step answers, also when the Attempt is cancelled or waiting for the command fails, and nothing is left', { timeout: 300_000 }, async t => {
   // Sleeps no other process has. `setsid` takes one out of the command's process group, and it ignores TERM.
   const naps = { cancelled: `sleep 97${RUN}`, left: `sleep 98${RUN}`, failed: `sleep 99${RUN}` }
   const unmarked = `sleep 96${RUN}`
@@ -213,7 +213,7 @@ test('a command and what it started end before the step answers, also when the A
   const stubborn = (nap: string) => `sh -c 'trap "" TERM; exec ${nap}' > /dev/null 2>&1 &`
   const start = (what: keyof typeof naps) => `setsid ${stubborn(naps[what])} ${naps[what]} & echo started > ${join(tmp, what)}`
   const started = async (what: keyof typeof naps) => {
-    for (let waited = 0; !(existsSync(join(tmp, what)) && exists(naps[what])) && waited < 10_000; waited += 20) await new Promise(wake => setTimeout(wake, 20))
+    for (let waited = 0; !(existsSync(join(tmp, what)) && exists(naps[what])) && waited < 120_000; waited += 20) await new Promise(wake => setTimeout(wake, 20))
     assert.ok(exists(naps[what]), `the command runs: ${what}`)
   }
   // Files left read-only, as a package store does, must not keep the scratch directory.

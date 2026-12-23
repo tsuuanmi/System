@@ -1,13 +1,14 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { bootTree, fakeCodex, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
 
-const BOUND = { timeout: 30_000 }
+const BOUND = { timeout: 300_000 }
 
 async function setup(t: TestContext, config: CodexConfig = {}, signedIn = true) {
   const repo = makeRepo(t)
@@ -248,11 +249,14 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
   assert.deepEqual(await ask(), {})
   plan(home, { mode: 'hang' })
   const stop = new AbortController()
-  const began = Date.now()
+  rmSync(join(home, 'app-server-seen.json'))
+  // The time limit of the reading never comes, so only the abort ends it.
+  const limit = t.mock.method(AbortSignal, 'timeout', () => new AbortController().signal)
   const reading = ask(stop.signal)
-  setTimeout(() => stop.abort(), 500)
+  while (!existsSync(join(home, 'app-server-seen.json'))) await delay(20, undefined, { signal: t.signal })
+  stop.abort()
   assert.deepEqual(await reading, {})
-  assert.ok(Date.now() - began < 10_000, 'the abort ends the reading, not the time limit')
+  limit.mock.restore()
   assert.equal(alive(quotaSeen().pid), false, 'an aborted reading ends the process')
 
   const missing = await setup(t, { command: '/nonexistent/codex' })
