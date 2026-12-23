@@ -51,7 +51,8 @@ export const namespaceRemedy = here.remedy
  *
  * bubblewrap stays outside as the parent. A signal to the process group or the systemd scope ends that parent at once
  * and gives the command its grace, so on an abort the end of the group is the end of the command. A caller that signals
- * only the process it started passes `--die-with-parent`, and the command has no grace.
+ * only the process it started passes `--die-with-parent`, and the command has no grace. It starts the result itself, with
+ * no process between: on macOS the parent is the process that called this.
  */
 export const inNamespace = (argv: readonly string[], ...options: '--die-with-parent'[]): string[] => here.argv(argv, options)
 

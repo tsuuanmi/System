@@ -32,6 +32,8 @@ after(async () => {
 
 /** For a test of the row's sandbox, which is bubblewrap. */
 const LINUX = { skip: process.platform === 'darwin' && 'bubblewrap needs Linux' }
+/** For a test that holds with the row's sandbox and without it: both, where there is bubblewrap. */
+const SANDBOX = LINUX.skip ? [false] : [true, false]
 const check = (run: string, timeoutSeconds = 60): Check => ({ name: 'unit', run, timeoutSeconds })
 /** A runner with the sandbox on: what these tests are about. It is off unless the row says otherwise. */
 const runner = (config: Record<string, unknown> = {}, deps: Record<string, number> = {}) => checkRunner({ sandbox: true, ...config }, { subprocess: tree.subprocess, ...deps })
@@ -84,18 +86,16 @@ test("a Check runs on the exact commit, not on the repository's working tree, an
   await assertCleaned(repository, 'after a fail')
 })
 
-test('a command that outlives its limit times out, with the limit and the kill delay it was given, and a background child does not keep the run alive', LINUX, async (t) => {
+test('a command that outlives its limit times out, with the limit and the kill delay it was given, and a background child does not keep the run alive', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
-  // With the sandbox, and without it as the row leaves it.
-  for (const sandbox of [true, false]) {
+  for (const sandbox of SANDBOX) {
     // A background command of a non-interactive shell ignores the interrupt, so it holds the output until the kill delay.
     // Neither sleep ends by itself, and the backstop, which also ends a run, gives another status than the limit: 124 says
     // that the limit ended the command and the kill delay the background one.
-    const result = await runner({ sandbox }, { killAfterMs: 10_000, backstopMs: 240_000 }).run(request(trees[0]!, check(`tr '\\0' ' ' < /proc/$PPID/cmdline; ${nap(7)} & ${nap(7)}`, 1)))
+    const result = await runner({ sandbox }, { killAfterMs: 10_000, backstopMs: 240_000 }).run(request(trees[0]!, check(`ps -o args= -p $PPID; ${nap(7)} & ${nap(7)}`, 1)))
     assert.deepEqual([result.timedOut, result.exitCode], [true, 124])
     // The command prints its parent, the `timeout` that holds it to both: seconds, whatever the machine takes to run it.
-    // Only Linux has the /proc that shows it.
-    if (process.platform !== 'darwin') assert.match(result.stdout, /^timeout -s INT -k 10 1 /)
+    assert.match(result.stdout, /^timeout -s INT -k 10 1 /)
     // The wait for the background sleep has the same delay, and only its length shows it: 11 s with the limit. A tenfold
     // delay is over the bound, and a slow machine has 49 s to spare.
     assert.ok(result.durationMs < 60_000, `the background child was ended after the kill delay: the run took ${result.durationMs} ms`)
@@ -109,7 +109,7 @@ test('an abort during the run stops the command, rejects and cleans up; with the
   // A systemd scope sends the command the TERM itself; without one it gets the interrupt of the runner.
   const cleaned = join(tmp, 'cleaned')
   const LIMIT_S = 120
-  for (const sandbox of LINUX.skip ? [false] : [true, false]) {
+  for (const sandbox of SANDBOX) {
     const controller = new AbortController()
     const pending = runner({ sandbox }).run(request(trees[0]!, check(`trap 'sleep 1; touch ${cleaned}; exit 1' INT TERM; ${nap(8)} & ${nap(8)}`, LIMIT_S), controller.signal))
     // The command set its trap before the sleeps, so both of them say that it runs.

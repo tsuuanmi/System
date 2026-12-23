@@ -20,7 +20,8 @@ import { pipeline } from 'node:stream/promises'
 import { apart, bootSession, domain, emptyCoalition, look, recordPath, removeJob, type Job, type Settings, type Tools } from '../src/macos.ts'
 import { ATTEMPT_ENV } from '../src/processes.ts'
 
-type Outside = Settings & { dieWithParent: boolean }
+/** `parent` is the process whose end is the end of the command, by the ID it gave: it can be gone before this part first looks. */
+type Outside = Settings & { parent?: number }
 interface Inside { tools: Tools; label: string; directory: string; record?: string }
 interface Command { argv: string[]; cwd: string; env: NodeJS.ProcessEnv; umask: number }
 type ToInside = { command: Command } | { signal: NodeJS.Signals }
@@ -99,20 +100,21 @@ const propertyList = (label: string, argv: string[], log: string) => `<?xml vers
 </plist>
 `
 
-async function outside({ tools, records, dieWithParent }: Outside, argv: string[]): Promise<number> {
+async function outside({ tools, records, parent }: Outside, argv: string[]): Promise<number> {
   let control: Socket | undefined
   let started = false
   let bootstrapped = false
   const early = Promise.withResolvers<never>()
   early.promise.catch(quiet)
   const forward = (signal: NodeJS.Signals) => {
-    if (started) say(control!, { signal: dieWithParent ? 'SIGKILL' : signal })
+    if (started) say(control!, { signal: parent ? 'SIGKILL' : signal })
     else early.reject(Object.assign(new Error(`ended by ${signal} before the command ran`), { status: 128 + constants.signals[signal] }))
   }
   for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) process.on(signal, () => forward(signal))
-  if (dieWithParent) {
-    const parent = process.ppid
-    setInterval(() => { if (process.ppid !== parent) forward('SIGKILL') }, 250).unref()
+  if (parent) {
+    const orphaned = () => { if (process.ppid !== parent) forward('SIGKILL') }
+    orphaned()
+    setInterval(orphaned, 250).unref()
   }
 
   const attempt = process.env[ATTEMPT_ENV]
@@ -241,7 +243,8 @@ async function inside({ tools, label, directory, record }: Inside): Promise<void
     void removeJob(tools, { label, directory }, emptied ? record : undefined)
     process.exit(0)
   }
-  process.on('SIGTERM', () => { if (answered) process.exit(0); void leave() })
+  // A settlement sends TERM to all of the coalition. The command has its grace then, so its end is waited for as at any other.
+  process.on('SIGTERM', () => { if (answered) process.exit(0); if (!child) void leave() })
   // Its kind only: node would print an error with the text it is about, and a line of the outside part holds logins.
   process.on('uncaughtException', error => {
     process.stderr.write(`the inside part met an error: ${(error as NodeJS.ErrnoException).code ?? error.name}\n`)

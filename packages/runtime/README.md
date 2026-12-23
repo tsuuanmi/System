@@ -273,6 +273,9 @@ session or an emptied environment.
 - The inside part runs the command under `sandbox-exec`, with a profile that lets it
   signal its own children and nothing else. **A command sees every process of the machine**,
   so process IDs do not repeat there.
+- **A command can read the environment of the Host user's other processes** (`ps -E`):
+  the Host's, and those of other Attempts and Checks, with any login or token in them. On
+  Linux it sees only the processes of its own namespace.
 - When the command ends, the inside part kills what is left in the coalition and looks
   again until only itself is there. Then the exit status goes out, with the same numbers
   as on Linux. The outside part removes the job and the directory. When a look at the
@@ -283,7 +286,11 @@ session or an emptied environment.
   After a KILL of the outside part that takes a moment longer than the end of its group.
   The directory and the job are made and removed by a shell in a session of its own, which
   goes on when the outside part is killed meanwhile.
-  A signal that comes before the command has started ends the run with 128 and its number,
+  The [settlement](#settlement-after-a-restart) sends TERM to all of the coalition: the
+  inside part then waits for the command, which has the same grace as on Linux.
+- With `--die-with-parent` the outside part gets the process ID of its caller, and ends
+  the command without a grace when its parent is another process, from its start on.
+- A signal that comes before the command has started ends the run with 128 and its number,
   and the command does not run.
 - `namespaces/` in the Host home holds a record of each running job of an Attempt: its
   label, its directory, its coalition and the boot session. The

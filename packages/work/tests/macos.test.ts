@@ -155,14 +155,14 @@ test('a command ends only when all it started has, its output and exit status ar
   assert.match(missing.stderr(), /not found/)
 })
 
-test('TERM gives the command its grace, and a KILL of the outside or the inside part leaves nothing behind', BOUND, async t => {
+test('TERM and the settlement give the command its grace, one whose caller is gone ends or never runs, and a KILL of the outside or the inside part leaves nothing behind', BOUND, async t => {
   const here = macosHere(t)
-  /** A command that a TERM lets clean up, with a child that no signal to a group reaches. */
-  const running = async (attempt: string, options: '--die-with-parent'[] = [], caller: string[] = []) => {
+  /** A command that a TERM lets clean up, also when more of them follow, with a child that no signal to a group reaches. */
+  const running = async (attempt: string, argv = (command: readonly string[]) => here.platform.argv(command, [])) => {
     const file = join(here.root, `${encodeURIComponent(attempt)}.pid`)
     const cleaned = `${file}.cleaned`
-    const command = ['/bin/sh', '-c', `trap 'sleep 0.3; echo yes > "${cleaned}"; exit 5' TERM; ${strayed(file)}; while :; do sleep 0.05; done`]
-    const started = start(t, { ...here, platform: { ...here.platform, argv: argv => [...caller, ...here.platform.argv(argv, options)] } }, attempt, command)
+    const command = ['/bin/sh', '-c', `trap 'trap "" TERM; sleep 0.3; echo yes > "${cleaned}"; exit 5' TERM; ${strayed(file)}; while :; do sleep 0.05; done`]
+    const started = start(t, { ...here, platform: { ...here.platform, argv } }, attempt, command)
     const pid = await until(t, () => numberIn(file))
     return { ...started, pid, cleaned: () => existsSync(cleaned), job: jobs(here, attempt)[0]! }
   }
@@ -171,14 +171,30 @@ test('TERM gives the command its grace, and a KILL of the outside or the inside 
   assert.deepEqual([await aborted.ended, aborted.cleaned(), alive(aborted.pid)], [{ code: 5, signal: null }, true, false], aborted.stderr())
   assert.deepEqual(await left(here, 'abort', aborted.job), [])
 
-  const alone = await running('alone', ['--die-with-parent'])
+  const settled = await running('settled')
+  assert.equal(await settleAttempt('settled', here.platform), true)
+  await settled.ended
+  assert.deepEqual([settled.cleaned(), alive(settled.pid), await left(here, 'settled', settled.job)], [true, false, []], 'a settlement gives the same grace')
+
+  const alone = await running('alone', command => here.platform.argv(command, ['--die-with-parent']))
   alone.child.kill('SIGTERM')
   await alone.ended
   assert.deepEqual([alone.cleaned(), alive(alone.pid)], [false, false], 'a caller that signals one process gets no grace')
-  const callerless = await running('callerless', ['--die-with-parent'], ['/bin/sh', '-c', '"$@" & wait', 'caller'])
+  /** Another process as the caller. After `before`, a shell script, comes the outside part; $0 is the caller's ID. */
+  const calling = (before: string, after: string) => (command: readonly string[]) => [process.execPath, '--input-type=module', '-e', `
+    import { spawn } from 'node:child_process'
+    import { macos } from ${JSON.stringify(join(import.meta.dirname, '../src/macos.ts'))}
+    const [settings, command] = process.argv.slice(1).map(one => JSON.parse(one))
+    spawn('/bin/sh', ['-c', ${JSON.stringify(`${before}exec "$@"`)}, process.pid, ...macos(settings).argv(command, ['--die-with-parent'])], { stdio: 'inherit' })
+    ${after}`, JSON.stringify({ tools: here.tools, records: here.records }), JSON.stringify(command)]
+  const callerless = await running('callerless', calling('', ''))
   callerless.child.kill('SIGKILL')
   await nothingLeft(here, 'callerless', callerless.job)
   assert.equal(alive(callerless.pid), false, 'nor does a command whose caller is gone')
+  const ran = join(here.root, 'ran')
+  const orphan = start(t, { ...here, platform: { ...here.platform, argv: calling('while kill -0 "$0" 2> /dev/null; do sleep 0.02; done; ', 'process.exit()') } }, 'orphan', ['/bin/sh', '-c', `: > '${ran}'`])
+  await orphan.ended
+  assert.deepEqual([existsSync(ran), orphan.stderr(), jobs(here, 'orphan')], [false, 'ended by SIGKILL before the command ran\n', []], 'a caller that is gone before the outside part can look')
 
   const outside = await running('outside')
   group(outside.child, 'SIGKILL')
@@ -242,7 +258,7 @@ test('a KILL of the outside part before the command, during it, at its final ans
   release('session')
 })
 
-test('a login reaches no file when the outside part is killed while it hands over the environment', BOUND, async t => {
+test('a login reaches no file when the outside part is killed while it hands over the environment, and the unfinished line is none', BOUND, async t => {
   const { here, hold, release, reached, main, job } = watched(macosHere(t))
   const attempt = 'w-1.implement.1'
   const secret = `a-login-${randomUUID()}`
@@ -270,7 +286,8 @@ test('a login reaches no file when the outside part is killed while it hands ove
   await ended
   process.kill(main(), 'SIGCONT')
   await until(t, () => !alive(main()))
-  assert.equal(readFileSync(log, 'utf8').includes(secret), false, 'the log of the job does not hold the value')
+  // Not even that it met something: a part of a line that is read as one is an error.
+  assert.equal(readFileSync(log, 'utf8'), '', 'the log of the job holds nothing')
   await nothingLeft(here, attempt, job())
 })
 
@@ -310,7 +327,8 @@ test('the inside part ends the command, its job and itself when its socket is re
     } else control!.write(`{"command":${secret}\n`)
     await nothingLeft(here, 'w-1', job(), readable ? 'a reset' : 'a line that cannot be read')
     const pid = numberIn(file)
-    assert.deepEqual([pid && alive(pid), readFileSync(log, 'utf8').includes(secret)], [false, false])
+    // The whole log, because an error can quote any part of the line it is about.
+    assert.deepEqual([pid && alive(pid), readFileSync(log, 'utf8')], [false, readable ? '' : 'the inside part met an error: SyntaxError\n'])
   }
 })
 
@@ -422,6 +440,15 @@ test('an Attempt that lost both parts is settled by its record: true only after 
   await assert.rejects(emptyCoalition(here.tools, refusing.job.coalition!), /EPERM/)
   refuse.mock.restore()
   assert.deepEqual(asked.toSorted(), pids.toSorted())
+  // Nor does a look that takes longer than a coalition may take to be empty: here each takes 11 s by the clock.
+  const looks = join(here.root, 'looks')
+  const slow = join(here.root, 'slow-perl')
+  writeFileSync(looks, '')
+  writeFileSync(slow, `#!/bin/sh\necho >> '${looks}'\nexec '${here.tools.perl}' "$@"\n`, { mode: 0o755 })
+  const now = Date.now
+  const clock = t.mock.method(Date, 'now', () => now() + 11_000 * readFileSync(looks, 'utf8').length)
+  await emptyCoalition({ ...here.tools, perl: slow }, refusing.job.coalition!)
+  clock.mock.restore()
   assert.equal(await settle('w-3.implement.1'), true)
 
   // The number of its coalition is another one's after a restart of the machine.

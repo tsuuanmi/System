@@ -26,7 +26,7 @@ export type Tools = typeof TOOLS
 /** What the programs of macOS get as their environment: nothing of the Host's or of a command's. */
 export const TOOL_ENV = { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LC_ALL: 'C' }
 const TOOL_MS = 30_000
-/** How long a coalition may take to be empty. */
+/** How long a coalition may take to be empty after the first KILL. */
 const GONE_MS = 10_000
 const PROGRAM = join(import.meta.dirname, '..', 'bin', 'macos-namespace.ts')
 
@@ -112,17 +112,20 @@ export async function look(tools: Tools, coalitions: readonly string[]): Promise
  * process refuses its KILL, once all the others have got theirs.
  */
 export async function emptyCoalition(tools: Tools, coalition: string, spare?: number): Promise<void> {
-  const until = Date.now() + GONE_MS
+  let until = Infinity
   for (;;) {
+    // Only a look that starts after the wait says that a KILL did not help, however long a look takes.
+    const asked = Date.now()
     const pids = (await look(tools, [coalition])).pids.filter(pid => pid !== spare)
     if (!pids.length) return
-    if (Date.now() > until) throw new Error(`the processes ${pids.join(', ')} are still there after their KILL`)
+    if (asked > until) throw new Error(`the processes ${pids.join(', ')} are still there after their KILL`)
     let refused: unknown
     for (const pid of pids) {
       try { process.kill(pid, 'SIGKILL') }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') refused ??= error }
     }
     if (refused) throw refused
+    until = Math.min(until, Date.now() + GONE_MS)
     await delay(10)
   }
 }
@@ -224,7 +227,7 @@ async function marked(tools: Tools, mark: string): Promise<number[]> {
 export function macos(given?: Settings): Platform {
   const settings = (): Settings => given ?? { tools: TOOLS, records: join(process.env.DSH_HOME ?? join(homedir(), '.system'), 'namespaces') }
   return {
-    argv: (argv, options) => [process.execPath, PROGRAM, 'outside', JSON.stringify({ ...settings(), dieWithParent: options.includes('--die-with-parent') }), ...argv],
+    argv: (argv, options) => [process.execPath, PROGRAM, 'outside', JSON.stringify({ ...settings(), ...(options.includes('--die-with-parent') ? { parent: process.pid } : {}) }), ...argv],
     // macOS has no /bin/true; the shell that runs the command has its own.
     trial: 'true',
     failure: 'no launchd job can be made for a command: a trial run failed',
