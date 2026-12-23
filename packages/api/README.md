@@ -90,7 +90,7 @@ caller that needs every Work.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params, signal?)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
-| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A handler’s abort signal ends when its connection closes or the server stops. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
+| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
 In code an error is an `ApiError` with one of the [codes](#errors); the transport
 raises `not_connected` and `not_answering`.

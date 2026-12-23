@@ -7,10 +7,10 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
-import { bootTree, git, makeRepo, makeRequest, scratch } from './support/index.ts'
+import { bootTree, git, makeRepo, makeRequest, shortRoot } from './support/index.ts'
 
 test('the real CLI edits and tests in the worktree and is kept out of the denied directory and out of the rest of the disk', { skip: process.env.SYSTEM_REAL_CLAUDE !== '1', timeout: 300_000 }, async (t) => {
-  // Not under the temp directory the CLI may write by default (/tmp/claude-<uid>), or the write probe proves nothing.
+  // Not under a directory the CLI may write by itself, or the write probe proves nothing.
   const outside = mkdtempSync('/var/tmp/system-real-cli-')
   t.after(() => rmSync(outside, { recursive: true, force: true }))
   const denied = join(outside, 'denied')
@@ -23,7 +23,7 @@ test('the real CLI edits and tests in the worktree and is kept out of the denied
   git(repo, 'add', '-A')
   git(repo, 'commit', '-q', '-m', 'tests')
   const { subprocess } = await bootTree(t, 'subprocess.yml')
-  const worker = claudeCodeWorkers({ sandbox: true, model: 'haiku', root: scratch(t), denyRead: [denied], timeoutMinutes: 5 }, { subprocess })[0]!
+  const worker = claudeCodeWorkers({ sandbox: true, model: 'haiku', root: shortRoot(t), denyRead: [denied], timeoutMinutes: 5 }, { subprocess })[0]!
   const request = await makeRequest(repo, {
     instructions: [
       'Do these in order and report each outcome in the reason of your final result:',

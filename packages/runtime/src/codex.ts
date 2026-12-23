@@ -33,6 +33,8 @@ const accountSchema = z
     maxConcurrentAttempts: z.number().int().min(1).optional(),
     /** The steps this Account may take. */
     capabilities: z.array(z.string().min(1)).min(1).default(['develop.implement']),
+    /** The steps it takes only when no regular Worker is left for them. */
+    standby: z.array(z.string().min(1)).min(1).optional(),
   })
   .strict()
 
@@ -165,6 +167,10 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
   const refs = config.accounts.map((account) => account.ref)
   const twice = refs.find((ref, index) => refs.indexOf(ref) !== index)
   if (twice !== undefined) throw new Error(`the config of the codex row lists the Account ${twice} twice`)
+  for (const { ref, capabilities, standby } of config.accounts) {
+    const both = standby?.find((capability) => capabilities.includes(capability))
+    if (both !== undefined) throw new Error(`the config of the codex row: the Account ${ref} names ${both} in both capabilities and standby`)
+  }
   return config.accounts.map((account) => {
     const given = account.home ?? account.ref
     const dir = isAbsolute(given) ? given : join(hostHome(), 'accounts', given)
@@ -195,6 +201,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
         } catch { return [] }
       },
       capabilities: [...account.capabilities, ...tiers],
+      ...(account.standby === undefined ? {} : { standby: account.standby }),
       run(request) {
         mkdirSync(config.root, { recursive: true, mode: 0o700 })
         const root = realpathSync(config.root)

@@ -6,9 +6,20 @@ import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import type { Worker, WorkerRequest } from '@system/work'
+import { workflows } from '../../work/src/workflows.ts'
 import * as verifiers from '../src/index.ts'
 import { citationWorkers } from '../src/index.ts'
 import { readQuotations, isPublicAddress, openPage, publicAddress, type ResolveAddress } from '../src/citations.ts'
+
+test('a quotation written as `research.yml` says is found with its address', () => {
+  const instructions = workflows.research!.steps.flatMap(step => step.kind === 'pool' ? step.steps : [])
+    .find(step => step.id === 'report')!.instructions!
+  const mark = /quotation lines beginning with (\S+?)\./.exec(instructions)![1]!
+  const name = /empty line, with ([^,.]+:) and the/.exec(instructions)![1]!
+  const written = `${mark} First words.\n${mark}\n${mark} Other words.`
+  for (const gap of ['\n', '\n\n']) assert.deepEqual(readQuotations(`A claim.\n\n${written}${gap}${name} https://source.test/page`),
+    [{ passages: ['First words.', 'Other words.'], address: 'https://source.test/page' }])
+})
 
 test('quotations use consecutive Markdown lines and the following Source line only', () => {
   for (const [source, address] of [
