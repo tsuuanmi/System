@@ -1,6 +1,6 @@
 /** The Claude Code and Codex Workers under the cases every Worker passes, on the stand-in CLIs. */
 import { randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
 import { test, type TestContext } from 'node:test'
@@ -79,12 +79,23 @@ test('a Worker whose root cannot be made gives a failed result with a reason, no
   const { subprocess } = await bootTree(t, 'subprocess.yml')
   const file = join(scratch(t), 'file')
   writeFileSync(file, '')
-  for (const [row, { workers, config }] of Object.entries(rows)) await t.test(row, async t => {
-    const [worker] = workers(await config(t, 'succeeds', join(file, 'root')), { subprocess })
-    const result = await worker!.run(await makeRequest(makeRepo(t), { attempt: `contract-${randomUUID()}/a-1` }))
-    assert.equal(result.status, 'failed', result.reason)
-    assert.match(result.reason!, /ENOTDIR/)
-  })
+  const closed = join(scratch(t), 'closed')
+  mkdirSync(closed)
+  // Permissions do not stop the user root.
+  const isRoot = process.getuid?.() === 0
+  for (const [row, { workers, config }] of Object.entries(rows)) for (const [parent, error] of [[file, /ENOTDIR/], [closed, /EACCES/]] as const) {
+    await t.test(`${row} ${error.source}`, { skip: parent === closed && isRoot }, async t => {
+      const [worker] = workers(await config(t, 'succeeds', join(parent, 'root')), { subprocess })
+      const request = await makeRequest(makeRepo(t), { attempt: `contract-${randomUUID()}/a-1` })
+      if (parent === closed) {
+        chmodSync(closed, 0)
+        t.after(() => chmodSync(closed, 0o700))
+      }
+      const result = await worker!.run(request)
+      assert.equal(result.status, 'failed', result.reason)
+      assert.match(result.reason!, error)
+    })
+  }
 })
 
 test('a root that is a symbolic link gives the Attempt its real path', async t => {

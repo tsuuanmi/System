@@ -272,10 +272,12 @@ test('once cancelled, the delete of the side chat is given up within the 30 s a 
   // Side by side: each case waits out the real limit.
   await Promise.all(([
     // The cancel comes while `send` hangs, and muse.ai refuses every delete.
-    ['refused', 'slow', 'send'],
+    ['refused', 'slow', 'send', 'cancelled'],
     // The cancel comes while a delete that never answers runs.
-    ['hangs', 'noreply', 'session-delete'],
-  ] as const).map(([remove, behave, during]) => one(remove, async t => {
+    ['hangs', 'noreply', 'session-delete', 'cancelled'],
+    // The same after a complete answer: it is kept, so the text is not sent again.
+    ['hangs', 'ok', 'session-delete', 'succeeded'],
+  ] as const).map(([remove, behave, during, status]) => one(`${remove} ${behave}`, async t => {
     const { worker, calls } = setup(t, behave, {}, { remove })
     const controller = new AbortController()
     const running = worker.run(request({ signal: controller.signal }))
@@ -285,7 +287,8 @@ test('once cancelled, the delete of the side chat is given up within the 30 s a 
     const result = await running
     const took = Math.round((performance.now() - cancelledAt) / 1000)
     assert.ok(took < 30, `the cancel took ${took} s`)
-    assert.equal(result.status, 'cancelled', result.reason)
+    assert.equal(result.status, status, result.reason)
+    if (status === 'succeeded') assert.equal(result.text, 'One idea from Muse; cookie [redacted] stays out.')
     assert.match(result.log!, /side chat deleted: no/)
   })))
 })

@@ -743,7 +743,8 @@ file covers fails them.
 The cases run the Claude Code and Codex Workers and the five website Workers, and hold what the port in
 [`src/ports.ts`](src/ports.ts) lists: a result and never a rejection, `failed` with a reason where the command or website
 fails, refuses or is not there (`unavailable: quota` for want of quota); a result that fits its schemas; the text, or the
-report and change, of a successful step; `cancelled` within 30 s of an abort before or during the answer; no process of
+report and change, of a successful step; `cancelled` within 30 s of an abort before or during the answer (after a
+complete answer `run` may return that answer, within the same 30 s); no process of
 the Attempt alive when `run` answers; and a `settle` that answers `true` with none alive, also after the Attempt's Host
 died. The citation and engineering Workers of [`packages/verification`](../verification/README.md) run under none of
 them, and no case here holds anything of `secrets`, `quota` or `account`.

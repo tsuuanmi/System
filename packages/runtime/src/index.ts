@@ -100,7 +100,8 @@ const message = (error: unknown) => (error instanceof Error ? error.message : St
  * failure, then success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
  * the Worker was unavailable and when it reached the time limit. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
- * the Attempt directory are removed whatever happens.
+ * the Attempt directory are removed whatever happens,
+ * as far as they can be; what stays behind never replaces the result.
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const { request, root } = o
@@ -167,7 +168,8 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     clearTimeout(timer)
     request.signal.removeEventListener('abort', forward)
     if (request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
-    rmSync(dir, { recursive: true, force: true })
+    // `force` passes over only what is not there: a root that may not be entered throws.
+    try { rmSync(dir, { recursive: true, force: true }) } catch {}
   }
 }
 

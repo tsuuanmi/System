@@ -40,7 +40,8 @@ export interface WorkerRequest {
   tier?: Tier
   /**
    * Aborted when the Attempt must stop: the Host is stopping. Aborted before `run` or while the command or website is
-   * answering, the result is `cancelled`, within 30 s, and no process of the Attempt is left.
+   * answering, the result is `cancelled`; after a complete answer, `run` may return that answer. Either way it returns
+   * within 30 s, and no process of the Attempt is left.
    */
   signal: AbortSignal
 }
@@ -81,7 +82,8 @@ export interface WorkerResult {
  *   and for a refusal for want of quota `unavailable` is `quota`.
  * - Every `failed` result has a `reason` that is not blank, and every result fits the schemas named on `WorkerResult`.
  * - A successful text step has text; a successful change step has a report and a change on `base`.
- * - A signal aborted before `run`, or while the command or website is answering, gives `cancelled`. The cases allow 30 s.
+ * - A signal aborted before `run`, or while the command or website is answering, gives `cancelled`. After a complete answer,
+ *   `run` may return that answer. The cases allow 30 s either way.
  * - No process of the Attempt is alive when `run` answers, after success, failure or cancel.
  * - The Worker has `settle`. It answers `true` with no process of the Attempt alive, also for the Attempt of a Host that
  *   died, where the Worker starts processes.
