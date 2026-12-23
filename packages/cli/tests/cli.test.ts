@@ -16,6 +16,7 @@ const receipt = { work: 'work:1', status: 'running', base, key: 'k', duplicate: 
 
 function handlers(seen: unknown[]): Handlers {
   return {
+    status: () => { throw new ApiError('refused', 'not asked here') },
     'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
     'work.submit': (params) => {
       seen.push(params)

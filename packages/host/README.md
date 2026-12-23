@@ -18,6 +18,7 @@ only the plugins the Profile names are installed.
 | `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit`, `update`, `backup` and `scratch`. |
 | `src/index.ts` | The readiness report: the state of every row the Loader mounted. |
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
+| `src/status.ts` | The answer of [`status`](../api/README.md#the-status): from the rows' services, the notes in the Host home and the git host. |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
 | `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
 | `src/lock.ts` | The [locks](#locks) of a home: `Host`, `Host update` and `Host backup`. |
@@ -25,7 +26,7 @@ only the plugins the Profile names are installed.
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
 | `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
 | `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
-| `tests/` | `awake.test.ts` runs `serve` as if on macOS, with a stand-in for `caffeinate`; `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `lock.test.ts` holds a lock against a second process; `service.test.ts` drives launchd's side of an update through stand-in commands and a clock; `readiness.test.ts` covers the report alone; `layers.test.ts` holds the imports of every package to the [table of layers](../README.md#layers); `work.test.ts` is the whole path of a Work through a real `host serve`, `host backup` on its home, and a Host on the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release), and `store.test.ts` holds that store to every kind of record. |
+| `tests/` | `awake.test.ts` runs `serve` as if on macOS, with a stand-in for `caffeinate`; `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `lock.test.ts` holds a lock against a second process; `service.test.ts` drives launchd's side of an update through stand-in commands and a clock; `readiness.test.ts` covers the report alone; `status.test.ts` the bounds of `status`, and what it must not hide; `layers.test.ts` holds the imports of every package to the [table of layers](../README.md#layers); `work.test.ts` is the whole path of a Work through a real `host serve`, `host backup` on its home, and a Host on the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release), and `store.test.ts` holds that store to every kind of record. |
 
 ## Locks
 
@@ -176,7 +177,7 @@ the home alone. `projects/<name>/` is where the people and sessions that work on
 project keep its `memory.md` (facts that stay true), which the Host reads at
 admission and gives to every Worker of a Work on that Project. The
 [other notes](../../docs/operations/coordinator-notes.md) a coordinator keeps beside
-it, the Host does not read. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. A Host never writes under
+it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md`. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. A Host never writes under
 `projects/`.
 
 An operator's own settings go in `cordis.patch.yml` in the Host home, a list of

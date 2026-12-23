@@ -46,8 +46,9 @@ const head = branch => spawnSync('git', ['--git-dir', state.remote, 'rev-parse',
 const select = value => Object.fromEntries(flag('--json').split(',').map(key => [key, value[key]]))
 // What `view` and `list` give of a pull request.
 const shown = pr => {
-  const current = head(pr.headRefName)
-  return select({ ...pr, headRefOid: current?.status === 0 ? current.stdout.trim() : pr.headRefOid, closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })
+  // Asked of git only when wanted: a list can hold many.
+  const current = flag('--json').includes('headRefOid') ? head(pr.headRefName) : undefined
+  return select({ statusCheckRollup: [], ...pr, headRefOid: current?.status === 0 ? current.stdout.trim() : pr.headRefOid, closed: pr.state !== 'OPEN', mergedAt: pr.state === 'MERGED' ? pr.mergedAt ?? '2026-12-20T00:00:00Z' : null })
 }
 const command = args[1]
 const entry = { args }
@@ -57,6 +58,7 @@ const save = () => writeState(file, state)
 save()
 if (state.mode === 'signed-out') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
 if (state.mode === 'unreachable') fail('could not reach github.com')
+if (state.mode === 'hang') await new Promise(done => setTimeout(done, 300_000))
 if (command === 'list') {
   // Newest first, and 30 unless a limit is given.
   const wanted = flag('--state') ?? 'open'

@@ -23,6 +23,7 @@ import { inertMentions, publicationBody, rendersMention, repositoryPaths, roundC
 import { fold } from '../src/record.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
 import { readState, updateState, writeState } from './fixtures/ghstate.ts'
+import { status } from '../../host/src/status.ts'
 import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService, Worker } from '../src/index.ts'
 
 const profile = resolvePath(import.meta.dirname, 'cordis.yml')
@@ -1092,15 +1093,20 @@ test('a step goes to the Account with the most headroom, then the Worker used le
 
   // A Worker that can be asked is asked before the first step is routed, and not again within ten minutes.
   let asked = 0
+  let hold: Promise<void> | undefined
   let answer: Awaited<ReturnType<NonNullable<Worker['quota']>>> = { quota: reading(5) }
-  const third = work.registerWorker({
-    ref: 'fake/3',
+  // Under a name of its own: earlier tests recorded Attempts of the others later than this clock.
+  const askable = () => work.registerWorker({
+    ref: 'probed/1',
     runtime: 'fake',
+    login: 'three',
+    concurrency: 2,
     capabilities: ['develop.implement'],
-    run: (request) => succeed(request, 'fake/3'),
+    run: async (request) => { await hold; return { ...(await succeed(request, 'probed/1')), report } },
     quota: async () => (asked++, answer),
   })
-  assert.equal(attempts(await run())[0]![0], 'fake/3', 'the asked Worker has the most headroom')
+  const third = askable()
+  assert.equal(attempts(await run())[0]![0], 'probed/1', 'the asked Worker has the most headroom')
   assert.equal(asked, 1)
   await run()
   assert.equal(asked, 1, 'fresh knowledge is not asked again')
@@ -1113,7 +1119,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   const routed = async () => {
     const before = asked
     const worker = attempts(await run())[0]![0]
-    const { state, until } = work.workers().find((one) => one.ref === 'fake/3')!
+    const { state, until } = work.workers().find((one) => one.ref === 'probed/1')!
     return { asked: asked - before, worker, state, until }
   }
   const nextWeek = '2026-12-28T00:00:00.000Z'
@@ -1125,7 +1131,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   t.mock.timers.tick(30 * 60_000 - 1)
   assert.deepEqual(await routed(), { asked: 0, worker: 'fake/2', state: 'over', until: nextWeek }, 'knowledge under thirty minutes old is not asked again')
   t.mock.timers.tick(1)
-  assert.deepEqual(await routed(), { asked: 1, worker: 'fake/3', state: 'headroom', until: undefined }, 'the early reset is seen and the Worker takes the step')
+  assert.deepEqual(await routed(), { asked: 1, worker: 'probed/1', state: 'headroom', until: undefined }, 'the early reset is seen and the Worker takes the step')
 
   // Still over, out of quota or no answer: the Worker stays over, and the next question waits another thirty minutes.
   answer = over
@@ -1146,7 +1152,31 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.deepEqual(await routed(), { asked: 1, worker: 'fake/2', state: 'over', until: soon })
   answer = { quota: reading(5) }
   minutes(5)
-  assert.deepEqual(await routed(), { asked: 1, worker: 'fake/3', state: 'headroom', until: undefined }, 'asked as soon as the window has reset')
+  assert.deepEqual(await routed(), { asked: 1, worker: 'probed/1', state: 'headroom', until: undefined }, 'asked as soon as the window has reset')
+
+  // `status` names an Account whose probe said signed out until a later probe or Attempt of it succeeds, also once its state has expired.
+  const signedOut = async () => {
+    const host = { home, root: home, readiness: { ready: true, rows: [] }, settings: { pendingRestart: [] }, schedules: [], work }
+    return [work.workers().find((one) => one.ref === 'probed/1')!.state, (await status(host, 24)).operator.signedOut.items.map(({ account, since }) => [account, since])]
+  }
+  answer = { unavailable: 'signed-out' }
+  minutes(11)
+  const since = new Date().toISOString()
+  const named = [['probed/1', since]]
+  assert.equal((await routed()).worker, 'fake/2')
+  assert.deepEqual(await signedOut(), ['signed-out', named])
+  minutes(11)
+  assert.deepEqual(await signedOut(), ['blind', named], 'the state has expired, and nobody signed in')
+  await routed()
+  assert.deepEqual(await signedOut(), ['signed-out', named], 'the time is of the first probe that said so')
+  answer = {}
+  minutes(11)
+  await routed()
+  assert.deepEqual((await signedOut())[1], named, 'a probe without an answer shows no sign-in')
+  answer = { ...over, unavailable: 'quota' }
+  minutes(11)
+  assert.equal((await routed()).worker, 'fake/2')
+  assert.deepEqual(await signedOut(), ['over', []], 'a probe that gives a reading shows a login that works, without an Attempt')
   third()
 
   // An overloaded answer opens the step for the next Worker, and the Worker rests for ten minutes, keeping its reading.
@@ -1197,10 +1227,33 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.deepEqual(attempts(await run()), [['fake/2', 'failed', 'signed-out']])
   second()
 
-  // Of two Accounts, the step goes to the one running fewer Attempts, then to the one with more headroom; a full one is passed over.
   await ctx.fiber.dispose()
   await start(3)
   unregister.worker()
+
+  // An Attempt that ends well after the probe shows a login that works; the next probe that says signed out counts from its own time.
+  answer = { quota: reading(5) }
+  behave.worker = succeed
+  const others = [askable(), registerWorker('fake/2')]
+  let letGo = () => {}
+  hold = new Promise((done) => { letGo = done })
+  const lasting = (await submit()).work
+  await until(() => work.show(lasting)!.steps[0]!.attempts.length === 1)
+  answer = { unavailable: 'signed-out' }
+  minutes(11)
+  const again = new Date().toISOString()
+  assert.equal((await routed()).worker, 'fake/2')
+  assert.deepEqual((await signedOut())[1], [['probed/1', again]])
+  minutes(1)
+  letGo()
+  assert.equal((await finished(lasting)).status, 'succeeded')
+  assert.deepEqual(await signedOut(), ['blind', []])
+  minutes(11)
+  await routed()
+  assert.deepEqual((await signedOut())[1], [['probed/1', new Date().toISOString()]])
+  for (const gone of others) gone()
+
+  // Of two Accounts, the step goes to the one running fewer Attempts, then to the one with more headroom; a full one is passed over.
   const held = new Map<string, () => void>()
   behave.worker = async (request, ref) => {
     await new Promise<void>((done) => { held.set(request.work, done); request.signal.addEventListener('abort', () => done(), { once: true }) })
@@ -1764,9 +1817,11 @@ process.exit(result.status ?? 1)
     while (work.show(flying)?.status === 'running') await new Promise(done => setTimeout(done, 10))
     assert.equal(work.show(flying)!.status, 'succeeded')
     assert.equal(work.counts().running, quiet + 1, 'a succeeded Work whose publication try is in flight is running')
+    assert.equal(work.facts().works.find(({ view }) => view.id === flying)!.publishing, true)
     rmSync(lock); held = false
     assert.equal((await publication(flying)).publication!.attempts[0]!.outcome, 'failed')
     assert.equal(work.counts().running, quiet, 'the outcome is recorded: the Work is no longer counted')
+    assert.equal(work.facts().works.find(({ view }) => view.id === flying)!.publishing, false)
   } finally { if (held) rmSync(lock, { force: true }); setGithub(s => { delete s.mode }) }
 
   // A Task that names a user, outside a code span, is posted with its fields fenced; a failed rendering posts nothing.
