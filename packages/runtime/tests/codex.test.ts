@@ -9,6 +9,8 @@ import { codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { bootTree, fakeCodex, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
+/** For a test with `sandbox: true`, which a row refuses on macOS. */
+const SANDBOXED = { ...BOUND, skip: process.platform === 'darwin' && "the CLI's sandbox needs Linux here" }
 
 async function setup(t: TestContext, config: CodexConfig = {}, signedIn = true) {
   const repo = makeRepo(t)
@@ -172,6 +174,11 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   }
   const account = { ref: 'codex/1', home }
   assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
+  const real = process.platform
+  t.mock.property(process, 'platform', 'darwin')
+  assert.throws(() => codexWorkers({ sandbox: true }, { subprocess }), /on macOS a command already runs under sandbox-exec[^]*sandbox/)
+  t.mock.restoreAll()
+  if (real === 'darwin') return t.diagnostic('the options of the sandbox need Linux')
   const { run, seen } = await setup(t, { sandbox: true, allowWrite: ['/store'], commandHome: alias })
   await run({ mode: 'noop' })
   assert.equal(seen().argv[seen().argv.indexOf('-s') + 1], 'workspace-write')
@@ -179,7 +186,7 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.deepEqual(overrides(seen().argv), ['sandbox_workspace_write.network_access=false', `sandbox_workspace_write.writable_roots=["/store","${home}"]`, `shell_environment_policy.set={HOME="${home}"}`])
 })
 
-test("with the sandbox on, allowLocalSockets runs commands under a permission profile that hides the machine's sockets", BOUND, async (t) => {
+test("with the sandbox on, allowLocalSockets runs commands under a permission profile that hides the machine's sockets", SANDBOXED, async (t) => {
   const program = await listening(t)
   const opened = await listening(t)
   const store = join(scratch(t), 'store')
@@ -269,7 +276,7 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
 })
 const quotaSeen2 = (home: string) => readFileSync(join(home, 'app-server-seen.json'), 'utf8')
 
-test('a text step runs in an empty directory and returns the text from the final output file', BOUND, async (t) => {
+test('a text step runs in an empty directory and returns the text from the final output file', SANDBOXED, async (t) => {
   const { root, run, seen } = await setup(t, { sandbox: true })
   const result = await run({ mode: 'text', text: '# Recommendation', reason: 'a course' }, {
     produces: 'text', base: undefined, check: undefined, step: 'synthesis',

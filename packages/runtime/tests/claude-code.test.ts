@@ -13,6 +13,8 @@ import { vendorFailure } from '../src/vendor-text.ts'
 import { bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
+/** For a test with `sandbox: true`, which a row refuses on macOS. */
+const SANDBOXED = { ...BOUND, skip: process.platform === 'darwin' && "the CLI's sandbox needs Linux here" }
 
 interface Seen {
   argv: string[]
@@ -62,7 +64,7 @@ test("a successful Attempt returns one commit by System on the base with the CLI
   assert.deepEqual([worktrees(repo), readFileSync(join(repo, 'README.md'), 'utf8'), git(repo, 'status', '--short')], [1, 'original\n', ''], "the repository's own checkout is untouched")
 })
 
-test('the CLI is given the Task on stdin, none of the Host environment, and settings that confine it to the worktree', BOUND, async (t) => {
+test('the CLI is given the Task on stdin, none of the Host environment, and settings that confine it to the worktree', SANDBOXED, async (t) => {
   const home = scratch(t, 'host-home-')
   const saved = { DSH_HOME: process.env.DSH_HOME, SYSTEM_TEST_CANARY: process.env.SYSTEM_TEST_CANARY, ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY }
   t.after(() => {
@@ -128,7 +130,7 @@ test('the CLI is given the Task on stdin, none of the Host environment, and sett
   assert.deepEqual(JSON.parse(flag('--json-schema')!).required, ['status', 'reason', 'criteria'])
 })
 
-test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the sockets of /tmp and those that programs hold elsewhere", BOUND, async (t) => {
+test("with the sandbox on, the row's options open a command's own sockets, namespaces and home, and hide the sockets of /tmp and those that programs hold elsewhere", SANDBOXED, async (t) => {
   const program = await listening(t)
   const opened = await listening(t)
   const store = join(scratch(t), 'store')
@@ -459,6 +461,10 @@ test('a mistake in the config of the row is refused with the name of the field',
   assert.throws(make({ root: 'relative' }), /absolute path[^]*root/)
   assert.throws(make({ colour: 'red' }), /colour/)
   assert.throws(make('text'), /config/)
+  t.mock.property(process, 'platform', 'darwin')
+  assert.throws(make({ sandbox: true }), /on macOS a command already runs under sandbox-exec[^]*sandbox/)
+  make({ sandbox: false })()
+  t.mock.restoreAll()
   const account = { ref: 'claude-code/1', tokenRef: 'TOKEN' }
   const deps = { subprocess, credentials: { resolve: async () => undefined } }
   const configDir = scratch(t)
@@ -474,7 +480,7 @@ test('a mistake in the config of the row is refused with the name of the field',
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
 })
 
-test('a text step runs in an empty directory, reads its inputs, returns its text and cleans up', BOUND, async (t) => {
+test('a text step runs in an empty directory, reads its inputs, returns its text and cleans up', SANDBOXED, async (t) => {
   const { root, worker, instructions, seen } = await setup(t, { sandbox: true })
   const run = (plan: Record<string, unknown>) => worker.run({
     work: 'prose', attempt: 'prose.synthesis.1', step: 'synthesis', produces: 'text',
@@ -516,7 +522,7 @@ test('a text step runs in an empty directory, reads its inputs, returns its text
   assert.deepEqual(readdirSync(root), [])
 })
 
-test('a text step that names a repository runs in a checkout of its commit, is given the evidence, and throws away what it writes', BOUND, async (t) => {
+test('a text step that names a repository runs in a checkout of its commit, is given the evidence, and throws away what it writes', SANDBOXED, async (t) => {
   const { repo, root, worker, instructions, seen } = await setup(t, { sandbox: true })
   const branches = git(repo, 'branch', '--list')
   const request = await makeRequest(repo, { step: 'review', attempt: 'w-2.review.1', produces: 'text', evidence: 'Head you read: the-head\nPull request: #7', instructions: instructions({ mode: 'text', text: 'A review.' }, 'Review it.') })

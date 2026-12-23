@@ -176,6 +176,9 @@ function carry(outcome: TurnOutcome): Omit<WorkerResult, 'status'> {
   }
 }
 
+/** The `sandbox` of a Worker row. macOS refuses a sandbox-exec inside another one, and there every command is in one (`work/src/macos.ts`). */
+export const sandboxSetting = z.boolean().default(false).refine((on) => !on || process.platform !== 'darwin', "on macOS a command already runs under sandbox-exec, which refuses the CLI's own sandbox inside it: leave it false")
+
 /** The Host home, which the launcher sets for every row. */
 export const hostHome = () => process.env.DSH_HOME ?? join(homedir(), '.system')
 

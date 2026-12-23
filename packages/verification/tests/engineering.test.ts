@@ -158,7 +158,7 @@ test('the case holds only when every limit is met, bounds included, whichever co
   }
 })
 
-test('neither command sees a process of the machine', async t => {
+test('neither command sees a process of the machine', { skip: process.platform === 'darwin' && 'a process namespace needs Linux' }, async t => {
   // A sleep no other process has, written so that the pattern does not match the shell that looks for it.
   const outside = spawn('sleep', [`95${RUN}`])
   t.after(() => outside.kill())
@@ -167,7 +167,7 @@ test('neither command sees a process of the machine', async t => {
   for (const command of ['measure', 'faults']) assert.deepEqual((await judge(t, { [command]: look })).rows, [['delay: delay stays in bounds (max 5 ms)', '1 ms', `${command}: pgrep`, 'met']])
 })
 
-test('when no process namespace can be made while the Host serves, neither command step succeeds, and the reason says why', async t => {
+test('when no process namespace can be made while the Host serves, neither command step succeeds, and the reason says why', { skip: process.platform === 'darwin' && 'bubblewrap needs Linux' }, async t => {
   const { repository, trees } = await repoWith(t, JSON.stringify(caseOf()))
   const bin = mkdtempSync(join(tmp, 'bin-'))
   writeFileSync(join(bin, 'bwrap'), '#!/bin/sh\necho "No permissions to create new namespace" >&2\nexit 1\n', { mode: 0o755 })
@@ -199,7 +199,7 @@ test('a replacement ref changes neither the case a step reads, the files its com
 })
 
 test('a command and what it started end before the step answers, also when the Attempt is cancelled or waiting for the command fails, and nothing is left', { timeout: 300_000 }, async t => {
-  // Sleeps no other process has. `setsid` takes one out of the command's process group, and it ignores TERM.
+  // Sleeps no other process has. A session of its own takes one out of the command's process group, and it ignores TERM.
   const naps = { cancelled: `sleep 97${RUN}`, left: `sleep 98${RUN}`, failed: `sleep 99${RUN}` }
   const unmarked = `sleep 96${RUN}`
   // What a failure leaves of them. A command cannot say which they are: it knows a process by another ID than the machine does.
@@ -211,7 +211,7 @@ test('a command and what it started end before the step answers, also when the A
     }
   })
   const stubborn = (nap: string) => `sh -c 'trap "" TERM; exec ${nap}' > /dev/null 2>&1 &`
-  const start = (what: keyof typeof naps) => `setsid ${stubborn(naps[what])} ${naps[what]} & echo started > ${join(tmp, what)}`
+  const start = (what: keyof typeof naps) => `perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' ${stubborn(naps[what])} ${naps[what]} & echo started > ${join(tmp, what)}`
   const started = async (what: keyof typeof naps) => {
     for (let waited = 0; !(existsSync(join(tmp, what)) && exists(naps[what])) && waited < 120_000; waited += 20) await new Promise(wake => setTimeout(wake, 20))
     assert.ok(exists(naps[what]), `the command runs: ${what}`)

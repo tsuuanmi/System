@@ -1,0 +1,275 @@
+/**
+ * The two parts that run a command in a launchd job on macOS, for `../src/macos.ts`.
+ *
+ * outside <settings> <command...>   what a caller starts: it has the caller's directory, environment and streams.
+ * inside <job>                      the process of the job, which starts the command and is not itself in its sandbox.
+ *
+ * They meet on four sockets in a private directory: one for each stream of the command, so that each has its own end and
+ * its own backpressure, and `control`, which carries a line of JSON for each message. The environment holds logins, so it
+ * goes over that socket and is in no file and no argument list. Whichever part is left when the other is gone ends the command.
+ */
+import { spawn, type ChildProcess } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { connect, createServer, type Socket } from 'node:net'
+import { constants } from 'node:os'
+import { join } from 'node:path'
+import { createInterface } from 'node:readline'
+import { pipeline } from 'node:stream/promises'
+import { bootSession, domain, emptyCoalition, look, recordPath, removeJob, run, TOOL_ENV, type Job, type Settings, type Tools } from '../src/macos.ts'
+import { ATTEMPT_ENV } from '../src/processes.ts'
+
+type Outside = Settings & { dieWithParent: boolean }
+interface Inside { tools: Tools; label: string; directory: string; record?: string }
+interface Command { argv: string[]; cwd: string; env: NodeJS.ProcessEnv; umask: number }
+type ToInside = { command: Command } | { signal: NodeJS.Signals }
+type ToOutside = { coalition: string } | { status: number } | { failed: string }
+
+const CHANNELS = ['control', 'stdin', 'stdout', 'stderr'] as const
+/** The job is running and has answered, on a busy machine too; less than the caller's limit for a trial run. */
+const START_MS = 20_000
+/** As of a command a KILL ended: what a caller of bubblewrap sees when the first process of a namespace is killed. */
+const LOST = 128 + constants.signals.SIGKILL
+const NOT_RUN = 125
+
+const reason = (error: unknown) => (error instanceof Error ? error.message : String(error))
+const quiet = () => {}
+const say = (socket: Socket, message: ToInside | ToOutside) => { if (socket.writable) socket.write(`${JSON.stringify(message)}\n`) }
+
+/**
+ * The command signals its own children, escaped ones too, and nothing else. ps and top are refused inside a sandbox, so
+ * they run outside it.
+ */
+const PROFILE = '(version 1)(allow default)(deny signal)(allow signal (target same-sandbox))(allow process-exec (literal "/bin/ps") (literal "/usr/bin/top") (with no-sandbox))'
+
+/**
+ * The shell that waits for the command, for the exit status a process namespace gives: 128 and the number of a signal, 127
+ * for a command that is not there. A signal to the group reaches it too; its trap keeps it waiting, and is not inherited.
+ */
+const FIRST = 'trap : HUP INT TERM; "$@"; exit $?'
+
+const xml = (text: string) => text.replace(/[&<>]/g, one => `&#${one.charCodeAt(0)};`)
+
+/**
+ * The job. Background is the only session type a service of a user who never logged in may start. A job starts at a low
+ * priority and with 256 open files; Interactive and the limit give a build what it has in a shell.
+ */
+const propertyList = (label: string, argv: string[], log: string) => `<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>${label}</string>
+  <key>ProgramArguments</key><array>${argv.map(one => `<string>${xml(one)}</string>`).join('')}</array>
+  <key>LimitLoadToSessionType</key><string>Background</string>
+  <key>RunAtLoad</key><true/>
+  <key>ProcessType</key><string>Interactive</string>
+  <key>SoftResourceLimits</key><dict><key>NumberOfFiles</key><integer>10240</integer></dict>
+  <key>StandardErrorPath</key><string>${xml(log)}</string>
+</dict>
+</plist>
+`
+
+async function outside({ tools, records, dieWithParent }: Outside, argv: string[]): Promise<number> {
+  let control: Socket | undefined
+  let started = false
+  let bootstrapped = false
+  const early = Promise.withResolvers<never>()
+  early.promise.catch(quiet)
+  const forward = (signal: NodeJS.Signals) => {
+    if (started) say(control!, { signal: dieWithParent ? 'SIGKILL' : signal })
+    else early.reject(Object.assign(new Error(`ended by ${signal} before the command ran`), { status: 128 + constants.signals[signal] }))
+  }
+  for (const signal of ['SIGHUP', 'SIGINT', 'SIGTERM'] as const) process.on(signal, () => forward(signal))
+  if (dieWithParent) {
+    const parent = process.ppid
+    setInterval(() => { if (process.ppid !== parent) forward('SIGKILL') }, 250).unref()
+  }
+
+  const attempt = process.env[ATTEMPT_ENV]
+  const label = `system.${randomUUID()}`
+  // A socket's path has at most 103 bytes, and TMPDIR alone can take half of them. mkdtemp gives it to this user alone.
+  const directory = mkdtempSync('/tmp/system-job-')
+  const log = join(directory, 'log')
+  const record = attempt ? recordPath(records, attempt, label) : undefined
+  const job: Job = { label, directory, boot: '' }
+  const keep = () => {
+    if (!record) return
+    mkdirSync(records, { recursive: true, mode: 0o700 })
+    // Renamed, so that a crash leaves a whole one.
+    writeFileSync(`${record}.new`, JSON.stringify(job), { mode: 0o600 })
+    renameSync(`${record}.new`, record)
+  }
+
+  const execute = async (): Promise<number> => {
+    // Before the job is there: a later Host then finds it, whatever happens next.
+    if (record) {
+      job.boot = await bootSession(tools)
+      keep()
+    }
+    const sockets = Promise.all(CHANNELS.map(async channel => {
+      const server = createServer({ pauseOnConnect: true }).listen(join(directory, channel))
+      const [socket] = await once(server, 'connection') as [Socket]
+      server.close()
+      return socket.on('error', quiet)
+    }))
+    const plist = join(directory, 'job.plist')
+    const inner: Inside = { tools, label, directory, ...(record ? { record } : {}) }
+    writeFileSync(plist, propertyList(label, [process.execPath, import.meta.filename, 'inside', JSON.stringify(inner)], log), { mode: 0o600 })
+    const { code, stderr } = await run(tools.launchctl, ['bootstrap', domain(), plist])
+    if (code !== 0) throw new Error(`${tools.launchctl} bootstrap failed: ${stderr}`)
+    bootstrapped = true
+
+    let slow: NodeJS.Timeout | undefined
+    const late = new Promise<never>((_, reject) => {
+      slow = setTimeout(() => reject(new Error(`the job did not answer within ${START_MS / 1000} s ${readFileSync(log, { encoding: 'utf8', flag: 'a+' }).trim()}`)), START_MS)
+    })
+    late.catch(quiet)
+    const [first, stdin, stdout, stderrOf] = await Promise.race([sockets, early.promise, late]) as [Socket, Socket, Socket, Socket]
+    control = first
+    const lines = createInterface({ input: control })
+    // A connection that is reset has no end of its own.
+    control.on('close', () => lines.close())
+    const messages = lines[Symbol.asyncIterator]() as AsyncIterator<string>
+    const next = async (): Promise<ToOutside | undefined> => {
+      const { value, done } = await messages.next()
+      return done ? undefined : JSON.parse(value)
+    }
+    control.resume()
+    const hello = await Promise.race([next(), early.promise, late])
+    clearTimeout(slow)
+    if (!hello || !('coalition' in hello)) throw new Error(hello && 'failed' in hello ? hello.failed : `the job ended before the command ran ${readFileSync(log, 'utf8').trim()}`)
+    job.coalition = hello.coalition
+    keep()
+    started = true
+    say(control, { command: { argv, cwd: process.cwd(), env: process.env, umask: process.umask() } })
+
+    pipeline(process.stdin, stdin).catch(quiet)
+    // A stream its reader closed is closed to the command as well, which then ends as at any closed pipe.
+    const drained = Promise.allSettled([pipeline(stdout, process.stdout, { end: false }), pipeline(stderrOf, process.stderr, { end: false })])
+    const answer = await next()
+    if (!answer) {
+      // The inside part is gone, and with it whoever would end the rest.
+      await emptyCoalition(tools, job.coalition)
+      await drained
+      return LOST
+    }
+    await drained
+    if ('failed' in answer) throw new Error(answer.failed)
+    return (answer as { status: number }).status
+  }
+
+  let status: number
+  let emptied = true
+  try {
+    status = await execute()
+  } catch (error) {
+    status = (error as { status?: number }).status ?? NOT_RUN
+    process.stderr.write(`${reason(error)}\n`)
+    if (job.coalition) await emptyCoalition(tools, job.coalition).catch(() => { emptied = false })
+  }
+  try {
+    await removeJob(tools, label)
+  } catch (error) {
+    // Of a job that launchd refused, its refusal is what there is to say.
+    if (bootstrapped) {
+      emptied = false
+      process.stderr.write(`${reason(error)}\n`)
+    }
+  }
+  rmSync(directory, { recursive: true, force: true })
+  // The record stays with what could not be ended, for the settlement.
+  if (record && emptied) rmSync(record, { force: true })
+  return status
+}
+
+async function inside({ tools, label, directory, record }: Inside): Promise<void> {
+  let child: ChildProcess | undefined
+  /** The command has ended and what it left was looked for. Nothing else looks meanwhile: a look would kill the perl of another. */
+  let ended: Promise<unknown> | undefined
+  let answered = false
+  let leaving = false
+  const running = () => child?.pid !== undefined && child.exitCode === null && child.signalCode === null
+  const signalGroup = (signal: NodeJS.Signals) => { if (running()) try { process.kill(-child!.pid!, signal) } catch {} }
+
+  /** Without the outside part: end the command, then the job, this process with it. What cannot be ended keeps its record. */
+  const leave = async () => {
+    if (leaving) return
+    leaving = true
+    signalGroup('SIGKILL')
+    let emptied = true
+    try {
+      if (child) {
+        await ended
+        await emptyCoalition(tools, (await look(tools, [])).own, process.pid)
+      }
+    } catch (error) {
+      emptied = false
+      process.stderr.write(`${reason(error)}\n`)
+    }
+    // launchd ends this process when it removes the job, so another one, in a session of its own, asks for that and waits.
+    spawn('/bin/sh', ['-c', '"$1" bootout "$2"; case $? in 0|3|113) rm -rf -- "$3"; [ -z "$4" ] || rm -f -- "$4";; esac', 'system-leave', tools.launchctl, `${domain()}/${label}`, directory, emptied && record ? record : ''],
+      { detached: true, stdio: 'ignore', cwd: '/', env: TOOL_ENV }).unref()
+    process.exit(0)
+  }
+  process.on('SIGTERM', () => { if (answered) process.exit(0); void leave() })
+
+  const open = async (channel: string) => {
+    // Paused before it connects: nothing is read until it has a reader.
+    const socket = connect(join(directory, channel)).pause()
+    await once(socket, 'connect')
+    return socket.on('error', quiet)
+  }
+  let sockets: Socket[]
+  try { sockets = await Promise.all(CHANNELS.map(open)) }
+  catch { return leave() }
+  const [control, stdin, stdout, stderr] = sockets as [Socket, Socket, Socket, Socket]
+  control.on('close', () => void leave())
+
+  const start = ({ argv, cwd, env, umask }: Command) => {
+    process.umask(umask)
+    const command = child = spawn(tools.sandboxExec, ['-p', PROFILE, '/bin/sh', '-c', FIRST, 'system-command', ...argv], { cwd, env, detached: true, stdio: 'pipe' })
+    pipeline(stdin, command.stdin!).catch(quiet)
+    const drained = Promise.allSettled([pipeline(command.stdout!, stdout), pipeline(command.stderr!, stderr)])
+    const exited = Promise.withResolvers<number>()
+    command.on('error', error => exited.reject(new Error(`${tools.sandboxExec} could not be run: ${error.message}`)))
+    command.on('exit', (code, signal) => exited.resolve(code ?? 128 + constants.signals[signal!]))
+    const emptied = exited.promise.then(async status => {
+      await emptyCoalition(tools, own, process.pid)
+      return status
+    })
+    ended = emptied.catch(quiet)
+    void (async () => {
+      const status = await emptied
+      // What held the streams has ended, so they end as soon as their reader has taken what is left in them.
+      await drained
+      return { status }
+    })().catch(error => ({ failed: reason(error) })).then(answer => {
+      if (leaving) return
+      answered = true
+      say(control, answer)
+    })
+  }
+
+  let own: string
+  try { own = (await look(tools, [])).own }
+  catch (error) { say(control, { failed: reason(error) }); control.resume(); return }
+  createInterface({ input: control }).on('line', line => {
+    const message = JSON.parse(line) as ToInside
+    if ('command' in message) return start(message.command)
+    signalGroup(message.signal)
+    // The command has ended and its reader does not take the rest: what an abort asks for is an end.
+    if (!running()) for (const stream of [child?.stdout, child?.stderr]) stream?.destroy()
+  })
+  say(control, { coalition: own })
+}
+
+const [part, settings, ...argv] = process.argv.slice(2)
+if (part === 'outside') {
+  process.stdout.on('error', quiet)
+  process.stderr.on('error', quiet)
+  const status = await outside(JSON.parse(settings!), argv)
+  // What was written may still be on its way to a slow reader.
+  await Promise.all([process.stdout, process.stderr].map(stream => new Promise(resolve => stream.write('', resolve))))
+  process.exit(status)
+} else await inside(JSON.parse(settings!))

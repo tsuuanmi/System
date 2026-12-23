@@ -389,6 +389,6 @@ the controller retains ownership and retries.
 ### Known limits
 
 A process that clears its environment is invisible to the mark; it ends with the process namespace it is in.
-Settlement requires Linux `/proc`; without it the answer is false. A process that
+Settlement on Linux requires `/proc`; without it the answer is false. [macOS](../runtime/README.md#in-place-of-the-namespace-on-macos) has its own. A process that
 hides its environment from its own user is not seen. This mark is cleanup
 identity, not containment against a hostile process.

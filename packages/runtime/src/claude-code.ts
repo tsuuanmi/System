@@ -12,7 +12,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolveWritable, runAttempt, SOCKET_DIRECTORIES, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolveWritable, runAttempt, sandboxSetting, SOCKET_DIRECTORIES, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -56,7 +56,7 @@ const configSchema = z
     /** Where Attempt directories go: outside the Host home, so the Host home can be denied. */
     root: absolute.default(join(tmpdir(), 'system-attempts')),
     /** The CLI's own sandbox for the Worker's commands. Off in the Development phase (ADR-0009); true turns it on. */
-    sandbox: z.boolean().default(false),
+    sandbox: sandboxSetting,
     /** Paths the Worker may not read, besides the Host home and the CLI's login file. */
     denyRead: z.array(absolute).default([]),
     /** Paths the Worker's commands may write besides the worktree, for example a package manager's store. */

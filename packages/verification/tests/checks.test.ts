@@ -30,6 +30,8 @@ after(async () => {
   rmSync(tmp, { recursive: true, force: true })
 })
 
+/** For a test of the row's sandbox, which is bubblewrap. */
+const LINUX = { skip: process.platform === 'darwin' && 'bubblewrap needs Linux' }
 const check = (run: string, timeoutSeconds = 60): Check => ({ name: 'unit', run, timeoutSeconds })
 /** A runner with the sandbox on: what these tests are about. It is off unless the row says otherwise. */
 const runner = (config: Record<string, unknown> = {}, deps: Record<string, number> = {}) => checkRunner({ sandbox: true, ...config }, { subprocess: tree.subprocess, ...deps })
@@ -58,14 +60,14 @@ const spawnPgrep = (pattern: string): string => {
   }
 }
 /** How many processes have exactly this command line. */
-const running = (command: string) => Number(spawnSync('pgrep', ['-fxc', command], { encoding: 'utf8' }).stdout)
+const running = (command: string) => spawnSync('pgrep', ['-fx', command], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).length
 /** Nothing of a run is left: no scratch directory, and the repository has only its own worktree. */
 async function assertCleaned(repository: string, when: string): Promise<void> {
   assert.deepEqual(scratches(), [], when)
   assert.equal((await worktrees(repository)).length, 1, when)
 }
 
-test("a Check runs on the exact commit, not on the repository's working tree, and returns its exit status and the end of its output", async (t) => {
+test("a Check runs on the exact commit, not on the repository's working tree, and returns its exit status and the end of its output", LINUX, async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'first\n' }, { 'a.txt': 'second\n' })
   writeFileSync(join(repository, 'a.txt'), 'dirty working tree\n')
   const subject = trees[0]!
@@ -82,7 +84,7 @@ test("a Check runs on the exact commit, not on the repository's working tree, an
   await assertCleaned(repository, 'after a fail')
 })
 
-test('a command that outlives its limit times out, with the limit and the kill delay it was given, and a background child does not keep the run alive', async (t) => {
+test('a command that outlives its limit times out, with the limit and the kill delay it was given, and a background child does not keep the run alive', LINUX, async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   // With the sandbox, and without it as the row leaves it.
   for (const sandbox of [true, false]) {
@@ -106,7 +108,7 @@ test('an abort during the run stops the command, rejects and cleans up; with the
   // A systemd scope sends the command the TERM itself; without one it gets the interrupt of the runner.
   const cleaned = join(tmp, 'cleaned')
   const LIMIT_S = 120
-  for (const sandbox of [true, false]) {
+  for (const sandbox of LINUX.skip ? [false] : [true, false]) {
     const controller = new AbortController()
     const pending = runner({ sandbox }).run(request(trees[0]!, check(`trap 'sleep 1; touch ${cleaned}; exit 1' INT TERM; ${nap(8)} & ${nap(8)}`, LIMIT_S), controller.signal))
     // The command set its trap before the sleeps, so both of them say that it runs.
@@ -142,7 +144,7 @@ test('what outlives a Check command has the whole grace of its group to end befo
   assert.equal(terminated, false)
 })
 
-test('the command sees none of the Host environment: its own HOME inside the scratch, the PATH, and the variables the row gives it', async (t) => {
+test('the command sees none of the Host environment: its own HOME inside the scratch, the PATH, and the variables the row gives it', LINUX, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   process.env.SYSTEM_TEST_CANARY = 'canary-value'
   t.after(() => delete process.env.SYSTEM_TEST_CANARY)
@@ -160,7 +162,7 @@ test('the command sees none of the Host environment: its own HOME inside the scr
   assert.equal(dirname(env.HOME!), scratch)
 })
 
-test("reads: the operator's home, the Host home, the runtime directory and a hidden root are empty to the Check, except what was bound back", async (t) => {
+test("reads: the operator's home, the Host home, the runtime directory and a hidden root are empty to the Check, except what was bound back", LINUX, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const dir = secretDir(t)
   const home = homedir()
@@ -190,7 +192,7 @@ test("reads: the operator's home, the Host home, the runtime directory and a hid
   assert.equal(elsewhere, '', 'a directory outside the system directories is hidden without being named')
 })
 
-test('writes: only the checkout, its HOME and a writable path the row names; the repository is read-only, and git works in the checkout', async (t) => {
+test('writes: only the checkout, its HOME and a writable path the row names; the repository is read-only, and git works in the checkout', LINUX, async (t) => {
   // Under /tmp, which is the Check's own: the repository is seen through its bound git directory alone.
   const { repository, trees } = await makeRepoIn('/tmp', t, { 'a.txt': 'one\n' })
   const cache = mkdtempSync('/var/tmp/system-cache-')
@@ -236,7 +238,7 @@ function directory(t: TestContext, prefix: string): string {
   return dir
 }
 
-test('no Unix socket of the machine answers a contained Check, wherever its file is and whatever its name, but one the row names itself', async (t) => {
+test('no Unix socket of the machine answers a contained Check, wherever its file is and whatever its name, but one the row names itself', LINUX, async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const disk = directory(t, '/var/tmp/system-socket-')
   const opened = directory(t, '/var/tmp/system-opened-')
@@ -282,7 +284,7 @@ test('no Unix socket of the machine answers a contained Check, wherever its file
   assert.deepEqual(seen.split('\n').filter(Boolean).sort(), ['/usr/src/hidden ', '/usr/src/kept ', '/usr/src/link kept', '/var/tmp '], 'a system directory without its socket and with its symlink, what is hidden in it stays hidden, /run is empty, and /var has only a private tmp')
 })
 
-test('a directory that cannot be shown without its socket is refused by its name, with what the operator can change', async (t) => {
+test('a directory that cannot be shown without its socket is refused by its name, with what the operator can change', LINUX, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const cases: [string, (dir: string) => void, RegExp][] = [
     ['unlisted', (dir) => chmodSync(dir, 0o311), /EACCES/],
@@ -302,7 +304,7 @@ test('a directory that cannot be shown without its socket is refused by its name
   }
 })
 
-test('the shared network keeps name resolution, the loopback address and abstract sockets; network false leaves no interface and closes both', async (t) => {
+test('the shared network keeps name resolution, the loopback address and abstract sockets; network false leaves no interface and closes both', LINUX, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const abstract = `\0system-test-${RUN}`
   await listen(t, abstract)
@@ -315,7 +317,7 @@ test('the shared network keeps name resolution, the loopback address and abstrac
   assert.equal(own.stderr.trim(), 'lo')
 })
 
-test('when the containment, or with the sandbox off the process namespace, cannot be made the runner rejects, and the command never runs', async (t) => {
+test('when the containment, or with the sandbox off the process namespace, cannot be made the runner rejects, and the command never runs', LINUX, async (t) => {
   process.env.SYSTEM_TEST_CANARY = 'canary'
   t.after(() => delete process.env.SYSTEM_TEST_CANARY)
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })

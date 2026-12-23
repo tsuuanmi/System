@@ -69,7 +69,7 @@ test('the Host home is ~/.system, never the DSH home of the environment', (t) =>
   assert.deepEqual(readdirSync(dshHome), [], 'nothing is written to the DSH home that was in the environment')
 })
 
-test('a boot needs bubblewrap on the PATH and nothing else: without a process namespace it says so and mounts nothing', (t) => {
+test('a boot needs bubblewrap on the PATH and nothing else: without a process namespace it says so and mounts nothing', { skip: process.platform === 'darwin' && 'bubblewrap needs Linux' }, (t) => {
   const bin = scratch(t)
   const bwrap = join(bin, 'bwrap')
   symlinkSync(spawnSync('which', ['bwrap'], { encoding: 'utf8' }).stdout.trim(), bwrap)
@@ -86,6 +86,14 @@ test('a boot needs bubblewrap on the PATH and nothing else: without a process na
   refused('check', /^host: no process namespace can be made: .*ENOENT/)
   writeFileSync(bwrap, '#!/bin/sh\necho "No permissions to create new namespace" >&2\nexit 1\n', { mode: 0o755 })
   refused('serve', /^host: no process namespace can be made: .*No permissions to create new namespace.*bubblewrap/)
+})
+
+test('on macOS a Host that cannot start a launchd job says so in the words of macOS and mounts nothing', { skip: process.platform !== 'linux' && 'needs a machine without launchctl: Linux' }, (t) => {
+  const home = scratch(t)
+  const { status, stdout, stderr } = host(['serve'], { SYSTEM_HOME: home, NODE_OPTIONS: '--import=data:text/javascript,Object.defineProperty(process,`platform`,{value:`darwin`})' })
+  assert.deepEqual([status, stdout, readdirSync(home)], [1, '', []], stderr)
+  assert.match(stderr, /^host: no launchd job can be made for a command: a trial run failed \(\/bin\/launchctl bootstrap failed: .*ENOENT\)\. .*does not start: on macOS .*launchctl/)
+  assert.doesNotMatch(stderr, /bubblewrap|namespace/)
 })
 
 test('without a command the Host prints its usage and exits 2', (t) => {
