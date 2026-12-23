@@ -343,7 +343,8 @@ uses your own `~/.codex`.
 
 Use each login in one place. The refresh token changes when the CLI renews it,
 so a copy of `auth.json` left in another directory stops working once the Host
-has used the Account. The [`runtime`](../../packages/runtime/README.md#the-codex-row)
+has used the Account. A Coordinator that shares the login
+[links the file](#connect-a-coordinator) instead. The [`runtime`](../../packages/runtime/README.md#the-codex-row)
 package owns the fields and what was seen with the real CLI.
 
 ### A Muse Account
@@ -588,6 +589,9 @@ server, the skill `system` ([what it holds](../../packages/mcp/README.md#what-is
 and a setting that makes the client ask before it runs a command. Do this for each
 client you use. The skill is reached through `current`, so it follows each update
 and each way back. In each project, [begin its notes](coordinator-notes.md#begin-in-a-project).
+With a Host home other than `~/.system`, put the real one in place of `~/.system`
+below: in the skill links, the Codex profile, the `auth.json` link and the skill's
+path in `~/.codex/AGENTS.md`.
 
 **Claude Code.** Register the server and link the skill:
 
@@ -638,44 +642,105 @@ In a session of Antigravity CLI 1.6.x on 2026-12-22 with these settings, the
 command `date` and the server's `work_submit` both asked before they ran. In print
 mode, where nobody can answer, both were refused.
 
-**Codex CLI.** No Codex session has coordinated a Work. Registering the server has
-been tried, and `codex mcp get` reads the approval mode below back; a session that
-calls the server, reads the skill or asks before a command or a tool has not.
+**Codex CLI.** What follows was verified as a Coordinator with Codex CLI 0.171.0
+and 0.179.0 on 2026-12-22, except where it says otherwise. Register the server:
 
 ```sh
 codex mcp add system -- ~/.local/bin/system mcp
 ```
 
+Then, in `~/.codex/config.toml`, select a
+[permission profile](https://learn.chatgpt.com/docs/permissions) that extends
+`:read-only`, lets the notes be written and denies the login files, because
+`:read-only` alone forbids every write and still lets a command read them. A change
+to the repository, `AGENTS.md` included, goes through a Work or another client.
+Also disable apps and plugins, and have the server's tools
+that are not marked read-only ask first
+([MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)). A login can bring
+connected apps, such as a GitHub app, that act outside the sandbox. The first line
+goes above every table, without a `sandbox_mode` beside it
+([keys](https://learn.chatgpt.com/docs/config-file/config-reference)):
+
+```toml
+default_permissions = "coordinator"
+
+[permissions.coordinator]
+extends = ":read-only"
+
+[permissions.coordinator.filesystem]
+"~/.system/projects" = "write"
+"~/.system/.credentials.yaml" = "deny"
+"~/.system/accounts" = "deny"
+"~/.ssh" = "deny"
+"~/.claude" = "deny"
+"~/.gemini" = "deny"
+"~/.config/gh" = "deny"
+
+[features]
+apps = false
+plugins = false
+```
+
+In the `[mcp_servers.system]` table that `codex mcp add` wrote, add the line
+`default_tools_approval_mode = "writes"`.
+
+The `write` line covers the notes of every Project: also each `memory.md`, which
+reaches Workers, and the Task files of
+[Schedules](execution-and-portability.md#schedule-as-a-coordinator). For a session
+that keeps one Project's notes, name `~/.system/projects/<name>` instead.
+
+The session of 2026-12-22 verified this profile with its six denies, without the
+`write` line. That line was tried only with `codex sandbox` of 0.171.0 on
+2026-12-23, on a profile that extends `:read-only`: a command wrote a file under
+`projects` while the working repository stayed read-only. Only the listed paths are
+denied: any other login file on the machine needs a line of its own.
+
 The skill is for a Coordinator. A Claude Code Worker is offered no personal skill,
 but a Codex Worker is offered those in `~/.agents/skills`
 ([runtime](../../packages/runtime/README.md#known-limits)), so do not link the skill
-there. Instead, tell the Coordinator to read
+there. Instead, name it in `~/.codex/AGENTS.md`, which Codex reads from its own
+home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)):
+tell the Coordinator to read
 `~/.system/current/packages/mcp/skills/system/SKILL.md` before it gives work to
-System, in your first message or in `~/.codex/AGENTS.md`, which Codex reads from
-its own home ([AGENTS.md](https://learn.chatgpt.com/docs/agent-configuration/agents-md)).
-The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
+System. The Host's Codex Workers have [another `CODEX_HOME`](#a-codex-account).
+
+A dedicated login for the Coordinator keeps it apart from the Workers. Its
+`~/.codex/auth.json` is a regular file that a command can read unless the
+filesystem table also has `"~/.codex/auth.json" = "deny"`. That line was tried only
+with `codex sandbox` of 0.171.0 on 2026-12-23, on a dummy file; an interactive
+session, and whether Codex stays logged in with this line, were not tried. To reuse
+the login of a [Codex Account](#a-codex-account) instead, link its `auth.json`,
+never copy it, where `~/.codex` holds none:
+
+```sh
+ln -s ~/.system/accounts/codex/1/auth.json ~/.codex/auth.json
+```
+
+The Coordinator and the Workers of that Account then share its quota, and logging
+out in one signs out the other. With the link, Codex stays logged in while its
+commands cannot read the target, which the deny on `~/.system/accounts` covers.
+Deny a linked `auth.json` by its target, never `~/.codex` or the link, so it must
+not have the line above: a deny on `~/.codex` stops Codex from starting its
+sandbox, and one on the link makes the sandbox fail.
+
+Limits seen:
+
+- In non-interactive `codex exec`, a tool that needs approval, such as
+  `work_submit`, is refused.
+- The read-only sandbox blocks `gh`, so the session cannot inspect or merge a
+  GitHub pull request.
 
 To be asked before a command, mark the project untrusted in `~/.codex/config.toml`
 and set no `approval_policy`, which would override it. Commands then ask unless an
 execution-policy rule allows them, and the project's own `.codex/` configuration is
 not loaded ([approvals](https://learn.chatgpt.com/docs/agent-approvals-security)).
 The setting is one entry for each directory, so add one for each directory you
-coordinate in:
+coordinate in. A session asking before a command has not been tried.
 
 ```toml
 [projects."/path/to/project"]
 trust_level = "untrusted"
 ```
-
-For the server's tools, add `default_tools_approval_mode = "writes"` to the
-`[mcp_servers.system]` table that `codex mcp add` wrote: it asks for the tools that
-are not marked read-only ([MCP](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)).
-
-A permission profile that lets a session write the
-[notes](coordinator-notes.md) should name its own project only,
-`~/.system/projects/<name>`. Write access to all of `~/.system/projects` also
-covers every Project's `memory.md`, which reaches Workers, and the Task files of
-[Schedules](execution-and-portability.md#schedule-as-a-coordinator).
 
 ### Read from another device
 

@@ -2,16 +2,16 @@
  "release": "9a3078e19492f2f670f89d18ddcc02084d8d4931",
  "ended": [
   {
-   "id": "w-35464f11440a3fb2",
+   "id": "w-7f477c0f181e41ed",
    "status": "succeeded",
    "workflow": {
     "id": "development",
     "version": 5
    },
-   "repository": "/tmp/system-store-xL3sEU/repo",
+   "repository": "/tmp/system-store-ZJRSwF/repo",
    "project": "repo",
    "base": {
-    "repository": "/tmp/system-store-xL3sEU/repo",
+    "repository": "/tmp/system-store-ZJRSwF/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -24,7 +24,7 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-35464f11440a3fb2.implement.1",
+       "id": "w-7f477c0f181e41ed.implement.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote answer.txt",
@@ -40,13 +40,14 @@
         ]
        },
        "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
-       "prompt": "sha256:913f658b4daffac63f9b0bee597fb2519a7f57229baf0fc0c12fe7a15f2aace5",
+       "prompt": "sha256:97e8871c1cc8f27cdf60085bf8bd23dca967b8b72d62fa64e65543b5c6758fe6",
        "usage": {
         "inputTokens": 1110,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 505
-       }
+        "durationMs": 1481
+       },
+       "model": "invented-model"
       }
      ]
     },
@@ -56,26 +57,26 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-35464f11440a3fb2.check.1",
+       "id": "w-7f477c0f181e41ed.check.1",
        "status": "succeeded"
       }
      ]
     }
    ],
    "candidate": {
-    "repository": "/tmp/system-store-xL3sEU/repo",
-    "commit": "38bdf0b4e3ba3f6ffa535acb81f1a17a5040131e",
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "a199e81efe58e122baea6dda26b3db178b74a14a",
     "tree": "0944a639357407dfd1d2ea7abce49b6fe782bfcf",
     "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
    },
    "check": {
     "verdict": "pass",
-    "subject": "38bdf0b4e3ba3f6ffa535acb81f1a17a5040131e",
+    "subject": "a199e81efe58e122baea6dda26b3db178b74a14a",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt",
     "exitCode": 0,
     "timedOut": false,
-    "durationMs": 312,
+    "durationMs": 1111,
     "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
     "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
    },
@@ -85,25 +86,25 @@
    },
    "integration": {
     "state": "done",
-    "branch": "system/w-35464f11440a3fb2"
+    "branch": "system/w-7f477c0f181e41ed"
    },
    "acceptance": "unverified",
    "events": 7,
-   "admittedAt": "2026-12-23T04:18:31.763Z",
-   "updatedAt": "2026-12-23T04:18:34.750Z"
+   "admittedAt": "2026-12-23T06:45:32.378Z",
+   "updatedAt": "2026-12-23T06:45:38.721Z"
   },
   {
-   "id": "w-4a378446a199b002",
+   "id": "w-b0fc036637b533b5",
    "status": "failed",
-   "reason": "the Check \"answer\" failed on ba3fd3952f6c (exit status 1); integration is blocked",
+   "reason": "the Check \"answer\" failed on e6b2547c4ae0 (exit status 1); integration is blocked",
    "workflow": {
     "id": "development",
     "version": 5
    },
-   "repository": "/tmp/system-store-xL3sEU/repo",
+   "repository": "/tmp/system-store-ZJRSwF/repo",
    "project": "repo",
    "base": {
-    "repository": "/tmp/system-store-xL3sEU/repo",
+    "repository": "/tmp/system-store-ZJRSwF/repo",
     "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
     "tree": "beefea975e7f966e8693f88430930d7482774cb4"
    },
@@ -116,7 +117,7 @@
      "state": "succeeded",
      "attempts": [
       {
-       "id": "w-4a378446a199b002.implement.1",
+       "id": "w-b0fc036637b533b5.implement.1",
        "status": "succeeded",
        "worker": "claude-code/1",
        "summary": "wrote answer.txt",
@@ -132,13 +133,14 @@
         ]
        },
        "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
-       "prompt": "sha256:9cdd9cd65efef7dcb29ba4c92cfe3cde4509b419b7e0d39e3b8503e949b9dbda",
+       "prompt": "sha256:2b56bbf0ba5bb30a8e8452dd2665c634b516f3781c99df2d3cf7878c3af3c70d",
        "usage": {
         "inputTokens": 1110,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 679
-       }
+        "durationMs": 1355
+       },
+       "model": "invented-model"
       }
      ]
     },
@@ -148,7 +150,7 @@
      "state": "failed",
      "attempts": [
       {
-       "id": "w-4a378446a199b002.check.1",
+       "id": "w-b0fc036637b533b5.check.1",
        "status": "failed",
        "reason": "exit status 1"
       }
@@ -156,19 +158,19 @@
     }
    ],
    "candidate": {
-    "repository": "/tmp/system-store-xL3sEU/repo",
-    "commit": "ba3fd3952f6c353bfdbe75338e6233178786f49d",
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "e6b2547c4ae07ed511a39f88d3be3e187497d898",
     "tree": "ee4c047c7f026ad394c9cd46c6acf138e18994dd",
     "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
    },
    "check": {
     "verdict": "fail",
-    "subject": "ba3fd3952f6c353bfdbe75338e6233178786f49d",
+    "subject": "e6b2547c4ae07ed511a39f88d3be3e187497d898",
     "name": "answer",
     "run": "cat answer.txt && grep -qx 42 answer.txt",
     "exitCode": 1,
     "timedOut": false,
-    "durationMs": 296,
+    "durationMs": 1698,
     "stdout": "sha256:622beab10e52b4d329fd496f80ac2b176e82ac05271bae0bffa418f73ff28f9f",
     "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
    },
@@ -177,8 +179,8 @@
    },
    "acceptance": "unverified",
    "events": 6,
-   "admittedAt": "2026-12-23T04:18:36.825Z",
-   "updatedAt": "2026-12-23T04:18:39.541Z"
+   "admittedAt": "2026-12-23T06:45:40.677Z",
+   "updatedAt": "2026-12-23T06:45:46.082Z"
   },
   {
    "id": "w-d9b719d5898bc6d2",
@@ -202,14 +204,15 @@
        "worker": "claude-code/1",
        "summary": "a proposal",
        "log": "sha256:f6ef6ae831dd7280a40759d14bddd51e4cce496aecf49ab22252b6ebf0bf1bf7",
-       "prompt": "sha256:02e9b10a7676fc9e43d318d75900b219f7b1ff260635dc8f640d6c519620f883",
+       "prompt": "sha256:ad9e5404ee080a625b916f9fb965c7d70672cda0f7b6e5c1a1151ded7c432154",
        "output": "sha256:69b37a9da93d0737727f63dae3757d05d2a7093197dfb3a2d366e28a081db925",
        "usage": {
         "inputTokens": 1110,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 661
-       }
+        "durationMs": 1590
+       },
+       "model": "invented-model"
       }
      ]
     },
@@ -224,14 +227,15 @@
        "worker": "claude-code/1",
        "summary": "a proposal",
        "log": "sha256:766ed02697192e1028c8a1e154b0b3184ce53b99aeeb545b8df016302e35952c",
-       "prompt": "sha256:de094a615be04917fccebf99af3ddf0cdbad559908c19f1d82e9cc4204a05954",
+       "prompt": "sha256:653263bc880f46b5e5b73c5b4c8d21e5e3296ca8d83d7738bd235835b4f6a4d5",
        "output": "sha256:54ac4df3621bc394a8a8a321492f37988b2ad57411c920045f52f81dda9189af",
        "usage": {
         "inputTokens": 1110,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 837
-       }
+        "durationMs": 1317
+       },
+       "model": "invented-model"
       }
      ]
     },
@@ -246,14 +250,15 @@
        "worker": "claude-code/2",
        "summary": "a proposal",
        "log": "sha256:5d5cae345126f866fcaa79ada1399c961a2e172044a0c4effd0191013522d79a",
-       "prompt": "sha256:107f0ffa711c1202fa5b6b0b57110d3e48999c2a9204badda97e6fdb374b48e7",
+       "prompt": "sha256:c2ba4391cf3013342d2df8d4cd78994829cf31653d40670437580edb88ac3913",
        "output": "sha256:5b87b5e29ef0f925472be185b4dc98bf35a28b1a0207a9ff91a0c889ccc86ced",
        "usage": {
         "inputTokens": 1110,
         "outputTokens": 50,
         "costUsd": 0.0123,
-        "durationMs": 460
-       }
+        "durationMs": 1490
+       },
+       "model": "invented-model"
       }
      ]
     }
@@ -264,12 +269,964 @@
    },
    "acceptance": "unverified",
    "events": 8,
-   "admittedAt": "2026-12-23T04:18:41.115Z",
-   "updatedAt": "2026-12-23T04:18:45.295Z"
+   "admittedAt": "2026-12-23T06:45:47.674Z",
+   "updatedAt": "2026-12-23T06:45:54.085Z"
+  },
+  {
+   "id": "w-9f6ed86e41bb300b",
+   "status": "succeeded",
+   "workflow": {
+    "id": "development",
+    "version": 5
+   },
+   "repository": "/tmp/system-store-ZJRSwF/repo",
+   "project": "repo",
+   "base": {
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
+    "tree": "beefea975e7f966e8693f88430930d7482774cb4"
+   },
+   "task": "sha256:acc276caf02b197122aec27e7cf90358aa5636dd094c4ad36a51c2633ead7fb2",
+   "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
+   "steps": [
+    {
+     "id": "implement",
+     "kind": "worker",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-9f6ed86e41bb300b.implement.1",
+       "status": "succeeded",
+       "worker": "claude-code/1",
+       "summary": "wrote answer.txt",
+       "report": {
+        "status": "done",
+        "reason": "wrote answer.txt",
+        "criteria": [
+         {
+          "id": "answer",
+          "status": "met",
+          "evidence": "answer.txt:1"
+         }
+        ]
+       },
+       "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
+       "prompt": "sha256:931191873e5a55ce12866a7d4568c90d77adac6a52c06f96d5de210be502d2e7",
+       "usage": {
+        "inputTokens": 1110,
+        "outputTokens": 50,
+        "costUsd": 0.0123,
+        "durationMs": 1278
+       },
+       "model": "invented-model"
+      }
+     ]
+    },
+    {
+     "id": "check",
+     "kind": "check",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-9f6ed86e41bb300b.check.1",
+       "status": "succeeded"
+      }
+     ]
+    }
+   ],
+   "candidate": {
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "1a8f6b49f9295efa8c5905aa79e7f252202d5beb",
+    "tree": "0944a639357407dfd1d2ea7abce49b6fe782bfcf",
+    "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
+   },
+   "check": {
+    "verdict": "pass",
+    "subject": "1a8f6b49f9295efa8c5905aa79e7f252202d5beb",
+    "name": "answer",
+    "run": "cat answer.txt && grep -qx 42 answer.txt",
+    "exitCode": 0,
+    "timedOut": false,
+    "durationMs": 423,
+    "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
+    "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
+   },
+   "publication": {
+    "destination": {
+     "remote": "origin",
+     "base": "dev"
+    },
+    "owner": "w-9f6ed86e41bb300b",
+    "attempts": [
+     {
+      "at": "2026-12-23T06:46:08.152Z",
+      "outcome": "opened",
+      "commit": "1a8f6b49f9295efa8c5905aa79e7f252202d5beb",
+      "number": 1,
+      "url": "https://github.com/test/project/pull/1"
+     },
+     {
+      "at": "2026-12-23T06:46:10.292Z",
+      "outcome": "found",
+      "number": 1,
+      "url": "https://github.com/test/project/pull/1"
+     }
+    ],
+    "number": 1,
+    "url": "https://github.com/test/project/pull/1",
+    "repository": "test/project",
+    "state": "draft"
+   },
+   "integration": {
+    "state": "done",
+    "branch": "system/w-9f6ed86e41bb300b"
+   },
+   "acceptance": "unverified",
+   "events": 9,
+   "admittedAt": "2026-12-23T06:45:59.504Z",
+   "updatedAt": "2026-12-23T06:46:10.292Z"
+  },
+  {
+   "id": "w-1fdec8e9f5ae19a5",
+   "status": "succeeded",
+   "workflow": {
+    "id": "development",
+    "version": 5
+   },
+   "repository": "/tmp/system-store-ZJRSwF/repo",
+   "project": "repo",
+   "base": {
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
+    "tree": "beefea975e7f966e8693f88430930d7482774cb4"
+   },
+   "task": "sha256:9104011d7ce0b6bb6b8e8e9e44b2b17a8143281c883fd02d29065085fa06102c",
+   "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
+   "steps": [
+    {
+     "id": "implement",
+     "kind": "worker",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-1fdec8e9f5ae19a5.implement.1",
+       "status": "succeeded",
+       "worker": "claude-code/1",
+       "summary": "wrote answer.txt",
+       "report": {
+        "status": "done",
+        "reason": "wrote answer.txt",
+        "criteria": [
+         {
+          "id": "answer",
+          "status": "met",
+          "evidence": "answer.txt:1"
+         }
+        ]
+       },
+       "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
+       "prompt": "sha256:60c67cf159e64fe51aae636670f66fe4ff5edd1d406e96fd7ebf5af515531154",
+       "usage": {
+        "inputTokens": 1110,
+        "outputTokens": 50,
+        "costUsd": 0.0123,
+        "durationMs": 1882
+       },
+       "model": "invented-model"
+      }
+     ]
+    },
+    {
+     "id": "check",
+     "kind": "check",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-1fdec8e9f5ae19a5.check.1",
+       "status": "succeeded"
+      }
+     ]
+    }
+   ],
+   "candidate": {
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "c99d33b809c3cea3000ab9128b378764214695aa",
+    "tree": "0944a639357407dfd1d2ea7abce49b6fe782bfcf",
+    "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
+   },
+   "check": {
+    "verdict": "pass",
+    "subject": "c99d33b809c3cea3000ab9128b378764214695aa",
+    "name": "answer",
+    "run": "cat answer.txt && grep -qx 42 answer.txt",
+    "exitCode": 0,
+    "timedOut": false,
+    "durationMs": 1070,
+    "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
+    "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
+   },
+   "publication": {
+    "destination": {
+     "remote": "origin",
+     "base": "dev"
+    },
+    "owner": "w-1fdec8e9f5ae19a5",
+    "attempts": [
+     {
+      "at": "2026-12-23T06:46:20.048Z",
+      "outcome": "failed",
+      "reason": "opening failed",
+      "commit": "c99d33b809c3cea3000ab9128b378764214695aa"
+     }
+    ],
+    "repository": "test/project",
+    "reason": "opening failed"
+   },
+   "integration": {
+    "state": "done",
+    "branch": "system/w-1fdec8e9f5ae19a5"
+   },
+   "acceptance": "unverified",
+   "events": 8,
+   "admittedAt": "2026-12-23T06:46:13.394Z",
+   "updatedAt": "2026-12-23T06:46:20.048Z"
+  },
+  {
+   "id": "w-701c933ac1a134aa",
+   "status": "succeeded",
+   "workflow": {
+    "id": "development",
+    "version": 5
+   },
+   "repository": "/tmp/system-store-ZJRSwF/repo",
+   "project": "repo",
+   "base": {
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
+    "tree": "beefea975e7f966e8693f88430930d7482774cb4"
+   },
+   "task": "sha256:65bad1f55ae05fd4e98f43d07584912269d9f219e976a627c756b66fc01b0567",
+   "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
+   "steps": [
+    {
+     "id": "implement",
+     "kind": "worker",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-701c933ac1a134aa.implement.1",
+       "status": "succeeded",
+       "worker": "claude-code/1",
+       "summary": "wrote answer.txt, unit.txt",
+       "report": {
+        "status": "done",
+        "reason": "wrote answer.txt, unit.txt",
+        "criteria": [
+         {
+          "id": "answer",
+          "status": "met",
+          "evidence": "answer.txt:1"
+         }
+        ]
+       },
+       "log": "sha256:cfbe6980d9eaf1bb8551c39c196ea65ffa16e620d7f43a6d2bf5c38a8b8e3c48",
+       "prompt": "sha256:e5ecec582eb95abae302a04bd20db6227418592da13a36c04ef898c625c22b07",
+       "usage": {
+        "inputTokens": 1110,
+        "outputTokens": 50,
+        "costUsd": 0.0123,
+        "durationMs": 1179
+       },
+       "model": "invented-model"
+      }
+     ]
+    },
+    {
+     "id": "check",
+     "kind": "check",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-701c933ac1a134aa.check.1",
+       "status": "succeeded"
+      }
+     ]
+    }
+   ],
+   "candidate": {
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "f1127f1d72f1baaded58c4efad4d5ab7534c93fb",
+    "tree": "233adaa7ebdfd8bce829480d95710f67721e77bb",
+    "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
+   },
+   "check": {
+    "verdict": "pass",
+    "subject": "f1127f1d72f1baaded58c4efad4d5ab7534c93fb",
+    "name": "answer",
+    "run": "cat answer.txt && grep -qx 42 answer.txt",
+    "exitCode": 0,
+    "timedOut": false,
+    "durationMs": 304,
+    "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
+    "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
+   },
+   "publication": {
+    "destination": {
+     "remote": "origin",
+     "base": "dev"
+    },
+    "owner": "w-701c933ac1a134aa",
+    "attempts": [
+     {
+      "at": "2026-12-23T06:46:27.902Z",
+      "outcome": "opened",
+      "commit": "f1127f1d72f1baaded58c4efad4d5ab7534c93fb",
+      "number": 2,
+      "url": "https://github.com/test/project/pull/2"
+     }
+    ],
+    "number": 2,
+    "url": "https://github.com/test/project/pull/2",
+    "repository": "test/project",
+    "state": "draft"
+   },
+   "integration": {
+    "state": "done",
+    "branch": "system/w-701c933ac1a134aa"
+   },
+   "acceptance": "unverified",
+   "events": 8,
+   "admittedAt": "2026-12-23T06:46:22.254Z",
+   "updatedAt": "2026-12-23T06:46:27.902Z"
+  },
+  {
+   "id": "w-ba68c18efe903826",
+   "status": "succeeded",
+   "workflow": {
+    "id": "review",
+    "version": 1
+   },
+   "project": "repo",
+   "task": "sha256:863278e8584fc28ce709a1cd742c86c43d1d26e592e703fb4ec3346359705d2b",
+   "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
+   "steps": [
+    {
+     "id": "review",
+     "kind": "worker",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-ba68c18efe903826.review.1",
+       "status": "succeeded",
+       "worker": "claude-code/3",
+       "summary": "a proposal",
+       "log": "sha256:61499c324ab67d64291ad4b633f27c0cd6c8c95c168611ebb8e5010c39913193",
+       "prompt": "sha256:5745bd91fa77c1acaeed9e4e4e3457ed9639c29325381636a148655f581a35fb",
+       "output": "sha256:98a43382c82d06cc8aa0fb0c512aed11021aa3b301fa518b87370eec5372eae4",
+       "usage": {
+        "inputTokens": 1110,
+        "outputTokens": 50,
+        "costUsd": 0.0123,
+        "durationMs": 1187
+       },
+       "model": "invented-model"
+      }
+     ]
+    }
+   ],
+   "result": "sha256:98a43382c82d06cc8aa0fb0c512aed11021aa3b301fa518b87370eec5372eae4",
+   "reviews": {
+    "work": "w-701c933ac1a134aa",
+    "number": 2,
+    "url": "https://github.com/test/project/pull/2",
+    "head": "f1127f1d72f1baaded58c4efad4d5ab7534c93fb",
+    "mergeBase": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
+   },
+   "publication": {
+    "owner": "w-ba68c18efe903826",
+    "attempts": [
+     {
+      "at": "2026-12-23T06:46:35.478Z",
+      "outcome": "opened",
+      "number": 2,
+      "url": "https://github.com/test/project/pull/2",
+      "comment": "https://github.com/test/project/pull/2#issuecomment-1"
+     }
+    ],
+    "number": 2,
+    "url": "https://github.com/test/project/pull/2",
+    "repository": "test/project",
+    "comment": "https://github.com/test/project/pull/2#issuecomment-1",
+    "state": "draft"
+   },
+   "integration": {
+    "state": "none"
+   },
+   "acceptance": "unverified",
+   "events": 5,
+   "admittedAt": "2026-12-23T06:46:31.081Z",
+   "updatedAt": "2026-12-23T06:46:35.478Z"
+  },
+  {
+   "id": "w-3c574cb5ed5e5acc",
+   "status": "succeeded",
+   "workflow": {
+    "id": "development",
+    "version": 5
+   },
+   "repository": "/tmp/system-store-ZJRSwF/repo",
+   "project": "repo",
+   "base": {
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "f1127f1d72f1baaded58c4efad4d5ab7534c93fb",
+    "tree": "233adaa7ebdfd8bce829480d95710f67721e77bb"
+   },
+   "task": "sha256:d90bf9accd6a8a792532acd0d8e955733b9a3b5739ddcbee96df0dd2a20a511f",
+   "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
+   "steps": [
+    {
+     "id": "implement",
+     "kind": "worker",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-3c574cb5ed5e5acc.implement.1",
+       "status": "succeeded",
+       "worker": "claude-code/1",
+       "summary": "wrote unit.txt",
+       "report": {
+        "status": "done",
+        "reason": "wrote unit.txt",
+        "criteria": [
+         {
+          "id": "answer",
+          "status": "met",
+          "evidence": "answer.txt:1"
+         }
+        ]
+       },
+       "log": "sha256:9cd4ffc32325497024c6853825b67c1f63931b7e7369dd31a1db9a990f8c6c81",
+       "prompt": "sha256:d79fef75cced45182f3066127a7301ce027a3ad9430605406d34b5cf95d7b14f",
+       "usage": {
+        "inputTokens": 1110,
+        "outputTokens": 50,
+        "costUsd": 0.0123,
+        "durationMs": 1507
+       },
+       "model": "invented-model"
+      }
+     ]
+    },
+    {
+     "id": "check",
+     "kind": "check",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-3c574cb5ed5e5acc.check.1",
+       "status": "succeeded"
+      }
+     ]
+    }
+   ],
+   "candidate": {
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "f542d69967fed35b45a60c1b9c2fd398df2897f6",
+    "tree": "db02c9871d0c8d03f27d415373171fb6b0ccd133",
+    "parent": "f1127f1d72f1baaded58c4efad4d5ab7534c93fb"
+   },
+   "check": {
+    "verdict": "pass",
+    "subject": "f542d69967fed35b45a60c1b9c2fd398df2897f6",
+    "name": "answer",
+    "run": "cat answer.txt && grep -qx 42 answer.txt",
+    "exitCode": 0,
+    "timedOut": false,
+    "durationMs": 3642,
+    "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
+    "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
+   },
+   "repairs": "w-701c933ac1a134aa",
+   "publication": {
+    "destination": {
+     "remote": "origin",
+     "base": "dev"
+    },
+    "owner": "w-701c933ac1a134aa",
+    "attempts": [
+     {
+      "at": "2026-12-23T06:46:57.779Z",
+      "outcome": "found",
+      "commit": "f542d69967fed35b45a60c1b9c2fd398df2897f6",
+      "number": 2,
+      "url": "https://github.com/test/project/pull/2"
+     }
+    ],
+    "number": 2,
+    "url": "https://github.com/test/project/pull/2",
+    "repository": "test/project",
+    "state": "draft"
+   },
+   "integration": {
+    "state": "done",
+    "branch": "system/w-3c574cb5ed5e5acc"
+   },
+   "acceptance": "unverified",
+   "events": 8,
+   "admittedAt": "2026-12-23T06:46:39.137Z",
+   "updatedAt": "2026-12-23T06:46:57.779Z"
+  },
+  {
+   "id": "w-97c57f4a394b2f1c",
+   "status": "succeeded",
+   "workflow": {
+    "id": "investigate",
+    "version": 3
+   },
+   "source": {
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
+    "tree": "beefea975e7f966e8693f88430930d7482774cb4"
+   },
+   "project": "repo",
+   "task": "sha256:6763eb3a3ee8217b02a3ac70f23c349462ea46263e13226b8a98bef6b0591040",
+   "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
+   "steps": [
+    {
+     "id": "report",
+     "kind": "worker",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-97c57f4a394b2f1c.report.1",
+       "status": "succeeded",
+       "worker": "claude-code/3",
+       "summary": "a proposal",
+       "log": "sha256:9af86783bf9621e195176c6ced5d1b25d0eef49d207b13b2815b4cf235313e6a",
+       "prompt": "sha256:72b0abf45669c30c576f5b2de025f2970fb1d57f38741f35197bf2bfe0254e2f",
+       "output": "sha256:fac1c82f20eba46c0bc36a92293bf6a01c1bfeca3541e70ef6884d93fd567c0b",
+       "usage": {
+        "inputTokens": 1110,
+        "outputTokens": 50,
+        "costUsd": 0.0123,
+        "durationMs": 2007
+       },
+       "model": "invented-model"
+      }
+     ]
+    }
+   ],
+   "result": "sha256:fac1c82f20eba46c0bc36a92293bf6a01c1bfeca3541e70ef6884d93fd567c0b",
+   "integration": {
+    "state": "none"
+   },
+   "acceptance": "unverified",
+   "events": 4,
+   "admittedAt": "2026-12-23T06:47:00.439Z",
+   "updatedAt": "2026-12-23T06:47:03.229Z"
+  },
+  {
+   "id": "w-8d3b21817a08a1c6",
+   "status": "succeeded",
+   "tier": "standard",
+   "workflow": {
+    "id": "development",
+    "version": 5
+   },
+   "repository": "/tmp/system-store-ZJRSwF/repo",
+   "project": "repo",
+   "base": {
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
+    "tree": "beefea975e7f966e8693f88430930d7482774cb4"
+   },
+   "task": "sha256:9760f256720d7d9952a045b223feb5bdabe8c9723232b31720ea442fcadfdc0e",
+   "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
+   "steps": [
+    {
+     "id": "implement",
+     "kind": "worker",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-8d3b21817a08a1c6.implement.1",
+       "status": "succeeded",
+       "worker": "claude-code/1",
+       "summary": "wrote answer.txt",
+       "report": {
+        "status": "done",
+        "reason": "wrote answer.txt",
+        "criteria": [
+         {
+          "id": "answer",
+          "status": "met",
+          "evidence": "answer.txt:1"
+         }
+        ]
+       },
+       "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
+       "prompt": "sha256:e60ba610aabd93e3e140c95da79460bbac218486e9660a30ae056e36b0cfbd82",
+       "usage": {
+        "inputTokens": 1110,
+        "outputTokens": 50,
+        "costUsd": 0.0123,
+        "durationMs": 1821
+       },
+       "model": "invented-model"
+      }
+     ]
+    },
+    {
+     "id": "check",
+     "kind": "check",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-8d3b21817a08a1c6.check.1",
+       "status": "succeeded"
+      }
+     ]
+    }
+   ],
+   "candidate": {
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "60827d34d2d7c9c809a1f8d9d239623815bc532d",
+    "tree": "0944a639357407dfd1d2ea7abce49b6fe782bfcf",
+    "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
+   },
+   "check": {
+    "verdict": "pass",
+    "subject": "60827d34d2d7c9c809a1f8d9d239623815bc532d",
+    "name": "answer",
+    "run": "cat answer.txt && grep -qx 42 answer.txt",
+    "exitCode": 0,
+    "timedOut": false,
+    "durationMs": 1889,
+    "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
+    "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
+   },
+   "replay": "trial",
+   "publication": {
+    "attempts": [],
+    "reason": "no pull request is opened because the Work is a replay"
+   },
+   "integration": {
+    "state": "done",
+    "branch": "system/w-8d3b21817a08a1c6"
+   },
+   "acceptance": "unverified",
+   "events": 7,
+   "admittedAt": "2026-12-23T06:47:04.841Z",
+   "updatedAt": "2026-12-23T06:47:12.126Z"
+  },
+  {
+   "id": "w-9cd4dbdba5fd53a8",
+   "status": "succeeded",
+   "workflow": {
+    "id": "development",
+    "version": 5
+   },
+   "repository": "/tmp/system-store-ZJRSwF/repo",
+   "project": "repo",
+   "base": {
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e",
+    "tree": "beefea975e7f966e8693f88430930d7482774cb4"
+   },
+   "task": "sha256:ebc04668d3b3d1af5b5de4e8d36f71fd176809061fa22d752d049fd0051ec0fe",
+   "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
+   "steps": [
+    {
+     "id": "implement",
+     "kind": "worker",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-9cd4dbdba5fd53a8.implement.1",
+       "status": "failed",
+       "worker": "claude-code/4",
+       "reason": "Claude Code is out of quota or rate limited: You have hit your usage limit",
+       "unavailable": "quota",
+       "log": "sha256:9275df70871e02f7f975d13ce2cf394818e8dd9d74e13df5a2e1c165c4e61607",
+       "prompt": "sha256:6f879a13b854c693ae96e945006448bb67ee290a73d49e53fa942010eb603803",
+       "usage": {
+        "durationMs": 1371
+       },
+       "model": "invented-model"
+      },
+      {
+       "id": "w-9cd4dbdba5fd53a8.implement.2",
+       "status": "succeeded",
+       "worker": "claude-code/1",
+       "summary": "wrote answer.txt",
+       "report": {
+        "status": "done",
+        "reason": "wrote answer.txt",
+        "criteria": [
+         {
+          "id": "answer",
+          "status": "met",
+          "evidence": "answer.txt:1"
+         }
+        ]
+       },
+       "log": "sha256:211ce1d27304b763be95e607c93884ba4b066bc58b60c1d89f1bef9f3d5af9cb",
+       "prompt": "sha256:ca95f81f392d4559cd9a27e92b93df939b84ed46e77a7d614bbf424051a4d053",
+       "usage": {
+        "inputTokens": 1110,
+        "outputTokens": 50,
+        "costUsd": 0.0123,
+        "durationMs": 1826
+       },
+       "model": "invented-model"
+      }
+     ]
+    },
+    {
+     "id": "check",
+     "kind": "check",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-9cd4dbdba5fd53a8.check.1",
+       "status": "succeeded"
+      }
+     ]
+    }
+   ],
+   "candidate": {
+    "repository": "/tmp/system-store-ZJRSwF/repo",
+    "commit": "390666671a577620696ef346ac9a0a8d366e696a",
+    "tree": "0944a639357407dfd1d2ea7abce49b6fe782bfcf",
+    "parent": "79d8a76e8cd71e8de308ecd5534b73aef9538d9e"
+   },
+   "check": {
+    "verdict": "pass",
+    "subject": "390666671a577620696ef346ac9a0a8d366e696a",
+    "name": "answer",
+    "run": "cat answer.txt && grep -qx 42 answer.txt",
+    "exitCode": 0,
+    "timedOut": false,
+    "durationMs": 1639,
+    "stdout": "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702",
+    "stderr": "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129"
+   },
+   "publication": {
+    "attempts": [],
+    "reason": "no pull request is opened because the workspace names no destination"
+   },
+   "integration": {
+    "state": "done",
+    "branch": "system/w-9cd4dbdba5fd53a8"
+   },
+   "acceptance": "unverified",
+   "events": 9,
+   "admittedAt": "2026-12-23T06:47:17.259Z",
+   "updatedAt": "2026-12-23T06:47:28.456Z"
+  },
+  {
+   "id": "w-c240a441790b9ec3",
+   "status": "failed",
+   "reason": "step reports-2.report failed: no Worker is left for research.investigate: claude-code/1 (asked by reports-1.report), claude-code/4 (out of quota); the pool reports needs 2 reports and has 1",
+   "workflow": {
+    "id": "research",
+    "version": 8
+   },
+   "project": "repo",
+   "task": "sha256:19e83461f5d87282841a131802168bcd707d4f38941310538ab9d315474543f2",
+   "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
+   "steps": [
+    {
+     "id": "reports-1.report",
+     "kind": "worker",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-c240a441790b9ec3.reports-1.report.1",
+       "status": "succeeded",
+       "worker": "claude-code/1",
+       "summary": "a proposal",
+       "log": "sha256:9af86783bf9621e195176c6ced5d1b25d0eef49d207b13b2815b4cf235313e6a",
+       "prompt": "sha256:902dc3d83d2f747cf11f582b607becfdc6427dd2471733e6c3411307c00b62ba",
+       "output": "sha256:fac1c82f20eba46c0bc36a92293bf6a01c1bfeca3541e70ef6884d93fd567c0b",
+       "usage": {
+        "inputTokens": 1110,
+        "outputTokens": 50,
+        "costUsd": 0.0123,
+        "durationMs": 1370
+       },
+       "model": "invented-model"
+      }
+     ],
+     "writer": "claude-code/1"
+    },
+    {
+     "id": "reports-1.citations",
+     "kind": "worker",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-c240a441790b9ec3.reports-1.citations.1",
+       "status": "succeeded",
+       "worker": "citations/note",
+       "output": "sha256:1ba47291667ce8caa7eaf751904edcc07a7c3729d28dc7b0389d555a9c63c257"
+      }
+     ],
+     "writer": "claude-code/1"
+    },
+    {
+     "id": "reports-2.report",
+     "kind": "worker",
+     "state": "failed",
+     "attempts": [
+      {
+       "id": "w-c240a441790b9ec3.reports-2.report.1",
+       "status": "failed",
+       "worker": "claude-code/4",
+       "reason": "Claude Code is out of quota or rate limited: You have hit your usage limit",
+       "unavailable": "quota",
+       "log": "sha256:9275df70871e02f7f975d13ce2cf394818e8dd9d74e13df5a2e1c165c4e61607",
+       "prompt": "sha256:cde6cc4aa7036586ace694768d460518cb1739cb4050f4af6185a107af7eec28",
+       "usage": {
+        "durationMs": 1010
+       },
+       "model": "invented-model"
+      }
+     ],
+     "reason": "no Worker is left for research.investigate: claude-code/1 (asked by reports-1.report), claude-code/4 (out of quota)"
+    },
+    {
+     "id": "reports-2.citations",
+     "kind": "worker",
+     "state": "pending",
+     "attempts": []
+    },
+    {
+     "id": "synthesis",
+     "kind": "worker",
+     "state": "pending",
+     "attempts": []
+    },
+    {
+     "id": "quotations",
+     "kind": "worker",
+     "state": "pending",
+     "attempts": []
+    },
+    {
+     "id": "citations",
+     "kind": "worker",
+     "state": "pending",
+     "attempts": []
+    }
+   ],
+   "integration": {
+    "state": "none"
+   },
+   "acceptance": "unverified",
+   "events": 9,
+   "admittedAt": "2026-12-23T06:47:32.799Z",
+   "updatedAt": "2026-12-23T06:47:37.486Z"
+  },
+  {
+   "id": "w-14c2a08d0f2588bf",
+   "status": "succeeded",
+   "workflow": {
+    "id": "brainstorm",
+    "version": 2
+   },
+   "project": "repo",
+   "task": "sha256:eb907c60a1166e1998a9cbfb282f8c8a8ea7a4ed3d07f5d033b373ebf08aea38",
+   "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
+   "steps": [
+    {
+     "id": "idea-a",
+     "kind": "worker",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-14c2a08d0f2588bf.idea-a.1",
+       "status": "succeeded",
+       "worker": "claude-code/1",
+       "summary": "a proposal",
+       "log": "sha256:f6ef6ae831dd7280a40759d14bddd51e4cce496aecf49ab22252b6ebf0bf1bf7",
+       "prompt": "sha256:b665428ec7cdd56d73d1022ffa51e05a044255798e3af0a4bb63b5eb5ab9b969",
+       "output": "sha256:69b37a9da93d0737727f63dae3757d05d2a7093197dfb3a2d366e28a081db925",
+       "usage": {
+        "inputTokens": 1110,
+        "outputTokens": 50,
+        "costUsd": 0.0123,
+        "durationMs": 1213
+       },
+       "model": "invented-model"
+      }
+     ]
+    },
+    {
+     "id": "idea-b",
+     "kind": "worker",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-14c2a08d0f2588bf.idea-b.1",
+       "status": "succeeded",
+       "worker": "claude-code/1",
+       "summary": "a proposal",
+       "log": "sha256:766ed02697192e1028c8a1e154b0b3184ce53b99aeeb545b8df016302e35952c",
+       "prompt": "sha256:9eeb882a402c4672807a9d36d7d4278c85924fbe47ba40497b5a8b04b1c49efb",
+       "output": "sha256:54ac4df3621bc394a8a8a321492f37988b2ad57411c920045f52f81dda9189af",
+       "usage": {
+        "inputTokens": 1110,
+        "outputTokens": 50,
+        "costUsd": 0.0123,
+        "durationMs": 1249
+       },
+       "model": "invented-model"
+      }
+     ]
+    },
+    {
+     "id": "synthesis",
+     "kind": "worker",
+     "state": "succeeded",
+     "attempts": [
+      {
+       "id": "w-14c2a08d0f2588bf.synthesis.1",
+       "status": "lost",
+       "worker": "claude-code/2",
+       "reason": "the Host stopped while the Attempt was running"
+      },
+      {
+       "id": "w-14c2a08d0f2588bf.synthesis.2",
+       "status": "succeeded",
+       "worker": "claude-code/3",
+       "summary": "a proposal",
+       "log": "sha256:5d5cae345126f866fcaa79ada1399c961a2e172044a0c4effd0191013522d79a",
+       "prompt": "sha256:d76c99070b68ce1d38de34ce649abc8782537afe63277df097b7274edd6bd931",
+       "output": "sha256:5b87b5e29ef0f925472be185b4dc98bf35a28b1a0207a9ff91a0c889ccc86ced",
+       "usage": {
+        "inputTokens": 1110,
+        "outputTokens": 50,
+        "costUsd": 0.0123,
+        "durationMs": 1333
+       },
+       "model": "invented-model"
+      }
+     ]
+    }
+   ],
+   "result": "sha256:5b87b5e29ef0f925472be185b4dc98bf35a28b1a0207a9ff91a0c889ccc86ced",
+   "integration": {
+    "state": "none"
+   },
+   "acceptance": "unverified",
+   "events": 10,
+   "admittedAt": "2026-12-23T06:47:41.347Z",
+   "updatedAt": "2026-12-23T06:47:54.119Z"
   }
  ],
  "running": {
-  "id": "w-7ed064b310896375",
+  "id": "w-1aa44da2b42a3b10",
   "status": "running",
   "waiting": "a Worker with brainstorm.synthesis: none is registered",
   "workflow": {
@@ -277,7 +1234,7 @@
    "version": 2
   },
   "project": "repo",
-  "task": "sha256:2619fc25fd0690c019e0a0f6db5fabba2512c884888069116cfd07c5f4a95a46",
+  "task": "sha256:5eb85907cd911422268ea83dfee67854199618eaefa9fd50c818bf576d9fbd8c",
   "memory": "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49",
   "steps": [
    {
@@ -286,19 +1243,20 @@
     "state": "succeeded",
     "attempts": [
      {
-      "id": "w-7ed064b310896375.idea-a.1",
+      "id": "w-1aa44da2b42a3b10.idea-a.1",
       "status": "succeeded",
       "worker": "claude-code/1",
       "summary": "a proposal",
       "log": "sha256:f6ef6ae831dd7280a40759d14bddd51e4cce496aecf49ab22252b6ebf0bf1bf7",
-      "prompt": "sha256:52d8ac3c65b3a7c1b467cebd73f52612fa474d0769aa421933a72bca8cda41e4",
+      "prompt": "sha256:8502b768e74a7bc79edb33b7d37e51248aa7f5ccbdd73eeee9aef24dac54d40e",
       "output": "sha256:69b37a9da93d0737727f63dae3757d05d2a7093197dfb3a2d366e28a081db925",
       "usage": {
        "inputTokens": 1110,
        "outputTokens": 50,
        "costUsd": 0.0123,
-       "durationMs": 666
-      }
+       "durationMs": 970
+      },
+      "model": "invented-model"
      }
     ]
    },
@@ -308,19 +1266,20 @@
     "state": "succeeded",
     "attempts": [
      {
-      "id": "w-7ed064b310896375.idea-b.1",
+      "id": "w-1aa44da2b42a3b10.idea-b.1",
       "status": "succeeded",
       "worker": "claude-code/1",
       "summary": "a proposal",
       "log": "sha256:766ed02697192e1028c8a1e154b0b3184ce53b99aeeb545b8df016302e35952c",
-      "prompt": "sha256:2fc4f1cd0ba21bd791a927a60df8eb53c736717f9f876aee29396513c61fae77",
+      "prompt": "sha256:e0f25eff5392e75e9c722de4911fe64dd7486f821ac295d68b80ee24834f7b6c",
       "output": "sha256:54ac4df3621bc394a8a8a321492f37988b2ad57411c920045f52f81dda9189af",
       "usage": {
        "inputTokens": 1110,
        "outputTokens": 50,
        "costUsd": 0.0123,
-       "durationMs": 441
-      }
+       "durationMs": 1797
+      },
+      "model": "invented-model"
      }
     ]
    },
@@ -330,15 +1289,16 @@
     "state": "pending",
     "attempts": [
      {
-      "id": "w-7ed064b310896375.synthesis.1",
+      "id": "w-1aa44da2b42a3b10.synthesis.1",
       "status": "cancelled",
       "worker": "claude-code/2",
       "reason": "cancelled; the Worker was stopped",
       "log": "sha256:6037619e90f1ea3f881336d003a41f610f162bf9613401c1226ec6a1826a167c",
-      "prompt": "sha256:58fb44914d1a56bc21fca5750a0b12b21b192bf1684ac46448bc141c0574f8f1",
+      "prompt": "sha256:54138a8fe6a0fc79c1e7ef13bd1f6d38fafb2f43d7d63dbca5a6b765e985f9a3",
       "usage": {
-       "durationMs": 23684
-      }
+       "durationMs": 1764
+      },
+      "model": "invented-model"
      }
     ]
    }
@@ -348,18 +1308,53 @@
   },
   "acceptance": "unverified",
   "events": 7,
-  "admittedAt": "2026-12-23T04:18:47.266Z",
-  "updatedAt": "2026-12-23T04:19:12.912Z"
+  "admittedAt": "2026-12-23T06:47:57.879Z",
+  "updatedAt": "2026-12-23T06:48:06.963Z"
  },
- "key": "sha256:71150d6f608d92931e2d40dd51b303a97ff1a908d3aa2dcc73695ffa150b529e",
- "artifacts": {
-  "sha256:02e9b10a7676fc9e43d318d75900b219f7b1ff260635dc8f640d6c519620f883": {
-   "kind": "worker-prompt",
-   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: idea-a\n\nWrite one proposal that answers the Task: the idea, why it fits, what it costs, what could prove it wrong, the first step.\nDo not try to cover every option; commit to one.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the shed.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"}}\n\nconstraints:\n- One colour.\n\n\nYour working directory is /tmp/system-store-xL3sEU/attempts/w-d9b719d5898bc6d2.idea-a.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+ "key": "sha256:85fd4b4e6d3aab021900f40211b933e97a4e5c9cb920b3bbf665b5bde84dd21a",
+ "pullRequests": [
+  {
+   "number": 1,
+   "url": "https://github.com/test/project/pull/1",
+   "title": "Write the answer for a pull request.",
+   "body": "System Host: Work w-9f6ed86e41bb300b\n\n## Task\n\n**goal**\n\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\n**context**\n\nAn invented repository.\n\n**constraints**\n\n- One file.\n\n**acceptance**\n\n- `answer`: The answer is 42.\n\n## Worker's report\n\nThe Worker's own statement, not a Verdict.\n\n```\nwrote answer.txt\n```\n\n`answer` — met\n\n```\nanswer.txt:1\n```\n\n## Check\n\n**answer** — pass\n\nCommit: `1a8f6b49f9295efa8c5905aa79e7f252202d5beb`\n\nCommand: `cat answer.txt && grep -qx 42 answer.txt`\n\nDuration: 0.423 s\n\nExit status: 0; timed out: false\n\nStdout: `sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702`\n\nStderr: `sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129`\n\n## Work\n\nWork: `w-9f6ed86e41bb300b`\n\nWorkflow: development, version 5\n\nTier: standard\n\nBase commit: `79d8a76e8cd71e8de308ecd5534b73aef9538d9e`\n\n- implement, w-9f6ed86e41bb300b.implement.1: claude-code/1; input tokens: 1110; output tokens: 50; 0.0213 min; $0.0123\n",
+   "state": "OPEN",
+   "isDraft": true,
+   "baseRefName": "dev",
+   "headRefName": "system/w-9f6ed86e41bb300b",
+   "headRefOid": "1a8f6b49f9295efa8c5905aa79e7f252202d5beb",
+   "comments": []
   },
-  "sha256:107f0ffa711c1202fa5b6b0b57110d3e48999c2a9204badda97e6fdb374b48e7": {
-   "kind": "worker-prompt",
-   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: synthesis\n\nYou are given two proposals written independently. Say where they agree, where they differ and why it matters,\nthen recommend one course (one of them, or a combination), with the reason and the first step. Do not average them.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the shed.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"}}\n\nconstraints:\n- One colour.\n\n\nText of step idea-a:\nPaint the shed green.\n\nText of step idea-b:\nPaint the shed blue.\n\nYour working directory is /tmp/system-store-xL3sEU/attempts/w-d9b719d5898bc6d2.synthesis.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+  {
+   "number": 2,
+   "url": "https://github.com/test/project/pull/2",
+   "title": "Write the answer with its unit.",
+   "body": "System Host: Work w-701c933ac1a134aa\n\n## Task\n\n**goal**\n\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\",\"unit.txt\":\"none\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\n**context**\n\nAn invented repository.\n\n**constraints**\n\n- One file.\n\n**acceptance**\n\n- `answer`: The answer is 42.\n\n## Worker's report\n\nThe Worker's own statement, not a Verdict.\n\n```\nwrote answer.txt, unit.txt\n```\n\n`answer` — met\n\n```\nanswer.txt:1\n```\n\n## Check\n\n**answer** — pass\n\nCommit: `f1127f1d72f1baaded58c4efad4d5ab7534c93fb`\n\nCommand: `cat answer.txt && grep -qx 42 answer.txt`\n\nDuration: 0.304 s\n\nExit status: 0; timed out: false\n\nStdout: `sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702`\n\nStderr: `sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129`\n\n## Work\n\nWork: `w-701c933ac1a134aa`\n\nWorkflow: development, version 5\n\nTier: standard\n\nBase commit: `79d8a76e8cd71e8de308ecd5534b73aef9538d9e`\n\n- implement, w-701c933ac1a134aa.implement.1: claude-code/1; input tokens: 1110; output tokens: 50; 0.01965 min; $0.0123\n",
+   "state": "OPEN",
+   "isDraft": true,
+   "baseRefName": "dev",
+   "headRefName": "system/w-701c933ac1a134aa",
+   "headRefOid": "f1127f1d72f1baaded58c4efad4d5ab7534c93fb",
+   "comments": [
+    {
+     "body": "Reviewer: claude-code/3, model invented-model; review Work w-ba68c18efe903826; head f1127f1d72f1baaded58c4efad4d5ab7534c93fb\n\nThe change holds.\n",
+     "url": "https://github.com/test/project/pull/2#issuecomment-1"
+    },
+    {
+     "body": "System Host: Work w-3c574cb5ed5e5acc\n\n## Task\n\n**title**\n\nName the unit.\n\n**goal**\n\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"unit.txt\":\"metres\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\n**context**\n\nAn invented repository.\n\n**constraints**\n\n- One file.\n\n**repairs**\n\nw-701c933ac1a134aa\n\n**acceptance**\n\n- `answer`: The answer is 42.\n\n## Worker's report\n\nThe Worker's own statement, not a Verdict.\n\n```\nwrote unit.txt\n```\n\n`answer` — met\n\n```\nanswer.txt:1\n```\n\n## Check\n\n**answer** — pass\n\nCommit: `f542d69967fed35b45a60c1b9c2fd398df2897f6`\n\nCommand: `cat answer.txt && grep -qx 42 answer.txt`\n\nDuration: 3.642 s\n\nExit status: 0; timed out: false\n\nStdout: `sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702`\n\nStderr: `sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129`\n\n## Work\n\nWork: `w-3c574cb5ed5e5acc`\n\nWorkflow: development, version 5\n\nTier: standard\n\nBase commit: `f1127f1d72f1baaded58c4efad4d5ab7534c93fb`\n\n- implement, w-3c574cb5ed5e5acc.implement.1: claude-code/1; input tokens: 1110; output tokens: 50; 0.025116666666666666 min; $0.0123\n",
+     "url": "https://github.com/test/project/pull/2#issuecomment-2"
+    }
+   ]
+  }
+ ],
+ "artifacts": {
+  "sha256:19e83461f5d87282841a131802168bcd707d4f38941310538ab9d315474543f2": {
+   "kind": "task",
+   "text": "{\"decides\":\"Whether the answer is kept.\",\"evidence\":\"A file that names it.\",\"goal\":\"Say what the answer is.\\nFAKE {\\\"mode\\\":\\\"text\\\",\\\"text\\\":\\\"The answer is a number.\\\",\\\"quotaTokens\\\":[\\\"stand-in-out-of-quota\\\"]}\",\"title\":\"Ask two Accounts what the answer is.\"}"
+  },
+  "sha256:1ba47291667ce8caa7eaf751904edcc07a7c3729d28dc7b0389d555a9c63c257": {
+   "kind": "worker-output",
+   "text": "The answer is a number.\n\n---\nCitation check (citations, version 5) of step claude-code/1.report, sha256 e5ce386e9880586f3eef87a392979991f0df859065877da05ab2bc7d1287fc21: no verdict\n0 quotations: 0 found, 0 not found, 0 not opened, 0 without a source.\nThis check shows the words are on the page, not that the report's claim follows from them."
   },
   "sha256:1f6f9cdceb930cb226dbb094af240e9a2a611adfc71f4da71581e4fea8a17129": {
    "kind": "check-stderr",
@@ -369,25 +1364,21 @@
    "kind": "worker-log",
    "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"finished\",\"duration_ms\":5,\"num_turns\":2,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50},\"structured_output\":{\"status\":\"done\",\"reason\":\"wrote answer.txt\",\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}}\n"
   },
-  "sha256:2619fc25fd0690c019e0a0f6db5fabba2512c884888069116cfd07c5f4a95a46": {
-   "kind": "task",
-   "text": "{\"constraints\":[\"One colour.\"],\"goal\":\"Choose a colour.\\nFAKE {\\\"mode\\\":\\\"text\\\",\\\"texts\\\":{\\\"idea-a\\\":\\\"Paint the shed green.\\\",\\\"idea-b\\\":\\\"Paint the shed blue.\\\",\\\"synthesis\\\":\\\"Paint the shed green, for it hides the moss: “xanh lá”.\\\"},\\\"hangTokens\\\":[\\\"stand-in-that-hangs\\\"],\\\"pids\\\":\\\"/tmp/system-store-xL3sEU/hangs\\\"}\",\"title\":\"Choose the colour of the fence.\"}"
-  },
-  "sha256:2fc4f1cd0ba21bd791a927a60df8eb53c736717f9f876aee29396513c61fae77": {
+  "sha256:2b56bbf0ba5bb30a8e8452dd2665c634b516f3781c99df2d3cf7878c3af3c70d": {
    "kind": "worker-prompt",
-   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: idea-b\n\nWrite one proposal that answers the Task: the idea, why it fits, what it costs, what could prove it wrong, the first step.\nDo not try to cover every option; commit to one.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the fence.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"},\"hangTokens\":[\"stand-in-that-hangs\"],\"pids\":\"/tmp/system-store-xL3sEU/hangs\"}\n\nconstraints:\n- One colour.\n\n\nYour working directory is /tmp/system-store-xL3sEU/attempts/w-7ed064b310896375.idea-b.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+   "text": "You are a Worker for System, a work control plane. Complete this one step, then stop.\n\nStep: implement\n\nWrite the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.\nBefore you report, run focused tests, the typecheck and the Check command in your working directory, and fix your change until they pass. If you cannot make the Check pass, report the affected criteria as unmet or blocked and say what failed.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nWrite a wrong answer.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"41\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-b0fc036637b533b5.implement.1/work.\nIt is a git checkout of commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e. Make your changes there and leave them in the working tree: System captures the working tree as one commit.\nCommitting is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.\n\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\nRun this Check in your working directory before you report: `cat answer.txt && grep -qx 42 answer.txt`. Fix your change until it passes. If you cannot make it pass, report the affected criteria as unmet or blocked and say what failed. This is a Preflight; System still runs the Check on the exact candidate, and only that run is a Verdict.\n\nEnd with the structured result: status \"done\" when the change is complete, or \"blocked\" with the reason when you cannot complete it.\nInclude criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository."
   },
-  "sha256:52d8ac3c65b3a7c1b467cebd73f52612fa474d0769aa421933a72bca8cda41e4": {
+  "sha256:54138a8fe6a0fc79c1e7ef13bd1f6d38fafb2f43d7d63dbca5a6b765e985f9a3": {
    "kind": "worker-prompt",
-   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: idea-a\n\nWrite one proposal that answers the Task: the idea, why it fits, what it costs, what could prove it wrong, the first step.\nDo not try to cover every option; commit to one.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the fence.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"},\"hangTokens\":[\"stand-in-that-hangs\"],\"pids\":\"/tmp/system-store-xL3sEU/hangs\"}\n\nconstraints:\n- One colour.\n\n\nYour working directory is /tmp/system-store-xL3sEU/attempts/w-7ed064b310896375.idea-a.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: synthesis\n\nYou are given two proposals written independently. Say where they agree, where they differ and why it matters,\nthen recommend one course (one of them, or a combination), with the reason and the first step. Do not average them.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the fence.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"},\"hangTokens\":[\"stand-in-that-hangs\"],\"pids\":\"/tmp/system-store-ZJRSwF/hangs\"}\n\nconstraints:\n- One colour.\n\n\nText of step idea-a:\nPaint the shed green.\n\nText of step idea-b:\nPaint the shed blue.\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-1aa44da2b42a3b10.synthesis.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
   },
   "sha256:54ac4df3621bc394a8a8a321492f37988b2ad57411c920045f52f81dda9189af": {
    "kind": "worker-output",
    "text": "Paint the shed blue."
   },
-  "sha256:58fb44914d1a56bc21fca5750a0b12b21b192bf1684ac46448bc141c0574f8f1": {
+  "sha256:5745bd91fa77c1acaeed9e4e4e3457ed9639c29325381636a148655f581a35fb": {
    "kind": "worker-prompt",
-   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: synthesis\n\nYou are given two proposals written independently. Say where they agree, where they differ and why it matters,\nthen recommend one course (one of them, or a combination), with the reason and the first step. Do not average them.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the fence.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"},\"hangTokens\":[\"stand-in-that-hangs\"],\"pids\":\"/tmp/system-store-xL3sEU/hangs\"}\n\nconstraints:\n- One colour.\n\n\nText of step idea-a:\nPaint the shed green.\n\nText of step idea-b:\nPaint the shed blue.\n\nYour working directory is /tmp/system-store-xL3sEU/attempts/w-7ed064b310896375.synthesis.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\nYour working directory is a git checkout of commit f1127f1d72f1baaded58c4efad4d5ab7534c93fb; what you change there is thrown away.\n\nStep: review\n\nYou review a pull request you did not write. Your working directory is a checkout of the pull request's head, and the Evidence below holds the Task of the change, the reports of the Workers that made it and the head, merge base and Check command.\nRead the Task, then the change, then the reports (the git diff command in the Evidence shows the change). Never take a report's word: open what it names.\nFor each acceptance criterion of the Task, open what its evidence names and say whether the evidence holds, does not hold or cannot be told, and why.\nRun things for real: the tests the change adds, and, for the rules that matter most, break the code and see whether a test fails. Say exactly what you ran and what it printed.\nList every test the change deleted, skipped, loosened or isolated.\nGive findings, each ranked `important` (wrong behaviour, an unmet criterion, a test that proves nothing, a rule of the repository broken) or `minor`, each with file and line and with what would show it.\nSay what you did not look at.\nYour text is published on the pull request as you write it: name files by their path in the repository, and quote nothing of the Memory.\nChange nothing that lasts: what you change in your checkout is thrown away. Do not push, comment or open anything.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nReview the unit.\n\nreviews:\nw-701c933ac1a134aa\n\ncontext:\nFAKE {\"mode\":\"text\",\"text\":\"The change holds.\"}\n\n\nEvidence:\nPull request: #2, https://github.com/test/project/pull/2\nHead you read: f1127f1d72f1baaded58c4efad4d5ab7534c93fb\nMerge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e\nThe change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e f1127f1d72f1baaded58c4efad4d5ab7534c93fb\nThe Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt\n\nYou review the pull request of Work w-701c933ac1a134aa. Each Work below gives its Task, as a Worker was given it, then its report.\nTasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:\nWork w-701c933ac1a134aa:\nTask of Work w-701c933ac1a134aa, in full:\ntitle:\nWrite the answer with its unit.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\",\"unit.txt\":\"none\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n- Attempt w-701c933ac1a134aa.implement.1 by claude-code/1: succeeded\n  report: wrote answer.txt, unit.txt\n  - answer: met: answer.txt:1\n- Check Verdict of the Host: pass on f1127f1d72f1baaded58c4efad4d5ab7534c93fb; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-ba68c18efe903826.review.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
   },
   "sha256:5b87b5e29ef0f925472be185b4dc98bf35a28b1a0207a9ff91a0c889ccc86ced": {
    "kind": "worker-output",
@@ -397,13 +1388,37 @@
    "kind": "worker-log",
    "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"finished\",\"duration_ms\":5,\"num_turns\":2,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50},\"structured_output\":{\"status\":\"done\",\"reason\":\"a proposal\",\"text\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"}}\n"
   },
+  "sha256:5eb85907cd911422268ea83dfee67854199618eaefa9fd50c818bf576d9fbd8c": {
+   "kind": "task",
+   "text": "{\"constraints\":[\"One colour.\"],\"goal\":\"Choose a colour.\\nFAKE {\\\"mode\\\":\\\"text\\\",\\\"texts\\\":{\\\"idea-a\\\":\\\"Paint the shed green.\\\",\\\"idea-b\\\":\\\"Paint the shed blue.\\\",\\\"synthesis\\\":\\\"Paint the shed green, for it hides the moss: “xanh lá”.\\\"},\\\"hangTokens\\\":[\\\"stand-in-that-hangs\\\"],\\\"pids\\\":\\\"/tmp/system-store-ZJRSwF/hangs\\\"}\",\"title\":\"Choose the colour of the fence.\"}"
+  },
   "sha256:6037619e90f1ea3f881336d003a41f610f162bf9613401c1226ec6a1826a167c": {
    "kind": "worker-log",
    "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n"
   },
+  "sha256:60c67cf159e64fe51aae636670f66fe4ff5edd1d406e96fd7ebf5af515531154": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane. Complete this one step, then stop.\n\nStep: implement\n\nWrite the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.\nBefore you report, run focused tests, the typecheck and the Check command in your working directory, and fix your change until they pass. If you cannot make the Check pass, report the affected criteria as unmet or blocked and say what failed.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nWrite the answer while the git host refuses.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-1fdec8e9f5ae19a5.implement.1/work.\nIt is a git checkout of commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e. Make your changes there and leave them in the working tree: System captures the working tree as one commit.\nCommitting is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.\n\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\nRun this Check in your working directory before you report: `cat answer.txt && grep -qx 42 answer.txt`. Fix your change until it passes. If you cannot make it pass, report the affected criteria as unmet or blocked and say what failed. This is a Preflight; System still runs the Check on the exact candidate, and only that run is a Verdict.\n\nEnd with the structured result: status \"done\" when the change is complete, or \"blocked\" with the reason when you cannot complete it.\nInclude criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository."
+  },
+  "sha256:61499c324ab67d64291ad4b633f27c0cd6c8c95c168611ebb8e5010c39913193": {
+   "kind": "worker-log",
+   "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"finished\",\"duration_ms\":5,\"num_turns\":2,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50},\"structured_output\":{\"status\":\"done\",\"reason\":\"a proposal\",\"text\":\"The change holds.\"}}\n"
+  },
   "sha256:622beab10e52b4d329fd496f80ac2b176e82ac05271bae0bffa418f73ff28f9f": {
    "kind": "check-stdout",
    "text": "41\n"
+  },
+  "sha256:653263bc880f46b5e5b73c5b4c8d21e5e3296ca8d83d7738bd235835b4f6a4d5": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: idea-b\n\nWrite one proposal that answers the Task: the idea, why it fits, what it costs, what could prove it wrong, the first step.\nDo not try to cover every option; commit to one.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the shed.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"}}\n\nconstraints:\n- One colour.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-d9b719d5898bc6d2.idea-b.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+  },
+  "sha256:65bad1f55ae05fd4e98f43d07584912269d9f219e976a627c756b66fc01b0567": {
+   "kind": "task",
+   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\",\\\"unit.txt\\\":\\\"none\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\",\"title\":\"Write the answer with its unit.\"}"
+  },
+  "sha256:6763eb3a3ee8217b02a3ac70f23c349462ea46263e13226b8a98bef6b0591040": {
+   "kind": "task",
+   "text": "{\"decides\":\"Whether the answer is kept.\",\"evidence\":\"A file that names it.\",\"goal\":\"Say what the answer is.\\nFAKE {\\\"mode\\\":\\\"text\\\",\\\"text\\\":\\\"The answer is a number.\\\"}\",\"title\":\"Read what the repository says.\"}"
   },
   "sha256:69b37a9da93d0737727f63dae3757d05d2a7093197dfb3a2d366e28a081db925": {
    "kind": "worker-output",
@@ -413,41 +1428,153 @@
    "kind": "task",
    "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"41\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\",\"title\":\"Write a wrong answer.\"}"
   },
+  "sha256:6f879a13b854c693ae96e945006448bb67ee290a73d49e53fa942010eb603803": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane. Complete this one step, then stop.\n\nStep: implement\n\nWrite the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.\nBefore you report, run focused tests, the typecheck and the Check command in your working directory, and fix your change until they pass. If you cannot make the Check pass, report the affected criteria as unmet or blocked and say what failed.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nWrite the answer after a spent quota.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}],\"quotaTokens\":[\"stand-in-out-of-quota\"]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-9cd4dbdba5fd53a8.implement.1/work.\nIt is a git checkout of commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e. Make your changes there and leave them in the working tree: System captures the working tree as one commit.\nCommitting is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.\n\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\nRun this Check in your working directory before you report: `cat answer.txt && grep -qx 42 answer.txt`. Fix your change until it passes. If you cannot make it pass, report the affected criteria as unmet or blocked and say what failed. This is a Preflight; System still runs the Check on the exact candidate, and only that run is a Verdict.\n\nEnd with the structured result: status \"done\" when the change is complete, or \"blocked\" with the reason when you cannot complete it.\nInclude criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository."
+  },
+  "sha256:72b0abf45669c30c576f5b2de025f2970fb1d57f38741f35197bf2bfe0254e2f": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\nYour working directory is a git checkout of commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e; what you change there is thrown away.\n\nStep: report\n\nAnswer the question in goal from the files of the checkout you are in: the repository at the commit the Work pinned.\nAfter each claim, give the file's path in the repository and the line or lines, and quote the supporting passage word for word.\nOpen the report with what the sources support for the decision named in `decides`, in at most three sentences.\nThen one line that begins with `Evidence:` and says `found`, `partly found` or `not found` for what `evidence` asks, and what is missing.\nClose the report with a last section headed `Findings`: what the answer suggests changing for the decision in `decides`, each finding one proposal of a sentence or two that names the passage it rests on, or the one line that the answer suggests no change.\nA finding is a proposal, not a decision.\nSay what you looked for and did not find.\nNever present a file you did not open as read, and answer nothing from memory.\nChange nothing that lasts: what you change in your checkout is thrown away. Do not push, comment or open anything.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nRead what the repository says.\n\ngoal:\nSay what the answer is.\nFAKE {\"mode\":\"text\",\"text\":\"The answer is a number.\"}\n\ndecides:\nWhether the answer is kept.\n\nevidence:\nA file that names it.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-97c57f4a394b2f1c.report.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+  },
   "sha256:766ed02697192e1028c8a1e154b0b3184ce53b99aeeb545b8df016302e35952c": {
    "kind": "worker-log",
    "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"finished\",\"duration_ms\":5,\"num_turns\":2,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50},\"structured_output\":{\"status\":\"done\",\"reason\":\"a proposal\",\"text\":\"Paint the shed blue.\"}}\n"
   },
-  "sha256:913f658b4daffac63f9b0bee597fb2519a7f57229baf0fc0c12fe7a15f2aace5": {
+  "sha256:8502b768e74a7bc79edb33b7d37e51248aa7f5ccbdd73eeee9aef24dac54d40e": {
    "kind": "worker-prompt",
-   "text": "You are a Worker for System, a work control plane. Complete this one step, then stop.\n\nStep: implement\n\nWrite the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.\nBefore you report, run focused tests, the typecheck and the Check command in your working directory, and fix your change until they pass. If you cannot make the Check pass, report the affected criteria as unmet or blocked and say what failed.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nWrite the right answer.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n\nYour working directory is /tmp/system-store-xL3sEU/attempts/w-35464f11440a3fb2.implement.1/work.\nIt is a git checkout of commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e. Make your changes there and leave them in the working tree: System captures the working tree as one commit.\nCommitting is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.\n\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\nRun this Check in your working directory before you report: `cat answer.txt && grep -qx 42 answer.txt`. Fix your change until it passes. If you cannot make it pass, report the affected criteria as unmet or blocked and say what failed. This is a Preflight; System still runs the Check on the exact candidate, and only that run is a Verdict.\n\nEnd with the structured result: status \"done\" when the change is complete, or \"blocked\" with the reason when you cannot complete it.\nInclude criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository."
+   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: idea-a\n\nWrite one proposal that answers the Task: the idea, why it fits, what it costs, what could prove it wrong, the first step.\nDo not try to cover every option; commit to one.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the fence.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"},\"hangTokens\":[\"stand-in-that-hangs\"],\"pids\":\"/tmp/system-store-ZJRSwF/hangs\"}\n\nconstraints:\n- One colour.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-1aa44da2b42a3b10.idea-a.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
   },
-  "sha256:9cdd9cd65efef7dcb29ba4c92cfe3cde4509b419b7e0d39e3b8503e949b9dbda": {
+  "sha256:863278e8584fc28ce709a1cd742c86c43d1d26e592e703fb4ec3346359705d2b": {
+   "kind": "task",
+   "text": "{\"context\":\"FAKE {\\\"mode\\\":\\\"text\\\",\\\"text\\\":\\\"The change holds.\\\"}\",\"reviews\":\"w-701c933ac1a134aa\",\"title\":\"Review the unit.\"}"
+  },
+  "sha256:902dc3d83d2f747cf11f582b607becfdc6427dd2471733e6c3411307c00b62ba": {
    "kind": "worker-prompt",
-   "text": "You are a Worker for System, a work control plane. Complete this one step, then stop.\n\nStep: implement\n\nWrite the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.\nBefore you report, run focused tests, the typecheck and the Check command in your working directory, and fix your change until they pass. If you cannot make the Check pass, report the affected criteria as unmet or blocked and say what failed.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nWrite a wrong answer.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"41\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n\nYour working directory is /tmp/system-store-xL3sEU/attempts/w-4a378446a199b002.implement.1/work.\nIt is a git checkout of commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e. Make your changes there and leave them in the working tree: System captures the working tree as one commit.\nCommitting is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.\n\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\nRun this Check in your working directory before you report: `cat answer.txt && grep -qx 42 answer.txt`. Fix your change until it passes. If you cannot make it pass, report the affected criteria as unmet or blocked and say what failed. This is a Preflight; System still runs the Check on the exact candidate, and only that run is a Verdict.\n\nEnd with the structured result: status \"done\" when the change is complete, or \"blocked\" with the reason when you cannot complete it.\nInclude criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository."
+   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: reports-1.report\n\nAnswer the question in goal from sources you opened yourself during this run.\nAfter each claim that rests on a source, give its address and quote the supporting passage word for word.\nWrite each supporting passage as consecutive Markdown quotation lines beginning with >.\nFollow it, after at most one empty line, with Source: and the http:// or https:// address.\nGive as Source: the address of the page that holds the quoted words themselves, not a page that links to it or summarises it; for a paper, use its full text, not its abstract page.\nQuote a passage as it stands on the page. Put an empty quotation line (>) between passages that are not next to each other there; never join separate sentences or list items into one passage.\nEnd with a list of sources and, separately, what you looked for but could not open or find.\nNever present a source you did not open as read.\nIf you have no way to open sources, say so in the first line instead of answering from memory.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nAsk two Accounts what the answer is.\n\ngoal:\nSay what the answer is.\nFAKE {\"mode\":\"text\",\"text\":\"The answer is a number.\",\"quotaTokens\":[\"stand-in-out-of-quota\"]}\n\ndecides:\nWhether the answer is kept.\n\nevidence:\nA file that names it.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-c240a441790b9ec3.reports-1.report.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+  },
+  "sha256:9104011d7ce0b6bb6b8e8e9e44b2b17a8143281c883fd02d29065085fa06102c": {
+   "kind": "task",
+   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\",\"title\":\"Write the answer while the git host refuses.\"}"
+  },
+  "sha256:9275df70871e02f7f975d13ce2cf394818e8dd9d74e13df5a2e1c165c4e61607": {
+   "kind": "worker-log",
+   "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":true,\"result\":\"You have hit your usage limit\",\"api_error_status\":429,\"usage\":{},\"total_cost_usd\":0}\n"
+  },
+  "sha256:931191873e5a55ce12866a7d4568c90d77adac6a52c06f96d5de210be502d2e7": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane. Complete this one step, then stop.\n\nStep: implement\n\nWrite the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.\nBefore you report, run focused tests, the typecheck and the Check command in your working directory, and fix your change until they pass. If you cannot make the Check pass, report the affected criteria as unmet or blocked and say what failed.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nWrite the answer for a pull request.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-9f6ed86e41bb300b.implement.1/work.\nIt is a git checkout of commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e. Make your changes there and leave them in the working tree: System captures the working tree as one commit.\nCommitting is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.\n\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\nRun this Check in your working directory before you report: `cat answer.txt && grep -qx 42 answer.txt`. Fix your change until it passes. If you cannot make it pass, report the affected criteria as unmet or blocked and say what failed. This is a Preflight; System still runs the Check on the exact candidate, and only that run is a Verdict.\n\nEnd with the structured result: status \"done\" when the change is complete, or \"blocked\" with the reason when you cannot complete it.\nInclude criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository."
+  },
+  "sha256:9760f256720d7d9952a045b223feb5bdabe8c9723232b31720ea442fcadfdc0e": {
+   "kind": "task",
+   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\",\"title\":\"Write the answer again, as a replay.\"}"
+  },
+  "sha256:97e8871c1cc8f27cdf60085bf8bd23dca967b8b72d62fa64e65543b5c6758fe6": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane. Complete this one step, then stop.\n\nStep: implement\n\nWrite the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.\nBefore you report, run focused tests, the typecheck and the Check command in your working directory, and fix your change until they pass. If you cannot make the Check pass, report the affected criteria as unmet or blocked and say what failed.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nWrite the right answer.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-7f477c0f181e41ed.implement.1/work.\nIt is a git checkout of commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e. Make your changes there and leave them in the working tree: System captures the working tree as one commit.\nCommitting is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.\n\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\nRun this Check in your working directory before you report: `cat answer.txt && grep -qx 42 answer.txt`. Fix your change until it passes. If you cannot make it pass, report the affected criteria as unmet or blocked and say what failed. This is a Preflight; System still runs the Check on the exact candidate, and only that run is a Verdict.\n\nEnd with the structured result: status \"done\" when the change is complete, or \"blocked\" with the reason when you cannot complete it.\nInclude criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository."
+  },
+  "sha256:98a43382c82d06cc8aa0fb0c512aed11021aa3b301fa518b87370eec5372eae4": {
+   "kind": "worker-output",
+   "text": "The change holds."
+  },
+  "sha256:9af86783bf9621e195176c6ced5d1b25d0eef49d207b13b2815b4cf235313e6a": {
+   "kind": "worker-log",
+   "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"finished\",\"duration_ms\":5,\"num_turns\":2,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50},\"structured_output\":{\"status\":\"done\",\"reason\":\"a proposal\",\"text\":\"The answer is a number.\"}}\n"
+  },
+  "sha256:9cd4ffc32325497024c6853825b67c1f63931b7e7369dd31a1db9a990f8c6c81": {
+   "kind": "worker-log",
+   "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"finished\",\"duration_ms\":5,\"num_turns\":2,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50},\"structured_output\":{\"status\":\"done\",\"reason\":\"wrote unit.txt\",\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}}\n"
+  },
+  "sha256:9eeb882a402c4672807a9d36d7d4278c85924fbe47ba40497b5a8b04b1c49efb": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: idea-b\n\nWrite one proposal that answers the Task: the idea, why it fits, what it costs, what could prove it wrong, the first step.\nDo not try to cover every option; commit to one.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the gate.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"},\"hangTokens\":[\"stand-in-that-hangs\"],\"pids\":\"/tmp/system-store-ZJRSwF/hangs-first\"}\n\nconstraints:\n- One colour.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-14c2a08d0f2588bf.idea-b.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+  },
+  "sha256:acc276caf02b197122aec27e7cf90358aa5636dd094c4ad36a51c2633ead7fb2": {
+   "kind": "task",
+   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\",\"title\":\"Write the answer for a pull request.\"}"
+  },
+  "sha256:ad9e5404ee080a625b916f9fb965c7d70672cda0f7b6e5c1a1151ded7c432154": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: idea-a\n\nWrite one proposal that answers the Task: the idea, why it fits, what it costs, what could prove it wrong, the first step.\nDo not try to cover every option; commit to one.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the shed.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"}}\n\nconstraints:\n- One colour.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-d9b719d5898bc6d2.idea-a.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+  },
+  "sha256:b665428ec7cdd56d73d1022ffa51e05a044255798e3af0a4bb63b5eb5ab9b969": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: idea-a\n\nWrite one proposal that answers the Task: the idea, why it fits, what it costs, what could prove it wrong, the first step.\nDo not try to cover every option; commit to one.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the gate.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"},\"hangTokens\":[\"stand-in-that-hangs\"],\"pids\":\"/tmp/system-store-ZJRSwF/hangs-first\"}\n\nconstraints:\n- One colour.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-14c2a08d0f2588bf.idea-a.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
   },
   "sha256:bec7975983de125cf867fc4966e98f6200840113fa9d11de2c390a7344ed966f": {
    "kind": "task",
    "text": "{\"constraints\":[\"One colour.\"],\"goal\":\"Choose a colour.\\nFAKE {\\\"mode\\\":\\\"text\\\",\\\"texts\\\":{\\\"idea-a\\\":\\\"Paint the shed green.\\\",\\\"idea-b\\\":\\\"Paint the shed blue.\\\",\\\"synthesis\\\":\\\"Paint the shed green, for it hides the moss: “xanh lá”.\\\"}}\",\"title\":\"Choose the colour of the shed.\"}"
   },
+  "sha256:c2ba4391cf3013342d2df8d4cd78994829cf31653d40670437580edb88ac3913": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: synthesis\n\nYou are given two proposals written independently. Say where they agree, where they differ and why it matters,\nthen recommend one course (one of them, or a combination), with the reason and the first step. Do not average them.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the shed.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"}}\n\nconstraints:\n- One colour.\n\n\nText of step idea-a:\nPaint the shed green.\n\nText of step idea-b:\nPaint the shed blue.\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-d9b719d5898bc6d2.synthesis.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+  },
   "sha256:c7508bf3e7b35d444e232016e8d7a47c31f4318c3dc824c4c9e7db13b95e5702": {
    "kind": "check-stdout",
    "text": "42\n"
+  },
+  "sha256:ca95f81f392d4559cd9a27e92b93df939b84ed46e77a7d614bbf424051a4d053": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane. Complete this one step, then stop.\n\nStep: implement\n\nWrite the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.\nBefore you report, run focused tests, the typecheck and the Check command in your working directory, and fix your change until they pass. If you cannot make the Check pass, report the affected criteria as unmet or blocked and say what failed.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nWrite the answer after a spent quota.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}],\"quotaTokens\":[\"stand-in-out-of-quota\"]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-9cd4dbdba5fd53a8.implement.2/work.\nIt is a git checkout of commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e. Make your changes there and leave them in the working tree: System captures the working tree as one commit.\nCommitting is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.\n\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\nRun this Check in your working directory before you report: `cat answer.txt && grep -qx 42 answer.txt`. Fix your change until it passes. If you cannot make it pass, report the affected criteria as unmet or blocked and say what failed. This is a Preflight; System still runs the Check on the exact candidate, and only that run is a Verdict.\n\nEnd with the structured result: status \"done\" when the change is complete, or \"blocked\" with the reason when you cannot complete it.\nInclude criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository."
+  },
+  "sha256:cde6cc4aa7036586ace694768d460518cb1739cb4050f4af6185a107af7eec28": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: reports-2.report\n\nAnswer the question in goal from sources you opened yourself during this run.\nAfter each claim that rests on a source, give its address and quote the supporting passage word for word.\nWrite each supporting passage as consecutive Markdown quotation lines beginning with >.\nFollow it, after at most one empty line, with Source: and the http:// or https:// address.\nGive as Source: the address of the page that holds the quoted words themselves, not a page that links to it or summarises it; for a paper, use its full text, not its abstract page.\nQuote a passage as it stands on the page. Put an empty quotation line (>) between passages that are not next to each other there; never join separate sentences or list items into one passage.\nEnd with a list of sources and, separately, what you looked for but could not open or find.\nNever present a source you did not open as read.\nIf you have no way to open sources, say so in the first line instead of answering from memory.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nAsk two Accounts what the answer is.\n\ngoal:\nSay what the answer is.\nFAKE {\"mode\":\"text\",\"text\":\"The answer is a number.\",\"quotaTokens\":[\"stand-in-out-of-quota\"]}\n\ndecides:\nWhether the answer is kept.\n\nevidence:\nA file that names it.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-c240a441790b9ec3.reports-2.report.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+  },
+  "sha256:cfbe6980d9eaf1bb8551c39c196ea65ffa16e620d7f43a6d2bf5c38a8b8e3c48": {
+   "kind": "worker-log",
+   "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"finished\",\"duration_ms\":5,\"num_turns\":2,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50},\"structured_output\":{\"status\":\"done\",\"reason\":\"wrote answer.txt, unit.txt\",\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}}\n"
   },
   "sha256:d5c3bdcf009423ce831ce9e654aa7c568f21bf1412c698eed5a6c2e71d3cd85b": {
    "kind": "task",
    "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\",\"title\":\"Write the right answer.\"}"
   },
-  "sha256:de094a615be04917fccebf99af3ddf0cdbad559908c19f1d82e9cc4204a05954": {
+  "sha256:d76c99070b68ce1d38de34ce649abc8782537afe63277df097b7274edd6bd931": {
    "kind": "worker-prompt",
-   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: idea-b\n\nWrite one proposal that answers the Task: the idea, why it fits, what it costs, what could prove it wrong, the first step.\nDo not try to cover every option; commit to one.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the shed.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"}}\n\nconstraints:\n- One colour.\n\n\nYour working directory is /tmp/system-store-xL3sEU/attempts/w-d9b719d5898bc6d2.idea-b.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: synthesis\n\nYou are given two proposals written independently. Say where they agree, where they differ and why it matters,\nthen recommend one course (one of them, or a combination), with the reason and the first step. Do not average them.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the gate.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"},\"hangTokens\":[\"stand-in-that-hangs\"],\"pids\":\"/tmp/system-store-ZJRSwF/hangs-first\"}\n\nconstraints:\n- One colour.\n\n\nText of step idea-a:\nPaint the shed green.\n\nText of step idea-b:\nPaint the shed blue.\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-14c2a08d0f2588bf.synthesis.2/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+  },
+  "sha256:d79fef75cced45182f3066127a7301ce027a3ad9430605406d34b5cf95d7b14f": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane. Complete this one step, then stop.\n\nStep: implement\n\nWrite the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.\nBefore you report, run focused tests, the typecheck and the Check command in your working directory, and fix your change until they pass. If you cannot make the Check pass, report the affected criteria as unmet or blocked and say what failed.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nName the unit.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"unit.txt\":\"metres\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nrepairs:\nw-701c933ac1a134aa\n\nacceptance:\n- answer: The answer is 42.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-3c574cb5ed5e5acc.implement.1/work.\nIt is a git checkout of commit f1127f1d72f1baaded58c4efad4d5ab7534c93fb. Make your changes there and leave them in the working tree: System captures the working tree as one commit.\nCommitting is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.\n\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\nRun this Check in your working directory before you report: `cat answer.txt && grep -qx 42 answer.txt`. Fix your change until it passes. If you cannot make it pass, report the affected criteria as unmet or blocked and say what failed. This is a Preflight; System still runs the Check on the exact candidate, and only that run is a Verdict.\n\nEnd with the structured result: status \"done\" when the change is complete, or \"blocked\" with the reason when you cannot complete it.\nInclude criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository."
+  },
+  "sha256:d90bf9accd6a8a792532acd0d8e955733b9a3b5739ddcbee96df0dd2a20a511f": {
+   "kind": "task",
+   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"unit.txt\\\":\\\"metres\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}]}\",\"repairs\":\"w-701c933ac1a134aa\",\"title\":\"Name the unit.\"}"
+  },
+  "sha256:e0f25eff5392e75e9c722de4911fe64dd7486f821ac295d68b80ee24834f7b6c": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane, that writes a text. Complete this one step, then stop.\nYou change no repository, and nothing you write to disk is kept.\n\nStep: idea-b\n\nWrite one proposal that answers the Task: the idea, why it fits, what it costs, what could prove it wrong, the first step.\nDo not try to cover every option; commit to one.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nChoose the colour of the fence.\n\ngoal:\nChoose a colour.\nFAKE {\"mode\":\"text\",\"texts\":{\"idea-a\":\"Paint the shed green.\",\"idea-b\":\"Paint the shed blue.\",\"synthesis\":\"Paint the shed green, for it hides the moss: “xanh lá”.\"},\"hangTokens\":[\"stand-in-that-hangs\"],\"pids\":\"/tmp/system-store-ZJRSwF/hangs\"}\n\nconstraints:\n- One colour.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-1aa44da2b42a3b10.idea-b.1/work.\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\n\nEnd with the structured result: status \"done\" when the text is complete, or \"blocked\" with the reason when you cannot complete it.\nPut the whole text in text of the final result, in Markdown, and reason is one line saying what it is."
+  },
+  "sha256:e5ecec582eb95abae302a04bd20db6227418592da13a36c04ef898c625c22b07": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane. Complete this one step, then stop.\n\nStep: implement\n\nWrite the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.\nBefore you report, run focused tests, the typecheck and the Check command in your working directory, and fix your change until they pass. If you cannot make the Check pass, report the affected criteria as unmet or blocked and say what failed.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nWrite the answer with its unit.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\",\"unit.txt\":\"none\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-701c933ac1a134aa.implement.1/work.\nIt is a git checkout of commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e. Make your changes there and leave them in the working tree: System captures the working tree as one commit.\nCommitting is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.\n\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\nRun this Check in your working directory before you report: `cat answer.txt && grep -qx 42 answer.txt`. Fix your change until it passes. If you cannot make it pass, report the affected criteria as unmet or blocked and say what failed. This is a Preflight; System still runs the Check on the exact candidate, and only that run is a Verdict.\n\nEnd with the structured result: status \"done\" when the change is complete, or \"blocked\" with the reason when you cannot complete it.\nInclude criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository."
+  },
+  "sha256:e60ba610aabd93e3e140c95da79460bbac218486e9660a30ae056e36b0cfbd82": {
+   "kind": "worker-prompt",
+   "text": "You are a Worker for System, a work control plane. Complete this one step, then stop.\n\nStep: implement\n\nWrite the test first: a change of behaviour starts with a test you have seen fail for the reason you predicted.\nBefore you report, run focused tests, the typecheck and the Check command in your working directory, and fix your change until they pass. If you cannot make the Check pass, report the affected criteria as unmet or blocked and say what failed.\n\nMemory of this Project: facts about it that stay true, written by the operator and by coordinators.\n\nThe answer is a number.\n\nInstructions:\ntitle:\nWrite the answer again, as a replay.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n\nYour working directory is /tmp/system-store-ZJRSwF/attempts/w-8d3b21817a08a1c6.implement.1/work.\nIt is a git checkout of commit 79d8a76e8cd71e8de308ecd5534b73aef9538d9e. Make your changes there and leave them in the working tree: System captures the working tree as one commit.\nCommitting is not needed, and the sandbox may refuse it. Do not push, stash or open pull requests.\n\nDo not read or change anything outside the working directory.\nA command you run may write to the system's temporary directory: leave `TMPDIR` as it is.\nRun each command in the foreground and wait for it, however long it takes while it keeps printing; do not start background jobs or monitors.\nRun this Check in your working directory before you report: `cat answer.txt && grep -qx 42 answer.txt`. Fix your change until it passes. If you cannot make it pass, report the affected criteria as unmet or blocked and say what failed. This is a Preflight; System still runs the Check on the exact candidate, and only that run is a Verdict.\n\nEnd with the structured result: status \"done\" when the change is complete, or \"blocked\" with the reason when you cannot complete it.\nInclude criteria: exactly one entry for every acceptance criterion, with its id, status (met, unmet or blocked) and nonempty evidence. Evidence for met names something a reader can open: a test, a file and line, or a command with its output. Name a file by its path in the repository."
   },
   "sha256:eac5fdd7806de6d7600418b5150e5b280768549f8832a688d5f0bf6bb13c5e49": {
    "kind": "memory",
    "text": "The answer is a number.\n"
   },
+  "sha256:eb907c60a1166e1998a9cbfb282f8c8a8ea7a4ed3d07f5d033b373ebf08aea38": {
+   "kind": "task",
+   "text": "{\"constraints\":[\"One colour.\"],\"goal\":\"Choose a colour.\\nFAKE {\\\"mode\\\":\\\"text\\\",\\\"texts\\\":{\\\"idea-a\\\":\\\"Paint the shed green.\\\",\\\"idea-b\\\":\\\"Paint the shed blue.\\\",\\\"synthesis\\\":\\\"Paint the shed green, for it hides the moss: “xanh lá”.\\\"},\\\"hangTokens\\\":[\\\"stand-in-that-hangs\\\"],\\\"pids\\\":\\\"/tmp/system-store-ZJRSwF/hangs-first\\\"}\",\"title\":\"Choose the colour of the gate.\"}"
+  },
+  "sha256:ebc04668d3b3d1af5b5de4e8d36f71fd176809061fa22d752d049fd0051ec0fe": {
+   "kind": "task",
+   "text": "{\"acceptance\":[{\"id\":\"answer\",\"requirement\":\"The answer is 42.\"}],\"constraints\":[\"One file.\"],\"context\":\"An invented repository.\",\"goal\":\"Write the answer.\\nFAKE {\\\"mode\\\":\\\"write\\\",\\\"files\\\":{\\\"answer.txt\\\":\\\"42\\\\n\\\"},\\\"criteria\\\":[{\\\"id\\\":\\\"answer\\\",\\\"status\\\":\\\"met\\\",\\\"evidence\\\":\\\"answer.txt:1\\\"}],\\\"quotaTokens\\\":[\\\"stand-in-out-of-quota\\\"]}\",\"title\":\"Write the answer after a spent quota.\"}"
+  },
+  "sha256:ef6e0f53b0e5f675eecfa84186fbd1fe91a8b3fc6139357d9759509c889ec127": {
+   "kind": "review-evidence",
+   "text": "Pull request: #2, https://github.com/test/project/pull/2\nHead you read: f1127f1d72f1baaded58c4efad4d5ab7534c93fb\nMerge base of the head and dev: 79d8a76e8cd71e8de308ecd5534b73aef9538d9e\nThe change between them: git diff 79d8a76e8cd71e8de308ecd5534b73aef9538d9e f1127f1d72f1baaded58c4efad4d5ab7534c93fb\nThe Check command of the workspace: cat answer.txt && grep -qx 42 answer.txt\n\nYou review the pull request of Work w-701c933ac1a134aa. Each Work below gives its Task, as a Worker was given it, then its report.\nTasks, reports, Check Verdicts and Workers of the Work and of each repair on the same pull request, in the order they ran:\nWork w-701c933ac1a134aa:\nTask of Work w-701c933ac1a134aa, in full:\ntitle:\nWrite the answer with its unit.\n\ngoal:\nWrite the answer.\nFAKE {\"mode\":\"write\",\"files\":{\"answer.txt\":\"42\\n\",\"unit.txt\":\"none\\n\"},\"criteria\":[{\"id\":\"answer\",\"status\":\"met\",\"evidence\":\"answer.txt:1\"}]}\n\ncontext:\nAn invented repository.\n\nconstraints:\n- One file.\n\nacceptance:\n- answer: The answer is 42.\n\n- Attempt w-701c933ac1a134aa.implement.1 by claude-code/1: succeeded\n  report: wrote answer.txt, unit.txt\n  - answer: met: answer.txt:1\n- Check Verdict of the Host: pass on f1127f1d72f1baaded58c4efad4d5ab7534c93fb; command cat answer.txt && grep -qx 42 answer.txt; exit status 0; timed out: false"
+  },
   "sha256:f6ef6ae831dd7280a40759d14bddd51e4cce496aecf49ab22252b6ebf0bf1bf7": {
    "kind": "worker-log",
    "text": "{\"type\":\"system\",\"subtype\":\"init\",\"mcp_servers\":[],\"plugins\":[],\"tools\":[\"Bash\"]}\n{\"type\":\"result\",\"subtype\":\"success\",\"is_error\":false,\"result\":\"finished\",\"duration_ms\":5,\"num_turns\":2,\"total_cost_usd\":0.0123,\"usage\":{\"input_tokens\":10,\"cache_creation_input_tokens\":100,\"cache_read_input_tokens\":1000,\"output_tokens\":50},\"structured_output\":{\"status\":\"done\",\"reason\":\"a proposal\",\"text\":\"Paint the shed green.\"}}\n"
+  },
+  "sha256:fac1c82f20eba46c0bc36a92293bf6a01c1bfeca3541e70ef6884d93fd567c0b": {
+   "kind": "worker-output",
+   "text": "The answer is a number."
   }
  }
 }
