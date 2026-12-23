@@ -396,7 +396,8 @@ process.exit(child.status ?? 1)
   assert.match(refused.reason!, /exited with status 1: Error: --json-schema is not a valid JSON Schema: no schema with key or ref "https:\/\/json-schema.org\/draft\/2020-12\/schema"/)
   const absent = await claudeCodeWorkers({ command: '/nonexistent/claude', root }, { subprocess })[0]!.run(await makeRequest(repo))
   assert.deepEqual([absent.status, absent.change], ['failed', undefined])
-  assert.match(absent.reason!, /exited with status 127: .*\/nonexistent\/claude: not found/)
+  // The shell of macOS words a missing command differently.
+  assert.match(absent.reason!, process.platform === 'darwin' ? /exited with status 127: .*\/nonexistent\/claude: No such file or directory/ : /exited with status 127: .*\/nonexistent\/claude: not found/)
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'nothing is left of any of them')
 })
 
