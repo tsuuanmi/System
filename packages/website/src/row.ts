@@ -4,7 +4,7 @@ import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { Worker, WorkerResult } from '@system/work'
 import { asksReport } from './answer.ts'
 import { websitePrompt } from './prompt.ts'
-import { WebsiteError } from './errors.ts'
+import { WebsiteError, noAnswer } from './errors.ts'
 import { accountSecrets, cookieSecrets, redact as redactSecrets } from './secrets.ts'
 import { z } from 'zod'
 
@@ -128,13 +128,15 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
             credential = value
             text = redact(text)
             await spec.turn({ http: deps.fetch ?? fetch, credential, account: account as never, mode, text, asksReport: asksReport(request), signal }, kept)
+            if (!kept.text.trim()) throw noAnswer('the website completed the turn without text')
             return { ...record(), status: 'succeeded', text: redact(kept.text) }
           } catch (error) {
             if (request.signal.aborted) return { ...record(), status: 'cancelled', reason: 'cancelled; the website request was stopped' }
             // A timeout or a connection that failed is the service's, not the Task's: another Worker may take the step.
             if (timeout.aborted) return { ...record(), status: 'failed', reason: 'the website request timed out; the request was not repeated', unavailable: 'overloaded' }
             if (!(error instanceof WebsiteError)) return { ...record(), status: 'failed', reason: redact(requestFailure(error)), ...(connectionFailed(error) ? { unavailable: 'overloaded' as const } : {}) }
-            return { ...record(), status: 'failed', reason: redact(error.message), ...(error.unavailable ? { unavailable: error.unavailable } : {}) }
+            // Cut after the redaction: a cut before it could leave a part of a credential.
+            return { ...record(), status: 'failed', reason: redact(error.message).slice(0, 1_000), ...(error.unavailable ? { unavailable: error.unavailable } : {}), ...(error.quota ? { quota: error.quota } : {}) }
           } finally {
             running--
           }
@@ -174,9 +176,12 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
   }
 }
 
-/** Node's fetch reports a connection that failed (refused, reset, DNS, TLS) as a TypeError whose cause names it. */
+/**
+ * Node's fetch reports a connection that failed (refused, reset, DNS, TLS) as a TypeError whose cause names it,
+ * `fetch failed` before the response and `terminated` while its body is read.
+ */
 function connectionFailed(error: unknown): boolean {
-  return error instanceof TypeError && /^fetch failed\b/.test(error.message)
+  return error instanceof TypeError && /^(fetch failed|terminated)\b/.test(error.message)
 }
 
 function requestFailure(error: unknown): string {

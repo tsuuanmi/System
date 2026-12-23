@@ -105,10 +105,13 @@ invalid final result. Any criterion not met blocks the step, even with
 the Attempt keeps its reason followed by the IDs of criteria not met. `work.show` returns the report on the Attempt, including a blocked
 one. A failed Attempt's captured commit is returned as `change` on that Attempt,
 never as the Work's candidate: no Check, branch or pull request follows it.
-The Runtime keeps a change only after a valid final result, including blocked
-or unmet criteria; interrupted, unavailable and invalid-result Attempts keep
-nothing, and a blocked Attempt that changed nothing has no commit. A capture
-failure is kept alongside the step's failure reason.
+The Runtime keeps a change after a valid final result, including blocked
+or unmet criteria, and from a cut-off Attempt: an unavailable Worker (such as
+out of quota, signed out or overloaded) or the time limit. Cancelled and `lost`
+Attempts (the Host stopped or was killed), invalid results and other CLI failures
+keep nothing, and a failed Attempt that changed nothing has no commit. The next
+Worker of an open step starts from the Work's base, not from a kept change. A
+capture failure is kept alongside the step's failure reason.
 A Coordinator can read or reuse the commit through the
 [recovery procedure](../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
 System checks presence and IDs, never the truth of evidence. Text steps
@@ -653,8 +656,8 @@ stale like any other; a Worker that cannot be asked is taken as signed out for t
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
 (`quota`), its login is refused (`signed-out`), the step's text is longer than it can
 send (`too-long`, as the [Muse row](../website/README.md#muse) reports), or the service behind it is
-overloaded or down (`overloaded`: a server fault, a timeout, a failed connection or a client
-command that got no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
+overloaded or down (`overloaded`: a server fault, a timeout, a failed connection, or a website or client
+command that gave no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
 Out of quota makes the Worker `over` whatever its reading said: the reading of the
 result when it has a window at the ceiling, else one full window that resets in
 5 hours. Overloaded makes it `resting` for 10 minutes and keeps its reading. Too long
