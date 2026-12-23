@@ -27,11 +27,12 @@ In the commands, `<public key>` is the one line of `~/.ssh/system-machine.pub`,
 - `id system` on the other machine says `no such user`. Otherwise stop: the name is
   taken, and the commands below would replace that account's keys.
 - **A Mac with FileVault on** (`fdesetup status`) is away after a restart, also after a
-  power cut, until somebody unlocks its disk with a password: until then no key login, no
-  Tailscale and no launchd job. At the machine this always works. From macOS 26 on, with
-  Remote Login on, a password login over SSH unlocks it too (`man apple_ssh_and_filevault`),
-  from a device that reaches the Mac without Tailscale; that was not tried. The operator
-  decides whether this is acceptable; do not advise turning FileVault off.
+  power cut, until a person who may unlock its disk types their password: until then no key
+  login, no Tailscale and no launchd job. They type it at the machine or, from macOS 26 on
+  with Remote Login on, in `ssh <their account>@<its address on the local network>`, which
+  then closes the connection (`man apple_ssh_and_filevault`). The account made here cannot
+  unlock it (`sysadminctl -secureTokenStatus system`). The operator decides whether this is
+  acceptable; do not advise turning FileVault off.
 - **A Mac whose Remote Login is already on** serves somebody. The operator says who, so
   that step 2 takes nobody's way in.
 - **A Mac that sleeps** is away too. The operator sets it not to sleep; a serving Host
@@ -211,9 +212,12 @@ On 2026-12-23, from a Linux Host's machine with Tailscale in userspace mode:
 | An Ubuntu workstation on the same network | Connected; 0.15 s for each login, 1 ms for a ping. Git was built from source in the account's home. |
 | A Mac Mini (Apple M4, macOS 27) | Connected; 1.2 to 1.6 s for each login, 100 ms for a ping, through a relay. |
 
-A Host was started by hand on that Mac with a scratch home and became ready. The tests
-passed there but for those of `install.sh`, which refuses macOS. Not tried: a Host as a
-launchd job on a real Mac, and a restart with FileVault on. On a
+A Host with a scratch home ran on that Mac as a [launchd job](../../packages/host/README.md#under-launchd-on-macos).
+The tests passed there but for those of `install.sh`, which refuses macOS. After a restart
+with FileVault on, its owner typed their password over SSH from a laptop on the same
+network, though step 2 lets only `system` in: the disk opened, the Host started within
+2 seconds, and the owner's desktop and Tailscale came back by themselves. The app of
+Tailscale does [not run before a login](https://tailscale.com/kb/1065/macos-variants). On a
 macOS 15 machine of GitHub `sysadminctl` made and deleted the account. Of [Undo](#undo) on Linux only `deluser`
 ran, on the workstation, for another account made the same way: it was gone and its home was still there. Its other steps, and Remote Login off,
 were not tried. Reading the offered key, comparing it and the whole of step 5 ran against both machines, over Tailscale.
