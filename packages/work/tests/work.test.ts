@@ -2467,7 +2467,7 @@ test('publication renders a summary without criteria as inert text', () => {
   assert.ok(body.includes('\n```\n@someone fixes #12 <b>summary</b>\n```\n'))
 })
 
-test('the report reads each recorded pull request from the git host once, stores nothing, and gives every one as unknown when gh is signed out', { timeout: 300_000 }, async t => {
+test('the report asks the git host once for a repository, stores nothing, and gives a pull request it cannot read as unknown', { timeout: 300_000 }, async t => {
   await gitHost(t)
   behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria: [{ id: 'add-file', status: 'met', evidence: 'x.txt:1' }] }, usage: { inputTokens: 7, outputTokens: 3 } })
   const first = await publication((await submit()).work)
@@ -2489,10 +2489,14 @@ test('the report reads each recorded pull request from the git host once, stores
   reads.length = 0
   const events = () => listed.map(id => [id, work.show(id)!.events])
   const before = events()
-  const calls = () => github().calls.filter((c: any) => c.args[1] === 'view').length
+  const calls = () => github().calls.filter((c: any) => c.args[0] === 'pr').length
   const viewed = calls()
+  // More newer pull requests than `gh` lists by itself: the recorded ones are still found.
+  const others = Array.from({ length: 40 }, (_, index) => ({ number: 1000 + index, state: 'OPEN', headRefName: `other-${index}` }))
+  setGithub(s => { s.prs.push(...others) })
   const result = await work.report(period)
-  assert.deepEqual([calls() - viewed, puts.length, reads.length, events()], [2, 0, 0, before], 'two reads of the git host, no Task read, and no event or Artifact written')
+  assert.deepEqual([calls() - viewed, puts.length, reads.length, events()], [1, 0, 0, before], 'one call of the git host for two pull requests, no Task read, and no event or Artifact written')
+  setGithub(s => { s.prs = s.prs.filter((p: any) => p.number < 1000) })
   assert.equal(result.works.total, 3)
   assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.timeToMerge.count], [1, 7, 1])
@@ -2539,6 +2543,18 @@ test('the report reads each recorded pull request from the git host once, stores
   assert.match(odd.pullRequests.unknown[0]!.reason, /no time/)
   assert.equal(odd.acceptedOutcomes.count, 0)
   assert.equal(odd.timeToMerge.count, 0)
+
+  // A pull request the git host does not name is unknown, and the others are read.
+  const kept = github().prs
+  setGithub(s => { s.prs = s.prs.filter((p: any) => p.number !== first.publication!.number) })
+  const unnamed = await work.report(period)
+  assert.deepEqual([unnamed.pullRequests.merged, unnamed.pullRequests.closed, unnamed.pullRequests.unknown.map(one => one.work)], [0, 1, [first.id]])
+  assert.match(unnamed.pullRequests.unknown[0]!.reason, /did not name/)
+  setGithub(s => { s.prs = kept })
+
+  setGithub(s => { s.mode = 'unreachable' })
+  const unreached = await work.report(period)
+  assert.deepEqual([unreached.works.total, unreached.pullRequests.unknown.map(one => one.reason)], [3, ['could not reach github.com', 'could not reach github.com']])
 
   setGithub(s => { s.mode = 'signed-out' })
   const unread = await work.report(period)

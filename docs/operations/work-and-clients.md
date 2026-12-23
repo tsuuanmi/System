@@ -411,8 +411,10 @@ only the writer's Account offering the capability, the Work fails and says so.
 a period. A Work is in the period by its admission time: at or after `since`, before `until`; without bounds,
 every Work the Host holds. A bound is a date alone (`2026-12-01`, the start of that day in UTC) or a date and a time
 that ends with `Z` or an offset (`2026-12-01T08:30:00+07:00`); a time without its zone is refused. It is computed when asked from the Work records and from the git host, which is
-read once for each pull request the period recorded (`gh` missing or signed out leaves each of them under
-`pullRequests.unknown` with the reason, and the rest of the report is given). It stores nothing.
+asked for one list of the pull requests of each repository the period recorded one in, its 1000 newest. A pull request
+the list does not hold, and every one of a repository whose list cannot be read (`gh` missing or signed out, the git
+host out of reach), is under `pullRequests.unknown` with the reason, and the rest of the report is given. It stores
+nothing.
 
 A pull request and the Works on it are one group: the Work that opened it and each repair that names that Work. A repair is counted when it names the Work that opened the pull request, whether or
 not its own commit reached the pull request: a repair that failed is still a repair Task of that pull request, in
