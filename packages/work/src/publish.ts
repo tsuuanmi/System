@@ -21,15 +21,17 @@ const message = (error: unknown) => error instanceof Error ? error.message : Str
 
 const gh = (args: string[]): Promise<string> => ghRun(['pr', ...args])
 
-async function ghRun(args: string[], input?: string): Promise<string> {
+/** With `limitMs`, a `gh` that has not answered by then is killed and the error says so. */
+async function ghRun(args: string[], input?: string, limitMs?: number): Promise<string> {
   try {
-    const call = run('gh', args, { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: 20_000, maxBuffer: 4 * 1024 * 1024 })
+    const call = run('gh', args, { env: { ...process.env, GH_PROMPT_DISABLED: '1' }, timeout: limitMs ?? 20_000, killSignal: limitMs === undefined ? 'SIGTERM' : 'SIGKILL', maxBuffer: 4 * 1024 * 1024 })
     // A `gh` that exits before it reads closes the pipe: the write then fails with EPIPE, and the exit status is the answer.
     call.child.stdin?.on('error', () => {})
     if (input !== undefined) call.child.stdin?.end(input)
     return (await call).stdout.trim()
   } catch (error) {
-    const failure = error as Error & { code?: string | number; stderr?: string }
+    const failure = error as Error & { code?: string | number; stderr?: string; signal?: string }
+    if (limitMs !== undefined && failure.signal === 'SIGKILL') throw new Error(`gh did not answer in ${limitMs / 1000} s`)
     throw new Error(failure.code === 'ENOENT' ? 'gh is not installed' : (failure.stderr || failure.message).trim())
   }
 }
@@ -213,6 +215,30 @@ export async function findPullRequest(repository: string, branch: string, base: 
 
 export async function readPullRequest(repository: string, number: number, comments = false): Promise<PullRequest> {
   return prSchema.parse(JSON.parse(await gh(['view', String(number), '--repo', repository, '--json', `${fields},mergedAt,closed${comments ? ",comments" : ""}`])))
+}
+
+/** A check run has `status` and `conclusion`; a commit status has `context` and `state`. */
+const checkSchema = z.object({ name: z.string().nullish(), workflowName: z.string().nullish(), context: z.string().nullish(), status: z.string().nullish(), conclusion: z.string().nullish(), state: z.string().nullish(), startedAt: z.string().nullish() })
+const openSchema = z.array(z.object({ number: z.number().int().positive(), title: z.string(), url: z.string(), isDraft: z.boolean(), statusCheckRollup: z.array(checkSchema).nullable() }))
+export interface OpenPullRequest { number: number; title: string; url: string; draft: boolean; checks: 'passed' | 'failing' | 'pending' | 'none' }
+
+/** What the checks of a head say together. Of a check that ran more than once, the run started last counts. */
+function checksOf(rollup: z.infer<typeof checkSchema>[]): OpenPullRequest['checks'] {
+  const latest = new Map<string, z.infer<typeof checkSchema>>()
+  for (const check of rollup) {
+    const name = `${check.workflowName ?? ''}/${check.name ?? check.context}`
+    if ((check.startedAt ?? '') >= (latest.get(name)?.startedAt ?? '')) latest.set(name, check)
+  }
+  const outcomes = [...latest.values()].map((check) => check.conclusion || check.state || 'PENDING')
+  if (outcomes.some((outcome) => ['FAILURE', 'ERROR', 'CANCELLED', 'TIMED_OUT', 'ACTION_REQUIRED', 'STARTUP_FAILURE'].includes(outcome))) return 'failing'
+  if (outcomes.some((outcome) => !['SUCCESS', 'NEUTRAL', 'SKIPPED'].includes(outcome))) return 'pending'
+  return outcomes.length === 0 ? 'none' : 'passed'
+}
+
+/** The newest 100 open pull requests of a repository, by one `gh` call that has 10 seconds. */
+export async function openPullRequests(repository: string): Promise<OpenPullRequest[]> {
+  const answer = await ghRun(['pr', 'list', '--repo', repository, '--state', 'open', '--limit', '100', '--json', 'number,title,url,isDraft,statusCheckRollup'], undefined, 10_000)
+  return openSchema.parse(JSON.parse(answer)).map(({ number, title, url, isDraft, statusCheckRollup }) => ({ number, title, url, draft: isDraft, checks: checksOf(statusCheckRollup ?? []) }))
 }
 
 async function withBody<T>(body: string, use: (file: string) => Promise<T>): Promise<T> {

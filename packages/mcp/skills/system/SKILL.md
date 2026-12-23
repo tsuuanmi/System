@@ -21,7 +21,8 @@ Host home other than `~/.system` has its own `current`. Each tool is also a comm
 Before anything else, read `HANDOFF.md`, `TODO.md`, `coordinator.md` and `memory.md` in
 `projects/<name>/` of the Host home (`~/.system`): the name the repository's `AGENTS.md` gives, else the one
 "Which directory" in the owner gives.
-Check what they say is in flight against `work_list` and the pull requests.
+Check what they say is in flight against `status`, one call that gives the running Works, the last ended ones and
+the open pull requests.
 
 Write them as the work moves: after each submitted Work, merge, release and answer of the operator, and before
 you stop. A session can end without warning.
@@ -30,6 +31,21 @@ If any of the four is missing (`memory.md` only for an approved repository), or 
 them, follow "Begin in a project" in the owner: it writes what is missing and keeps the rest.
 
 Owner: `docs/operations/coordinator-notes.md`.
+
+## When the operator asks how System is doing
+
+Call `status` first (`system status`): one answer has the Host and its release, what runs and what it waits for,
+what ended and why Works failed, the Accounts, the open pull requests and what waits for the operator. Tell them
+what needs them first. Three things to read right:
+
+- `omitted` above 0 means a list was cut. `work_list` and `work_show` give the rest.
+- `unknown` means System cannot tell. Say that, not that nothing is open or waits.
+- `signedOutSince` is what the last Attempts showed: an Account signed in again keeps it until an Attempt succeeds.
+
+`operator.asked` is the text under `## Asked of the operator` in each `HANDOFF.md`, so keep that heading there,
+also when nothing is asked.
+
+Owner: `packages/api/README.md`, "The status".
 
 ## 1. Can System take it?
 

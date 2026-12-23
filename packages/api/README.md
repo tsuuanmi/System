@@ -10,6 +10,7 @@ generated from this table, so the two always offer the same operations. Built on
 
 | Operation | Changes state | What it does |
 | --- | --- | --- |
+| `status` | No | How System is doing, in one compact answer: the Host and its release, what runs and what it waits for, what ended in the last `hours` (24 by default, at most 168) and why Works failed, the Accounts, the Schedules in trouble, the open pull requests, and what waits for the operator. See [the status](#the-status). |
 | `host.status` | No | Whether the Host is ready, the rows its Profile mounted, how many Works it holds, and its Schedules with next times, last Work status, retry flag, reason and optional trouble list, plus `settings.pendingRestart` for row edits awaiting a restart and `settings.reason` for a refused settings edit. |
 | `work.submit` | Yes | Admits a Work: `task` (an object matching its Workflow), `workflow` (`development` by default, or `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering`), `tier` (`economy`, `standard` or `frontier`), `reports` (how many reports a `research` asks for), `key`. Development requires `repository`, with optional `ref` (default `HEAD`); its receipt names the exact base. Investigate and engineering also require an approved `repository`, pin `ref` (default `HEAD`) and read its files, with the tree shown as `source` and no base in its receipt. Research asks several Accounts, preferably of different providers, for web reports and synthesizes the checked reports; attest checks a report given in its Task against its sources. Brainstorm, research, attest and sort refuse `repository` and `ref`, accept an optional approved workspace name as `project` for its Memory, and have no base in their receipts; a `research` Task with `round` needs that `project`, and the Host posts its result on the round's pull request. The same request again returns the same Work with `duplicate: true`: with a `key` always, without one only while the commit it pins has not moved. |
 | `work.show` | No | One Work by its ID: status, the tier it was submitted with, what it waits for, its steps and Attempts (including each change Attempt’s criterion `report`), its Project name when pinned, the candidate or text `result`, the Check result, the integration and the events. A prose Work has no repository, base, candidate or Check Verdict; an investigate Work shows the tree it reads as `source`; each Attempt names its text Artifact as `output`, and the last step's output is the Work's `result`, with `integration.state: none`. |
@@ -35,6 +36,7 @@ These rules hold for every operation, through either route.
 | | MCP | Command line |
 | --- | --- | --- |
 | Operation `work.show` | the tool `work_show` | `system work show` or `system work.show` |
+| Operation `status` | the tool `status` | `system status` |
 | Parameter `maxBytes` | the argument `maxBytes` | the flag `--maxBytes <value>` |
 
 The command line converts a value to a number when the schema says so, reads an
@@ -84,6 +86,31 @@ pages still to come, so list again from the start to see it. A `title` holds at
 most the first 200 characters, and is absent only when the Task cannot be read or
 parsed. In code, `everyWork` follows the pages for a
 caller that needs every Work.
+
+### The status
+
+`status` is what a Coordinator calls first when the operator asks how System is
+doing. Every list in it is `items` and `omitted`, the number left out.
+
+| Part | What it gives | Most items |
+| --- | --- | --- |
+| `host` | `ready`, the `release` (the commit of a release of the install, else the path the code runs from), `slots`, `unconfirmed` Attempts, rows `notMounted`, and the `settings` that wait for a restart or were refused. | 10 of each |
+| `running` | The running Works, oldest first, each with `waiting`. | 20 |
+| `ended` | Counts of the Works that ended since `since`: `submitted` by a Coordinator, and of `schedules` (their key starts with `schedule/`). `failures` groups those of both by class and reason, the largest group first; `<work>`, `<commit>` and `<time>` stand where two reasons differ only in those. `latest` holds the last ones a Coordinator submitted, with the pull request or the result's Artifact. | 10 groups with 3 Work IDs each; 10 latest |
+| `accounts` | The Accounts a Provider limits, those that need attention first: `state` and `until` as in `worker.list`, `used` (the percent of each quota window that has not reset) and `signedOutSince`. The built-in programs are not listed. | 30 |
+| `schedules` | How many there are, and those with a reason or trouble. | 10 |
+| `pullRequests` | For each repository a workspace names as its destination, the `open` pull requests with `checks` (`passed`, `failing`, `pending` or `none`), or `unknown` with the reason. | 5 repositories, 15 each |
+| `operator` | What waits for the operator: signed-out Accounts, refused `settings`, and `asked`, the text under `## Asked of the operator` in each Project's [`HANDOFF.md`](../../docs/operations/coordinator-notes.md#the-notes) with the time the file changed. Without that heading or file, `unknown` says that the notes do not tell. | 30 Accounts; 8 Projects, 1,500 characters each |
+
+- **`signedOutSince`** is the time of the first signed-out Attempt after the
+  Account's last successful one. The state `signed-out` of `worker.list` expires;
+  this stays until an Attempt succeeds, so it also stays for a while after the
+  operator signed in.
+- **The git host** is asked once for each repository, for its newest 100 open pull
+  requests, and has 10 seconds. A failure leaves every other part as it is.
+- **Texts** are cut: a title at 120 characters, a reason at 240. An email in one is
+  shown as `[email]`, and a busy Account by its name, not its login.
+- It stores nothing, and asks no Account and no website.
 
 ## What is here
 

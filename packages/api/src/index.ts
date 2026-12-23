@@ -218,7 +218,64 @@ const scheduleView = z.object({
   }).strict()).optional(),
 }).strict()
 
+/** A list of `status`: its first items, and how many it left out. */
+const cutList = <T extends z.ZodType>(item: T) => z.object({ items: z.array(item), omitted: count }).strict()
+const failureClass = z.enum(['criterion-not-met', 'check-failed', 'check-no-verdict', 'attempt-lost', 'no-worker', 'branch-not-made', 'other'])
+const endedCount = z.object({ succeeded: count, failed: count }).strict()
+
 export const operations = {
+  status: operation({
+    summary:
+      'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason, the Accounts, the Schedules in trouble, the open pull requests with their checks, and what waits for the operator. ' +
+      'signedOutSince of an Account is the time of its first signed-out Attempt after its last successful one: what the last Attempts showed, not a sign-in checked now, so it stays until an Attempt succeeds. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 characters each; unknown there means the notes do not tell, not that nothing waits. ' +
+      'Every list is cut, and omitted says how many it left out. The git host is asked once for each repository, for at most 10 seconds; nothing is stored and no Account is asked.',
+    read: true,
+    params: z.object({ hours: z.number().int().min(1).max(168).default(24).describe('How many hours back the ended Works go, at most 168.') }).strict(),
+    result: z.object({
+      at: z.iso.datetime(),
+      host: z.object({
+        ready: z.boolean(),
+        /** The commit of the release that runs, or the path of a checkout. */
+        release: z.string(),
+        slots: z.number().int().min(1),
+        /** Attempts of an earlier Host not confirmed stopped. */
+        unconfirmed: cutList(z.string()),
+        notMounted: cutList(z.string()),
+        settings: z.object({ pendingRestart: cutList(z.string()), reason: z.string().optional() }).strict(),
+      }).strict(),
+      /** Oldest first. */
+      running: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), admittedAt: z.string(), waiting: z.string().optional() }).strict()),
+      ended: z.object({
+        since: z.iso.datetime(),
+        /** Works a Coordinator submitted, and Works of Schedules. */
+        submitted: endedCount,
+        schedules: endedCount,
+        /** Failures of both, the largest group first. A reason has `<work>`, `<commit>` and `<time>` where Works differ only in those. */
+        failures: cutList(z.object({ class: failureClass, reason: z.string(), count, works: cutList(id) }).strict()),
+        /** The latest a Coordinator submitted. `result` is the Artifact of a text; `pullRequest` is a URL. */
+        latest: cutList(z.object({ id, title: z.string().optional(), workflow: z.string(), project: z.string().optional(), status: z.enum(['succeeded', 'failed']), endedAt: z.string(), pullRequest: z.string().optional(), result: id.optional() }).strict()),
+      }).strict(),
+      /** The Accounts a Provider limits, those that need attention first. `used` is the percent used of each quota window that has not reset. */
+      accounts: cutList(z.object({ account: z.string(), state: workerState, until: z.string().optional(), signedOutSince: z.string().optional(), used: z.record(z.string(), z.number()) }).strict()),
+      schedules: z.object({
+        total: count,
+        troubled: cutList(z.object({ name: z.string(), nextAt: z.string().optional(), reason: z.string().optional(), trouble: z.array(z.string()) }).strict()),
+      }).strict(),
+      /** One entry for each repository; `unknown` says why its pull requests are not given. */
+      pullRequests: cutList(z.object({
+        repository: z.string(),
+        open: cutList(z.object({ number: count, title: z.string(), url: z.string(), draft: z.boolean(), checks: z.enum(['passed', 'failing', 'pending', 'none']) }).strict()).optional(),
+        unknown: z.string().optional(),
+      }).strict()),
+      operator: z.object({
+        signedOut: cutList(z.object({ account: z.string(), since: z.string().optional() }).strict()),
+        /** Why an edit of the settings was refused. */
+        settings: z.string().optional(),
+        /** What the notes of each Project say was asked. `omitted` counts the characters cut from `text`. */
+        asked: cutList(z.object({ project: z.string(), changedAt: z.string().optional(), text: z.string().optional(), omitted: count.optional(), unknown: z.string().optional() }).strict()),
+      }).strict(),
+    }).strict(),
+  }),
   'host.status': operation({
     summary: 'Report whether the Host is ready, the directory its code runs from, the rows its Profile mounted, how many Works it holds, and the state of its Schedules.',
     read: true,
@@ -335,7 +392,7 @@ export const operations = {
         criteria: z.object({ declared: count, met: count, worksWithoutReport: count }).strict(),
         timeToMerge: z.object({ count, medianMs: z.number().optional(), longestMs: z.number().optional() }).strict(),
         failures: z.array(
-          z.object({ class: z.enum(['criterion-not-met', 'check-failed', 'check-no-verdict', 'attempt-lost', 'no-worker', 'branch-not-made', 'other']), works: z.array(id), reason: z.string().optional() }).strict(),
+          z.object({ class: failureClass, works: z.array(id), reason: z.string().optional() }).strict(),
         ),
         /** Each Worker that made an Attempt in a Work of the period, by its ref: Attempts by how they ended, the times it was unavailable by kind, and the median duration of those that report one. */
         workers: z.array(

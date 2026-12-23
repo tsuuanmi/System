@@ -36,6 +36,12 @@ Two files stand beside them:
   the operator that still holds, such as a refused workspace or Account, stays in
   `HANDOFF.md`.
 
+The Host reads one part of `HANDOFF.md`: [`status`](../../packages/api/README.md#the-status)
+shows a Coordinator the text under `## Asked of the operator`, up to 1,500
+characters, as what waits for the operator. Keep the heading as it is in the
+[template](#templates), also when nothing is asked, and put what is still open
+first. Without it `status` says that the notes do not tell.
+
 The rules for all of them:
 
 - **Replace a stale line** instead of adding beside it.
@@ -76,8 +82,8 @@ The Host home is `~/.system`. On a machine that keeps
 
 A repository that is not approved is no Project. A Work that changes or reads it
 is refused, and so is `--project` with its name, so no Worker gets a `memory.md`
-for it: write none. The other notes are kept in the same way, since the Host reads
-none of them. If the repository is approved later, give its row the directory's
+for it: write none. The other notes are kept in the same way, since no Work
+gets them. If the repository is approved later, give its row the directory's
 name; a `memory.md` there then reaches Workers.
 
 ## Templates
@@ -142,7 +148,7 @@ Repository: <its `origin` URL without any login, else the first path of `git wor
    all there, change nothing: continue from them.
 2. **Write each note that is missing** from the [templates](#templates), with what
    you verified in this session, and keep what is there. Leave out a section that
-   has nothing.
+   has nothing, except `## Asked of the operator`: write "- Nothing." there.
 3. **Point the sessions to them.** If the repository's `AGENTS.md` lacks these
    lines, add them, with its name in place of `<name>`. A repository may be public,
    so they hold nothing else.

@@ -23,6 +23,9 @@ import { destinationRepository, roundComment, findPullRequest, postReview, readP
 import { report as buildReport, opensPullRequest, type PullRequestState } from './report.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
+export { countingWindows } from './headroom.ts'
+export { destinationRepository, openPullRequests } from './publish.ts'
+export { failureClass } from './report.ts'
 export { reportsRefusal } from './workflows.ts'
 export type { Check, Checker, CheckRequest, CheckResult, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 
@@ -56,6 +59,14 @@ const configSchema = z
   .strict()
 export type Config = z.input<typeof configSchema>
 
+export interface Facts {
+  /** Every Work with its events, in no order; `title` reads the Task. */
+  works: { view: WorkView; events: readonly WorkEvent[]; title(): Promise<string | undefined> }[]
+  /** The Workers that spend an Account, with its login. A Worker without a login is a program. */
+  accounts: { ref: string; login: string }[]
+  projects: { name: string; path: string; pullRequest?: { remote: string; base: string } | undefined }[]
+}
+
 export interface WorkService extends Registry {
   /** Admit a Work, or find the one this request already admitted. */
   submit(params: Params<'work.submit'>): Promise<Receipt>
@@ -77,6 +88,8 @@ export interface WorkService extends Registry {
   workers(): Result<'worker.list'>['workers']
   /** The Accounts of the registered Workers that have an email, each website asked now. */
   accounts(): Promise<Result<'account.list'>['accounts']>
+  /** What the records, the Workers and the settings hold and no other method gives, for `status`. Nothing is asked. */
+  facts(): Facts
   counts(): { total: number; running: number }
   capacity(): { slots: number; unconfirmed: string[] }
   /** Stop starting moves, cancel every active Attempt, and wait until all their outcomes are recorded. */
@@ -1209,6 +1222,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       })
     },
     accounts: () => listAccounts(workers, stopping.signal),
+    facts() {
+      return {
+        works: [...table.entries()].map(([, record]) => {
+          const work = stateOf(record)
+          return { view: work.view, events: record.events, title: () => titleOf(work) }
+        }),
+        accounts: workers.flatMap(({ ref, login }) => (login === undefined ? [] : [{ ref, login }])),
+        projects: config.workspaces.map((workspace) => ({ name: projectName(workspace), path: workspace.path, pullRequest: workspace.pullRequest })),
+      }
+    },
     counts() {
       const counted = new Set(running().map(work => work.view.id))
       for (const id of publishing.keys()) counted.add(id)

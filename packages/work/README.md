@@ -14,7 +14,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
-| `src/publish.ts` | GitHub CLI lookup, draft publishing and repair comments, and the body made from Task and evidence. |
+| `src/publish.ts` | GitHub CLI lookup, the open pull requests of a repository for [`status`](../api/README.md#the-status), draft publishing and repair comments, and the body made from Task and evidence. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a client sees) and `nextMove` (events to what happens next). Both are pure. |
 | `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored; each Worker's Attempts are in `workers`; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |

@@ -44,8 +44,9 @@ const save = () => writeState(file, state)
 save()
 if (state.mode === 'signed-out') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
 if (state.mode === 'unreachable') fail('could not reach github.com')
+if (state.mode === 'hang') await new Promise(done => setTimeout(done, 300_000))
 if (command === 'list') {
-  process.stdout.write(JSON.stringify(state.prs.filter(pr => pr.headRefName === flag('--head') && ((flag('--state') ?? 'open') === 'all' || pr.state.toLowerCase() === (flag('--state') ?? 'open'))).map(pr => select({ ...pr, headRefOid: head(pr.headRefName).stdout.trim() || pr.headRefOid }))))
+  process.stdout.write(JSON.stringify(state.prs.filter(pr => (flag('--head') === undefined || pr.headRefName === flag('--head')) && ((flag('--state') ?? 'open') === 'all' || pr.state.toLowerCase() === (flag('--state') ?? 'open'))).slice(0, Number(flag('--limit') ?? 30)).map(pr => select({ statusCheckRollup: [], ...pr, headRefOid: head(pr.headRefName).stdout.trim() || pr.headRefOid }))))
 } else if (command === 'create') {
   if (state.mode === 'crash-create') { process.kill(process.ppid, 'SIGKILL'); process.exit(1) }
   if (state.mode === 'fail-create') fail('opening failed')
