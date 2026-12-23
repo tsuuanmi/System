@@ -40,7 +40,7 @@ export interface WorkerRequest {
   tier?: Tier
   /**
    * Aborted when the Attempt must stop: the Host is stopping. Aborted before `run` or while the command or website is
-   * answering, the result is `cancelled`, within a few seconds, and no process of the Attempt is left.
+   * answering, the result is `cancelled`, within 30 s, and no process of the Attempt is left.
    */
   signal: AbortSignal
 }
@@ -74,7 +74,20 @@ export interface WorkerResult {
   model?: string
 }
 
-/** The rules of this port that its types cannot state are held for every Worker by `tests/support/worker-contract.ts`. */
+/**
+ * The cases of `tests/support/worker-contract.ts` hold the following rules, which the types cannot state, for the Claude
+ * Code and Codex Workers and the five website Workers, on stand-ins of their commands and websites:
+ * - `run` resolves to a result, also when the command or website fails, refuses or is not there. It is then `failed`,
+ *   and for a refusal for want of quota `unavailable` is `quota`.
+ * - Every `failed` result has a `reason` that is not blank, and every result fits the schemas named on `WorkerResult`.
+ * - A successful text step has text; a successful change step has a report and a change on `base`.
+ * - A signal aborted before `run`, or while the command or website is answering, gives `cancelled`. The cases allow 30 s.
+ * - No process of the Attempt is alive when `run` answers, after success, failure or cancel.
+ * - The Worker has `settle`. It answers `true` with no process of the Attempt alive, also for the Attempt of a Host that
+ *   died, where the Worker starts processes.
+ * The citation and engineering Workers of `packages/verification` run under none of these cases, and the cases hold
+ * nothing of `secrets`, `quota` or `account`.
+ */
 export interface Worker {
   /** Names the Worker in records, for example `claude-code/1`; the part before the slash is its provider. */
   ref: string

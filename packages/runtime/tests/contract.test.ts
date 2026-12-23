@@ -2,7 +2,8 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { coversProfile, workerContract, type Answer, type Step, type Subject } from '../../work/tests/support/worker-contract.ts'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
@@ -73,5 +74,17 @@ for (const [row, { workers, plan, config }] of Object.entries(rows)) {
     },
   })
 }
+
+test('a Worker whose root cannot be made gives a failed result with a reason, not a rejection', async t => {
+  const { subprocess } = await bootTree(t, 'subprocess.yml')
+  const file = join(scratch(t), 'file')
+  writeFileSync(file, '')
+  for (const [row, { workers, config }] of Object.entries(rows)) await t.test(row, async t => {
+    const [worker] = workers(await config(t, 'succeeds', join(file, 'root')), { subprocess })
+    const result = await worker!.run(await makeRequest(makeRepo(t), { attempt: `contract-${randomUUID()}/a-1` }))
+    assert.equal(result.status, 'failed', result.reason)
+    assert.match(result.reason!, /ENOTDIR/)
+  })
+})
 
 coversProfile('@system/runtime', Object.keys(rows), ['@system/runtime', '@system/website'])

@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { z } from 'zod'
-import { inNamespace } from '@system/work/processes'
+import { ATTEMPT_ENV, inNamespace, settleAttempt } from '@system/work/processes'
 import { isNoReport, oneLine } from '../../answer.ts'
 import { WebsiteError } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
@@ -51,6 +51,7 @@ const row = websiteRow({
     settleSeconds: z.number().int().min(0).max(300).default(30),
   },
   turn: museTurn,
+  settle: settleAttempt,
 })
 export type MuseConfig = z.input<typeof row.schema>
 export const museWorkers = row.workers
@@ -68,7 +69,7 @@ const pushed = (event: Event) => {
   return Boolean(target) && target === (event.payload?.message_id || event.message_id)
 }
 
-async function museTurn(o: { credential: string; account: { command: string; waitSeconds: number; settleSeconds: number }; text: string; asksReport: boolean; signal: AbortSignal }, kept: Kept): Promise<void> {
+async function museTurn(o: { attempt: string; credential: string; account: { command: string; waitSeconds: number; settleSeconds: number }; text: string; asksReport: boolean; signal: AbortSignal }, kept: Kept): Promise<void> {
   const size = sentBytes(o.text)
   if (size > SEND_LIMIT) throw new WebsiteError(`the text is too long for Muse: ${size} bytes as muse-cli sends it (${Buffer.byteLength(o.text)} bytes of UTF-8), at most ${SEND_LIMIT}; nothing was sent`, 'too-long')
   // The login lives only in a home of this turn, readable by the Host's user alone, and goes with it.
@@ -76,7 +77,7 @@ async function museTurn(o: { credential: string; account: { command: string; wai
   try {
     await mkdir(join(home, '.config', 'muse-cli'), { recursive: true, mode: 0o700 })
     await writeFile(join(home, '.config', 'muse-cli', 'cookies.txt'), `${o.credential}\n`, { mode: 0o600 })
-    const env: Record<string, string> = { HOME: home, PATH: process.env.PATH ?? '/usr/bin:/bin', LANG: process.env.LANG ?? 'C.UTF-8', MUSE_NO_UPDATE_CHECK: '1' }
+    const env: Record<string, string> = { HOME: home, PATH: process.env.PATH ?? '/usr/bin:/bin', LANG: process.env.LANG ?? 'C.UTF-8', MUSE_NO_UPDATE_CHECK: '1', [ATTEMPT_ENV]: o.attempt }
     for (const [key, value] of Object.entries(process.env)) if (key.startsWith('MUSE_') && value !== undefined) env[key] = value
     const run = (args: string[], signal: AbortSignal) => new Promise<Ran>(resolve => {
       // An abort signals only the process started here, so the end of that one ends the command.
@@ -149,7 +150,12 @@ async function museTurn(o: { credential: string; account: { command: string; wai
           if (noReport) throw withoutReport()
           break
         }
-        await new Promise(resolve => setTimeout(resolve, pause))
+        await new Promise<void>(resolve => {
+          const done = () => { clearTimeout(timer); o.signal.removeEventListener('abort', done); resolve() }
+          const timer = setTimeout(done, pause)
+          o.signal.addEventListener('abort', done)
+        })
+        if (o.signal.aborted) throw new WebsiteError('cancelled; muse-cli was stopped')
       }
       kept.text = replyText(answer)
       kept.raw += `reply message: ${String(answer.payload?.message_id ?? answer.message_id ?? '')}\n`

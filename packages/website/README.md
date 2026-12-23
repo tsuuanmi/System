@@ -400,7 +400,7 @@ process and takes none of its code. Installing it is in the
 
 A turn makes a home of its own in the system's temporary directory, writes the
 credential there as `~/.config/muse-cli/cookies.txt` (mode 600), and runs
-`muse-cli`, in a [process namespace](../runtime/README.md#the-process-namespace) that ends with the turn or the Host, with that `HOME`, `PATH`, `LANG` and the `MUSE_*` variables only:
+`muse-cli`, in a [process namespace](../runtime/README.md#the-process-namespace) that ends with the turn or the Host, with that `HOME`, `PATH`, `LANG`, the `MUSE_*` variables and the Attempt's mark `SYSTEM_ATTEMPT` only:
 `session-start` opens a side chat, `send <text> --thread <id> --wait <waitSeconds>`
 sends the step's text once and returns the first finished reply,
 `history --thread <id> --limit 20 --raw` is then read, every 5 seconds (or every `settleSeconds`
@@ -445,7 +445,8 @@ run. Each hands the step to another Worker that offers it, such as a
 [stand-by](../work/README.md#routing); the text is never sent to Muse again. A request
 refused for itself is a plain failure and ends the Work: arguments the command does not take (`usage:`) and a
 gateway 4xx other than 401, 403, 408, 409 and 429. So is output that cannot be read.
-Cancelling the Attempt stops the command. Muse acts on whatever apps
+Cancelling the Attempt stops the command, or the pause between two reads. The row's `settle` ends what still carries
+the Attempt's mark, and answers `true` only when no such process is left. Muse acts on whatever apps
 the Account has connected, so an Account for System has none.
 
 muse-cli sends a text as one encrypted message of at most 65,535 bytes, its envelope

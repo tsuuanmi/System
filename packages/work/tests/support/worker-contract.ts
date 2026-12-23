@@ -11,7 +11,6 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
-import { setTimeout as delay } from 'node:timers/promises'
 import { pathToFileURL } from 'node:url'
 import { gitTree, quota, unavailable, usage, workerReport } from '@system/api'
 import { parse } from 'yaml'
@@ -63,9 +62,8 @@ function processes({ request, command }: Subject): number[] {
   })
 }
 
-/** Processes that are ending get a moment; one of a stand-in that hangs never ends by itself in that time. */
-async function assertNoProcess(subject: Subject): Promise<void> {
-  for (const deadline = Date.now() + 10_000; processes(subject).length > 0 && Date.now() < deadline;) await delay(50)
+/** Looks at once: the Worker answers only after its processes have ended, so none gets a moment after the answer. */
+function assertNoProcess(subject: Subject): void {
   assert.deepEqual(processes(subject), [], 'no process of the Attempt is left')
 }
 
@@ -86,9 +84,10 @@ async function within<T>(promise: Promise<T>, what: string): Promise<T> {
   }
 }
 
-/** Every result fits the schemas of `packages/api`, whatever its status. */
+/** Every result fits the schemas of `packages/api`, whatever its status, and a failed one says why. */
 function fits(result: WorkerResult): WorkerResult {
   assert.ok(['succeeded', 'failed', 'cancelled'].includes(result.status), `status ${result.status}`)
+  if (result.status === 'failed') assert.ok(result.reason?.trim(), 'a failed result has a reason')
   for (const [name, schema] of Object.entries({ report: workerReport, usage, quota, unavailable, change: gitTree })) {
     const value = result[name as keyof WorkerResult]
     if (value === undefined) continue
@@ -116,7 +115,7 @@ export function workerContract(row: string, contract: Contract): void {
         assert.equal(result.change?.parent, subject.request.base!.commit, 'the change is on the base')
         assert.ok(result.report, 'a successful change step has a report')
       }
-      await assertNoProcess(subject)
+      assertNoProcess(subject)
     }
   })
 
@@ -126,7 +125,7 @@ export function workerContract(row: string, contract: Contract): void {
       const result = await run(subject)
       assert.equal(result.status, 'failed', result.reason)
       if (answer === 'quota') assert.equal(result.unavailable, 'quota', result.reason)
-      await assertNoProcess(subject)
+      assertNoProcess(subject)
     })
   })
 
@@ -136,7 +135,7 @@ export function workerContract(row: string, contract: Contract): void {
       t.after(() => end(subject))
       const result = await within(run(subject, AbortSignal.abort()), 'the cancelled Attempt')
       assert.equal(result.status, 'cancelled', result.reason)
-      await assertNoProcess(subject)
+      assertNoProcess(subject)
     }
   })
 
@@ -154,7 +153,7 @@ export function workerContract(row: string, contract: Contract): void {
     stop.abort()
     const result = await within(running, 'the cancelled Attempt')
     assert.equal(result.status, 'cancelled', result.reason)
-    await assertNoProcess(subject)
+    assertNoProcess(subject)
   })
 
   test(`${row}: settle answers true only when no process of an Attempt is left, also of one a dead Host left`, BOUND, async t => {
@@ -175,7 +174,7 @@ export function workerContract(row: string, contract: Contract): void {
       await exited
     }
     assert.equal(await worker.settle(request.attempt), true)
-    await assertNoProcess(subject)
+    assertNoProcess(subject)
   })
 }
 

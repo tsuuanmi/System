@@ -25,6 +25,8 @@ export interface Kept {
 }
 
 export interface Turn<Account> {
+  /** The Attempt's ID, the mark of any process the turn starts. */
+  attempt: string
   http: typeof fetch
   /** The Account's credential: a Cookie header or a token, as the row names it. */
   credential: string
@@ -50,6 +52,8 @@ export interface RowSpec<Shape extends z.ZodRawShape> {
   /** Account fields beyond those every row has. */
   account?: Shape
   turn(turn: Turn<z.infer<z.ZodObject<Shape>>>, kept: Kept): Promise<void>
+  /** `settle` of a row whose turn starts processes; a row without starts none, so none is ever left. */
+  settle?: Worker['settle']
   /** Reads which email the credential is signed in as, without a turn; absent when the website does not say. */
   email?(login: Pick<Turn<z.infer<z.ZodObject<Shape>>>, 'http' | 'credential' | 'account' | 'signal'>): Promise<string | undefined>
 }
@@ -106,7 +110,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
           ...(spec.email === undefined ? {} : { ask: (signal: AbortSignal) => ask(account, deps.fetch ?? fetch, read, signal) }),
         },
         ...(account.standby === undefined ? {} : { standby: account.standby }),
-        settle: async () => true,
+        settle: spec.settle ?? (async () => true),
         secrets: () => accountSecrets(read),
         async run(request): Promise<WorkerResult> {
           if (request.produces !== 'text' || request.base !== undefined)
@@ -127,7 +131,7 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
             if (!value) return { status: 'failed', reason: `the Account has no website ${credentialKind} credential; a person must sign in again`, unavailable: 'signed-out' }
             credential = value
             text = redact(text)
-            await spec.turn({ http: deps.fetch ?? fetch, credential, account: account as never, mode, text, asksReport: asksReport(request), signal }, kept)
+            await spec.turn({ attempt: request.attempt, http: deps.fetch ?? fetch, credential, account: account as never, mode, text, asksReport: asksReport(request), signal }, kept)
             if (!kept.text.trim()) throw noAnswer('the website completed the turn without text')
             return { ...record(), status: 'succeeded', text: redact(kept.text) }
           } catch (error) {

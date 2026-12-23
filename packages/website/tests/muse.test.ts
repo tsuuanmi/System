@@ -4,7 +4,9 @@
  * the side chat deleted whatever the end, the login in a private home that is removed, and the error classes.
  */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -76,7 +78,8 @@ test('a turn sends once in a side chat of its own, deletes it, sees no process o
   assert.equal(send.cookie.mode, '600')
   // On macOS the shell and the system add their own, none of them from the Host.
   const added = process.platform === 'darwin' ? ['SHLVL', '_', '__CF_USER_TEXT_ENCODING'] : []
-  assert.deepEqual(send.env.filter((name: string) => !['HOME', 'PATH', 'LANG', 'PWD', ...added].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
+  assert.deepEqual(send.env.filter((name: string) => !['HOME', 'PATH', 'LANG', 'PWD', 'SYSTEM_ATTEMPT', ...added].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
+  assert.ok(send.env.includes('SYSTEM_ATTEMPT'), 'muse-cli carries the mark of its Attempt')
   assert.ok(send.env.includes('MUSE_OF_THE_HOST'), 'a MUSE_ variable of the Host reaches muse-cli')
   assert.deepEqual(seen.map(call => call.processes), [2, 2, 2, 2], 'muse-cli sees itself and the first process of its namespace')
   assert.equal(existsSync(send.home), false, 'the private home is removed after the turn')
@@ -262,6 +265,34 @@ test('cancelling the Attempt stops muse-cli and still deletes the side chat', { 
   assert.equal(sending(), false, 'no process of the send is left')
   // A send that ended by itself says so here.
   assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'session-delete'], 'the cancel ended the send')
+})
+
+test('settle ends a process that carries the mark of the Attempt before it answers true', { timeout: 300_000 }, async t => {
+  const attempt = `muse-settle-${randomUUID()}/a-1`
+  const left = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 300_000)'], { env: { SYSTEM_ATTEMPT: attempt }, stdio: 'ignore' })
+  t.after(() => { left.kill('SIGKILL') })
+  await once(left, 'spawn')
+  const { worker } = setup(t, 'ok')
+  assert.equal(await worker.settle!(attempt), true)
+  // A process that has ended and is not yet reaped has no environment to read.
+  let environment = ''
+  try { environment = readFileSync(`/proc/${left.pid}/environ`, 'utf8') } catch {}
+  assert.equal(environment, '', 'the marked process is still alive')
+})
+
+test('a cancel in the pause between two readings of the history ends the pause', { timeout: 60_000 }, async t => {
+  const controller = new AbortController()
+  const real = globalThis.setTimeout
+  // While there is no report the pause is 30 s. Here it never passes by itself, and the cancel comes once it has begun.
+  t.mock.method(globalThis, 'setTimeout', ((done: () => void, ms: number) => {
+    if (ms !== 30_000) return real(done, ms)
+    setImmediate(() => controller.abort())
+    return real(() => {}, 0)
+  }) as unknown as typeof setTimeout)
+  const { worker, calls } = setup(t, 'says', {}, { text: 'Next I check the late cases.' })
+  const result = await worker.run(request({ ...quoting, signal: controller.signal }))
+  assert.equal(result.status, 'cancelled', result.reason)
+  assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'history', 'session-delete'])
 })
 
 test('a side chat still finishing its reply is deleted once muse.ai allows it', { timeout: 300_000 }, async t => {

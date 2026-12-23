@@ -738,7 +738,15 @@ request publishing and one comment of a review or of a research round.
 factory that builds it on a stand-in of its command or website, for each way of answering the cases ask for. A Worker
 that starts processes also names a script that runs its Attempt in a Host of its own. A new package adds such a file,
 calls `coversProfile`, and is added to the packages every call lists; until then a Worker row of the Profile that no
-file covers fails them. The rules the cases hold are stated on the port in [`src/ports.ts`](src/ports.ts).
+file covers fails them.
+
+The cases run the Claude Code and Codex Workers and the five website Workers, and hold what the port in
+[`src/ports.ts`](src/ports.ts) lists: a result and never a rejection, `failed` with a reason where the command or website
+fails, refuses or is not there (`unavailable: quota` for want of quota); a result that fits its schemas; the text, or the
+report and change, of a successful step; `cancelled` within 30 s of an abort before or during the answer; no process of
+the Attempt alive when `run` answers; and a `settle` that answers `true` with none alive, also after the Attempt's Host
+died. The citation and engineering Workers of [`packages/verification`](../verification/README.md) run under none of
+them, and no case here holds anything of `secrets`, `quota` or `account`.
 
 `node --test "packages/work/tests/*.test.ts"`: the controller with stand-in ports
 on real storage and real git, the record's moves alone, and the report over records written by hand. The whole path with the
