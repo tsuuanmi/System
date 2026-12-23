@@ -27,7 +27,7 @@ import { plistText, unitText } from '../src/unit.ts'
 const NAME = 'host'
 const USAGE = `usage: host check    boot the Profile, print the state of every row as JSON, and exit
        host serve    boot the Profile and answer clients until stopped (SIGTERM or SIGINT)
-       host unit     print the systemd user unit that runs serve from this checkout or install, and exit
+       host unit     print the ${process.platform === 'darwin' ? 'launchd property list' : 'systemd user unit'} that runs serve from this checkout or install, and exit
        host update [--to <rev>]
                      install a release (origin/main, or <rev>) in the Host home and switch the Host to it
        host backup [--to <directory>] [--keep <n>]
@@ -71,6 +71,11 @@ if (!shaped || (command !== 'check' && command !== 'serve' && command !== 'unit'
   process.exit(2)
 }
 if (command === 'unit') {
+  // Under `sudo`, say: the list would name root, and the Host and its Workers would run as root.
+  if (process.platform === 'darwin' && process.geteuid?.() === 0) {
+    process.stderr.write('host unit: run as root, this would print a property list that runs the Host and its Workers as root; run it as the user the Host is for, without sudo\n')
+    process.exit(2)
+  }
   const canonical = hostHome()
   // A home that does not exist yet holds no release.
   const real = (() => { try { return realpathSync(canonical) } catch { return canonical } })()

@@ -16,6 +16,8 @@ export interface Service {
   restart(): Promise<boolean>
   /** Why an update that got `said` for an answer changes nothing. */
   cannotAsk(said: string): string
+  /** What is told when an update got `said` for an answer after it switched; a service without it tells only that the Host does not answer. */
+  lost?(said: string): string
 }
 
 /** What a service is reached through. */
@@ -55,6 +57,7 @@ const EXIT_LIMIT_MS = 30_000
  * job's process, which is the user's own, and launchd starts it again because the job has `KeepAlive`.
  */
 function launchd({ capture, signal, sleep }: Given): Service {
+  const unasked = (said: string) => `launchd could not be asked which process the job system-host runs (launchctl said: ${said})`
   // `launchctl print` is not an interface Apple promises: only its pid line is read, and no answer is never "no process".
   async function main(): Promise<Main> {
     const print = await capture('launchctl', ['print', 'system/system-host'])
@@ -90,6 +93,7 @@ function launchd({ capture, signal, sleep }: Given): Service {
       if (!('pid' in now)) return true
       return (await end(now.pid, 'SIGTERM')) || (await end(now.pid, 'SIGKILL'))
     },
-    cannotAsk: (said) => `launchd could not be asked which process the job system-host runs (launchctl said: ${said}); nothing was changed. Load the property list that \`system unit\` prints, or stop the Host, and run the update again`,
+    lost: (said) => `${unasked(said)}, so it is not known which process runs`,
+    cannotAsk: (said) => `${unasked(said)}; nothing was changed. Load the property list that \`system unit\` prints, or stop the Host, and run the update again`,
   }
 }

@@ -194,10 +194,15 @@ async function runsHost(service: Service, status: Status): Promise<boolean> {
   return main.pid > 0 && status.pid === main.pid
 }
 
+/** True when the Host is up; `unknown`, with what was said, when the wait ran out and the last ask of the service got no answer. */
+type Came = boolean | { unknown: string }
+
 /** Wait until the Host of the service is ready on `root`; false as soon as the service runs nothing or runs another root, or after the limit. An unknown answer asks again. */
-async function ready(service: Service, home: string, root: string, wait: Sleep): Promise<boolean> {
+async function ready(service: Service, home: string, root: string, wait: Sleep): Promise<Came> {
+  let came: Came = false
   for (let waited = 0; waited < VERIFY_LIMIT_MS; waited += 500) {
     const main = await service.main()
+    came = 'unknown' in main ? main : false
     if ('pid' in main) {
       if (main.pid === 0) return false
       const status = await ask(home, 2000)
@@ -205,10 +210,10 @@ async function ready(service: Service, home: string, root: string, wait: Sleep):
     }
     await wait(500)
   }
-  return false
+  return came
 }
 
-async function restart(service: Service, home: string, root: string, wait: Sleep): Promise<boolean> {
+async function restart(service: Service, home: string, root: string, wait: Sleep): Promise<Came> {
   return (await service.restart()) && (await ready(service, home, root, wait))
 }
 
@@ -313,11 +318,15 @@ async function run(service: Service, wait: Sleep, home: string, root: string, to
     }
     if (status) {
       point(home, commit)
-      if (!(await restart(service, home, realRelease, wait))) {
+      const came = await restart(service, home, realRelease, wait)
+      if (came !== true) {
         if (previous) point(home, previous)
         else rmSync(link, { force: true })
-        const back = previous ? await restart(service, home, realpathSync(join(home, 'releases', previous)), wait) : false
-        throw new UpdateFailed(`the Host did not come up on ${commit}; the update is back on ${previous ?? 'nothing'}, and current names ${previous ?? 'nothing'} and the Host ${back ? 'answers' : 'does not answer'} on it`)
+        const back = previous ? await restart(service, home, realpathSync(join(home, 'releases', previous)), wait) : came
+        const on = previous ?? 'nothing'
+        const lost = typeof back === 'object' ? service.lost?.(back.unknown) : undefined
+        if (lost) throw new UpdateFailed(`the Host could not be confirmed on ${commit}; the update is back on ${on}, and current names ${on}; ${lost}`)
+        throw new UpdateFailed(`the Host did not come up on ${commit}; the update is back on ${on}, and current names ${on} and the Host ${back === true ? 'answers' : 'does not answer'} on it`)
       }
       restarted = true
     }

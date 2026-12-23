@@ -65,7 +65,7 @@ pnpm host scratch --accounts <ref>[,<ref>...] [--works <n>]    # serve this code
 | --- | --- |
 | 0 | `check`: ready. `serve` and `scratch`: stopped cleanly after a signal. `update` and `backup`: done. |
 | 1 | `check`: a row did not mount, so the Host is not ready; `serve` does not start. `update`: the update failed and `current` names what it named before, except when only the launcher could not be written: the message then names the new release. `scratch`: an Account is not in the settings, or the Host did not start. `backup`: no copy was made, and every older one stays. |
-| 2 | Usage. |
+| 2 | Usage. `unit` on macOS: it was run [as root](#under-launchd-on-macos). |
 | 3 | `serve`: a Host is already running on this home; ask it instead: `pnpm system host status`. `update`: another update is running on this home. `backup`: another backup of this home, or into this destination, is running. |
 
 `unit` prints a systemd user unit that runs `host serve`, with the Node it was run
@@ -252,14 +252,25 @@ installs anything or asks for root.
 
 `host unit` prints a LaunchDaemon for `/Library/LaunchDaemons`, because a
 LaunchAgent starts only when the person logs in. Its `Label` is `system-host`,
-its `UserName` is who ran the command, its `PATH` and `SYSTEM_HOME` are those of
+its `UserName` is who ran the command (run as root, with `sudo` for one, it
+prints nothing and exits 2, so run it as the user the Host is for), its `PATH` and `SYSTEM_HOME` are those of
 the unit, and it has `RunAtLoad`, `KeepAlive`, `ExitTimeOut` 30 and
 `ThrottleInterval` 5. Output goes to `logs/host.out.log` and `logs/host.err.log`
 in the Host home; make the `logs` directory before the job is loaded.
 
+launchd loads the job from `/Library/LaunchDaemons/system-host.plist`, owned by
+`root:wheel` with mode `0644`. Only the last two commands need root:
+
+```sh
+mkdir -p ~/.system/logs
+pnpm --silent host unit > system-host.plist
+sudo install -o root -g wheel -m 0644 system-host.plist /Library/LaunchDaemons/system-host.plist
+sudo launchctl bootstrap system /Library/LaunchDaemons/system-host.plist
+```
+
 | Step of `update` | Under launchd |
 | --- | --- |
-| Main process | `launchctl print system/system-host`, of which only the `pid = <n>` line is read; Apple does not promise that output. When the command fails or prints no such line, the answer is unknown, never "no process": the update exits 1 before it waits or switches, changes nothing and quotes what `launchctl` said. So an update of a Host that runs from a release needs the job loaded and running. |
+| Main process | `launchctl print system/system-host`, of which only the `pid = <n>` line is read; Apple does not promise that output. When the command fails or prints no such line, the answer is unknown, never "no process": the update exits 1 before it waits or switches, changes nothing and quotes what `launchctl` said. So an update of a Host that runs from a release needs the job loaded and running. After the switch, an unknown answer is asked again; when it is still unknown at the end of the wait that follows going back, the update exits 1 with `current` on the release it went back to, quotes what `launchctl` said and says that it is not known which process runs. |
 | Restart | No root, so no `launchctl` restart: the update sends SIGTERM to the Host, a process of its own user, waits for it to end (SIGKILL after 30 s), and launchd starts it again because of `KeepAlive`. |
 | A release that exits at start | launchd shows no main process between its tries, so the update gives up after the 60 s and then goes back. |
 

@@ -424,7 +424,7 @@ test('under launchd an update ends the Host for launchd to start the new release
   assert.equal(existsSync(join(s.home, 'systemctl.log')), false)
 })
 
-test('an update that launchd gives no pid line changes nothing and says what launchctl said', { timeout: 300_000 }, async (t) => {
+test('an update that launchd gives no pid line says what launchctl said, and claims nothing about the Host', { timeout: 300_000 }, async (t) => {
   const s = site(t)
   assert.equal((await update(s).done).status, 0)
   const hostPid = await startHost(s, true)
@@ -439,6 +439,15 @@ test('an update that launchd gives no pid line changes nothing and says what lau
     assert.equal((await ask(s.home)).pid, hostPid, 'the Host was not ended')
     rmSync(join(s.home, fault))
   }
+
+  // Answered before the switch and not after it: the same Host still serves, and what launchctl said is all there is to tell.
+  writeFileSync(join(s.home, 'unload-at-switch'), current(s.home))
+  const run = await launchdUpdate(s)
+  assert.equal(run.status, 1, run.stderr)
+  assert.match(run.stderr, /launchctl said: Could not find service "system-host".*it is not known which process runs/)
+  assert.doesNotMatch(run.stderr, /does not answer/)
+  assert.equal(current(s.home), `releases/${s.first}`)
+  assert.equal((await ask(s.home)).pid, hostPid, 'the Host was not ended')
 })
 
 test('a root under <home>/releases is a release of the home, and a unit from one serves current', () => {
