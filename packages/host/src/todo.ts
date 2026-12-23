@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { todoFields, type Result } from '@system/api'
 import type { Facts, PullRequestState } from '@system/work'
-import { parse } from 'yaml'
+import { parse, type YAMLParseError } from 'yaml'
 import { z } from 'zod'
 
 type Work = Facts['works'][number]
@@ -43,7 +43,9 @@ export function parseList(whole: string): { items: Item[] } | { unknown: string 
   try {
     value = parse(whole)
   } catch (error) {
-    return { unknown: `TODO.yml is not YAML: ${(error as Error).message}` }
+    // The parser's own message quotes the broken line.
+    const { code, linePos } = error as YAMLParseError
+    return { unknown: `TODO.yml is not YAML: ${code}${linePos ? ` at line ${linePos[0].line}, column ${linePos[0].col}` : ''}` }
   }
   const read = listSchema.safeParse(value)
   if (read.success) return read.data

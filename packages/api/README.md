@@ -133,8 +133,9 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   signed out after the last one that succeeded; a probe succeeds when it gives a
   reading. The state `signed-out` of `worker.list` expires; this stays until one
   succeeds, so it also stays for a while after the operator signed in. What a probe
-  found is only in the memory of the Host: a restart loses it, and the Account is
-  named again once a probe or an Attempt finds it signed out.
+  found is only in the memory of the Host: a restart loses it. An Account a probe
+  found signed out is then named once a probe or an Attempt finds it so again, and one
+  that only a probe found signed in again is named until an Attempt succeeds.
 - **The git host** is asked once for each repository, for its newest 101 open pull
   requests, and at the same time once for the state of the pull requests that items
   of `todo` have, if any. Each call has 10 seconds. With 101 more may be open:
@@ -146,7 +147,7 @@ without a file, or `unknown` with the path of what is wrong in it; `unknown` bes
   `failures` has the longer one; `because` at 150, `id` and `when` of an item at 40. An email in one is shown as `[email]`, and a busy
   Account by its name, not its login.
 - **The size.** These bounds keep the answer, as the command line prints it, under
-  48 KB with every list full of long Vietnamese texts, one reason for each Schedule
+  60 KB with every list full of long Vietnamese texts, one reason for each Schedule
   and 14 Accounts signed out (`packages/host/tests/status.test.ts`).
 - It stores nothing, and asks no Account and no website.
 
@@ -180,7 +181,7 @@ those of the file. They submit, stop and publish no Work.
 | File | What it is |
 | --- | --- |
 | `src/index.ts` | The schemas, the `operations` table, `perform(handlers, name, params, signal?)`, which validates the parameters before the handler runs and the result after, and what both routes and their callers share: `errorLine` and `everyWork`. It names no transport. |
-| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A handler’s abort signal ends when its connection closes or the server stops. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
+| `src/socket.ts` | The local transport: JSON-RPC 2.0 over a Unix socket, `host.sock` in the Host home, one JSON object per line. A handler’s abort signal ends when its connection closes or the server stops. An error that cannot be sent as a reply is written to the Host's stderr and closes that connection. `serve` is the Host's side; `call` (typed) and `request` are the client's. |
 
 In code an error is an `ApiError` with one of the [codes](#errors); the transport
 raises `not_connected` and `not_answering`.

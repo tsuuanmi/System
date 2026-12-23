@@ -202,9 +202,8 @@ async function gitHostOf(destinations: Awaited<ReturnType<typeof destinationsOf>
   const lookup: Lookup = ({ repository, number }) => {
     const host = read.get(repository)
     if (host === undefined) return { unknown: `the pull requests of ${repository} were not read` }
-    const { open, states } = host
-    if (!('unknown' in states)) return states.get(number) ?? { unknown: `${repository} has no pull request #${number}` }
-    return !('unknown' in open) && open.read.some((one) => one.number === number) ? { state: 'open' } : states
+    const { states } = host
+    return 'unknown' in states ? states : states.get(number) ?? { unknown: `${repository} has no pull request #${number}` }
   }
   return {
     pullRequests, lookup,

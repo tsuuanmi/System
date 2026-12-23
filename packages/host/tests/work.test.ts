@@ -351,6 +351,12 @@ test('a home has one Host: a second one does not start, and SIGTERM stops the fi
   assert.equal(await exited(first), 0)
   await assert.rejects(call(socketPath(home), 'host.status', {}), (error: unknown) => error instanceof ApiError && error.code === 'not_connected')
   assert.equal(host(home, 'check').status, 0)
+  // A signal sent in the very write of the line that says it listens stops it in order too.
+  for (const signal of ['SIGTERM', 'SIGINT']) {
+    const atOnce = `data:text/javascript,const write = process.stdout.write.bind(process.stdout); process.stdout.write = (chunk, ...rest) => { const done = write(chunk, ...rest); if (String(chunk).startsWith('{"listening"')) process.kill(process.pid, '${signal}'); return done }`
+    const run = spawnSync(process.execPath, ['--import', atOnce, launcher, 'serve'], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
+    assert.deepEqual([run.status, run.signal], [0, null], `${signal}: ${run.stderr}`)
+  }
 })
 
 test('host scratch serves only the Accounts named, on a home and a repository of its own, admits the Works allowed and leaves nothing behind', { timeout: 300_000 }, async (t) => {

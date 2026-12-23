@@ -9,16 +9,15 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { describe, test, type TestContext } from 'node:test'
 import type { WorkView } from '@system/api'
 import { workIdOf } from '@system/work'
-import { exercise, lostOrTwice } from '../bin/faults.ts'
+import { exercise, lostOrTwice, unsupported } from '../bin/faults.ts'
 
 const command = resolve(import.meta.dirname, '../bin/faults.ts')
 /** An empty HOME and a private TMPDIR, as the case's commands get them. */
 function site(t: TestContext) {
-  // The default temporary directory of macOS leaves no room for a socket path under it.
-  const directory = realpathSync(mkdtempSync(join(process.platform === 'darwin' ? '/tmp' : tmpdir(), 'system-ft-')))
+  const directory = realpathSync(mkdtempSync(join(tmpdir(), 'system-ft-')))
   t.after(() => {
-    // What a failing test found left is this test's own to end.
-    for (const { pid } of processes(join(directory, 'tmp'))) try { process.kill(pid, 'SIGKILL') } catch { /* It ended by itself. */ }
+    // What a failing test found left is this test's own to end. Where the command refuses, it started nothing.
+    if (!unsupported) for (const { pid } of processes(join(directory, 'tmp'))) try { process.kill(pid, 'SIGKILL') } catch { /* It ended by itself. */ }
     rmSync(directory, { recursive: true, force: true })
   })
   const [home, temporary] = [join(directory, 'home'), join(directory, 'tmp')]
@@ -60,7 +59,7 @@ registerHooks({ load(url, context, next) {
 
 // Each test waits for Hosts of its own, so they run side by side.
 describe('the faults command', { concurrency: 10 }, () => {
-  test('kills, fails and starves scratch Hosts, gives both limits a value with its source and leaves nothing behind', { timeout: 600_000 }, async t => {
+  test('kills, fails and starves scratch Hosts, gives both limits a value with its source and leaves nothing behind', { timeout: 600_000, skip: unsupported }, async t => {
     const { home, temporary, env } = site(t)
     const run = await start(t, env).ended
     assert.equal(run.status, 0, run.stderr)
@@ -96,7 +95,7 @@ describe('the faults command', { concurrency: 10 }, () => {
       source: /^at least, because a fault was not measured \(the Host kill: not seen within 5 s: the end of Work .* of 1 scratch Hosts .*1 whose Work did not end/,
       recovery: /^at least, because a fault was not measured \(the Host kill: not seen .*longest of 1 kills/,
       options: { next: wrong('/work/src/index.ts', 'if (stopped === true && !stopping.signal.aborted)', 'if (false)'), endMs: 5_000 } },
-  ]) test(`lost-or-twice counts a Host that ${name}`, { timeout: 600_000 }, async t => {
+  ]) test(`lost-or-twice counts a Host that ${name}`, { timeout: 600_000, skip: unsupported }, async t => {
     const { temporary } = site(t)
     const limits = await exercise({ under: temporary, ...options })
     const count = limits['lost-or-twice']
@@ -111,7 +110,7 @@ describe('the faults command', { concurrency: 10 }, () => {
   for (const { name, code } of [
     { name: 'is not ready', code: 'await new Promise(done => setTimeout(done, 6e5))' },
     { name: 'ends by itself at every start', code: 'process.exit(1)' },
-  ]) test(`a Host that ${name} until the waiting ends gives recovery the seconds waited`, { timeout: 300_000 }, async t => {
+  ]) test(`a Host that ${name} until the waiting ends gives recovery the seconds waited`, { timeout: 300_000, skip: unsupported }, async t => {
     const { temporary } = site(t)
     const from = performance.now()
     const { recovery, 'lost-or-twice': count } = await exercise({ under: temporary, readyMs: 5_000, next: ['--import', `data:text/javascript,${code}`] })
@@ -126,7 +125,7 @@ describe('the faults command', { concurrency: 10 }, () => {
     { name: 'when no Work ran', options: { running: { mode: 'text', text: 'Too early.' } }, why: /Work w-\w+ was not running when the Host was to be killed/ },
     { name: 'when the first admission was not pending', options: { first: [] }, why: /the admission of Work w-\w+ was not pending when the Host was to be killed/ },
     { name: 'under a TMPDIR too long for a socket', options: { deep: 'x'.repeat(67) }, why: /TMPDIR is too long: the socket path .* is too long for a Unix socket/ },
-  ] as { name: string; options: { deep?: string } & Parameters<typeof exercise>[0]; why: RegExp }[]) test(`a Host kill ${name} gives unknown with the reason, never a value, and leaves nothing behind`, { timeout: 300_000 }, async t => {
+  ] as { name: string; options: { deep?: string } & Parameters<typeof exercise>[0]; why: RegExp }[]) test(`a Host kill ${name} gives unknown with the reason, never a value, and leaves nothing behind`, { timeout: 300_000, skip: unsupported }, async t => {
     const { temporary } = site(t)
     const { deep = '', ...rest } = options
     const under = join(temporary, deep)
@@ -138,7 +137,26 @@ describe('the faults command', { concurrency: 10 }, () => {
     assertGone(under)
   })
 
-  test('refuses to run with SYSTEM_HOME set', t => {
+  test('refuses to run on another platform than Linux, before it starts a process or makes a directory', t => {
+    const { home, temporary, env } = site(t)
+    // The command is told it is on macOS, and says so on stderr when it starts a process or makes a directory.
+    const elsewhere = `data:text/javascript,${encodeURIComponent(`import childProcess from 'node:child_process'
+import fs from 'node:fs'
+import { syncBuiltinESMExports } from 'node:module'
+Object.defineProperty(process, 'platform', { value: 'darwin' })
+for (const [module, name] of [[childProcess, 'spawn'], [fs, 'mkdirSync'], [fs, 'mkdtempSync']]) {
+  const real = module[name]
+  module[name] = (...rest) => { process.stderr.write('made by ' + name + '\\n'); return real(...rest) }
+}
+syncBuiltinESMExports()`)}`
+    const refused = spawnSync(process.execPath, ['--import', elsewhere, command], { env, encoding: 'utf8', timeout: 60_000 })
+    assert.equal(refused.status, 2, refused.stderr)
+    for (const limit of Object.values(lastLine(refused.stdout)) as { unknown: string }[]) assert.match(limit.unknown, /needs Linux/)
+    assert.doesNotMatch(refused.stderr, /made by/)
+    assert.deepEqual([readdirSync(home), readdirSync(temporary)], [[], []], 'nothing was booted')
+  })
+
+  test('refuses to run with SYSTEM_HOME set', { skip: unsupported }, t => {
     const { home, temporary, env } = site(t)
     const refused = spawnSync(process.execPath, [command], { env: { ...env, SYSTEM_HOME: home }, encoding: 'utf8', timeout: 60_000 })
     assert.equal(refused.status, 2, refused.stderr)
@@ -146,7 +164,7 @@ describe('the faults command', { concurrency: 10 }, () => {
     assert.deepEqual([readdirSync(home), readdirSync(temporary)], [[], []], 'nothing was booted')
   })
 
-  test('runs side by side share no Work, and one ended by any signal leaves nothing running', { timeout: 300_000 }, async t => {
+  test('runs side by side share no Work, and one ended by any signal leaves nothing running', { timeout: 300_000, skip: unsupported }, async t => {
     const runs = await Promise.all((['SIGINT', 'SIGTERM', 'SIGHUP', 'SIGQUIT', 'SIGKILL'] as const).map(async signal => {
       const { temporary, env } = site(t)
       const { child, ended } = start(t, env)
@@ -176,7 +194,7 @@ describe('the faults command', { concurrency: 10 }, () => {
     assert.equal(new Set(runs.flatMap(works => [...works])).size, runs.reduce((sum, works) => sum + works.size, 0), 'no Work, which begins its Attempt marks, is in two runs')
   })
 
-  test('lost-or-twice counts a Firing with no Work or one that did not end, a step that succeeded twice, a retry of a Work that did not fail and a Work of no Firing', () => {
+  test('lost-or-twice counts a Firing with no Work or one that did not end, a step that succeeded twice, a retry of a Work that did not fail and a Work of no Firing', { skip: unsupported }, () => {
     const work = (key: string, status: WorkView['status'], ...attempts: string[]) =>
       ({ id: workIdOf(key), status, steps: [{ id: 'idea-a', attempts: attempts.map((one, index) => ({ id: `idea-a.${index + 1}`, status: one })) }] }) as unknown as WorkView
     const count = (...works: WorkView[]) => lostOrTwice([{ schedule: 'drill', firings: [0, 1], works }, { schedule: 'other', firings: [0], works: [work('schedule/other/0', 'succeeded', 'lost', 'succeeded')] }])
