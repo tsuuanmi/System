@@ -2,7 +2,7 @@
 /**
  * Stands in for the `codex` CLI in tests. It reads the prompt on stdin and finds one line `FAKE {json}` in it:
  * `mode` is what to do (edit, text, noop, blocked, failed, errorthendone, exit3), `text` or `texts` (by step) the text, `message` the text of a failure, `out` a file to
- * write what the CLI saw (argv, environment, prompt, working directory, whether `auth.json` was in `CODEX_HOME`). It prints
+ * write what the CLI saw (argv, environment, prompt, working directory, whether `auth.json` was in `CODEX_HOME`), `run` a command run before the mode. It prints
  * the event lines of `codex exec --json` and writes the file of `-o`, as CLI 0.171.0 did.
  */
 import { spawnSync } from 'node:child_process'
@@ -55,6 +55,7 @@ if (plan.out) {
   const auth = existsSync(`${process.env.CODEX_HOME}/auth.json`)
   writeFileSync(plan.out, JSON.stringify({ argv, env: process.env, prompt, cwd: process.cwd(), entries: readdirSync('.'), git: spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' }).status === 0, auth, schema: JSON.parse(readFileSync(flag('--output-schema'), 'utf8')) }))
 }
+if (plan.run) spawnSync(plan.run[0], plan.run.slice(1), { stdio: 'ignore' })
 const final = (status, reason, extra = {}) => {
   const text = JSON.stringify({ status, reason, ...(plan.mode === 'text' ? {} : { criteria: plan.criteria ?? [] }), ...extra })
   writeFileSync(flag('-o'), text)

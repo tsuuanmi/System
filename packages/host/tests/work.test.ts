@@ -5,6 +5,7 @@
  */
 import assert from 'node:assert/strict'
 import { createHash, randomInt } from 'node:crypto'
+import { once } from 'node:events'
 import { createServer } from 'node:http'
 import { connect as socketConnect, type AddressInfo } from 'node:net'
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
@@ -353,7 +354,7 @@ test('a home has one Host: a second one does not start, and SIGTERM stops the fi
   assert.equal(host(home, 'check').status, 0)
 })
 
-test('host scratch serves only the Accounts named, on a home and a repository of its own, admits the Works allowed and leaves nothing behind', { timeout: 300_000 }, async (t) => {
+test('host scratch serves only the Accounts named, on a home and a repository of its own, admits the Works allowed, leaves nothing behind and names what it cannot remove', { timeout: 300_000 }, async (t) => {
   const account = (n: number) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })
   const { dir, home, repo } = site(t, [account(2), account(3)])
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_2: stand-in\n', { mode: 0o600 })
@@ -381,7 +382,7 @@ test('host scratch serves only the Accounts named, on a home and a repository of
 
   let line = ''
   const child = await serve(t, home, ['scratch', '--accounts', 'claude-code/2', '--works', '1'], (heard) => (line = heard), asUser)
-  const scratch = JSON.parse(line) as { home: string; repository: string }
+  const scratch = JSON.parse(line) as { home: string; repository: string; attempts: string }
   const socket = socketPath(scratch.home)
   const { workers } = await call(socket, 'worker.list', {})
   assert.deepEqual(workers.map((worker) => worker.ref).filter((ref) => /^(claude-code|codex)/.test(ref)), ['claude-code/2'])
@@ -396,6 +397,7 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   assert.deepEqual([view.status, view.steps[0]!.attempts[0]!.worker, view.check?.verdict], ['succeeded', 'claude-code/2', 'pass'], view.reason)
   const { env, settings: given } = JSON.parse(readFileSync(seen, 'utf8'))
   const root = dirname(env.CLAUDE_CODE_TMPDIR)
+  assert.equal(scratch.attempts, root, 'the line that names the home names the root of the Attempts')
   assert.deepEqual([given.sandbox.enabled, readFileSync(mode, 'utf8')], [true, '700\n'], 'the sandbox is on, and the root of the Attempts is for this user alone')
   await assert.rejects(call(socket, 'work.submit', { ...first, task: task('Add another.', adds) }), /this scratch Host admits 1 Work/)
 
@@ -403,9 +405,31 @@ test('host scratch serves only the Accounts named, on a home and a repository of
   assert.equal(await exited(child), 0)
   assert.deepEqual([existsSync(dirname(scratch.home)), existsSync(root)], [false, false])
 
-  await serve(t, home, ['scratch', '--accounts', 'codex/1'], (heard) => (line = heard))
-  const other = await call(socketPath(JSON.parse(line).home), 'worker.list', {})
+  const second = await serve(t, home, ['scratch', '--accounts', 'codex/1'], (heard) => (line = heard))
+  const left = JSON.parse(line) as typeof scratch
+  const other = await call(socketPath(left.home), 'worker.list', {})
   assert.deepEqual(other.workers.map((worker) => worker.ref).filter((ref) => /^(claude-code|codex)/.test(ref)), ['codex/1'], "a Runtime with no Account named is off: Claude Code would run on the operator's own login")
+
+  // Each of its two directories holds one that its owner may not write.
+  const kept = [dirname(left.home), left.attempts]
+  const shut = kept.map((directory) => join(directory, 'shut'))
+  for (const directory of shut) {
+    mkdirSync(directory)
+    writeFileSync(join(directory, 'file'), '')
+    chmodSync(directory, 0o500)
+  }
+  t.after(() => {
+    for (const directory of shut) if (existsSync(directory)) chmodSync(directory, 0o700)
+    for (const directory of kept) rmSync(directory, { recursive: true, force: true })
+  })
+  let stderr = ''
+  second.stderr!.on('data', (chunk) => (stderr += chunk))
+  const closed = once(second, 'close')
+  second.kill('SIGTERM')
+  assert.deepEqual([(await closed)[0], kept.map(existsSync)], [0, [true, true]], stderr)
+  const named = stderr.split('\n').filter((each) => each.startsWith('host scratch: removing '))
+  assert.deepEqual(named.map((each) => each.slice('host scratch: removing '.length).split(': ')[0]), kept, `each that stays is named: ${stderr}`)
+  assert.ok(named.every((each) => /EACCES|permission denied/i.test(each)), stderr)
 
   assert.equal(readFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'utf8'), 'kept', 'the logins are used in place')
   assert.deepEqual([existsSync(join(home, 'state.sqlite')), git(repo, 'branch', '--list', 'system/*')], [false, ''], 'the installed home and its workspace are untouched')

@@ -37,7 +37,8 @@ unavailable. Text steps keep no files. The commit's author is `System` and
 its message names the Work and the Attempt. `runAttempt` never throws: a base
 commit the repository lacks, a missing executable or a failed capture is a `failed`
 result with a reason. The worktree and the Attempt directory are removed whatever
-happens.
+happens, and [a removal that fails](#when-a-directory-cannot-be-removed) costs the
+result nothing.
 
 For a change step, the Worker reads what its Workflow says of the step (for
 `development`: write the test first), then the Task. The prompt names the workspace Check command and tells it to run that command
@@ -76,7 +77,23 @@ reading, log and stored prompt are carried as for a change step; Claude Code's
 sandbox settings have git guards for a text step only when it has a `base`.
 Each result carries `model`, the model passed to the CLI (`--model`, `-m`), and
 absent when the CLI chose its own; the Attempt's record holds it. Cancel, time limit and turn
-failure have the same order, and the whole Attempt directory is always removed.
+failure have the same order, and the Attempt directory is removed the same way.
+
+### When a directory cannot be removed
+
+A command can leave a directory that its owner may not write, as a package cache does.
+`removeDirectory` in `src/index.ts` removes the Attempt directory and the
+[temporary directory](#temporary-directories) of a sandboxed Claude Code Attempt:
+
+- Where the first try fails, it gives the owner access to each directory inside that lacks
+  it and tries again. It follows no link and changes the mode of no file, because a file
+  can have a second name outside, as one linked from a package store has.
+- What still cannot be removed stays in `root`, and the result stands. The Host writes one
+  line to its standard error, the journal of an installed Host:
+  `runtime: removing <path>, the directory of Attempt <ID>: <error>`, or
+  `claude-code: removing <path>, the temporary directory of Attempt <ID>: <error>`.
+  The Work does not show it. No later Host removes it: delete it yourself.
+- The registration of the worktree in the repository is taken out all the same.
 
 ## The row
 
@@ -250,7 +267,7 @@ What the serving Host starts outside a namespace:
   sandbox off, runs outside the namespace.
 - `gh`, for pull requests.
 - `systemd-analyze`, which reads the calendar of a Schedule.
-- `chmod`, before a checkout is removed, and where the temporary directory of an Attempt cannot be removed without it.
+- `chmod`, before a checkout is removed; and `find`, which runs `chmod`, where [a directory of an Attempt](#when-a-directory-cannot-be-removed) cannot be removed without it.
 - The `systemd-run` and `systemctl` calls of the DSH subprocess service.
 - The Codex quota reading (`codex app-server`), which runs no command of a Worker.
 
@@ -386,10 +403,8 @@ to each command as `TMPDIR`.
   for one of 6. With a longer user ID, or a `TMPDIR` of the Host that is longer than `/tmp`, the
   default can be too long: set `root` there.
 - The row makes it with mode 0700 just before the CLI starts, fails the Attempt when anything has
-  that name already, a link too, and removes it when the turn ends, however it ends. **One that cannot
-  be removed costs the turn nothing**: the result stands, the directory stays in `root`, and the Host
-  writes a line `claude-code: removing <path>, the temporary directory of Attempt <ID>: <error>` to
-  its standard error, the journal of an installed Host. The Work does not show it.
+  that name already, a link too, and removes it when the turn ends, however it ends. One that
+  cannot be removed [costs the turn nothing](#when-a-directory-cannot-be-removed).
 - **What a Host that died leaves is not removed**, neither the Attempt's directory nor this one:
   the [settlement](#settlement-after-a-restart) ends processes only. The name is the start of the
   SHA-256 of the Attempt ID, so `printf %s <Attempt ID> | sha256sum | cut -c1-9` finds it.

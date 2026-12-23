@@ -154,9 +154,12 @@ It reads the settings of the Host home and boots with these differences:
 | Schedules, Memory | None. |
 | Works | At most `--works`; a Work beyond that is refused. No limit without it. |
 
-Its one line of output adds `home` and `repository` to that of `serve`. Ask it with
+Its one line of output adds `home`, `repository` and `attempts`, the directory of its
+Attempts, to that of `serve`. Ask it with
 `SYSTEM_HOME=<home> pnpm --silent system ...`. When it stops, it removes the home,
-the repository and the worktrees; the installed logins stay. A SIGKILL leaves them:
+the repository and the worktrees; the installed logins stay. It tries both directories,
+and names each that it cannot remove on stderr, `host scratch: removing <path>: <error>`,
+with the exit status unchanged. A SIGKILL leaves them:
 [what to delete then](../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine).
 
 ## The Host home

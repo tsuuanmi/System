@@ -4,6 +4,7 @@ import { ATTEMPT_ENV, inNamespace } from '@system/work/processes'
  * the change captured as one exact commit or the text returned, and the cleanup. Also the process helper, over DSH's
  * subprocess service, and the environment every Worker is started with.
  */
+import { spawnSync } from 'node:child_process'
 import { accessSync, constants, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
@@ -96,11 +97,33 @@ function describe(ms: number): string {
 const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
 
 /**
+ * Removes a directory of an Attempt, also where a command left one in it that its owner may not write. It never throws,
+ * because the turn has its result by then: what cannot be removed stays, and one line on the Host's stderr, which starts with
+ * `source` and calls the directory `what`, names it. Only directories are opened: `find` follows no link, and a file can have
+ * a second name outside. True when it had to open some.
+ */
+export function removeDirectory(path: string, attempt: string, source: string, what: string): boolean {
+  try {
+    rmSync(path, { recursive: true, force: true })
+    return false
+  } catch {
+    // Each one before `find` reads it, so that what it holds is found too.
+    spawnSync('find', [path, '-type', 'd', '!', '-perm', '-700', '-exec', 'chmod', 'u+rwx', '{}', ';'], { stdio: 'ignore' })
+    try {
+      rmSync(path, { recursive: true, force: true })
+    } catch (error) {
+      process.stderr.write(`${source}: removing ${path}, the ${what} of Attempt ${attempt}: ${clip(message(error))}\n`)
+    }
+    return true
+  }
+}
+
+/**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
  * failure, then success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
  * the Worker was unavailable and when it reached the time limit. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
- * the Attempt directory are removed whatever happens.
+ * the Attempt directory are removed whatever happens; one that cannot be removed costs the result nothing.
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
   const { request, root } = o
@@ -164,7 +187,9 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
     clearTimeout(timer)
     request.signal.removeEventListener('abort', forward)
     if (request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
-    rmSync(dir, { recursive: true, force: true })
+    const opened = removeDirectory(dir, request.attempt, 'runtime', 'directory')
+    // git keeps the registration of a worktree it may not look into; with the directory gone it takes it out.
+    if (opened && request.base) await removeWorktree(request.base.repository, worktree, attemptEnv)
   }
 }
 

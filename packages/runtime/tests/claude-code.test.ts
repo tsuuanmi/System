@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
-import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -223,6 +223,60 @@ test("with the sandbox on, the row's options open a command's own sockets, names
   const homeless = await worker.run(await makeRequest(repo, { instructions: instructions({ mode: 'noop' }) }))
   assert.equal(homeless.status, 'failed')
   assert.ok(homeless.reason!.includes(`commandHome ${commandHome} is not a directory`), homeless.reason)
+})
+
+test('a directory its owner may not write costs a good turn nothing: it is removed and no link out of it followed, and an Attempt directory that stays is named', BOUND, async (t) => {
+  // Opened again before the directories that hold them are removed.
+  const closed: string[] = []
+  t.after(() => closed.forEach((path) => chmodSync(path, 0o700)))
+  const { repo, root, worker, instructions } = await setup(t)
+  const files = scratch(t)
+  const ran = join(files, 'ran')
+  const run = async (command: string, plan: Record<string, unknown>, over = {}) => {
+    const result = await worker.run(await makeRequest(repo, { instructions: instructions({ run: ['sh', '-c', command], ran, ...plan }), ...over }))
+    assert.equal(readFileSync(ran, 'utf8'), '0', command)
+    return result
+  }
+  const mode = (path: string) => (lstatSync(path).mode & 0o777).toString(8)
+  const criteria = [{ id: 'finish-edit', status: 'met', evidence: 'README.md:1' }]
+  const shut = 'mkdir ro && touch ro/f && chmod 500 ro'
+  const said: string[] = []
+  const write = t.mock.method(process.stderr, 'write', (text: string) => (said.push(text), true))
+
+  // What the links name is another's: a directory, and a file with a second name, as a package store has.
+  const linked = join(files, 'linked')
+  mkdirSync(linked)
+  writeFileSync(join(linked, 'file'), 'kept', { mode: 0o400 })
+  linkSync(join(linked, 'file'), join(files, 'second-name'))
+  chmodSync(linked, 0o500)
+  closed.push(linked, root)
+  // The last one may not even be listed, and holds another.
+  const edited = await run(`mkdir ro && ln -s '${linked}' ro/link && ln '${files}/second-name' ro/file && mkdir -p ro/deep/er && touch ro/deep/er/f && chmod 500 ro/deep/er && chmod 0 ro/deep && chmod 500 ro`, { mode: 'edit', criteria })
+  assert.deepEqual([edited.status, edited.report?.criteria, edited.usage?.outputTokens], ['succeeded', criteria, 50], edited.reason)
+  assert.equal(git(repo, 'show', `${edited.change!.commit}:new.txt`), 'a new file\n')
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+  assert.deepEqual([mode(linked), mode(join(linked, 'file')), readFileSync(join(linked, 'file'), 'utf8')], ['500', '400', 'kept'])
+
+  const text = await run(shut, { mode: 'text', text: 'an answer' }, { produces: 'text', base: undefined })
+  assert.deepEqual([text.status, text.text, text.usage?.outputTokens, readdirSync(root)], ['succeeded', 'an answer', 50, []], text.reason)
+
+  // git finds no worktree in a directory it may not enter.
+  await run('chmod 0 .', { mode: 'noop' })
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'the registration goes with the directory')
+  assert.deepEqual(said, [], 'nothing stayed')
+
+  // The root keeps its entries, whatever is done to the directory itself.
+  const kept = await run(`${shut} && chmod 500 ../..`, { mode: 'edit', criteria })
+  write.mock.restore()
+  const rootMode = mode(root)
+  chmodSync(root, 0o700)
+  assert.deepEqual([kept.status, kept.report?.criteria, kept.usage?.outputTokens], ['succeeded', criteria, 50], kept.reason)
+  assert.equal(git(repo, 'show', `${kept.change!.commit}:new.txt`), 'a new file\n')
+  assert.deepEqual([readdirSync(root), rootMode, worktrees(repo)], [['w-1_a-1'], '500', 1])
+  const [line = '', ...more] = said
+  assert.ok(line.startsWith(`runtime: removing ${join(root, 'w-1_a-1')}, the directory of Attempt w-1/a-1: `), `the Host says what it left: ${said}`)
+  assert.match(line, /: .*(EACCES|permission denied).*\n$/i)
+  assert.deepEqual(more, [], 'in one line')
 })
 
 test("with the sandbox on, the CLI is given a private temporary directory of the Attempt that is gone when the turn ends however it ends, and one that cannot be removed costs the turn nothing", BOUND, async (t) => {

@@ -171,7 +171,7 @@ const operations = trial ? limitWorks(answers, trial.works) : answers
 const path = socketPath(home)
 const served = await serve(path, (name, params, signal) => perform(operations, name, params, signal))
 if (command === 'serve') keepAwake()
-process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository } : {}) })}\n`)
+process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository, attempts: scratch.attempts } : {}) })}\n`)
 
 let stopping = false
 async function stop(): Promise<void> {
