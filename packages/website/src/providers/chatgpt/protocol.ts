@@ -59,17 +59,20 @@ export interface ChatAnswer {
   text: string
   model: string
   conversationId: string
-  completed: boolean
+  /** Whether the message the stream is extending is finished. */
+  finished: boolean
+  /** Whether the last text, and each assistant message after it and before the current one, is finished. */
+  earlierFinished: boolean
+  /** The ID of the last assistant message the stream sent whole. */
+  messageId: unknown
   errors: string[]
   /** The author of the message the stream is extending; only an assistant's text is the answer. */
   role: string
-  /** Whether the message the stream is extending came without text parts; a patch that finishes it finishes no text. */
-  textless: boolean
   /** The address of each citation reference the stream named, by its `ref_id`. */
   sources: Record<string, string>
 }
 export function emptyChatAnswer(): ChatAnswer {
-  return { text: '', model: '', conversationId: '', completed: false, errors: [], role: '', textless: false, sources: {} }
+  return { text: '', model: '', conversationId: '', finished: false, earlierFinished: false, messageId: undefined, errors: [], role: '', sources: {} }
 }
 
 /** Collect every `{ ref_id, url }` pair a frame holds, wherever the website nests it. */
@@ -100,6 +103,11 @@ export function renderCitations(text: string, sources: Record<string, string>): 
     .replace(/\s*\ue200cite\ue202([^\ue201]*)\ue201/g, (_, refs: string) => render(refs))
 }
 
+/** Whether the answer is whole without `[DONE]`: its last text and every assistant message after it are finished. */
+export function isComplete(answer: ChatAnswer): boolean {
+  return answer.earlierFinished && answer.finished
+}
+
 /** Whether a patch operation marks the current message as finished. */
 function finishes(operation: unknown): boolean {
   const { p, v } = (operation ?? {}) as Record<string, unknown>
@@ -123,19 +131,20 @@ function fold(frame: unknown, answer: ChatAnswer): void {
     const content = message.content as Record<string, unknown> | undefined
     const parts = content?.parts
     answer.role = typeof authorRole === 'string' ? authorRole : ''
-    answer.textless = !Array.isArray(parts)
     if (authorRole === 'assistant') {
       const metadata = message.metadata as Record<string, unknown> | undefined
-      const finished = message.status === 'finished_successfully' || metadata?.is_complete === true
+      // A message sent again under its ID is the same message, not one more.
+      const again = message.id !== undefined && message.id === answer.messageId
+      answer.messageId = message.id
       if (Array.isArray(parts)) {
         answer.text = parts.filter(p => typeof p === 'string').join('')
         const slug = metadata?.model_slug
         if (typeof slug === 'string' && slug) answer.model = slug
-        answer.completed = finished
-      } else {
-        // A message without text parts can leave the answer unfinished, but its end does not finish an earlier text.
-        answer.completed &&= finished
+        answer.earlierFinished = true
+      } else if (!again) {
+        answer.earlierFinished &&= answer.finished
       }
+      answer.finished = message.status === 'finished_successfully' || metadata?.is_complete === true
     }
   }
   const path = f.p
@@ -146,7 +155,7 @@ function fold(frame: unknown, answer: ChatAnswer): void {
   if (f.type === 'moderation' && f.blocked === true) answer.errors.push('moderation blocked the turn')
   if (answer.role !== 'assistant') return
   for (const entry of Array.isArray(value) ? value : [f]) {
-    if (!answer.textless && finishes(entry)) answer.completed = true
+    if (finishes(entry)) answer.finished = true
   }
   if ((path === '/message/content/parts/0' || (path === '' && op === 'append') || (path === undefined && typeof value === 'string')) && typeof value === 'string') {
     answer.text += value

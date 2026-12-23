@@ -229,16 +229,20 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
   const finished = { status: 'finished_successfully' }
   const frames = (...sent: unknown[]) => (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end(sent.map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('')) }
   const cut = /ended before the turn completed/
+  // A message without text parts; by default it says nothing of its end.
+  const textless = (content_type: string, extra: Record<string, unknown> = {}) => ({ message: { author: { role: 'assistant' }, content: { content_type }, ...extra } })
+  const finish = { p: '/message/status', o: 'replace', v: 'finished_successfully' }
   for (const [options, unavailable, reason] of [
     // A failure that is not the connection's says nothing of the website.
     [{ failTurn: new Error('a fault of the Worker') }, undefined],
     [{ turn: (res: ServerResponse) => { half(res); setTimeout(() => res.destroy(), 20) } }, 'overloaded'],
     [{ turn: (res: ServerResponse) => { half(res); res.end() } }, 'overloaded'],
     [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: [DONE]\n\n') } }, 'overloaded'],
-    // Only the last assistant message says whether the answer is whole, with or without text parts.
+    // The last text must be finished, and so must every assistant message after it.
     [{ turn: frames(assistant(['Let me search.'], finished), assistant(['Half of the rep'])) }, 'overloaded', cut],
-    [{ turn: frames(assistant(['Let me search.'], finished), { message: { author: { role: 'assistant' }, content: { content_type: 'thoughts' } } }) }, 'overloaded', cut],
-    [{ turn: frames(assistant(['Let me search.'], finished), { message: { author: { role: 'assistant' }, content: { content_type: 'thoughts' } } }, { p: '/message/status', o: 'replace', v: 'finished_successfully' }) }, 'overloaded', cut],
+    [{ turn: frames(assistant(['Let me search.'], finished), assistant(['Half of the rep']), textless('reasoning_recap', finished)) }, 'overloaded', cut],
+    [{ turn: frames(assistant(['Let me search.'], finished), textless('reasoning_recap')) }, 'overloaded', cut],
+    [{ turn: frames(assistant(['Let me search.'], finished), textless('thoughts'), textless('reasoning_recap', finished)) }, 'overloaded', cut],
   ] as const) {
     const { worker, posts } = await setup(t, options)
     const result = await worker.run(request())
@@ -247,11 +251,17 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
     if (reason) assert.match(result.reason!, reason)
     assert.equal(posts(), 1, 'the turn reached the transport once')
   }
-  // Without [DONE] too, a turn succeeds when its last assistant message is finished, whole or by a later patch.
+  // Without [DONE] too, a turn succeeds when its last text and every assistant message after it are finished, whole or by a later patch.
   for (const sent of [
     [assistant(['Let me search.'], finished), assistant(['The reply'], finished), add('tool'), { v: 'hidden tool text' }, { type: 'title_generation' }],
-    [assistant(['Let me search.'], finished), add('assistant'), { v: 'The reply' }, { p: '/message/status', o: 'replace', v: 'finished_successfully' }],
+    [assistant(['Let me search.'], finished), add('assistant'), { v: 'The reply' }, finish],
     [add('assistant'), { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: 'The reply' }, { p: '/message/metadata', o: 'append', v: { is_complete: true } }] }],
+    [assistant(['The reply'], { metadata: { is_complete: true } })],
+    [assistant(['The reply'], finished), textless('reasoning_recap'), finish],
+    [assistant(['The reply'], finished), textless('thoughts'), finish],
+    [assistant(['The reply'], finished), textless('thoughts', finished)],
+    // A message sent again under its ID is the same message.
+    [assistant(['The reply'], finished), textless('thoughts', { id: 'm_1' }), textless('thoughts', { id: 'm_1', ...finished })],
   ]) {
     const { worker } = await setup(t, { turn: frames(...sent) })
     const result = await worker.run(request())
