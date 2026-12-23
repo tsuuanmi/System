@@ -271,7 +271,9 @@ and [Add an Account](#add-an-account).
 
 A Worker runs on the operator's own Claude Code login until the Profile lists
 Accounts. Each Account is another login, and a step moves on to the next one when
-an Account is out of quota.
+an Account is out of quota. When every Account is over its ceiling or resting, the Work waits
+for the first one that is [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back);
+`system work show --work <id>` says which and until when.
 
 1. **Get the token.** Signed in to that login, `claude setup-token` prints a
    long-lived token.
@@ -303,7 +305,7 @@ an Account is out of quota.
    `settings.reason`. Removing the last Account of the `claude-code` row puts its
    Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
-   asked, `over` the quota ceiling until a time, `resting` after an overloaded answer, or `signed-out`) and the share
+   asked, `over` the quota ceiling until a time, `resting` for 10 minutes, or `signed-out`) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
    its `standard` model.
 
@@ -402,7 +404,8 @@ An Account already marked stays marked: `signed-out` for 10 minutes, `over` (out
 quota) for 30 minutes or until its window resets if that is sooner, and for a
 Worker that cannot say its quota, such as a website one, until the reset, 5 hours
 when the service gave none. Meanwhile a step goes to another capable Account or
-waits while one is busy; with none left the step fails, and a failed step ends its
+waits while one is busy or
+[back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back); with none left the step fails, and a failed step ends its
 Work unless a pool can go on without it.
 
 To use the login sooner, remove the Account from its row in `cordis.patch.yml` and
@@ -933,6 +936,10 @@ it boots:
 3. It asks systemd which process the unit `system-host` runs. Only when that is
    the Host of this home does it restart anything: it waits until the Host has
    no unfinished Work, points `current` at the new release and restarts the unit.
+   A Work that waits for a Worker to be
+   [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back)
+   is unfinished too, so the update waits for it as well, for up to an hour before
+   its step starts or fails.
 4. The Host must answer `ready` from the new release. When the unit stops, or
    answers from another release, or a minute passes, `current` goes back to the
    release the Host ran before, the unit is restarted again, and the update
