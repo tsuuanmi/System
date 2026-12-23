@@ -362,6 +362,19 @@ publish nothing. Of the Workflows that change no repository, a
 [review](#ask-for-a-review) and a research with a
 [`round`](#follow-research-on-a-round) post one comment; the others publish nothing.
 
+### Clear a conflict with `dev`
+
+The Coordinator that follows the Work owns a conflict of its pull request with `dev`.
+
+1. Fetch, and in a scratch worktree at the newest remote head of the pull request,
+   merge the newest `dev`; never rebase or force-push its branch.
+2. Resolve there text both sides only added or moved, or one side renamed and the other uses.
+   For a choice about behaviour, a repair Work whose Task names both changes comes first;
+   then make the merge of step 1 and take the repaired text for those lines.
+3. Run the typecheck and the conflicted files' tests; break each side's added rule once to see both hold.
+4. Push. The new head needs everything that
+   [step 6 of the skill](../../.agents/skills/orchestration/SKILL.md#6-merge) asks.
+
 ## Ask for a review
 
 `review` is a Workflow that changes no repository. A Worker whose login wrote no
