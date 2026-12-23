@@ -462,7 +462,7 @@ recommends one course.
    `worker list` shows what each Worker offers. For a [review](work-and-clients.md#ask-for-a-review), give
    the capability `review.finding` to at least two Accounts, or to one that never
    writes: every Account of a Host may write, and a review goes only to a login that
-   wrote no Attempt of the change it reads.
+   is no writer of the change it reads.
 
    The two idea steps go to Accounts of different providers (the part of a `ref` before
    the slash) when two providers offer `brainstorm.idea`. To put both on one provider,

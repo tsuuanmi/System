@@ -161,7 +161,8 @@ export async function removeDirectory(path: string, attempt: string, source: str
 /**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
  * failure, then success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
- * the Worker was unavailable and when it reached the time limit. It never throws: whatever goes
+ * the Worker was unavailable and when it reached the time limit; one that changed nothing then returns its base, so a
+ * result without a change never says that nothing was changed. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
  * the Attempt directory are removed whatever happens; one that cannot be removed costs the result nothing.
  */
@@ -218,7 +219,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       const subject = request.step
       const change = await captureTree(repository, worktree, commit, `system: ${subject} of ${request.work}\n\nWork: ${request.work}\nAttempt: ${request.attempt}`, attemptEnv)
       await pin(repository, change.commit, attemptEnv)
-      if (failure !== undefined) return { ...failed(failure), ...(change.commit === commit ? {} : { change }) }
+      if (failure !== undefined) return { ...failed(failure), change }
       return { ...carry(outcome), status: 'succeeded', change }
     } catch (error) {
       return failed(`${failure === undefined ? '' : `${failure}; `}could not capture the change: ${message(error)}`)

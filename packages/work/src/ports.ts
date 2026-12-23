@@ -49,7 +49,8 @@ export interface WorkerResult {
   report?: WorkerReport
   /**
    * The captured change: one commit on `base` holding the worktree as the Worker left it. Required when a change step succeeds.
-   * A Worker that changed nothing returns `base` itself here; the controller decides what that means.
+   * A Worker that changed nothing returns `base` itself here, also when it failed; the controller decides what that means.
+   * A failed result without it does not say whether anything was changed.
    */
   change?: GitTree
   /** The full output of a step that produces a text. */

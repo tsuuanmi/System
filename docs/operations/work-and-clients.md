@@ -400,8 +400,8 @@ The Coordinator that follows the Work owns a conflict of its pull request with `
 
 ## Ask for a review
 
-`review` is a Workflow that changes no repository. A Worker whose login wrote no
-Attempt of the change reads a pull request the Host recorded, at its head, against
+`review` is a Workflow that changes no repository. A Worker whose login is
+[no writer of the change](../../packages/work/README.md#review) reads a pull request the Host recorded, at its head, against
 the Task, and the Host posts its text as one comment. A Coordinator submits it after
 a pull request is opened, and again after a repair or a human commit; the Host
 starts none.

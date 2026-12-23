@@ -875,8 +875,11 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const dispatch = table.get(work.view.id)!.events.findLast(event => event.type === 'dispatched' && event.attempt === attempt.id)
     return (dispatch?.type === 'dispatched' ? dispatch.login : undefined) ?? attempt.worker
   }
-  /** The logins that wrote an Attempt of a Work. */
-  const writersOf = (work: WorkState): string[] => work.view.steps.flatMap(step => step.kind === 'worker' ? step.attempts.flatMap(attempt => loginOf(work, attempt) ?? []) : [])
+  /** The logins that made an Attempt of a Work, less each Attempt whose recorded end names the base as its change: only that proves it left nothing. */
+  const writersOf = (work: WorkState): string[] => {
+    const leftNothing = new Set(table.get(work.view.id)!.events.flatMap(event => event.type === 'observed' && event.change !== undefined && event.change.commit === work.admitted.base?.commit ? event.attempt : []))
+    return work.view.steps.flatMap(step => step.kind === 'worker' ? step.attempts.flatMap(attempt => leftNothing.has(attempt.id) ? [] : loginOf(work, attempt) ?? []) : [])
+  }
 
   /** What a review reads: the pull request the Host recorded for a Work, open now, its head and merge base as the remote has them, and the evidence. */
   const admitReview = async (named: string): Promise<{ review: NonNullable<Admitted['review']> & { evidence: string }; evidence: string }> => {

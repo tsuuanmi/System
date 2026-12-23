@@ -112,7 +112,9 @@ The Runtime keeps a change after a valid final result, including blocked
 or unmet criteria, and from a cut-off Attempt: an unavailable Worker (such as
 out of quota, signed out or overloaded) or the time limit. Cancelled and `lost`
 Attempts (the Host stopped or was killed), invalid results and other CLI failures
-keep nothing, and a failed Attempt that changed nothing has no commit. The next
+keep nothing, and a failed Attempt that changed nothing shows no commit: its event
+in the record names the Work's base as its change, and an event without a change
+does not say whether anything was changed. The next
 Worker of an open step starts from the Work's base, not from a kept change. A
 capture failure is kept alongside the step's failure reason.
 A Coordinator can read or reuse the commit through the
@@ -610,8 +612,13 @@ the head, the merge base and the `git diff` command between them; the Check comm
 of the workspace. This evidence is an Artifact pinned at admission
 (`WorkerRequest.evidence`), and the worktree is at the head.
 
-**Independence.** The step goes only to a Worker whose login wrote no Attempt of the
-reviewed Work or of its repairs. When none is registered or left, the Work fails and
+**Independence.** The step goes only to a Worker whose login is no writer of the
+reviewed Work or of its repairs. A login is a writer when it made an Attempt of a Worker
+step there, unless each such Attempt is recorded to have left nothing: it ended, and the
+change in its record is the Work's base. A report or a partial answer alone is not
+writing. An Attempt that is running, cancelled or `lost`, that kept a change, or
+whose record names no change (also one whose change could not be captured) makes its
+login a writer, whatever its status. When no Worker is registered or left, the Work fails and
 its reason names each Worker, a writer as `(wrote the change under review)`.
 
 **The comment.** When the Work ended `succeeded`, the Host posts its text as one
