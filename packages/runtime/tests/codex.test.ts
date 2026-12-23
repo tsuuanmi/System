@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
-import { bootTree, fakeCodex, git, interpose, listening, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
+import { abandoned, bootTree, fakeCodex, git, interpose, listening, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 /** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
@@ -369,8 +369,8 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
 })
 const quotaSeen2 = (home: string) => readFileSync(join(home, 'app-server-seen.json'), 'utf8')
 
-test('a text step runs in an empty directory and returns the text from the final output file', BOUND, async (t) => {
-  const { root, run, seen } = await setup(t, { sandbox })
+test('a text step runs in an empty directory and returns the text from the final output file, and a lost one leaves nothing', BOUND, async (t) => {
+  const { repo, root, worker, run, seen } = await setup(t, { sandbox })
   const result = await run({ mode: 'text', text: '# Recommendation', reason: 'a course' }, {
     produces: 'text', base: undefined, check: undefined, step: 'synthesis',
     memory: 'Prefer small experiments.', stepInstructions: 'Combine the proposals.',
@@ -399,4 +399,9 @@ test('a text step runs in an empty directory and returns the text from the final
 
   const blocked = await run({ mode: 'text', status: 'blocked', reason: 'needs a decision', text: 'An open question.' }, { produces: 'text', base: undefined, check: undefined, step: 'synthesis' })
   assert.deepEqual([blocked.status, blocked.reason, blocked.text], ['failed', 'the Worker is blocked: needs a decision', undefined])
+
+  const lost = await makeRequest(repo, { produces: 'text', attempt: 'w-1.idea.1' })
+  delete (lost as { base?: unknown }).base
+  await abandoned(root, lost, { 'notes.txt': 'not kept' })
+  assert.deepEqual([await worker.settle!(lost.attempt, lost), readdirSync(root)], [{}, []], 'a lost text Attempt keeps nothing and leaves no directory')
 })

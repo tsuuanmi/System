@@ -394,7 +394,7 @@ test('settle ends a process that carries the mark of the Attempt before it answe
   t.after(() => { left.kill('SIGKILL') })
   await once(left, 'spawn')
   const { worker } = setup(t, 'ok')
-  assert.equal(await worker.settle!(attempt), true)
+  assert.equal(await worker.settle!(attempt, { work: 'muse-settle', step: 'a', produces: 'text' }), true)
   // A process that has ended and is not yet reaped has no environment to read.
   let environment = ''
   try { environment = readFileSync(`/proc/${left.pid}/environ`, 'utf8') } catch {}
