@@ -5,7 +5,8 @@ Work, pins what the Work is about, moves it through the steps of its Workflow on
 move at a time, and answers what a Work is doing. Workers and the Check runner are
 other rows; they register here and carry out one Attempt when asked.
 
-Built on the DSH storage domain (`system_work`, one record per Work) with zod as
+Built on the DSH storage domains `system_work` (one record per Work) and `system_quota`
+(one record per [quota reading](#quota-readings)) with zod as
 the schema of a record, on [`artifacts`](../artifacts/README.md) for everything a
 Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 
@@ -16,7 +17,8 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/index.ts` | The row: admission, the controller, and the registry of Workers and the Check runner. |
 | `src/publish.ts` | GitHub CLI lookup, the open pull requests of a repository and the states of given ones for [`status`](../api/README.md#the-status), draft publishing and repair comments, and the body made from Task and evidence. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a client sees) and `nextMove` (events to what happens next). Both are pure. |
-| `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and, through `src/pull-requests.ts`, the git host (`gh pr list`, once for each repository of the recorded pull requests, the 1000 newest of it; a pull request the list does not hold is unknown) and gives them to it; nothing is stored; each Worker's Attempts are in `workers`; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
+| `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and, through `src/pull-requests.ts`, the git host (`gh pr list`, once for each repository of the recorded pull requests, the 1000 newest of it; a pull request the list does not hold is unknown) and gives them to it; the report is not stored; each Worker's Attempts are in `workers`; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
+| `src/readings.ts` | The [quota readings](#quota-readings) the Host keeps, and `weeksOf`: the `weeks` of the report, a pure function of them. |
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
 | `src/fit.ts` | Whether what a Worker or the Check runner returned [fits the ledger](#what-a-port-returns-is-checked). |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
@@ -835,6 +837,19 @@ minutes. The reasons count together. A success starts the rule again at 10 minut
 
 Neither a reading nor another login ends the row: only a success does. Of Attempts that ran at once, a named end shortens only
 an unnamed rest after `quota`: an Account that rests after an overloaded answer or a refused login goes on resting.
+
+### Quota readings
+
+The Host keeps every reading routing learns, from the result of an Attempt and from asking an Account, in the storage
+domain `system_quota`: the Account's ref, `observedAt`, the windows with their resets, and the Attempt that gave it
+when one did. It keeps also one that changes nothing of what routing knows. A
+reading is stored once, by ref and `observedAt`, and kept for 90 days from `observedAt`. Older ones are dropped at the
+first reading kept after the Host starts, and after that at the first one kept a day or more after the last drop, so
+one can stay past the 90 days until then. A field of a stored reading that this release does not know is ignored and
+does not stop the domain from opening. No Attempt waits for this, and a reading that cannot be kept, or a domain that cannot be opened, is
+said on the Host's stderr and fails nothing. The Work record holds no reading, so a release without the domain opens
+the same home and leaves the domain alone. Routing does not read the kept readings.
+[The report](../../docs/operations/work-and-clients.md#read-the-report) says what they tell of each week.
 
 ### Waiting for a Worker to be back
 
