@@ -13,9 +13,9 @@ From the repository root.
 | Build | None: Node runs the TypeScript sources. `pnpm typecheck` is the compile check |
 | One test | `node --test [--test-name-pattern '<name>'] <file>` |
 | Affected tests | The test files of each package you changed: `node --test "packages/<package>/tests/*.test.ts"` |
-| Full checks | `pnpm check` (typecheck, then every test). It needs `bwrap`, and a user that is not root, as the Host runs: root can read the environment of a process that hides it, so `packages/work/tests/processes.test.ts` fails under root (seen in a cloud container on 2026-12-21). CI runs the same command: `.github/workflows/check.yml` |
+| Full checks | `pnpm check` (the documentation check, the typecheck, then every test). It needs `bwrap`, and a user that is not root, as the Host runs: root can read the environment of a process that hides it, so `packages/work/tests/processes.test.ts` fails under root (seen in a cloud container on 2026-12-21). CI runs the same command: `.github/workflows/check.yml` |
 | Typecheck, lint | `pnpm typecheck`; no linter yet |
-| Docs checks | `python3 scripts/docs.py check`, `python3 scripts/docs.py sync --check`, `python3 scripts/docs.py impact origin/dev`. CI runs them on a pull request that touches documents: `.github/workflows/docs.yml` |
+| Docs checks | `python3 scripts/docs.py check`, `python3 scripts/docs.py sync --check`, `python3 scripts/docs.py impact origin/dev`. `pnpm check` runs the first two (`node --run docs`). CI runs all three on a pull request that touches documents: `.github/workflows/docs.yml` |
 | Stack upgrades | By a Task, when there is a reason: `pnpm outdated -r` lists what is behind, the catalog of `pnpm-workspace.yaml` is where a version is raised, and the Check qualifies the raise. A DSH raise goes through the `dsh-doc` skill. `@types/node` follows the Node major the stack runs |
 | Boot a Host | `SYSTEM_HOME=$(mktemp -d) pnpm host check` for a throwaway one; without `SYSTEM_HOME` it is the operator's Host home, `~/.system` |
 | Serve and call a Host | `pnpm host serve`, then `pnpm --silent system <operation>` with the same `SYSTEM_HOME`; `pnpm system help` lists the operations |

@@ -1,7 +1,8 @@
 name: docs
 
 # Documentation checks on a pull request that touches documents or the checker.
-# They report; the Check of the Development phase is the `check` workflow (ADR-0009).
+# The Check, in the `check` workflow, runs the first two as well. `impact` runs only here:
+# it reads the pull request's body and base, so its answer for one commit changes (ADR-0009).
 on:
   pull_request:
     paths:

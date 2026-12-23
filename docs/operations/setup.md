@@ -25,7 +25,7 @@ own copy of the code, which only an [update](#update-and-go-back) moves.
 | Claude Code | a signed-in `claude` on `PATH` | Only to run a Work; the Check uses a stand-in. |
 | Codex | `codex` on `PATH` | Only for a [Codex Account](#a-codex-account). |
 | muse-cli | 0.3.35 or later | Only for a [Muse Account](#a-muse-account). |
-| Git, Python 3.8 or later | | Python is for the [documentation checks](../governance/bootstrap.md#check-a-change). |
+| Git, Python 3.8 or later | | Python is for the [documentation checks](../governance/bootstrap.md#check-a-change), two of which the Check runs. |
 
 ## Steps
 
@@ -35,7 +35,7 @@ Run from the repository root.
 nvm install && nvm use            # or select Node 24 your own way
 corepack enable                   # puts the pinned pnpm on PATH
 pnpm install --frozen-lockfile    # about 70 packages; no dependency install script runs
-pnpm check                        # the Check: typecheck, then every test
+pnpm check                        # the Check: documentation check, typecheck, then every test
 pnpm host check                   # boot the Host's Profile and print its readiness
 ```
 
@@ -56,7 +56,7 @@ real Host in a temporary home. `pnpm host check` exits 0 and prints:
 ```
 
 with one entry for each row the
-[host package](../../packages/host/README.md#rows) lists. The `verifiers` row is enabled for citation checks; the `sandbox` row is disabled by the
+[host package](../../packages/host/README.md#rows) lists. The `verifiers` row is enabled; the `sandbox` row is disabled by the
 [Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase).
 
 ## Run a Work
