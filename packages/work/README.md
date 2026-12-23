@@ -653,8 +653,8 @@ stale like any other; a Worker that cannot be asked is taken as signed out for t
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
 (`quota`), its login is refused (`signed-out`), the step's text is longer than it can
 send (`too-long`, as the [Muse row](../website/README.md#muse) reports), or the service behind it is
-overloaded or down (`overloaded`: a server fault, a timeout, a failed connection or a client
-command that got no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
+overloaded or down (`overloaded`: a server fault, a timeout, a failed connection, or a website or client
+command that gave no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
 Out of quota makes the Worker `over` whatever its reading said: the reading of the
 result when it has a window at the ceiling, else one full window that resets in
 5 hours. Overloaded makes it `resting` for 10 minutes and keeps its reading. Too long
