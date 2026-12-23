@@ -14,6 +14,12 @@ const systemd = (() => {
   try { return Number(/^systemd (\d+)/.exec(execFileSync('systemd-analyze', ['--version'], { encoding: 'utf8' }))?.[1]) } catch { return undefined }
 })()
 const noOracle = systemd === undefined && 'needs Linux with systemd-analyze'
+/**
+ * Where a step or a listed day runs past the end of its field, systemd can leave out the first value that follows. These
+ * forms show it before 251. Up to 262 it still does where the end is also a month's or a year's, at the bases named.
+ */
+const FAULTY_BEFORE_251 = ['*-*-* 0/5:00:00', '*-*-* *:*:2/46', '*-*-4/12 21:50:13', '26..28-6..8-1/10 23:59:59', '*-*-2,31 12:00:00']
+const FAULTY_IN_RELEASES = ['UTC *-*-* 0/5:00:00 2026-12-31T16:59:59.000Z', 'UTC *-*-* 0/5:00:00 2027-02-28T23:40:00.000Z', 'UTC *-*-4/12 21:50:13 2026-12-31T16:59:59.000Z']
 // At a daylight saving change systemd releases differ, and the calculation follows 245.
 const notOracleForChanges = systemd !== 245 && 'needs Linux with systemd 245, whose daylight saving behaviour is followed'
 
@@ -34,7 +40,9 @@ const FORMS = [
 
 async function same(forms: string[], bases: string[], count = 12): Promise<void> {
   for (const at of forms) {
+    if (systemd! < 251 && FAULTY_BEFORE_251.includes(at)) continue
     for (const after of bases) {
+      if (FAULTY_IN_RELEASES.includes(`${process.env.TZ} ${at} ${after}`)) continue
       const expected = parseTimes(await systemdCalendar(at, { after, count }))
       assert.deepEqual(await times(at, after, count), expected, `${at} after ${after} in ${process.env.TZ}`)
     }
@@ -73,8 +81,29 @@ test('a local time that does not exist or exists twice is read as systemd 245 re
   ] as const) assert.deepEqual(await times(expression, at(after), expected.length), expected.map(at), `${expression} after ${after}`)
   // Asked from winter, the repeated time is the first one: the offset is that of the last time read.
   assert.deepEqual(await times('*-10-25 2:30:00', at('01-15T00:00'), 1), [at('10-25T00:30')])
-  // A second past 59 at the end of the first of the repeated hours goes on to the next hour, not back.
+  // A step that ends at the end of the first of the repeated hours goes on to the next hour, not back.
   assert.deepEqual(await times('*-*-* *:*:2/46', '2026-10-25T00:59:50.000Z', 2), ['2026-10-25T02:00:02.000Z', '2026-10-25T02:00:48.000Z'])
+})
+
+// The values systemd 255 gives, but for the last.
+test('a step ends with its field, so midnight and every other first value are kept', async t => {
+  for (const [name, expression, after, expected] of [
+    ['Asia/Ho_Chi_Minh', '*-*-* 0/5:00:00', '2026-01-01T00:00', ['01-01T03:00:00', '01-01T08:00:00', '01-01T13:00:00', '01-01T17:00:00', '01-01T22:00:00']],
+    ['UTC', '*-*-* 0/5:00:00', '2026-01-01T12:00', ['01-01T15:00:00', '01-01T20:00:00', '01-02T00:00:00', '01-02T05:00:00']],
+    ['UTC', '*-*-* *:*:2/46', '2026-01-01T00:00', ['01-01T00:00:02', '01-01T00:00:48', '01-01T00:01:02']],
+    ['UTC', '*-*-* *:0/25:00', '2026-01-01T00:30', ['01-01T00:50:00', '01-01T01:00:00']],
+    ['UTC', '*-*-4/12 21:50:13', '2026-01-17T00:00', ['01-28T21:50:13', '02-04T21:50:13']],
+    ['UTC', '26..28-6..8-1/10 23:59:59', '2026-07-22T00:00', ['07-31T23:59:59', '08-01T23:59:59']],
+    // A listed day past the end of its month leaves no first day of the next one out.
+    ['UTC', '*-*-2,31 12:00:00', '2026-02-02T13:00', ['03-02T12:00:00', '03-31T12:00:00']],
+    // Releases up to 262 leave this midnight out, where a step runs past the end of a month too.
+    ['UTC', '*-*-* 0/5:00:00', '2026-02-28T16:00', ['02-28T20:00:00', '03-01T00:00:00']],
+  ] as const) {
+    zone(t, name)
+    assert.deepEqual(await times(expression, `${after}:00.000Z`, expected.length), expected.map(time => `2026-${time}.000Z`), `${expression} in ${name}`)
+  }
+  zone(t, 'UTC')
+  assert.deepEqual(await times('*-1/5-01 00:00:00', '2026-07-01T00:00:00.000Z', 2), ['2026-11-01T00:00:00.000Z', '2027-01-01T00:00:00.000Z'])
 })
 
 test('a year of two digits is of 1970 to 2069, and no step leads past 2199', async t => {

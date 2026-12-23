@@ -43,8 +43,9 @@ for a settings example, a hand trial and recovery for each reason.
 `at` is read in the machine's time zone. On Linux only `systemd-analyze calendar <at>`
 determines the next elapse, and System does no calendar arithmetic there. The command runs
 with English output, `SYSTEMD_LOG_COLOR=0`, a 10-second limit and bounded output.
-`parseCalendar` reads its UTC time, including systemd 245's separate `(in UTC)` line. System
-creates no units.
+`parseCalendar` reads its UTC time, including the separate `(in UTC)` line, and `parseTimes`
+reads each later time under either word systemd gives it, `Iter. #2:` or, from 253,
+`Iteration #2:`. System creates no units.
 
 On macOS, which has no systemd, the row computes the times itself
 ([`calendar.ts`](src/calendar.ts)) and answers in the words of `systemd-analyze`. The zone rules there
@@ -57,10 +58,11 @@ on after the zone changed gives the next time in the new one. It reads only
 
 Any other form, a shorthand such as `daily` or a time zone included, is the Schedule's `reason`,
 which names the expression and what is not supported or is invalid. For what it reads it gives the
-times of systemd 245, these included:
+times of systemd 255, and at daylight saving changes those of systemd 245, these included:
 
-- a step goes on past the end of its field and the clock carries it, so `0/5` in the hours gives 20:00
-  and then 01:00;
+- a step or a listed day ends with its field, so `0/5` in the hours gives 20:00 and then 00:00, and
+  `2,31` in the days gives 2 March after 2 February. This holds at the end of a month or a year too,
+  where releases of systemd up to 262 can still leave out the first value;
 - a time the clock jumps to and finds skipped by daylight saving is read as the one after the change,
   and the search goes on from there, so `2:30:00` has no time on that day;
 - a repeated time is taken once, the first unless the search begins after the clock was set back.
@@ -133,7 +135,7 @@ of the due times that made no Firing on time, so a period can be judged afterwar
 | `overrun` | Skipped while `work` ran; `count` says how many. Skips behind one Work under one cadence are one gap. One skip is recorded, though it is not trouble. |
 | `refused` | Admitted no Work: the Question could not be read or admission refused it. |
 | `uncertain` | The admission gave no receipt at once. The request is sent again, so a Work may exist. |
-| `calendar` | Passed while systemd could not be asked. |
+| `calendar` | Passed while the calendar could not be read. |
 | `delayed` | Passed while the row served and an earlier turn was not finished, as during a long admission or behind an uncertain one. |
 | `idle` | Passed while the row served and no turn of the Schedule ran for a minute or more: the machine slept, the Host's process stood still or the clock was set forward. |
 | `dropped` | Were due under a cadence that was changed, or in a Schedule that was removed, before they were asked. |
@@ -319,7 +321,11 @@ holds an admission receipt across a cadence edit to check the Work and position.
 `systemd-analyze`, so macOS skips it.
 
 `tests/calendar.test.ts` compares the calculation with the real `systemd-analyze` where the machine
-has it, at daylight saving changes only with systemd 245, and holds it everywhere to values of 245.
+has it, at daylight saving changes only with systemd 245. A systemd before 251 can leave out the first
+value after a step or a listed day runs past the end of its field, so the forms that show this are
+compared from 251 on, without the base times where a release up to 262 still leaves one out. It holds
+the calculation everywhere to fixed values: of systemd without that fault, and of 245 at daylight
+saving changes.
 It shows the row choosing by platform. It changes the machine's time zone under a running process in a
 mount namespace of its own, and skips that where the system allows no such namespace without root.
 

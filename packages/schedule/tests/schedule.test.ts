@@ -11,7 +11,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { test, type TestContext } from 'node:test'
 import { ApiError, everyWork, type Params, type Receipt, type Result, type WorkView } from '@system/api'
 import { workIdOf } from '@system/work'
-import { createSchedules, parseCalendar } from '../src/index.ts'
+import { createSchedules, parseCalendar, parseTimes } from '../src/index.ts'
 
 const declaration = { name: 'nightly', project: 'P', workflow: 'research', at: '*-*-* 0/3:00:00', tier: 'standard', round: 66 }
 function site(t: TestContext) {
@@ -42,9 +42,12 @@ test('settings refuse unknown fields, duplicate names, missing required fields a
 })
 
 // Parsing the UTC line avoids interpreting the machine's local abbreviation.
-test('systemd 245 calendar output uses UTC, including a UTC-only line, and refuses never and parse failure', () => {
+test('calendar output of systemd is read in UTC, including a UTC-only line and both words for a later time, and refuses never and parse failure', () => {
   assert.equal(parseCalendar('    Next elapse: Mon 2026-12-21 11:00:00 CET\n       (in UTC): Mon 2026-12-21 10:00:00 UTC\n'), '2026-12-21T10:00:00.000Z')
   assert.equal(parseCalendar('    Next elapse: Mon 2026-12-21 10:00:00 UTC\n'), '2026-12-21T10:00:00.000Z')
+  // From systemd 253 on a later time is named `Iteration #2:`. In UTC no `(in UTC):` line says it again.
+  assert.deepEqual(parseTimes('    Next elapse: Mon 2026-12-21 10:00:00 UTC\n       From now: 1 day left\n   Iteration #2: Mon 2026-12-21 11:00:00 UTC\n       From now: 1 day left\n'),
+    ['2026-12-21T10:00:00.000Z', '2026-12-21T11:00:00.000Z'])
   assert.throws(() => parseCalendar('    Next elapse: never\n'), /never/)
   assert.throws(() => parseCalendar('Failed to parse calendar specification \"wrong\": Invalid argument\n'), /Failed to parse/)
   assert.throws(() => parseCalendar('    Next elapse: Mon 2026-12-21 11:00:00 CET\n'), /UTC/)

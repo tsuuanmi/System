@@ -53,7 +53,7 @@ export function machineCalendar(platform: NodeJS.Platform, now: () => number): C
 
 const WEEKDAYS = ['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday']
 const FIELDS = [['year', 1970, 2199], ['month', 1, 12], ['day', 1, 31], ['hour', 0, 23], ['minute', 0, 59], ['second', 0, 59]] as const
-/** A number, a range `start..stop`, or a step `start/repeat`, which no `stop` bounds. */
+/** A number, a range `start..stop`, or a step `start/repeat`, which stops at the end of its field. */
 interface Item { start: number; stop?: number; repeat: number }
 /** The items of each field, and the allowed weekdays from Monday as 0 when some are named. */
 interface Expression { fields: Item[][]; weekdays?: Set<number> }
@@ -89,7 +89,7 @@ function read(at: string): Expression {
       if (operator === '/') {
         const step = Number(second)
         if (step < 1 || from + step > max) invalid(`the ${field} step ${item} does not repeat within ${min}..${max}`)
-        return { start: from, repeat: step }
+        return { start: from, stop: max, repeat: step }
       }
       return { start: from, repeat: 0 }
     })
@@ -112,7 +112,7 @@ function read(at: string): Expression {
   return { fields, weekdays }
 }
 
-/** The first value from `least` that an item names. A step goes on past the end of its field, and `mktime` carries it. */
+/** The first value from `least` that an item names. */
 function first(items: Item[], least: number): number | undefined {
   const values = items.flatMap(({ start, stop, repeat }) => {
     if (start >= least) return [start]
@@ -176,20 +176,16 @@ function elapse({ fields, weekdays }: Expression, after: number): number | undef
   const match = (field: number): 'on' | 'none' | 'moved' => {
     const least = wall[field]! + (field === 5 ? passed : 0)
     const value = first(fields[field]!, least)
-    // No step leads past the last year.
-    if (value === undefined || (field === 0 && value > FIELDS[0][2])) return 'none'
+    if (value === undefined) return 'none'
     if (value !== wall[field]) {
       wall[field] = value
       for (let index = field + 1; index < 6; index++) wall[index] = index < 3 ? 1 : 0
       passed = 0
     }
-    if (wall[5] > 59) {
-      // glibc reads a second past 59 from the 59th. In a repeated hour that lands an hour back, and systemd goes to the next.
-      const end: Wall = [wall[0], wall[1], wall[2], wall[3], wall[4], 59]
-      if (asUtc(wallOf(mktime(end) + (wall[5] - 59) * 1000)) < asUtc(end)) {
-        carry(4)
-        return 'moved'
-      }
+    // A day past its month's end: go on from the first of the next month, not from as many days into it.
+    if (wall[2] > new Date(asUtc([wall[0], wall[1] + 1, 0, 0, 0, 0])).getUTCDate()) {
+      wall = [wall[0], wall[1] + 1, 1, 0, 0, 0]
+      return 'moved'
     }
     const read = wallOf(mktime(wall))
     if (read.every((part, index) => part === wall[index])) return 'on'
