@@ -17,6 +17,8 @@ system help                       # every operation with its summary
 system help work.submit           # its parameters: type, default, required, description
 system status                     # how System is doing, in one answer
 system host status
+system todo add --project <name> --id csv-export --title "Exports open in a spreadsheet" --when now
+system todo change --project <name> --id csv-export --pulls 12,15 --before <another id>
 system work submit --repository /path/to/repo --task task.yml
 cat task.yml | system work submit --repository /path/to/repo --task -
 system work show --work w-0123456789abcdef

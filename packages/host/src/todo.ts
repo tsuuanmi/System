@@ -1,10 +1,10 @@
 /**
  * The work a Project lists in `projects/<name>/TODO.yml`, and the state of each item: it follows from the Works and the
- * pull requests of the item and from what the list says. The Host only reads the file.
+ * pull requests of the item and from what the list says. This only reads the file; `todo-edit.ts` changes it.
  */
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
-import type { Result } from '@system/api'
+import { todoFields, type Result } from '@system/api'
 import type { Facts, PullRequestState } from '@system/work'
 import { parse } from 'yaml'
 import { z } from 'zod'
@@ -12,21 +12,8 @@ import { z } from 'zod'
 type Work = Facts['works'][number]
 export type State = NonNullable<Result<'status'>['todo']['items'][number]['list']>['items'][number]['state']
 
-const slug = z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/, 'not a slug')
-const text = z.string().trim().min(1)
 const listSchema = z.object({
-  items: z.array(z.object({
-    id: slug,
-    title: text,
-    when: slug,
-    works: z.array(z.string().regex(/^w-[0-9a-f]{16}$/, 'not a Work ID')).optional(),
-    pulls: z.array(z.int32().positive()).optional(),
-    waiting: text.optional(),
-    doing: text.optional(),
-    more: z.boolean().optional(),
-    done: z.iso.date().optional(),
-    note: z.string().optional(),
-  }).strict()).superRefine((items, ctx) => {
+  items: z.array(z.object(todoFields).strict()).superRefine((items, ctx) => {
     const seen = new Set<string>()
     items.forEach(({ id }, n) => {
       if (seen.has(id)) ctx.addIssue({ code: 'custom', path: [n, 'id'], message: `${id} is the id of an earlier item` })
@@ -47,6 +34,11 @@ export function readList(home: string, project: string): { items: Item[] } | { n
     const code = (error as NodeJS.ErrnoException).code ?? 'unknown error'
     return code === 'ENOENT' ? { none: true } : { unknown: `TODO.yml could not be read (${code})` }
   }
+  return parseList(whole)
+}
+
+/** The list a text holds, or what is wrong with it. */
+export function parseList(whole: string): { items: Item[] } | { unknown: string } {
   let value: unknown
   try {
     value = parse(whole)

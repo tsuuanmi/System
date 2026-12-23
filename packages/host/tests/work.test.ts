@@ -839,7 +839,7 @@ test('status tells in one answer, alike through both routes, what runs and waits
   const sum = { id: 'sum', title: 'Have a sum', when: 'soon' }
   assert.deepEqual(status.todo, {
     items: [{ project: 'repo', list: { items: [{ ...sum, state: 'in progress', because: '#1 is open' }, idle], omitted: 0, doneEarlier: 0 } }], omitted: 0,
-    unlisted: { works: { items: [running, waiting], omitted: 0 }, pullRequests: { items: [2, 3, 4, 5].map((number) => `test/project#${number}`), omitted: 0 } },
+    unlisted: { works: { items: [running, waiting], omitted: 0 }, pullRequests: { items: [5, 4, 3, 2].map((number) => `test/project#${number}`), omitted: 0 } },
   })
 
   const asked = new Map(status.operator.asked.items.map((one) => [one.project, one]))
@@ -862,6 +862,91 @@ test('status tells in one answer, alike through both routes, what runs and waits
   setGithub(home, (state) => { delete state.mode })
   writeFileSync(release, '')
   for (const work of [running, waiting]) await publication(home, work)
+})
+
+test('a Coordinator adds, changes, moves and removes items of the work list through both routes and status shows it at once; calls at once and an edit by hand lose nothing, and what does not fit is refused with the file unchanged', { timeout: 300_000 }, async t => {
+  const { dir, home } = site(t, [], 1, true)
+  const notes = join(home, 'projects', 'repo')
+  const file = join(notes, 'TODO.yml')
+  mkdirSync(notes, { recursive: true })
+  writeFileSync(file, 'items: []\n')
+  chmodSync(file, 0o640)
+  setGithub(home, (state) => { state.prs.push({ number: 1, title: 'T', url: 'u', isDraft: false, state: 'MERGED', mergedAt: new Date().toISOString() }) })
+  await serve(t, home)
+  const client = await connect(t, home)
+  const viaMcp = async (tool: string, args: object) => {
+    const answer = await client.call(tool, { project: 'repo', ...args })
+    assert.equal(answer.isError, undefined, JSON.stringify(answer.content))
+    return answer.structuredContent
+  }
+  const viaCommand = (operation: string, ...args: string[]) => {
+    const { status, stdout, stderr } = system(home, 'todo', operation, '--project', 'repo', ...args)
+    assert.equal(status, 0, stderr)
+    return JSON.parse(stdout)
+  }
+  const listed = async () => (await call(socketPath(home), 'status', {})).todo.items.find(({ project }) => project === 'repo')!.list!.items.map(({ id, state }) => `${id}: ${state}`)
+
+  assert.deepEqual(await viaMcp('todo_add', { id: 'one', title: 'Việc một', when: 'now' }), { path: file, item: { id: 'one', title: 'Việc một', when: 'now', state: 'to do', because: 'nothing is linked' } })
+  viaCommand('add', '--id', 'three', '--title', 'Three', '--when', 'later')
+  const two = viaCommand('add', '--id', 'two', '--title', 'Two', '--when', 'now', '--pulls', '1, 2', '--more', 'true', '--before', 'three')
+  assert.deepEqual([two.item.pulls, two.item.more], [[1, 2], true])
+  assert.deepEqual(await listed(), ['two: in progress', 'one: to do', 'three: to do'])
+  const merged = viaCommand('change', '--id', 'two', '--pulls', '1', '--more', '')
+  assert.deepEqual([merged.item.state, merged.item.more], ['done', undefined], 'the state follows from the pull request')
+  assert.equal((await viaMcp('todo_change', { id: 'three', waiting: 'Why?', before: 'one' })).item.state, 'waiting')
+  assert.deepEqual(await listed(), ['three: waiting', 'one: to do', 'two: done'])
+  viaCommand('change', '--id', 'three', '--waiting', '', '--after', 'two')
+  assert.deepEqual(await listed(), ['one: to do', 'two: done', 'three: to do'])
+  assert.equal((await viaMcp('todo_change', { id: 'two', remove: true })).removed, true)
+  viaCommand('change', '--id', 'one', '--remove', 'true')
+  assert.deepEqual(await listed(), ['three: to do'])
+
+  writeFileSync(file, `${readFileSync(file, 'utf8')}  - { id: by-hand, title: Mine, when: soon } # mine\n`)
+  await Promise.all(Array.from({ length: 20 }, (_, n) => call(socketPath(home), 'todo.add', { project: 'repo', id: `at-once-${n}`, title: 'T', when: 'soon' })))
+  const text = readFileSync(file, 'utf8')
+  assert.deepEqual([...text.matchAll(/\bid: ([a-z0-9-]+)/g)].map(([, id]) => id).sort(), ['three', 'by-hand', ...Array.from({ length: 20 }, (_, n) => `at-once-${n}`)].sort())
+  assert.ok(text.includes('  - { id: by-hand, title: Mine, when: soon } # mine\n'))
+  assert.equal(statSync(file).mode & 0o777, 0o640)
+  assert.deepEqual(readdirSync(notes), ['TODO.yml'], 'no other file is left')
+
+  const outside = join(dir, 'outside')
+  for (const path of [outside, join(home, 'projects', 'none'), join(home, 'projects', 'link'), join(home, 'projects', 'broken')]) mkdirSync(path)
+  for (const path of [outside, join(home, 'projects', 'broken')]) writeFileSync(join(path, 'TODO.yml'), 'items: [{ id: a }]\n')
+  symlinkSync(join(outside, 'TODO.yml'), join(home, 'projects', 'link', 'TODO.yml'))
+  symlinkSync(outside, join(home, 'projects', 'linked'))
+  const before = tree(join(home, 'projects'))
+  const item = { id: 'x', title: 'T', when: 'now' }
+  for (const [operation, params, code, why] of [
+    ['todo.add', { ...item, project: 'unknown' }, 'not_found', /^project: .*unknown/],
+    ['todo.add', { ...item, project: 'none' }, 'not_found', /none\/TODO\.yml does not exist/],
+    ['todo.add', { ...item, project: 'broken' }, 'refused', /broken\/TODO\.yml: items\[0\]\.title: /],
+    ['todo.add', { ...item, project: '../../outside' }, 'invalid_params', /at project/],
+    ['todo.add', { ...item, project: '..' }, 'invalid_params', /at project/],
+    ['todo.add', { ...item, project: 'link' }, 'refused', /^project: .*symbolic link/],
+    ['todo.add', { ...item, project: 'linked' }, 'refused', /^project: .*symbolic link/],
+    ['todo.add', { ...item, id: 'three' }, 'refused', /^id: three is already/],
+    ['todo.add', { ...item, after: 'nowhere' }, 'not_found', /^after: .*nowhere/],
+    ['todo.add', { ...item, before: 'three', after: 'three' }, 'invalid_params', /at after/],
+    ['todo.add', { ...item, when: 'Not a slug' }, 'invalid_params', /at when/],
+    ['todo.add', { ...item, state: 'done' }, 'invalid_params', /"state"/],
+    ['todo.change', { id: 'nowhere', title: 'T' }, 'not_found', /^id: .*nowhere/],
+    ['todo.change', { id: 'three', before: 'three' }, 'not_found', /^before: /],
+    ['todo.change', { id: 'three', title: '' }, 'invalid_params', /at title/],
+    ['todo.change', { id: 'three', pulls: [1, 0] }, 'invalid_params', /at pulls\[1\]/],
+    ['todo.change', { id: 'three', state: 'done' }, 'invalid_params', /"state"/],
+    ['todo.change', { id: 'three', doing: 'By hand', remove: true }, 'invalid_params', /at remove/],
+  ] as const) {
+    await assert.rejects(request(socketPath(home), operation, { project: 'repo', ...params }), (error: unknown) => {
+      assert.ok(error instanceof ApiError)
+      assert.deepEqual([error.code, why.test(error.message)], [code, true], `${JSON.stringify(params)}: ${error.message}`)
+      return true
+    })
+  }
+  assert.equal(system(home, 'todo', 'change', '--project', 'repo', '--id', 'three', '--more', 'maybe').status, 2)
+  assert.deepEqual(tree(join(home, 'projects')), before)
+  chmodSync(join(home, 'projects', 'broken', 'TODO.yml'), 0)
+  await assert.rejects(request(socketPath(home), 'todo.add', { ...item, project: 'broken' }), /TODO\.yml could not be read \(EACCES\)/)
+  assert.equal(readFileSync(join(outside, 'TODO.yml'), 'utf8'), 'items: [{ id: a }]\n')
 })
 
 test('an Account whose last Attempts were signed out stays named for the operator when its state has expired, until an Attempt succeeds', { timeout: 300_000 }, async t => {

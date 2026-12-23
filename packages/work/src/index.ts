@@ -10,7 +10,7 @@ import { readFileSync, realpathSync } from 'node:fs'
 import { basename, isAbsolute, join, resolve as resolvePath } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
-import { ApiError, pullRequestDestination, type Params, type Quota, type Receipt, type Unavailable, type Result, type WorkView } from '@system/api'
+import { ApiError, projectName as projectNameSchema, pullRequestDestination, type Params, type Quota, type Receipt, type Unavailable, type Result, type WorkView } from '@system/api'
 import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
@@ -44,10 +44,7 @@ const configSchema = z
           .object({
             path: z.string().refine(isAbsolute, 'a workspace path is absolute'),
             /** The Project's name: the directory of its Memory under `projects/` in the Host home. Without one, the last segment of `path`. */
-            name: z
-              .string()
-              .regex(/^[A-Za-z0-9_-][A-Za-z0-9._-]*$/, 'a Project name is letters, digits, ".", "_" and "-", and does not start with a dot')
-              .optional(),
+            name: projectNameSchema.optional(),
             pullRequest: pullRequestDestination.optional(),
             check: checkSchema.extend({ timeoutSeconds: checkSchema.shape.timeoutSeconds.default(600) }),
           })
