@@ -91,10 +91,13 @@ Work of the item other than a review published it, or when it is in `pulls`.
 
 | State | When |
 | --- | --- |
-| done | `done` is set. Or, without `more`, the item has pull requests, all are merged and none of its Works runs. |
+| done | None of its Works runs and none of its pull requests is open, and `done` is set. Or, without `more`, it has pull requests, all are merged, and its last Work did not fail or stay unpublished after the last merge. |
 | waiting | `waiting` is set. |
 | in progress | One of its Works runs, one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
-| to do | Everything else. When its last Work failed, `status` names it. |
+| to do | Everything else. |
+
+When its last Work failed or its result was not published, `status` names that Work,
+also while something else of the item goes on.
 
 A pull request closed without a merge keeps its item from being done: set `done`,
 or take its number out of `pulls`. A review of a Work of the item is not its last

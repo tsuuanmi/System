@@ -285,7 +285,7 @@ export const operations = {
       }).strict()).extend({
         unknown: z.string().optional(),
         /** Running Works a Coordinator submitted and open pull requests, as `owner/name#number`, that belong to no item. `unknown` names the repositories whose open pull requests were not read. */
-        unlisted: z.object({ works: cutList(id), pullRequests: cutList(z.string()), unknown: z.string().optional() }).strict(),
+        unlisted: z.object({ works: cutList(id), pullRequests: cutList(z.string()).extend({ atLeast: z.literal(true).optional() }), unknown: z.string().optional() }).strict(),
       }),
     }).strict(),
   }),
