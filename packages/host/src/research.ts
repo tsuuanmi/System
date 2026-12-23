@@ -18,13 +18,16 @@ const AT_ONCE = 32
 
 const isQuotation = (line: string) => line.trimStart().startsWith('>')
 const isHeading = (line: string) => /^#{1,6}\s/.test(line)
-const EVIDENCE = /^[*_]*Evidence:[*_]*\s*(partly found|not found|found)\b[*_]*[\s—–:;,.-]*(.*)$/i
+/** The label, the verdict or both can stand in emphasis or backticks. */
+const EVIDENCE = /^[*_`]*Evidence[*_`]*:[*_`]*\s*[*_`]*(partly found|not found|found)\b[*_`]*[.,:;]?[*_`]*[\s—–:;,.-]*(.*)$/i
+/** What the Host writes in place of a statement whose quotation no check found. */
+const LEFT_OUT = /^Left out: a statement, as /
 
 /** The lines without quotations and their `Source:` lines. */
 const prose = (lines: string[]) => lines.filter((line) => !isQuotation(line) && !line.trimStart().startsWith('Source:'))
 const joined = (lines: string[]) => prose(lines).join('\n').replace(/\n{2,}/g, '\n\n').trim()
 
-/** Each passage of the quotations, numbered in order as the citation check numbers them. */
+/** Each passage of the quotations, in the order the citation check numbers them; a quotation without words has a number too. */
 function passagesOf(lines: string[]): { quote: string; source?: string }[] {
   const all: { quote: string; source?: string }[] = []
   // The passages that still wait for the address below them: quotations with nothing between them share one.
@@ -33,7 +36,13 @@ function passagesOf(lines: string[]): { quote: string; source?: string }[] {
     const line = lines[i]!.trim()
     if (line.startsWith('>')) {
       const words = line.slice(1).trim()
-      const goesOn = i > 0 && isQuotation(lines[i - 1]!) && lines[i - 1]!.trim().slice(1).trim() !== ''
+      const inside = i > 0 && isQuotation(lines[i - 1]!)
+      const goesOn = inside && lines[i - 1]!.trim().slice(1).trim() !== ''
+      if (!inside && !words) {
+        let end = i
+        while (lines[end]?.trim() === '>') end++
+        if (end === lines.length || !isQuotation(lines[end]!)) all.push({ quote: '' })
+      }
       if (!words) continue
       if (goesOn) open.at(-1)!.quote += `\n${words}`
       else {
@@ -59,11 +68,11 @@ function citationsOf(body: string, block: string): Shown['citations'] {
     const closed = /^- not opened: (\S+) \((.*)\)$/.exec(line)
     if (closed) unopened.set(closed[1]!, closed[2]!)
   }
-  return passagesOf(body.split('\n')).map(({ quote, source }, index) => {
+  return passagesOf(body.split('\n')).map(({ quote, source }, index): Shown['citations'][number] => {
     const reason = source === undefined ? undefined : unopened.get(source)
     const state = states.get(index + 1) ?? (reason === undefined ? 'unchecked' : 'not opened')
     return { quote, ...(source === undefined ? {} : { source }), state, ...(state === 'not opened' ? { reason: reason! } : {}) }
-  })
+  }).filter(({ quote }) => quote)
 }
 
 /** What a final text says, field by field. */
@@ -77,13 +86,16 @@ export function readResult(text: string): Pick<Shown, 'conclusion' | 'evidence' 
   const end = lines.findIndex((line, i) => i > start && start >= 0 && (i === evidence || isHeading(line)))
   const conclusion = start < 0 || start === evidence ? '' : joined(lines.slice(start, end < 0 ? undefined : end))
   const [, found, missing] = evidence < 0 ? [] : EVIDENCE.exec(lines[evidence]!.trim())!
-  const heading = lines.findLastIndex((line) => /^#{1,6}\s+[*_]*Findings\b/i.test(line))
+  const heading = lines.findLastIndex((line) => /^#{1,6}\s+(?:\d+[.)]\s+)?[*_]*Findings\b/i.test(line))
   const after = heading < 0 ? [] : lines.slice(heading + 1)
-  const next = after.findIndex(isHeading)
+  const depth = (line: string) => /^#*/.exec(line)![0].length
+  // A heading below it belongs to it, and starts a finding as an item of a list does.
+  const next = after.findIndex((line) => isHeading(line) && depth(line) <= depth(lines[heading]!))
   // One finding a list item; a section without a list is one for each paragraph.
-  const section = joined(next < 0 ? after : after.slice(0, next))
+  const section = joined((next < 0 ? after : after.slice(0, next)).map((line) => (isHeading(line) ? line.replace(/^#+/, '-') : line)))
   const item = /^(?:[-*+]|\d+[.)])\s+/m
-  const findings = section.split(item.test(section) ? /^(?:[-*+]|\d+[.)])\s+/m : /\n\n/).map((finding) => finding.replace(/\s+/g, ' ').trim()).filter(Boolean)
+  const findings = section.split(item.test(section) ? /^(?:[-*+]|\d+[.)])\s+/m : /\n\n/).map((finding) => finding.replace(/\s+/g, ' ').trim())
+    .filter((finding, index, all) => finding && !LEFT_OUT.test(finding) && !(index === 0 && all.length > 1 && finding.endsWith(':')))
   return {
     ...(conclusion ? { conclusion } : {}),
     ...(found === undefined ? {} : { evidence: found.toLowerCase() as NonNullable<Shown['evidence']> }),
