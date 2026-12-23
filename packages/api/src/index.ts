@@ -358,7 +358,7 @@ export const operations = {
   }),
   'todo.change': operation({
     summary:
-      'Change one item of the work list of a Project, its TODO.yml: set the fields given, with an empty value to remove an optional one; move it with before or after; or delete it with remove. A comment directly above an item goes with it; everything else in the file stays as it is. ' +
+      'Change one item of the work list of a Project, its TODO.yml: set the fields given, with an empty value to remove an optional one; move it with before or after; or delete it with remove. A comment directly above an item, or directly under it and farther in, goes with it; everything else in the file stays as it is. ' +
       'It answers with the item, the state that follows from its Works and pull requests, and the path of the file. A state is never given: set done only where nothing else closes the item. This stops no Work and commits nothing.',
     read: false,
     params: z.object({
