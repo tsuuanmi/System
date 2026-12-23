@@ -25,7 +25,7 @@ Recover through the same exact Work and its Artifacts. Keep an uncertain Worker 
 
 For recurring research, the operator declares one Schedule per Topic and Project in the Host's settings, with its Workflow, cadence and ordered Questions. The Host fires it itself and asks `systemd-analyze calendar` when its expression next elapses; it does no calendar arithmetic. Keep the next time, last Question and last Work durably. A Host returning after a stored time fires once for what it missed, then asks for the next time. A first start waits for its first time. Skip a Firing while the last Work, including a retry, runs, without queuing it.
 
-Admit each Question under an idempotent firing key with its request written first. A refused admission leaves the position. A Firing whose Work failed has the same Question asked once more at once, under a retry key, including a failure while the Host was down. A failed retry starts nothing further; the next Firing asks the next Question. Produce a report Artifact, not an automatic new Item. The Coordinator may propose follow-up against evidence but cannot expand Intent, accept a finding, or authorize effects; here too the one exception is the findings loop, and it covers only writing a Task, starting its Work and having the draft pull request opened: Intent and acceptance stay as they were. No planner, queue or ledger is added.
+Admit each Question under an idempotent firing key with its request written first. A refused admission leaves the position. A Firing whose Work failed has the same Question asked once more at once, under a retry key, including a failure while the Host was down. A failed retry starts nothing further; the next Firing asks the next Question. Produce a report Artifact, not an automatic new Item. The Coordinator may propose follow-up against evidence but cannot expand Intent, accept a finding, or authorize effects; here too the one exception is the findings loop, and it covers the Works and the pull request that [The findings loop](#the-findings-loop) describes, with its check, review and repairs, and nothing else: Intent and acceptance stay as they were. No planner, queue or ledger is added.
 
 Before a trial that removes model scaffolding, set a sample size and acceptance thresholds. Compare first-Work completion, escaped defects and operator effort on matched authorized Work. Split Work only when dependencies, independent judgment or measurable value justify it.
 
@@ -37,9 +37,11 @@ The loop that finds gaps in System is the Coordinator's program for the findings
 
 **The change.** It starts with a test that fails for the named cause; without such a test it stops.
 
-**Limits.** At most 2 new pull requests a day and 3 open at once, each with at most 150 added lines and at most 2 repairs after a review. None changes a file that another open pull request changes. A draft that breaks a limit or touches what is never under the grant is closed and its branch deleted, and the finding goes back to `waiting` with the reason.
+**Limits.** At most 2 new pull requests a day and 3 open at once, each with at most 150 added lines and at most 2 repairs after a review. None changes a file that another open pull request changes.
 
 **Never under the grant,** but asked as before: logins or credentials, permissions, CI, the Check and the code that runs or contains it, a new dependency, a raised dependency version, an install script, a test deleted, skipped, loosened or isolated, a release, a step on the installed Host, the Host's settings, decision records, the merge rule and these limits.
+
+**Stopped.** A finding can be stopped at any step, a broken limit included. The grant includes closing a pull request the loop itself opened for it and deleting its branch; one closed this way counts as dropped under "Stop". A change that touches what is never under the grant is asked as before, so its finding goes to `propose` with the reason. A finding stopped for any other reason goes back to `waiting` with the reason and is taken again only on a new failure.
 
 **Pull request.** It says that System opened it, and names the finding, the failed Works or the recorded act, and the test. The first 10 wait for the operator's answer; after them the merge rule of the [orchestration skill](../../.agents/skills/orchestration/SKILL.md#6-merge) holds. The grant covers no release.
 
