@@ -585,7 +585,7 @@ test("an Account signs the CLI in with its own token and config directory, keeps
 
   const listing = join(scratch(t), 'root')
   const economy = await run(one!, { run: ['sh', '-c', 'ls -A "$1" > "$2"', 'sh', root, listing], ran: `${listing}.ran` }, 'economy')
-  assert.deepEqual([economy.status, economy.model], ['succeeded', 'haiku'], 'the model passed to the CLI is reported')
+  assert.deepEqual([economy.status, economy.model], ['succeeded', 'haiku'], 'the CLI announces no model: the one passed to it is recorded')
   const { env, envFile, settings } = seen()
   const dir = join(home, 'accounts', 'claude-code', '1')
   assert.deepEqual([env.CLAUDE_CONFIG_DIR, env.CLAUDE_CODE_OAUTH_TOKEN, env.HOME, model()], [dir, 'token-one', process.env.HOME, 'haiku'])
@@ -594,8 +594,9 @@ test("an Account signs the CLI in with its own token and config directory, keeps
   assert.equal(envFile, 'unset CLAUDE_CODE_OAUTH_TOKEN\n', 'the CLI takes the token out of the environment of each command it runs')
   for (const path of [home, dir]) assert.ok(settings.permissions.deny.includes(`Read(/${path}/**)`), `the Read tool is denied ${path}`)
   assert.deepEqual(settings.sandbox, { enabled: false }, "the CLI's sandbox is off unless the row turns it on, whatever it would open")
-  await run(one!)
+  const announced = await run(one!, { model: 'claude-sonnet-9-9' })
   assert.equal(model(), 'sonnet', 'without a tier, the standard model of the Account')
+  assert.equal(announced.model, 'claude-sonnet-9-9', 'the model the CLI announces is recorded, not the alias it was passed')
 
   const limited = await run(one!, { quotaTokens: ['token-one'] })
   assert.deepEqual([limited.status, limited.unavailable], ['failed', 'quota'])
