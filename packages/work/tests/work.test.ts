@@ -3010,7 +3010,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   secondWriter()
   secondWriter = registerWorker('second/1', [...both, 'tier.economy'])
   const [cheap, otherModel] = await repairAgain('Repair it at another tier.', 'economy')
-  assert.deepEqual([cheap.steps[0]!.attempts[0]!.worker, otherModel], ['second/1', undefined], 'another model reads the session anew')
+  assert.deepEqual([cheap.steps[0]!.attempts[0]!.worker, otherModel], ['second/1', undefined], 'another tier reads the session anew')
   const [warm, fresh] = await repairAgain('Repair it after the tier.')
   assert.deepEqual([warm.steps[0]!.attempts[0]!.worker, fresh], ['second/1', undefined])
   // Somebody else pushes while the first login repairs, so its change never reaches the pull request.

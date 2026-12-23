@@ -475,9 +475,8 @@ async function quotaOf(config: Settled, deps: { subprocess: SubprocessRuntime; c
 }
 
 /**
- * One turn, in the session of an earlier Attempt when the request names one the CLI still keeps. A session the CLI cannot go
- * on in costs the Attempt nothing: a run that failed before the Worker did anything, and not for its Account, is started
- * once more from the Task.
+ * One turn, in the session of an earlier Attempt when the request names one the CLI still keeps. When the CLI says it cannot
+ * go on in that session, it asked no model and kept nothing, so the turn is started once more, from the Task.
  */
 async function goOnOrStart(config: Settled, deps: { subprocess: SubprocessRuntime; credentials?: Credentials }, turn: TurnContext, account?: Signed): Promise<TurnOutcome> {
   const { continues, ...alone } = turn.request
@@ -489,9 +488,9 @@ async function goOnOrStart(config: Settled, deps: { subprocess: SubprocessRuntim
   if (used === undefined) return turnOf(config, deps, fresh, account)
   const outcome = await turnOf(config, deps, turn, account, { id, used })
   const log = outcome.log ?? ''
-  if (outcome.failure === undefined || outcome.unavailable !== undefined || outcome.report !== undefined || turn.signal.aborted || log.includes('"type":"tool_use"')) return outcome
+  if (outcome.failure === undefined || !log.includes('"startup_failure_reason":"resume_target_not_found"')) return outcome
   const again = await turnOf(config, deps, fresh, account)
-  return { ...again, log: `${log}\n[the session of ${continues.attempt} could not be gone on in: ${outcome.failure}]\n${again.log ?? ''}` }
+  return { ...again, log: `${log}\n[the session of ${continues.attempt} could not be gone on in]\n${again.log ?? ''}` }
 }
 
 /** Where the CLI keeps the state of a login. */

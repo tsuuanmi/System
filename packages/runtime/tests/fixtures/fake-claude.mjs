@@ -46,7 +46,8 @@ if (plan.out) {
   writeFileSync(plan.out, JSON.stringify({ argv, env: process.env, prompt, cwd: process.cwd(), entries: readdirSync('.'), git: spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { encoding: 'utf8' }).status === 0, settings, envFile }))
 }
 if (plan.refuseResume && argv.includes('--resume')) {
-  process.stderr.write('No conversation found\n')
+  // What CLI 2.1.354 printed for a session it does not keep (run 2026-12-23).
+  say({ type: 'result', subtype: 'error_during_execution', is_error: true, num_turns: 0, total_cost_usd: 0, usage: { input_tokens: 0, output_tokens: 0 }, modelUsage: {}, errors: ['No conversation found'], startup_failure_reason: 'resume_target_not_found' })
   process.exit(1)
 }
 say({ type: 'system', subtype: 'init', mcp_servers: [], plugins: [], tools: ['Bash'] })
