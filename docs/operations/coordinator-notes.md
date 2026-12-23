@@ -28,21 +28,21 @@ reaches a Worker in [Give a Project its Memory](setup.md#give-a-project-its-memo
 
 Two files stand beside them:
 
-- **`TODO.md`** is the one list of the open work, in order of priority. Change it
-  when work appears, is done or changes its place. `HANDOFF.md` points to it and
-  does not repeat it.
+- **`TODO.yml`** is the one list of the work, in order of priority, in
+  [a form the Host reads](#the-list-of-the-work). Change it when work appears or
+  changes its place. `HANDOFF.md` points to it and does not repeat it.
 - **`HANDOFF-history.md`** takes the older entries. When `HANDOFF.md` grows past
   about a page, move them there. A new session need not read it, so an answer of
   the operator that still holds, such as a refused workspace or Account, stays in
   `HANDOFF.md`.
 
-The Host reads one part of `HANDOFF.md`: [`status`](../../packages/api/README.md#the-status)
+Of `HANDOFF.md` the Host reads one part: [`status`](../../packages/api/README.md#the-status)
 shows a Coordinator the text under `## Asked of the operator`, up to 1,500 bytes
 and less with more than three Projects, as what waits for the operator. Keep the
 heading as it is in the [template](#templates), also when nothing is asked, and put
 what is still open first. Without it `status` says that the notes do not tell.
 
-The rules for all of them:
+The rules for all the notes:
 
 - **Replace a stale line** instead of adding beside it.
 - **A decision lives here**, not only in one client's private memory, which
@@ -58,6 +58,52 @@ The rules for all of them:
   [backup](setup.md#back-up-every-day) and of the
   [repository of the Host home](setup.md#keep-the-host-home-under-version-control),
   where one is kept. Name a credential; never paste it.
+
+## The list of the work
+
+`TODO.yml` says what the work is, and [`status`](../../packages/api/README.md#the-status)
+says how each item stands: its state follows from its Works and pull requests, so
+nobody writes one. The Host reads the file at each call and never writes it.
+
+| Field of an item | Holds |
+| --- | --- |
+| `id` | A lower-case slug, unique in the file. Works are linked by it, so keep it. |
+| `title` | What the work is, on one line. |
+| `when` | A slug of your choice, such as `now` or `before-12-30`. The order in the file is the priority. |
+| `works` | Optional: a list of Work IDs that were not submitted with the item's key. |
+| `pulls` | Optional: a list of numbers of pull requests that no Work of the item made, in the repository the Project publishes to. |
+| `waiting` | Optional: the question or the cause it waits for. Remove it when that is settled. |
+| `doing` | Optional: work by hand that the Host cannot see, and since when. Remove it when that ends. |
+| `more` | Optional: `true` when a merge does not finish the item. |
+| `done` | Optional: the date, such as `2026-12-23`, only where nothing else closes the item. |
+| `note` | Optional: free text, which `status` does not show. |
+
+Any other field, a missing one or an `id` used twice makes the list `unknown` in
+`status`, with the path of what is wrong. Quote a text that holds `: ` or ` #`, or
+that begins with a mark such as `[` or `@`.
+
+**What belongs to an item.** A Work, when it was submitted for the same Project with
+the key `<item id>/<n>`, where `<n>` is a number (`--key status/1`), when it is in
+`works`, or when it repairs or reviews a Work of the item. A pull request, when a
+Work of the item other than a review published it, or when it is in `pulls`.
+
+**The states**, the first that fits:
+
+| State | When |
+| --- | --- |
+| done | `done` is set. Or, without `more`, the item has pull requests, all are merged and none of its Works runs. |
+| waiting | `waiting` is set. |
+| in progress | One of its Works runs, one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
+| to do | Everything else. When its last Work failed, `status` names it. |
+
+A pull request closed without a merge keeps its item from being done: set `done`,
+or take its number out of `pulls`. A review of a Work of the item is not its last
+Work. Where the git host does not answer and the state needs it, the state is
+`unknown`.
+
+An item is shown for 7 days after its last merge, or after the start (UTC) of its
+`done` date, and then only counted. Remove it from the file when you no longer want
+it counted.
 
 ## Which directory
 
@@ -93,7 +139,7 @@ name; a `memory.md` there then reaches Workers.
 ```markdown
 # Handoff: <name>
 
-Updated <date, time, zone>. Open work, in order: TODO.md.
+Updated <date, time, zone>. The work, in order: TODO.yml.
 Repository: <its `origin` URL without any login, else the first path of `git worktree list`>
 
 ## In progress
@@ -129,13 +175,18 @@ Repository: <its `origin` URL without any login, else the first path of `git wor
 - <one fact a Worker needs, on one line>
 ```
 
-`TODO.md`:
+`TODO.yml`, with the [fields and states above](#the-list-of-the-work); without any
+work, `items: []`:
 
-```markdown
-# Open work: <name>
-
-1. <the most urgent>: <what done looks like>
-2. <the next>: <what done looks like>
+```yaml
+items:
+  - id: <slug>
+    title: <the most urgent, on one line>
+    when: <slug>
+  - id: <another slug>
+    title: <the next>
+    when: <slug>
+    waiting: <the question or the cause>
 ```
 
 ## Begin in a project
@@ -144,7 +195,7 @@ Repository: <its `origin` URL without any login, else the first path of `git wor
    (`mkdir -p <Host home>/projects/<name>`) and read what it holds. It may hold
    only some notes, such as the `memory.md` written when the Project was
    [added](setup.md#give-a-project-its-memory). With `HANDOFF.md`,
-   `coordinator.md`, `TODO.md`, for a Project `memory.md`, and the lines of step 3
+   `coordinator.md`, `TODO.yml`, for a Project `memory.md`, and the lines of step 3
    all there, change nothing: continue from them.
 2. **Write each note that is missing** from the [templates](#templates), with what
    you verified in this session, and keep what is there. Leave out a section that

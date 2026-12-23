@@ -18,7 +18,7 @@ Host home other than `~/.system` has its own `current`. Each tool is also a comm
 
 ## First, the project's notes
 
-Before anything else, read `HANDOFF.md`, `TODO.md`, `coordinator.md` and `memory.md` in
+Before anything else, read `HANDOFF.md`, `TODO.yml`, `coordinator.md` and `memory.md` in
 `projects/<name>/` of the Host home (`~/.system`): the name the repository's `AGENTS.md` gives, else the one
 "Which directory" in the owner gives.
 Check what they say is in flight against `status`, one call that gives the running Works, the last ended ones and
@@ -47,7 +47,12 @@ what needs them first. Four things to read right:
 `operator.asked` is the text under `## Asked of the operator` in each `HANDOFF.md`, so keep that heading there,
 also when nothing is asked.
 
-Owner: `packages/api/README.md`, "The status".
+`todo` is the board: what each Project lists in `TODO.yml` as to do, in progress, waiting or done, and `because`
+says what that rests on. **Never write a state**, in the file or elsewhere: it follows from the Works and pull
+requests of the item. Write the items, and `waiting`, `doing` or `done` only for what the Host cannot see. What
+`todo.unlisted` names belongs to no item: add its Work ID to `works` or its number to `pulls` of one, or a new item.
+
+Owner: `packages/api/README.md`, "The status", and `docs/operations/coordinator-notes.md`, "The list of the work".
 
 ## 1. Can System take it?
 
@@ -120,7 +125,9 @@ Owner: `docs/operations/work-and-clients.md`, "Write a Task" and "Ask for resear
 
 ## 4. Submit once, then follow the ID
 
-Call `work_submit` and keep the Work ID in `HANDOFF.md`. A full Host is no reason to do the work by hand, a web
+Call `work_submit` with the `key` `<item id>/<n>`, the item of `TODO.yml` and the next number not yet used for it
+(`status/1`), so that the item moves by itself, and keep the Work ID in `HANDOFF.md`. A repair or a review of a Work
+of the item needs no such key. A full Host is no reason to do the work by hand, a web
 search included: a submitted Work waits for its turn. Follow the Work with `work_show`:
 `running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
@@ -160,7 +167,7 @@ Find the cause in the record before you submit again: `reason`, then the failed 
 `log`), then the `stdout` and `stderr` of `check`. Then change what caused it. Without an explicit `key`,
 the same request returns the same Work only while its `ref` resolves to the same commit; a moved `HEAD` or
 branch starts a new Work. To retry the same request at the same commit after fixing an outside cause
-(such as an Account out of quota), give a new `key`. Read any kept change before continuing from it (section 5).
+(such as an Account out of quota), give a new `key`: the item's next number. Read any kept change before continuing from it (section 5).
 
 Owner: `docs/operations/work-and-clients.md`, "Read a failed Worker's change".
 

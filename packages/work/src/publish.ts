@@ -30,9 +30,9 @@ async function ghRun(args: string[], input?: string, limitMs?: number): Promise<
     if (input !== undefined) call.child.stdin?.end(input)
     return (await call).stdout.trim()
   } catch (error) {
-    const failure = error as Error & { code?: string | number; stderr?: string; signal?: string }
+    const failure = error as Error & { code?: string | number; stdout?: string; stderr?: string; signal?: string }
     if (limitMs !== undefined && failure.signal === 'SIGKILL') throw new Error(`gh did not answer in ${limitMs / 1000} s`)
-    throw new Error(failure.code === 'ENOENT' ? 'gh is not installed' : (failure.stderr || failure.message).trim())
+    throw Object.assign(new Error(failure.code === 'ENOENT' ? 'gh is not installed' : (failure.stderr || failure.message).trim()), { stdout: failure.stdout })
   }
 }
 
@@ -248,6 +248,31 @@ export async function openPullRequests(repository: string): Promise<{ read: Open
   const answer = await ghRun(['pr', 'list', '--repo', repository, '--state', 'open', '--limit', String(READ), '--json', 'number,title,url,isDraft,statusCheckRollup'], undefined, 10_000)
   const read = openSchema.parse(JSON.parse(answer)).map(({ number, title, url, isDraft, statusCheckRollup }) => ({ number, title, url, draft: isDraft, checks: checksOf(statusCheckRollup ?? []) }))
   return { read, more: read.length === READ }
+}
+
+const statesSchema = z.object({ data: z.object({ repository: z.record(z.string(), z.object({ state: z.enum(['OPEN', 'CLOSED', 'MERGED']), mergedAt: z.string().nullable(), mergeCommit: z.object({ oid: z.string() }).nullable() }).nullable()) }) })
+export interface PullRequestState { state: 'open' | 'closed' | 'merged'; mergedAt?: string; commit?: string }
+
+/** The state of each of these pull requests of a repository, by one `gh` call that has 10 seconds. A number that names none is left out. */
+export async function pullRequestStates(repository: string, numbers: readonly number[]): Promise<Map<number, PullRequestState>> {
+  const [owner, name] = repository.split('/')
+  const query = `query($owner: String!, $name: String!) { repository(owner: $owner, name: $name) { ${numbers.map((number) => `p${number}: pullRequest(number: ${number}) { state mergedAt mergeCommit { oid } }`).join(' ')} } }`
+  let refusal: unknown
+  // `gh` prints what was found also when a number names no pull request, and then exits 1.
+  const answer = await ghRun(['api', 'graphql', '-f', `owner=${owner}`, '-f', `name=${name}`, '-f', `query=${query}`], undefined, 10_000).catch((error: Error & { stdout?: string }) => {
+    refusal = error
+    return error.stdout || 'null'
+  })
+  let read
+  try {
+    read = statesSchema.parse(JSON.parse(answer)).data.repository
+  } catch (error) {
+    throw refusal ?? error
+  }
+  return new Map(numbers.flatMap((number) => {
+    const one = read[`p${number}`]
+    return one ? [[number, { state: one.state.toLowerCase() as PullRequestState['state'], ...(one.mergedAt === null ? {} : { mergedAt: one.mergedAt }), ...(one.mergeCommit === null ? {} : { commit: one.mergeCommit.oid }) }] as const] : []
+  }))
 }
 
 async function withBody<T>(body: string, use: (file: string) => Promise<T>): Promise<T> {

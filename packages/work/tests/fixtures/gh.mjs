@@ -33,7 +33,9 @@ if (args[0] === 'api' && args[1] === 'markdown') {
   process.stdout.write(`<p>${html}</p>\n`)
   process.exit(0)
 }
-if (!(state.repositories ?? ['test/project']).includes(flag('--repo'))) fail('an explicit --repo test/project is required')
+const field = name => args.find(arg => arg.startsWith(`${name}=`))?.slice(name.length + 1)
+const graphql = args[0] === 'api' && args[1] === 'graphql'
+if (!(state.repositories ?? ['test/project']).includes(graphql ? `${field('owner')}/${field('name')}` : flag('--repo'))) fail('an explicit --repo test/project is required')
 const head = branch => spawnSync('git', ['--git-dir', state.remote, 'rev-parse', '--verify', `refs/heads/${branch}`], { encoding: 'utf8' })
 const select = value => Object.fromEntries(flag('--json').split(',').map(key => [key, value[key]]))
 const command = args[1]
@@ -45,7 +47,13 @@ save()
 if (state.mode === 'signed-out') fail('To get started with GitHub CLI, please run:  gh auth login', 4)
 if (state.mode === 'unreachable') fail('could not reach github.com')
 if (state.mode === 'hang') await new Promise(done => setTimeout(done, 300_000))
-if (command === 'list') {
+if (graphql) {
+  // As the real one: what was found is printed, and a number that names no pull request is null, an error and exit 1.
+  const asked = [...field('query').matchAll(/(\w+): pullRequest\(number: (\d+)\)/g)].map(([, alias, number]) => [alias, Number(number), state.prs.find(pr => pr.number === Number(number))])
+  const missing = asked.filter(([, , pr]) => !pr).map(([, number]) => `Could not resolve to a PullRequest with the number of ${number}.`)
+  process.stdout.write(JSON.stringify({ data: { repository: Object.fromEntries(asked.map(([alias, , pr]) => [alias, pr ? { state: pr.state, mergedAt: pr.mergedAt ?? null, mergeCommit: pr.mergeCommit ?? null } : null])) }, ...(missing.length ? { errors: missing.map(message => ({ type: 'NOT_FOUND', message })) } : {}) }))
+  if (missing.length) fail(`gh: ${missing.join('\n')}`)
+} else if (command === 'list') {
   process.stdout.write(JSON.stringify(state.prs.filter(pr => (flag('--head') === undefined || pr.headRefName === flag('--head')) && ((flag('--state') ?? 'open') === 'all' || pr.state.toLowerCase() === (flag('--state') ?? 'open'))).slice(0, Number(flag('--limit') ?? 30)).map(pr => select({ statusCheckRollup: [], ...pr, ...(flag('--json').includes('headRefOid') ? { headRefOid: head(pr.headRefName).stdout.trim() || pr.headRefOid } : {}) }))))
 } else if (command === 'create') {
   if (state.mode === 'crash-create') { process.kill(process.ppid, 'SIGKILL'); process.exit(1) }

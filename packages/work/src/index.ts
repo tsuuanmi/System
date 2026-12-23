@@ -24,7 +24,7 @@ import { report as buildReport, opensPullRequest, type PullRequestState } from '
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
 export { countingWindows } from './headroom.ts'
-export { destinationRepository, openPullRequests } from './publish.ts'
+export { destinationRepository, openPullRequests, pullRequestStates, type PullRequestState } from './publish.ts'
 export { failureClass } from './report.ts'
 export { reportsRefusal } from './workflows.ts'
 export type { Check, Checker, CheckRequest, CheckResult, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'

@@ -26,6 +26,7 @@
     "@system/verification": "workspace:*",
     "@system/website": "workspace:*",
     "@system/work": "workspace:*",
-    "yaml": "catalog:"
+    "yaml": "catalog:",
+    "zod": "catalog:"
   }
 }
