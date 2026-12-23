@@ -4,8 +4,8 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { defaultPlatform } from '../src/lock.ts'
@@ -71,7 +71,7 @@ test('the Host home is ~/.system, never the DSH home of the environment', (t) =>
   assert.deepEqual(readdirSync(dshHome), [], 'nothing is written to the DSH home that was in the environment')
 })
 
-test('a boot needs bubblewrap on the PATH and nothing else: without a process namespace it says so and mounts nothing', (t) => {
+test('a boot needs bubblewrap on the PATH and nothing else: without a process namespace it says so and mounts nothing', { skip: process.platform === 'darwin' && 'bubblewrap needs Linux' }, (t) => {
   const bin = scratch(t)
   const bwrap = join(bin, 'bwrap')
   symlinkSync(spawnSync('which', ['bwrap'], { encoding: 'utf8' }).stdout.trim(), bwrap)
@@ -90,15 +90,29 @@ test('a boot needs bubblewrap on the PATH and nothing else: without a process na
   refused('serve', /^host: no process namespace can be made: .*No permissions to create new namespace.*bubblewrap/)
 })
 
+test('on macOS a Host that cannot start a launchd job says so in the words of macOS and mounts nothing', { skip: process.platform !== 'linux' && 'needs a machine without launchctl: Linux' }, (t) => {
+  const home = scratch(t)
+  const { status, stdout, stderr } = host(['serve'], { SYSTEM_HOME: home, NODE_OPTIONS: '--import=data:text/javascript,Object.defineProperty(process,`platform`,{value:`darwin`})' })
+  assert.deepEqual([status, stdout, readdirSync(home)], [1, '', []], stderr)
+  assert.match(stderr, /^host: no launchd job can be made for a command: a trial run failed \(\/bin\/launchctl bootstrap failed: .*ENOENT\)\. .*does not start: on macOS .*launchctl/)
+  assert.doesNotMatch(stderr, /bubblewrap|namespace/)
+})
+
 test('without a command the Host prints its usage and exits 2', (t) => {
   const run = host([], { SYSTEM_HOME: scratch(t) })
   assert.equal(run.status, 2, run.stderr)
   assert.equal(run.stdout, '', 'no readiness report is printed')
   assert.match(run.stderr, /host serve    boot the Profile and answer clients until stopped \(SIGTERM or SIGINT\)/)
+  // On macOS `unit` prints something else, and the usage names it.
+  const mac = spawnSync(process.execPath, ['--import', asMac(501), launcher], { encoding: 'utf8', timeout: 120_000 })
+  assert.match(mac.stderr, /host unit     print the launchd property list that runs serve/)
 })
 
+/** The platform and the user are what the launcher is given; on macOS only the user differs from the real one. */
+const asMac = (uid: number) => `data:text/javascript,Object.defineProperty(process,'platform',{value:'darwin'});process.geteuid=()=>${uid}`
+
 /** The operator's own layer over the Profile: `cordis.patch.yml` in the Host home. */
-test('unit prints a systemd user unit that serves from this checkout with this Node, and boots nothing', (t) => {
+test('unit prints a systemd user unit that serves from this checkout with this Node, and boots nothing', { skip: process.platform === 'darwin' && 'Linux: on macOS `unit` prints a launchd property list' }, (t) => {
   const home = scratch(t)
   const node = resolve(process.execPath, '..')
   const result = host(['unit'], { SYSTEM_HOME: home, PATH: `/opt/a/bin:/usr/bin::/opt/a/bin:${node}` })
@@ -116,6 +130,48 @@ test('unit prints a systemd user unit that serves from this checkout with this N
   assert.equal(own.status, 0, own.stderr)
   assert.doesNotMatch(own.stdout, /SYSTEM_HOME/, 'the default Host home needs no line')
   assert.deepEqual(readdirSync(home), [])
+})
+
+/** What a real XML parser reads in a property list: Python's, which takes it through expat. */
+function plist(text: string): unknown {
+  const run = spawnSync('python3', ['-I', '-c', 'import json, plistlib, sys; print(json.dumps(plistlib.loads(sys.stdin.buffer.read())))'], { input: text, encoding: 'utf8', timeout: 60_000 })
+  assert.equal(run.status, 0, run.stderr)
+  return JSON.parse(run.stdout)
+}
+
+test('unit prints on macOS a launchd property list whose strings are read back as they were, and boots nothing', (t) => {
+  const dir = scratch(t)
+  const home = join(dir, `a home & "its" 'logs' <here>`)
+  mkdirSync(home)
+  const node = resolve(process.execPath, '..')
+  const odd = `/opt/a b/&amp;/"q"/'s'/<bin>`
+  const run = spawnSync(process.execPath, ['--import', asMac(501), launcher, 'unit'], { env: { ...process.env, SYSTEM_HOME: home, PATH: `${odd}:/usr/bin::${odd}:${node}` }, encoding: 'utf8', timeout: 120_000 })
+  assert.equal(run.status, 0, run.stderr)
+  assert.deepEqual(plist(run.stdout), {
+    Label: 'system-host',
+    UserName: userInfo().username,
+    ProgramArguments: [process.execPath, launcher, 'serve'],
+    EnvironmentVariables: { PATH: `${node}:${odd}:/usr/bin`, SYSTEM_HOME: home },
+    RunAtLoad: true,
+    KeepAlive: true,
+    ExitTimeOut: 30,
+    ThrottleInterval: 5,
+    StandardOutPath: join(home, 'logs', 'host.out.log'),
+    StandardErrorPath: join(home, 'logs', 'host.err.log'),
+  })
+  assert.deepEqual(readdirSync(home), [], 'printing it boots nothing and writes nothing')
+
+  // The default Host home needs no variable, and its logs are still named in full.
+  const { SYSTEM_HOME: _system, ...rest } = process.env
+  const own = spawnSync(process.execPath, ['--import', asMac(501), launcher, 'unit'], { env: { ...rest, HOME: dir }, encoding: 'utf8', timeout: 120_000 })
+  const read = plist(own.stdout) as { EnvironmentVariables: object; StandardOutPath: string }
+  assert.deepEqual(Object.keys(read.EnvironmentVariables), ['PATH'])
+  assert.equal(read.StandardOutPath, join(dir, '.system', 'logs', 'host.out.log'))
+
+  // As root, under sudo for one, the list would run the Host and its Workers as root.
+  const root = spawnSync(process.execPath, ['--import', asMac(0), launcher, 'unit'], { env: { ...process.env, SYSTEM_HOME: home }, encoding: 'utf8', timeout: 120_000 })
+  assert.deepEqual([root.status, root.stdout], [2, ''], root.stderr)
+  assert.match(root.stderr, /as root.*run it as the user the Host is for/)
 })
 
 function overrides(home: string, text: string): string {

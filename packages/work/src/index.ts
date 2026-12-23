@@ -14,15 +14,21 @@ import { ApiError, pullRequestDestination, type Params, type Quota, type Receipt
 import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
+import { fitCheckResult, fitFigures, fitWorkerResult, mustFit } from './fit.ts'
+import { laterEvent } from './record.ts'
 import { listAccounts } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
 import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
 import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
-import { report as buildReport, opensPullRequest, type PullRequestState } from './report.ts'
+import { report as buildReport, opensPullRequest } from './report.ts'
+import { pullRequestStates } from './pull-requests.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
+export { countingWindows } from './headroom.ts'
+export { destinationRepository, openPullRequests } from './publish.ts'
+export { failureClass } from './report.ts'
 export { reportsRefusal } from './workflows.ts'
 export type { Check, Checker, CheckRequest, CheckResult, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 
@@ -56,6 +62,17 @@ const configSchema = z
   .strict()
 export type Config = z.input<typeof configSchema>
 
+/** When a quota probe last gave a reading, and when one first said signed out after the last probe or Attempt that succeeded. */
+export interface Probed { readAt?: string; signedOutAt?: string }
+
+export interface Facts {
+  /** Every Work with its events, in no order; `publishing` while a try to publish it goes on; `title` reads the Task. */
+  works: { view: WorkView; events: readonly WorkEvent[]; publishing: boolean; title(): Promise<string | undefined> }[]
+  /** The Workers that spend an Account, with its login and what quota probes said of it since the Host started. A Worker without a login is a program. */
+  accounts: ({ ref: string; login: string } & Probed)[]
+  projects: { name: string; path: string; pullRequest?: { remote: string; base: string } | undefined }[]
+}
+
 export interface WorkService extends Registry {
   /** Admit a Work, or find the one this request already admitted. */
   submit(params: Params<'work.submit'>): Promise<Receipt>
@@ -65,7 +82,7 @@ export interface WorkService extends Registry {
   publish(id: string): Promise<WorkView>
   /** A page of the Works, newest first, each with the title of its Task. */
   list(params: Params<'work.list'>): Promise<Result<'work.list'>>
-  /** The report over the Works of a period; the git host is read once for each recorded pull request. */
+  /** The report over the Works of a period; the git host is asked once for each repository of the recorded pull requests. */
   report(params: Params<'work.report'>): Promise<Result<'work.report'>>
   /**
    * Run a change that takes Workers out and registers others, as one step: until it ends the registered Workers are the
@@ -79,6 +96,8 @@ export interface WorkService extends Registry {
   workers(): Result<'worker.list'>['workers']
   /** The Accounts of the registered Workers that have an email, each website asked now. */
   accounts(): Promise<Result<'account.list'>['accounts']>
+  /** What the records, the Workers and the settings hold and no other method gives, for `status`. Nothing is asked. */
+  facts(): Facts
   counts(): { total: number; running: number }
   capacity(): { slots: number; unconfirmed: string[] }
   /** Stop starting moves, cancel every active Attempt, and wait until all their outcomes are recorded. */
@@ -238,11 +257,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** Who waits for the end of a Work: `append` wakes them once that end is recorded. */
   const waiters = new Map<string, Set<() => void>>()
   const append = async (id: string, event: Exclude<WorkEvent, Admitted>): Promise<void> => {
+    mustFit(laterEvent, event)
     await table.update(id, (record) => ({ ...record, events: [...record.events, event] }))
     active = undefined
     if (event.type === 'terminal') for (const wake of waiters.get(id) ?? []) wake()
   }
   const add = async (record: WorkRecord): Promise<void> => {
+    mustFit(recordSchema, record)
     await table.put(record.id, record)
     open.add(record.id)
     active = undefined
@@ -262,6 +283,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
 
   /** The last reading of each Worker, by its ref, and when routing last learned of it. In memory: a restart asks every Worker afresh. */
   const known = new Map<string, { reading?: Quota; at: number }>()
+  /** What the quota probes said of each Worker's sign-in, by its ref: unlike `known` it does not expire, and routing does not read it. In memory. */
+  const probed = new Map<string, Probed>()
   /** The last rest of each Worker, also once it has ended: the next failure in the row is counted on it. */
   const rests = new Map<string, Rest>()
   const used = new Map<string, number>()
@@ -427,15 +450,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const until = named ? at : rested ? before.until : at + REST_MS * 2 ** Math.min(failures - 1, REST_DOUBLINGS)
     rests.set(ref, { state: REST_STATE[failure], began: at, until, failures, login: begun.login })
   }
-  /** A success ends the row of failures: the next rest is the shortest again. */
+  /** A success ends the row of failures: the next rest is the shortest again. It also shows a login that works. */
   const succeeded = (ref: string): void => {
     const last = rests.get(ref)
-    if (last) rests.set(ref, { ...last, failures: 0 })
+    if (last) rests.set(ref, { ...last, failures: 0, ...(last.state === 'signed-out' ? { until: Math.min(last.until, Date.now()) } : {}) })
   }
   const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }): void => {
     const at = Date.now()
     const before = known.get(ref)?.reading
-    let reading = found.quota ?? before
+    // The reading of a login that was refused says nothing of the one that comes after it.
+    let reading = found.quota ?? (found.unavailable === 'signed-out' ? undefined : before)
     if (ofAccount(found.unavailable)) {
       const full = (one: Quota | undefined) => countingWindows(one, at).filter((window) => window.percentUsed >= ceiling)
       const names = (one: Quota | undefined) => found.unavailable === 'quota' && full(one).some((window) => window.resetsAt !== undefined)
@@ -459,25 +483,25 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
   }
 
-  /** Ask each Worker that can say how much quota is used, does not rest and whose knowledge is stale at `now`, all at once. Whether any was asked. */
-  const refresh = async (list: readonly Worker[], now: number): Promise<boolean> => {
+  /** Ask each Worker that can say how much quota is used, does not rest and whose knowledge is stale at `asked`, all at once. Whether any was asked. */
+  const refresh = async (list: readonly Worker[], asked: number): Promise<boolean> => {
     const stale = list.filter((worker) => {
       const last = rests.get(worker.ref)
-      if (!worker.quota || (last?.state === 'resting' && last.until > now)) return false
+      if (!worker.quota || (last?.state === 'resting' && last.until > asked)) return false
       const entry = known.get(worker.ref)
       if (!entry) return true
       // The state its knowledge gave when it was learned: a window that has reset since then no longer counts as over now.
       const { state, until } = rankByHeadroom([{ ref: worker.ref, used: 0, ...entry, ...(last === undefined || last.state === 'resting' ? {} : { rest: last }) }], ceiling, entry.at).states[worker.ref]!
-      if (state === 'signed-out') return now >= Date.parse(until!)
-      if (state === 'over') return now - entry.at >= OVER_TTL_MS || (until !== undefined && now >= Date.parse(until))
-      return now - entry.at >= QUOTA_TTL_MS
+      if (state === 'signed-out') return asked >= Date.parse(until!)
+      if (state === 'over') return asked - entry.at >= OVER_TTL_MS || (until !== undefined && asked >= Date.parse(until))
+      return asked - entry.at >= QUOTA_TTL_MS
     })
     await Promise.all(
       stale.map(async (worker) => {
-        const begun = { at: now, login: await loginDigest(worker) }
+        const begun = { at: asked, login: await loginDigest(worker) }
         let found: Awaited<ReturnType<NonNullable<Worker['quota']>>>
         try {
-          found = await worker.quota!(stopping.signal)
+          found = fitFigures(await worker.quota!(stopping.signal), `the Worker ${worker.ref}`)
         } catch {
           found = {}
         }
@@ -485,7 +509,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         learn(worker.ref, found, begun)
         // A later reading says more of the quota than a rest without one.
         const last = rests.get(worker.ref)
-        if (last?.state === 'over' && last.began < now && found.unavailable === undefined && countingWindows(found.quota, now).length > 0) rests.set(worker.ref, { ...last, until: now })
+        if (last?.state === 'over' && last.began < asked && found.unavailable === undefined && countingWindows(found.quota, asked).length > 0) rests.set(worker.ref, { ...last, until: asked })
+        if (found.unavailable === 'signed-out') probed.set(worker.ref, { signedOutAt: now(), ...probed.get(worker.ref) })
+        else if (found.quota !== undefined) probed.set(worker.ref, { readAt: now() })
       }),
     )
     return stale.length > 0
@@ -538,7 +564,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (!artifact) throw new Error(`the output ${output} of step ${step} is missing from the Artifact store`)
         return { step, text: artifact.text }
       }))
-      result = await worker.run({
+      result = fitWorkerResult(await worker.run({
         work: id,
         attempt: move.attempt,
         step: move.step,
@@ -549,7 +575,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: work.admitted.source ?? review?.head, ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: work.admitted.base, check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
         ...(move.tier === undefined ? {} : { tier: move.tier }),
         signal: stopping.signal,
-      })
+      }), move.attempt)
       if (move.produces === 'text') {
         if (result.status === 'succeeded') {
           if (result.text === undefined || result.text.trim() === '') result = { ...result, status: 'failed', reason: 'the Worker finished without writing anything' }
@@ -573,6 +599,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     }
     const away = result.status === 'failed' ? result.unavailable : undefined
     if (registered(worker)) used.set(worker.ref, ++turn)
+    if (registered(worker) && result.status === 'succeeded') probed.delete(worker.ref)
     if (registered(worker) && (result.status !== 'cancelled' || result.quota !== undefined)) learn(worker.ref, { ...(result.quota === undefined ? {} : { quota: result.quota }), ...(away === undefined ? {} : { unavailable: away }) }, begun)
     if (registered(worker) && result.status === 'succeeded') succeeded(worker.ref)
     const log = await keep('worker-log', result.log === undefined ? undefined : boundedLog(result.log), id, move.attempt)
@@ -600,12 +627,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const { id } = work.view
     const check = work.admitted.check!
     const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: stopping.signal.aborted ? 'cancelled' : 'failed', reason })
-    let result
+    let returned
     try {
-      result = await runner.run({ work: id, attempt: move.attempt, subject: move.subject, check, signal: stopping.signal })
+      returned = await runner.run({ work: id, attempt: move.attempt, subject: move.subject, check, signal: stopping.signal })
     } catch (error) {
       return failed(`the Check could not be run: ${message(error)}`)
     }
+    const fitted = fitCheckResult(returned)
+    if ('misfit' in fitted) return failed(fitted.misfit)
+    const { result } = fitted
     // A result for another commit says nothing about this candidate.
     if (result.commit !== move.subject.commit) {
       return failed(`the Check ran on ${result.commit}, not on the candidate ${move.subject.commit}`)
@@ -713,7 +743,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const port = step.kind === 'check' ? checkRunner : workers.find(worker => worker.ref === attempt.worker)
       if (!port?.settle) continue
       settling.add(attempt.id)
-      void Promise.resolve().then(() => port.settle!(attempt.id)).then(stopped => {
+      void Promise.resolve().then(() => port.settle!(attempt.id, work.admitted.repository ?? work.admitted.source?.repository)).then(stopped => {
         if (stopped === true && !stopping.signal.aborted) outcomes.push(async () => {
           await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id })
         })
@@ -1212,7 +1242,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
           return
         }
         workers = workers.filter((other) => other !== worker)
-        for (const learned of [known, used, rests]) learned.delete(worker.ref)
+        for (const learned of [known, probed, used, rests]) learned.delete(worker.ref)
       }
     },
     async replaceWorkers(change) {
@@ -1225,7 +1255,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         workers = staged
         staged = undefined
         const gone = before.filter((worker) => !registered(worker))
-        for (const { ref } of gone) for (const learned of [known, used, rests]) learned.delete(ref)
+        for (const { ref } of gone) for (const learned of [known, used, rests, probed]) learned.delete(ref)
         retired = [...retired, ...gone]
         settleRequested = true
         kick()
@@ -1305,16 +1335,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         return { ...state.view, key: record.events[0].key, endedAt: record.events.findLast(event => event.type === 'terminal')?.at, endedBy: endingStep(state)?.id }
       })
       const views = all.filter((view) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
-      const pullRequests = new Map<string, PullRequestState>()
-      for (const view of views.filter(opensPullRequest)) {
-        const { repository, number } = view.publication!
-        try {
-          const pr = await readPullRequest(repository!, number!)
-          pullRequests.set(view.id, pr.state === 'MERGED' ? (pr.mergedAt && !Number.isNaN(Date.parse(pr.mergedAt)) ? { state: 'merged', mergedAt: pr.mergedAt } : { state: 'unknown', reason: 'the git host gave no time, or one that is no time, for the merge' }) : { state: pr.state === 'CLOSED' ? 'closed' : 'open' })
-        } catch (error) {
-          pullRequests.set(view.id, { state: 'unknown', reason: message(error) })
-        }
-      }
+      const pullRequests = await pullRequestStates(views.filter(opensPullRequest))
       return buildReport({ views, all, pullRequests })
     },
     workers() {
@@ -1334,6 +1355,16 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       })
     },
     accounts: () => listAccounts(workers, stopping.signal),
+    facts() {
+      return {
+        works: [...table.entries()].map(([, record]) => {
+          const work = stateOf(record)
+          return { view: work.view, events: record.events, publishing: publishing.has(work.view.id), title: () => titleOf(work) }
+        }),
+        accounts: workers.flatMap(({ ref, login }) => (login === undefined ? [] : [{ ref, login, ...probed.get(ref) }])),
+        projects: config.workspaces.map((workspace) => ({ name: projectName(workspace), path: workspace.path, pullRequest: workspace.pullRequest })),
+      }
+    },
     counts() {
       const counted = new Set(running().map(work => work.view.id))
       for (const id of publishing.keys()) counted.add(id)

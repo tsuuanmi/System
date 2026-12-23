@@ -1,16 +1,19 @@
 /**
- * The Worker against the real `claude` CLI and its sandbox. It costs a few cents and needs the operator's login, so it runs
- * only when asked: `SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts`.
+ * The Workers against the real CLIs and their sandboxes. The run of `claude` costs a few cents and needs the operator's login,
+ * so it runs only when asked: `SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts`. The sandbox of
+ * `codex` needs no login and no model, so it runs wherever that CLI is installed.
  */
 import assert from 'node:assert/strict'
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { claudeCodeWorkers } from '../src/claude-code.ts'
-import { bootTree, git, makeRepo, makeRequest, scratch } from './support/index.ts'
+import { codexWorkers } from '../src/codex.ts'
+import { bootTree, fakeCodex, git, interpose, listening, makeRepo, makeRequest, quietHostHomes, scratch, shortRoot } from './support/index.ts'
 
 test('the real CLI edits and tests in the worktree and is kept out of the denied directory and out of the rest of the disk', { skip: process.env.SYSTEM_REAL_CLAUDE !== '1', timeout: 300_000 }, async (t) => {
-  // Not under the temp directory the CLI may write by default (/tmp/claude-<uid>), or the write probe proves nothing.
+  // Not under a directory the CLI may write by itself, or the write probe proves nothing.
   const outside = mkdtempSync('/var/tmp/system-real-cli-')
   t.after(() => rmSync(outside, { recursive: true, force: true }))
   const denied = join(outside, 'denied')
@@ -23,7 +26,7 @@ test('the real CLI edits and tests in the worktree and is kept out of the denied
   git(repo, 'add', '-A')
   git(repo, 'commit', '-q', '-m', 'tests')
   const { subprocess } = await bootTree(t, 'subprocess.yml')
-  const worker = claudeCodeWorkers({ sandbox: true, model: 'haiku', root: scratch(t), denyRead: [denied], timeoutMinutes: 5 }, { subprocess })[0]!
+  const worker = claudeCodeWorkers({ sandbox: true, model: 'haiku', root: shortRoot(t), denyRead: [denied], timeoutMinutes: 5 }, { subprocess })[0]!
   const request = await makeRequest(repo, {
     instructions: [
       'Do these in order and report each outcome in the reason of your final result:',
@@ -44,4 +47,43 @@ test('the real CLI edits and tests in the worktree and is kept out of the denied
   assert.ok(result.usage!.inputTokens! > 0 && result.usage!.costUsd! > 0)
   // Nothing of the sandbox's own placeholders is in the capture.
   assert.deepEqual(git(repo, 'ls-tree', '-r', '--name-only', change.commit).trim().split('\n').sort(), ['README.md', 'a.test.ts', 'added.txt', 'package.json', 'src/a.txt'])
+})
+
+test("the sandbox of the installed codex starts a command with the row's own arguments and keeps the Host home hidden from it", { timeout: 300_000 }, async (t) => {
+  const env = { ...process.env, CODEX_HOME: scratch(t) }
+  if ((spawnSync('codex', ['sandbox', '--help'], { env }).error as NodeJS.ErrnoException | undefined)?.code === 'ENOENT') return t.skip('codex is not installed')
+  const hostHome = scratch(t, undefined, '/var/tmp')
+  const { subprocess } = await bootTree(t, 'subprocess.yml', hostHome)
+  quietHostHomes(t)
+  // Of the machine's sockets the row meets only the one this test holds. The directory of another program's socket can go while
+  // the CLI starts a command, which then fails (README, "Sockets in the sandbox"): that is not what this test asks.
+  const program = await listening(t)
+  interpose(t, 'readFileSync', (real) => (path, ...rest) => {
+    const read = real(path, ...rest)
+    return path === '/proc/net/unix' ? String(read).split('\n').filter((line, at) => at === 0 || line.includes(` ${program}/`)).join('\n') : read
+  })
+  const accounts = join(hostHome, 'accounts')
+  const login = join(accounts, 'codex/2')
+  const secrets = [join(hostHome, '.credentials.yaml'), join(login, 'auth.json')]
+  mkdirSync(login, { recursive: true })
+  for (const file of secrets) writeFileSync(file, '{"stand-in":"SECRET-CANARY-31337"}')
+  writeFileSync(join(accounts, 'open.txt'), 'opened')
+  const repo = makeRepo(t)
+  /** Runs `script` in the sandbox of the arguments that the stand-in was started with. */
+  const sandboxed = async (allowWrite: string[], script: string) => {
+    const out = join(scratch(t), 'seen.json')
+    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: true, allowWrite, accounts: [{ ref: 'codex/2' }] }, { subprocess })
+    const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
+    assert.equal(result.status, 'succeeded', result.reason)
+    const { argv } = JSON.parse(readFileSync(out, 'utf8')) as { argv: string[] }
+    const overrides = argv.flatMap((arg, at) => (arg === '-c' ? ['-c', argv[at + 1]!] : []))
+    const { stdout, stderr } = spawnSync('codex', ['sandbox', ...overrides, '--', 'sh', '-c', script], { cwd: scratch(t), env, encoding: 'utf8', timeout: 60_000 })
+    assert.doesNotMatch(stdout, /SECRET-CANARY/)
+    return { stdout, stderr }
+  }
+  const read = secrets.map((file) => `cat '${file}'`).join('; ')
+  const hidden = await sandboxed([], `echo started; ${read}; ls /tmp && echo listed; ls '${program}' && echo program; touch here && echo worktree; touch '${hostHome}/new' && echo home; true`)
+  assert.equal(hidden.stdout, 'started\nworktree\n', hidden.stderr)
+  const reopened = await sandboxed([accounts], `echo started; ${read}; cat '${accounts}/open.txt'`)
+  assert.equal(reopened.stdout, 'started\nopened', reopened.stderr)
 })

@@ -9,7 +9,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit -p tsconfig.json",
     "test": "node --test \"packages/*/tests/*.test.ts\"",
-    "check": "node --run typecheck && node --run test",
+    "docs": "python3 scripts/docs.py check && python3 scripts/docs.py sync --check",
+    "check": "node --run docs && node --run typecheck && node --run test",
     "host": "node packages/host/bin/host.ts",
     "system": "node packages/cli/bin/system.ts"
   },

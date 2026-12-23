@@ -1,33 +1,39 @@
 #!/usr/bin/env node
 // A stand-in for muse-cli: answers session-start, send and session-delete as the real one prints them,
-// history --raw, and appends each call to $MUSE_FAKE_LOG. MUSE_FAKE says how to behave: ok, auth, noreply, gateway, busy,
+// history --raw, and appends each call to calls.jsonl in the directory of the name it is started by, a symlink.
+// `mode` of behave.json there says how to behave: ok, auth, noreply, gateway, busy,
 // slow (a send that nothing stops ends by itself after two minutes, and appends that it did),
 // refused (the gateway refuses the request), usage (the command refuses its arguments),
 // 401/403 (the gateway refuses the login), 408/409/429 (a gateway timeout, conflict or Account limit),
 // upgrade-401/403/429 (the gateway refuses the WebSocket connection with that HTTP status, as muse-cli words it),
 // preamble (the first reply only announces the work; the answer comes as a later message) and unfinished (it never comes).
-// says: the first reply is $MUSE_FAKE_TEXT, and the texts of $MUSE_FAKE_LATER, a JSON list, come as later messages, one at each read of the history from the third;
+// says: the first reply is `text` of behave.json, and the texts of its list `later` come as later messages, one at each read of the history from the third;
 // { "writing": text } in that list is the next message at that read, still being written.
 import { appendFileSync, readdirSync, readFileSync, statSync } from 'node:fs'
-const [command, ...rest] = process.argv.slice(2)
-const mode = process.env.MUSE_FAKE ?? 'ok'
+import { dirname, join } from 'node:path'
+// The Python script started as muse-cli gives its own command line and its arguments on stdin, so no command line
+// here holds the text.
+const [sender, command, ...rest] = JSON.parse(readFileSync(0, 'utf8'))
+const directory = dirname(process.argv[1])
+const log = join(directory, 'calls.jsonl')
+const { mode, text, later: messages = [] } = JSON.parse(readFileSync(join(directory, 'behave.json'), 'utf8'))
 const cookies = `${process.env.HOME}/.config/muse-cli/cookies.txt`
 let cookie = null
 try { cookie = { text: readFileSync(cookies, 'utf8'), mode: (statSync(cookies).mode & 0o777).toString(8) } } catch {}
-appendFileSync(process.env.MUSE_FAKE_LOG, JSON.stringify({ command, rest, home: process.env.HOME, cookie, processes: readdirSync('/proc').filter(name => /^\d+$/.test(name)).length, env: Object.keys(process.env).sort() }) + '\n')
+appendFileSync(log, JSON.stringify({ command, rest, sender, home: process.env.HOME, cookie, processes: process.platform === 'linux' ? readdirSync('/proc').filter(name => /^\d+$/.test(name)).length : undefined, env: Object.keys(process.env).sort() }) + '\n')
 if (mode === 'auth') { process.stderr.write('auth error: hatch_sess refused\n'); process.exit(2) }
 if (['401', '403'].includes(mode)) { process.stderr.write(`gateway error: gateway status=${mode} payload='{"error":{"code":"unauthorized"}}'\n`); process.exit(3) }
 if (command === 'session-start') { console.log(JSON.stringify({ session_id: 'side-7', title: 'System' }, null, 2)); process.exit(0) }
-if (command === 'session-delete' && mode === 'busy' && readFileSync(process.env.MUSE_FAKE_LOG, 'utf8').split('\n').filter(line => line.includes('"session-delete"')).length === 1) {
+if (command === 'session-delete' && mode === 'busy' && readFileSync(log, 'utf8').split('\n').filter(line => line.includes('"session-delete"')).length === 1) {
   process.stderr.write(`gateway error: gateway status=409 payload='{"error":{"code":"conflict","message":"session has an active message and cannot be deleted"}}'\n`); process.exit(3)
 }
 if (command === 'session-delete') { console.log(JSON.stringify({ ok: true })); process.exit(0) }
 const assistant = (seq, text, status = 'completed') => ({ seq, event_name: 'message.assistant', payload: { role: 'assistant', message_id: `m-${seq}`, display_text: text, ...(status ? { status } : {}) } })
-const reply = mode === 'says' ? process.env.MUSE_FAKE_TEXT : `One idea from Muse; cookie ${cookie?.text.trim()} stays out.`
+const reply = mode === 'says' ? text : `One idea from Muse; cookie ${cookie?.text.trim()} stays out.`
 const preamble = 'Synthesizing the three reports on https://example.org…'
 if (command === 'history') {
-  const reads = readFileSync(process.env.MUSE_FAKE_LOG, 'utf8').split('\n').filter(line => line.includes('"history"')).length
-  const later = JSON.parse(process.env.MUSE_FAKE_LATER ?? '[]').slice(0, Math.max(0, reads - 2))
+  const reads = readFileSync(log, 'utf8').split('\n').filter(line => line.includes('"history"')).length
+  const later = messages.slice(0, Math.max(0, reads - 2))
   const user = { seq: 8, event_name: 'message.user', payload: { role: 'user', content: 'the step' } }
   const events = mode === 'preamble' ? [user, assistant(9, preamble), reads < 2 ? assistant(10, 'One idea, half', null) : assistant(10, reply)]
     : mode === 'unfinished' ? [user, assistant(9, preamble), assistant(10, 'One idea, half', null)]
@@ -41,6 +47,6 @@ if (command === 'send') {
   if (mode === 'refused') { process.stderr.write(`gateway error: gateway status=400 payload='{"error":{"code":"invalid"}}'\n`); process.exit(3) }
   if (mode === 'usage') { process.stderr.write('usage: muse-cli send [-h] text\nmuse-cli: error: unrecognized arguments: --thread\n'); process.exit(2) }
   if (mode === 'noreply') { console.log(JSON.stringify({ sent: true, stream: 's-1' })); process.exit(0) }
-  if (mode === 'slow') { setTimeout(() => appendFileSync(process.env.MUSE_FAKE_LOG, JSON.stringify({ command: 'send ended by itself' }) + '\n'), 120_000); process.on('SIGTERM', () => process.exit(143)); }
+  if (mode === 'slow') { setTimeout(() => appendFileSync(log, JSON.stringify({ command: 'send ended by itself' }) + '\n'), 120_000); process.on('SIGTERM', () => process.exit(143)); }
   else { console.log(JSON.stringify({ sent: true, stream: 's-1', reply: { seq: 9, role: 'assistant', message_id: 'm-9', text: ['preamble', 'unfinished'].includes(mode) ? preamble : reply } }, null, 2)); process.exit(0) }
 }
