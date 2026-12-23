@@ -22,7 +22,7 @@ import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
 import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
-import { report as buildReport, opensPullRequest } from './report.ts'
+import { report as buildReport, opensPullRequest, scheduleKey } from './report.ts'
 import { pullRequestStates } from './pull-requests.ts'
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
@@ -256,7 +256,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     active = undefined
   }
   // Match the Schedule key dialect used by reports; a prefix alone does not identify a Firing.
-  const scheduled = (work: WorkState): boolean => work.admitted.replay === undefined && /^schedule\/([a-z0-9]+(?:-[a-z0-9]+)*)\/(0|[1-9][0-9]*)(\/retry)?$/.test(work.admitted.key)
+  const scheduled = (work: WorkState): boolean => scheduleKey(work.admitted) !== null
   /** Unfinished Works: direct first, then Schedules, oldest first within each group. */
   const running = (): WorkState[] =>
     [...open]
@@ -1297,7 +1297,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const to = until === undefined ? Infinity : Date.parse(until)
       const all = [...table.entries()].map(([, record]) => {
         const state = stateOf(record)
-        return { ...state.view, key: record.events[0].key, endedAt: record.events.findLast(event => event.type === 'terminal')?.at, endedBy: endingStep(state)?.id }
+        return { ...state.view, key: record.events[0].key, dispatchedAt: record.events.find(event => event.type === 'dispatched')?.at, endedAt: record.events.findLast(event => event.type === 'terminal')?.at, endedBy: endingStep(state)?.id }
       })
       const views = all.filter((view) => Date.parse(view.admittedAt) >= from && Date.parse(view.admittedAt) < to)
       const pullRequests = await pullRequestStates(views.filter(opensPullRequest))

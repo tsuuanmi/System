@@ -2957,6 +2957,7 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   assert.equal(result.works.total, 3)
   assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.timeToMerge.count], [1, 7, 1])
+  assert.deepEqual(result.projects?.map((one) => [one.direct.works, one.direct.toFirstDispatch.count, one.providers.map((spent) => spent.inputTokens)]), [[3, 3, [21]]], 'the Host gives the report the time of each first dispatch')
   assert.deepEqual(result.criteria, { declared: 2, met: 2, worksWithoutReport: 0 }, 'the two first Works; the repair is no first Work')
   assert.equal(result.timeToMerge.longestMs, Date.parse('2026-12-05T00:00:00Z') - Date.parse(second.admittedAt))
   // Bounds: a Work is in the period by its admission time.

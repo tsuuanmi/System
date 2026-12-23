@@ -505,6 +505,20 @@ not its own commit reached the pull request: a repair that failed is still a rep
   State files that cannot be listed give one entry named `(removed Schedules)` that is unknown.
   The record goes back at least 31 days, or as far as the last 1,000 gaps reach: older gaps are dropped only when a new one is recorded ([what is recorded](../../packages/schedule/README.md#the-record-of-due-times)).
 
+- `projects`: one entry for each Project with Works in the period, by name, to see whether one takes the Slots
+  and Accounts of another. `project` is its name, and `null` for the Works that name none. Replays are excluded.
+  `direct` and `scheduled` hold the Works submitted directly and the Works of Schedules (the admission keys of
+  `schedules`, retries included), each with: `works`, how many; `running`, how many have not ended; `waiting`, how
+  many of those have no Attempt running now, whether none was dispatched yet, the next step waits or the result is
+  not yet published; and `toFirstDispatch`, the time from admission to the first dispatch of a step, over the Works
+  that have one (`count`, `medianMs`, `p95Ms`, `longestMs`, computed as for `duration` below). A Work with no
+  dispatch yet is in no median.
+  `providers` sums the Project's Worker Attempts, direct and Schedule Works together, by provider (the part of the
+  Worker's ref before `/`): `attempts`, `durationMs`, `inputTokens`, `outputTokens`, `costUsd`,
+  `attemptsWithoutUsage` and `attemptsWithoutCost`, with the meaning they have in `acceptedOutcomes`; a running
+  Attempt has reported nothing yet. Checks, and the steps the Host does itself (the providers `citations` and
+  `engineering`), use no Account's quota and are left out. Website Accounts report no quota or tokens, so for them
+  only Attempts and time can be compared: their token figures of 0 are figures not reported.
 - `replays`: one entry for each label of the period, for the Works submitted with `--replay <label>` ([the set](../../.agents/replay/README.md)): `works` and `byStatus`, the IDs of the `failed` ones, `criteria` as above, `checksPassed`, and `cost` as `acceptedOutcomes` gives it over every Worker Attempt of those Works. A replay is never published and is in none of the other figures; two labels side by side are the comparison.
 
 A `review` Work and a research Work that posted to a round are counted in `works` and in no group, and their cost is not a group's. What the report cannot know:

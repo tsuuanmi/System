@@ -220,3 +220,36 @@ test('Schedules group Firings with their retry, count running Works apart and ti
   assert.equal(pending.questionsEnded, 0, 'earlier Firings, other Schedules, retries and replays cannot settle it')
   operations['work.report'].result.parse(result)
 })
+
+test('each Project gets its direct and Schedule Works, their wait for the first dispatch, and its Worker Attempts by provider', () => {
+  const minutes = (n: number) => new Date(Date.parse('2026-12-01T00:00:00.000Z') + n * 60_000).toISOString()
+  const of = (id: string, project: string | undefined, status: WorkView['status'], dispatched: number | undefined, steps: Step[], over: { key?: string; replay?: string } = {}) =>
+    ({ ...view(id, { status, steps, ...(project === undefined ? {} : { project }) }), ...(dispatched === undefined ? {} : { dispatchedAt: minutes(dispatched) }), ...over })
+  const scheduled = (n: number) => ({ key: `schedule/daily/${n}` })
+  const live: Step = { id: 'implement', kind: 'worker', state: 'running', attempts: [{ id: 'l', status: 'running', worker: 'muse-website/1' }] }
+  const views = [
+    of('a1', 'beta', 'succeeded', 10, [worker({ worker: 'codex/1', usage: usage(1) }), check('succeeded')]),
+    of('a2', 'beta', 'running', 30, [live]),
+    of('a3', 'beta', 'running', undefined, []),
+    // Between two steps: dispatched, and no Attempt runs now.
+    of('s1', 'beta', 'running', 1, [worker({ worker: 'codex/2', usage: { durationMs: 500 } })], scheduled(0)),
+    of('s2', 'beta', 'failed', 3, [worker({ worker: 'codex/1' }, 'failed')], { key: 'schedule/daily/0/retry' }),
+    of('b1', 'alpha', 'succeeded', 5, [worker({ worker: 'codex/1', usage: usage(2) })]),
+    of('b2', 'alpha', 'succeeded', 7, [worker({ worker: 'citations/note', usage: usage(9) }), worker({ worker: 'engineering/measure', usage: usage(9) })], scheduled(1)),
+    of('n1', undefined, 'succeeded', 2, [worker({ worker: 'codex/1', usage: usage(3) })]),
+    of('r1', 'beta', 'running', 90, [live], { replay: 'trial' }),
+  ]
+  const result = report({ views, pullRequests: none })
+  operations['work.report'].result.parse(result)
+  const waited = (...ms: number[]) => ms.length === 0 ? { count: 0 } : { count: ms.length, medianMs: ms.reduce((a, b) => a + b) / ms.length * 60_000, p95Ms: ms.at(-1)! * 60_000, longestMs: ms.at(-1)! * 60_000 }
+  const group = (works: number, running: number, waiting: number, ...ms: number[]) => ({ works, running, waiting, toFirstDispatch: waited(...ms) })
+  const spent = (provider: string, attempts: number, n: number, over: object = {}) => ({ provider, attempts, inputTokens: n, outputTokens: 2 * n, costUsd: n / 10, durationMs: 1000 * n, attemptsWithoutUsage: 0, attemptsWithoutCost: 0, ...over })
+  assert.deepEqual(result.projects, [
+    { project: 'alpha', direct: group(1, 0, 0, 5), scheduled: group(1, 0, 0, 7), providers: [spent('codex', 1, 2)] },
+    { project: 'beta', direct: group(3, 2, 1, 10, 30), scheduled: group(2, 1, 1, 1, 3), providers: [
+      spent('codex', 3, 1, { durationMs: 1500, attemptsWithoutUsage: 1, attemptsWithoutCost: 1 }),
+      spent('muse-website', 1, 0, { attemptsWithoutUsage: 1 }),
+    ] },
+    { project: null, direct: group(1, 0, 0, 2), scheduled: group(0, 0, 0), providers: [spent('codex', 1, 3)] },
+  ])
+})
