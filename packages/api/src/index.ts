@@ -229,9 +229,9 @@ const sandboxState = z.enum(['on', 'off', 'unknown'])
 export const operations = {
   status: operation({
     summary:
-      'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, and what waits for the operator. ' +
-      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. ' +
-      'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked once for each repository, for at most 10 seconds; nothing is stored and no Account is asked.',
+      'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, what waits for the operator, and todo: the work each Project lists in its TODO.yml as to do, in progress, waiting or done, a state that follows from the Works and pull requests of the item. ' +
+      'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. todo.unlisted names the running Works and open pull requests that belong to no item. ' +
+      'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked at most twice for each repository, both at once, for at most 10 seconds; nothing is stored and no Account is asked.',
     read: true,
     params: z.object({ hours: z.number().int().min(1).max(168).default(24).describe('How many hours back the ended Works go, at most 168.') }).strict(),
     result: z.object({
@@ -279,6 +279,18 @@ export const operations = {
         /** What the notes of each Project say was asked. `omitted` counts the characters cut from `text`. `unknown` beside `items` says why the directories of notes could not be listed. */
         asked: cutList(z.object({ project: z.string(), changedAt: z.string().optional(), text: z.string().optional(), omitted: count.optional(), unknown: z.string().optional() }).strict()).extend({ unknown: z.string().optional() }),
       }).strict(),
+      /** The work each Project lists in its `TODO.yml`: the `list`, `none` without the file, or `unknown` with what is wrong with it. `unknown` beside `items` says why the directories of notes could not be listed. */
+      todo: cutList(z.object({
+        project: z.string(),
+        /** What waits or is in progress first, else in the order of the file. `because` is what the state rests on, `released` whether the commit the Host runs contains what was merged. `doneEarlier` counts the items done more than 7 days ago. */
+        list: cutList(z.object({ id, title: z.string(), when: z.string(), state: z.enum(['to do', 'in progress', 'waiting', 'done', 'unknown']), because: z.string(), released: z.enum(['yes', 'no', 'unknown']).optional() }).strict()).extend({ doneEarlier: count }).optional(),
+        none: z.literal(true).optional(),
+        unknown: z.string().optional(),
+      }).strict()).extend({
+        unknown: z.string().optional(),
+        /** Running Works a Coordinator submitted and open pull requests, as `owner/name#number`, that belong to no item. `unknown` names the repositories whose open pull requests were not read. */
+        unlisted: z.object({ works: cutList(id), pullRequests: cutList(z.string()).extend({ atLeast: z.literal(true).optional() }), unknown: z.string().optional() }).strict(),
+      }),
     }).strict(),
   }),
   'host.status': operation({

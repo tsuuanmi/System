@@ -18,7 +18,7 @@ Host home other than `~/.system` has its own `current`. Each tool is also a comm
 
 ## First, the project's notes
 
-Before anything else, read `HANDOFF.md`, `TODO.md`, `coordinator.md` and, if there, `memory.md` in
+Before anything else, read `HANDOFF.md`, `TODO.yml`, `coordinator.md` and, if there, `memory.md` in
 `projects/<name>/` of the Host home, with the name that "Which directory" in the owner gives: for an approved
 repository the Project's, before any name in `AGENTS.md`. The home (`packages/host/README.md`, "The Host home")
 is `SYSTEM_HOME` when set; else the one that the `root` of `system host status` names, when `root` is
@@ -30,7 +30,7 @@ the open pull requests.
 Write them as the work moves: after each submitted Work, merge, release and answer of the operator, and before
 you stop. A session can end without warning.
 
-If `HANDOFF.md`, `TODO.md` or `coordinator.md` is missing, or `AGENTS.md` does not already point sessions to
+If `HANDOFF.md`, `TODO.yml` or `coordinator.md` is missing, or `AGENTS.md` does not already point sessions to
 `projects/<name>/` in the Host home, follow "Begin in a project" in the owner: it writes what is missing and
 keeps the rest. `memory.md` is optional, and its absence alone is no reason: write it only for an approved
 Project with a fact for its Workers, never a heading alone.
@@ -53,7 +53,12 @@ what needs them first. Four things to read right:
 `operator.asked` is the text under `## Asked of the operator` in each `HANDOFF.md`, so keep that heading there,
 also when nothing is asked.
 
-Owner: `packages/api/README.md`, "The status".
+`todo` is the board: what each Project lists in `TODO.yml` as to do, in progress, waiting or done, and `because`
+says what that rests on. **Never write a state**, in the file or elsewhere: it follows from the Works and pull
+requests of the item. Write the items, and `waiting`, `doing` or `done` only for what the Host cannot see. What
+`todo.unlisted` names belongs to no item: add its Work ID to `works` or its number to `pulls` of one, or a new item.
+
+Owner: `packages/api/README.md`, "The status", and `docs/operations/coordinator-notes.md`, "The list of the work".
 
 ## Look something up
 
@@ -171,7 +176,9 @@ Owner: `docs/operations/work-and-clients.md`, "Write a Task" and "Ask for resear
 
 ## 4. Submit once, then follow the ID
 
-Call `work_submit` and keep the Work ID in `HANDOFF.md`. A full Host is no reason to do the work by hand, a web
+Call `work_submit` with the `key` `<item id>/<n>`, the item of `TODO.yml` and the next number not yet used for it
+(`status/1`), so that the item moves by itself, and keep the Work ID in `HANDOFF.md`. A repair or a review of a Work
+of the item needs no such key. A full Host is no reason to do the work by hand, a web
 search included: a submitted Work waits for its turn. Follow the Work with `work_show`:
 `running` covers waiting, and `waiting` says for what. After a lost reply, a closed session or a restart of
 the Host, look the Work up by its ID, or with `work_list`; do not submit a changed Task or a new `key` to get
@@ -191,8 +198,14 @@ acceptance.
    quoted words on the page and does not judge whether they support the claim; nothing checks the quotations
    of `investigate`.
 2. **Ask for a `review` Work** when the Work has an open pull request. An Account that did not write the
-   change reads it and posts one comment. A later push needs a new review.
-3. **Repair the original Work that owns the pull request:** a `development` Task with `repairs: <original work id>`
+   change reads it, breaks code to try its tests, and posts one comment. Try a new test yourself only when no
+   review did. Leave the whole Check to the Host and CI; in a workspace without CI, run the Check on the join
+   with the base before the merge. A later push needs a new review, unless it is only a merge of the base that git
+   made without a conflict. Once as many reviews, by as many providers, as the merge needs have read the change
+   whole, the `context` of the next names the last head they all covered and the earlier findings: it reads what
+   changed since, not the whole again. A fault that the reviewer lists as older than the change and not made
+   worse by it is work of its own; when reviews differ on that, it is an important finding.
+3. **Repair the original Work that owns the pull request**, once for the findings of all reviews of the head: a `development` Task with `repairs: <original work id>`
    and the same `repository`, without `ref` or `branch`, even when the last change was itself a repair. Say
    what is wrong and how you saw it. It adds a commit to the same pull request.
    Without a pull request, submit a new Task: use the existing branch as `ref`; if the Check failed, use
@@ -211,7 +224,7 @@ Find the cause in the record before you submit again: `reason`, then the failed 
 `log`), then the `stdout` and `stderr` of `check`. Then change what caused it. Without an explicit `key`,
 the same request returns the same Work only while its `ref` resolves to the same commit; a moved `HEAD` or
 branch starts a new Work. To retry the same request at the same commit after fixing an outside cause
-(such as an Account out of quota), give a new `key`. Read any kept change before continuing from it (section 5).
+(such as an Account out of quota), give a new `key`: the item's next number. Read any kept change before continuing from it (section 5).
 
 Owner: `docs/operations/work-and-clients.md`, "Read a failed Worker's change".
 

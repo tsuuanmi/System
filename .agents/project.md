@@ -12,7 +12,7 @@ From the repository root.
 | Setup | `pnpm install --frozen-lockfile` |
 | Build | None: Node runs the TypeScript sources. `pnpm typecheck` is the compile check |
 | One test | `node --test [--test-name-pattern '<name>'] <file>` |
-| Affected tests | The test files of each package you changed: `node --test "packages/<package>/tests/*.test.ts"` |
+| Affected tests | The test files of each package you changed, and of each package that uses what you changed: `node --test "packages/<package>/tests/*.test.ts"` |
 | Full checks | `pnpm check` (the documentation check, the typecheck, then every test). It needs `python3`, `bwrap`, and a user that is not root, as the Host runs: root can read the environment of a process that hides it, so `packages/work/tests/processes.test.ts` fails under root (seen in a cloud container on 2026-12-21). CI runs the same command: `.github/workflows/check.yml` |
 | Typecheck, lint | `pnpm typecheck`; no linter yet |
 | Docs checks | `python3 scripts/docs.py check`, `python3 scripts/docs.py sync --check`, `python3 scripts/docs.py impact origin/dev`. `pnpm check` runs the first two (`node --run docs`). CI runs all three on a pull request that touches documents: `.github/workflows/docs.yml` |
@@ -32,7 +32,8 @@ From the repository root.
 
 | Claim | Evidence |
 |---|---|
-| The Check passes on a commit | `pnpm check` exits 0 on a clean tree at that commit, or the `check` run of the pull request is green for that commit |
+| The tests pass on a Worker's change | The affected tests and the typecheck exit 0 on the final tree. The whole Check is the Host's |
+| The Check passes on a commit | The Host's Check Verdict names that commit, `pnpm check` exits 0 on a clean tree at it, or the `check` run of the pull request is green for that commit |
 | A Work ran, and how it ended | `pnpm --silent system work show --work <id>` on the Host that holds it: `status`, the `check` result with its `subject` commit, and `integration` |
 | The Host boots | `pnpm host check` exits 0 and its JSON has `"ready": true`; a row's state is read from that report, never from the Profile file |
 | Which code a Host runs | `root` in `system host status`: a checkout, or `<home>/releases/<commit>` for the install. `readlink ~/.system/current` only says what the next start runs |
