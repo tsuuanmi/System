@@ -1,0 +1,233 @@
+/** Says whether one pull request into `dev` meets the merge rule. A client of the Host that writes nothing and merges nothing. */
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve as absolute } from 'node:path'
+import { z } from 'zod'
+import { everyWork, type Input, type OperationName, type Result } from '@system/api'
+import { git, GitError, toplevel } from '@system/git'
+import { Repository } from '@system/reports/github'
+import { asks, evidenceOf, isRead, size, type Change, type Evidence } from './rule.ts'
+
+export interface Io {
+  /** A directory of the checkout whose `origin` is the repository on GitHub. */
+  directory: string
+  call<N extends OperationName>(name: N, params: Input<N>): Promise<Result<N>>
+  stdout(line: string): void
+  stderr(line: string): void
+}
+
+/** The exit status of each answer. A failure, which gives none, is 1. */
+const STATUS = { merge: 0, 'not-yet': 3, ask: 4 } as const
+const BASE = 'dev'
+/** More lines than this, outside tests and documents, need reviews of two providers. */
+const LARGE = 200
+
+const sha = z.string().regex(/^[0-9a-f]{40}$/)
+const pullRequest = z.object({ number: z.number().int(), state: z.enum(['open', 'closed']), html_url: z.string(), head: z.object({ sha }), base: z.object({ ref: z.string() }) })
+const checkRuns = z.object({ check_runs: z.array(z.object({ id: z.number().int(), name: z.string(), status: z.string(), conclusion: z.string().nullable() })) })
+const statuses = z.object({ statuses: z.array(z.object({ context: z.string(), state: z.string() })) })
+const threads = z.object({ data: z.object({ repository: z.object({ pullRequest: z.object({ reviewThreads: z.object({
+  pageInfo: z.object({ hasNextPage: z.boolean(), endCursor: z.string().nullable() }),
+  nodes: z.array(z.object({ isResolved: z.boolean(), path: z.string() })),
+}) }) }) }) })
+const THREADS = 'query($owner: String!, $name: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $name) { pullRequest(number: $number) { reviewThreads(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { isResolved path } } } } }'
+
+/** Every item of a list GitHub gives 100 at a time. */
+async function pages<T>(page: (number: number) => Promise<T[]>): Promise<T[]> {
+  const found: T[] = []
+  for (let number = 1; ; number++) {
+    const some = await page(number)
+    found.push(...some)
+    if (some.length < 100) return found
+  }
+}
+
+/** What is not green on the head: the check `check` must have run and succeeded, and so must every other check that ran. Of several runs of one name the newest counts, which has the highest ID. */
+async function red(repository: Repository, head: string): Promise<string[]> {
+  const all = await pages(async page => checkRuns.parse(await repository.read(`commits/${head}/check-runs?per_page=100&page=${page}`)).check_runs)
+  const newest = new Map<string, number>()
+  for (const { name, id } of all) newest.set(name, Math.max(id, newest.get(name) ?? 0))
+  const runs = all.filter(({ name, id }) => newest.get(name) === id)
+  const states = await pages(async page => statuses.parse(await repository.read(`commits/${head}/status?per_page=100&page=${page}`)).statuses)
+  return [
+    ...(runs.some(run => run.name === 'check') ? [] : [`the check \`check\` did not run on ${head}`]),
+    ...runs.flatMap(({ name, status, conclusion }) => {
+      if (status !== 'completed') return [`the check \`${name}\` is ${status}`]
+      // A check other than `check` that was skipped did not run.
+      return conclusion === 'success' || (conclusion === 'skipped' && name !== 'check') ? [] : [`the check \`${name}\` ended ${conclusion}`]
+    }),
+    ...states.filter(({ state }) => state !== 'success').map(({ context, state }) => `the status \`${context}\` is ${state}`),
+  ]
+}
+
+async function open(repository: Repository, number: number): Promise<string[]> {
+  const [owner, name] = repository.name.split('/')
+  const found: string[] = []
+  for (let after: string | null = null; ;) {
+    const page: z.infer<typeof threads> = threads.parse(await repository.query(THREADS, { owner, name, number, after }))
+    const { pageInfo, nodes } = page.data.repository.pullRequest.reviewThreads
+    found.push(...nodes.filter(node => !node.isResolved).map(node => `a conversation is open on ${node.path}`))
+    if (!pageInfo.hasNextPage) return found
+    after = pageInfo.endCursor
+  }
+}
+
+interface Review { work: string; head: string; running: boolean; provider?: string; evidence?: Evidence }
+
+/** The `review` Works of one pull request that succeeded or still run. The line of one that read none of `heads` is not read. */
+async function reviewsOf(call: Io['call'], url: string, heads: string[]): Promise<Review[]> {
+  const found: Review[] = []
+  for (const { id, workflow } of await everyWork(params => call('work.list', params))) {
+    if (workflow === undefined) throw new Error(`the Host does not say the Workflow of ${id}, so its reviews are not known`)
+    if (workflow !== 'review') continue
+    const work = await call('work.show', { work: id })
+    if (!['succeeded', 'running'].includes(work.status) || work.reviews?.url.toLowerCase() !== url.toLowerCase()) continue
+    const review: Review = { work: id, head: work.reviews.head, running: work.status === 'running' }
+    found.push(review)
+    if (review.running || !heads.includes(review.head)) continue
+    if (work.result === undefined) throw new Error(`the review Work ${id} has no result`)
+    let text = ''
+    for (let offset: number | undefined = 0; offset !== undefined;) {
+      const part: Result<'artifact.read'> = await call('artifact.read', { artifact: work.result, offset })
+      text += part.text
+      offset = part.next
+    }
+    const worker = work.steps.flatMap(step => step.attempts).findLast(attempt => attempt.status === 'succeeded')?.worker
+    review.provider = worker?.split('/')[0]
+    review.evidence = evidenceOf(text)
+  }
+  return found
+}
+
+/** Whether `git` ends with status 0; status 1 is its "no", and any other is a failure. */
+async function yes(run: Promise<string>): Promise<string | undefined> {
+  try {
+    return await run
+  } catch (error) {
+    if (error instanceof GitError && error.exitCode === 1) return undefined
+    throw error
+  }
+}
+
+/** Run `read` with the commits of the remote at hand. What is fetched and merged goes to a directory of its own, so the checkout gets no object and no ref. */
+async function fetched<T>(checkout: string, commits: string[], read: (git: (...args: string[]) => Promise<string>) => Promise<T>): Promise<T> {
+  const objects = absolute(checkout, (await git(checkout, ['rev-parse', '--git-path', 'objects'])).trim())
+  const scratch = mkdtempSync(join(tmpdir(), 'system-gate-objects-'))
+  try {
+    const transport = Object.fromEntries(['SSH_AUTH_SOCK', 'GIT_SSH', 'GIT_SSH_COMMAND', 'GIT_ASKPASS', 'GIT_SSL_CAINFO'].flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]))
+    const env = { ...transport, GIT_OBJECT_DIRECTORY: scratch, GIT_ALTERNATE_OBJECT_DIRECTORIES: objects }
+    const inside = (...args: string[]) => git(checkout, args, env)
+    await inside('fetch', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', '--refmap=', 'origin', ...commits)
+    return await read(inside)
+  } finally {
+    rmSync(scratch, { recursive: true, force: true })
+  }
+}
+
+type Run = (...args: string[]) => Promise<string>
+
+/**
+ * The commits a review may have read: the head, and behind it each commit from which only merges of `dev` lead to the head,
+ * each with exactly the tree git's own merge of its two parents gives.
+ */
+async function sameWork(run: Run, head: string, dev: string): Promise<string[]> {
+  const found = [head]
+  for (let commit = head; ;) {
+    const [, first, second, ...more] = (await run('rev-list', '--parents', '-n', '1', commit)).trim().split(' ')
+    if (!first || !second || more.length || (await yes(run('merge-base', '--is-ancestor', second, dev))) === undefined) return found
+    const merged = await yes(run('merge-tree', '--write-tree', first, second))
+    if (merged?.split('\n')[0] !== (await run('rev-parse', `${commit}^{tree}`)).trim()) return found
+    found.push(first)
+    commit = first
+  }
+}
+
+async function changesOf(run: Run, from: string, to: string): Promise<Change[]> {
+  const text = async (commit: string, path: string) => (await run('ls-tree', commit, '--', `:(literal)${path}`)) ? run('cat-file', 'blob', `${commit}:${path}`) : undefined
+  const changes: Change[] = []
+  // One file at a time: a large change must not start a `git` for each of its files at once.
+  for (const entry of (await run('diff', '--no-renames', '--no-ext-diff', '--no-textconv', '--numstat', '-z', from, to)).split('\0').filter(Boolean)) {
+    const [added, deleted, ...rest] = entry.split('\t')
+    const path = rest.join('\t')
+    changes.push({ path, ...(added === '-' ? {} : { added: Number(added), deleted: Number(deleted) }), ...(isRead(path) ? { before: await text(from, path), after: await text(to, path) } : {}) })
+  }
+  return changes
+}
+
+interface Answer { head: string; met: string[]; missing: string[]; ask: string[] }
+
+async function judge(number: number, { directory, call }: Io): Promise<Answer> {
+  const checkout = await toplevel(directory)
+  const origin = (await git(checkout, ['config', '--get', 'remote.origin.url'])).trim()
+  const name = /github\.com[:/]([\w.-]+\/[\w.-]+?)(?:\.git)?\/?$/.exec(origin)?.[1]
+  if (!name) throw new Error('the remote origin of this checkout is not a repository on github.com')
+  const repository = new Repository(name)
+  const pull = pullRequest.parse(await repository.read(`pulls/${number}`))
+  const head = pull.head.sha
+  const dev = await repository.tip(BASE)
+  if (!dev) throw new Error(`${name} has no branch ${BASE}`)
+
+  const { holds, heads, changes } = await fetched(checkout, [head, dev], async run => ({
+    holds: (await yes(run('merge-base', '--is-ancestor', dev, head))) !== undefined,
+    heads: await sameWork(run, head, dev),
+    changes: await changesOf(run, (await run('merge-base', dev, head)).trim(), head),
+  }))
+
+  const met: string[] = []
+  const missing: string[] = []
+  const ask = asks(changes)
+  const need = (failures: string[], success: string) => void (failures.length ? missing.push(...failures) : met.push(success))
+  if (pull.state !== 'open') missing.push('the pull request is closed')
+  if (pull.base.ref !== BASE) ask.push(`the pull request goes into ${pull.base.ref}, not ${BASE}`)
+  need(await red(repository, head), 'the check `check` and every other check that ran succeeded on the head')
+  need(holds ? [] : [`the head does not hold the newest ${BASE}, ${dev}`], `the head holds the newest ${BASE}, ${dev}`)
+  need(await open(repository, number), 'no conversation is open')
+
+  const found = await reviewsOf(call, pull.html_url, heads)
+  for (const { work, head: other, running } of found) if (running && heads.includes(other)) missing.push(`the review Work ${work} of this head is still running`)
+  const reviews = found.filter(review => !review.running)
+  const read = reviews.filter(review => heads.includes(review.head))
+  if (!read.length) {
+    if (!reviews.length) missing.push('no review Work that succeeded has read this pull request')
+    for (const { work, head: other } of reviews) missing.push(`the review Work ${work} read ${other}, and the commits after it are not all clean merges of ${BASE}`)
+  }
+  const said = read.filter(review => review.evidence)
+  const lines = size(changes)
+  const providers = [...new Set(said.flatMap(review => review.provider ?? []))]
+  const large = lines > LARGE
+  const enough = large ? providers.length >= 2 : said.length > 0
+  for (const { work, evidence } of read) {
+    if (!evidence) (enough ? ask : missing).push(`the review Work ${work} does not end with the fixed line, so what it found is not known`)
+    else {
+      if (evidence.important) missing.push(`the review Work ${work} names ${evidence.important} important finding(s)`)
+      if (evidence.weakened) ask.push(`the review Work ${work} names ${evidence.weakened} test(s) deleted, skipped, loosened or isolated`)
+      if (evidence.kinds !== 'none') ask.push(`the review Work ${work} names what the operator is asked about: ${evidence.kinds}`)
+    }
+  }
+  if (large && !enough) missing.push(`${lines} lines outside tests and documents are more than ${LARGE}: reviews by Accounts of two providers are needed, and there is ${providers.join(', ') || 'none'}`)
+  else if (enough) met.push(`read with its fixed line by ${said.map(review => `the review Work ${review.work}`).join(' and ')}; ${lines} lines outside tests and documents`)
+  return { head, met, missing, ask }
+}
+
+/** A name from GitHub, git or the Host on one line, with nothing in it that a terminal acts on. */
+const plain = (text: string, joint: string): string => text.trim().replace(/\s*\n\s*/g, joint).replace(/\p{C}/gu, '\uFFFD')
+
+/** One answer on standard output, its first line the answer itself. The exit status says which, or 1 for no answer. */
+export async function run(args: string[], io: Io): Promise<number> {
+  if (args.length !== 1 || !/^[1-9]\d*$/.test(args[0]!)) {
+    io.stderr('usage: gate <pull request number>')
+    return 1
+  }
+  try {
+    const { head, met, missing, ask } = await judge(Number(args[0]), io)
+    const answer = missing.length ? 'not-yet' : ask.length ? 'ask' : 'merge'
+    io.stdout(answer)
+    io.stdout(`pull request #${args[0]} at ${head}`)
+    const reasons = answer === 'merge' ? met.map(one => `met: ${one}`) : [...missing.map(one => `missing: ${one}`), ...ask.map(one => `ask: ${one}`)]
+    for (const reason of reasons) io.stdout(plain(reason, ' '))
+    return STATUS[answer]
+  } catch (error) {
+    io.stderr(`gate: ${plain((error as Error).message, '; ')}`)
+    return 1
+  }
+}

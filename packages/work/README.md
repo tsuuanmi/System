@@ -547,10 +547,19 @@ and what makes a limit met, broken or not measured.
 
 ### `review`
 
-[`review.yml`](workflows/review.yml), version 1, has one step, `review`, with
+[`review.yml`](workflows/review.yml), version 2, has one step, `review`, with
 capability `review.finding`, that produces a text and reads a repository. Its Task
 declares `title`, `reviews` (required: the ID of the Work whose pull request is
 read) and `context`. A Coordinator submits it; the Host starts none by itself.
+
+The Worker is asked to end its text with one line that the [`gate`](../gate/README.md)
+command reads:
+`Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`.
+The numbers count its important findings and the tests the change deleted, skipped,
+loosened or isolated. The kinds are those of `credentials`, `permissions`, `check` and
+`dependency` that the change touches, separated by a comma and a space, or `none`. The
+Host does not read the line. A Work keeps the Workflow it was admitted with, so one of
+version 1 reads as before and its text need not end with it.
 
 **Admission.** `reviews` must name a Work of this Host whose pull request the Host
 recorded (for a repair, the pull request of the Work it repairs) and that is open on
