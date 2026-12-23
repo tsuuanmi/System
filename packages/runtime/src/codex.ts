@@ -182,7 +182,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
       runtime: 'codex',
       concurrency: account.maxConcurrentAttempts ?? config.maxConcurrentAttempts,
       login: signed.home,
-      settle: settleAttempt,
+      settle: (attempt) => settleAttempt(attempt),
       async secrets() {
         try {
           const pending: unknown[] = [JSON.parse(readFileSync(join(signed.home, 'auth.json'), 'utf8'))]

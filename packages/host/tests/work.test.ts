@@ -286,7 +286,7 @@ test('a Host killed under a running Attempt settles it, replaces its Account in 
   assert.equal((await finished(home, next.work)).status, 'succeeded')
 })
 
-test('a command of an Attempt and of a Check that kills by name reaches no process of another Attempt, of a running Check or of the Host, and the next Host ends what a killed one left of them', { timeout: 300_000 }, async (t) => {
+test('a command of an Attempt and of a Check that kills by name reaches no process of another Attempt, of a running Check or of the Host, and the next Host ends what a killed one left of them and removes the scratch directory of the Check', { timeout: 300_000 }, async (t) => {
   const { dir, home, repo } = site(t, [1, 2].map((n) => ({ ref: `claude-code/${n}`, tokenRef: `TOKEN_${n}` })), 3)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN_1: stand-in\n  TOKEN_2: another\n', { mode: 0o600 })
   // No other process of the machine has it: the title of the Host, and an argument of the two processes started below.
@@ -328,6 +328,9 @@ test('a command of an Attempt and of a Check that kills by name reaches no proce
   await exited(hostProcess)
   const left = matching(name)
   assert.equal(left.length, 2, 'the Check and the Attempt outlived the killed Host')
+  const checkouts = () => git(repo, 'worktree', 'list', '--porcelain').split('\n').filter((line) => line.startsWith('worktree ') && line.includes('/system-check-')).map((line) => line.slice('worktree '.length))
+  const [checkout] = checkouts()
+  assert.ok(checkout && existsSync(checkout), 'the killed Host left the checkout of the Check')
   await serve(t, home)
   for (const deadline = Date.now() + 120_000; matching(name).some((pid) => left.includes(pid)) && Date.now() < deadline;) await new Promise((wake) => setTimeout(wake, 50))
   assert.deepEqual(matching(name).filter((pid) => left.includes(pid)), [], 'the new Host ended them')
@@ -337,6 +340,7 @@ test('a command of an Attempt and of a Check that kills by name reaches no proce
     assert.deepEqual([view.status, view.check?.verdict], ['succeeded', 'pass'], view.reason)
   }
   assert.deepEqual(matching(name), [], 'what a command left running ended with it')
+  assert.deepEqual([existsSync(resolve(checkout, '..')), checkouts()], [false, []], 'no scratch directory of the lost Check is left, and no registration of its checkout')
 })
 
 test('a home has one Host: a second one does not start, and SIGTERM stops the first so that the next can', { timeout: 300_000 }, async (t) => {
@@ -899,7 +903,7 @@ test('an Account whose last Attempts were signed out stays named for the operato
   assert.deepEqual(await seen(), { account: 'claude-code/1', state: 'blind', used: {}, operator: [] })
 })
 
-test('settings apply Schedule cadence live without restarting the Host or its Work', { timeout: 300_000 }, async t => {
+test('settings apply Schedule cadence live without restarting the Host or its Work', { timeout: 300_000, skip: process.platform === 'darwin' && 'needs Linux: it stands in for systemd-analyze, which macOS does not ask' }, async t => {
   const { home, repo } = site(t)
   mkdirSync(join(home, 'bin'))
   writeFileSync(join(home, 'bin', 'systemd-analyze'), `#!${process.execPath}

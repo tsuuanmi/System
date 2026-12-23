@@ -634,7 +634,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       const port = step.kind === 'check' ? checkRunner : workers.find(worker => worker.ref === attempt.worker)
       if (!port?.settle) continue
       settling.add(attempt.id)
-      void Promise.resolve().then(() => port.settle!(attempt.id)).then(stopped => {
+      void Promise.resolve().then(() => port.settle!(attempt.id, work.admitted.repository ?? work.admitted.source?.repository)).then(stopped => {
         if (stopped === true && !stopping.signal.aborted) outcomes.push(async () => {
           await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id })
         })

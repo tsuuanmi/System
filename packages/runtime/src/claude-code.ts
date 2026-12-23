@@ -388,7 +388,7 @@ export function claudeCodeWorkers(input: unknown, deps: { subprocess: Subprocess
     runtime: 'claude-code',
     concurrency: account ? account.maxConcurrentAttempts ?? config.maxConcurrentAttempts : 1,
     login: account ? `claude-code/credential/${account.tokenRef}` : 'claude-code/operator',
-    settle: settleAttempt,
+    settle: (attempt) => settleAttempt(attempt),
     async secrets() {
       try {
         const value = account && (await deps.credentials!.resolve(credentialRef(account.tokenRef)))?.value
