@@ -3,16 +3,18 @@ import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
  * The Profile row `claude-code`: a Worker that runs the Claude Code CLI in the Attempt's worktree, confined by the CLI's own
  * sandbox, and returns what it changed as one commit.
  */
+import { spawnSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
-import { isAbsolute, join } from 'node:path'
+import { dirname, isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolveWritable, runAttempt, SOCKET_DIRECTORIES, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolveWritable, runAttempt, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -99,25 +101,49 @@ async function gitGuards(repository: string): Promise<string[]> {
   return ['refs', 'HEAD', 'packed-refs', 'config', 'config.worktree', 'hooks', 'info'].map((p) => join(common, p)).filter((p) => existsSync(p))
 }
 
-/** A line of the file that CLAUDE_ENV_FILE names, quoted for the shell. */
-const exported = (name: string, value: string) => `export ${name}='${value.replaceAll("'", "'\\''")}'\n`
-
-/** Where every Claude Code session of this user keeps scratch files and scripts. The CLI opens it for writing to each sandboxed command. */
+/** Where every Claude Code session of this user keeps scratch files and scripts, unless CLAUDE_CODE_TMPDIR names another directory. */
 const sharedDirectory = () => `/tmp/claude-${process.getuid?.()}`
 
 /**
- * The shared directory, to be denied for writing. It is made when it is not there, because one that another session makes
- * during the Attempt would be open. Left out when it is no directory: the CLI skips a writable path that is a symlink, and a
- * denied one that cannot be mounted breaks every command.
+ * The shared directory, to be denied for writing where a command could reach it: `/tmp` is in view without `allowLocalSockets`,
+ * and a writable path that holds the directory or lies in it opens it again. It is made when it is not there, because one that
+ * another session makes during the Attempt would be open. Left out when it is no directory: the CLI skips a writable path that
+ * is a symlink, and a denied one that cannot be mounted breaks every command.
  */
-function sharedGuard(): string[] {
+function sharedGuard(config: Pick<Settled, 'allowWrite' | 'allowLocalSockets' | 'commandHome'>): string[] {
   const shared = sharedDirectory()
+  const opened = [...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
+  if (config.allowLocalSockets && !opened.some((path) => within(path, shared) || within(shared, path))) return []
   try {
     mkdirSync(shared, { mode: 0o700 })
   } catch {
     // It is there already, or cannot be made; what counts is what is there now.
   }
   return lstatSync(shared, { throwIfNoEntry: false })?.isDirectory() ? [shared] : []
+}
+
+/**
+ * The longest CLAUDE_CODE_TMPDIR. The CLI adds a directory of its own, and one whose path is then too long for a Unix socket
+ * makes it give its commands the shared directory again, without a word but in its debug log.
+ */
+const TEMPORARY_BYTES = 30
+/** As many as the default root under `/tmp` leaves. */
+const NAME_CHARS = 9
+
+/**
+ * The temporary directory of an Attempt and of the commands of its sandbox. An Attempt ID alone can fill the length, so it is
+ * beside the Attempt's directory, named by a hash of the ID: who finds an Attempt that a Host left behind finds this too.
+ */
+const temporaryDirectory = (root: string, attempt: string) => join(root, createHash('sha256').update(attempt).digest('hex').slice(0, NAME_CHARS))
+
+/** Removes the temporary directory of an Attempt, also where a command left a directory that its owner may not write. */
+function removeTemporary(path: string): void {
+  try {
+    rmSync(path, { recursive: true, force: true })
+  } catch {
+    spawnSync('chmod', ['-R', 'u+rwX', path], { stdio: 'ignore' })
+    rmSync(path, { recursive: true, force: true })
+  }
 }
 
 /** The Host's own homes and the CLI's login file, which a Worker never reads. */
@@ -131,10 +157,9 @@ const PROXY_SOCKETS = ['/tmp/claude-http-*.sock', '/tmp/claude-socks-*.sock']
  * push, stash or GitHub CLI. With `sandbox` on, the CLI's own sandbox is on and required for every command: the same reads
  * refused, writes in the worktree and `allowWrite` only, no network but `allowedDomains`, and `denyWrite` takes back the
  * parts of the repository's git directory that would change the operator's repository (see `gitGuards`) and the directory that
- * all sessions share (see `sharedGuard`). On Linux the CLI refuses every Unix socket or none, so `allowLocalSockets` opens all
- * and hides the directories that hold the machine's; the worktree and the temporary directory of the Attempt stay open inside a
- * hidden `/tmp`, and the shared directory can still be read there. With the sandbox off, a command the Worker runs has the
- * operator's own access.
+ * all sessions share, where a command could reach it (see `sharedGuard`). On Linux the CLI refuses every Unix socket or none, so
+ * `allowLocalSockets` opens all and hides the directories that hold the machine's; the worktree and the temporary directory of
+ * the Attempt stay open inside a hidden `/tmp`. With the sandbox off, a command the Worker runs has the operator's own access.
  */
 function settingsFor(config: Pick<Settled, 'sandbox' | 'allowWrite' | 'allowedDomains' | 'allowLocalSockets' | 'allowNestedNamespaces' | 'commandHome'>, worktree: string, denied: string[], denyWrite: string[]) {
   const writable = [worktree, ...config.allowWrite, ...(config.commandHome === undefined ? [] : [config.commandHome])]
@@ -430,45 +455,43 @@ async function turnOf(
   if (inside !== undefined) return { failure: `the attempt root ${config.root} is inside ${inside}, which a Worker may not read: set root elsewhere`, prompt: text }
   const shared = sharedDirectory()
   if (config.sandbox && worktree.startsWith(`${shared}/`)) return { failure: `the attempt root ${config.root} is inside ${shared}, which a sandboxed command may not write: set root elsewhere`, prompt: text }
+  const temporary = config.sandbox ? temporaryDirectory(dirname(dir), request.attempt) : undefined
+  const bytes = Buffer.byteLength(temporary ?? '')
+  if (bytes > TEMPORARY_BYTES) return { failure: `the temporary directory ${temporary} has ${bytes} bytes, and the CLI takes at most ${TEMPORARY_BYTES}: set root to a path of at most ${TEMPORARY_BYTES - NAME_CHARS - 1} bytes, its symlinks resolved`, prompt: text }
   config = resolveWritable(config)
   const settingsFile = join(dir, 'settings.json')
   // The CLI signs in with the token and keeps its state in the Account's directory. Its commands get neither: the CLI
   // sources CLAUDE_ENV_FILE before each one, which takes the token out of their environment, and the directory is denied.
   const login: Record<string, string> = account ? { CLAUDE_CONFIG_DIR: account.configDir, CLAUDE_CODE_OAUTH_TOKEN: token! } : {}
-  // The CLI keeps its own temporary files where CLAUDE_CODE_TMPDIR says, but names the directory that all sessions share as the
-  // TMPDIR of its commands. The environment file is read after that, so it names the one of this Attempt.
-  const temporary = join(dir, 'tmp')
-  if (config.sandbox) mkdirSync((login.CLAUDE_CODE_TMPDIR = temporary), { mode: 0o700 })
+  if (temporary !== undefined) login.CLAUDE_CODE_TMPDIR = temporary
   const commandEnv = [
     ...(account ? ['unset CLAUDE_CODE_OAUTH_TOKEN\n'] : []),
-    ...(config.sandbox && config.commandHome !== undefined ? [exported('HOME', config.commandHome)] : []),
-    ...(config.sandbox ? [exported('TMPDIR', temporary)] : []),
+    ...(config.sandbox && config.commandHome !== undefined ? [`export HOME='${config.commandHome.replaceAll("'", "'\\''")}'\n`] : []),
   ]
   if (commandEnv.length > 0) {
     login.CLAUDE_ENV_FILE = join(dir, 'env.sh')
     writeFileSync(login.CLAUDE_ENV_FILE, commandEnv.join(''), { mode: 0o600 })
   }
-  const denyWrite = config.sandbox ? [...(request.base === undefined ? [] : await gitGuards(request.base.repository)), ...sharedGuard()] : []
+  const denyWrite = config.sandbox ? [...(request.base === undefined ? [] : await gitGuards(request.base.repository)), ...sharedGuard(config)] : []
   writeFileSync(settingsFile, `${JSON.stringify(settingsFor(config, worktree, denied, denyWrite), null, 2)}\n`, { mode: 0o600 })
+  // Not recursive, so that it throws for a directory or a link that is there already.
+  if (temporary !== undefined) mkdirSync(temporary, { mode: 0o700 })
   const started = Date.now()
+  let handle: Spawned | undefined
   let outcome: { exitCode: number | null; signal: string | null }
-  const handle = (() => {
-    try {
-      return spawn(deps.subprocess, {
-        argv: argvFor(config.command, model, settingsFile, request.produces),
-        cwd: worktree,
-        env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
-        stdin: text,
-        signal,
-      })
-    } catch (error) {
-      throw new Error(`could not start ${config.command}: ${error instanceof Error ? error.message : String(error)}`)
-    }
-  })()
   try {
+    handle = spawn(deps.subprocess, {
+      argv: argvFor(config.command, model, settingsFile, request.produces),
+      cwd: worktree,
+      env: { ...workerEnv(), [ATTEMPT_ENV]: request.attempt, ...login, CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' },
+      stdin: text,
+      signal,
+    })
     outcome = await handle.done
   } catch (error) {
-    throw new Error(`could not run ${config.command}: ${error instanceof Error ? error.message : String(error)}`)
+    throw new Error(`could not ${handle ? 'run' : 'start'} ${config.command}: ${error instanceof Error ? error.message : String(error)}`)
+  } finally {
+    if (temporary !== undefined) removeTemporary(temporary)
   }
   const log = handle.stdout()
   const durationMs = Date.now() - started
