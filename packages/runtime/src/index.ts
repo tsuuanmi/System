@@ -49,6 +49,8 @@ export function finalResult(value: unknown, produces?: WorkerRequest['produces']
 
 /** What a turn is given. */
 export interface TurnContext {
+  /** The request as it is carried out: without `kept` when the Attempt starts from the base. */
+  request: WorkerRequest
   /** The Worker's working directory: a detached checkout for a change or for a text step that names a repository (never captured), an empty directory for any other text. */
   worktree: string
   /** The Attempt's own directory, outside the worktree, for files the Runtime needs and the Worker must not capture. */
@@ -161,13 +163,14 @@ export async function removeDirectory(path: string, attempt: string, source: str
 /**
  * Runs one Attempt. The order of the result is a cancel (the request's signal), then the time limit, then the turn's own
  * failure, then success. A failed Attempt keeps what it changed when its final result is complete (also when blocked), when
- * the Worker was unavailable and when it reached the time limit; one that changed nothing then returns its base, so a
+ * the Worker was unavailable and when it reached the time limit; one whose files equal the base then returns it, so a
  * result without a change never says that nothing was changed. It never throws: whatever goes
  * wrong is a `failed` result with a reason. A text step returns its text without capture. The working directory and
  * the Attempt directory are removed whatever happens; one that cannot be removed costs the result nothing.
  */
 export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
-  const { request, root } = o
+  const { root } = o
+  let { request } = o
   const attemptEnv = { [ATTEMPT_ENV]: request.attempt }
   const text = request.produces === 'text'
   const stopper = new AbortController()
@@ -188,7 +191,16 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
       dir = join(realpathSync(root), pathSafe(request.attempt))
       worktree = join(dir, 'work')
       if (text && !request.base) mkdirSync(worktree)
-      else await addWorktree(request.base!.repository, worktree, request.base!.commit, attemptEnv)
+      else {
+        const { repository, commit } = request.base!
+        const add = (from: string) => addWorktree(repository, worktree, from, attemptEnv)
+        if (request.kept === undefined) await add(commit)
+        else await add(request.kept).catch(() => {
+          const { kept: _, ...rest } = request
+          request = rest
+          return add(commit)
+        })
+      }
     } catch (error) {
       return { status: 'failed', reason: `could not prepare the ${text && !request.base ? 'working directory' : 'worktree'}: ${message(error)}` }
     }
@@ -200,7 +212,7 @@ export async function runAttempt(o: AttemptOptions): Promise<WorkerResult> {
           forward()
         }, o.timeoutMs)
       try {
-        outcome = await o.turn({ worktree, dir, signal: stopper.signal })
+        outcome = await o.turn({ request, worktree, dir, signal: stopper.signal })
         failure = outcome.failure
       } catch (error) {
         failure = `the Worker could not be run: ${message(error)}`

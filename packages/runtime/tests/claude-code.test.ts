@@ -774,6 +774,48 @@ process.exit(child.status ?? 1)
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'nothing is left of any of them')
 })
 
+test('an Attempt goes on from the files cut-off ones left and is one commit on the base with every part, or starts from the base when they are gone', BOUND, async (t) => {
+  const { repo, root, worker, instructions } = await setup(t)
+  const base = (await makeRequest(repo)).base.commit
+  const cutOff = async (attempt: string, kept: string | undefined, act: (worktree: string) => void) => {
+    const result = await runAttempt({
+      root,
+      request: await makeRequest(repo, { attempt, ...(kept === undefined ? {} : { kept }) }),
+      turn: async ({ worktree }) => (act(worktree), { failure: 'out of quota', unavailable: 'quota' }),
+    })
+    return result.change!.commit
+  }
+  const first = await cutOff('a-1', undefined, (worktree) => {
+    rmSync(join(worktree, 'src', 'a.txt'))
+    writeFileSync(join(worktree, 'first.txt'), 'first part\n')
+  })
+  let found: boolean[] = []
+  const second = await cutOff('a-2', first, (worktree) => {
+    found = ['src/a.txt', 'first.txt'].map((path) => existsSync(join(worktree, path)))
+    writeFileSync(join(worktree, 'second.txt'), 'second part\n')
+  })
+  assert.deepEqual(found, [false, true], 'the deletion and the new file are in the worktree')
+  const plan = instructions({ mode: 'edit' })
+  const finish = async (kept?: string) => {
+    const result = await worker.run(await makeRequest(repo, { attempt: 'a-3', instructions: plan, ...(kept === undefined ? {} : { kept }) }))
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(git(repo, 'rev-list', '--parents', '-1', result.change!.commit).trim(), `${result.change!.commit} ${base}`)
+    return { prompt: result.prompt!, files: git(repo, 'ls-tree', '-r', '--name-only', result.change!.commit).trim().split('\n') }
+  }
+  const continued = await finish(second)
+  assert.deepEqual(continued.files, ['README.md', 'first.txt', 'new.txt', 'second.txt'])
+  for (const part of [new RegExp(`git checkout of commit ${second}`), /earlier Worker.*stopped midway/, /half written or wrong/, new RegExp(`git diff ${base}`), /responsible for the whole result and every acceptance criterion/]) assert.match(continued.prompt, part)
+
+  const plain = await finish()
+  assert.doesNotMatch(plain.prompt, /earlier Worker/)
+  // The commit is not in the repository, or its files are not.
+  const damaged = git(repo, 'commit-tree', `${second}^{tree}`, '-p', base, '-m', 'damaged').trim()
+  const blob = git(repo, 'rev-parse', `${second}:second.txt`).trim()
+  rmSync(join(repo, '.git', 'objects', blob.slice(0, 2), blob.slice(2)))
+  for (const gone of ['f'.repeat(40), damaged]) assert.deepEqual(await finish(gone), plain, 'neither the result nor the prompt knows of earlier files')
+  assert.deepEqual([worktrees(repo), readdirSync(root)], [1, []])
+})
+
 test('aborting the request while the CLI runs is cancelled promptly, kills its whole process group and cleans up', BOUND, async (t) => {
   const { repo, root, worker, instructions } = await setup(t)
   const pids = join(scratch(t), 'pids.json')

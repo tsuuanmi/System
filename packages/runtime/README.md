@@ -1,6 +1,7 @@
 # runtime
 
-Runs one Attempt of a Worker: a git worktree at the pinned base commit, the Claude
+Runs one Attempt of a Worker: a git worktree at the pinned base commit or at the
+files an earlier Attempt of the step left on it, the Claude
 Code CLI or the Codex CLI in it, the result captured as one exact commit, and the
 cleanup. A text step instead runs in an empty directory and returns its text
 without capture. It implements the `Worker` of [`work`](../work/README.md).
@@ -15,7 +16,7 @@ service, which holds the token of each Account; and on
 
 | Path | What it is |
 | --- | --- |
-| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit for a change or for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
+| `src/index.ts` | The part every Runtime shares. `runAttempt` makes `<root>/<attempt>/work` a detached worktree of the base commit, or of the request's `kept` commit, for a change, one of the base for a text step that names a repository (never captured), or an empty directory for any other text, runs one turn in it and always cleans up. Only a change is captured as one commit. `spawn` is a process with bounded output, in a [process namespace](#the-process-namespace) of its own. `workerEnv` is the Worker's environment. `prompt` (the role, the step, the Project's Memory under a line that says what it is, the Task's instructions, the worktree and the Check), the final-result schemas and their reading are shared by both Workers. |
 | `src/claude-code.ts` | The row `claude-code`: the command line, the settings of one run, and the reading of the CLI's output. |
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
@@ -30,7 +31,7 @@ that ends normally with a valid final result is captured and pinned even when
 the Worker reports `blocked` or a criterion not met. So is one that is cut off:
 the Worker is [unavailable](../work/README.md#routing) (such as out of quota,
 signed out or overloaded) or reaches the time limit. That Attempt stays failed;
-one that changed nothing returns its base as its change, as a success does.
+one whose files equal the base returns the base as its change, as a success does.
 Cancelled, invalid-result and other CLI failures keep nothing and carry no
 change. If capture fails, the result carries no change either, the reason
 includes both the step failure and the capture failure, and an unavailable
@@ -40,6 +41,15 @@ commit the repository lacks, a missing executable or a failed capture is a `fail
 result with a reason. The worktree and the Attempt directory are removed whatever
 happens, and [a removal that fails](#when-a-directory-cannot-be-removed) costs the
 result nothing.
+
+A change step whose earlier Attempt was cut off carries that Attempt's commit as
+`kept`. The worktree is then a checkout of it, and the capture is still one commit on
+the base, with the parts of every Worker. The prompt says that an earlier Worker was
+stopped midway, that its files may be half written or wrong, that `git diff <base>`
+shows them, and that this Worker is responsible for the whole result and every
+criterion; it names no provider or Account. When the kept commit cannot be checked
+out, the Attempt starts from the base and its prompt says nothing of earlier files.
+No session of a CLI is continued.
 
 For a change step, the Worker reads what its Workflow says of the step (for
 `development`: write the test first), then the Task. The prompt tells it to run the tests its change can affect and the typecheck

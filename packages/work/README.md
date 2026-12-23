@@ -113,11 +113,24 @@ The Runtime keeps a change after a valid final result, including blocked
 or unmet criteria, and from a cut-off Attempt: an unavailable Worker (such as
 out of quota, signed out or overloaded) or the time limit. Cancelled and `lost`
 Attempts (the Host stopped or was killed), invalid results and other CLI failures
-keep nothing, and a failed Attempt that changed nothing shows no commit: its event
+keep nothing, and a failed Attempt whose files equal the base shows no commit: its event
 in the record names the Work's base as its change, and an event without a change
-does not say whether anything was changed. The next
-Worker of an open step starts from the Work's base, not from a kept change. A
+does not say whether anything was changed. A
 capture failure is kept alongside the step's failure reason.
+
+The next Worker of an open step starts from the files of the step's latest
+earlier Attempt that kept a change, whatever its provider, and from the Work's
+base when none did. The kept commit goes to the Runtime as `kept` beside the
+unchanged `base`, and the result is one commit on that base, whoever wrote which
+part. Every one of these Attempts counts its login as a writer of the change, so none
+of them [reviews it](#review). `work.show` names the commit as `startedFrom` on the
+Attempt that was given it, read off the earlier Attempts and not stored. When that
+commit can no longer be checked out, the
+[Runtime](../runtime/README.md#the-attempt) starts from the base instead: the record
+does not say so, and the Attempt's stored prompt then says nothing of an earlier Worker.
+`startedFrom` also appears on Attempts of releases before this one, which kept changes but started every Attempt from the
+base; their prompts tell. A continuing Attempt that is cut off before it changes anything keeps the earlier files as a commit
+of its own, and one that undid them all keeps none, so the Attempt after it starts from the earlier commit again.
 A Coordinator can read or reuse the commit through the
 [recovery procedure](../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
 System checks presence and IDs, never the truth of evidence. Text steps
@@ -362,8 +375,9 @@ waits for all their outcomes to be recorded, and starts nothing, including no te
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
 with the same ID; after restart, `work.show` names the ended Attempt, its reason
 and what the Work waits for. A Worker step goes to another capable Worker: the one that
-was stopped is not asked again for that step. Its new Attempt starts from
-the Work's base in its own worktree, using nothing from the ended Attempt. If all
+was stopped is not asked again for that step. Its new Attempt has its own
+worktree and [starts from](#the-task-and-criterion-report) the latest change an earlier Attempt of the step
+kept; a `lost` or `cancelled` one keeps none. If all
 capable Workers have been tried or are unavailable and none is
 [waited for](#waiting-for-a-worker-to-be-back), the Work fails with
 `no Worker is left for ...`; the reason calls a Worker whose last Attempt of the

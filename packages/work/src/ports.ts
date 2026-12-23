@@ -29,6 +29,8 @@ export interface WorkerRequest {
   memory?: string
   /** The pinned commit the change is made on; for a text step, the commit its Worker reads in a worktree that is thrown away. */
   base?: GitTree
+  /** For a change step: the commit on `base` with the files of an earlier Attempt of this step that was stopped midway. The Worker starts from it when it can be checked out. */
+  kept?: string
   /** The evidence a text step reads besides the Task: what the Host pinned for it. */
   evidence?: string
   /** The Check the result will have to pass, so the Worker can be told what to run before it finishes. */
@@ -53,7 +55,7 @@ export interface WorkerResult {
   report?: WorkerReport
   /**
    * The captured change: one commit on `base` holding the worktree as the Worker left it. Required when a change step succeeds.
-   * A Worker that changed nothing returns `base` itself here, also when it failed; the controller decides what that means.
+   * A Worker that left the files of `base` returns `base` itself here, also when it failed; the controller decides what that means.
    * A failed result without it does not say whether anything was changed.
    */
   change?: GitTree

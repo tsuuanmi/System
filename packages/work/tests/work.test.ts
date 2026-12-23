@@ -1230,18 +1230,19 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.deepEqual(work.workers().map((worker) => worker.state), ['headroom', 'headroom'], 'after their rest the Workers are ranked by their readings again')
 
   // Out of quota makes the Worker over for the next Work, whatever its reading said.
-  // The change a cut-off Attempt kept stays on that Attempt: the next Worker starts from the Work's base.
-  const bases: string[] = []
+  // The next Worker is given the change the cut-off Attempt kept, beside the same base.
+  const given: (string | undefined)[][] = []
   let kept: string | undefined
   behave.worker = async (request, ref) => {
-    bases.push(request.base!.commit)
+    given.push([request.base!.commit, request.kept])
     if (ref !== 'fake/2') return { ...(await succeed(request, ref)), quota: reading(60) }
     const cut = await change(request.base!, 'half.txt')
     kept = cut.commit
     return { status: 'failed', reason: 'the Account is out of quota', unavailable: 'quota', quota: reading(10), change: cut }
   }
   const moved = await run()
-  assert.deepEqual([moved.steps[0]!.attempts[0]!.change?.commit, bases[1]], [kept, bases[0]])
+  assert.deepEqual(given, [[moved.base!.commit, undefined], [moved.base!.commit, kept]])
+  assert.deepEqual(workView.parse(moved).steps[0]!.attempts.map((attempt) => [attempt.change?.commit, attempt.startedFrom]), [[kept, undefined], [undefined, kept]])
   assert.notEqual(moved.candidate?.commit, kept)
   assert.deepEqual([moved.status, attempts(moved)], ['succeeded', [['fake/2', 'failed', 'quota'], ['fake/1', 'succeeded', undefined]]], 'the same Work goes on with the next Worker')
   const states = work.workers()
@@ -2912,23 +2913,30 @@ test('a review pins the head of a recorded open pull request while others fetch 
     } finally { removeLogin(); behave.worker = saved; setGithub(s => { delete s.users }) }
   })
 
-  // A pull request with a repair by another Worker: both writers are barred, a review may name the repair, and the reviewer reads both Tasks and reports in the order they ran.
+  // A pull request with a repair by another Worker, begun by a Worker that was cut off: every writer is barred, a review may name the repair, and the reviewer reads both Tasks and reports in the order they ran.
   unregister.worker()
   remove()
   const both = ['develop.implement', 'review.finding']
+  const cutWriter = registerWorker('cut/1', both)
   const firstWriter = registerWorker('first/1', both)
-  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'first.txt'), report })
+  behave.worker = async (request, ref) => ref === 'cut/1'
+    ? { status: 'failed', reason: 'signed out', unavailable: 'signed-out', change: await change(request.base!, 'cut.txt') }
+    : { status: 'succeeded', change: await change(request.base!, 'first.txt'), report }
   const written = await publication((await submit({ task: taskObject('Written by the first Worker.') })).work)
+  assert.deepEqual(written.steps[0]!.attempts.map(attempt => [attempt.worker, attempt.change !== undefined]), [['cut/1', true], ['first/1', false]])
+  cutWriter()
   firstWriter()
   const secondWriter = registerWorker('second/1', both)
   behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, 'second.txt'), report: { ...report, criteria: [{ id: 'fix-it', status: 'met', evidence: 'fixed.txt:1' }] } })
   const repairTask = { title: 'Repair it.', goal: 'Repair what the review found.', acceptance: [{ id: 'fix-it', requirement: 'Fix what the review found.' }], repairs: written.id }
   const repaired = await publication((await work.submit({ workflow: 'development', repository: repo, task: repairTask })).work)
   assert.equal(repaired.status, 'succeeded')
+  const cutAgain = registerWorker('cut/1', both)
   const firstAgain = registerWorker('first/1', both)
   behave.worker = async (request, ref) => ({ status: 'succeeded', text: `Read by ${ref}.`, model: 'm' })
   const barred = await finished((await review({ reviews: repaired.id, context: 'Barred.' })).work)
   assert.equal(barred.status, 'failed')
+  assert.match(barred.reason!, /cut\/1 \(wrote the change/)
   assert.match(barred.reason!, /first\/1 \(wrote the change/)
   assert.match(barred.reason!, /second\/1 \(wrote the change/)
   assert.deepEqual([barred.reviews!.work, barred.reviews!.number], [repaired.id, written.publication!.number], 'a review that names the repair reads the pull request of the Work it repaired')
@@ -2941,6 +2949,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   assert.deepEqual(order, [...order].sort((x, y) => x - y), 'the Work, then its repair')
   assert.ok(!order.includes(-1))
   reader()
+  cutAgain()
 
   // An Account that is recorded to have left nothing of the change may review it. Any other ending of its Attempt bars it.
   behave.worker = async request => request.attempt.endsWith('.1')

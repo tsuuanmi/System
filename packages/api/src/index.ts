@@ -67,6 +67,8 @@ export const attemptView = z
     report: workerReport.optional(),
     /** The change kept from a failed final result; a successful change is the Work's candidate. */
     change: gitTree.optional(),
+    /** The commit it was given to start from when that is not the Work's base: the change an earlier Attempt of the step kept. */
+    startedFrom: sha.optional(),
     /** Artifacts: what the Worker printed, and the prompt it was given. */
     log: id.optional(),
     prompt: id.optional(),
