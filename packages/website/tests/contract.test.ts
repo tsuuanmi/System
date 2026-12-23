@@ -1,0 +1,178 @@
+/**
+ * The five website Workers under the cases every Worker passes: the HTTP rows on a localhost website that says only
+ * what each protocol needs for one turn, Muse on its stand-in command. The protocols themselves are proven beside this.
+ */
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer, type ServerResponse } from 'node:http'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type { TestContext } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+import type { Worker, WorkerRequest } from '@system/work'
+import { coversProfile, workerContract, type Answer, type Subject } from '../../work/tests/support/worker-contract.ts'
+import { chatgptWorkers } from '../src/providers/chatgpt/index.ts'
+import { deepseekWorkers } from '../src/providers/deepseek/index.ts'
+import { sha3 } from '../src/providers/deepseek/protocol.ts'
+import { geminiWorkers } from '../src/providers/gemini/index.ts'
+import { kimiWorkers } from '../src/providers/kimi/index.ts'
+import { envelope } from '../src/providers/kimi/protocol.ts'
+import type { Dependencies } from '../src/row.ts'
+import { museWorkers } from '../src/providers/muse/index.ts'
+
+/** This run's own Attempt, because other test runs share the machine. */
+const request = (): WorkerRequest => ({
+  work: 'w-1', attempt: `contract-${randomUUID()}/a-1`, step: 'idea', produces: 'text', instructions: 'Name one idea.', signal: new AbortController().signal,
+})
+
+const json = (res: ServerResponse, body: unknown) => res.writeHead(200, { 'Content-Type': 'application/json' }).end(JSON.stringify(body))
+const events = (res: ServerResponse, frames: unknown[]) => {
+  res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+  for (const frame of frames) res.write(`data: ${JSON.stringify(frame)}\n\n`)
+}
+
+/** One website: the answers that come before the turn, the request that is the turn, and how the turn goes. */
+interface Website {
+  workers(input: unknown, deps: Dependencies): Worker[]
+  account: Record<string, unknown>
+  credential: string
+  before(path: string, res: ServerResponse): unknown
+  turn: string
+  succeeds(res: ServerResponse): unknown
+  /** Starts an answer and never ends it. */
+  hangs(res: ServerResponse): unknown
+  /** A refusal for want of quota; absent, HTTP 429. */
+  quota?(res: ServerResponse): unknown
+}
+
+const gemini = (phase: string, text: string) => ({ data: { generate: { phase, turn: { currentTurnIdentifiers: { conversationId: 'c_standin' }, response: {
+  selectedResponseId: 'chosen', modelResponses: [{ responseId: 'chosen', markdownResponse: text }],
+} } } } })
+const chatgpt = { message: { author: { role: 'assistant' }, content: { content_type: 'text', parts: ['A proposal.'] }, metadata: { model_slug: 'gpt-6' } }, conversation_id: 'c_standin' }
+const deepseek = (status: string) => [
+  { v: { response: { message_id: 2, status: 'WIP', fragments: [{ id: 2, type: 'RESPONSE', content: 'A proposal.' }] } } },
+  ...(status ? [{ p: 'response/status', o: 'SET', v: status }] : []),
+]
+const solved = { algorithm: 'DeepSeekHashV1', salt: 'salt', expire_at: 1, difficulty: 50, signature: 's', target_path: '/api/v0/chat/completion', challenge: Buffer.from(sha3(Buffer.from('salt_1_37'), 1)).toString('hex') }
+const ok = (data: unknown) => ({ code: 0, data: { biz_code: 0, biz_data: data } })
+const kimi = (res: ServerResponse, frames: unknown[]) => {
+  res.writeHead(200, { 'Content-Type': 'application/connect+json' })
+  for (const frame of frames) res.write(envelope(frame))
+}
+const kimiAnswer = [{ op: 'set', chat: { id: 'chat-1' } }, { op: 'set', mask: 'block.text', block: { id: '10', text: { content: 'A proposal.' } } }]
+
+const websites: Record<string, Website> = {
+  'gemini-website': {
+    workers: geminiWorkers,
+    account: { ref: 'gemini-website/1', cookiesRef: 'COOKIES' },
+    credential: '__Secure-1PSID=contract-login-value-0123456789; SAPISID=contract-signing-value-0123456789',
+    before: (path, res) => path === '/agent'
+      ? res.writeHead(200, { 'Content-Type': 'text/html' }).end(`<script>window.WIZ_global_data = ${JSON.stringify({ cfb2h: 'build', eptZe: '/_/BardChatUi', TuX5cc: 'en-US' })}; var q={"graphqlSubscriptionChatTransportSubscription":"2//contractSignature01234567890+M="};</script>`)
+      : res.writeHead(200, { 'Content-Type': 'text/plain' }).end('token-1'),
+    turn: '/_/BardChatUi/graphql/schemas/GEMINI_WEB_GRAPHQL/executeSubscription',
+    succeeds: res => res.writeHead(200, { 'Content-Type': 'application/json' }).end(`)]}'\n[${JSON.stringify(gemini('COMPLETED', 'A proposal.'))}]`),
+    hangs: res => res.writeHead(200, { 'Content-Type': 'application/json' }).write(`)]}'\n[${JSON.stringify(gemini('RUNNING', 'A'))},`),
+  },
+  'chatgpt-website': {
+    workers: chatgptWorkers,
+    account: { ref: 'chatgpt-website/1', cookiesRef: 'COOKIES', userAgent: 'contract-agent' },
+    credential: 'oai-did=device-0123456789abcdef; __Secure-next-auth.session-token=contract-session-value-0123456789',
+    before: (path, res) => json(res, path === '/api/auth/session' ? { accessToken: 'contract-access-token-0123456789' } : { token: 'requirements', proofofwork: { required: false } }),
+    turn: '/backend-api/f/conversation',
+    succeeds: res => { events(res, [chatgpt]); res.end('data: [DONE]\n\n') },
+    hangs: res => events(res, [chatgpt]),
+  },
+  'deepseek-website': {
+    workers: deepseekWorkers,
+    account: { ref: 'deepseek-website/1', tokenRef: 'TOKEN' },
+    credential: 'contract-deepseek-token-0123456789',
+    before: (path, res) => json(res, ok(path.endsWith('/create') ? { chat_session: { id: 'session-1' } } : path.endsWith('/create_pow_challenge') ? { challenge: solved } : null)),
+    turn: '/api/v0/chat/completion',
+    succeeds: res => { events(res, deepseek('FINISHED')); res.end() },
+    hangs: res => events(res, deepseek('')),
+    // The website names when a limit resets, which is the Quota reading.
+    quota: res => {
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' })
+      const reset = new Date(Date.now() + 32 * 60 * 60_000).toUTCString().split(' ')
+      res.end(`event: hint\ndata: ${JSON.stringify({ type: 'error', content: `Usage limit reached. Your limit will reset on ${reset[2]} ${Number(reset[1])}, ${reset[3]} at ${reset[4]!.slice(0, 5)}.`, finish_reason: 'rate_limit_reached' })}\n\n`)
+    },
+  },
+  'kimi-website': {
+    workers: kimiWorkers,
+    account: { ref: 'kimi-website/1', tokenRef: 'TOKEN' },
+    credential: `eyJhbGciOiJIUzUxMiJ9.${Buffer.from(JSON.stringify({ aud: ['kimi.ai'] })).toString('base64url')}.contract-signature-0123456789`,
+    before: (path, res) => json(res, path.endsWith('/RefreshToken') ? { accessToken: 'contract-kimi-access-token-0123456789' } : {}),
+    turn: '/apiv2/kimi.gateway.chat.v1.ChatService/Chat',
+    succeeds: res => {
+      kimi(res, [...kimiAnswer, { op: 'set', mask: 'message.status', message: { status: 'MESSAGE_STATUS_COMPLETED' } }])
+      res.end()
+    },
+    hangs: res => kimi(res, kimiAnswer),
+  },
+}
+
+async function website(t: TestContext, site: Website, answer: Answer): Promise<Subject> {
+  let began!: () => void
+  const answering = new Promise<void>(resolve => { began = resolve })
+  const server = createServer((req, res) => {
+    req.resume().on('end', () => {
+      if (req.url !== site.turn) return site.before(req.url!, res)
+      if (answer === 'succeeds') return site.succeeds(res)
+      if (answer === 'hangs') { site.hangs(res); return began() }
+      if (answer === 'quota' && site.quota) return site.quota(res)
+      res.writeHead(answer === 'quota' ? 429 : 500).end()
+    })
+  })
+  const close = () => new Promise<void>(resolve => { server.closeAllConnections(); server.close(() => resolve()) })
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve))
+  const address = server.address()
+  if (!address || typeof address === 'string') throw new Error('the stand-in has no port')
+  // A website that is not there: nothing listens on its port.
+  if (answer === 'absent') await close()
+  else t.after(close)
+  const [worker] = site.workers({ accounts: [site.account] }, {
+    credentials: { async resolve() { return { value: site.credential } } },
+    fetch: (input, init) => {
+      const url = new URL(String(input))
+      return fetch(`http://127.0.0.1:${address.port}${url.pathname}${url.search}`, init)
+    },
+  })
+  return { worker: worker!, request: request(), answering: () => answering }
+}
+
+const fakeMuse = join(import.meta.dirname, 'fixtures', 'fake-muse-cli.mjs')
+const museModes = { succeeds: 'ok', hangs: 'slow', fails: 'gateway', quota: '429', absent: 'ok' } as const
+
+async function muse(t: TestContext, answer: Answer): Promise<Subject> {
+  const dir = mkdtempSync(join(tmpdir(), 'muse-contract-'))
+  const log = join(dir, 'calls.jsonl')
+  const calls = (): { command: string; home?: string }[] => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
+  t.after(() => {
+    // A killed Host does not remove the private home of its turn.
+    for (const { home } of calls()) if (home) rmSync(home, { recursive: true, force: true })
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const command = join(dir, 'muse-cli')
+  if (answer !== 'absent') symlinkSync(fakeMuse, command)
+  writeFileSync(join(dir, 'behave.json'), JSON.stringify({ mode: museModes[answer] }))
+  const account = { ref: 'muse-website/1', cookiesRef: 'COOKIES', command, settleSeconds: 0 }
+  const credential = 'hatch_sess=contract-muse-session-0123456789'
+  const [worker] = museWorkers({ accounts: [account] }, { credentials: { async resolve() { return { value: credential } } } })
+  const asked = request()
+  return {
+    worker: worker!,
+    request: asked,
+    command,
+    answering: async () => { while (!calls().some(call => call.command === 'send') && !t.signal.aborted) await delay(20) },
+    host: [join(import.meta.dirname, 'support', 'earlier-host.ts'), JSON.stringify({ account, credential, request: asked })],
+  }
+}
+
+const rows: Record<string, (t: TestContext, answer: Answer) => Promise<Subject>> = {
+  ...Object.fromEntries(Object.entries(websites).map(([row, site]) => [row, (t: TestContext, answer: Answer) => website(t, site, answer)])),
+  'muse-website': muse,
+}
+
+for (const [row, make] of Object.entries(rows)) workerContract(row, { produces: ['text'], make })
+
+coversProfile('@system/website', Object.keys(rows), ['@system/runtime', '@system/website'])

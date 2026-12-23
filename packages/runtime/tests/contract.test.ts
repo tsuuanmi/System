@@ -1,0 +1,77 @@
+/** The Claude Code and Codex Workers under the cases every Worker passes, on the stand-in CLIs. */
+import { randomUUID } from 'node:crypto'
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type { TestContext } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
+import { coversProfile, workerContract, type Answer, type Step, type Subject } from '../../work/tests/support/worker-contract.ts'
+import { claudeCodeWorkers } from '../src/claude-code.ts'
+import { codexWorkers } from '../src/codex.ts'
+import { bootTree, fakeClaude, fakeCodex, here, makeRepo, makeRequest, scratch } from './support/index.ts'
+
+const hangingCodex = join(here, 'fixtures', 'hanging-codex.mjs')
+
+/** What the stand-in does for an answer, as the `FAKE` line of the instructions. */
+type Plan = (answer: Answer, step: Step, pids: string) => Record<string, unknown>
+
+const claudePlan: Plan = (answer, step, pids) => ({
+  succeeds: step === 'text' ? { mode: 'text', text: 'A proposal.' } : { mode: 'edit' },
+  hangs: { mode: 'hang', pids },
+  fails: { mode: 'exit3' },
+  quota: { mode: 'quota', rate: { rateLimitType: 'five_hour', status: 'rejected', resetsAt: 1_800_000_000 } },
+  absent: {},
+})[answer]
+
+const codexPlan: Plan = (answer, step, pids) => ({
+  succeeds: step === 'text' ? { mode: 'text', text: 'A proposal.' } : { mode: 'edit' },
+  hangs: { pids },
+  fails: { mode: 'exit3' },
+  quota: { mode: 'failed', message: "You've hit your usage limit. Try again later." },
+  absent: {},
+})[answer]
+
+const rows = {
+  'claude-code': {
+    workers: claudeCodeWorkers,
+    plan: claudePlan,
+    config: async (_t: TestContext, _answer: Answer, root: string) => ({ command: fakeClaude, root }),
+  },
+  codex: {
+    workers: codexWorkers,
+    plan: codexPlan,
+    config: async (t: TestContext, answer: Answer, root: string) => {
+      const home = join(scratch(t), 'login')
+      mkdirSync(home)
+      writeFileSync(join(home, 'auth.json'), '{"stand-in":true}')
+      return { command: answer === 'hangs' ? hangingCodex : fakeCodex, root, accounts: [{ ref: 'codex/1', home }] }
+    },
+  },
+}
+
+for (const [row, { workers, plan, config }] of Object.entries(rows)) {
+  workerContract(row, {
+    produces: ['change', 'text'],
+    async make(t, answer, step): Promise<Subject> {
+      const repo = makeRepo(t)
+      const pids = join(scratch(t), 'pids')
+      const given = { ...await config(t, answer, scratch(t)), ...(answer === 'absent' ? { command: join(scratch(t), 'no-such-cli') } : {}) }
+      // The stand-in of a text step reads no base; the ID is this run's own, because other test runs share the machine.
+      const { base, check, ...request } = await makeRequest(repo, {
+        attempt: `contract-${randomUUID()}/a-1`,
+        instructions: `Change the README.\nFAKE ${JSON.stringify(plan(answer, step, pids))}`,
+      })
+      const full = { ...request, ...(step === 'text' ? { produces: 'text' as const } : { base, check }) }
+      const { subprocess } = await bootTree(t, 'subprocess.yml')
+      const [worker] = workers(given, { subprocess })
+      return {
+        worker: worker!,
+        request: full,
+        answering: async () => { while (!existsSync(pids) && !t.signal.aborted) await delay(20) },
+        // The new Host's home is the one `bootTree` set.
+        host: [join(here, 'support', 'earlier-host.ts'), row, JSON.stringify({ config: given, request: full })],
+      }
+    },
+  })
+}
+
+coversProfile('@system/runtime', Object.keys(rows), ['@system/runtime', '@system/website'])

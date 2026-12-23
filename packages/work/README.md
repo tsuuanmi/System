@@ -733,6 +733,13 @@ request publishing and one comment of a review or of a research round.
 
 ## Tests
 
+**A new Worker joins the contract cases** in the `tests/contract.test.ts` of its package: give `workerContract`
+([`tests/support/worker-contract.ts`](tests/support/worker-contract.ts)) its row ID, the kinds of step it takes and a
+factory that builds it on a stand-in of its command or website, for each way of answering the cases ask for. A Worker
+that starts processes also names a script that runs its Attempt in a Host of its own. A new package adds such a file,
+calls `coversProfile`, and is added to the packages every call lists; until then a Worker row of the Profile that no
+file covers fails them. The rules the cases hold are stated on the port in [`src/ports.ts`](src/ports.ts).
+
 `node --test "packages/work/tests/*.test.ts"`: the controller with stand-in ports
 on real storage and real git, the record's moves alone, and the report over records written by hand. The whole path with the
 real Worker adapter and the real Check runner is
