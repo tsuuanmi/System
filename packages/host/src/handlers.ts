@@ -38,6 +38,9 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     'research.list': (params) => research().list(params),
     'research.show': ({ work: id }) => research().show(id),
     'research.change': (params) => research().change(params),
+    'research.findings': (params) => research().findings(params),
+    'research.insights': (params) => research().insights(params),
+    'research.record': (params) => research().record(params),
     'research.cleanable': () => research().clean({ delete: false, limit: 0 }),
     'research.clean': async (params) => {
       if (!params.delete) return research().clean(params)

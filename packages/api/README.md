@@ -22,6 +22,9 @@ generated from this table, so the two always offer the same operations. Built on
 | `research.list` | No | The `research` Works, newest first, [in pages](#lists-in-pages) of 20: of each its `work` ID, `status`, `title`, `project`, `topic`, times, the Workers it was `answeredBy`, the start of its `conclusion`, whether the `evidence` was found, and how many `findings` and `citations` it has. `project`, `topic`, `status`, `since`, `until`, `text` (words of the title or the final text) and `handled` (`yes`, `no` or `overdue`) narrow it. See [a research result](#a-research-result). |
 | `research.show` | No | One research result field by field: the `question`, the whole `conclusion`, each finding, and each quotation with its source and `state`. See [a research result](#a-research-result). |
 | `research.change` | Yes | Marks research results as handled (`findings`, `repository` or `dropped`, with a `note`) or takes the mark away (`no`). All the Works named, or none. |
+| `research.findings` | No | The [findings](../research/README.md#findings-and-insights) of a `project` by Topic and number, 50 at a time without a `limit` and at most 100; `next`, sent as `after`, gives those that follow. `topic`, `state` and `text` (words in any field) narrow them. |
+| `research.insights` | No | The insights of a `project` that are not done or closed, or those of a `state`. |
+| `research.record` | Yes | Writes `findings` and `insights` of a `project`: changes the fields given of a known ID, or adds a whole entry. Every entry is checked before one is written. |
 | `research.cleanable` | No | What `research.clean` would remove now, by [rule](../research/README.md#what-cleaning-removes): Artifacts, Works and bytes. |
 | `research.clean` | Yes | The same answer; with `delete` it removes those texts for good, at most `limit` a call, and `left` says how many follow. Refused until the operator's settings allow it, and while a backup runs. |
 | `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host, and what became of the due times of each Schedule (`dueTimes`); `since` and `until` (times) bound the period by admission, and nothing is stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
@@ -111,7 +114,7 @@ Work, whenever it ended. The final text itself is the Artifact
 | `answeredBy` | The Workers whose report steps succeeded. |
 | `conclusion` | The prose before the `Evidence:` line or the first section. The list cuts it to 400 characters. |
 | `evidence`, `missing` | The `Evidence:` line of the synthesis: `found`, `partly found` or `not found`, and what it says beside. Absent when the text has no such line in English. |
-| `findings` | The items of the last section headed `Findings`. They are a Worker's proposals, not facts. A sentence that nothing should change counts as one; a statement that the Host left out does not. |
+| `findings` | The items and paragraphs of the last section headed `Findings`, without those that only lead into a list. They are a Worker's proposals, not facts. A sentence that nothing should change counts as one; a statement that the Host left out does not. |
 | `citations` | One for each passage of a quotation, in order: `quote`, `source` and `state`, which is what the last citation check says: `found`, `not found`, `not opened` (with the `reason`), or `unchecked` where it does not name the passage, as in the checks up to version 4 of `citations`. `found` says that the words are on the page, not that the claim follows from them. |
 | `handled`, `overdue` | The mark `research.change` recorded; or, on a result that succeeded and has none, that it has waited longer than the row's `overdueDays`. |
 

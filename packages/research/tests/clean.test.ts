@@ -60,12 +60,12 @@ async function row(t: test.TestContext, all: Work[], records: ArtifactRecord[], 
   const path = process.env.PATH
   process.env.PATH = `${dir}:${path}`
   t.after(() => { process.env.PATH = path; rmSync(dir, { recursive: true }) })
-  const table = () => { const map = new Map<string, unknown>(); return { get: (id: string) => map.get(id), put: async (id: string, value: unknown) => void map.set(id, value), delete: async (id: string) => map.delete(id) } }
-  const tables = { results: table(), handled: table() }
+  const table = () => { const map = new Map<string, unknown>(); return { get: (id: string) => map.get(id), entries: () => map.entries(), put: async (id: string, value: unknown) => void map.set(id, value), delete: async (id: string) => map.delete(id) } }
+  const tables = { results: table(), handled: table(), findings: table(), insights: table() }
   const removed: [string[], string][] = []
   let research!: ResearchService
   await apply({
-    storageDomain: { open: async () => ({ table: (name: 'results' | 'handled') => tables[name], close: async () => {} }) },
+    storageDomain: { open: async () => ({ table: (name: 'results' | 'handled' | 'findings' | 'insights') => tables[name], close: async () => {} }) },
     artifacts: { list: () => records, readText: async () => ({ text: 'Yes.' }), remove: async (ids: string[], rule: string) => { removed.push([ids, rule]); return 0 } },
     work: { facts: () => ({ works: all }) }, fiber: { uid: 1 }, effect: () => {}, provide: (_: string, service: ResearchService) => { research = service },
   } as unknown as Context, config)
@@ -113,4 +113,12 @@ test('fields that an earlier reader kept are read again', async (t) => {
   await tables.results.put('w-1', { reader: 0, fields: { conclusion: 'As once read.' } })
   assert.equal((await research.show('w-1')).conclusion, 'Yes.')
   assert.equal((tables.results.get('w-1') as { reader: number }).reader, 1)
+})
+
+test('findings written at the same time each get their own number, and a refused write holds up none', async (t) => {
+  const { research } = await row(t, [], [], {})
+  const finding = { topic: 'soil', finding: 'No age.', state: 'new', reason: '', passage: '', change: '', done: '', admits: '', seen: [], changed: '2026-12-01' }
+  const write = (...findings: Record<string, unknown>[]) => research.record({ project: 'garden', entries: { findings } })
+  const [first, refused, second] = await Promise.allSettled([write(finding, finding), write({ ...finding, state: 'gone' }), write(finding, finding)])
+  assert.deepEqual([first, refused.status, second].map((one) => (typeof one === 'string' ? one : one.status === 'fulfilled' && one.value.findings)), [['soil/F1', 'soil/F2'], 'rejected', ['soil/F3', 'soil/F4']])
 })

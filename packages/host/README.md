@@ -55,7 +55,7 @@ removed, and a new one arrives with the package that needs it.
 | `credentials` | DSH local credentials | The tokens of the Accounts, by name: `.credentials.yaml` in the Host home. |
 | `artifacts` | [`@system/artifacts`](../artifacts/README.md) | The Artifact store. |
 | `work` | [`@system/work`](../work/README.md) | The Work Controller and its ledger. |
-| `research` | [`@system/research`](../research/README.md) | Keeps the fields of each research result and its mark, and removes raw text once the operator allows it. |
+| `research` | [`@system/research`](../research/README.md) | Keeps the fields of each research result and its mark, and the findings and insights of each Project, and removes raw text once the operator allows it. |
 | `claude-code` | [`@system/runtime/claude-code`](../runtime/README.md) | The Claude Code Worker. |
 | `codex` | [`@system/runtime/codex`](../runtime/README.md) | One Codex Worker for each Account the row lists; none without. |
 | `gemini-website`, `chatgpt-website`, `deepseek-website`, `kimi-website`, `muse-website` | [`@system/website/<site>`](../website/README.md) | Text steps through that website, one Worker per listed Account; none without. |

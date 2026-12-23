@@ -671,6 +671,11 @@ test('brainstorm and research Works store their final texts and supply the earli
     const { results } = JSON.parse(system(home, 'research', 'list', '--text', 'left out').stdout)
     assert.deepEqual(results.map(({ work }: { work: string }) => work), [done.id])
     assert.deepEqual((await client.call('research_list', { text: 'left out' })).structuredContent, { results })
+    // What it was sorted into is written by one client and read by another.
+    const finding = { finding: 'The queue shows no age.', state: 'waiting', reason: 'No failure yet.', passage: 'README.md:1', change: 'Show it.', done: 'It is shown.', admits: 'A late Work.', seen: [done.id], changed: '2026-12-01' }
+    assert.deepEqual((await client.call('research_record', { project: 'repo', entries: { findings: [{ ...finding, topic: 'queue' }] } })).structuredContent, { findings: ['queue/F1'], insights: [] })
+    assert.deepEqual(JSON.parse(system(home, 'research', 'findings', '--project', 'repo').stdout), { findings: [{ ...finding, id: 'queue/F1' }] })
+    assert.deepEqual(JSON.parse(system(home, 'research', 'insights', '--project', 'repo').stdout), { insights: [] })
     // Marked and cleaned: only the raw logs go, for good, and a backup taken afterwards is whole.
     assert.deepEqual(JSON.parse(system(home, 'research', 'change', '--works', done.id, '--handled', 'findings').stdout), { changed: [done.id] })
     assert.equal(JSON.parse(system(home, 'research', 'list', '--handled', 'yes').stdout).results[0].handled.to, 'findings')

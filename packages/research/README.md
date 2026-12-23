@@ -1,7 +1,7 @@
 # research
 
 The `research` row keeps what each `research` Work found, field by field, with the mark
-of what became of it, and removes raw text that is no longer needed. It provides
+of what became of it, the findings and insights of each Project, and removes raw text that is no longer needed. It provides
 `ctx.research` to the Host, which answers the
 [`research` operations](../api/README.md#a-research-result) with it. It starts no Work.
 
@@ -9,11 +9,13 @@ of what became of it, and removes raw text that is no longer needed. It provides
 
 | File | What it is |
 | --- | --- |
-| `src/index.ts` | The row: its settings, its store and the five operations. |
+| `src/index.ts` | The row: its settings, its store and its operations. |
 | `src/results.ts` | Reads the fields off a Work's record, its Task and its final text. |
+| `src/findings.ts` | Lists and writes the findings and insights. |
 | `src/clean.ts` | Chooses the raw text that may go. |
 
-- **The store.** The storage domain `system_research` has two tables, each by Work ID.
+- **The store.** The storage domain `system_research` has four tables. The first
+  two are by Work ID.
   `results` holds the fields of a Work that has ended, written the first time they are
   asked for; the final text stays the evidence. When the reader changes, raise `READER`
   and each text is read again. `handled` holds the marks, which nothing else has.
@@ -21,6 +23,36 @@ of what became of it, and removes raw text that is no longer needed. It provides
   change to a repository came of it, or it was dropped. `research.change` records which.
   One that succeeded and has no mark after `overdueDays` is overdue, and
   `research.list` with `handled: overdue` names those.
+
+## Findings and insights
+
+A finding is one thing that results of a Topic say would change something; an insight is
+one claim that several findings support together, with its one next step. The row keeps
+and checks them. It does not sort results, judge a finding or start a Work: a Coordinator
+or a program of its own does, and writes what came of it with `research.record`.
+
+- **IDs.** A finding is `<topic>/F<number>` and an insight `I<number>`, each within its
+  Project. An entry written without an ID gets the next number. No entry is deleted, so
+  no number is used twice: one that is settled is `closed`, with its reason.
+- **Writing.** An entry with a known ID changes only the fields it gives, and `null`
+  takes an optional one away. One with a new ID must be whole, which is how a list kept
+  elsewhere is brought in. Every entry of a call is checked before the first is written,
+  and an insight must name findings that are kept. A write that the disk stops part-way
+  can leave the earlier entries of the call: list them before sending it again.
+- **Fields.** The schemas `researchFinding` and `researchInsight` in
+  [`api`](../api/src/index.ts) name them. The [states of a finding](../../.agents/skills/schedule-questions/SKILL.md#keep-the-findings-list)
+  are those of the findings list.
+
+```sh
+system research findings --project System --state propose
+system research record --project System --entries changes.yml
+```
+
+```yaml
+# changes.yml
+findings:
+  - { id: queue/F3, state: closed, reason: The status shows the age since pull request 12. }
+```
 
 ## Settings
 
@@ -61,5 +93,5 @@ directory.
 ## Tests
 
 `node --test packages/research/tests/*.test.ts` reads made-up records and runs the row on
-tables in memory. The test of `research` in `packages/host/tests/work.test.ts` marks,
+tables in memory. The test of `research` in `packages/host/tests/work.test.ts` records, marks,
 cleans and backs up on a real Host.

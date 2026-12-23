@@ -9,6 +9,7 @@ import { ApiError, operations, type Params, type Result } from '@system/api'
 import { recordedPullRequestStates } from '@system/work'
 import { z } from 'zod'
 import { choose, type Chosen } from './clean.ts'
+import { findingsTable, insightsTable, listFindings, listInsights, record } from './findings.ts'
 import { listResearch, researchWork, showResearch, type Fields, type Handled, type Store } from './results.ts'
 
 export const name = 'research'
@@ -33,6 +34,8 @@ const domainSpec = defineDomain({
   tables: {
     results: domainTable<string, { reader: number; fields: Fields }>(z.object({ reader: z.number().int(), fields: z.object(said).strict() }).strict()),
     handled: domainTable<string, Handled>(handled.unwrap()),
+    findings: findingsTable,
+    insights: insightsTable,
   },
 })
 
@@ -40,6 +43,9 @@ export interface ResearchService {
   list(params: Params<'research.list'>): Promise<Result<'research.list'>>
   show(work: string): Promise<Result<'research.show'>>
   change(params: Params<'research.change'>): Promise<Result<'research.change'>>
+  findings(params: Params<'research.findings'>): Result<'research.findings'>
+  insights(params: Params<'research.insights'>): Result<'research.insights'>
+  record(params: Params<'research.record'>): Promise<Result<'research.record'>>
   clean(params: Params<'research.clean'>): Promise<Result<'research.clean'>>
 }
 
@@ -68,6 +74,10 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
   ctx.effect(() => close, 'system_research domain')
   const results = domain.table('results')
   const marks = domain.table('handled')
+  const findings = domain.table('findings')
+  const insights = domain.table('insights')
+  /** One write of entries at a time: the next number of a new one is read from the tables. */
+  let writing: Promise<unknown> = Promise.resolve()
   const store: Store = {
     fields: (id) => { const kept = results.get(id); return kept?.reader === READER ? kept.fields : undefined },
     keep: (fields) => results.put(fields.work, { reader: READER, fields }),
@@ -87,6 +97,13 @@ export async function apply(ctx: Context, raw: unknown): Promise<void> {
       const at = new Date().toISOString()
       for (const id of ids) await (to === 'no' ? marks.delete(id) : marks.put(id, { at, to, ...(note === undefined ? {} : { note }) }))
       return { changed: ids }
+    },
+    findings: (params) => listFindings(findings, params),
+    insights: (params) => listInsights(insights, params),
+    record(params) {
+      const done = writing.then(() => record(findings, insights, params))
+      writing = done.catch(() => {})
+      return done
     },
     async clean({ delete: remove, limit }) {
       if (remove && !config.delete) throw new ApiError('refused', 'this Host may not remove anything: the operator sets delete: true on the row research first')
