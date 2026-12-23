@@ -41,7 +41,7 @@ Of `HANDOFF.md` the Host reads one part: [`status`](../../packages/api/README.md
 shows a Coordinator the text under `## Asked of the operator`, up to 1,500 bytes
 and less with more than three Projects, as what waits for the operator. Keep the
 heading as it is in the [template](#templates), also when nothing is asked, and put
-what is still open first. Without it `status` says that the notes do not tell.
+what matters most first. Without it `status` says that the notes do not tell.
 
 Whoever asks the operator writes the line under that heading, in the turn of the
 question. Whoever receives the answer records it

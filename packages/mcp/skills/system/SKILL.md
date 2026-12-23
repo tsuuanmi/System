@@ -18,7 +18,8 @@ Host home other than `~/.system` has its own `current`. Each tool is also a comm
 
 ## First, the project's notes
 
-Before anything else, read `HANDOFF.md`, `TODO.yml`, `coordinator.md` and, if there, `memory.md` in
+A question about how System is doing has [its own order](#when-the-operator-asks-how-system-is-doing), which writes
+nothing. For work, before anything else, read `HANDOFF.md`, `TODO.yml`, `coordinator.md` and, if there, `memory.md` in
 `projects/<name>/` of the Host home, with the name that "Which directory" in the owner gives: for an approved
 repository the Project's, before any name in `AGENTS.md`. The home (`packages/host/README.md`, "The Host home")
 is `SYSTEM_HOME` when set; else the one that the `root` of `system host status` names, when `root` is
@@ -57,12 +58,14 @@ nothing. Who writes and removes a line under `## Asked of the operator` is in
 `docs/operations/coordinator-notes.md`, "The notes"; keep that heading, also when nothing is asked.
 
 In `status`, `not-published` is a Work that succeeded without its pull request or comment being posted (`reason`
-says why); `omitted` above 0 is a cut list; `unknown` means System cannot tell, not that nothing is open or waits;
-and `signedOutSince` stays after a new sign-in until an Attempt or quota probe succeeds.
+says why); `unknown` means System cannot tell, not that nothing is open or waits; and `signedOutSince` stays after a
+new sign-in until an Attempt or quota probe succeeds. `omitted` above 0 means something was cut. Where the answer
+needs the rest, it is in `work_list` and `work_show`, `worker_list` (Accounts), `host_status` (Schedules), the git
+host (pull requests), `TODO.yml`, or, for a question cut in `operator.asked`, the `HANDOFF.md` of that Project.
 
 `todo` is the board, from each `TODO.yml`. **Never write a state:** it follows from an item's Works and pull
-requests. Give `waiting`, `doing` or `done` only for what the Host cannot see, and add what `todo.unlisted` names
-to the `works` or `pulls` of an item, or to a new one. Change the list with `todo_add` and `todo_change`, not by
+requests. Keep the list as the work moves, not while answering: give `waiting`, `doing` or `done` only for what the
+Host cannot see, and add what `todo.unlisted` names to the `works` or `pulls` of an item, or to a new one. Change it with `todo_add` and `todo_change`, not by
 hand (an empty value removes a field, `before` or `after` moves, `remove` deletes; `works` and `pulls` are given
 whole), then commit `TODO.yml` where the Host home is in git.
 
