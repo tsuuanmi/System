@@ -795,7 +795,7 @@ test('an Attempt goes on from the files cut-off ones left and is one commit on t
   }
   const continued = await finish(second)
   assert.deepEqual(continued.files, ['README.md', 'first.txt', 'new.txt', 'second.txt'])
-  for (const part of [/earlier Worker.*stopped midway/, /half written or wrong/, new RegExp(`git diff ${base}`), /responsible for the whole result and every acceptance criterion/]) assert.match(continued.prompt, part)
+  for (const part of [new RegExp(`git checkout of commit ${second}`), /earlier Worker.*stopped midway/, /half written or wrong/, new RegExp(`git diff ${base}`), /responsible for the whole result and every acceptance criterion/]) assert.match(continued.prompt, part)
 
   const plain = await finish()
   assert.doesNotMatch(plain.prompt, /earlier Worker/)
