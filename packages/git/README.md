@@ -13,10 +13,11 @@ is not a Sandbox, and nothing here pushes, merges or publishes.
 | `snapshot(path, ref)` | The exact commit and tree `ref` names in the repository holding `path`. |
 | `pin(repository, commit, env?)` | Keeps the commit reachable under `refs/system/artifacts/`, so garbage collection cannot drop the subject of a record. |
 | `addWorktree`, `removeWorktree` | A detached, locked worktree at a commit, and its removal with its registration. |
-| `captureTree(repository, worktree, base, message, env?)` | Everything in the worktree except ignored files, as one commit on `base`. Commits made inside the worktree are flattened into it, and an unchanged worktree is `base` itself. The worktree's own index is not used. |
+| `hasWorktree(repository, path, env?, signal?)` | Whether the path is registered as a linked worktree of the repository, its directory present or not. |
+| `captureTree(repository, worktree, base, message, env?, signal?)` | Everything in the worktree except ignored files, as one commit on `base`. Commits made inside the worktree are flattened into it, and an unchanged worktree is `base` itself. The worktree's own index is not used. An aborted `signal` fails the capture. |
 | `createBranch(repository, name, commit)` | Creates the branch at the commit. An existing branch is never moved. |
 
-The worktree operations and `pin` accept an optional final `env`, passed to every
+The worktree operations and `pin` accept an optional `env`, passed to every
 git process. Runtime and Check execution use it to preserve the Attempt mark
 during preparation, capture and cleanup.
 

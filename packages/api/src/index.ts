@@ -65,8 +65,10 @@ export const attemptView = z
     unavailable: unavailable.optional(),
     summary: z.string().optional(),
     report: workerReport.optional(),
-    /** The change kept from a failed final result; a successful change is the Work's candidate. */
+    /** The change kept from an Attempt that failed, was cancelled or was lost; a successful change is the Work's candidate. */
     change: gitTree.optional(),
+    /** The commit it was given to start from when that is not the Work's base: the change an earlier Attempt of the step kept. */
+    startedFrom: sha.optional(),
     /** Artifacts: what the Worker printed, and the prompt it was given. */
     log: id.optional(),
     prompt: id.optional(),
@@ -374,6 +376,7 @@ export const operations = {
   status: operation({
     summary:
       'Tell in one compact answer how System is doing; call it first when the operator asks. It gives the Host and its release, the running Works and what each waits for, the Works that ended in the last hours with their failures grouped by reason (not-published: the Work succeeded and its last publication attempt failed), the Accounts, the Schedules in trouble, the open pull requests with their checks, what waits for the operator, and todo: the work each Project lists in its TODO.yml as to do, in progress, waiting or done, a state that follows from the Works and pull requests of the item. ' +
+      'The items of a list that wait or are in progress stand first, then those to do or unknown, then at most 5 done, the last done first. At most 60 items that are not done are shown, fewer where the rest of the answer leaves them no room under 68 KB; omittedNotDone says how many of the omitted ones are not done. ' +
       'signedOutSince of an Account is the time an Attempt or a quota probe first found it signed out after the last one that succeeded: not a sign-in checked now, so it stays until one succeeds; what a probe found is lost when the Host restarts. operator.asked is what the notes of each Project say under "Asked of the operator", at most 1500 bytes each; unknown there means the notes do not tell, not that nothing waits. todo.unlisted names the running Works and open pull requests that belong to no item. ' +
       'Every list is cut, and omitted says how many it left out, with atLeast when that is a lower bound. The git host is asked at most twice for each repository, both at once, for at most 10 seconds; nothing is stored and no Account is asked.',
     read: true,
@@ -426,8 +429,8 @@ export const operations = {
       /** The work each Project lists in its `TODO.yml`: the `list`, `none` without the file, or `unknown` with what is wrong with it. `unknown` beside `items` says why the directories of notes could not be listed. */
       todo: cutList(z.object({
         project: z.string(),
-        /** What waits or is in progress first, else in the order of the file. `because` is what the state rests on, `released` whether the commit the Host runs contains what was merged. `doneEarlier` counts the items done more than 7 days ago. */
-        list: cutList(z.object({ id, title: z.string(), when: z.string(), state: todoState, because: z.string(), released: z.enum(['yes', 'no', 'unknown']).optional() }).strict()).extend({ doneEarlier: count }).optional(),
+        /** What waits or is in progress first, then what is to do or unknown, each in the order of the file, then what is done, the last done first. `omittedNotDone` of the `omitted` items are not done. `because` is what the state rests on, `released` whether the commit the Host runs contains what was merged. `doneEarlier` counts the items done more than 7 days ago. */
+        list: cutList(z.object({ id, title: z.string(), when: z.string(), state: todoState, because: z.string(), released: z.enum(['yes', 'no', 'unknown']).optional() }).strict()).extend({ omittedNotDone: count, doneEarlier: count }).optional(),
         none: z.literal(true).optional(),
         unknown: z.string().optional(),
       }).strict()).extend({

@@ -357,11 +357,20 @@ an Account is out of quota. When every Account is over its ceiling or resting, t
 for the first one that is [back within the hour](../../packages/work/README.md#waiting-for-a-worker-to-be-back);
 `system work show --work <id>` says which and until when.
 
-1. **Get the token.** Signed in to that login, `claude setup-token` prints a
-   long-lived token.
+A number belongs to one login of one person. A renewed login keeps its Account
+number and credential name. A new Account takes the next number never used, and a
+number is never given to another person. An Account the operator wants to rest is
+taken out of `cordis.patch.yml`, with its number kept.
 
-2. **Store it** in `.credentials.yaml` in the Host home, readable by you alone
-   (`chmod 600`), under a name you choose:
+1. **Get the token.** The operator runs `claude setup-token` in a terminal of their
+   own, signed in to that login. A Coordinator never runs it: its output is
+   recorded. The token lasts one year, is printed in the terminal and saved nowhere
+   ([authentication](https://code.claude.com/docs/en/authentication), read
+   2026-12-23).
+
+2. **Store it**, [sent from the operator's computer](#send-a-login-to-the-hosts-machine),
+   in `.credentials.yaml` in the Host home, readable by you alone (`chmod 600`), under a
+   name you choose:
 
    ```yaml
    version: 1
@@ -401,7 +410,11 @@ A Codex login is a directory, not a token: the CLI signs in into the directory
 registers one Worker for each Account it lists and none without one; it never
 uses your own `~/.codex`.
 
-1. **Sign in** into the Account's directory in the Host home:
+1. **Sign in** into the Account's directory in the Host home. Device code login
+   must first be enabled in the ChatGPT security settings, or by the workspace
+   administrator ([Codex authentication](https://learn.chatgpt.com/docs/auth),
+   read 2026-12-23). The operator runs the commands on the Host's machine, for
+   example through `ssh -t <host>`:
 
    ```sh
    mkdir -p -m 700 ~/.system/accounts/codex/1
@@ -453,11 +466,14 @@ one ([the row](../../packages/website/README.md#muse)).
    compiled program: `head -n 1 ~/.local/bin/muse-cli` shows a first line that names a
    Python interpreter ([which lines are taken, and why](../../packages/website/README.md#the-text-is-not-on-a-command-line)).
 
-2. **Store the login.** Signed in at https://muse.ai/, copy the `Cookie` header of a
-   request to `muse.ai` from the browser's developer tools (it holds `hatch_sess`)
-   and store it in `.credentials.yaml` under a name you choose, such as
-   `MUSE_WEBSITE_COOKIES_1`. A pasted header is often longer than the 4095
-   characters a terminal line takes: store it with a tool that reads it whole.
+2. **Store the login.** Signed in at https://muse.ai/ in
+   [a private window of its own](../../packages/website/README.md#website-credential),
+   copy the `Cookie` header of a request to `muse.ai` from the browser's developer
+   tools (it holds `hatch_sess`).
+   [Send it](#send-a-login-to-the-hosts-machine),
+   [see that no other Account holds it](../../packages/website/README.md#two-accounts-with-one-login)
+   and only then store it under a name you
+   choose, such as `MUSE_WEBSITE_COOKIES_1`.
 
 3. **List the Account** in `cordis.patch.yml`. Name the command by its full path:
    a Host started by systemd does not have `~/.local/bin` on its `PATH`.
@@ -494,6 +510,73 @@ add it back, as two edits: save the removal, see that `system worker list` no
 longer names the Account, then save it again. Editing another Account keeps the
 mark. While the `claude-code` row lists no Account, its steps can go to your own
 login.
+
+### Send a login to the Host's machine
+
+A Claude Code token and a website login are copied in a browser or a terminal of
+the operator's own computer and reach `.credentials.yaml` without being shown,
+typed on a command line or pasted into a chat.
+
+1. **Send it.** The operator copies the value, then runs this in a terminal of that
+   computer. For Muse Account 2:
+
+   ```sh
+   N=2; ssh <host> "rm -f ~/muse$N-login.txt"
+   pbpaste | ssh <host> "umask 077; cat > ~/muse$N-login.txt; grep -c hatch_sess ~/muse$N-login.txt"
+   ```
+
+   The clipboard goes through the pipe. The first line removes an old file, because
+   `umask` does not change the mode of a file that is there. The last command
+   prints only a count: `1` says that a value of the right kind arrived. The file
+   is in the home directory and not in the Host home, which can be a git
+   repository.
+
+   | Kind | Instead of `grep -c hatch_sess` |
+   | --- | --- |
+   | Gemini | `grep -c __Secure-1PSID` |
+   | ChatGPT | `grep -c cf_clearance` |
+   | Claude Code, DeepSeek, Kimi | `wc -c <`, which counts the length: a bare token has no name |
+
+   On 2026-12-23 four Muse logins and one Gemini login were sent from a Mac with the
+   second line; the first line, and the counts for other kinds, were not run. On
+   Linux, `wl-paste` or `xclip -selection clipboard -o` stands for `pbpaste` (not
+   tried).
+
+2. **Store it.** On the Host's machine, with the file and the credential name. It
+   takes off a leading `Cookie:` and the line ends, changes that one entry, keeps
+   the others and the comments, replaces `.credentials.yaml` by a file of mode 600
+   and prints no value. Nothing else may write `.credentials.yaml` while it runs: it
+   reads the whole file and replaces it, so one of two writes would be lost. It uses
+   the `yaml` package of the [installed release](#install-the-host); set `SYSTEM_HOME`
+   for another Host home. A client whose permissions deny `.credentials.yaml`, such as
+   the [Codex profile](#connect-a-coordinator), leaves this step to the operator.
+
+   ```sh
+   node - ~/muse2-login.txt MUSE_WEBSITE_COOKIES_2 <<'EOF'
+   const fs = require('node:fs'), path = require('node:path')
+   const [file, name] = process.argv.slice(2)
+   const home = process.env.SYSTEM_HOME || path.join(require('node:os').homedir(), '.system')
+   const { parseDocument } = require(require.resolve('yaml', { paths: [path.join(home, 'current/packages/host')] }))
+   const value = fs.readFileSync(file, 'utf8').replace(/[\r\n]+/g, '').trim().replace(/^cookie:\s*/i, '')
+   if (!name || !value) throw new Error('give a login file that is not empty and a credential name')
+   const target = path.join(home, '.credentials.yaml')
+   const doc = parseDocument(fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : 'version: 1\nrefs: {}\n')
+   // A parse error quotes the line it is on, which can hold a login: it is not printed.
+   if (doc.errors.length) { console.error(target + ' is not valid YAML; nothing was changed'); process.exit(1) }
+   const replaced = doc.hasIn(['refs', name])
+   if (doc.get('refs')?.items?.length === 0) doc.get('refs').flow = false
+   doc.setIn(['refs', name], value)
+   const beside = target + '.' + process.pid
+   fs.writeFileSync(beside, doc.toString({ lineWidth: 0 }), { mode: 0o600, flag: 'wx' })
+   fs.chmodSync(beside, 0o600)
+   fs.renameSync(beside, target)
+   console.log((replaced ? 'replaced ' : 'added ') + name)
+   EOF
+   ```
+
+3. **Delete the file**, `rm ~/muse2-login.txt`, once the Account is seen to work:
+   `system account list` says that it is signed in, `muse-cli` accepts it, or an
+   Attempt of it succeeds.
 
 ## Give a Project its Memory
 
@@ -741,8 +824,8 @@ To be asked, start in Manual mode, with this in `~/.claude/settings.json`
 { "permissions": { "defaultMode": "default" } }
 ```
 
-**Antigravity CLI.** Register the server, which writes
-`~/.gemini/config/mcp_config.json`, and link the skill into its
+**Antigravity CLI.** [Sign in](#sign-in-to-the-antigravity-cli), then register the
+server, which writes `~/.gemini/config/mcp_config.json`, and link the skill into its
 [personal skills](https://antigravity.google/docs/skills/):
 
 ```sh
@@ -874,6 +957,29 @@ coordinate in. A session asking before a command has not been tried.
 [projects."/path/to/project"]
 trust_level = "untrusted"
 ```
+
+### Sign in to the Antigravity CLI
+
+The Antigravity CLI is a Coordinator's client, which can also read pull requests.
+It is no Worker of System: it has no row and no Account number. By its
+[install page](https://antigravity.google/docs/install/?tab=cli), read
+2026-12-23:
+
+| Command | What it does |
+| --- | --- |
+| `agy login` | Signs in through a browser. |
+| `agy login --no-browser` | For SSH or a machine without a browser: prints an address to open on another computer, then takes the authorization code. |
+| `agy login --status` | Exits 0 when signed in, 1 otherwise. |
+| `agy logout` | Signs out. |
+
+The operator signs in. `agy login --help` of 1.6.3 lists `--no-browser` and
+`--status`; no sign-in was run for this text. No documented way to keep two Google
+logins at once was found. The login is kept in the operating system's keyring; for
+a machine without one, the
+[troubleshooting page](https://antigravity.google/docs/cli/troubleshooting/)
+speaks of a D-Bus session and a keyring daemon. On a Host's machine without a
+desktop, version 1.6.3 has a login file,
+`~/.gemini/antigravity-cli/antigravity-oauth-token`: a secret like the others.
 
 ### Read from another device
 
@@ -1043,12 +1149,13 @@ before an update that failed after switching, the automatic rollback would put
 `current` back on a release that cannot mount those rows.
 
 A store in which a Work ended or continued after a `too-long`
-[refusal](../../packages/work/README.md#routing) cannot be opened by a release
-from before that value, also when every Work in it has ended. The `work` row does
+[refusal](../../packages/work/README.md#routing), or in which a `lost` Attempt
+has a [kept `change` or a reason why nothing was kept](../../packages/work/README.md#slots-ownership-and-restart),
+cannot be opened by a release from before those values, also when every Work in it has ended. The `work` row does
 not mount, nor does a row that needs it, so the Host does not serve. `host serve`
 exits 1 and prints
 `work (@system/work): DomainError: domain 'system_work': stored record '<work>' in table 'work' does not match its schema`,
-with the path `unavailable` of an event. The boot trial does not catch it, because
+with the path `unavailable`, `change` or `reason` of an event. The boot trial does not catch it, because
 it uses an empty store.
 
 - When the update restarts the unit `system-host`, the older release does not

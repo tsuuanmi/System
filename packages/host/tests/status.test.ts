@@ -1,7 +1,7 @@
 /** What `status` makes of more than a test can carry through a Host: the Works are records folded as the Host folds them. */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
@@ -31,7 +31,8 @@ function record(n: number, end?: { status: 'succeeded' | 'failed'; reason?: stri
 }
 
 function sourcesOf(t: TestContext, works: Work[], over: Partial<Sources['work']> = {}): Sources {
-  const home = mkdtempSync(join(tmpdir(), 'system-status-'))
+  // The Host knows its release by the real path, and /var is a symlink on macOS.
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'system-status-')))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   return {
     home,
@@ -96,7 +97,7 @@ test('with 300 ended Works, 120 failed for 40 different reasons and the others n
   for (let n = 0; n < 10; n++) {
     mkdirSync(join(home, 'projects', `p${n}`), { recursive: true })
     writeFileSync(join(home, 'projects', `p${n}`, 'HANDOFF.md'), `## Asked of the operator\n${long}`)
-    todo(home, `p${n}`, JSON.stringify({ items: Array.from({ length: 30 }, (_, i) => ({ id: `${i}-${'x'.repeat(100)}`, title: long, when: 'w'.repeat(100), ...(i < 20 ? {} : { waiting: long }) })) }))
+    todo(home, `p${n}`, JSON.stringify({ items: Array.from({ length: 30 }, (_, i) => ({ id: `${i}-${'x'.repeat(100)}`, title: long, when: 'w'.repeat(100), ...(i < 10 ? {} : i < 20 ? { done: at(HOUR).slice(0, 10), note: long } : { waiting: long }) })) }))
   }
   for (const [n, repository] of repositories.entries()) repositoryAt(join(home, 'repositories', `${n}`), repository)
   const pulls = (from: number, to: number) => repositories.flatMap((repository) => Array.from({ length: to - from }, (_, n) => ({ repository, number: 1000 + from + n, title: long, url: `https://github.com/${repository}/pull/${1000 + from + n}`, state: 'OPEN', isDraft: false })))
@@ -110,11 +111,11 @@ test('with 300 ended Works, 120 failed for 40 different reasons and the others n
     {
       running: shown(answer.running), failures: shown(answer.ended.failures), latest: shown(answer.ended.latest), accounts: shown(answer.accounts), signedOut: shown(answer.operator.signedOut),
       schedules: [answer.schedules.total, ...shown(answer.schedules.troubled)], unconfirmed: shown(answer.host.unconfirmed), notMounted: shown(answer.host.notMounted), pendingRestart: shown(answer.host.settings.pendingRestart), notPublished: shown(answer.ended.failures.items[0]!.works), asked: shown(answer.operator.asked),
-      todo: shown(answer.todo), items: answer.todo.items.map(({ list }) => shown(list!)), unlisted: [shown(answer.todo.unlisted.works), shown(answer.todo.unlisted.pullRequests)],
+      todo: shown(answer.todo), items: answer.todo.items.map(({ list }) => [...shown(list!), list!.omittedNotDone]), unlisted: [shown(answer.todo.unlisted.works), shown(answer.todo.unlisted.pullRequests)],
     },
-    { running: [30, 10], failures: [10, 31], latest: [10, 290], accounts: [15, 30], signedOut: [14, 0], schedules: [12, 10, 1], unconfirmed: [10, 1], notMounted: [10, 1], pendingRestart: [10, 1], notPublished: [3, 177], asked: [8, 2], todo: [8, 2], items: Array(8).fill([2, 28]), unlisted: [[30, 10], [15, 485]] },
+    { running: [30, 10], failures: [10, 31], latest: [10, 290], accounts: [15, 30], signedOut: [14, 0], schedules: [12, 10, 1], unconfirmed: [10, 1], notMounted: [10, 1], pendingRestart: [10, 1], notPublished: [3, 177], asked: [8, 2], todo: [8, 2], items: [[3, 27, 17], ...Array(7).fill([2, 28, 18])], unlisted: [[30, 10], [15, 485]] },
   )
-  assert.deepEqual(answer.todo.items[0]!.list!.items.map(({ id, state }) => [id.slice(0, 3), state]), [['20-', 'waiting'], ['21-', 'waiting']], 'what waits is not what the cut leaves out')
+  assert.deepEqual(answer.todo.items[0]!.list!.items.map(({ id, state }) => [id.slice(0, 3), state]), [['20-', 'waiting'], ['21-', 'waiting'], ['22-', 'waiting']], 'what waits is not what the cut leaves out')
   assert.equal(answer.ended.latest.items[0]!.id, ended[0]!.view.id, 'the newest first')
   assert.deepEqual(answer.accounts.items[14], { account: 'codex/45', state: 'over', used: { five_hour: 90 } }, 'an Account that needs attention is not the one left out')
   assert.deepEqual([answer.schedules.troubled.items[0]!.name, answer.schedules.troubled.items[0]!.trouble.length], ['watch-1', 3], 'in trouble without a reason')
@@ -123,6 +124,13 @@ test('with 300 ended Works, 120 failed for 40 different reasons and the others n
   assert.equal(answer.operator.settings, 'cordis.patch.yml: settings refused: a typo')
   assert.deepEqual(answer.pullRequests.items.map(({ open }) => [open?.items.length, open?.omitted, open?.atLeast]), repositories.map(() => [3, 97, undefined]))
   for (const { text, omitted } of answer.operator.asked.items) assert.equal([...text!].length + omitted!, long.trim().length)
+
+  // Short items fill the room to its end, where a wrong count of their bytes shows.
+  for (let n = 0; n < 10; n++) todo(home, `p${n}`, JSON.stringify({ items: Array.from({ length: 30 }, (_, i) => ({ id: `${i}`, title: 'T', when: 'soon' })) }))
+  const short = await answerOf(sources)
+  const filled = Buffer.byteLength(JSON.stringify(short, null, 2))
+  assert.ok(short.todo.items.some(({ list }) => list!.omittedNotDone > 0) && filled < 68 * 1024, `the answer has ${filled} bytes`)
+  assert.ok(filled > 67 * 1024, `the items leave room unused: the answer has ${filled} bytes`)
 
   // More are open than the call reads.
   updateState(github, (state) => { state.prs.push(...pulls(100, 150)) })
@@ -329,18 +337,45 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
     state.prs = [merged(1, inside), merged(2, ahead), merged(3, commit), merged(4, inside, 7 * DAY - HOUR), merged(5, inside, 7 * DAY + HOUR), { ...merged(6, ''), mergeCommit: null }]
   })
   const items = ['has, pulls: [1]', 'ahead, pulls: [1, 2]', 'ahead-at-least, pulls: [2, 6]', 'not-known, pulls: [6]', 'unfetched, pulls: [3]', 'recent, pulls: [5, 4]', 'old, pulls: [5]', `by-date, done: ${day(6 * DAY)}`, `by-old-date, done: ${day(8 * DAY)}`, `merged-later, done: ${day(8 * DAY)}, pulls: [1]`, `failed-later, done: ${day(8 * DAY)}, works: [${failed.view.id}]`]
-  todo(home, 'repo', `items:\n${items.map((one) => `  - { title: T, when: soon, id: ${one} }\n`).join('')}`)
+  /** Two answers, since one shows five done items of a list. */
   const seen = async () => {
-    const list = listOf(await answerOf(sources)).list!
-    return [list.items.map(({ id, state, released }) => [id, state, released]), list.doneEarlier]
+    const all: unknown[] = []
+    let earlier = 0
+    for (const part of [items.slice(0, 5), items.slice(5)]) {
+      todo(home, 'repo', `items:\n${part.map((one) => `  - { title: T, when: soon, id: ${one} }\n`).join('')}`)
+      const list = listOf(await answerOf(sources)).list!
+      all.push(...list.items.map(({ id, state, released }) => [id, state, released]))
+      earlier += list.doneEarlier
+    }
+    return [all, earlier]
   }
-  assert.deepEqual(await seen(), [[['has', 'done', 'yes'], ['ahead', 'done', 'no'], ['ahead-at-least', 'done', 'no'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'no'], ['recent', 'done', 'yes'], ['by-date', 'done', undefined], ['merged-later', 'done', 'yes'], ['failed-later', 'done', undefined]], 2])
+  assert.deepEqual(await seen(), [[['has', 'done', 'yes'], ['ahead', 'done', 'no'], ['ahead-at-least', 'done', 'no'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'no'], ['failed-later', 'done', undefined], ['merged-later', 'done', 'yes'], ['by-date', 'done', undefined], ['recent', 'done', 'yes']], 2], 'the last done first')
   // A shallow clone does not hold every commit it contains.
   writeFileSync(join(root, '.git', 'shallow'), `${inside}\n`)
-  assert.deepEqual((await seen())[0], [['has', 'done', 'yes'], ['ahead', 'done', 'unknown'], ['ahead-at-least', 'done', 'unknown'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['recent', 'done', 'yes'], ['by-date', 'done', undefined], ['merged-later', 'done', 'yes'], ['failed-later', 'done', undefined]])
+  assert.deepEqual((await seen())[0], [['has', 'done', 'yes'], ['ahead', 'done', 'unknown'], ['ahead-at-least', 'done', 'unknown'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['failed-later', 'done', undefined], ['merged-later', 'done', 'yes'], ['by-date', 'done', undefined], ['recent', 'done', 'yes']])
   // The Host does not run the code of another repository.
   git('remote', 'set-url', 'origin', 'https://github.com/test/other.git')
-  assert.deepEqual((await seen())[0], [['has', 'done', 'unknown'], ['ahead', 'done', 'unknown'], ['ahead-at-least', 'done', 'unknown'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['recent', 'done', 'unknown'], ['by-date', 'done', undefined], ['merged-later', 'done', 'unknown'], ['failed-later', 'done', undefined]])
+  assert.deepEqual((await seen())[0], [['has', 'done', 'unknown'], ['ahead', 'done', 'unknown'], ['ahead-at-least', 'done', 'unknown'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['failed-later', 'done', undefined], ['merged-later', 'done', 'unknown'], ['by-date', 'done', undefined], ['recent', 'done', 'unknown']])
+
+  // Seven done items before 40 open ones: every open one is shown, and then the five done last.
+  const title = 'Cho người vận hành thấy mọi việc còn phải làm trước ngày phát hành'
+  const item = (id: string, fields = '') => `  - { id: ${id}, title: ${title}, when: before-30-december${fields} }\n`
+  const done = [3, 1, 6, 0, 5, 2, 4].map((ago) => item(`done-${ago}`, `, done: ${day(ago * DAY)}`))
+  const open = (name: string) => Array.from({ length: 38 }, (_, n) => item(`${name}-${n}`))
+  todo(home, 'repo', `items:\n${[...done, ...open('open'), item('doing', ', doing: By hand'), item('waits', ', waiting: Which machine?')].join('')}`)
+  const shown = async (project = 'repo') => {
+    const { items, omitted, omittedNotDone } = listOf(await answerOf(sources), project).list!
+    return { ids: items.map(({ id }) => id), omitted, omittedNotDone }
+  }
+  const whole = ['doing', 'waits', ...Array.from({ length: 38 }, (_, n) => `open-${n}`), ...[0, 1, 2, 3, 4].map((ago) => `done-${ago}`)]
+  assert.deepEqual(await shown(), { ids: whole, omitted: 2, omittedNotDone: 0 })
+  // A Project that needs little of the 60 open items leaves the rest to the others.
+  todo(home, 'more', `items:\n${open('other').slice(0, 3).join('')}`)
+  assert.deepEqual(await shown(), { ids: whole, omitted: 2, omittedNotDone: 0 })
+  // Where they do not all fit, the Projects share equally, and no done item stands for an open one.
+  todo(home, 'more', `items:\n${[...open('other'), item('other-38'), item('other-39')].join('')}`)
+  assert.deepEqual(await shown(), { ids: whole.slice(0, 30), omitted: 17, omittedNotDone: 10 })
+  assert.deepEqual([(await shown('more')).ids.length, (await shown('more')).omittedNotDone], [30, 10])
 })
 
 test('a TODO.yml that cannot be used is unknown with the path of what is wrong, a Project without one has none, and every other part stands', async (t) => {
