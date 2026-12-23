@@ -6,8 +6,8 @@
 import { git, GitError } from '@system/git'
 import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
 import { execFileSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { lstatSync, mkdirSync, realpathSync, renameSync } from 'node:fs'
+import { createHash, randomUUID } from 'node:crypto'
+import { closeSync, constants, existsSync, fstatSync, lstatSync, mkdirSync, openSync, readdirSync, realpathSync, renameSync, rmdirSync, type Stats } from 'node:fs'
 import { rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -15,7 +15,14 @@ import { basename, join } from 'node:path'
 /** What the directory is for; its name begins with it. */
 type Kind = 'case' | 'check'
 
-const scratchOf = (kind: Kind, attempt: string) => join(tmpdir(), `system-${kind}-${attempt}`)
+/** The most bytes a file name has. */
+const NAME_BYTES = 255
+
+/** Named by the Attempt ID, or by its SHA-256 where the ID makes the name too long. */
+function scratchOf(kind: Kind, attempt: string): string {
+  const name = `system-${kind}-${attempt}`
+  return join(tmpdir(), Buffer.byteLength(name) <= NAME_BYTES ? name : `system-${kind}-${createHash('sha256').update(attempt).digest('hex')}`)
+}
 
 /** Make the scratch directory of an Attempt, for its user alone. One that is already there is an error. */
 export function makeScratch(kind: Kind, attempt: string): string {
@@ -42,60 +49,97 @@ async function unregister(repository: string, scratch: string, attempt: string, 
   }
 }
 
+/** Linux's flag to open a directory whatever its mode, which `node:fs` does not name. */
+const O_PATH = 0o10000000
+/** Where an open directory has a path that stays its own whatever takes its name. */
+const OPEN_DIRECTORIES = '/proc/self/fd'
+
+/** What is at `scratch`, held open when it is a directory and the system has `/proc/self/fd`. */
+function look(scratch: string): { found?: Stats; fd?: number } {
+  if (existsSync(OPEN_DIRECTORIES)) {
+    try {
+      const fd = openSync(scratch, O_PATH | constants.O_DIRECTORY | constants.O_NOFOLLOW)
+      return { found: fstatSync(fd), fd }
+    } catch (error) {
+      // Nothing is there, or no directory: `lstat` tells which.
+      if (!['ENOENT', 'ENOTDIR', 'ELOOP'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
+    }
+  }
+  return { found: lstatSync(scratch, { throwIfNoEntry: false }) }
+}
+
+/** Leave what a command put in the place of the directory as it is, report it, and remove the registration. */
+async function leave(scratch: string, attempt: string, repository: string | undefined, limitMs: number): Promise<void> {
+  report(scratch, 'it is not the directory the Host made and is left as it is')
+  if (!repository) return
+  // It may lead anywhere, and git deletes the checkout it finds behind a link: it is out of the way while git runs.
+  const aside = join(tmpdir(), `system-left-${randomUUID()}`)
+  try {
+    renameSync(scratch, aside)
+  } catch (error) {
+    return report(scratch, error)
+  }
+  await unregister(repository, scratch, attempt, limitMs)
+  try {
+    renameSync(aside, scratch)
+  } catch (error) {
+    report(scratch, error)
+  }
+}
+
 /**
  * Remove what an Attempt left: its checkout, with the registration in `repository`, and its scratch directory. Without
- * `repository` no git runs. What a command put in the place of the directory is left as it is and reported. Files that
- * cannot be deleted are an error, after the registration is gone.
+ * `repository` no git runs. The directory is held open and reached through `/proc/self/fd`, so what takes its name
+ * meanwhile is neither changed nor emptied in its place; without `/proc/self/fd` the name has to do. What a command put in
+ * the place of the directory is left as it is and reported. Files that cannot be deleted are an error, after the
+ * registration is gone.
  */
 export async function removeScratch(kind: Kind, attempt: string, repository?: string, limitMs = GIT_MS): Promise<void> {
   const scratch = scratchOf(kind, attempt)
-  const found = lstatSync(scratch, { throwIfNoEntry: false })
-  if (!found) {
-    if (repository) await unregister(repository, scratch, attempt, limitMs)
-    return
-  }
-  if (!found.isDirectory() || found.uid !== process.getuid?.()) {
-    report(scratch, 'it is not a directory of this user and is left as it is')
-    if (!repository) return
-    // It may lead anywhere, and git deletes the checkout it finds behind a link: it is out of the way while git runs.
-    const aside = `${scratch}.left-${randomUUID()}`
-    try {
-      renameSync(scratch, aside)
-    } catch (error) {
-      return report(scratch, error)
-    }
-    await unregister(repository, scratch, attempt, limitMs)
-    try {
-      renameSync(aside, scratch)
-    } catch (error) {
-      report(scratch, error)
-    }
-    return
-  }
+  const { found, fd } = look(scratch)
+  const inside = fd === undefined ? scratch : `${OPEN_DIRECTORIES}/${fd}`
   try {
-    // A package store is read-only, and what is in it could not be removed.
-    execFileSync('chmod', ['-R', 'u+rwX', scratch], { stdio: 'ignore', env: { PATH: process.env.PATH, [ATTEMPT_ENV]: attempt } })
-  } catch {
-    // Nothing to do; the removal reports what is left.
-  }
-  const worktree = join(scratch, 'work')
-  // The files first: git does not remove a registration whose checkout is there and damaged.
-  let failure: unknown
-  try {
-    await rm(worktree, { recursive: true, force: true })
-  } catch (error) {
-    failure = error
-    // Moved away, what is left does not keep the registration: git removes that of a checkout that is not there.
+    if (!found) {
+      if (repository) await unregister(repository, scratch, attempt, limitMs)
+      return
+    }
+    if (!found.isDirectory() || found.uid !== process.getuid?.()) return await leave(scratch, attempt, repository, limitMs)
     try {
-      renameSync(worktree, join(scratch, `left-${randomUUID()}`))
+      // A package store is read-only, and what is in it could not be removed. The command gets the open directory as its own 3.
+      execFileSync('chmod', ['-R', 'u+rwX', fd === undefined ? scratch : `${OPEN_DIRECTORIES}/3`], { stdio: ['ignore', 'ignore', 'ignore', fd ?? 'ignore'], env: { PATH: process.env.PATH, [ATTEMPT_ENV]: attempt } })
     } catch {
-      // Git may still remove it; the first error is the one to report.
+      // Nothing to do; the removal reports what is left.
     }
+    const worktree = join(inside, 'work')
+    // The files first: git does not remove a registration whose checkout is there and damaged.
+    let failure: unknown
+    try {
+      await rm(worktree, { recursive: true, force: true })
+    } catch (error) {
+      failure = error
+      // Moved away, what is left does not keep the registration: git removes that of a checkout that is not there.
+      try {
+        renameSync(worktree, join(inside, `left-${randomUUID()}`))
+      } catch {
+        // Git may still remove it; the first error is the one to report.
+      }
+    }
+    const now = lstatSync(scratch, { throwIfNoEntry: false })
+    const same = now?.ino === found.ino && now.dev === found.dev
+    if (now && !same) await leave(scratch, attempt, repository, limitMs)
+    else if (repository) await unregister(repository, scratch, attempt, limitMs)
+    if (failure) throw failure
+    // The directory last: a Host killed before this leaves what a later one starts from.
+    for (const entry of readdirSync(inside, { encoding: 'buffer' })) await rm(Buffer.concat([Buffer.from(`${inside}/`), entry]), { recursive: true, force: true })
+    // By name, but this removes no link and nothing that holds a file.
+    if (same) rmdirSync(scratch)
+  } catch (error) {
+    // The path of the open directory says nothing to a reader.
+    if (error instanceof Error) error.message = error.message.replaceAll(`${inside}/`, `${scratch}/`)
+    throw error
+  } finally {
+    if (fd !== undefined) closeSync(fd)
   }
-  if (repository) await unregister(repository, scratch, attempt, limitMs)
-  if (failure) throw failure
-  // The directory last: a Host killed before this leaves what a later one starts from.
-  await rm(scratch, { recursive: true, force: true })
 }
 
 /**

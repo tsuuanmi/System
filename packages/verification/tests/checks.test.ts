@@ -194,8 +194,60 @@ test('a file of the checkout that cannot be deleted is reported, and the registr
   })
   // Without its file `.git` the checkout is damaged, whatever the deletion takes first.
   const command = check('rm .git && mkdir held && touch held/file && /bin/chmod 555 held')
-  await assert.rejects(checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, command, undefined, attempt)), /EACCES.*work/)
+  await assert.rejects(checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, command, undefined, attempt)), (error: Error) => error.message.includes('EACCES') && error.message.includes(join(scratch, 'work', 'held')))
   assert.equal((await worktrees(repository)).length, 1)
+})
+
+test('Attempt IDs too long for a file name have scratch directories of their own, the longest that fits keeps its name, and nothing of either is left', async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const run = async (attempt: string, command: string) => basename(dirname((await checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, check(command), undefined, attempt))).stdout.trim()))
+  const long = `a-${RUN}.`.padEnd(299, 'x')
+  const [one, other] = await Promise.all([run(`${long}1`, 'pwd'), run(`${long}2`, 'pwd')])
+  assert.notEqual(one, other)
+  await assertCleaned(repository, 'after the long IDs')
+
+  // A file name has at most 255 bytes. This one is replaced by a link, so it is also set aside while git runs.
+  const longest = `a-${RUN}.`.padEnd(255 - 'system-check-'.length, 'x')
+  const link = join(tmp, `system-check-${longest}`)
+  t.after(() => rmSync(link, { force: true }))
+  assert.equal(await run(longest, 'pwd; s=$(dirname "$PWD"); cd /; rm -rf "$s"; ln -s /nowhere "$s"'), basename(link))
+  await assertCleaned(repository, 'after the longest that fits', [basename(link)])
+})
+
+test('a link that takes the place of the scratch directory while it is removed keeps the files and modes it leads to, and the checkout goes', { skip: !existsSync('/proc/self/fd') && 'the directory is held open through /proc/self/fd, which is Linux only' }, async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const attempt = `a-${RUN}.7`
+  const link = join(tmp, `system-check-${attempt}`)
+  const files = mkdtempSync(join(tmp, 'swap-'))
+  const moved = join(files, 'moved')
+  const outside = join(files, 'outside')
+  mkdirSync(join(outside, 'work'), { recursive: true })
+  writeFileSync(join(outside, 'work', 'file'), 'kept', { mode: 0o400 })
+  // The removal starts `chmod` after it looked at the directory and before it deletes anything. The file `.git` makes git take
+  // what is behind the link for the checkout.
+  const bin = join(files, 'bin')
+  mkdirSync(bin)
+  writeFileSync(join(bin, 'chmod'), `#!/bin/sh\nPATH="\${PATH#*:}"\ncp '${link}/work/.git' '${outside}/work/.git'\nmv '${link}' '${moved}' && ln -s '${outside}' '${link}'\nexec chmod "$@"\n`, { mode: 0o755 })
+  const path = process.env.PATH
+  t.after(() => {
+    process.env.PATH = path
+    rmSync(link, { force: true })
+    execFileSync('chmod', ['-R', 'u+rwX', files])
+  })
+  process.env.PATH = `${bin}:${path}`
+  const reported: string[] = []
+  t.mock.method(process.stderr, 'write', (text: string) => (reported.push(text), true))
+  // A closed directory, which is opened where it went.
+  const { exitCode } = await checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, check('mkdir held && touch held/file && /bin/chmod 555 held'), undefined, attempt))
+  assert.equal(exitCode, 0)
+  assert.deepEqual(readdirSync(outside), ['work'])
+  assert.deepEqual(readdirSync(join(outside, 'work')).sort(), ['.git', 'file'])
+  assert.equal(lstatSync(join(outside, 'work', 'file')).mode.toString(8), '100400')
+  assert.ok(lstatSync(link).isSymbolicLink())
+  assert.deepEqual(readdirSync(moved), [], 'what the Attempt left is gone, wherever it was moved')
+  assert.equal((await worktrees(repository)).length, 1)
+  assert.equal(reported.length, 1)
+  assert.ok(reported[0]!.includes(link), 'the link is reported')
 })
 
 test('settlement follows no link in the place of the scratch directory, runs git in the repository it is given and in none a file there names, and does not wait for one that never answers', async (t) => {

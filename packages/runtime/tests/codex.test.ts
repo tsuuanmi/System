@@ -1,7 +1,7 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
@@ -280,6 +280,7 @@ test('the permission profile names a denied path inside another only where a wri
     'in the directory of a socket': await named(program, [], join(program, 'login')),
     'in /tmp': await named('/tmp', [], join(inTmp, 'login')),
     'opened again between the two': await named(hostHome, [accounts]),
+    'the outer one in a writable directory': await named(hostHome, [dirname(hostHome)]),
     'opened again in /tmp': await named('/tmp', [inTmp], join(inTmp, 'login')),
     'the outer one also named writable, by its other name': await named(hostHome, [alias]),
     'the inner one also named writable': await named(hostHome, [login]),
@@ -289,10 +290,16 @@ test('the permission profile names a denied path inside another only where a wri
     'in the directory of a socket': { ...tmp, [program]: 'deny' },
     'in /tmp': tmp,
     'opened again between the two': { ...tmp, [hostHome]: 'deny', [accounts]: 'write', [login]: 'deny' },
+    'the outer one in a writable directory': { ...tmp, [hostHome]: 'deny' },
     'opened again in /tmp': { ...tmp, [inTmp]: 'write', [join(inTmp, 'login')]: 'deny' },
     'the outer one also named writable, by its other name': { ...tmp, [hostHome]: 'deny' },
     'the inner one also named writable': { ...tmp, [hostHome]: 'deny' },
   })
+
+  // Where `/tmp` is a symlink the CLI starts no command with `:slash_tmp` denied.
+  const target = scratch(t, undefined, '/var/tmp')
+  interpose(t, 'realpathSync', (real) => (path, ...rest) => (path === '/tmp' ? target : real(path, ...rest)))
+  assert.deepEqual(await named(target, []), { [target]: 'deny' }, '/tmp is a symlink')
 })
 
 /** What `quota` reads: the stand-in answers `app-server` from `app-server.json` in the Account's home. */

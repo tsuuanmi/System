@@ -116,7 +116,10 @@ const toml = (value: string | string[]) => JSON.stringify(value)
  * The CLI covers a denied directory with an empty read-only one, in which it cannot make the place for another: with a denied
  * path inside a denied one, or one that is a symlink, no command starts. So denied paths are resolved, and one inside another
  * is left out, unless a writable path between them opens it again: there the CLI can deny it, and must. A path both denied
- * and writable is denied.
+ * and writable is denied. With one more writable directory around the outer denied one no command starts.
+ *
+ * `/tmp` is denied as `:slash_tmp`. Where it is a symlink no command starts so, and the directory it leads to is denied by its
+ * own name, which hides it under both.
  */
 function sandboxArgs(config: Settled, home: string): string[] {
   if (!config.sandbox) return ['-s', 'danger-full-access']
@@ -126,13 +129,12 @@ function sandboxArgs(config: Settled, home: string): string[] {
     const roots = writable.length === 0 ? [] : ['-c', `sandbox_workspace_write.writable_roots=${toml(writable)}`]
     return ['-s', 'workspace-write', '-c', 'sandbox_workspace_write.network_access=false', ...roots, ...env]
   }
-  const tmp = resolved('/tmp')
-  const hidden = [tmp, ...[...hostHomes(), home, ...SOCKET_DIRECTORIES].map(resolved)]
+  const hidden = ['/tmp', ...hostHomes(), home, ...SOCKET_DIRECTORIES].map(resolved)
   const denied = [...hidden, ...listeningDirectories(hidden, writable)]
   const opened = writable.filter((path) => !denied.includes(path))
   const covers = (outer: string, path: string) => outer !== path && within(path, outer) && !opened.some((open) => within(path, open) && within(open, outer))
   const named = denied.filter((path) => !denied.some((outer) => covers(outer, path)))
-  const paths = new Map([...named.map((path) => [path === tmp ? ':slash_tmp' : path, 'deny'] as const), ...opened.map((path) => [path, 'write'] as const)])
+  const paths = new Map([...named.map((path) => [path === '/tmp' ? ':slash_tmp' : path, 'deny'] as const), ...opened.map((path) => [path, 'write'] as const)])
   const filesystem = [...paths].map(([path, access]) => `${toml(path)}=${toml(access)}`).join(',')
   return [
     '-c', 'default_permissions="system"',
