@@ -44,7 +44,8 @@ what ended and why Works failed, the Accounts, the open pull requests and what w
 what needs them first. Four things to read right:
 
 - `not-published` means the Work succeeded and its pull request or comment was not posted: `reason` says why.
-- `omitted` above 0 means a list was cut. `work_list` and `work_show` give the rest.
+- `omitted` above 0 means a list was cut. The rest: `work_list` and `work_show`, `worker_list` for Accounts,
+  `host_status` for Schedules, the git host for pull requests, `HANDOFF.md` for what was asked.
 - `unknown` means System cannot tell. Say that, not that nothing is open or waits.
 - `signedOutSince` is what the last Attempts and quota probes showed: an Account signed in again keeps it until one
   succeeds.

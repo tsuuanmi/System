@@ -60,7 +60,7 @@ test('with 300 ended Works, 40 failed for different reasons and the others not p
       capacity: () => ({ slots: 3, unconfirmed: Array.from({ length: 11 }, (_, n) => `attempt-${n}`) }),
     }),
     settings: { pendingRestart: ['sandbox'], reason: 'cordis.patch.yml: settings refused: a typo' },
-    schedules: Array.from({ length: 12 }, (_, n) => ({ name: `watch-${n}`, ...(n === 0 ? {} : { reason: long }) })),
+    schedules: Array.from({ length: 12 }, (_, n) => ({ name: `watch-${n}`, ...(n === 0 ? {} : n === 1 ? { trouble: [{ kind: 'failing' as const, since: at(HOUR), message: 'three Firings failed' }] } : { reason: long }) })),
   }
   const { home } = sources
   for (let n = 0; n < 10; n++) {
@@ -95,6 +95,7 @@ test('with 300 ended Works, 40 failed for different reasons and the others not p
   )
   assert.equal(answer.ended.latest.items[0]!.id, ended[0]!.view.id, 'the newest first')
   assert.deepEqual(answer.accounts.items[14], { account: 'codex/45', state: 'over', used: { five_hour: 90 } }, 'an Account that needs attention is not the one left out')
+  assert.deepEqual(answer.schedules.troubled.items[0], { name: 'watch-1', trouble: ['three Firings failed'] })
   assert.equal(answer.host.release, commit)
   assert.equal(answer.operator.settings, 'cordis.patch.yml: settings refused: a typo')
   assert.deepEqual(answer.pullRequests.items.map(({ open }) => [open?.items.length, open?.omitted, open?.atLeast]), repositories.map(() => [3, 97, undefined]))

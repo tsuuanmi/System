@@ -110,8 +110,9 @@ doing. Every list in it is `items` and `omitted`, the number left out.
   signed out after the last one that succeeded; a probe succeeds when it gives a
   reading. The state `signed-out` of `worker.list` expires; this stays until one
   succeeds, so it also stays for a while after the operator signed in. What a probe
-  found is only in the memory of the Host: a restart loses it, and the Account is
-  named again once a probe or an Attempt finds it signed out.
+  found is only in the memory of the Host: a restart loses it. An Account a probe
+  found signed out is then named once a probe or an Attempt finds it so again, and one
+  that only a probe found signed in again is named until an Attempt succeeds.
 - **The git host** is asked once for each repository, for its newest 101 open pull
   requests, and has 10 seconds. With 101 more may be open: `atLeast` then says that
   `omitted` is a lower bound. A failure leaves every other part as it is.
