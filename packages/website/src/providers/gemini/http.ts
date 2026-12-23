@@ -57,7 +57,11 @@ export async function chatHttp(o: Login & { text: string; mode: 'auto' }, kept: 
     if (response.status === 400) {
       const rejected = await response.text()
       kept.raw += rejected
-      if (attempt === 0 && isXsrf400(response.status, rejected)) { token = await xsrf(); continue }
+      if (isXsrf400(response.status, rejected)) {
+        if (attempt > 0) throw noAnswer('the website refused a fresh XSRF token')
+        token = await xsrf()
+        continue
+      }
     }
     if (response.status >= 300 && response.status < 400) { await response.body?.cancel(); throw challenge() }
     try { checkStatus(response.status) } catch (error) { await response.body?.cancel(); throw error }

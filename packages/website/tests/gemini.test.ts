@@ -8,7 +8,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { test, type TestContext } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import type { Worker, WorkerRequest } from '@system/work'
-import { GraphQLStream, sessionFromPage, payload, extension, errorCode, unavailableForCode, isXsrf400, emptyAnswer, summarize } from '../src/providers/gemini/protocol.ts'
+import { GraphQLStream, sessionFromPage, payload, extension, errorCode, unavailableForCode, isWrongRequest, isXsrf400, emptyAnswer, summarize } from '../src/providers/gemini/protocol.ts'
 import { apply, geminiWorkers, type GeminiConfig } from '../src/providers/gemini/index.ts'
 
 const accounts = [{ ref: 'gemini-website/1', cookiesRef: 'GEMINI_WEBSITE_COOKIES_1' }]
@@ -364,7 +364,7 @@ test('a sent request is never repeated after a cut stream or 5xx; only XSRF 400 
     } else {
       assert.equal(result.status, 'failed')
       assert.ok(result.reason)
-      const refused = ['invalid', 'other-400', 'xsrf-twice'].includes(kind)
+      const refused = ['invalid', 'other-400'].includes(kind)
       assert.equal(result.unavailable, refused ? undefined : 'overloaded', `only a refusal of the request is for good: ${result.reason}`)
       if (kind === 'cut' || kind === 'stopped') assert.match(result.log!, /Partial answer/)
     }
@@ -458,6 +458,7 @@ test('AGX error codes retain nested Bard metadata and only explicit XSRF 400 is 
   for (const code of ['1061', '7', '16', '401', '403', 'UNAUTHENTICATED', 'PERMISSION_DENIED']) assert.equal(unavailableForCode(code), 'signed-out', code)
   for (const code of ['429', '8', '1030', '1037', '1087', 'RESOURCE_EXHAUSTED']) assert.equal(unavailableForCode(code), 'quota', code)
   assert.equal(unavailableForCode('500'), undefined)
+  for (const code of ['3', '400', 'INVALID_ARGUMENT', 'BAD_USER_INPUT', 'GRAPHQL_VALIDATION_FAILED']) assert.equal(isWrongRequest(code), true, code)
   assert.equal(errorCode({ message: 'not a code' }), 'UNKNOWN')
   assert.equal(isXsrf400(400, 'XsrfException: expired'), true)
   assert.equal(isXsrf400(400, ")]}'\n" + JSON.stringify([{ error: { details: [{ '@type': 'type.googleapis.com/fava.request.XsrfData' }] } }])), true)

@@ -7,7 +7,7 @@
  * ../../../LICENSE.chat2api.
  */
 import { Agent } from 'undici'
-import { WebsiteError, noAnswer, serverFault } from '../../errors.ts'
+import { WebsiteError, noAnswer, saysTooLong, serverFault } from '../../errors.ts'
 import {
   ChatGPTStream, type ChatAnswer, proofConfig, requirementsToken, answerToken, ProofError, renderCitations,
   unavailableForChatStatus, unavailableForChatError,
@@ -18,6 +18,8 @@ const ORIGIN = 'https://chatgpt.com'
 const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
 
 const challenge = () => new WebsiteError('the website requires a person to sign in again', 'signed-out')
+
+const tooLong = () => new WebsiteError('the website says the text is too long', 'too-long')
 
 function cookieValue(cookie: string, name: string): string | undefined {
   const match = cookie.match(new RegExp(`(?:^|;\\s*)${name}=([^;]*)`))
@@ -80,7 +82,7 @@ export async function chatgptTurn(
   if (reqRes.status !== 200) { await reqRes.body?.cancel(); throw statusError(reqRes.status) }
   let requirements: { token?: string; proofofwork?: { required?: boolean; seed?: string; difficulty?: string } }
   try { requirements = JSON.parse(await reqRes.text()) } catch { throw challenge() }
-  if (!requirements.token) throw new WebsiteError('the website returned no requirements token')
+  if (!requirements.token) throw noAnswer('the website returned no requirements token')
   const pow = requirements.proofofwork
   if (pow?.required !== false && !(pow?.seed && /^[0-9a-f]+$/.test(pow.difficulty ?? '')))
     throw new WebsiteError('the website asked for a proof-of-work without a seed or a hex difficulty; the turn was not sent')
@@ -113,6 +115,7 @@ export async function chatgptTurn(
     kept.raw += body
     // A server fault is not read for an Account state: its body can name an account, a limit or a challenge by chance.
     if (serverFault(turnRes.status)) throw statusError(turnRes.status)
+    if (saysTooLong(body)) throw tooLong()
     const unavailable = unavailableForChatStatus(turnRes.status) ?? unavailableForChatError(body)
     if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
     if (/turnstile|enforcement|unsupported_country|cf-|challenge/i.test(body)) throw challenge()
@@ -142,6 +145,7 @@ export async function chatgptTurn(
   parser.end(kept.answer)
 
   for (const error of kept.answer.errors) {
+    if (saysTooLong(error)) throw tooLong()
     const unavailable = unavailableForChatError(error)
     if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
   }

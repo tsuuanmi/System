@@ -1,7 +1,7 @@
 /** The kimi-website Profile row: one text Worker per explicitly listed website Account. */
 import { Agent } from 'undici'
 import { z } from 'zod'
-import { WebsiteError, noAnswer, serverFault } from '../../errors.ts'
+import { WebsiteError, guardAccount, noAnswer, outOfQuota, serverFault, signedOut } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 import { KimiStream, answerText, emptyKimiAnswer, envelope, unavailableFor } from './protocol.ts'
 
@@ -16,8 +16,6 @@ const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
 const EFFORTS = ['none', 'low', 'high', 'max']
 const mode = z.string().regex(new RegExp(`^(?![a-z0-9.-]*agent)[a-z0-9][a-z0-9.-]*(:(${EFFORTS.join('|')}))?$`),
   `a mode is a Chat model ID, not an agent one, with an optional :effort (${EFFORTS.join(', ')})`)
-
-const signedOut = () => new WebsiteError('the Account is signed out; a person must sign in again', 'signed-out')
 
 const row = websiteRow({
   name, provider: 'Kimi', credential: 'tokenRef', reports: 'model',
@@ -47,16 +45,17 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
   const unary = async (url: string, body: unknown, signal: AbortSignal, token?: string) => {
     const response = await o.http(url, { ...transport, method: 'POST', body: JSON.stringify(body), signal, redirect: 'manual',
       headers: headers({ 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }) })
+    await guardAccount(response)
     const raw = await response.text()
-    if (response.status === 401) throw signedOut()
     if (response.status !== 200) {
       let error: any
       try { error = JSON.parse(raw) } catch {}
       const unavailable = unavailableFor(String(error?.code ?? ''), String(error?.message ?? ''))
-      if (unavailable) throw unavailable === 'quota' ? new WebsiteError('the Account has reached a website usage limit', 'quota') : signedOut()
+      if (unavailable) throw unavailable === 'quota' ? outOfQuota() : signedOut()
       throw new WebsiteError(`the website returned HTTP ${response.status}`, serverFault(response.status))
     }
-    return JSON.parse(raw)
+    if (raw.trimStart().startsWith('<')) throw signedOut()
+    try { return JSON.parse(raw) } catch { throw noAnswer('the website returned HTTP 200 without JSON') }
   }
 
   // The stored refresh token lasts 90 days and stays valid after use; each turn gets a fresh access token.
@@ -80,10 +79,11 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
         options: { model, thinking: !!effort && effort !== 'none', ...(effort ? { reasoningEffort: `REASONING_EFFORT_${effort.toUpperCase()}` } : {}) },
       }),
     })
-    if (response.status === 401) throw signedOut()
-    if (response.status === 429) throw new WebsiteError('the Account has reached a website usage limit', 'quota')
+    await guardAccount(response)
     if (response.status !== 200 || !/connect\+json/i.test(response.headers.get('content-type') ?? '')) {
-      kept.raw += await response.text()
+      const raw = await response.text()
+      kept.raw += raw
+      if (response.status === 200) throw raw.trimStart().startsWith('<') ? signedOut() : noAnswer('the website returned no answer stream')
       throw new WebsiteError(`the website refused the turn with HTTP ${response.status}`, serverFault(response.status))
     }
     if (!response.body) throw noAnswer('the website returned no answer stream')
@@ -96,7 +96,7 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
     }
     for (const error of answer.errors) {
       const unavailable = unavailableFor(error.code, error.message)
-      if (unavailable) throw unavailable === 'quota' ? new WebsiteError('the Account has reached a website usage limit', 'quota') : signedOut()
+      if (unavailable) throw unavailable === 'quota' ? outOfQuota() : signedOut()
     }
     if (answer.errors.length) {
       const reason = `the website reported an error on the turn: ${answer.errors.map(e => e.code).join(', ')}`
