@@ -112,11 +112,11 @@ export function inertMentions(text: string, mention = /(?<![\w@/])@[A-Za-z0-9][\
   for (const line of text.split('\n')) {
     if (fence) {
       out.push(line)
-      const close = /^\s*(`{3,}|~{3,})\s*$/.exec(line)
+      const close = /^[ \t]*(`{3,}|~{3,})[ \t]*\r?$/.exec(line)
       if (close && close[1]![0] === fence.char && close[1]!.length >= fence.length) fence = undefined
       continue
     }
-    const open = /^\s*(`{3,}(?=[^`]*$)|~{3,})/.exec(line)
+    const open = /^[ \t]*(`{3,}(?=[^`]*$)|~{3,})/.exec(line)
     if (open) { flush(); out.push(line); fence = { char: open[1]![0]!, length: open[1]!.length }; continue }
     pending.push(line)
   }
@@ -145,6 +145,16 @@ const fenced = (text: string): string => {
   return `${fence}\n${text}\n${fence}`
 }
 
+/** A text with its lines broken at spaces to at most 100 characters, because the git host wraps no code block; a longer word stays whole. */
+const wrapped = (text: string): string => {
+  let width = 0
+  return text.replace(/([ \n]?)([^ \n]*)/g, (_found, gap: string, word: string) => {
+    const before = gap === ' ' && width + 1 + word.length > 100 ? '\n' : gap
+    width = before === ' ' ? width + 1 + word.length : word.length
+    return before + word
+  })
+}
+
 /** A text of one line in a code span, so nothing inside is rendered. */
 const span = (text: string): string => {
   const tick = ticks(text, 1)
@@ -156,6 +166,7 @@ const span = (text: string): string => {
  * Whether a Markdown text surely ends where it ends: it leaves no fence open, and every `<` that could begin a tag or a
  * comment stands in a whole fence or in a code span of one line. It does not parse Markdown: where the line alone does not
  * say what is code (a fence in a list item, a code span over two lines, an escaped backtick, a cell), the answer is no.
+ * Only spaces and tabs may follow a closing fence or make a line blank: any other `\s` is text to the git host.
  */
 function contained(text: string): boolean {
   const tag = /<[A-Za-z/!?]/
@@ -164,8 +175,8 @@ function contained(text: string): boolean {
   let unsure = false
   for (const line of text.split(/\r\n?|\n/)) {
     if (fence) {
-      if (line.trim() && !line.startsWith(fence.indent)) return false
-      const [, indent, run] = /^(\s*)(`{3,}|~{3,})\s*$/.exec(line) ?? []
+      if (/[^ \t]/.test(line) && !line.startsWith(fence.indent)) return false
+      const [, indent, run] = /^(\s*)(`{3,}|~{3,})[ \t]*$/.exec(line) ?? []
       if (!run || run[0] !== fence.run[0] || run.length < fence.run.length) continue
       if (indent !== fence.indent) return false
       fence = undefined
@@ -364,7 +375,7 @@ export function withoutMemory(text: string, memory?: string): string {
  * its place or `fieldsFenced` asks for all of them as written; a Worker's statement is never rendered.
  */
 export function publicationBody({ view, admitted }: WorkState, task: Task, prompts: string[], fieldsFenced = false, memory?: string): string {
-  const statement = (text: string): string => fenced(repositoryPaths(withoutMemory(text, memory), prompts, admitted.repository))
+  const statement = (text: string): string => fenced(wrapped(repositoryPaths(withoutMemory(text, memory), prompts, admitted.repository)))
   const asWritten = (text: string): boolean => fieldsFenced || !contained(text)
   const fields = Object.entries(admitted.workflow.task ?? {}).filter(([name]) => Object.hasOwn(task, name))
   const field = ([name, { kind }]: (typeof fields)[number]): string => {
@@ -400,7 +411,7 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
     return `- ${by}: ${attempt.worker ?? 'unknown Worker'}${usage ? [
       usage.inputTokens === undefined ? '' : `; input tokens: ${usage.inputTokens}`,
       usage.outputTokens === undefined ? '' : `; output tokens: ${usage.outputTokens}`,
-      usage.durationMs === undefined ? '' : `; ${usage.durationMs / 60000} min`,
+      usage.durationMs === undefined ? '' : `; ${(usage.durationMs / 60_000).toFixed(1)} min`,
       usage.costUsd === undefined ? '' : `; $${usage.costUsd}`,
     ].join('') : ''}`
   })
@@ -443,9 +454,12 @@ export function publicationBody({ view, admitted }: WorkState, task: Task, promp
 /** Values stay in this closure, never in the Work record or a diagnostic. */
 export async function publicationGuard(workers: readonly Worker[]): Promise<(text: string, location: string) => void> {
   const logins = await Promise.all(workers.map(async worker => ({ ref: worker.ref, values: (await worker.secrets?.() ?? []).filter(value => value.length >= 20) })))
+  // A value that holds a space is found also where a line was broken at it.
+  const flat = (text: string) => text.replaceAll('\n', ' ')
   return (text, location) => {
+    const whole = flat(text)
     for (const { ref, values } of logins) {
-      if (values.some(value => text.includes(value))) throw new Error(`${location} holds a credential of Worker ${ref}; replace that credential before publishing`)
+      if (values.some(value => whole.includes(flat(value)))) throw new Error(`${location} holds a credential of Worker ${ref}; replace that credential before publishing`)
     }
   }
 }

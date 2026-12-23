@@ -255,7 +255,8 @@ code, or a form where the Host cannot tell) is posted in a fenced block. A requi
 stands on one line of its cell with its pipes escaped, in a code span where a field would
 be fenced. Worker statements are fenced as inert text, with a fence
 longer than any backtick run in the statement: markup, mentions and issue
-references cannot act on GitHub. Only their paths are mapped from Attempt and
+references cannot act on GitHub. GitHub wraps no code block, so their lines are broken at spaces to at
+most 100 characters; a longer word stays whole. Only their paths are mapped from Attempt and
 repository directories to repository paths; other absolute paths are redacted.
 Before the Host opens a pull request or posts a repair comment it asks the git host
 how the text renders (`gh api markdown`, as for a review below), only when it is about to

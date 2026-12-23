@@ -2425,10 +2425,12 @@ process.exit(result.status ?? 1)
   })
   // A table cell holds a requirement on one line with its pipes escaped: the value is looked for in the requirement itself.
   const split = 'made-up|login\nvalue-1234567890'
-  loginValues = [credential, split]
+  // A Worker's long line is broken at a space, here one inside the value.
+  const spaced = 'session=made-up; other=login-value'
+  loginValues = [credential, split, spaced]
   for (const location of ['title', "Worker's statement", 'Task']) await t.test(`refuses a credential in the ${location}`, async () => {
     const before = github()
-    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: location === "Worker's statement" ? credential : 'safe' } })
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: location === "Worker's statement" ? `${'x'.repeat(80)} ${spaced}` : 'safe' } })
     const refused = await publication((await submit({ task: { ...taskObject(`Refuse ${location}`), title: location === 'title' ? credential : 'Safe title', acceptance: [{ id: 'add-file', requirement: location === 'Task' ? `Add ${split}.` : 'Add the file.' }] } })).work)
     for (const view of [refused, await work.publish(refused.id)]) {
       assert.equal(view.publication!.attempts.at(-1)!.outcome, 'failed')
@@ -2444,7 +2446,7 @@ process.exit(result.status ?? 1)
   const oldPath = process.env.PATH!.slice(join(home, 'bin').length + 1)
   const attemptRoot = '/tmp/publication-attempt'
   const statement = `${attemptRoot}/added.txt:1 ${repo}/tracked.txt /private/elsewhere @someone #12 fixes #12 [link](https://example.com/path) <b>hello</b> | </details>\n\`\`\`\nfixes #12`
-  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: statement, criteria: [{ ...report.criteria[0]!, evidence: statement }] }, prompt: `PRIVATE MEMORY NEVER PUBLISHED\nYour working directory is ${attemptRoot}.\n`, usage: { inputTokens: 10, outputTokens: 20, durationMs: 120000, costUsd: 0.25 } })
+  behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, reason: statement, criteria: [{ ...report.criteria[0]!, evidence: statement }] }, prompt: `PRIVATE MEMORY NEVER PUBLISHED\nYour working directory is ${attemptRoot}.\n`, usage: { inputTokens: 10, outputTokens: 20, durationMs: 1520600, costUsd: 0.25 } })
   const instructions = { ...taskObject('Publish paragraphs.'), context: `First paragraph.\n\nSecond paragraph: /proc/<pid>/environ ${attemptRoot}/file @someone #12`, constraints: ['First constraint.', 'Second constraint.'] }
   const view = await publication((await submit({ task: instructions })).work)
   assert.equal(view.publication!.attempts[0]!.outcome, 'opened', view.publication!.attempts[0]!.reason)
@@ -2452,7 +2454,7 @@ process.exit(result.status ?? 1)
   assert.ok(body.startsWith(`System Host: Work ${view.id}\n\n## What changes\n\n**goal**\n\n${instructions.goal}\n\n`), body)
   assert.deepEqual(outline(body), ['## What changes', '## Acceptance criteria', '## Check', '## Details', ...folded('The other fields of the Task: context, constraints'), ...folded("The Worker's evidence for each criterion"), ...folded('The record of the Work: Workflow, base commit, Attempts, Check')])
   const [changes, criteriaPart, checkPart, details] = body.split(/^## .*$/m).slice(1) as [string, string, string, string]
-  const mapped = statement.replaceAll(`${attemptRoot}/`, '').replaceAll(`${repo}/`, '').replace('/private/elsewhere', '[path outside repository]')
+  const mapped = statement.replaceAll(`${attemptRoot}/`, '').replaceAll(`${repo}/`, '').replace('/private/elsewhere', '[path outside repository]').replace(' [link]', '\n[link]')
   const inert = `\n\n\`\`\`\`\n${mapped}\n\`\`\`\`\n`
   assert.ok(changes.endsWith(`**Worker's summary**: the Worker's own statement, not a Verdict.${inert}\n`), changes)
   assert.equal(criteriaPart.trim(), '| Criterion | Status the Worker reported | Requirement |\n| --- | --- | --- |\n| `add-file` | met | Add the file. |')
@@ -2469,7 +2471,7 @@ process.exit(result.status ?? 1)
     ...(['stdout', 'stderr'] as const).flatMap(key => view.check![key] ? [view.check![key]!] : []),
     `Work: \`${view.id}\``, `Workflow: development, version ${view.workflow.version}`, 'Tier: standard',
     `Base commit: \`${view.base!.commit}\``,
-    `${view.steps[0]!.id}, ${view.steps[0]!.attempts[0]!.id}: fake/1; input tokens: 10; output tokens: 20; 2 min; $0.25`,
+    `${view.steps[0]!.id}, ${view.steps[0]!.attempts[0]!.id}: fake/1; input tokens: 10; output tokens: 20; 25.3 min; $0.25`,
   ]) assert.ok(details.includes(value), value)
 
   // A Work whose status is `succeeded` is counted as running while its publication try is in flight: the stand-in `gh` waits for its state lock.
@@ -2724,6 +2726,9 @@ test('inertMentions puts a mention in running text in a code span and leaves cod
     ['inline code span after a space', 'run `git log --author @alice` now, @bob', 'run `git log --author @alice` now, `@bob`'],
     ['after a ~~~ block holding a line of three backticks', '~~~\n```\n@alice\n~~~\n@bob', '~~~\n```\n@alice\n~~~\n`@bob`'],
     ['inside a four-backtick block holding a line of three', '````\n```\n@alice\n````\n@bob', '````\n```\n@alice\n````\n`@bob`'],
+    ['after a block with CRLF line ends', '```\r\n@alice\r\n```\r\n@bob', '```\r\n@alice\r\n```\r\n`@bob`'],
+    ['after a fence line that a non-breaking space keeps from closing', '```\n```\u00a0\n```\n@bob', '```\n```\u00a0\n```\n`@bob`'],
+    ['after a fence line that a non-breaking space keeps from opening', '\u00a0```\n@bob', '\u00a0```\n`@bob`'],
   ]
   for (const [name, text, expected] of cases) assert.equal(inertMentions(text), expected, name)
 })
@@ -3230,6 +3235,12 @@ test('a publication leaves an empty part out, names the step of each of several 
     assert.ok(body.includes('(idea-a, idea-a-1)\n\n```\n@someone fixes #12 <b>summary</b>\n```\n') && body.includes('(idea-b, idea-b-1)\n\n```\nAnother.\n```\n'), body)
     assert.ok(!body.includes('undefined'), body)
   })
+  await t.test('a long line of a statement is broken at spaces, and nothing else in it changes', () => {
+    const word = 'w'.repeat(120)
+    const summary = `${'a'.repeat(49)} ${'b'.repeat(50)} c  d\n\n- ${word} \`\`\` e\n${'f'.repeat(50)} ${'g'.repeat(50)}`
+    const body = publicationBody(state('brainstorm', ...observed('idea-a', { summary })), { title: 'T', goal: 'G' }, [])
+    assert.ok(body.includes(`\n\n\`\`\`\`\n${'a'.repeat(49)} ${'b'.repeat(50)}\nc  d\n\n-\n${word}\n\`\`\` e\n${'f'.repeat(50)}\n${'g'.repeat(50)}\n\`\`\`\`\n`), body)
+  })
   await t.test('without a goal and a statement', () => {
     assert.deepEqual(outline(publicationBody(state('brainstorm', ...observed('idea-a', {})), { title: 'Nothing said' }, [])), ['## Details', ...record])
   })
@@ -3245,6 +3256,8 @@ test('a publication leaves an empty part out, names the step of each of several 
     ['a fence too far in to be one', 'a\n    ~~~\n    </details>\n    ~~~', false],
     ['a fence its list item ends', '- a\n  ```\n</details>\n  ```', false],
     ['a fence line too far in to end the fence', '```\n    ```\n```\n</details>\n```', false],
+    ['a fence line that a non-breaking space keeps from closing', '```\n```\u00a0', false],
+    ['a fence whose list item ends at a line of a non-breaking space', '- a\n\n  ```\n\u00a0\n  ```', false],
     ['a code span over two lines', '`a\nb` </details> `c`', false],
     ['a backtick that opens no code span', '\\` </details> `', false],
     ['a cell that ends in a code span', 'a | b\n--- | ---\n` | </details> `', false],
