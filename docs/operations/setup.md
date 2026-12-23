@@ -536,6 +536,32 @@ Account, which must be one [with no connected apps](#a-muse-account):
 The edit applies without a restart; `worker list` shows the capability. A `sort` Task given to a website Account goes to
 that website. Then [submit a Work](work-and-clients.md#ask-for-research).
 
+## Install with one command
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/tsuuanmi/System/main/install.sh | bash
+```
+
+[`install.sh`](../../install.sh) carries out [Install the Host](#install-the-host)
+on a new machine, without a checkout: it installs the released code in the Host
+home, links `~/.local/bin/system`, writes and starts the unit `system-host`, and
+prints what is left for you. `bash -s -- --to <commit>` in place of `bash`
+installs that commit instead of the head of `main`.
+
+| Topic | Behaviour |
+| --- | --- |
+| Which machines | Linux on x86_64 or aarch64, with glibc, systemd 236 or later with `systemd-analyze`, `curl`, and `tar` with xz. Run it as an ordinary user in a login session. |
+| Node | Its own, checked against a SHA-256 sum in the script, in `node/` of the Host home. The machine's Node is not used. |
+| sudo | Only to install a missing git or bubblewrap, and, where Ubuntu's AppArmor restricts user namespaces, to allow them to `/usr/bin/bwrap` alone. It prints the commands and runs them after your `y`; without a terminal it prints them and stops. |
+| What it does not do | It signs in no Account and restores no store. It refuses a home that holds a `state.sqlite` and no install. |
+| Running it again | It finishes what an earlier run left. It never updates or moves an install, replaces a unit file or restarts a serving Host; [update](#update-and-go-back) does the first. |
+
+How far it has been run: its tests use stand-ins for systemd, sudo, curl and
+bubblewrap, and one run on an x86_64 machine installed the released code into a
+scratch home and started a Host, with stand-ins for `systemctl` and `loginctl`.
+It has not been run on a clean machine or on aarch64, and its package install and
+AppArmor commands have not been run.
+
 ## Install the Host
 
 A Host that carries Works runs from an **install** in the Host home, not from a
@@ -824,6 +850,7 @@ cat > .gitignore <<'EOF'
 /source/
 /current
 /bin/
+/node/
 /host.sock
 /state.sqlite*
 /schedules/

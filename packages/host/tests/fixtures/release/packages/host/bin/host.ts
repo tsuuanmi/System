@@ -1,7 +1,9 @@
 // A fake release of the Host: `check` and `serve` behave as the files `fail-check`, `unmounted-check` and `fail-serve` in
 // the release say. While the file `silent` in the home holds a number above 0, `serve` leaves that many asks unanswered
-// for longer than a client waits, and counts them down.
-import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
+// for longer than a client waits, and counts them down. With `FAKE_HOST_SRC` naming the real `src/` of this package, as the
+// test of `install.sh` sets it, `update` and `unit` are the real ones, run from this code; while the home holds the file
+// `no-unit`, `unit` fails.
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
 const root = realpathSync(resolve(import.meta.dirname, '..', '..', '..'))
@@ -33,6 +35,15 @@ if (command === 'check') {
   })
   process.on('SIGTERM', () => void served.close().then(() => process.exit(0)))
   setInterval(() => {}, 1000)
+} else if (command === 'update' && process.env.FAKE_HOST_SRC) {
+  const { update } = await import(join(process.env.FAKE_HOST_SRC, 'release.ts'))
+  mkdirSync(home, { recursive: true, mode: 0o700 })
+  const to = process.argv[3] === '--to' ? process.argv[4] : undefined
+  console.log(JSON.stringify(await update({ home: realpathSync(home), root, to })))
+} else if (command === 'unit' && process.env.FAKE_HOST_SRC) {
+  if (existsSync(join(home, 'no-unit'))) process.exit(1)
+  const { unitText } = await import(join(process.env.FAKE_HOST_SRC, 'unit.ts'))
+  process.stdout.write(unitText({ node: process.execPath, launcher: join(home, 'current', 'packages', 'host', 'bin', 'host.ts'), path: process.env.PATH ?? '', home }))
 } else {
   console.log(JSON.stringify({ bin: 'host', args: process.argv.slice(2), root, home }))
 }
