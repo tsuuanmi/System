@@ -26,11 +26,12 @@ In the commands, `<public key>` is the one line of `~/.ssh/system-machine.pub`,
 - Both machines are in one Tailscale network, and a Linux machine runs `sshd`.
 - `id system` on the other machine says `no such user`. Otherwise stop: the name is
   taken, and the commands below would replace that account's keys.
-- **A Mac with FileVault on** (`fdesetup status`) lets nobody in over the network after
-  a restart until somebody unlocks the disk at the machine: no SSH, no Tailscale, no
-  launchd job. After a power cut it stays away until then. The operator decides whether
-  that is acceptable; do not advise turning FileVault off. Whether the newest macOS
-  offers another way was not looked up.
+- **A Mac with FileVault on** (`fdesetup status`) is away after a restart, also after a
+  power cut, until somebody unlocks its disk with a password: until then no key login, no
+  Tailscale and no launchd job. At the machine this always works. From macOS 26 on, with
+  Remote Login on, a password login over SSH unlocks it too (`man apple_ssh_and_filevault`),
+  from a device that reaches the Mac without Tailscale; that was not tried. The operator
+  decides whether this is acceptable; do not advise turning FileVault off.
 - **A Mac whose Remote Login is already on** serves somebody. The operator says who, so
   that step 2 takes nobody's way in.
 - **A Mac that sleeps** is away too. The operator sets it not to sleep; a serving Host
