@@ -80,7 +80,8 @@ async function host(t: TestContext) {
     async run({ worker = {}, check = {}, port = {} }: { worker?: object | null; check?: object | null; port?: object } = {}): Promise<WorkView> {
       const takeOut = [
         work.registerWorker({ ref: 'fake/1', runtime: 'fake', capabilities: ['develop.implement'], run: async (request) => (worker && { ...(await succeeded(request)), ...worker }) as WorkerResult, ...port } as Worker),
-        work.registerCheck({ run: async (request) => (check && { ...passing(request), ...check }) as CheckResult }),
+        // A getter of `check` stays a getter: a spread would read it here.
+        work.registerCheck({ run: async (request) => (check && Object.defineProperties(passing(request), Object.getOwnPropertyDescriptors(check))) as CheckResult }),
       ]
       try {
         const { work: id } = await submit()
@@ -141,6 +142,8 @@ test('any other part of a result that does not fit fails the Attempt with a reas
   const views: WorkView[] = []
   for (const [worker, field] of [
     [{ report: { ...report, extra: 1 } }, /report: .*extra/],
+    // The reason is one line, whatever a key holds.
+    [{ report: { ...report, 'two\nlines': 1 } }, /report: .*two lines/],
     [{ report: { ...report, criteria: 'all' } }, /report\.criteria: /],
     [{ change: { repository: repo, commit: 'HEAD', tree: 'HEAD' } }, /change\.commit: .*change\.tree: /],
     [{ status: 'done' }, /status: /],
@@ -157,6 +160,9 @@ test('any other part of a result that does not fit fails the Attempt with a reas
     views.push(view)
   }
   assert.ok(views[0]!.steps[0]!.attempts[0]!.log, 'what the Worker printed is kept')
+  const many = await on.run({ worker: { summary: 5, log: 5, prompt: 5, model: 5, text: 5, reason: 5 } })
+  assert.equal(many.steps[0]!.attempts[0]!.reason!.split('; ').length, 5, 'at most five fields are named')
+  views.push(many)
   // One issue names every unknown key, and a key can be of any length.
   const keys = Object.fromEntries(Array.from({ length: 2000 }, (_, index) => [`key${index}`, 1]))
   const long = { ['w'.repeat(5000)]: { percentUsed: 101 } }
@@ -205,6 +211,8 @@ test('a Check result that does not fit is no Verdict: the reason names the field
   const views: WorkView[] = []
   for (const [check, field] of [
     [{ exitCode: 0.5 }, 'exitCode'],
+    // JSON writes it as `null`, which an exit code may be.
+    [{ exitCode: Number.NaN }, 'exitCode'],
     [{ signal: undefined }, 'signal'],
     [{ timedOut: 'no' }, 'timedOut'],
     [{ durationMs: Number.NaN }, 'durationMs'],
@@ -219,7 +227,10 @@ test('a Check result that does not fit is no Verdict: the reason names the field
   }
   const rounded = await on.run({ check: { durationMs: 1.5 } })
   assert.deepEqual([rounded.status, rounded.check?.durationMs], ['succeeded', 2])
-  await on.reopens([...views, rounded])
+  let reads = 0
+  const changing = await on.run({ check: { get exitCode() { return ++reads === 2 ? 0 : 1 } } })
+  assert.deepEqual([changing.status, changing.check?.verdict, changing.check?.exitCode, changing.integration.state], ['failed', 'fail', 1, 'blocked'])
+  await on.reopens([...views, rounded, changing])
 })
 
 test('the ledger refuses an event or an admission that does not fit, whatever made it', async (t) => {

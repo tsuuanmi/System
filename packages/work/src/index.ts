@@ -15,7 +15,7 @@ import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
 import { listAccounts } from './accounts.ts'
-import { checkMisfit, fitFigures, fitWorkerResult, mustFit } from './fit.ts'
+import { fitCheckResult, fitFigures, fitWorkerResult, mustFit } from './fit.ts'
 import { rankByHeadroom } from './headroom.ts'
 import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
 import { checkSchema, endingStep, fold, lanesOf, laterEvent, nextMove, nextMoves, providerOf, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
@@ -502,14 +502,15 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     const { id } = work.view
     const check = work.admitted.check!
     const failed = (reason: string): Exclude<WorkEvent, Admitted> => ({ type: 'observed', at: now(), step: move.step, attempt: move.attempt, status: stopping.signal.aborted ? 'cancelled' : 'failed', reason })
-    let result
+    let returned
     try {
-      result = await runner.run({ work: id, attempt: move.attempt, subject: move.subject, check, signal: stopping.signal })
+      returned = await runner.run({ work: id, attempt: move.attempt, subject: move.subject, check, signal: stopping.signal })
     } catch (error) {
       return failed(`the Check could not be run: ${message(error)}`)
     }
-    const misfit = checkMisfit(result)
-    if (misfit !== undefined) return failed(misfit)
+    const fitted = fitCheckResult(returned)
+    if ('misfit' in fitted) return failed(fitted.misfit)
+    const { result } = fitted
     // A result for another commit says nothing about this candidate.
     if (result.commit !== move.subject.commit) {
       return failed(`the Check ran on ${result.commit}, not on the candidate ${move.subject.commit}`)

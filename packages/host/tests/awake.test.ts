@@ -58,7 +58,7 @@ const alive = (pid: number) => {
 }
 
 test('on macOS serve starts caffeinate once for its own pid, and none is left after the Host stops', { timeout: 300_000 }, async (t) => {
-  const { env, started } = machine(t, 'darwin')
+  const { env, log, started } = machine(t, 'darwin')
   const host = await serve(t, env)
   await until(() => started().length > 0, 'caffeinate was not started')
   const [pid, ...args] = started()[0]!.split(' ')
@@ -66,7 +66,8 @@ test('on macOS serve starts caffeinate once for its own pid, and none is left af
   assert.ok(alive(Number(pid)), 'it lives while the Host does')
   assert.equal(await host.stop(), 0)
   await until(() => !alive(Number(pid)), 'caffeinate outlived the Host')
-  assert.equal(started().length, 1)
+  // The whole log: a second start whose line is not finished counts too.
+  assert.equal(readFileSync(log, 'utf8'), `${pid} -i -w ${host.pid}\n`)
   assert.equal(host.output.stderr, '')
 })
 

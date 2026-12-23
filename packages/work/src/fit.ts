@@ -43,7 +43,7 @@ const issuesOf = (schema: z.ZodType, value: unknown): Issues => schema.safeParse
 const describe = (issues: Issues): string =>
   issues.slice(0, 5).map(({ path, message }) => `${path.map(String).join('.') || 'the result'}: ${message}`.slice(0, 150)).join('; ').replace(/\s+/g, ' ')
 
-/** The JSON form, which is what the store keeps. A value that has none becomes `null`, which no part of a result or a figure may be. */
+/** The JSON form, which is what the store keeps. A value that has none becomes `null`, which `plain` marks. */
 function jsonForm(value: unknown): unknown {
   try {
     const written = JSON.stringify(value)
@@ -60,8 +60,10 @@ function jsonForm(value: unknown): unknown {
 function plain<T>(returned: T, names: readonly string[]): T {
   if (typeof returned !== 'object' || returned === null || Array.isArray(returned)) return returned
   return Object.fromEntries(names.flatMap((name) => {
-    const value = jsonForm((returned as Record<string, unknown>)[name])
-    return value === undefined ? [] : [[name, value]]
+    const own = (returned as Record<string, unknown>)[name]
+    const value = jsonForm(own)
+    // A `null` the port did not say is none a schema may take: NaN is refused by each.
+    return value === undefined ? [] : [[name, value === null && own !== null ? Number.NaN : value]]
   })) as T
 }
 
@@ -99,10 +101,11 @@ export function fitWorkerResult(returned: WorkerResult, attempt: string): Worker
   return { ...kept, status: 'failed', reason: `the Worker returned a result that does not fit: ${describe(issues)}` }
 }
 
-/** Why a Check runner's result is no Verdict, or nothing when it fits. */
-export function checkMisfit(result: CheckResult): string | undefined {
+/** A Check runner's result as the controller can use it, or why it is no Verdict. */
+export function fitCheckResult(returned: CheckResult): { result: CheckResult } | { misfit: string } {
+  const result = plain(returned, Object.keys(checkResult.shape))
   const issues = issuesOf(checkResult, result)
-  return issues.length === 0 ? undefined : `the Check runner returned a result that does not fit: ${describe(issues)}`
+  return issues.length === 0 ? { result } : { misfit: `the Check runner returned a result that does not fit: ${describe(issues)}` }
 }
 
 /** Refuse to write what the store could not read again: the value, and the JSON form the store writes of it. */
