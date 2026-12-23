@@ -55,6 +55,7 @@ function growthOf(home: string, since: number, end: number): Measurement {
   const made = { bytes: 0, files: 0 }
   const changed = { bytes: 0, files: 0 }
   const after = { bytes: 0, files: 0 }
+  let unrecorded: string | undefined
   /** A file removed during the walk is as one removed before it. */
   const present = <T>(read: () => T): T | undefined => {
     try { return read() } catch (error) {
@@ -67,6 +68,8 @@ function growthOf(home: string, since: number, end: number): Measurement {
       if (entry.isDirectory()) { visit(path); continue }
       const stat: Stats | undefined = present(() => lstatSync(path))
       if (!stat) continue
+      // Node gives 0 where the file system records no time of creation, such as a tmpfs on Linux 5.4.
+      if (stat.birthtimeMs === 0) unrecorded ??= path
       if (stat.ctimeMs < since) continue
       if (stat.nlink > 1) {
         const inode = `${stat.dev}:${stat.ino}`
@@ -86,6 +89,7 @@ function growthOf(home: string, since: number, end: number): Measurement {
     return { unknown: `the Host home could not be read: ${(error as Error).message}` }
   }
   if (!store) return { unknown: `the Host home ${home} holds no store, state.sqlite, so it does not show what the Host wrote in the window` }
+  if (unrecorded !== undefined) return { unknown: `the file system of ${unrecorded} records no time of creation, so the files made in the window, before it and after it cannot be told apart` }
   const size = (group: typeof made) => `${group.bytes} bytes in ${group.files} ${group.files === 1 ? 'file' : 'files'}`
   const skipped = `${size(after)} made after the window ended are skipped`
   // A copy of a home holds only files made when it was copied: after the window, it shows nothing of what grew in it.
