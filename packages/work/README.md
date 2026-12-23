@@ -22,6 +22,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
 | `workflows/` | The [Workflows](#workflows), one YAML file each. `development`: `implement`, then `check`; `brainstorm`: two proposals, then a synthesis; `review`: one Worker reads a pull request; `investigate`: a report from repository files; `research`: a pool of web reports with their citation notes, a synthesis and a citation gate; `attest`: a report written elsewhere, tied to passages of its sources, then a citation gate; `sort`: research results in the Task merged into findings, with no repository; `engineering`: the limits of a running system, measured, explained and judged. |
 | `src/processes.ts` | The [process namespace](../runtime/README.md#the-process-namespace) of a command, its trial, and process settlement, shared by the Workers, the Check runner and the Host through `@system/work/processes`. |
+| `src/macos.ts`, `bin/macos-namespace.ts` | The same [on macOS](../runtime/README.md#in-place-of-the-namespace-on-macos): the job of a command and its records, and the two parts that run it. |
 | `src/ports.ts` | What a row implements to contribute a Worker (`Worker`) or the Check runner (`Checker`). |
 | `src/step-text.ts` | `textStepContent`: the lines of a `WorkerRequest` that every text prompt shares (the step, the Project's Memory, the Task, earlier texts and evidence), exported as `@system/work/step-text`. It imports nothing at run time. |
 
@@ -338,7 +339,8 @@ or fails.
 After a restart, a recorded running Worker Attempt remains running and counts
 against the Slots and its login's limit; a Check Attempt counts against `checks`.
 The controller asks the
-Worker with the recorded `ref`, or the Check runner, to `settle(attempt)`. A missing
+Worker with the recorded `ref`, or the Check runner, to `settle(attempt, repository)`, with the repository its
+record names as the one the Work changes, or else as the one its text steps read, if any. A missing
 port or method, `false`, or an exception leaves it unconfirmed. It asks at startup,
 port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
 Attempt remains. There is no manual release. Only `true` records it lost and releases
@@ -536,9 +538,9 @@ pull-request figures of `work.report`.
 
 ### `engineering`
 
-[`engineering.yml`](workflows/engineering.yml), version 1, says whether a running system keeps the limits of a
-**case**, a file `cases/<id>.yml` of the repository at the pinned commit. Its Task requires `title`, `case` (the
-case's ID), `since` and `until` (the window that is judged), each one line, with optional `context` (text). Every
+[`engineering.yml`](workflows/engineering.yml), version 2, says whether a running system keeps the limits of a
+**case**, a file of the repository at the pinned commit. Its Task requires `title`, `case` (the case's ID, for
+`cases/<id>.yml`, or the path of its file, `<directories>/cases/<id>.yml`), `since` and `until` (the window that is judged), each one line, with optional `context` (text). Every
 step reads the repository:
 
 | Step | Capability | Reads |

@@ -6,14 +6,14 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { randomInt } from 'node:crypto'
 import { once } from 'node:events'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { createServer, type AddressInfo } from 'node:net'
 import { syncBuiltinESMExports } from 'node:module'
 import os, { homedir, userInfo } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { after, before, test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
-import { git } from '@system/git'
+import { addWorktree, git } from '@system/git'
 import type { Check, CheckRequest } from '@system/work'
 import { checkRunner } from '../src/checks.ts'
 import { ContainmentError, toolchainRoots } from '../src/contain.ts'
@@ -31,10 +31,14 @@ after(async () => {
   rmSync(tmp, { recursive: true, force: true })
 })
 
+/** For a test of the row's sandbox, which is bubblewrap. */
+const LINUX = { skip: process.platform === 'darwin' && 'bubblewrap needs Linux' }
+/** For a test that holds with the row's sandbox and without it: both, where there is bubblewrap. */
+const SANDBOX = LINUX.skip ? [false] : [true, false]
 const check = (run: string, timeoutSeconds = 60): Check => ({ name: 'unit', run, timeoutSeconds })
 /** A runner with the sandbox on: what these tests are about. It is off unless the row says otherwise. */
 const runner = (config: Record<string, unknown> = {}, deps: Record<string, number> = {}) => checkRunner({ sandbox: true, ...config }, { subprocess: tree.subprocess, ...deps })
-const request = (subject: CheckRequest['subject'], c: Check, signal = new AbortController().signal): CheckRequest => ({ work: 'w-1', attempt: 'a-1', subject, check: c, signal })
+const request = (subject: CheckRequest['subject'], c: Check, signal = new AbortController().signal, attempt = 'a-1'): CheckRequest => ({ work: 'w-1', attempt, subject, check: c, signal })
 const scratches = () => readdirSync(tmp).filter((name) => name.startsWith('system-check-'))
 const worktrees = async (repository: string) => (await git(repository, ['worktree', 'list', '--porcelain'])).split('\n').filter((l) => l.startsWith('worktree '))
 
@@ -59,14 +63,14 @@ const spawnPgrep = (pattern: string): string => {
   }
 }
 /** How many processes have exactly this command line. */
-const running = (command: string) => Number(spawnSync('pgrep', ['-fxc', command], { encoding: 'utf8' }).stdout)
+const running = (command: string) => spawnSync('pgrep', ['-fx', command], { encoding: 'utf8' }).stdout.split('\n').filter(Boolean).length
 /** Nothing of a run is left: no scratch directory, and the repository has only its own worktree. */
-async function assertCleaned(repository: string, when: string): Promise<void> {
-  assert.deepEqual(scratches(), [], when)
+async function assertCleaned(repository: string, when: string, others: string[] = []): Promise<void> {
+  assert.deepEqual(scratches(), others, when)
   assert.equal((await worktrees(repository)).length, 1, when)
 }
 
-test("a Check runs on the exact commit, not on the repository's working tree, and returns its exit status and the end of its output", async (t) => {
+test("a Check runs on the exact commit, not on the repository's working tree, and returns its exit status and the end of its output", LINUX, async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'first\n' }, { 'a.txt': 'second\n' })
   writeFileSync(join(repository, 'a.txt'), 'dirty working tree\n')
   const subject = trees[0]!
@@ -85,16 +89,14 @@ test("a Check runs on the exact commit, not on the repository's working tree, an
 
 test('a command that outlives its limit times out, with the limit and the kill delay it was given, and a background child does not keep the run alive', async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
-  // With the sandbox, and without it as the row leaves it.
-  for (const sandbox of [true, false]) {
+  for (const sandbox of SANDBOX) {
     // A background command of a non-interactive shell ignores the interrupt, so it holds the output until the kill delay.
     // Neither sleep ends by itself, and the backstop, which also ends a run, gives another status than the limit: 124 says
     // that the limit ended the command and the kill delay the background one.
-    const result = await runner({ sandbox }, { killAfterMs: 10_000, backstopMs: 240_000 }).run(request(trees[0]!, check(`tr '\\0' ' ' < /proc/$PPID/cmdline; ${nap(7)} & ${nap(7)}`, 1)))
+    const result = await runner({ sandbox }, { killAfterMs: 10_000, backstopMs: 240_000 }).run(request(trees[0]!, check(`ps -o args= -p $PPID; ${nap(7)} & ${nap(7)}`, 1)))
     assert.deepEqual([result.timedOut, result.exitCode], [true, 124])
     // The command prints its parent, the `timeout` that holds it to both: seconds, whatever the machine takes to run it.
-    // Only Linux has the /proc that shows it.
-    if (process.platform !== 'darwin') assert.match(result.stdout, /^timeout -s INT -k 10 1 /)
+    assert.match(result.stdout, /^timeout -s INT -k 10 1 /)
     // The wait for the background sleep has the same delay, and only its length shows it: 11 s with the limit. A tenfold
     // delay is over the bound, and a slow machine has 49 s to spare.
     assert.ok(result.durationMs < 60_000, `the background child was ended after the kill delay: the run took ${result.durationMs} ms`)
@@ -103,24 +105,138 @@ test('a command that outlives its limit times out, with the limit and the kill d
   }
 })
 
-test('an abort during the run stops the command, rejects and cleans up; with the sandbox off the command may clean up first', async (t) => {
+test("an abort during the run stops the command, rejects and cleans up; with the sandbox off the command may clean up first, and the operator's home holds nothing of the run at any time", async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const saved = process.env.HOME
+  const home = (process.env.HOME = mkdtempSync(join(tmp, 'operator-home-')))
+  t.after(() => (process.env.HOME = saved))
   // A systemd scope sends the command the TERM itself; without one it gets the interrupt of the runner.
   const cleaned = join(tmp, 'cleaned')
   const LIMIT_S = 120
-  for (const sandbox of [true, false]) {
+  for (const sandbox of SANDBOX) {
     const controller = new AbortController()
     const pending = runner({ sandbox }).run(request(trees[0]!, check(`trap 'sleep 1; touch ${cleaned}; exit 1' INT TERM; ${nap(8)} & ${nap(8)}`, LIMIT_S), controller.signal))
     // The command set its trap before the sleeps, so both of them say that it runs.
     while (running(nap(8)) < 2) await delay(20, undefined, { signal: t.signal })
+    // Whatever ends the run, also a kill that leaves it no time to clean up, there is nothing in the home to leave.
+    assert.deepEqual(readdirSync(home), [], 'while the Check runs')
     const aborted = Date.now()
     controller.abort()
     await assert.rejects(pending, (error: Error) => error.name === 'AbortError')
     assert.ok(Date.now() - aborted < LIMIT_S * 1000, 'the abort ended the command, not its limit')
     assert.equal(spawnPgrep(nap(8)), '')
     await assertCleaned(repository, 'after an abort')
+    assert.deepEqual(readdirSync(home), [], 'after an abort')
   }
   assert.ok(existsSync(cleaned), 'the command was told to stop, and had time')
+})
+
+test('settling one Attempt ends its Check, whose run then removes its scratch directory and checkout, and leaves those of another running Check alone', async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const controller = new AbortController()
+  const checker = checkRunner({}, { subprocess: tree.subprocess })
+  // The ID of the one begins with the ID of the other. Settlement looks at every process of the user, so both are of this run.
+  const [ending, other] = [`a-${RUN}.1`, `a-${RUN}.10`]
+  const [ended, kept] = ([[9, ending], [10, other]] as const).map(([seconds, attempt]) => checker.run(request(trees[0]!, check(nap(seconds)), controller.signal, attempt)).catch((error: Error) => error))
+  while (running(nap(9)) < 1 || running(nap(10)) < 1) await delay(20, undefined, { signal: t.signal })
+  assert.equal(await checker.settle!(ending), true)
+  assert.deepEqual([scratches(), running(nap(9)), running(nap(10))], [[`system-check-${other}`], 0, 1])
+  await ended
+  assert.deepEqual((await worktrees(repository)).slice(1), [`worktree ${join(tmp, `system-check-${other}`, 'work')}`])
+  controller.abort()
+  assert.equal((await kept as Error).name, 'AbortError')
+  await assertCleaned(repository, 'after both ended')
+})
+
+test('a file of the checkout that cannot be deleted is reported, and the registration of the checkout is gone', async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  // Only another user's file resists the Host's own `chmod`, and a test cannot make one: here that `chmod` does nothing.
+  const bin = mkdtempSync(join(tmp, 'bin-'))
+  writeFileSync(join(bin, 'chmod'), '#!/bin/sh\nexit 1\n', { mode: 0o755 })
+  const path = process.env.PATH
+  process.env.PATH = `${bin}:${path}`
+  const attempt = `a-${RUN}.2`
+  const scratch = join(tmp, `system-check-${attempt}`)
+  t.after(() => {
+    process.env.PATH = path
+    execFileSync('chmod', ['-R', 'u+rwX', scratch])
+    rmSync(scratch, { recursive: true, force: true })
+  })
+  // Without its file `.git` the checkout is damaged, whatever the deletion takes first.
+  const command = check('rm .git && mkdir held && touch held/file && /bin/chmod 555 held')
+  await assert.rejects(checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, command, undefined, attempt)), /EACCES.*work/)
+  assert.equal((await worktrees(repository)).length, 1)
+})
+
+test('settlement follows no link in the place of the scratch directory, runs git in the repository it is given and in none a file there names, and does not wait for one that never answers', async (t) => {
+  // In a process of its own, with a limit from outside: git that waits for ever would keep this one too. `timeout` ends that git with it.
+  const settling = (module: string, call: string) => {
+    const code = `const { checkRunner, settleScratch } = await import(${JSON.stringify(new URL(`../src/${module}.ts`, import.meta.url).href)}); console.log(await ${call})`
+    const { status, stdout, stderr } = spawnSync('timeout', ['-s', 'KILL', '60', process.execPath, '--input-type=module', '-e', code], { encoding: 'utf8' })
+    return { status, stdout, stderr }
+  }
+  const settle = (...given: string[]) => settling('checks', `checkRunner({}, {}).settle(...${JSON.stringify(given)})`)
+  const linked = `a-${RUN}.3`
+  const target = mkdtempSync(join(tmp, 'target-'))
+  const file = join(target, 'work', 'file')
+  mkdirSync(dirname(file))
+  writeFileSync(file, '', { mode: 0o400 })
+  const link = join(tmp, `system-check-${linked}`)
+  symlinkSync(target, link)
+  t.after(() => rmSync(link, { force: true }))
+  const left = settle(linked)
+  assert.deepEqual([left.status, left.stdout], [0, 'true\n'])
+  assert.equal(lstatSync(file, { throwIfNoEntry: false })?.mode.toString(8), '100400', 'what the link leads to is as it was')
+  assert.ok(lstatSync(link).isSymbolicLink())
+  assert.ok(left.stderr.includes(link), 'the link is reported')
+
+  // Git waits for ever in a repository whose HEAD is a fifo.
+  const silent = mkdtempSync(join(tmp, 'silent-'))
+  await git(silent, ['init', '--quiet'])
+  rmSync(join(silent, '.git', 'HEAD'))
+  execFileSync('mkfifo', [join(silent, '.git', 'HEAD')])
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  const named = `a-${RUN}.4`
+  const scratch = join(tmp, `system-check-${named}`)
+  t.after(() => rmSync(scratch, { recursive: true, force: true }))
+  mkdirSync(scratch)
+  await addWorktree(repository, join(scratch, 'work'), trees[0]!.commit)
+  writeFileSync(join(scratch, 'repository'), silent)
+  assert.deepEqual(settle(named, repository), { status: 0, stdout: 'true\n', stderr: '' })
+  await assertCleaned(repository, 'after settlement', [basename(link)])
+
+  mkdirSync(scratch)
+  const late = settling('scratch', `settleScratch('check', ${JSON.stringify(named)}, ${JSON.stringify(silent)}, 500)`)
+  assert.deepEqual([late.status, late.stdout, existsSync(scratch)], [0, 'true\n', false])
+  assert.match(late.stderr, /took longer than 0\.5 s/)
+})
+
+test('a command that deletes its scratch directory, or moves it and puts a link there, keeps its result and leaves no registration, and nothing behind the link is changed', async (t) => {
+  const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
+  // Git records the real path of a checkout, and cannot find it by another one once the directory is gone.
+  const alias = join(tmp, 'alias')
+  symlinkSync(tmp, alias)
+  process.env.TMPDIR = alias
+  const moved = join(tmp, 'moved')
+  const attempts = [`a-${RUN}.5`, `a-${RUN}.6`] as const
+  const link = join(alias, `system-check-${attempts[1]}`)
+  t.after(() => {
+    process.env.TMPDIR = tmp
+    for (const path of [link, alias, moved]) rmSync(path, { recursive: true, force: true })
+  })
+  const reported: string[] = []
+  t.mock.method(process.stderr, 'write', (text: string) => (reported.push(text), true))
+  const run = async (attempt: string, command: string) => {
+    const { exitCode } = await checkRunner({}, { subprocess: tree.subprocess }).run(request(trees[0]!, check(`s=$(dirname "$PWD"); cd /; ${command}`), undefined, attempt))
+    return [exitCode, (await worktrees(repository)).length]
+  }
+  assert.deepEqual(await run(attempts[0], 'rm -rf "$s"'), [0, 1])
+  assert.equal(reported.length, 0, 'nothing was left')
+  assert.deepEqual(await run(attempts[1], `chmod 400 "$s/work/a.txt" && mv "$s" ${moved} && ln -s ${moved} "$s"`), [0, 1])
+  assert.equal(lstatSync(join(moved, 'work', 'a.txt'), { throwIfNoEntry: false })?.mode.toString(8), '100400', 'what the link leads to is as it was')
+  assert.ok(lstatSync(link).isSymbolicLink())
+  assert.equal(reported.length, 1)
+  assert.ok(reported[0]!.includes(link), 'the link is reported')
 })
 
 test('what outlives a Check command has the whole grace of its group to end before it is terminated', async (t) => {
@@ -144,7 +260,7 @@ test('what outlives a Check command has the whole grace of its group to end befo
   assert.equal(terminated, false)
 })
 
-test('the command sees none of the Host environment: its own HOME inside the scratch, the PATH, and the variables the row gives it', async (t) => {
+test('the command sees none of the Host environment: its own HOME inside the scratch, the PATH, and the variables the row gives it', LINUX, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   process.env.SYSTEM_TEST_CANARY = 'canary-value'
   t.after(() => delete process.env.SYSTEM_TEST_CANARY)
@@ -162,7 +278,7 @@ test('the command sees none of the Host environment: its own HOME inside the scr
   assert.equal(dirname(env.HOME!), scratch)
 })
 
-test("reads: the operator's home, the Host home, the runtime directory and a hidden root are empty to the Check, except what was bound back", async (t) => {
+test("reads: the operator's home, the Host home, the runtime directory and a hidden root are empty to the Check, except what was bound back", LINUX, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const dir = secretDir(t)
   const home = homedir()
@@ -207,7 +323,7 @@ test("reads: the operator's home, the Host home, the runtime directory and a hid
   assert.deepEqual([system.exitCode, system.stdout], [0, '---\n'], "the Host home and the operator's home are hidden wherever they are")
 })
 
-test('writes: only the checkout, its HOME and a writable path the row names; the repository is read-only, and git works in the checkout', async (t) => {
+test('writes: only the checkout, its HOME and a writable path the row names; the repository is read-only, and git works in the checkout', LINUX, async (t) => {
   // Under /tmp, which is the Check's own: the repository is seen through its bound git directory alone.
   const { repository, trees } = await makeRepoIn('/tmp', t, { 'a.txt': 'one\n' })
   const cache = mkdtempSync('/var/tmp/system-cache-')
@@ -253,7 +369,7 @@ function directory(t: TestContext, prefix: string): string {
   return dir
 }
 
-test('no Unix socket of the machine answers a contained Check, wherever its file is and whatever its name, but one the row names itself', async (t) => {
+test('no Unix socket of the machine answers a contained Check, wherever its file is and whatever its name, but one the row names itself', LINUX, async (t) => {
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const disk = directory(t, '/var/tmp/system-socket-')
   const opened = directory(t, '/var/tmp/system-opened-')
@@ -299,7 +415,7 @@ test('no Unix socket of the machine answers a contained Check, wherever its file
   assert.deepEqual(seen.split('\n').filter(Boolean).sort(), ['/usr/src/hidden ', '/usr/src/kept ', '/usr/src/link kept', '/var/tmp '], 'a system directory without its socket and with its symlink, what is hidden in it stays hidden, /run is empty, and /var has only a private tmp')
 })
 
-test('a directory that cannot be shown without its socket is refused by its name, with what the operator can change', async (t) => {
+test('a directory that cannot be shown without its socket is refused by its name, with what the operator can change', LINUX, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const cases: [string, (dir: string) => void, RegExp][] = [
     ['unlisted', (dir) => chmodSync(dir, 0o311), /EACCES/],
@@ -319,7 +435,7 @@ test('a directory that cannot be shown without its socket is refused by its name
   }
 })
 
-test('the shared network keeps name resolution, the loopback address and abstract sockets; network false leaves no interface and closes both', async (t) => {
+test('the shared network keeps name resolution, the loopback address and abstract sockets; network false leaves no interface and closes both', LINUX, async (t) => {
   const { trees } = await makeRepo(t, { 'a.txt': 'one\n' })
   const abstract = `\0system-test-${RUN}`
   await listen(t, abstract)
@@ -337,7 +453,7 @@ test('the shared network keeps name resolution, the loopback address and abstrac
   assert.equal(own.stderr.trim(), 'lo')
 })
 
-test('when the containment, or with the sandbox off the process namespace, cannot be made the runner rejects, and the command never runs', async (t) => {
+test('when the containment, or with the sandbox off the process namespace, cannot be made the runner rejects, and the command never runs', LINUX, async (t) => {
   process.env.SYSTEM_TEST_CANARY = 'canary'
   t.after(() => delete process.env.SYSTEM_TEST_CANARY)
   const { repository, trees } = await makeRepo(t, { 'a.txt': 'one\n' })

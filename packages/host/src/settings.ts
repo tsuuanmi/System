@@ -2,6 +2,7 @@
 import { readFileSync } from 'node:fs'
 import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
+import { entryYamlErrorPosition, parseEntryYaml } from '@deepseek-ai/cordis-plugin-include'
 import { interpolate } from '@deepseek-ai/cordis-plugin-loader'
 import { loadOptionalPatches, reconcileProfilePatches, renderConfigDump } from '@deepseek-ai/dsh-app-boot'
 import { parse } from 'yaml'
@@ -31,7 +32,30 @@ export function composition(profile: string, patches: Patches): Map<string, Row>
 /** A row whose plugin registers the Workers of its Accounts and exports `rowWorkers`, which refuses a config without registering any. */
 const isWorkerRow = (row: Row) => /^@system\/(runtime|website)\//.test(String(row.name))
 const appliesLive = (row: Row | undefined) => row !== undefined && (row.id === 'schedule' || isWorkerRow(row))
-const message = (error: unknown) => (error instanceof Error ? error.message : String(error))
+/** What an error says, with every email left out: a refusal can repeat a key or a value of the file, and every client reads the reason. */
+const message = (error: unknown) => (error instanceof Error ? error.message : String(error)).replace(/[^\s"`/:,;<>()]+@[^\s"'`/:,;<>()]+/g, '<email>')
+
+/** The kind, line and column of the fault that keeps `contents` from parsing. */
+function parseFault(contents: string): string {
+  try {
+    parseEntryYaml(contents)
+    return 'the file changed while it was read'
+  } catch (error) {
+    const at = entryYamlErrorPosition(error)
+    return `${(error as { code?: string }).code ?? (error as Error).name}${at ? ` at line ${at.line}, column ${at.column}` : ''}`
+  }
+}
+
+/** The patches of the file. The parser's own message quotes the broken line, so a file that does not parse is refused without it. */
+function loadPatches(path: string, contents: string | undefined): Patches {
+  try {
+    return loadOptionalPatches('host', path) ?? []
+  } catch (error) {
+    const [failed, quoted] = (error as Error).message.split(` ${path}: `)
+    if (quoted === undefined) throw error
+    throw new Error(`${failed}: ${parseFault(contents ?? '')}`)
+  }
+}
 
 /** Poll file contents so atomic replacements and a removed settings file are observed too. */
 export function followSettings(ctx: Context, profile: string, path: string, bootPatches: Patches, reconcile = reconcileProfilePatches) {
@@ -92,7 +116,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       if (!settled || (inspected && contents === seen)) return
       inspected = true
       seen = contents
-      const desired = composition(profile, loadOptionalPatches('host', path) ?? [])
+      const desired = composition(profile, loadPatches(path, contents))
       const pendingRestart: string[] = []
       for (const id of new Set([...initial.keys(), ...desired.keys()])) {
         const before = initial.get(id)

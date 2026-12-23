@@ -8,6 +8,9 @@ import { codexWorkers, type CodexConfig } from '../src/codex.ts'
 import { bootTree, fakeCodex, git, listening, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
+/** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
+const sandbox = process.platform !== 'darwin'
+const SANDBOXED = { ...BOUND, skip: !sandbox && "the CLI's sandbox needs Linux here" }
 
 async function setup(t: TestContext, config: CodexConfig = {}, signedIn = true) {
   const repo = makeRepo(t)
@@ -202,6 +205,11 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.throws(() => codexWorkers({ accounts: [{ ...standing, capabilities: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
   assert.throws(() => codexWorkers({ accounts: [{ ...account, standby: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
   assert.throws(() => codexWorkers({ accounts: [{ ...standing, standby: [] }] }, { subprocess }), /standby/)
+  const real = process.platform
+  t.mock.property(process, 'platform', 'darwin')
+  assert.throws(() => codexWorkers({ sandbox: true }, { subprocess }), /on macOS a command already runs under sandbox-exec[^]*sandbox/)
+  t.mock.restoreAll()
+  if (real === 'darwin') return t.diagnostic('the options of the sandbox need Linux')
   const { run, seen } = await setup(t, { sandbox: true, allowWrite: ['/store'], commandHome: alias })
   await run({ mode: 'noop' })
   assert.equal(seen().argv[seen().argv.indexOf('-s') + 1], 'workspace-write')
@@ -209,7 +217,7 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.deepEqual(overrides(seen().argv), ['sandbox_workspace_write.network_access=false', `sandbox_workspace_write.writable_roots=["/store","${home}"]`, `shell_environment_policy.set={HOME="${home}"}`])
 })
 
-test("with the sandbox on, allowLocalSockets runs commands under a permission profile that hides the Host homes and the machine's sockets", BOUND, async (t) => {
+test("with the sandbox on, allowLocalSockets runs commands under a permission profile that hides the Host homes and the machine's sockets", SANDBOXED, async (t) => {
   const program = await listening(t)
   const opened = await listening(t)
   const store = join(scratch(t), 'store')
@@ -301,7 +309,7 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
 const quotaSeen2 = (home: string) => readFileSync(join(home, 'app-server-seen.json'), 'utf8')
 
 test('a text step runs in an empty directory and returns the text from the final output file', BOUND, async (t) => {
-  const { root, run, seen } = await setup(t, { sandbox: true })
+  const { root, run, seen } = await setup(t, { sandbox })
   const result = await run({ mode: 'text', text: '# Recommendation', reason: 'a course' }, {
     produces: 'text', base: undefined, check: undefined, step: 'synthesis',
     memory: 'Prefer small experiments.', stepInstructions: 'Combine the proposals.',
@@ -312,7 +320,7 @@ test('a text step runs in an empty directory and returns the text from the final
   assert.deepEqual([observed.entries, observed.git], [[], false])
   const flag = (name: string) => observed.argv[observed.argv.indexOf(name) + 1]
   assert.equal(flag('-C'), observed.cwd)
-  assert.equal(flag('-s'), 'workspace-write')
+  assert.equal(flag('-s'), sandbox ? 'workspace-write' : 'danger-full-access')
   assert.equal(observed.cwd, join(root, 'w-1_a-1', 'work'))
   let previous = -1
   for (const part of ['Step: synthesis', 'Combine the proposals.', 'Prefer small experiments.', 'Change the README.', 'Text of step idea-a:\nFirst proposal.', 'Text of step idea-b:\nSecond proposal.']) {
