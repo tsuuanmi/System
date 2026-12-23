@@ -867,7 +867,7 @@ Not tried: the three registrations over SSH from another machine.
 
 An update leaves `bin/system` with the launcher text of the release `current` names, forward or back.
 
-Before going back to a release without the read-only mode, which would serve every tool, [revoke the key](#revoke-a-key) of a Coordinator on another device.
+Before going back to a release without the read-only mode, [revoke the key](#revoke-a-key) of a Coordinator on another device.
 
 ```sh
 system update                  # to the head of origin/main

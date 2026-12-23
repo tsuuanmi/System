@@ -1,6 +1,6 @@
 ---
 name: system
-description: Use when the operator asks how System or a project is doing or what waits for them ("How is System doing?", "Có gì cần mình không?"). Use in a session of any repository on the machine of a System Host, when starting, continuing or taking over a project's work, before looking information up (comparing or choosing tools, libraries or methods, checking a claim that a document or decision will rest on, conflicting sources, following a topic over time), before giving work to System and while a Work runs - reading and writing the project's notes, deciding whether to ask System for research and how to use its citations, deciding whether System can take the work, writing its Task, submitting it once, following it by ID, proving its result, handling a failure and knowing when to ask the operator. Not for a Worker that the Host started.
+description: Use on the machine of a System Host when the operator asks how System or a project is doing or what waits for them ("How is System doing?", "Có gì cần mình không?"). Use in a session of any repository on the machine of a System Host, when starting, continuing or taking over a project's work, before looking information up (comparing or choosing tools, libraries or methods, checking a claim that a document or decision will rest on, conflicting sources, following a topic over time), before giving work to System and while a Work runs - reading and writing the project's notes, deciding whether to ask System for research and how to use its citations, deciding whether System can take the work, writing its Task, submitting it once, following it by ID, proving its result, handling a failure and knowing when to ask the operator. Not for a Worker that the Host started.
 ---
 
 # Use System
@@ -18,8 +18,8 @@ Host home other than `~/.system` has its own `current`. Each tool is also a comm
 
 ## First, the project's notes
 
-A question about how System is doing has [its own order](#when-the-operator-asks-how-system-is-doing), which writes
-nothing. For work, before anything else, read `HANDOFF.md`, `TODO.yml`, `coordinator.md` and, if there, `memory.md` in
+A question about how System is doing has [its own order](#when-the-operator-asks-how-system-is-doing), which changes
+nothing but a stale line of the notes. For work, before anything else, read `HANDOFF.md`, `TODO.yml`, `coordinator.md` and, if there, `memory.md` in
 `projects/<name>/` of the Host home, with the name that "Which directory" in the owner gives: for an approved
 repository the Project's, before any name in `AGENTS.md`. The home (`packages/host/README.md`, "The Host home")
 is `SYSTEM_HOME` when set; else the one that the `root` of `system host status` names, when `root` is
@@ -50,7 +50,7 @@ As in "How is System doing?", "System đang thế nào?" or "Có gì cần mình
 
 Answer in the operator's language and time zone, in at most about 120 words unless they ask for more: what waits
 for them, whether the Host is well, what runs, what failed and why, what comes next. Name what you could not read,
-such as CI where `gh` is denied.
+such as why CI failed where `gh` is denied: `status` says only whether the checks passed.
 
 The live state wins over a note; when the answer rests on a note, tell its age. Correct a line you have just shown
 to be wrong when you own it or it is on the first page. Otherwise reading for an answer submits, changes and merges
@@ -60,8 +60,9 @@ nothing. Who writes and removes a line under `## Asked of the operator` is in
 In `status`, `not-published` is a Work that succeeded without its pull request or comment being posted (`reason`
 says why); `unknown` means System cannot tell, not that nothing is open or waits; and `signedOutSince` stays after a
 new sign-in until an Attempt or quota probe succeeds. `omitted` above 0 means something was cut. Where the answer
-needs the rest, it is in `work_list` and `work_show`, `worker_list` (Accounts), `host_status` (Schedules), the git
-host (pull requests), `TODO.yml`, or, for a question cut in `operator.asked`, the `HANDOFF.md` of that Project.
+needs the rest, it is in `work_list` and `work_show`, `worker_list` (Accounts), `host_status` (the Host and
+Schedules), the git host (pull requests), `TODO.yml`, or, for `operator.asked`, the `HANDOFF.md` of a Project whose
+text was cut or that is left out: each has its directory in `projects/` of the Host home.
 
 `todo` is the board, from each `TODO.yml`. **Never write a state:** it follows from an item's Works and pull
 requests. Keep the list as the work moves, not while answering: give `waiting`, `doing` or `done` only for what the
@@ -104,8 +105,8 @@ A citation check reports each quotation as one of these:
 | --- | --- | --- |
 | `found` | The words are on the page. | Judge that the passage supports the claim, then use it with its link. |
 | `not opened`: `quotation limit`, `address limit` | The text had more than the check reads; the page was not tried. | Open the page yourself and look for the words, or mark the claim as unconfirmed. |
-| `not opened`: `not public`, `credentials in address` | The address is not a public one, or holds a login. | Do not open it yourself either; mark the claim as unconfirmed. |
 | `not opened`: any other reason, such as `HTTP 403`, `browser check`, `timed out`, `not text` | The checker got no readable page; a browser or client often can. | The same. |
+| `not opened`: `not public`, `credentials in address` | The address is not a public one, or holds a login. | Do not open it yourself either; mark the claim as unconfirmed. |
 | `not found` | The page opened without these words. | Drop only what rests on this quotation, not the report. |
 | without a source | No address to check. | The same. |
 
