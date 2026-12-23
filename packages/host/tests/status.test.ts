@@ -315,7 +315,7 @@ test('a TODO.yml that cannot be used is unknown with the path of what is wrong, 
   const { sources } = board(t, [record(1, { status: 'succeeded' })], [], ['bare'])
   const item = 'title: T, when: soon'
   for (const [text, unknown] of [
-    ['items: [', /^TODO\.yml is not YAML: .*line 1/],
+    ['items: "kept back" x', /^TODO\.yml is not YAML: [A-Z_]+ at line 1, column \d+$/],
     ['', /^TODO\.yml: .*expected object/],
     [`items: [{ id: a, ${item} }, { id: Not A Slug, ${item} }]`, /^TODO\.yml: items\[1\]\.id: not a slug$/],
     [`items: [{ id: a, ${item}, state: done }]`, /^TODO\.yml: items\[0\]: .*"state"/],
