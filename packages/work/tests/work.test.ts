@@ -1769,6 +1769,17 @@ test('failures in a row rest an Account 10 minutes, twice as long each time up t
   end = await together('roomy/1', 2)
   assert.deepEqual(await end(0, { unavailable: 'quota', quota: reading(100, 30) }), ['over', 30])
   assert.deepEqual(await end(1, { unavailable: 'quota', quota: reading(5) }), ['over', 30], 'a reading without a full window does not end the return that is known')
+  minutes(30)
+  end = await together('roomy/1', 2)
+  const stale = reading(5)
+  minutes(1)
+  assert.deepEqual(await end(0, { unavailable: 'quota', quota: reading(100, 300) }), ['over', 300])
+  assert.deepEqual(await end(1, { status: 'succeeded', quota: stale }), ['over', 300], 'a reading taken before the failure does not end the return the service named')
+  minutes(300)
+  end = await together('roomy/1', 2)
+  assert.deepEqual(await end(0, { unavailable: 'quota', quota: reading(100, 300) }), ['over', 300])
+  minutes(1)
+  assert.deepEqual(await end(1, { status: 'succeeded', quota: reading(5) }), ['headroom'])
   remove()
 
   // An Account that can be asked is asked every thirty minutes of a rest after quota, and a reading with room ends the

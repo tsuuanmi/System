@@ -772,7 +772,7 @@ minutes. The reasons count together. A success starts the rule again at 10 minut
   Task's own reason neither lengthens nor ends a rest.
 - **A reading ends a rest after `quota`.** A Worker that can be asked is asked during that rest too, as any `over` one,
   and a reading then says its state. So does the reading an Attempt brings, when it was taken after the failure. An answer that
-  it is still out of quota is a further failure.
+  it is still out of quota is a further failure. A reading older than the last failure changes nothing of its rest.
 - **Another login ends a rest after `signed-out`**, and so does an Attempt that ended well after it. Before each pass of the lane the login values of such a Worker
   (`secrets` on the Worker port) are compared with those the refused Attempt began with, by a digest kept in memory only.
   Values that cannot be read are no other login; when those the Attempt began with could not be read, any that can be are another.

@@ -458,6 +458,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   }
   /** Take in what an Attempt or a question found. `read` is when its reading was taken: for a question, at the latest when it was asked. */
   const learn = (ref: string, found: { quota?: Quota; unavailable?: Unavailable }, begun: { at: number; login?: string | undefined }, read = begun.at): void => {
+    // A reading taken before the last failure says nothing newer than it: the rest and what is known stay as they are.
+    if (found.unavailable === undefined && found.quota !== undefined && read < (rests.get(ref)?.began ?? 0)) return
     const at = Date.now()
     const before = known.get(ref)?.reading
     // The reading of a login that was refused says nothing of the one that comes after it.
