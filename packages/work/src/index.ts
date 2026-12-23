@@ -16,7 +16,7 @@ import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@s
 import { z } from 'zod'
 import { listAccounts } from './accounts.ts'
 import { countingWindows, rankByHeadroom } from './headroom.ts'
-import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
+import type { Checker, Left, Registry, Worker, WorkerResult } from './ports.ts'
 import { checkSchema, endingStep, fold, inPool, lanesOf, nextMove, nextMoves, providerOf, readySince, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
@@ -24,7 +24,7 @@ import { report as buildReport, opensPullRequest, type PullRequestState } from '
 import { taskErrors, taskCriteria, taskInstructions, reportErrors, unmetCriteria, type Task } from './task.ts'
 
 export { reportsRefusal } from './workflows.ts'
-export type { Check, Checker, CheckRequest, CheckResult, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
+export type { Check, Checker, CheckRequest, CheckResult, EndedAttempt, Left, Registry, Worker, WorkerRequest, WorkerResult } from './ports.ts'
 
 export const name = 'work'
 export const inject = ['storageDomain', 'artifacts']
@@ -517,6 +517,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     return { ...result, change: { repository: base.repository, commit: change.commit, tree, parent: base.commit } }
   }
 
+  /** The commit a Worker step is given: the Work's base for a change, what it reads for a text step that names a repository. */
+  const baseOf = ({ admitted }: WorkState, step: { produces?: 'text' | 'change'; repository?: 'read' }): GitTree | undefined =>
+    step.produces !== 'text' ? admitted.base : step.repository === 'read' ? admitted.source ?? admitted.review?.head : undefined
+
   const runWorker = async (work: WorkState, move: Extract<Move, { kind: 'worker' }>, worker: Worker): Promise<Exclude<WorkEvent, Admitted>> => {
     const { id } = work.view
     const task = await artifacts.readText(work.admitted.task)
@@ -546,7 +550,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         task: structured,
         ...(memory === undefined ? {} : { memory: memory.text }),
         ...(move.instructions === undefined ? {} : { stepInstructions: move.instructions }),
-        ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: work.admitted.source ?? review?.head, ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: work.admitted.base, check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
+        ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: baseOf(work, move), ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: baseOf(work, move), check: work.admitted.check, ...(move.kept === undefined ? {} : { kept: move.kept }) }),
         ...(move.tier === undefined ? {} : { tier: move.tier }),
         signal: stopping.signal,
       })
@@ -710,12 +714,20 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     for (const one of unconfirmed()) {
       const { attempt, step, work } = one
       if (settling.has(attempt.id)) continue
-      const port = step.kind === 'check' ? checkRunner : workers.find(worker => worker.ref === attempt.worker)
-      if (!port?.settle) continue
+      const definition = work.admitted.workflow.steps.find(({ id }) => id === step.id)!
+      const text = definition.kind === 'worker' && definition.produces === 'text'
+      const base = definition.kind === 'worker' ? baseOf(work, definition) : undefined
+      const worker = workers.find(worker => worker.ref === attempt.worker)
+      const ask = definition.kind === 'check'
+        ? checkRunner?.settle && (() => checkRunner!.settle!(attempt.id))
+        : worker?.settle && (() => worker.settle!(attempt.id, { work: work.view.id, step: step.id, ...(text ? { produces: 'text' as const } : {}), ...(base === undefined ? {} : { base }) }))
+      if (!ask) continue
       settling.add(attempt.id)
-      void Promise.resolve().then(() => port.settle!(attempt.id)).then(stopped => {
-        if (stopped === true && !stopping.signal.aborted) outcomes.push(async () => {
-          await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id })
+      void Promise.resolve().then<boolean | Left>(ask).then(answer => {
+        // An answer that comes as the Host stops is not recorded: the next Host asks again.
+        if (answer !== false && !stopping.signal.aborted) outcomes.push(async () => {
+          const { change, reason } = answer === true ? {} as Left : answer
+          await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id, ...(text || change === undefined ? {} : { change }), ...(reason === undefined ? {} : { reason }) })
         })
       }).catch(() => {}).finally(() => {
         settling.delete(attempt.id)

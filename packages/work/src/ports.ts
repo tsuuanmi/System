@@ -73,6 +73,17 @@ export interface WorkerResult {
   model?: string
 }
 
+/** What the Runtime is told of an Attempt that ended with its Host, as its `WorkerRequest` said it. */
+export type EndedAttempt = Pick<WorkerRequest, 'work' | 'step' | 'produces' | 'base'>
+
+/** What an ended Attempt left. A text step leaves nothing. */
+export interface Left {
+  /** The files its Worker had written, as one commit on `base`; absent when it had changed nothing. */
+  change?: GitTree
+  /** Why nothing could be kept, in one line. */
+  reason?: string
+}
+
 /** A Worker never throws for a failed Attempt: it returns `failed` with a reason. */
 export interface Worker {
   /** Names the Worker in records, for example `claude-code/1`; the part before the slash is its provider. */
@@ -88,8 +99,11 @@ export interface Worker {
   account?: { email?: string; ask?(signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean }> }
   /** Maximum simultaneous Attempts for this login; absent means one. Shared logins use the smallest limit. */
   concurrency?: number
-  /** End processes left by an earlier Host; true only when none remain. */
-  settle?(attempt: string): Promise<boolean>
+  /**
+   * End processes left by an earlier Host; false while one may remain. Once none does, `true` or what the Attempt left:
+   * the Worker then also removes its files. That takes a bounded time and never makes the answer false.
+   */
+  settle?(attempt: string, ended: EndedAttempt): Promise<boolean | Left>
   /** Current login values, read when asked. Never throws; unreadable values are omitted. */
   secrets?(): Promise<readonly string[]>
   capabilities: readonly string[]
@@ -132,6 +146,7 @@ export interface CheckResult {
  * for example when the containment is not available: that is no Verdict, and the controller fails the Attempt.
  */
 export interface Checker {
+  /** End processes left by an earlier Host; true only when none remain. */
   settle?(attempt: string): Promise<boolean>
   run(request: CheckRequest): Promise<CheckResult>
 }

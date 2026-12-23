@@ -107,9 +107,11 @@ one. A failed Attempt's captured commit is returned as `change` on that Attempt,
 never as the Work's candidate: no Check, branch or pull request follows it.
 The Runtime keeps a change after a valid final result, including blocked
 or unmet criteria, and from a cut-off Attempt: an unavailable Worker (such as
-out of quota, signed out or overloaded) or the time limit. Cancelled and `lost`
-Attempts (the Host stopped or was killed), invalid results and other CLI failures
-keep nothing, and a failed Attempt that changed nothing has no commit. A
+out of quota, signed out or overloaded) or the time limit. A `cancelled` or `lost`
+Attempt (the Host stopped or was killed) keeps the files it had written as `change`
+in the same way, when they can be captured [in time](#slots-ownership-and-restart).
+Invalid results and other CLI failures
+keep nothing, and an Attempt that changed nothing has no commit. A
 capture failure is kept alongside the step's failure reason.
 
 The next Worker of an open step starts from the files of the step's latest
@@ -350,11 +352,17 @@ The controller asks the
 Worker with the recorded `ref`, or the Check runner, to `settle(attempt)`. A missing
 port or method, `false`, or an exception leaves it unconfirmed. It asks at startup,
 port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
-Attempt remains. There is no manual release. Only `true` records it lost and releases
-its resources. A Host with one Slot therefore waits until an orphaned Worker Attempt
+Attempt remains. There is no manual release. Any other answer records it lost and releases
+its resources: `true`, or what the Attempt left, which a Worker captures and removes once
+no process remains. Its `change` is recorded on `attempt-lost`, for a change step only; its `reason` says
+why nothing could be kept and follows the reason of the Attempt. The controller touches no worktree itself.
+Both Runtimes give the capture 30 seconds and the removal 30 more, then answer without a change, so a Slot is held
+at most a minute longer ([settlement](../runtime/README.md#settlement-after-a-restart)). An answer that comes
+while the Host stops is not recorded; the next Host asks again and gets the same change. A Host with one Slot therefore waits until an orphaned Worker Attempt
 is confirmed stopped. The confirmation looks at the processes whose environment
 it can read; a process that hides its environment from its own user is not seen
-and never keeps an Attempt unconfirmed. Stopping the Host cancels every active Attempt,
+and never keeps an Attempt unconfirmed. Stopping the Host cancels every active Attempt, whose Runtime
+has 3 seconds to keep its change ([the Attempt](../runtime/README.md#the-attempt)),
 waits for all their outcomes to be recorded, and starts nothing, including no terminal move.
 
 A `lost` or `cancelled` Attempt opens its step again once. The Work stays running
@@ -362,7 +370,7 @@ with the same ID; after restart, `work.show` names the ended Attempt, its reason
 and what the Work waits for. A Worker step goes to another capable Worker: the one that
 was stopped is not asked again for that step. Its new Attempt has its own
 worktree and [starts from](#the-task-and-criterion-report) the latest change an earlier Attempt of the step
-kept; a `lost` or `cancelled` one keeps none. If all
+kept, the ended one included. If all
 capable Workers have been tried or are unavailable and none is
 [waited for](#waiting-for-a-worker-to-be-back), the Work fails with
 `no Worker is left for ...`; the reason calls a Worker whose last Attempt of the

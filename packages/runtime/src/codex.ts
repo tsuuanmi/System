@@ -1,4 +1,4 @@
-import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
+import { ATTEMPT_ENV } from '@system/work/processes'
 /**
  * The Profile row `codex`: one Worker for each Codex Account it lists, each running the Codex CLI (`codex exec`) in the
  * Attempt's worktree and returning what it changed as one commit.
@@ -10,7 +10,7 @@ import { isAbsolute, join } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import type { Worker, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolveWritable, runAttempt, SOCKET_DIRECTORIES, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolveWritable, runAttempt, settleIn, SOCKET_DIRECTORIES, spawn, workerEnv, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -176,7 +176,7 @@ export function codexWorkers(input: unknown, deps: { subprocess: SubprocessRunti
       runtime: 'codex',
       concurrency: account.maxConcurrentAttempts ?? config.maxConcurrentAttempts,
       login: signed.home,
-      settle: settleAttempt,
+      settle: (attempt, ended) => settleIn(config.root, attempt, ended),
       async secrets() {
         try {
           const pending: unknown[] = [JSON.parse(readFileSync(join(signed.home, 'auth.json'), 'utf8'))]
