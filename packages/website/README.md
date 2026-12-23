@@ -24,9 +24,9 @@ record; a provider supplies only its turn. Each Account implements
 each cookie value of 20 characters or more, so the Host can withhold them from
 anything it publishes; an unreadable credential gives none, and the call never
 throws).
-This is layer 2: it imports `work` for that port and the pure shared
-[`runtime/prompt`](../runtime/src/prompt.ts) for text-step content. The Host loads
-the rows through its Profile; this package imports no Host code.
+This is layer 2: it imports `work` for that port, and for text-step content
+[`work/step-text`](../work/src/step-text.ts). The Host loads the rows through its
+Profile; this package imports no Host code.
 
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
 governs Account isolation, send-once and unavailability.
@@ -188,7 +188,7 @@ than the one on screen.
 
 Only `produces: text` without a `base` is accepted. Other requests fail before
 any website access. The Worker builds a [website prompt](src/prompt.ts) from the
-shared [text-step content](../runtime/src/prompt.ts): the step and its instructions,
+shared [text-step content](../work/src/step-text.ts): the step and its instructions,
 Memory, Task, earlier texts and evidence, followed by a request for Markdown text.
 It includes no working directory, command rules or structured-result instructions.
 The Worker sends it as one BG3 GraphQL HTTP subscription in a new temporary
@@ -272,8 +272,11 @@ The `chatgpt-website` row replays the ChatGPT web client's own request flow on
    each marker as its address in parentheses, without `utm_source`, and drops
    a marker whose address the stream did not give.
 
-The turn is complete when the stream ends with `[DONE]` or a finished assistant
-message. A stream that ends otherwise fails, even with partial text. A proof-of-work challenge without a seed or a hex difficulty fails
+The turn is complete when the stream ends with `[DONE]`. Without it, the last
+assistant message with text parts must be finished and no assistant message after
+it unfinished, whether the stream says so in the message or by a later patch. A
+stream that ends otherwise fails, even with partial text.
+A proof-of-work challenge without a seed or a hex difficulty fails
 before the turn is sent. An HTTP 5xx is a server fault: its body is not read for
 a sign-in or usage-limit state. The access token is redacted from every recorded
 field, like the cookie values. Each turn is a temporary chat
