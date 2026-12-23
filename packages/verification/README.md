@@ -65,11 +65,16 @@ text from `inputs`, and return it unchanged followed by their result block.
   likeness counts.
 
   A label that is not listed as found is left out. Label lines that only blank lines part count
-  together: with one found label among them, the others just disappear. With none, the paragraph or
-  list item directly above gives way to one line, in its form, which says that a statement was left
-  out and names the labels. A heading, a table row, a quotation, a `Source:` line, a code fence, a
-  rule or heading's underline, and a paragraph or item ending in a colon stay; there, as at the start
-  of the text, the line says that a passage was left out and stands in place of the labels.
+  together: with one found label among them, the others just disappear. With none, the statement
+  directly above gives way to one line, which says that a statement was left out and names the
+  labels. The statement is all the neighbouring lines there that are not blank, list items included,
+  as one label line may bear a whole list; the line takes the form of the first of them. A heading, a
+  table row, a quotation, a `Source:` line, a code fence and a rule or heading's underline are never
+  part of it, and a statement whose last line ends in a colon stays. Where no statement is left to
+  give way, as at the start of the text, the line says that a passage was left out and stands in place
+  of the labels. Empty quotation lines between the statement and the labels do not part them. A blank
+  line is added between a "Left out" line and text directly below it that is no list item, so the two
+  do not render as one paragraph.
 
   A text that keeps no passage fails the step when the given blocks list any passage as found, naming
   how many and the wrong labels: it rests on nothing the checks found, as a synthesis that only

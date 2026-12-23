@@ -305,7 +305,7 @@ const notAStatement = /^\s*(?:#{1,6}\s|\||>|Source:|```|~~~|([-=*_])(?:\s*\1){2,
 
 /**
  * Replaces each quotation line that holds only labels by the labelled passages and their addresses. When none of the
- * labels is of a passage listed as found, the paragraph or list item above gives way to a line that names them; where
+ * labels is of a passage listed as found, the lines of the statement above give way to a line that names them; where
  * what is above is no statement or ends in a colon, it stays and the line stands in place of the labels.
  */
 export function writeQuotations(input: { text: string }, checkedTexts: { text: string }[]): { text: string } | { reason: string } {
@@ -341,10 +341,9 @@ export function writeQuotations(input: { text: string }, checkedTexts: { text: s
   }
   const leaveOut = (labels: string) => {
     let end = out.length
-    while (end > floor && !out[end - 1]!.trim()) end--
+    while (end > floor && (!out[end - 1]!.trim() || empty(out[end - 1]!))) end--
     let start = end
-    while (start > floor && out[start - 1]!.trim() && !notAStatement.test(out[start - 1]!))
-      if (listItem.test(out[--start]!)) break
+    while (start > floor && out[start - 1]!.trim() && !notAStatement.test(out[start - 1]!)) start--
     if (start === end || /:[*_]*\s*$/.test(out[end - 1]!)) paragraph(`Left out: a passage, as no citation check lists it as found (${labels}).`)
     else {
       const prefix = out[start]!.match(listItem)?.[0] ?? out[start]!.match(/^\s*/)![0]
@@ -361,6 +360,7 @@ export function writeQuotations(input: { text: string }, checkedTexts: { text: s
       i = end - 1
       continue
     }
+    if (floor && out.length === floor && lines[i]!.trim() && !listItem.test(lines[i]!)) out.push('') // Else it renders as part of the "Left out" line.
     if (!labelsOf(lines[i]!)) { out.push(lines[i]!); continue }
     // The label lines from here on, in groups, which blank lines part.
     const groups: [string, string, string][][] = []

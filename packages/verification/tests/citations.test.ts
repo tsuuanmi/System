@@ -361,13 +361,16 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const rewritten = async (text: string, expected: string) =>
     assert.deepEqual(await quoted(text + stays, checkedLane), { status: 'succeeded', text: `${expected}\n\nKept.\n\n${first}` }, text)
   await rewritten('Before.\n\nA claim over\ntwo lines.\n\n> [lane.report:3]\n>\n\n> [lane:5]\n\nAfter.', `Before.\n\n${one('[lane.report:3]', '[lane:5]')}\n\nAfter.`)
-  await rewritten('- One.\n- Two,\n  on two lines.\n> [lane:5]\n- Three.', `- One.\n- ${one('[lane:5]')}\n- Three.`)
-  // Each statement has its own line, which the text right below it does not take along.
-  await rewritten('A.\n> [lane:5]\nB.\n> [lane:6]', `${one('[lane:5]')}\n${one('[lane:6]')}`)
+  // Neighbouring items are one statement, as one label line bears them all; an item with its own good label stays.
+  await rewritten('- Good.\n> [lane.report:1]\n- One.\n- Two,\n  on two lines.\n- Three.\n\n> [lane:5]\n- After.', `- Good.\n\n${first}\n- ${one('[lane:5]')}\n- After.`)
+  // Each statement has its own line, which the text right below it neither takes along nor runs into when rendered.
+  await rewritten('A.\n> [lane:5]\nB.\n> [lane:6]', `${one('[lane:5]')}\n\n${one('[lane:6]')}`)
+  // A lone empty quotation line parted from the labels does not shield the statement above it.
+  await rewritten('A claim.\n>\n\n> [lane:5]', one('[lane:5]'))
   // What is no statement stays, as does a lead-in: a line in place of the labels says so.
   for (const above of ['Two things:', '- **Two things:**', '## Heading', '| a |\n|---|\n| b |', '> Own words.',
     'Source: https://source.test/own', '```\ncode\n```', 'Heading\n---']) await rewritten(`${above}\n> [lane:5]`, `${above}\n\n${passage}`)
-  await rewritten('> [lane:5]\nAfter.', `${passage}\nAfter.`)
+  await rewritten('> [lane:5]\nAfter.', `${passage}\n\nAfter.`)
   // With no label left, while the checks found passages, the step fails and names what it left out.
   assert.deepEqual(await quoted(`Claim.\n> ${wrong.join(' ')}\n> [lane.report:3]`, checkedLane), {
     status: 'failed', reason: `the text keeps no passage by its label, although the citation checks given to this step found 3; left out as not listed as found: ${wrong.join(', ')}`,
