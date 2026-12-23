@@ -234,6 +234,8 @@ test('each Project gets its direct and Schedule Works, their wait for the first 
     // Between two steps: dispatched, and no Attempt runs now.
     of('s1', 'beta', 'running', 1, [worker({ worker: 'codex/2', usage: { durationMs: 500 } })], scheduled(0)),
     of('s2', 'beta', 'failed', 3, [worker({ worker: 'codex/1' }, 'failed')], { key: 'schedule/daily/0/retry' }),
+    // Its Check runs: it does not wait, though no Attempt of a Worker runs.
+    of('b3', 'alpha', 'running', 9, [worker(), check('running', { status: 'running' })]),
     of('b1', 'alpha', 'succeeded', 5, [worker({ worker: 'codex/1', usage: usage(2) })]),
     of('b2', 'alpha', 'succeeded', 7, [worker({ worker: 'citations/note', usage: usage(9) }), worker({ worker: 'engineering/measure', usage: usage(9) })], scheduled(1)),
     of('n1', undefined, 'succeeded', 2, [worker({ worker: 'codex/1', usage: usage(3) })]),
@@ -245,7 +247,7 @@ test('each Project gets its direct and Schedule Works, their wait for the first 
   const group = (works: number, running: number, waiting: number, ...ms: number[]) => ({ works, running, waiting, toFirstDispatch: waited(...ms) })
   const spent = (provider: string, attempts: number, n: number, over: object = {}) => ({ provider, attempts, inputTokens: n, outputTokens: 2 * n, costUsd: n / 10, durationMs: 1000 * n, attemptsWithoutUsage: 0, attemptsWithoutCost: 0, ...over })
   assert.deepEqual(result.projects, [
-    { project: 'alpha', direct: group(1, 0, 0, 5), scheduled: group(1, 0, 0, 7), providers: [spent('codex', 1, 2)] },
+    { project: 'alpha', direct: group(2, 1, 0, 5, 9), scheduled: group(1, 0, 0, 7), providers: [spent('codex', 1, 2)] },
     { project: 'beta', direct: group(3, 2, 1, 10, 30), scheduled: group(2, 1, 1, 1, 3), providers: [
       spent('codex', 3, 1, { durationMs: 1500, attemptsWithoutUsage: 1, attemptsWithoutCost: 1 }),
       spent('muse-website', 1, 0, { attemptsWithoutUsage: 1 }),

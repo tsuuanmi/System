@@ -509,9 +509,9 @@ not its own commit reached the pull request: a repair that failed is still a rep
   and Accounts of another. `project` is its name, and `null` for the Works that name none. Replays are excluded.
   `direct` and `scheduled` hold the Works submitted directly and the Works of Schedules (the admission keys of
   `schedules`, retries included), each with: `works`, how many; `running`, how many have not ended; `waiting`, how
-  many of those have no Attempt running now, whether none was dispatched yet, the next step waits or the result is
-  not yet published; and `toFirstDispatch`, the time from admission to the first dispatch of a step, over the Works
-  that have one (`count`, `medianMs`, `p95Ms`, `longestMs`, computed as for `duration` below). A Work with no
+  many of those have no Attempt running now, of a Worker or of the Check, whether none was dispatched yet or the
+  next step waits (a Work whose publication is pending has ended, so it is in neither `running` nor `waiting`); and
+  `toFirstDispatch`, the time from admission to the first dispatch of a step, over the Works that have one (`count`, `medianMs`, `p95Ms`, `longestMs`, computed as for `duration` above). A Work with no
   dispatch yet is in no median.
   `providers` sums the Project's Worker Attempts, direct and Schedule Works together, by provider (the part of the
   Worker's ref before `/`): `attempts`, `durationMs`, `inputTokens`, `outputTokens`, `costUsd`,
