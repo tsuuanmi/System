@@ -47,8 +47,8 @@ const FILES: [string, RegExp][] = [
 const PARTS: [string, string, string[]][] = [
   [CHECK, '.agents/project.md', ['Commands']],
   [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance']],
-  // What records a Verdict and the logins that may not review, reads them back, and decides what a failed Check blocks.
-  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'admitted', 'laterEvent', 'recordSchema', 'fold', 'dropped', 'nextMoves', 'nextMove']],
+  // What records a Verdict and the logins that may not review, reads them back from the store, and decides what a failed Check blocks.
+  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold', 'dropped', 'nextMoves', 'nextMove']],
   [LOGINS, 'packages/runtime/src/index.ts', ['spawn', 'KEEP', 'workerEnv']],
   // Where the cookie of the Account is sent.
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],

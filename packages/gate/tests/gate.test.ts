@@ -214,7 +214,7 @@ const ABSENT = ['.claude/settings.json', ...FILES[INSTALL]!]
 const PARTS: [string, string, string[]][] = [
   [CHECK, '.agents/project.md', ['Commands']],
   [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance']],
-  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'admitted', 'laterEvent', 'recordSchema', 'fold', 'dropped', 'nextMoves', 'nextMove']],
+  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'admitted', 'laterEvent', 'recordSchema', 'known', 'storedRecordSchema', 'fold', 'dropped', 'nextMoves', 'nextMove']],
   [LOGINS, 'packages/runtime/src/index.ts', ['spawn', 'KEEP', 'workerEnv']],
   [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
   [LOGINS, 'packages/work/src/publish.ts', ['publicationGuard']],
@@ -240,7 +240,7 @@ function edited(text: string, name: string): string {
   if (marks) {
     const next = lines.findIndex((line, index) => index > at && new RegExp(`^#{1,${marks.length}} `).test(line))
     lines.splice(next < 0 ? lines.length : next, 0, `${marks}# Changed`, '')
-  } else lines[lines[at]!.endsWith('{') ? lines.indexOf(`${indent}}`, at) : at] += ' // changed'
+  } else lines[lines[at]!.endsWith('{') ? lines.findIndex((line, index) => index > at && (line === `${indent}}` || line === `${indent}})`)) : at] += ' // changed'
   return lines.join('\n')
 }
 /** What the answer says the change touches, by kind. */
