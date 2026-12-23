@@ -183,21 +183,26 @@ const excerpt = (words: string) => words.replace(/\s+/g, ' ').trim().slice(0, 20
 
 /**
  * For each passage, the words of the page nearest to it, in quotation marks, or '' when no place has at least 70% of
- * its words in order. When what the line shows of both is the same words, a note says that the rest differs later.
- * Marks and case do not count. The bound: the page is split once, each passage walks its words once at a constant cost
- * a word, and only 3n page words around the best window are aligned with the first n <= 200 words of the passage.
+ * its words in order. When the line cuts the passage as `written`, and its words from the cut on are not those of the
+ * page, a note says so. Marks and case do not count. The bound: the page is split once, each passage walks its words a
+ * fixed number of times at a constant cost a word, and only 3n page words around the best window are aligned with the
+ * first n <= 200 words of the passage.
  */
-function nearestPassages(text: string, passages: string[]): string[] {
+function nearestPassages(text: string, passages: { plain: string; written: string }[]): string[] {
   const ids = new Map<string, number>()
-  const wanted = passages.map(passage => passage.split(wordEnd).map(wordKey).filter(Boolean).slice(0, 200).map(key => {
+  const wanted = passages.map(({ plain }) => plain.split(wordEnd).map(wordKey).filter(Boolean).map(key => {
     if (!ids.has(key)) ids.set(key, ids.size + 1)
     return ids.get(key)!
   }))
   const words = text.split(wordEnd)
-  // 0 is a word of no passage.
+  // 0 is a word of no passage, -1 only marks.
   const page = new Int32Array(words.length)
-  for (let i = 0; i < words.length; i++) page[i] = ids.get(wordKey(words[i]!)) ?? 0
-  return wanted.map((passage, p) => {
+  for (let i = 0; i < words.length; i++) {
+    const key = wordKey(words[i]!)
+    page[i] = key ? ids.get(key) ?? 0 : -1
+  }
+  return wanted.map((whole, p) => {
+    const passage = whole.slice(0, 200)
     const n = passage.length
     // The window of n page words that shares most words with the passage, in any order.
     const left = new Int32Array(ids.size + 1)
@@ -207,9 +212,9 @@ function nearestPassages(text: string, passages: string[]): string[] {
     let from = 0
     for (let i = 0; i < page.length; i++) {
       const id = page[i]!
-      if (id && left[id]!-- > 0) shared++
+      if (id > 0 && left[id]!-- > 0) shared++
       const gone = i < n ? 0 : page[i - n]!
-      if (gone && ++left[gone]! > 0) shared--
+      if (gone > 0 && ++left[gone]! > 0) shared--
       if (shared > most) { most = shared; from = i - n + 1 }
     }
     if (!most) return ''
@@ -239,10 +244,22 @@ function nearestPassages(text: string, passages: string[]): string[] {
     if (best * 10 < 7 * n) return ''
     // Without a quotation mark, a control or a format character, the words cannot end or disguise the quoted part of their line.
     const near = excerpt(words.slice(Math.max(0, start), end).map(word => word.slice(0, 200)).join('').replace(/"/g, "'").replace(/\p{Cf}/gu, '').replace(/\p{Cc}/gu, ' '))
-    const [shown, other] = [wordKey(excerpt(passages[p]!)), wordKey(near)]
-    const cut = passages[p]!.length > 200
-    const same = (cut || near.length === 200) && shown.startsWith(other) || cut && other.startsWith(shown)
-    return `"${near}"${same ? ' (the same words so far; what else differs comes later)' : ''}`
+    const { written } = passages[p]!
+    if (written.replace(/\s+/g, ' ').length <= 200) return `"${near}"`
+    // The words of the passage shown in full, without the link addresses, of which the last can be cut.
+    let shown = 0
+    for (const word of excerpt(written).replace(/\]\((?:[^()]|\([^()]*\)?)*(?:\)|$)/g, '').split(wordEnd))
+      if (whole[shown] && ids.get(wordKey(word)) === whole[shown]) shown++
+    // From the place's end, the page is walked back to the cut and on to the end of the passage.
+    const same = (k: number, at: number, step: 1 | -1) => {
+      for (; k >= shown && k < whole.length; k += step, at += step) {
+        while (page[at] === -1) at += step
+        if (page[at] !== whole[k]) return false
+      }
+      return true
+    }
+    const goesOn = same(n - 1, end - 1, -1) && same(n, end, 1)
+    return `"${near}"${goesOn ? '' : ' (the quotation goes on, and its further words differ from the page)'}`
   })
 }
 
@@ -336,7 +353,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
         if (searches > 0) { searches--; searched.push({ quotation, i }) }
       })
     }
-    if (searched.length) nearestPassages(page.text, searched.map(({ quotation, i }) => (quotation.plainPassages ?? quotation.passages)[i]!))
+    if (searched.length) nearestPassages(page.text, searched.map(({ quotation, i }) => ({ plain: (quotation.plainPassages ?? quotation.passages)[i]!, written: quotation.passages[i]! })))
       .forEach((words, k) => absent.get(searched[k]!.quotation)!.set(searched[k]!.i, words))
     return { absent }
   }
