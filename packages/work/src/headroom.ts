@@ -7,9 +7,8 @@ import type { Quota, WorkerState } from '@system/api'
 export interface Candidate {
   ref: string
   reading?: Quota
-  signedOut: boolean
-  /** Until when the Worker rests after an overloaded answer, in milliseconds since the epoch. */
-  restsUntil?: number
+  /** The rest after its last failure: the state it shows and when it ends, in milliseconds since the epoch. */
+  rest?: { state: WorkerState; until: number }
   /** The use counter: higher is more recent. */
   used: number
 }
@@ -35,12 +34,8 @@ export function rankByHeadroom(candidates: readonly Candidate[], ceiling: number
   const withRoom: { ref: string; expires: number; headroom: number; used: number; index: number }[] = []
   const blind: { ref: string; used: number; index: number }[] = []
   candidates.forEach((candidate, index) => {
-    if (candidate.signedOut) {
-      states[candidate.ref] = { state: 'signed-out' }
-      return
-    }
-    if (candidate.restsUntil !== undefined && candidate.restsUntil > now) {
-      states[candidate.ref] = { state: 'resting', until: new Date(candidate.restsUntil).toISOString() }
+    if (candidate.rest !== undefined && candidate.rest.until > now) {
+      states[candidate.ref] = { state: candidate.rest.state, until: new Date(candidate.rest.until).toISOString() }
       return
     }
     const windows = countingWindows(candidate.reading, now)

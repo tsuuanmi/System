@@ -638,8 +638,9 @@ are used, and admission accepts the Work. What a pool does with them is under [L
 
 Each Worker is in one state. `headroom`: a reading under the ceiling. `over`: a
 window at or over the ceiling (exactly at it is over), until the latest of those
-windows resets or a later reading is under the ceiling. `signed-out`: its login was refused. `resting`: its service answered
-overloaded less than 10 minutes ago, until then. `blind`: no reading. A window
+windows resets or a later reading is under the ceiling. After a failure of the Account that names no end it
+[rests](#how-long-an-account-rests), and its state then gives the reason: `resting` after an overloaded answer, `over` when
+out of quota, `signed-out` when its login was refused. `blind`: no reading. A window
 whose reset has passed no longer counts, and a reading with no window left is no
 reading. Blind Workers come after every Worker with headroom, the one used least
 recently first. A Worker that is `over`, `signed-out` or `resting` is never chosen. The ceiling
@@ -652,18 +653,15 @@ once. Knowledge is fresh for 10 minutes; that of an `over` Worker for 30 minutes
 until its window resets if that is sooner, because a provider can give quota back
 before the reset it announced; a Worker never asked is stale. An answer under the
 ceiling makes an `over` Worker `headroom` at once; one still over, out of quota or
-missing keeps it `over` for the next 30 minutes. A signed-out mark is asked again when
-stale like any other; a Worker that cannot be asked is taken as signed out for those
-10 minutes and is then tried again. A Worker that cannot say gives no reading and stays blind.
+missing keeps it `over` for the next 30 minutes. A signed-out Worker is not asked
+before its rest ends. A Worker that cannot say gives no reading and stays blind.
 
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
 (`quota`), its login is refused (`signed-out`), the step's text is longer than it can
 send (`too-long`, as the [Muse row](../website/README.md#muse) reports), or the service behind it is
 overloaded or down (`overloaded`: a server fault, a timeout, a failed connection or a client
 command that got no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
-Out of quota makes the Worker `over` whatever its reading said: the reading of the
-result when it has a window at the ceiling, else one full window that resets in
-5 hours. A window whose reset has already passed is no window at the ceiling here either. Overloaded makes it `resting` for 10 minutes and keeps its reading. Too long
+The first three make the Account [rest](#how-long-an-account-rests), which keeps its reading. Too long
 changes nothing about the Worker: it takes the next step whose text fits. The step is open again and goes to the next Worker that has not tried it, and outside a pool to one
 that ended `quota` or `overloaded` [once more](#waiting-for-a-worker-to-be-back) when it is back;
 after `too-long`, to no Worker of the same [provider](#routing), because every Account of a provider has the same limit.
@@ -709,10 +707,32 @@ A step whose capability no other step of the Work asks for goes to any provider.
 operator puts both steps on one provider by offering the capability on that provider's
 Account rows only.
 Admission asks only whether a Worker with the capabilities, regular or stand-by, is registered. What is
-learned is kept in memory, and a Host that restarts asks idle Workers afresh; only a rest is read back, from the
-Attempts in the records that ended overloaded less than 10 minutes ago, by the Worker's `ref`.
-`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading and, when `over` or `resting`, `until`.
+learned is kept in memory, and a Host that restarts asks idle Workers afresh; only the row of failures and a rest after an
+overloaded answer are read back, from the Attempts in the records, by the Worker's `ref`. A signed-out Worker is tried
+once after a restart, because its login may be new.
+`worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading and, when `over`, `resting` or `signed-out`, `until` if the end is known.
 `account.list` says which login each website Account holds; routing does not use it.
+
+### How long an Account rests
+
+One rule holds for every provider and for `overloaded`, `quota` and `signed-out` alike. A failure that names no end rests
+the Account 10 minutes, and each further failure in a row twice as long as the one before: 20, 40, 80 and at most 160
+minutes. The reasons count together. A success starts the rule again at 10 minutes.
+
+- **A named end is kept.** A `quota` failure is `over` until the reset its reading gives, when a window at the ceiling has
+  a reset in the future; without a reading of its own, the last one counts. It is one failure of the row. A window whose reset has
+  passed, or that gives none, names no end.
+- **Attempts that ran at once fail once.** An Attempt that began before the last failure was seen adds nothing to the
+  row. It starts a rest of the same length when the last one has ended, and otherwise leaves its end as it is.
+- **What says nothing of the Account changes nothing.** An Attempt that ended `too-long`, was cancelled or failed for the
+  Task's own reason neither lengthens nor ends a rest.
+- **A reading ends a rest after `quota`.** A Worker that can be asked is asked during that rest too, as any `over` one,
+  and a reading then says its state. An answer that it is still out of quota is a further failure.
+- **Another login ends a rest after `signed-out`.** Before each pass of the lane the login values of such a Worker
+  (`secrets` on the Worker port) are compared with those the refused Attempt began with, by a digest kept in memory only.
+  Values that cannot be read are no other login.
+
+Neither a reading nor another login ends the row: only a success does.
 
 ### Waiting for a Worker to be back
 
@@ -730,20 +750,20 @@ first takes it.
 A step is ready from the time everything it needs was there. Its own Attempts that ended `unavailable` or were stopped do not
 move that time, nor does a restart: the record says it. So the time those Attempts ran counts, a rest after the wait
 starts no new hour, and no step waits for a return past that hour. When the first return is later, or nobody can say
-when it is (a window without a reset time, a refused login), the Work fails at once.
+when it is (a window without a reset time, a refused login, which only a person renews), the Work fails at once.
 
 A Worker whose Attempt of the step ended `quota` or `overloaded` is asked once more when it is back; after a second
 such Attempt it is not asked again for the step. One that ended `signed-out` or `too-long`, or was stopped, is not asked again.
 
 A restart keeps the wait, in whatever order the Workers register, and what the record says: the time the step became ready, the Attempts that count against a second try, and a
-rest, read back from the Attempts that ended `overloaded`. The rest of what [Routing](#routing) learned is lost. The Claude
+rest after an overloaded answer with the row of failures, read back from the Attempts. The rest of what [Routing](#routing) learned is lost. The Claude
 Code Worker of a listed Account and the Codex Worker can be asked their quota (`quota` on the Worker port); the Claude Code
 Worker on the operator's own login and the website Workers cannot. After the start:
 
 - A resting Worker of either kind rests until the same time.
 - A Worker that can be asked is asked before the step is routed, and its answer counts, not what was known before.
   Over the ceiling with the same reset, it is waited for to the same time; under the ceiling, it gets the step at once.
-  `quota` with no window at the ceiling is taken as full for 5 hours, which is past the hour. With no answer it is
+  `quota` with no window at the ceiling [rests](#how-long-an-account-rests) it. With no answer it is
   `blind` and gets the step like a Worker that cannot be asked.
 - A Worker that cannot be asked and was `over` is `blind`, and gets the step at once, or when its rest ends. If its
   Account is still out of quota, the Attempt ends `quota` and counts like any other. When the step already had a

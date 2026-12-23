@@ -331,8 +331,8 @@ The stream must end with the status `FINISHED`. A WAF challenge
 (`x-amzn-waf-action`) fails the Attempt without solving it, 401, 403 and the
 codes 40002 and 40003 report `signed-out`, and 429 reports `quota`. A turn sent too
 soon after others gets a stream that holds only the hint "Messages too frequent"
-(`rate_limit_reached`, seen 2026-12-22): it reports `overloaded`, so the Account rests
-for 10 minutes and another Worker may take the step. The model the
+(`rate_limit_reached`, seen 2026-12-22): it reports `overloaded`, so the Account
+[rests](../work/README.md#how-long-an-account-rests) and another Worker may take the step. The model the
 stream reports is recorded (`default` in every mode on 2026-12-21). The web
 client's `expert` model is not a mode here: a turn that asked for it was answered
 as `default` on 2026-12-21.

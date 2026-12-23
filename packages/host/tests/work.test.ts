@@ -182,7 +182,7 @@ test('a Work whose Account is out of quota goes on with the next Account, each s
   const share = (utilization: number) => ({ status: 'allowed', resetsAt: 4_102_444_800, rateLimitType: 'five_hour', unifiedWindows: { five_hour: { utilization, resetsAt: 4_102_444_800, status: 'allowed' } } })
   const rates = { 'token-one': share(0.2), 'token-two': share(0.6) }
   for (const n of [1, 2]) writeFileSync(join(home, 'accounts', 'claude-code', String(n), 'fake-plan.json'), JSON.stringify({ mode: 'noop', rates }))
-  const run = async (words: string, failing: string[] = []) => finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, out, rates, quotaTokens: failing }) })).work)
+  const run = async (words: string, failing: string[] = []) => finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task(words, { ...adds, out, rates: { ...rates, ...Object.fromEntries(failing.map((token) => [token, share(1)])) }, quotaTokens: failing }) })).work)
   const attempts = (view: Result<'work.show'>) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.status, attempt.unavailable])
 
   const percent = (worker: Result<'worker.list'>['workers'][number]) => worker.quota?.windows.five_hour?.percentUsed

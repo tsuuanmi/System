@@ -360,7 +360,7 @@ export const operations = {
   }),
   'worker.list': operation({
     summary:
-      'List the Workers ready on this Host, each with what it can do, its state (headroom, blind, over the quota ceiling, signed out, or resting after an overloaded answer), the last quota reading and, when over or resting, until when.',
+      'List the Workers ready on this Host, each with what it can do, its state (headroom, blind, over the quota ceiling, signed out, or resting after an overloaded answer), the last quota reading and, when over, resting or signed out, until when if that is known.',
     read: true,
     params: z.object({}).strict(),
     result: z
