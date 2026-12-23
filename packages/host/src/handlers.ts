@@ -6,6 +6,7 @@ import type {} from '@system/artifacts'
 import type {} from '@system/work'
 import type {} from '@system/schedule'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
+import { listResearch, showResearch } from './research.ts'
 import { itemState, status } from './status.ts'
 import { addItem, changeItem, type Edited } from './todo-edit.ts'
 
@@ -28,6 +29,8 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     },
     'work.wait': ({ work: id, limit }, signal) => work.wait(id, limit, signal),
     'work.list': (params) => work.list(params),
+    'research.list': (params) => listResearch(work.facts().works, artifacts, params),
+    'research.show': ({ work: id }) => showResearch(work.facts().works, artifacts, id),
     'work.report': async (params) => {
       const [report, dueTimes] = await Promise.all([work.report(params), ctx.get('schedule')?.history(params)])
       return { ...report, ...(dueTimes === undefined ? {} : { dueTimes }) }

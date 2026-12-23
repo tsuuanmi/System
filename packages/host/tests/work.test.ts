@@ -680,6 +680,11 @@ test('brainstorm and research Works store their final texts and supply the earli
       assert.ok(text.includes('decides:\nWhether to adopt the first course.') && text.includes('evidence:\nA quoted page that states the cost.'))
     }
     assert.match(prompt, /Open it with[^]*`decides`[^]*Evidence:[^]*found[^]*partly found[^]*not found[^]*Findings/)
+    const shown = JSON.parse(system(home, 'research', 'show', '--work', done.id).stdout)
+    assert.deepEqual([shown.title, shown.question.decides, shown.answeredBy, shown.result], [asked.title, asked.decides, [first, second], done.result])
+    const { results } = JSON.parse(system(home, 'research', 'list', '--text', 'left out').stdout)
+    assert.deepEqual(results.map(({ work }: { work: string }) => work), [done.id])
+    assert.deepEqual((await client.call('research_list', { text: 'left out' })).structuredContent, { results })
   }
   assert.equal(fetched, 0, 'a real Host never connects to the local page')
 })
