@@ -9,7 +9,7 @@
 import { Agent } from 'undici'
 import { WebsiteError, noAnswer, saysTooLong, serverFault, tooLong } from '../../errors.ts'
 import {
-  ChatGPTStream, type ChatAnswer, proofConfig, requirementsToken, answerToken, ProofError, renderCitations,
+  ChatGPTStream, type ChatAnswer, proofConfig, requirementsToken, answerToken, ProofError, renderCitations, isComplete,
   unavailableForChatStatus, unavailableForChatError,
 } from './protocol.ts'
 
@@ -151,7 +151,7 @@ export async function chatgptTurn(
     if (unavailable) throw new WebsiteError(unavailable === 'quota' ? 'the Account has reached a website usage limit' : 'the Account is signed out; a person must sign in again', unavailable)
   }
   if (kept.answer.errors.length) throw noAnswer('the website reported an error on the turn')
-  if (!kept.answer.completed && !parser.done) throw noAnswer('the answer stream ended before the turn completed; the request was not repeated')
+  if (!isComplete(kept.answer) && !parser.done) throw noAnswer('the answer stream ended before the turn completed; the request was not repeated')
   kept.answer.text = renderCitations(kept.answer.text, kept.answer.sources)
 }
 

@@ -19,7 +19,7 @@ function layers(): [name: string, allowed: string[]][] {
   })
 }
 
-/** The package an import reaches, with the path in it (`runtime/prompt`), or nothing when it is not a package of System. */
+/** The package an import reaches, with the path in it (`work/src/step-text.ts`), or nothing when it is not a package of System. */
 function target(file: string, specifier: string): string | undefined {
   if (specifier.startsWith('@system/')) return specifier.slice('@system/'.length)
   if (!specifier.startsWith('.')) return undefined

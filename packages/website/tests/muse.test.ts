@@ -5,17 +5,24 @@
  */
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { test, type TestContext } from 'node:test'
+import { delimiter, join } from 'node:path'
+import { after, test, type TestContext } from 'node:test'
 import type { WorkerRequest } from '@system/work'
 import { workflows } from '../../work/src/workflows.ts'
 import { asksReport, isNoReport } from '../src/answer.ts'
-import { museWorkers } from '../src/providers/muse/index.ts'
+import { museWorkers, textOnStdin } from '../src/providers/muse/index.ts'
 
 const COOKIES = 'hatch_sess=muse-session-0123456789abcdef; datr=device-0123456789abcdef'
 const FAKE = join(import.meta.dirname, 'fixtures', 'fake-muse-cli.mjs')
+/** The home of whoever runs these tests is a throwaway one with a made-up login, which no call of the stand-in may read. */
+const RUNNERS_LOGIN = 'hatch_sess=made-up-login-of-the-runner'
+process.env.HOME = mkdtempSync(join(tmpdir(), 'muse-runner-'))
+mkdirSync(join(process.env.HOME, '.config', 'muse-cli'), { recursive: true })
+writeFileSync(join(process.env.HOME, '.config', 'muse-cli', 'cookies.txt'), RUNNERS_LOGIN)
+const runnersHome = process.env.HOME
+after(() => rmSync(runnersHome, { recursive: true, force: true }))
 const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
   work: 'w-1', attempt: 'w-1/idea-a/1', step: 'idea-a', produces: 'text', instructions: 'Name one idea.', signal: new AbortController().signal, ...over,
 })
@@ -39,12 +46,33 @@ function setup(t: TestContext, behave: string, account: { waitSeconds?: number; 
   t.after(() => rmSync(dir, { recursive: true, force: true }))
   const log = join(dir, 'calls.jsonl')
   const command = join(dir, 'muse-cli')
-  symlinkSync(FAKE, command)
+  // muse-cli is a Python script, so the stand-in is started as one, installed as a script may be: the command is a
+  // link to it, and a module is beside the link's target. That module tells the stand-in the command line of the
+  // Python process, which is gone once node replaces it.
+  symlinkSync(FAKE, join(dir, 'stand-in'))
+  const installed = join(dir, 'installed')
+  mkdirSync(installed)
+  writeFileSync(join(installed, 'muse-cli'), '#!/usr/bin/env python3\nimport beside\n', { mode: 0o755 })
+  symlinkSync(join(installed, 'muse-cli'), command)
+  // Node gets the environment the Python process was started with: under LANG=C Python adds LC_CTYPE to its own.
+  writeFileSync(join(installed, 'beside.py'), [
+    'import json, os, sys, tempfile',
+    'given = tempfile.TemporaryFile()',
+    "given.write(json.dumps([open('/proc/self/cmdline', 'rb').read().decode(), *sys.argv[1:]]).encode())",
+    'given.seek(0)',
+    'os.dup2(given.fileno(), 0)',
+    "environ = dict(entry.split(b'=', 1) for entry in open('/proc/self/environ', 'rb').read().split(b'\\0') if entry)",
+    `os.execve(${JSON.stringify(process.execPath)}, ['node', ${JSON.stringify(join(dir, 'stand-in'))}], environ)`,
+  ].join('\n'))
   writeFileSync(join(dir, 'behave.json'), JSON.stringify({ mode: behave, ...says }))
   const [worker] = museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE_WEBSITE_COOKIES_1', command, settleSeconds: 0, ...account }] },
     { credentials: { async resolve(ref) { assert.equal(ref, 'MUSE_WEBSITE_COOKIES_1'); return { value: COOKIES } } } })
-  const calls = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
-  return { worker: worker!, calls }
+  const calls = () => {
+    const logged = existsSync(log) ? readFileSync(log, 'utf8') : ''
+    assert.equal(logged.includes(RUNNERS_LOGIN), false, 'no call read the login of the runner')
+    return logged.trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+  }
+  return { worker: worker!, calls, command, dir }
 }
 
 /** Starts the cases of `t` one by one, and none once `t` was cancelled: it would run, and replace the clock, beside the next test. */
@@ -253,17 +281,67 @@ test('a text is sent up to the limit and refused beyond it before muse-cli is st
   assert.equal(calls().length, started, 'muse-cli was not started')
 })
 
+/** Every command line of the machine, as any of its users reads it, from outside the namespace. */
+const commandLines = () => readdirSync('/proc').filter(name => /^\d+$/.test(name)).flatMap(pid => {
+  try { return [readFileSync(`/proc/${pid}/cmdline`, 'utf8')] } catch { return [] }
+})
+
+test('a text of several lines, quotes, non-ASCII characters and a leading dash reaches muse-cli unchanged, whether its first line names Python by its path or through env', async t => {
+  const { worker, calls, command, dir } = setup(t, 'ok')
+  const result = await worker.run(request({ instructions: 'Say "one", \'two\' and `three` of $HOME \\n.\n\nTiếng Việt, 中文, 🙂\ttab' }))
+  assert.equal(result.status, 'succeeded', result.reason)
+  assert.equal(calls().find(call => call.command === 'send').rest[0], result.prompt)
+  // The text of a step never begins with a dash, so this one goes to the launcher itself.
+  const text = '-n "quoted" \'single\'\nTiếng Việt, 中文, 🙂\n'
+  const python = spawnSync('python3', ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).stdout.trim()
+  for (const first of ['#!/usr/bin/env python3', `#!${python}`]) {
+    writeFileSync(command, `${first}\nimport beside\n`)
+    const [file, ...argv] = await textOnStdin(command, process.env.PATH!)
+    const sent = spawnSync(file!, [...argv, 'send', '--thread', 'side-7'], { input: text, encoding: 'utf8', env: { ...process.env, HOME: dir } })
+    assert.equal(sent.status, 0, sent.stderr)
+    assert.deepEqual(calls().at(-1).rest, [text, '--thread', 'side-7'], first)
+  }
+  assert.deepEqual(await textOnStdin('muse-cli', [join(dir, 'absent'), dir].join(delimiter)), await textOnStdin(command, ''), 'a bare name is found on PATH')
+})
+
+test('a command that cannot be given the text on stdin fails the Attempt with a reason before anything is started', async t => {
+  for (const [name, content, reason] of [
+    ['a shell script', '#!/bin/sh\necho started >> "$(dirname "$0")/calls.jsonl"\n', /its first line names no Python interpreter/],
+    ['no script', 'ELF', /its first line names no Python interpreter/],
+    ['no command', undefined, /could not be read/],
+  ] as const) {
+    await t.test(name, async t => {
+      const { worker, calls, command } = setup(t, 'ok')
+      if (content === undefined) rmSync(command)
+      else writeFileSync(command, content)
+      const result = await worker.run(request())
+      assert.equal(result.status, 'failed')
+      assert.equal(result.unavailable, 'overloaded')
+      assert.match(result.reason!, reason)
+      assert.match(result.reason!, /nothing was sent/)
+      assert.deepEqual(calls(), [])
+    })
+  }
+})
+
 test('cancelling the Attempt stops muse-cli and still deletes the side chat', { timeout: 300_000 }, async t => {
-  const { worker, calls } = setup(t, 'slow')
+  const { worker, calls, command, dir } = setup(t, 'slow')
   const controller = new AbortController()
   const instructions = `Name one idea ${process.pid}-${Date.now()}.`
-  const sending = () => spawnSync('pgrep', ['-f', '--', instructions]).status === 0
+  const sending = () => spawnSync('pgrep', ['-f', '--', dir]).status === 0
   const running = worker.run(request({ instructions, signal: controller.signal }))
   while (!calls().some(call => call.command === 'send')) await new Promise(resolve => setTimeout(resolve, 50))
   assert.equal(sending(), true)
+  // Read while the send waits, and judged after it is stopped, so a failure does not leave it waiting.
+  const readable = commandLines().filter(line => line.includes(instructions.slice(-12)))
+  const { sender } = calls().find(call => call.command === 'send')
   controller.abort()
   const result = await running
   assert.equal(result.status, 'cancelled')
+  assert.deepEqual(readable, [], 'no user of the machine reads the text')
+  assert.ok(sender.includes(command), 'the command line of the process that runs muse-cli was seen')
+  assert.equal(sender.includes(instructions.slice(-12)), false, 'and it does not hold the text')
+  assert.ok(calls().find(call => call.command === 'send').rest[0].includes(instructions), 'and the command has it')
   assert.equal(sending(), false, 'no process of the send is left')
   // A send that ended by itself says so here.
   assert.deepEqual(calls().map(call => call.command), ['session-start', 'send', 'session-delete'], 'the cancel ended the send')

@@ -505,9 +505,9 @@ importers:
       '@deepseek-ai/dsh-credentials':
         specifier: 'catalog:'
         version: 0.3.0-rc.4(@deepseek-ai/cordis@4.2.1)(@deepseek-ai/dsh-launch-environment@0.3.0-rc.4(@deepseek-ai/cordis@4.2.1))
-      '@system/runtime':
+      '@system/api':
         specifier: workspace:*
-        version: link:../runtime
+        version: link:../api
       '@system/work':
         specifier: workspace:*
         version: link:../work

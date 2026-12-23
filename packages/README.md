@@ -65,8 +65,7 @@ name with a path only that entry. The general rule of dependency direction is in
 | --- | --- | --- |
 | 0. Contracts and libraries | `api`, `git`, `artifacts` | Nothing of System |
 | 1. The authority | `work` | `api`, `git`, `artifacts` |
-| 2. Implementations of its ports | `runtime`, `verification` | `work` for the port they implement; `api`, `git`, `artifacts` |
-| 2. The same, over a website | `website` | `work` for the port it implements; `api`, `git`, `artifacts`; the pure shared `runtime/prompt` |
+| 2. Implementations of its ports | `runtime`, `verification`, `website` | `work` for the port they implement; `api`, `git`, `artifacts` |
 | 2. Declared submission | `schedule` | `work` for admission and status; `api`, `git`, `artifacts` |
 | 3. The composition root | `host` | `work`, `api`, `git`, `artifacts`; it names the rows of layer 2 in the Profile and imports none of their code |
 | Clients, outside the Host | `mcp`, `cli`, `reports` | `api`; they reach a Host through its socket |
@@ -91,7 +90,7 @@ stored, as a schema that is checked at run time.
 | --- | --- | --- |
 | `api` | The operations a client may ask, their parameters, results and error codes | `operations` in `api/src/index.ts`: a zod schema per operation, checked on the way in and on the way out |
 | `artifacts` | `ctx.artifacts` (`Artifacts`): `putText`, `get`, `readText` | `artifacts/src/index.ts`; the stored record is a zod schema |
-| `work` | `ctx.work` (`WorkService`) for the Host; `Worker` and `Checker` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema |
+| `work` | `ctx.work` (`WorkService`) for the Host; `Worker` and `Checker` for the rows that carry out a step; the stored Work record | `work/src/ports.ts`; the events of a record are zod schemas in `work/src/record.ts`; the row's config is a zod schema; `textStepContent` (the lines of a text step's prompt, shared by the `runtime` and `website` prompts) is in `work/src/step-text.ts`, exported as `@system/work/step-text` |
 | `runtime` | The `claude-code` and `codex` rows and their config; it implements `Worker` | `ClaudeCodeConfig`, `CodexConfig` and the [README](runtime/README.md#the-row) |
 | `verification` | The `checks` row and its config implement `Checker`; `verifiers` has no config and registers the citation and engineering `Worker`s | `ChecksConfig` and the [README](verification/README.md#checks-config) |
 | `website` | The five website rows and their config; it implements `Worker` | `GeminiConfig`, `ChatgptConfig`, `DeepseekConfig`, `KimiConfig`, `MuseConfig` and the [README](website/README.md#the-rows) |
