@@ -901,15 +901,18 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   assert.match(broken.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'the repository around it is not captured')
   clean('a worktree that cannot be captured is removed')
 
-  const outside = join(scratch(t), 'outside')
-  const linked = await settle('w.implement.7', ({ dir }) => {
-    renameSync(dir, outside)
-    symlinkSync(outside, dir)
-  })
-  assert.equal(linked.change, undefined)
-  assert.match(linked.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'a link out of the directory of the Attempt is not followed')
-  assert.deepEqual([existsSync(join(outside, 'turn')), existsSync(join(outside, 'work', 'half.txt'))], [true, true], 'nor is a file removed through it')
-  clean('the link itself is removed')
+  for (const [attempt, part] of [['w.implement.7', 'dir'], ['w.implement.8', 'worktree']] as const) {
+    const outside = join(scratch(t), 'outside')
+    const linked = await settle(attempt, (left) => {
+      renameSync(left[part], outside)
+      symlinkSync(outside, left[part])
+    })
+    assert.equal(linked.change, undefined)
+    assert.match(linked.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'a link out of the directory of the Attempt is not followed')
+    const files = part === 'dir' ? ['turn', 'work/half.txt'] : ['half.txt']
+    assert.deepEqual(files.filter((file) => !existsSync(join(outside, file))), [], 'nor is a file removed through it')
+    clean('the link itself is removed')
+  }
 
   // The files are checked out one by one: a tree of half of them would read as a change that deletes the others.
   const half = await makeRequest(repo, { attempt: 'w.implement.4' })

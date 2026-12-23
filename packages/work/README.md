@@ -125,7 +125,8 @@ earlier Attempt that kept a change, whatever its provider, and from the Work's
 base when none did. The kept commit goes to the Runtime as `kept` beside the
 unchanged `base`, and the result is one commit on that base, whoever wrote which
 part. Every one of these Attempts counts its login as a writer of the change, so none
-of them [reviews it](#review); only one that undid all the files, and so left the base, does not. `work.show` names the commit as `startedFrom` on the
+of them [reviews it](#review), except one whose recorded change is the base itself.
+`work.show` names the commit as `startedFrom` on the
 Attempt that was given it, read off the earlier Attempts and not stored. When that
 commit can no longer be checked out, the
 [Runtime](../runtime/README.md#the-attempt) starts from the base instead: the record
