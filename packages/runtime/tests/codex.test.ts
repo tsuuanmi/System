@@ -196,6 +196,13 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   }
   const account = { ref: 'codex/1', home }
   assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
+  const standing = { ...account, capabilities: ['review.finding'], standby: ['develop.implement'] }
+  const [stand, plain] = codexWorkers({ accounts: [standing, { ref: 'codex/2', home }] }, { subprocess })
+  assert.deepEqual([stand!.capabilities, stand!.standby], [['review.finding'], ['develop.implement']])
+  assert.equal(Object.hasOwn(plain!, 'standby'), false)
+  assert.throws(() => codexWorkers({ accounts: [{ ...standing, capabilities: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
+  assert.throws(() => codexWorkers({ accounts: [{ ...account, standby: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
+  assert.throws(() => codexWorkers({ accounts: [{ ...standing, standby: [] }] }, { subprocess }), /standby/)
   const { run, seen } = await setup(t, { sandbox: true, allowWrite: ['/store'], commandHome: alias })
   await run({ mode: 'noop' })
   assert.equal(seen().argv[seen().argv.indexOf('-s') + 1], 'workspace-write')
