@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { tmpdir, userInfo } from 'node:os'
 import { join, resolve } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { launcherText } from '../src/release.ts'
@@ -38,7 +38,9 @@ function machine(t: TestContext, { node = true } = {}) {
     chmodSync(join(bin, name), 0o755)
   }
   standIn('systemctl', `case "$*" in --version) echo 'systemd 245 (245.4)' ;; '--user show-environment') ;; *) exec '${fixtures}/systemctl' "$@" ;; esac`)
-  for (const name of ['systemd-analyze', 'loginctl', 'sudo', 'bwrap']) standIn(name)
+  for (const name of ['systemd-analyze', 'sudo', 'bwrap']) standIn(name)
+  // Grants linger, and says so when asked.
+  standIn('loginctl', `[ "$1" != show-user ] || echo yes`)
   // Delivers these bytes in place of the file asked for.
   standIn('curl', 'while [ $# -gt 0 ]; do [ "$1" = -o ] && echo "other bytes" > "$2"; shift; done')
   const src = resolve(import.meta.dirname, '..', 'src')
@@ -87,6 +89,10 @@ const tree = (dir: string): string[] =>
     return [`${path} ${stat.isSymbolicLink() ? readlinkSync(path) : readFileSync(path, 'utf8')}`]
   })
 
+/** What the script says, and the command it names, while the user's linger is off. */
+const stops = `The Host stops when you log out until this has been run: sudo loginctl enable-linger ${userInfo().username}\n`
+const asked = /this needs these commands/
+
 const unitFile = (m: Machine) => join(m.user, '.config', 'systemd', 'user', 'system-host.service')
 const current = (m: Machine) => readlinkSync(join(m.home, 'current'))
 const installs = (m: Machine) => readFileSync(join(m.home, 'corepack.log'), 'utf8').trim().split('\n').map((line) => JSON.parse(line))
@@ -106,6 +112,8 @@ test('one command installs a serving Host; run again it downloads, updates and r
   assert.deepEqual(clone.args, ['pnpm', 'install', '--frozen-lockfile', '--prod'])
   assert.equal(release.cwd, join(m.home, 'releases', m.first))
   assert.equal(existsSync(clone.cwd), false, 'the temporary clone is removed')
+  assert.doesNotMatch(run.stderr, asked)
+  assert.doesNotMatch(run.stdout, /log out/)
 
   writeFileSync(unitFile(m), `${unit}# the person's line\n`)
   const served = readFileSync(join(m.home, 'host.pid'), 'utf8')
@@ -115,6 +123,8 @@ test('one command installs a serving Host; run again it downloads, updates and r
   writeFileSync(join(m.home, 'bin', 'system'), launcherText(m.home, process.execPath))
   const again = await install(m)
   assert.equal(again.status, 0, again.stderr)
+  assert.doesNotMatch(again.stderr, asked)
+  assert.doesNotMatch(again.stdout, /log out/)
   assert.doesNotMatch(m.called(), /^curl/m)
   assert.equal(existsSync(join(m.home, 'node')), false)
   assert.equal(current(m), `releases/${m.first}`)
@@ -131,6 +141,15 @@ test('one command installs a serving Host; run again it downloads, updates and r
   assert.match(stopped.stderr, /does not answer[^]*systemctl --user enable --now system-host[^]*moved to another machine/)
   assert.doesNotMatch(m.called().slice(before), /systemctl .*(enable|start|daemon-reload)|^loginctl/m)
   assert.equal(readFileSync(join(m.home, 'host.pid'), 'utf8'), served)
+
+  // systemd is still starting it, as just after a login: it answers only after the script has asked. Linger is off.
+  m.standIn('systemctl', `case "$*" in --version) echo 'systemd 245 (245.4)' ;; '--user show-environment') ;; '--user is-active'*) exec '${fixtures}/systemctl' --user enable --now system-host ;; *) exec '${fixtures}/systemctl' "$@" ;; esac`)
+  m.standIn('loginctl', `[ "$1" != show-user ] || echo no`)
+  const starting = await install(m)
+  assert.equal(starting.status, 0, starting.stderr)
+  assert.ok(starting.stdout.includes(stops), starting.stdout)
+  assert.doesNotMatch(starting.stderr, asked)
+  assert.doesNotMatch(m.called(), /^sudo/m)
 })
 
 test('a run after one that ended between the release and the unit finishes without a second update', { timeout: 300_000 }, async (t) => {
@@ -197,6 +216,16 @@ test('without a terminal the sudo commands are printed and not run', async (t) =
   assert.equal(missing.status, 1, missing.stderr)
   assert.ok(missing.stderr.includes('  sudo apt-get update\n  sudo apt-get install -y git bubblewrap\n'), missing.stderr)
   assert.doesNotMatch(bare.called(), /^(sudo|apt-get)/m)
+
+  // A refused linger is the one command whose answer may be no: the install goes on.
+  const refused = machine(t)
+  refused.standIn('loginctl', 'case "$*" in *enable-linger*) echo "Could not enable linger: Access denied" >&2; exit 1 ;; *) echo no ;; esac')
+  const lingering = await install(refused)
+  assert.equal(lingering.status, 0, lingering.stderr)
+  assert.ok(lingering.stderr.includes(`  sudo loginctl enable-linger ${userInfo().username}\n`), lingering.stderr)
+  assert.doesNotMatch(refused.called(), /^sudo/m)
+  const [before] = lingering.stdout.split('What is left for you')
+  assert.ok(before!.includes(stops), lingering.stdout)
 })
 
 test('a script cut before its last line changes and calls nothing', async (t) => {

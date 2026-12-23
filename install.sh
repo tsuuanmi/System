@@ -45,7 +45,8 @@ check_machine() {
 }
 
 # Run the commands given, which need sudo, only after a y from the terminal. Standard input is the script itself.
-as_root() {
+# Returns 1 on any other answer and without a terminal, and 2 when a command fails.
+ask_root() {
   local command answer=''
   say "this needs these commands:"
   printf '  %s\n' "$@" >&2
@@ -53,8 +54,16 @@ as_root() {
     printf 'Run them now? [y/N] ' >/dev/tty
     read -r answer </dev/tty || true
   fi
-  [[ $answer == [yY] ]] || die "run them, and then this command again."
-  for command in "$@"; do eval "$command" </dev/tty || die "this failed: $command"; done
+  [[ $answer == [yY] ]] || return 1
+  for command in "$@"; do eval "$command" </dev/tty || { say "this failed: $command"; return 2; }; done
+}
+
+# The same for commands the install cannot go on without.
+as_root() {
+  local status=0
+  ask_root "$@" || status=$?
+  [[ $status != 1 ]] || die "run them, and then this command again."
+  [[ $status == 0 ]] || exit 1
 }
 
 namespace_works() {
@@ -125,15 +134,19 @@ host_answers() { timeout 10 "$HOME_DIR/bin/system" host status >/dev/null 2>&1 <
 # Step 7: the service. A unit file that is there means enable, start and reload nothing: its Host may have been stopped
 # on purpose. Else linger, then the unit file, written last so that a run cut short before it is finished by the next.
 start_unit() {
-  local unit=$HOME/.config/systemd/user/system-host.service path=$PATH
-  LINGER_REFUSED=''
+  local unit=$HOME/.config/systemd/user/system-host.service path=$PATH user
+  user=$(id -un)
+  LINGER_OFF=''
   if [[ -e $unit || -L $unit ]]; then
     say "$unit is there; it is left as it is, and nothing is enabled or started."
-    host_answers || die "the Host does not answer. To start it: systemctl --user enable --now system-host
+    # An active unit whose Host does not answer yet is still starting: await_host waits for it.
+    host_answers || systemctl --user is-active --quiet system-host || die "the Host does not answer. To start it: systemctl --user enable --now system-host
 Do not run that if the Host was moved to another machine: two Hosts would then run on copies of one store."
+    [[ $(loginctl show-user "$user" --property=Linger --value </dev/null) == yes ]] || LINGER_OFF=$user
     return
   fi
-  loginctl --no-ask-password enable-linger "$(id -un)" </dev/null || LINGER_REFUSED=1
+  # Without linger systemd stops the Host at logout. The install goes on without it.
+  loginctl --no-ask-password enable-linger "$user" </dev/null || ask_root "sudo loginctl enable-linger $user" || LINGER_OFF=$user
   [[ :$path: == *":$HOME/.local/bin:"* ]] || path=$path:$HOME/.local/bin
   mkdir -p "${unit%/*}"
   TEMPORARY+=("$unit.$$")
@@ -162,6 +175,7 @@ list_what_is_left() {
   zone=$(readlink -f /etc/localtime || true)
   [[ $zone != */zoneinfo/* ]] || zone="${zone#*/zoneinfo/}, "
   [[ $zone != /* ]] || zone=''
+  [[ -z $LINGER_OFF ]] || printf '\nThe Host stops when you log out until this has been run: sudo loginctl enable-linger %s\n' "$LINGER_OFF"
   printf '\nThe Host is serving. What is left for you:\n'
   if PATH=$GIVEN_PATH command -v claude >/dev/null; then printf -- '- Sign in to Claude Code, if you have not: claude\n'
   else printf -- '- Install Claude Code (https://code.claude.com/docs/en/setup) and sign in: claude\n'; fi
@@ -173,7 +187,6 @@ list_what_is_left() {
   printf -- '- Back up every day: %s#back-up-every-day\n' "$SETUP"
   [[ :$GIVEN_PATH: == *":$HOME/.local/bin:"* ]] ||
     printf -- '- Put ~/.local/bin on your PATH: export PATH="$HOME/.local/bin:$PATH" in your shell profile\n'
-  [[ -z $LINGER_REFUSED ]] || printf -- '- Let the Host run without a login: sudo loginctl enable-linger %s\n' "$(id -un)"
   printf -- '- Schedules are read in the time zone of this machine: %s%s\n' "$zone" "$(date '+%Z, UTC%z')"
 }
 
