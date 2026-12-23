@@ -39,19 +39,26 @@ no implementation was copied. The package has no install script.
 ### Citation Workers
 
 The three Workers use runtime `citations`, offer all three `tier.*` capabilities and report no
-usage, model or quota. Instructions do not select their behaviour. `note` and `gate` read exactly one
-text from `inputs`, and return it unchanged followed by their result block.
+usage, model or quota. Instructions do not select their behaviour. `note` and `gate` check the first
+text of `inputs`, and return it unchanged followed by their result block. `gate` reads no other text;
+the others `note` reads are texts of the same Work with their own result blocks.
 
 - `citations.note` always succeeds after a completed check, even with a `fail` Verdict. `research`
-  runs it after each lane's `report`, so its synthesis reads each lane's report and check together.
+  runs it after each lane's `report`, so its synthesis reads each lane's report and check together,
+  and as its last step, on the text `citations.quote` wrote: a page that answers differently than it
+  did for the checks of the reports is told to the reader and does not fail the Work. That step also
+  reads the checked reports. When they list as found, at the same address, every passage that is now
+  not found or not opened, the block says so in one line.
 - `citations.gate` fails its Attempt on `fail`, naming the counts and first absent quotation with
-  its address in one line. `research` runs it after `synthesis`; a failure ends the Work.
+  its address in one line. `attest` ends with it: there an absent quotation is the answer, and ends the Work.
   Aborting either Worker cancels its Attempt and stops fetches.
 - `citations.quote` fetches nothing and uses no model. It reads two or more texts: the first is the
-  text to complete, the others carry a citation result block. In the first, a quotation line that
+  text to complete, the others carry a citation result block. The result quotes only passages those
+  blocks list as found. In the first text, a quotation line that
   holds nothing but labels (a label line) is replaced by quotations of the labelled passages; apart
-  from a statement left out, as below, every other line is returned as written. An empty quotation
-  line (`>` and nothing else) directly before or after a label line, or between two, is dropped, and
+  from what is left out, as below, every line that is no quotation is returned as written. The
+  `Source:` line of a quotation goes with it. An empty quotation
+  line (`>` and nothing else) in a quotation with other lines is dropped, and
   label lines with nothing between them but such lines form one group. A group's labels are taken in
   order: passages next to each other with the same address form one quotation (each passage as its
   checked text wrote it, one empty quotation line between passages, an empty line and one `Source:`
@@ -64,8 +71,13 @@ text from `inputs`, and return it unchanged followed by their result block.
   label's name followed by a dot and a last part (`x` for `x.report`), if exactly one is; no other
   likeness counts.
 
-  A label that is not listed as found is left out. Label lines that only blank lines part count
-  together: with one found label among them, the others just disappear. With none, the statement
+  Quotation lines with other words than labels are the text's own quotation. Its passages are read as
+  the check reads them. One with the words, normalised as for matching, and the address of a found
+  passage counts as that passage and is written as its report wrote it. Any other counts as a wrong
+  label, also when a found label stands on the same line.
+
+  A label that is not listed as found is left out. Quotations that only blank lines part count
+  together: with one found passage among them, the others just disappear. With none, the statement
   directly above gives way to one line, which says that a statement was left out and names the
   labels. The statement is all the neighbouring lines there that are not blank, list items included,
   as one label line may bear a whole list; the line takes the form of the first of them. A heading, a
@@ -74,13 +86,14 @@ text from `inputs`, and return it unchanged followed by their result block.
   give way, as at the start of the text, the line says that a passage was left out and stands in place
   of the labels. Empty quotation lines between the statement and the labels do not part them. A blank
   line is added between a "Left out" line and text directly below it that is no list item, so the two
-  do not render as one paragraph.
+  do not render as one paragraph. For a quotation of the text's own the line says that no citation
+  check found it, and repeats none of its words.
 
   A text that keeps no passage fails the step when the given blocks list any passage as found, naming
   how many and the wrong labels: it rests on nothing the checks found, as a synthesis that only
   announced its work did on a live Host (2 of 14). With no passage found, such a text succeeds.
   `research` runs it after `synthesis`, reading `synthesis` and every `reports-<n>.citations`, so the
-  synthesis never writes a quotation, and the gate checks the result.
+  last step looks up only passages that a check of the Work found.
 
 The written form is consecutive lines beginning with `>`, joined by one space; leading white
 space before `>` and `Source:` is ignored. A `Source:` line follows after at most one empty
@@ -157,6 +170,7 @@ Citation check (citations, version 5) of step <step id>, sha256 <hash>: <pass | 
 - found: [<step id>:<n>] "<first words, at most 80 characters>"
 - not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>
 - not opened: <address> (<reason>)
+The passages not found or not opened here were found by an earlier citation check of this Work.
 This check shows the words are on the page, not that the report's claim follows from them.
 ```
 

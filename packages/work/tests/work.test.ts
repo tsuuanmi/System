@@ -6,7 +6,9 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { Session } from 'node:inspector/promises'
+import type { AddressInfo } from 'node:net'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
@@ -16,6 +18,7 @@ import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, everyWork, operations, workView, type Input, type WorkView } from '@system/api'
 import { canonicalJson } from '@system/artifacts'
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
+import { citationWorkers } from '../../verification/src/index.ts'
 import { inertMentions, publicationBody, rendersMention, repositoryPaths, roundComment } from '../src/publish.ts'
 import { fold } from '../src/record.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
@@ -2722,7 +2725,8 @@ test('a stored research version 7 is read, and one stopped halfway is resumed by
   t.after(async () => { await ctx.fiber.dispose(); await start() })
   behave.worker = async (request, ref) => ref === 'pages-c/1' ? { status: 'failed', reason: 'out of quota', unavailable: 'quota' } : { status: 'succeeded', text: `Text of ${request.step}` }
   for (const ref of ['pages-d/1', 'pages-a/2', 'pages-b/1', 'pages-c/1']) registerWorker(ref, ['research.investigate'])
-  registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate'])
+  registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.quote'])
+  registerWorker('gate/1', ['citations.gate'])
   const read = work.show('w-v7-whole')!
   assert.deepEqual([read.status, read.workflow.version, (await ctx.get('artifacts')!.readText(read.result!))?.text], ['succeeded', 7, 'Text of citations'])
   const resumed = await finished('w-v7')
@@ -2730,6 +2734,7 @@ test('a stored research version 7 is read, and one stopped halfway is resumed by
   assert.match(resumed.reason!, /the pool reports went on without pages-c/)
   assert.deepEqual(resumed.steps.filter(step => step.id.endsWith('.report')).map(step => step.attempts.map(one => one.worker)), [['pages-a/1'], ['pages-b/1'], ['pages-c/1']])
   assert.deepEqual(seen.worker.find(request => request.step === 'synthesis')!.inputs?.map(one => one.step), ['pages-a.citations', 'pages-b.citations'])
+  assert.deepEqual(resumed.steps.at(-1)!.attempts.map(one => one.worker), ['gate/1'], 'its last step is the gate it pinned')
 })
 
 test('research asks by default one report for each provider at once, each from another provider, before synthesizing checked texts', async t => {
@@ -2761,16 +2766,16 @@ test('research asks by default one report for each provider at once, each from a
   const receipt = await work.submit({ workflow: 'research', task: question })
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
-  assert.equal(done.workflow.version, 9)
+  assert.equal(done.workflow.version, 10)
   assert.equal(most, 3, 'the three reports run at once')
   const lanes = ['reports-1', 'reports-2', 'reports-3']
   assert.deepEqual(new Set(dispatched.slice(0, 3).map(([step]) => step)), new Set(lanes.map(lane => `${lane}.report`)))
-  assert.deepEqual(dispatched.slice(-3), [['synthesis', ['research.synthesis']], ['quotations', ['citations.quote']], ['citations', ['citations.gate']]])
+  assert.deepEqual(dispatched.slice(-3), [['synthesis', ['research.synthesis']], ['quotations', ['citations.quote']], ['citations', ['citations.note']]])
   const writers = lanes.map(lane => done.steps.find(step => step.id === `${lane}.report`)!.attempts[0]!.worker!)
   assert.deepEqual(writers.map(ref => ref.split('/')[0]).sort(), ['pages-a', 'pages-b', 'pages-c'])
   assert.deepEqual(seen.worker.find(request => request.step === 'synthesis')!.inputs?.map(({ step, text }) => ({ step, text })), lanes.map((lane, index) => ({ step: `${writers[index]}.citations`, text: `Text of ${lane}.citations` })))
   assert.deepEqual(seen.worker.find(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', ...writers.map(ref => `${ref}.citations`)])
-  assert.deepEqual(seen.worker.find(request => request.step === 'citations')!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'quotations', text: 'Text of quotations' }])
+  assert.deepEqual(seen.worker.find(request => request.step === 'citations')!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'quotations', text: 'Text of quotations' }, ...lanes.map((lane, index) => ({ step: `${writers[index]}.citations`, text: `Text of ${lane}.citations` }))])
 
   // A lane that fails, or has no Worker left, drops out of the pool: the pool goes on while two reports can still come.
   behave.worker = async (request, ref) => {
@@ -2801,6 +2806,35 @@ test('research asks by default one report for each provider at once, each from a
   assert.deepEqual(seen.worker[1]!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'attest', text: 'Text of attest' }])
 })
 
+test('a research keeps its report when a page no longer holds a passage at the last look, where an attest fails', async t => {
+  await ctx.fiber.dispose()
+  await start(3)
+  let page = 'Prices fell in May. Sales rose in June.'
+  const server = createServer((_request, response) => { response.setHeader('content-type', 'text/plain'); response.end(page) })
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const address = `http://page.test:${(server.address() as AddressInfo).port}/`
+  const quote = (words: string) => `> ${words}\n\nSource: ${address}`
+  const removers = citationWorkers(async () => '127.0.0.1').map(worker => work.registerWorker(worker))
+  for (const ref of ['a/1', 'b/1']) removers.push(registerWorker(ref, ['research.investigate', 'research.synthesis']))
+  t.after(() => removers.forEach(remove => remove()))
+  behave.worker = async request => {
+    if (request.step !== 'synthesis') return { status: 'succeeded', text: `${quote('Prices fell in May.')}\n\n${quote('Sales rose in June.')}` }
+    page = 'Prices fell in May. Another offer.'
+    const lane = request.inputs![0]!.step.replace('citations', 'report')
+    return { status: 'succeeded', text: `Prices fell.\n> [${lane}:1]\n\nSales rose.\n> [${lane}:2]\n\nCosts doubled.\n${quote('Costs doubled in July.')}\n\nThe end.` }
+  }
+  const done = await finished((await work.submit({ workflow: 'research', task: { title: 'Prices', goal: 'Prices', decides: 'A course', evidence: 'Pages' } })).work)
+  assert.equal(done.status, 'succeeded', done.reason)
+  const text = (await ctx.get('artifacts')!.readText(done.result!))!.text
+  const report = `Prices fell.\n\n${quote('Prices fell in May.')}\n\nSales rose.\n\n${quote('Sales rose in June.')}\n\nLeft out: a statement, as it rests on a quotation no citation check found.\n\nThe end.`
+  assert.equal(text.slice(0, text.indexOf('\n\n---\n')), report)
+  assert.ok(text.includes(`- not found: [quotations:2] "Sales rose in June." at ${address}\nThe passages not found or not opened here were found by an earlier citation check of this Work.\n`), text)
+
+  const attested = await finished((await work.submit({ workflow: 'attest', task: { title: 'Prices', report: 'Sales rose.' } })).work)
+  assert.equal(attested.status, 'failed')
+  assert.match(attested.reason!, /First not found: \[attest:2\] "Sales rose in June\."/)
+})
 
 test('investigate requires an approved repository and decision evidence, while other text Workflows refuse repository inputs', async t => {
   const remove = registerWorker('checkout/1', ['investigate.report'])

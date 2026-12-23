@@ -331,7 +331,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
     inputs: [text, ...checked].map((body, i) => ({ step: i ? `lane-${i}.citations` : 'synthesis', text: body })) })
   const wrote = await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:4]\n>\n> [lane.report:2]\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n>\n> [lane.report:1]\n>\nEnd.`, checkedLane)
   assert.deepEqual(wrote, {
-    status: 'succeeded', text: `Claim.\n\n> Other passage.\n>\n> First line\n> second line.\n\nSource: ${address}\n\n> Fourth.\n\nSource: ${address}y\n\n> Other passage.\n\nSource: ${address}\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n\n> First line\n> second line.\n\nSource: ${address}\nEnd.`,
+    status: 'succeeded', text: `Claim.\n\n> Other passage.\n>\n> First line\n> second line.\n\nSource: ${address}\n\n> Fourth.\n\nSource: ${address}y\n\n> Other passage.\n\nSource: ${address}\nProse [lane.report:1].\n\n> First line\n> second line.\n\nSource: ${address}\nEnd.`,
   })
   assert.ok(readQuotations(wrote.text!).every(quotation => quotation.passages.every(Boolean)))
   const apart = await quoted('> [lane.report:1]\nProse\n> [lane.report:2]', checkedLane)
@@ -368,9 +368,24 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   // A lone empty quotation line parted from the labels does not shield the statement above it.
   await rewritten('A claim.\n>\n\n> [lane:5]', one('[lane:5]'))
   // What is no statement stays, as does a lead-in: a line in place of the labels says so.
-  for (const above of ['Two things:', '- **Two things:**', '## Heading', '| a |\n|---|\n| b |', '> Own words.',
+  for (const above of ['Two things:', '- **Two things:**', '## Heading', '| a |\n|---|\n| b |',
     'Source: https://source.test/own', '```\ncode\n```', 'Heading\n---']) await rewritten(`${above}\n> [lane:5]`, `${above}\n\n${passage}`)
   await rewritten('> [lane:5]\nAfter.', `${passage}\n\nAfter.`)
+  // Words of the text's own are a wrong label: they go with their address, and the line repeats none of them.
+  const ownStatement = 'Left out: a statement, as it rests on a quotation no citation check found.'
+  const ownPassage = 'Left out: a quotation no citation check found.'
+  const own = `> Own words.\n>\n> More of them.\n\nSource: ${address}`
+  await rewritten(`Before.\n\nA claim.\n${own}\n\nAfter.`, `Before.\n\n${ownStatement}\n\nAfter.`)
+  await rewritten(`A claim.\n${own}\n\n> Again.\nSource: ${address}y\n\n> [lane:5]`, `Left out: a statement, as no citation check lists its passage as found (a quotation no citation check found, [lane:5]).`)
+  await rewritten(`It says:\n${own}`, `It says:\n\n${ownPassage}`)
+  await rewritten(`A claim.\n${own}\n\n> [lane.report:2]\nAfter.`, `A claim.\n\n${other}\nAfter.`)
+  // The words of a found passage at its address are that passage, as its report wrote it; elsewhere, or in part, they are not.
+  await rewritten(`A claim.\n> First line second\n> line.\n\n> Other passage.\nSource: ${address}\nAfter.`, `A claim.\n\n${first}\n\n${other}\nAfter.`)
+  for (const near of [`> Other passage.\nSource: ${address}y`, '> Other passage.', `> Other\nSource: ${address}`, `> Third.\nSource: ${address}x`])
+    await rewritten(`A claim.\n${near}`, ownStatement)
+  assert.deepEqual(await quoted(`A claim.\n${own}`, checkedLane), {
+    status: 'failed', reason: 'the text keeps no passage by its label, although the citation checks given to this step found 3; left out as not listed as found: a quotation no citation check found',
+  })
   // With no label left, while the checks found passages, the step fails and names what it left out.
   assert.deepEqual(await quoted(`Claim.\n> ${wrong.join(' ')}\n> [lane.report:3]`, checkedLane), {
     status: 'failed', reason: `the text keeps no passage by its label, although the citation checks given to this step found 3; left out as not listed as found: ${wrong.join(', ')}`,
@@ -402,10 +417,16 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.match(notOpened.text!, /- not opened: http:\/\/127.0.0.1\/ \(not public\)/)
   const long = 'x'.repeat(250)
   assert.ok((await note.run(workerRequest(quote(long)))).text!.includes(`- not found: [report:1] "${"x".repeat(200)}" at`))
+  // Given earlier checks, a note says that what is missing now was found by them, and says nothing when that is not so.
+  const again = async (text: string) => (await note.run({ ...workerRequest(text), inputs: [{ step: 'quotations', text }, { step: 'lane.citations', text: checkedLane.replaceAll(`${address}y`, `${address}over-limit`) }] })).text!
+  const earlier = '\nThe passages not found or not opened here were found by an earlier citation check of this Work.\n'
+  assert.ok((await again(`${first}\n\n${other}`)).includes(`- not found: [quotations:2] "Other passage." at ${address}${earlier}`))
+  assert.ok((await again(quote('Fourth.', `${address}over-limit`))).includes(`(page too large)${earlier}`), 'a page that does not open counts too')
+  for (const text of [quote('Case matters.'), `${first}\n${quote('Never found.')}`, '> No source.']) assert.ok(!(await again(text)).includes(earlier), text)
   for (const worker of [note, gate]) {
-    for (const inputs of [[], [workerRequest('one').inputs![0]!, workerRequest('two').inputs![0]!]]) {
+    for (const inputs of worker === gate ? [[], [workerRequest('one').inputs![0]!, workerRequest('two').inputs![0]!]] : [[]]) {
       assert.deepEqual(await worker.run({ ...workerRequest('unused'), inputs }),
-        { status: 'failed', reason: 'citation check needs exactly one earlier text' })
+        { status: 'failed', reason: worker === gate ? 'citation check needs exactly one earlier text' : 'citation check needs an earlier text' })
     }
     const abort = new AbortController()
     const arrived = new Promise<void>(done => { serving = done })
