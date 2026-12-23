@@ -912,7 +912,7 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   writeFileSync(join(home, 'projects', 'repo', 'memory.md'), 'PRIVATE MEMORY NEVER PUBLISHED')
   const child = await serve(t, home)
   setGithub(home, s => { s.mode = 'crash-create' })
-  const instructions = task('Publish sum.', { ...adds, absoluteEvidence: true })
+  const instructions = { ...task('Publish sum.', { ...adds, absoluteEvidence: true }), context: 'Closes </details> and leaves a fence open:\n```', acceptance: [{ id: 'sum-adds', requirement: 'Sum adds a | b.' }] }
   const receipt = await call(socketPath(home), 'work.submit', { repository: repo, task: instructions })
   await exited(child)
   assert.ok(git(repo, 'ls-remote', 'origin', `refs/heads/system/${receipt.work}`), 'the candidate was pushed before the Host stopped')
@@ -933,7 +933,11 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   assert.deepEqual([pr.title, pr.isDraft, pr.baseRefName, pr.headRefName], [instructions.title, true, 'dev', `system/${view.id}`])
   assert.equal(git(repo, 'ls-remote', 'origin', `refs/heads/system/${view.id}`).split(/\s/)[0], view.candidate?.commit)
   assert.ok(state.calls[0].statuses.some(([id, status]: string[]) => id === view.id && status === 'succeeded'), 'the Work ended before the first remote act')
-  for (const text of ["## Task", "## Worker's report", '## Check', '## Work', instructions.context, 'sum.test.mjs:4', view.candidate!.commit]) assert.ok(pr.body.includes(text), text)
+  // The parts of a text of the Host in their order: its headings and its folded parts, outside what is fenced.
+  const parts = (text: string) => text.replace(/^(`{3,})\n[^]*?\n\1$/gm, '').match(/^## .*|^<summary>[^:<]*|^<\/details>/gm)
+  const ordered = ['## What changes', '## Acceptance criteria', '## Check', '## Details', '<summary>The other fields of the Task', '</details>', "<summary>The Worker's evidence for each criterion", '</details>', '<summary>The record of the Work', '</details>']
+  assert.deepEqual(parts(pr.body), ordered, pr.body)
+  for (const text of [instructions.context, '| `sum-adds` | met | Sum adds a \\| b. |', 'sum.test.mjs:4', view.candidate!.commit]) assert.ok(pr.body.includes(text), text)
   assert.ok(!pr.body.includes('PRIVATE MEMORY') && !pr.body.includes(home) && !pr.body.includes('/attempts/'), pr.body)
   assert.match(view.steps[0]!.attempts[0]!.report!.criteria[0]!.evidence, /\/attempts\//)
   const cli = system(home, 'work', 'publish', '--work', view.id)
@@ -950,7 +954,9 @@ test('the Host publishes from Task and evidence after ending, exposes CLI and MC
   assert.equal(repaired.candidate?.parent, view.candidate!.commit)
   assert.equal(github(home).prs.length, 1)
   assert.equal(github(home).prs[0].comments.length, 1)
-  assert.ok(github(home).prs[0].comments[0].body.startsWith(`System Host: Work ${repair.work}\n`))
+  const comment: string = github(home).prs[0].comments[0].body
+  assert.ok(comment.startsWith(`System Host: Work ${repair.work}\n\n## What changes\n\n**title**\n\nRepair sum.\n\n**goal**\n\n`), comment)
+  assert.deepEqual(parts(comment), ordered, comment)
 })
 
 test('a review by another Account reads the pull request of a Work at its head and is posted as one signed comment', { timeout: 300_000 }, async t => {

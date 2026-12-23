@@ -346,19 +346,23 @@ For a workspace with a [pull request destination](setup.md#add-a-project), the
 Host records the finished Work and its branch, then pushes the candidate that
 passed its Check and opens a draft pull request to the configured base
 ([ADR-0010](../decisions/ADR-0010-task-and-pull-request.md)). It uses the Task's
-title. The Markdown body starts with `System Host: Work <id>` and has Task,
-Worker's report, Check and Work sections. The Task's paragraphs, lists and
-criterion IDs follow the Workflow's declared order, unchanged; its title is
-already the pull request title and is the first field in a repair comment.
+title. The Markdown body starts with `System Host: Work <id>`, then says under
+What changes the Task's goal and the Worker's summary, which is its own statement
+and not a Verdict; under Acceptance criteria each criterion with the status the Worker
+reported; and under Check the Verdict, commit and minutes. Details holds the rest,
+folded: the other fields of the Task, the Worker's evidence for each criterion, and the
+record of the Work with the Check's command and output hashes, the Workflow, tier,
+base commit, and each Attempt's Worker and usage. A part with nothing in it is left out.
+A repair comment has the same order, with its Task's title first.
+
 Worker statements are inert fenced text: mentions, issue references and markup
-cannot act on GitHub. Only Worker statements have paths mapped to repository
+cannot act on GitHub. A Task field that could reach past its place is fenced too.
+Only Worker statements have paths mapped to repository
 paths or redacted for other absolute paths; a path under the home or the temporary
 directory is redacted wherever it stands, and so is one in the title. Memory is excluded:
 a line of it that a Worker's statement quotes verbatim (at least 20 characters) is posted
-as `[line of the Memory]`; a paraphrase is not caught. The Check gives
-its name, Verdict, commit, command and seconds; Work gives the ID, Workflow and
-version, tier, base commit, and each Attempt's Worker and usage in tokens,
-minutes and cost when supplied.
+as `[line of the Memory]`; a paraphrase is not caught. The exact form is in the
+[package's README](../../packages/work/README.md).
 
 1. Reopen with `system work show --work <id>`. Read the Work's result and the
    `publication` attempts separately. Its number and URL are recorded; its

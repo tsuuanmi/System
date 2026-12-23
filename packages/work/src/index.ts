@@ -1337,7 +1337,10 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         const prompts = await Promise.all(view.steps.flatMap(step => step.attempts).map(async attempt => attempt.prompt ? (await artifacts.readText(attempt.prompt))?.text ?? '' : ''))
         const structured = JSON.parse(task.text) as Task
         const memory = admitted.memory === undefined ? undefined : (await artifacts.readText(admitted.memory))?.text
-        const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced, memory), repositoryPaths(String(structured.title), prompts, admitted.repository), await publicationGuard([...workers, ...retired]))
+        const guard = await publicationGuard([...workers, ...retired])
+        // The body holds a requirement in the form of a table cell, where a value may be written another way.
+        for (const { requirement } of taskCriteria(structured, admitted.workflow.task ?? {})) guard(requirement, 'the Task')
+        const result = await publishCandidate(work, target, fieldsFenced => publicationBody(work, structured, prompts, fieldsFenced, memory), repositoryPaths(String(structured.title), prompts, admitted.repository), guard)
         outcome = { type: 'published', at: now(), ...result, repository: target }
       } catch (error) {
         outcome = { type: 'published', at: now(), outcome: 'failed', reason: message(error) }

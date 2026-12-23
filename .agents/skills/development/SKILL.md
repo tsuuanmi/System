@@ -68,7 +68,9 @@ the [`docs`](../docs/SKILL.md) skill.
 
 Run [`verify`](../verify/SKILL.md) on each claim you are about to make. In a Work,
 report and do not push or open a pull request. A session outside a Work pushes and
-opens one pull request to `dev`. The body and the report say which behaviours
+opens one pull request to `dev`. Its body has the headings of the
+[template](../../../.github/pull_request_template.md): What changes, Why, How it was
+checked, and To look at. How it was checked and the report say which behaviours
 you saw fail first, which you did not, and which tests you ran
 ([Your report](../../../AGENTS.md#work-in-the-workspace)). Merging is the
 Coordinator's ([From a Work to `dev`](../../../docs/operations/work-and-clients.md#from-a-work-to-dev)).
