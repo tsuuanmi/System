@@ -19,6 +19,7 @@ import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, request, socketPath } from '@system/api/socket'
 import { acquireLock, defaultPlatform } from '../src/lock.ts'
+import { prepareScratch } from '../src/scratch.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
@@ -582,6 +583,26 @@ test('host scratch serves only the Accounts named, on a home and a repository of
 
   assert.equal(readFileSync(join(home, 'accounts', 'claude-code', '2', 'login'), 'utf8'), 'kept', 'the logins are used in place')
   assert.deepEqual([existsSync(join(home, 'state.sqlite')), git(repo, 'branch', '--list', 'system/*')], [false, ''], 'the installed home and its workspace are untouched')
+})
+
+test('a scratch Host adds the installed home to what its Workers may not read, for Codex where its sandbox can hide it', async (t) => {
+  const { home } = site(t)
+  const denyRead = ['/srv/private']
+  const given = async (codex: object) => {
+    const rows = [
+      { id: 'claude-code', config: { denyRead, accounts: [{ ref: 'claude-code/2', tokenRef: 'TOKEN_2' }] } },
+      { id: 'codex', config: { denyRead, ...codex, accounts: [{ ref: 'codex/1' }] } },
+    ]
+    writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify(rows))
+    const { patches, remove } = await prepareScratch(home, resolve(import.meta.dirname, '..', 'cordis.yml'), ['claude-code/2', 'codex/1'])
+    remove()
+    return rows.map(({ id }) => (patches.findLast((patch) => patch.id === id)!.config as { denyRead: string[] }).denyRead)
+  }
+  const hidden = [...denyRead, home]
+  assert.deepEqual(await given({ sandbox: true, allowLocalSockets: true }), [hidden, hidden])
+  // The row would refuse each Attempt for an entry that it cannot hide.
+  assert.deepEqual(await given({ sandbox: true }), [hidden, denyRead])
+  assert.deepEqual(await given({ allowLocalSockets: true }), [hidden, denyRead], 'the sandbox is off')
 })
 
 test('brainstorm and research Works store their final texts and supply the earlier texts', { timeout: 300_000 }, async (t) => {
