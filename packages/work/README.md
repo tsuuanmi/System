@@ -105,10 +105,13 @@ invalid final result. Any criterion not met blocks the step, even with
 the Attempt keeps its reason followed by the IDs of criteria not met. `work.show` returns the report on the Attempt, including a blocked
 one. A failed Attempt's captured commit is returned as `change` on that Attempt,
 never as the Work's candidate: no Check, branch or pull request follows it.
-The Runtime keeps a change only after a valid final result, including blocked
-or unmet criteria; interrupted, unavailable and invalid-result Attempts keep
-nothing, and a blocked Attempt that changed nothing has no commit. A capture
-failure is kept alongside the step's failure reason.
+The Runtime keeps a change after a valid final result, including blocked
+or unmet criteria, and from a cut-off Attempt: an unavailable Worker (such as
+out of quota, signed out or overloaded) or the time limit. Cancelled and `lost`
+Attempts (the Host stopped or was killed), invalid results and other CLI failures
+keep nothing, and a failed Attempt that changed nothing has no commit. The next
+Worker of an open step starts from the Work's base, not from a kept change. A
+capture failure is kept alongside the step's failure reason.
 A Coordinator can read or reuse the commit through the
 [recovery procedure](../../docs/operations/work-and-clients.md#read-a-failed-workers-change).
 System checks presence and IDs, never the truth of evidence. Text steps
@@ -453,7 +456,7 @@ and closes with `Findings`: proposals tied to passages, or that no change is sug
 It says what it did not find, answers nothing from memory and changes nothing that lasts.
 No citation Verifier checks its file quotations.
 
-[`research.yml`](workflows/research.yml), version 8, declares the same Task and an
+[`research.yml`](workflows/research.yml), version 9, declares the same Task and an
 optional `round`. Its pool `reports` (at least two reports, preferably of different providers) has two steps
 for each lane, and three steps follow:
 
@@ -489,8 +492,9 @@ Synthesis reads the reports with citation result blocks, keeps a passage by writ
 (`[gemini-website/2.report:3]`) alone on a quotation line, only for labels a block lists as found, marks unopened
 sources unchecked and adds no claim that no report sources. It never writes the words of a quotation
 or a `Source:` line: `quotations` replaces each label by the passage as its report wrote it and its
-address, and fails a synthesis that keeps no passage while the checks found some, which asks the synthesis
-[once more](#routing). Synthesis opens with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
+address, leaves out what has no label of a found passage and says so in its place
+([which lines go](../verification/README.md#citation-workers)), and fails a synthesis that keeps no passage while the
+checks found some, which asks the synthesis [once more](#routing). Synthesis opens with the answer to `decides`, then an `Evidence:` line, and ends with `Findings`.
 Words absent from an opened page fail the final gate. The result is its text with
 its citation block. See [asking for research](../../docs/operations/work-and-clients.md#ask-for-research)
 for Account capabilities and submission of either kind.
@@ -659,9 +663,9 @@ before its rest ends. A Worker that cannot say gives no reading and stays blind.
 A Worker can end an Attempt as `unavailable`: its Account is out of quota
 (`quota`), its login is refused (`signed-out`), the step's text is longer than it can
 send (`too-long`, as the [Muse row](../website/README.md#muse) reports), or the service behind it is
-overloaded or down (`overloaded`: a server fault, a timeout, a failed connection or a client
-command that got no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
-The first three make the Account [rest](#how-long-an-account-rests), which keeps its reading. Too long
+overloaded or down (`overloaded`: a server fault, a timeout, a failed connection, or a website or client
+command that gave no answer, as its row reports them; the Claude Code Worker reports a 5xx of the Claude API). That says nothing about the Task.
+Each but the third makes the Account [rest](#how-long-an-account-rests). Too long
 changes nothing about the Worker: it takes the next step whose text fits. The step is open again and goes to the next Worker that has not tried it, and outside a pool to one
 that ended `quota` or `overloaded` [once more](#waiting-for-a-worker-to-be-back) when it is back;
 after `too-long`, to no Worker of the same [provider](#routing), because every Account of a provider has the same limit.

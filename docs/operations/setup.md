@@ -305,7 +305,7 @@ for the first one that is [back within the hour](../../packages/work/README.md#w
    `settings.reason`. Removing the last Account of the `claude-code` row puts its
    Worker back on your own login. `pnpm --silent system worker list` names each
    Worker, what it offers, its state (`headroom`, `blind` before it has been
-   asked, `over` the quota ceiling until a time, `resting` for 10 minutes, or `signed-out`) and the share
+   asked, `over` the quota ceiling until a time, `resting` or `signed-out`) and the share
    used of each quota window. `work submit --tier economy` asks for a tier; without one a Worker runs
    its `standard` model.
 
@@ -542,7 +542,9 @@ that website. Then [submit a Work](work-and-clients.md#ask-for-research).
 A Host that carries Works runs from an **install** in the Host home, not from a
 checkout. `releases/<commit>` holds one release of the code, `current` names the
 release a start runs, and only an update moves it, so a checkout can be on any
-branch without changing what the Host runs. Linux with systemd only.
+branch without changing what the Host runs. Linux with systemd only. To bring an
+existing Host's store to this machine, follow
+[Move the Host to another machine](recovery-and-releases.md#move-the-host-to-another-machine).
 
 1. **Make the install.** Run the first update from a checkout whose `origin` is
    the repository to follow. It clones `origin` into the Host home, installs the
@@ -708,7 +710,7 @@ one `current` names and the one before it, which is what `--to` goes back to
 without a new install. An update switches code only. It never reads or rewrites
 the store, so going back to a release that cannot read what a newer one wrote is
 not made safe by it ([Recovery and releases](recovery-and-releases.md)). A store with a
-`research` version 8 Work, finished or unfinished, cannot be opened by an older
+`research` Work of version 8 or later, finished or unfinished, cannot be opened by an older
 release: its pinned lanes require a release that can read them. Add a
 setting that only the newer release understands after the update, and remove it
 before going back to the older release. System's rows (`work`, `claude-code`,

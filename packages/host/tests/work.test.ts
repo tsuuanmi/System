@@ -16,7 +16,7 @@ import { test, type TestContext } from 'node:test'
 import { ApiError, everyWork, type Result } from '@system/api'
 import { readState, updateState, writeState } from '../../work/tests/fixtures/ghstate.ts'
 import { call, request, socketPath } from '@system/api/socket'
-import { acquireLock } from '../src/lock.ts'
+import { acquireLock, defaultPlatform } from '../src/lock.ts'
 import { connect } from '../../mcp/tests/support/client.ts'
 
 const launcher = resolve(import.meta.dirname, '..', 'bin', 'host.ts')
@@ -836,6 +836,8 @@ function tree(dir: string, under = ''): string[] {
     return [`${path} ${stat.mode} ${stat.nlink} ${stat.isFile() ? createHash('sha256').update(readFileSync(join(dir, path))).digest('hex') : ''}`]
   })
 }
+/** The file a backup leaves in the home it copies and in its destination: the lock of macOS is a file, that of Linux is not. */
+const backupLockFiles = defaultPlatform === 'darwin' ? ['host-backup.lock'] : []
 const backup = (home: string, ...args: string[]) => spawnSync(process.execPath, [launcher, 'backup', ...args], { env: environment(home), encoding: 'utf8', timeout: 60_000, killSignal: 'SIGKILL' })
 /** The attachment that holds the bytes of an Artifact of `text`, below a home. */
 function attachment(text: string): string {
@@ -874,7 +876,7 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   symlinkSync(join(home, 'schedules', 'watch.json'), join(home, 'projects', 'repo', 'scheduled-watch'))
   writeFileSync(join(home, 'schedules', 'watch.json'), '{"next":3}\n')
 
-  // With no Host on the home, a backup writes nothing to it at all.
+  // With no Host on the home, a backup writes nothing to it but, on macOS, its lock file.
   const host = await serve(t, home)
   assert.equal((await finished(home, (await call(socketPath(home), 'work.submit', { repository: repo, task: task('Add sum first.', adds) })).work)).status, 'succeeded')
   host.kill('SIGTERM')
@@ -882,7 +884,8 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
   const stopped = [tree(home), readdirSync(home).sort()]
   const cold = backup(home, '--to', join(dir, 'cold'))
   assert.equal(cold.status, 0, cold.stderr)
-  assert.deepEqual([tree(home), readdirSync(home).sort()], stopped)
+  const unlocked = tree(home).filter((entry) => !backupLockFiles.includes(entry.split(' ')[0]!))
+  assert.deepEqual([unlocked, readdirSync(home).sort()], [stopped[0], [...stopped[1]!, ...backupLockFiles].sort()])
 
   await serve(t, home)
   const before = tree(home).filter((entry) => !entry.startsWith('state.sqlite'))
@@ -975,7 +978,7 @@ test('a backup refuses a damaged attachment and a second run, keeps the newest n
   const third = run(2)
   const inside = backup(home, '--to', join(home, 'copies'))
   assert.deepEqual([inside.status, existsSync(join(home, 'copies'))], [1, false], inside.stderr)
-  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', second, third], 'the oldest one only is removed, and a directory the command did not make stays')
+  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', second, third, ...backupLockFiles], 'the oldest one only is removed, and a directory the command did not make stays')
   const beside = readdirSync(dir).sort()
   const around = backup(home, '--to', dir)
   assert.deepEqual([around.status, readdirSync(dir).sort()], [1, beside], around.stderr)
@@ -987,7 +990,7 @@ test('a backup refuses a damaged attachment and a second run, keeps the newest n
   const theirs = (JSON.parse(backup(other, '--to', to).stdout) as { path: string }).path.slice(to.length + 1)
   assert.notEqual(inode(theirs), inode(third))
   const last = run(1)
-  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', theirs, last])
+  assert.deepEqual(readdirSync(to).sort(), [operatorDirectory, '2000-01-01T00-00-00.000Z', theirs, last, ...backupLockFiles])
 
   const lock = await acquireLock(home, 'Host backup')
   const refused = backup(home, '--to', join(dir, 'elsewhere'))
