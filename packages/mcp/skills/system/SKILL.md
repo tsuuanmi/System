@@ -92,7 +92,8 @@ What must stay on the machine is read on the machine, and the question is asked 
 
 To ask with a `research` or `investigate` Work, in order:
 
-1. Look for an earlier result: the notes, the project's documents, `work_list`.
+1. Look for an earlier result: the notes, the project's documents, `research_list` with words of the question in
+   `text`, then `research_show`. A Host without them: `work_list`.
 2. Ask one question a Work: with several, the check does not reach the later ones once its limits are used up.
 3. Say in the Task what the answer decides, what counts as evidence, and "at most 15 quotations, those that carry
    the decision", or about that many.
@@ -219,7 +220,8 @@ acceptance.
    change reads it, breaks code to try its tests, and posts one comment. Try a new test yourself only when no
    review did. Leave the whole Check to the Host and CI; in a workspace without CI, run the Check on the join
    with the base before the merge. A later push needs a new review, unless it is only a merge of the base that git
-   made without a conflict. Once as many reviews, by as many providers, as the merge needs have read the change
+   made without a conflict and nobody edited. Once as many reviews, by as many providers, as the merge needs have
+   read the change
    whole, the `context` of the next names the last head they all covered and the earlier findings: it reads what
    changed since, not the whole again. A fault that the reviewer lists as older than the change and not made
    worse by it is work of its own; when reviews differ on that, it is an important finding.

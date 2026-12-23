@@ -77,6 +77,8 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
   let inspected = false
   let stopped = false
   let running: Promise<void> | undefined
+  /** A disabled `schedule` row mounts no service, so an edit of its config has nothing to apply to. */
+  const scheduled = ctx.get('schedule') !== undefined
 
   /** Give a row its new config through DSH, and its config before that back when DSH cannot. */
   async function reconcileRow(id: string, config: unknown) {
@@ -137,7 +139,7 @@ export function followSettings(ctx: Context, profile: string, path: string, boot
       state = { ...state, pendingRestart }
       const refused: string[] = []
       for (const [id, row] of desired) {
-        if (!appliesLive(row) || pendingRestart.includes(id)) continue
+        if (!appliesLive(row) || pendingRestart.includes(id) || (id === 'schedule' && !scheduled)) continue
         if (!unknown.has(id) && isDeepStrictEqual(applied.has(id) ? applied.get(id) : initial.get(id)!.config, row.config)) continue
         try {
           await apply(row)

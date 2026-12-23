@@ -19,7 +19,9 @@ generated from this table, so the two always offer the same operations. Built on
 | `work.wait` | No | A wait of at most 20 seconds for a Work’s ID, status and optional reason; the command line repeats calls up to its own limit. See [waiting](../../docs/operations/work-and-clients.md#wait-for-a-work). |
 | `work.publish` | Yes | Tries the publication of a finished Work again, returning the Work with its publishing outcome: the draft pull request of a candidate that passed its Check, the comment of a review, or the comment of a research Work on the pull request of its round. |
 | `work.list` | No | The Works, newest first, [in pages](#lists-in-pages): of each its ID, `status`, `title` (of its Task), `workflow` (the ID of its Workflow), `project` when it has one, `repository` when it changes one, `admittedAt`, and the `reason` of one that ended with a reason. |
-| `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host, and what became of the due times of each Schedule (`dueTimes`); `since` and `until` (times) bound the period by admission, and nothing is stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
+| `research.list` | No | The `research` Works, newest first, [in pages](#lists-in-pages) of 20: of each its `work` ID, `status`, `title`, `project`, `topic`, times, the Workers it was `answeredBy`, the start of its `conclusion`, whether the `evidence` was found, and how many `findings` and `citations` it has. `project`, `topic`, `status`, `since`, `until` and `text` (words of the title or the final text) narrow it. See [a research result](#a-research-result). |
+| `research.show` | No | One research result field by field: the `question`, the whole `conclusion`, each finding, and each quotation with its source and `state`. See [a research result](#a-research-result). |
+| `work.report` | No | What the Works of a period cost and how they ended, from the Work records and the git host, what became of the due times of each Schedule (`dueTimes`), and what each Account lost of each week at its reset (`weeks`, from the kept [quota readings](../work/README.md#quota-readings)); `since` and `until` (times) bound the period by admission, and the report is not stored. See [the report](../../docs/operations/work-and-clients.md#read-the-report). |
 | `worker.list` | No | The Workers ready on the Host: what each offers, what it offers only as a stand-by (`standby`), its `state` (`headroom`, `blind`, `over` the quota ceiling, `signed-out` or `resting` after an overloaded answer), the last Quota reading, and `until` when it is over, resting or signed out and the end is known. |
 | `account.list` | No | The website Accounts of the Host: the `email` the operator declared, the `reportedEmail` the website gives, the `state` (`signed-in`, `signed-out` or `unknown`) and `warnings`. Each website that can say is asked at the call. See [which login an Account holds](../website/README.md#which-login-an-account-holds). |
 | `artifact.read` | No | The text of an Artifact, in parts: `offset`, `maxBytes`, and `next` when there is more. |
@@ -105,6 +107,25 @@ pages still to come, so list again from the start to see it. A `title` holds at
 most the first 200 characters, and is absent only when the Task cannot be read or
 parsed. In code, `everyWork` follows the pages for a
 caller that needs every Work.
+
+`research.list` pages the same way, 20 at a time without a `limit` and at most 100.
+Send the same filters with `after`: the ID must be of a result that fits them, `text` aside.
+
+### A research result
+
+`research.list` and `research.show` read the fields off the Work's record, its Task
+and its final text at the call; nothing more is stored, so they also cover the Works
+that ended before these operations were there. The final text itself is the Artifact
+`result`.
+
+| Field | Where it comes from |
+| --- | --- |
+| `topic` | The Work's key: the name of the [Schedule](../schedule/README.md) that asked, or the Topic whose Question the [`reports`](../reports/README.md) command asked. Absent for a Work submitted another way. |
+| `answeredBy` | The Workers whose report steps succeeded. |
+| `conclusion` | The prose before the `Evidence:` line or the first section. The list cuts it to 400 characters. |
+| `evidence`, `missing` | The `Evidence:` line of the synthesis: `found`, `partly found` or `not found`, and what it says beside. Absent when the text has no such line in English. |
+| `findings` | The items of the last section headed `Findings`. They are a Worker's proposals, not facts. A sentence that nothing should change counts as one; a statement that the Host left out does not. |
+| `citations` | One for each passage of a quotation, in order: `quote`, `source` and `state`, which is what the last citation check says: `found`, `not found`, `not opened` (with the `reason`), or `unchecked` where it does not name the passage, as in the checks up to version 4 of `citations`. `found` says that the words are on the page, not that the claim follows from them. |
 
 ### The status
 

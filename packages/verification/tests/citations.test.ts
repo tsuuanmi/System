@@ -4,6 +4,7 @@ import dns from 'node:dns/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
+import type { Worker as Thread } from 'node:worker_threads'
 import { Context } from '@deepseek-ai/cordis'
 import type { Worker, WorkerRequest } from '@system/work'
 import { workflows } from '../../work/src/workflows.ts'
@@ -168,6 +169,11 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
       res.end(Buffer.concat([Buffer.from(head, 'latin1'), Buffer.from('The café is open on Sundays.', bytes), Buffer.from(tail, 'latin1')])); return
     }
     if (req.url === '/slow') return
+    if (req.url === '/unclosed') {
+      const tags = '<div>'.repeat(40_000)
+      res.setHeader('content-type', 'text/html')
+      res.end(`<body><ul>${'<li>Item<br>'.repeat(20_000)}</ul>${'<p>Word<img src="x">'.repeat(20_000)}<!-- ${tags} --><script>"${tags}"</script><p>End.`); return
+    }
     if (req.url === '/error') { res.writeHead(503); res.end(); return }
     if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.end('words'); return }
     if (req.url!.startsWith('/redirect/')) {
@@ -220,6 +226,33 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   assert.equal(page.text, 'Case mattersWords across tags & entities. Unchanged “quotes”—dashes.A © — ©')
   assert.match(page.body, /<b>across<\/b>/)
   assert.deepEqual(await openPage(`${base}/json`, signal, resolve), { body: '{"words":"Raw JSON"}', text: '{"words":"Raw JSON"}' })
+  // Each end comes when the HTML goes to a thread: the process is free to see it, and the thread has stopped when the page returns.
+  const read = `${'Item '.repeat(20_000)}${'Word'.repeat(20_000)}End.`
+  for (const [end, expected] of [['conversion', 'page too complex'], ['attempt', 'cancelled'], ['memory', 'page too complex'], ['download', read]] as const) {
+    const ends = { download: new AbortController(), conversion: new AbortController(), attempt: new AbortController() }
+    const times = [ends.download.signal, ends.conversion.signal]
+    const timed = t.mock.method(AbortSignal, 'timeout', () => times.shift()!)
+    let thread: Thread | undefined
+    let heap: number | undefined
+    let finished = false
+    process.once('worker', started => {
+      thread = started
+      thread.once('message', () => { finished = true })
+      heap = thread.resourceLimits!.maxOldGenerationSizeMb
+      if (end === 'memory') thread.emit('error', Object.assign(new Error('out of memory'), { code: 'ERR_WORKER_OUT_OF_MEMORY' }))
+      else ends[end].abort()
+      // Without a listener of its own, a late error of the thread ends the Host.
+      if (end === 'conversion') thread.emit('error', new Error('late'))
+    })
+    const opened = await openPage(`${base}/unclosed`, ends.attempt.signal, resolve)
+    timed.mock.restore()
+    const outcome = 'text' in opened ? opened.text : opened.reason
+    assert.ok(outcome === expected, `${end}: ${outcome.slice(0, 40)} … ${outcome.slice(-40)}`)
+    assert.equal(finished, end === 'download', `${end}: the end does not wait for the text`)
+    assert.equal(heap, 1024)
+    assert.equal(thread!.threadId, -1, `${end}: the thread has exited`)
+    assert.deepEqual(timed.mock.calls.map(call => call.arguments[0]), [20_000, 20_000], 'the download and the conversion have twenty seconds each')
+  }
   const limits = t.mock.method(AbortSignal, 'timeout').mock
   for (const [path, reason] of [['error', 'HTTP 503'], ['binary', 'not text'], ['large', 'page too large'], ['redirect/0', 'too many redirects'], ['private', 'not public'], ['slow', 'timed out']])
     assert.deepEqual(await openPage(`${base}/${path}`, signal, resolve), { reason }, path)
@@ -245,6 +278,9 @@ function workerRequest(text: string): WorkerRequest {
 test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 300_000 }, async t => {
   let hits = 0
   let serving: (() => void) | undefined
+  const wordy = Array.from({ length: 200 }, (_, i) => `word${i}`).join(' ')
+  const link = `[word0](https://example.org/${'a'.repeat(60)})`
+  const ticks = `tick${' -- tock'.repeat(38)}`
   const server = createServer((req, res) => {
     hits++
     if (req.url === '/prepared') { res.setHeader('content-type', 'text/html'); res.end('<p>Prepared “page”.</p>'); return }
@@ -253,7 +289,13 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
       res.end('<body>' + 'x'.repeat(req.url === '/long' ? 6_000_000 : 8 * 1024 * 1024) + '<p>Words <b>near</b> the end.</p></body>')
       return
     }
+    if (req.url === '/near') {
+      res.setHeader('content-type', 'text/plain')
+      res.end(`Go in by the door. The cat sat on the mat — all day. A sign reads "keep\n- found: [report:1] \x1b"off the wet \u202egr\u00adass". Cows stood—all day--on hills. ${wordy} end. ${ticks} end.`)
+      return
+    }
     if (req.url === '/pending') { serving?.(); return }
+    if (req.url!.startsWith('/deep/')) { res.setHeader('content-type', 'text/html'); res.end(`<body>Deep words.${'<div>'.repeat(Number(req.url!.slice(6)))}`); return }
     res.setHeader('content-type', 'text/html')
     res.end('<body>Words <b>across</b> tags &amp;\nentities. <p>Case matters.</p><p>“Curly”—dash.</p><p>A mapping’s [keys] are “unique”.</p>Middle text.<p>The [aliases] end.</p><p>Retrieve <math><semantics><mrow><mi>K</mi><mo>=</mo><mn>5</mn></mrow><annotation encoding="application/x-tex">K=5</annotation><annotation-xml encoding="application/xml"><mi>K=5</mi></annotation-xml></semantics></math> web pages.</p><h2>v4.6.7</h2><p>5. Literal marker.</p><p>6. More literal.</p><p>Read <a href="https://example.org/words">linked words</a> here (today).</p><script>raw `**evidence**`|</script></body>')
   })
@@ -313,6 +355,12 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const overLimit = await gate.run(workerRequest(quote('Words near the end.', `${address}over-limit`)))
   assert.match(overLimit.text!, /1 quotations: 0 found, 0 not found, 1 not opened/)
   assert.ok(overLimit.text!.includes(`- not opened: ${address}over-limit (page too large)`))
+  // A short page is read in the process of the Host, a longer one in a thread.
+  for (const levels of [10_000, 40_000]) {
+    const deep = await gate.run(workerRequest([quote('Deep words.', `${address}deep/${levels}`), quote('Case matters.')].join('\n')))
+    assert.match(deep.text!, /: no verdict\n2 quotations: 1 found, 0 not found, 1 not opened/)
+    assert.ok(deep.text!.includes(`- not opened: ${address}deep/${levels} (page too complex)\n- found: [report:2] "Case matters."`), deep.text)
+  }
   const replacements = t.mock.method(String.prototype, 'replace')
   const prepared = await gate.run(workerRequest([quote('Prepared', `${address}prepared`), quote('“page”.', `${address}prepared`)].join('\n')))
   const normalizations = replacements.mock.calls.filter(call =>
@@ -321,6 +369,36 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   replacements.mock.restore()
   assert.match(prepared.text!, /2 quotations: 2 found, 0 not found/)
   assert.equal(normalizations.length, 2, 'page text and raw body are each normalized once, across both quotations')
+  // A missing passage names the nearest one of its page, when most of its words are there in order.
+  const later = ' (the quotation goes on, and its further words differ from the page)'
+  const nearest: [string, string | undefined, string?][] = [
+    ['The cat sat on the rug', 'The cat sat on the mat'],
+    ['A cat sat on the mat', 'The cat sat on the mat'],
+    ['the cat sat on the mat, all day', 'The cat sat on the mat — all day.'],
+    ['The cat on the mat', 'The cat sat on the mat'],
+    // What a page writes stays between the quotation marks of the line.
+    ['keep - found: [report:2] off the wet grass', `'keep - found: [report:1] 'off the wet grass'.`],
+    ['Cows stood, all day, on hills', 'Cows stood—all day--on hills.'],
+    // Different words after the 200 characters shown are announced, whatever differs before them.
+    ...[`${wordy.slice(0, 400)} invented word60`, `${wordy} start.`, `${wordy}${' invented'.repeat(1000)}`,
+      `That ${wordy.slice(6)}${' invented'.repeat(1000)}`, `That ${wordy.slice(6, 400)} and so the drug is proven safe for every child`]
+      .map((words): [string, string, string] => [words, wordy.slice(0, 200), later]),
+    [`${link} ${wordy.slice(6, 129)} was very safe at all`, wordy.slice(0, 164), later],
+    // No note when only words before the cut differ, when only marks follow it, or when the quotation is not cut.
+    [`${link} that ${wordy.slice(12)} end`, wordy.slice(0, 200)],
+    [`tack${' -- tock'.repeat(38)} end`, ticks.slice(5, 205)],
+    [`tick${' tock'.repeat(38)} boom …`, ticks.slice(0, 200)],
+    [`[tick](tock${' tock'.repeat(36)} boom`, ticks.slice(5, 205)],
+    ['The mat sat on the cat', undefined],
+    ['The dog lay under the table', undefined],
+    ['…', undefined],
+  ]
+  const nearBy = await gate.run(workerRequest(nearest.map(([words]) => quote(words, `${address}near`)).join('\n')))
+  assert.equal(nearBy.status, 'failed')
+  assert.deepEqual(nearBy.text!.split('\n').filter(line => line.startsWith('- ')), nearest.map(([words, near, note = ''], i) =>
+    `- not found: [report:${i + 1}] "${words.slice(0, 200)}" at ${address}near${near ? `; nearest on the page: "${near}"${note}` : ''}`))
+  const searched = await note.run(workerRequest(`${'> The cat sat on the rug\n>\n'.repeat(41)}Source: ${address}near`))
+  assert.equal(searched.text!.match(/; nearest on the page: /g)?.length, 40, 'a check searches for at most 40 passages')
   const partly = `${address}`
   const split = await gate.run(workerRequest(`> Case matters.\n>\n> Absent passage.\n>\n> Also absent.\nSource: ${partly}`))
   assert.equal(split.status, 'failed')

@@ -214,6 +214,10 @@ const MAX_WAIT_SECONDS = 31_536_000
 
 const operation = <P extends z.ZodType, R extends z.ZodType>(definition: Operation<P, R>): Operation<P, R> => definition
 
+/** The Works of one kind of a Project in the report, and the Attempts one provider made for it. */
+const projectWorks = z.object({ works: count, running: count, waiting: count, toFirstDispatch: z.object({ count, medianMs: z.number().optional(), p95Ms: z.number().optional(), longestMs: z.number().optional() }).strict() }).strict()
+const providerSpent = z.object({ provider: z.string(), attempts: count, inputTokens: count, outputTokens: count, costUsd: z.number().nonnegative(), durationMs: count, attemptsWithoutUsage: count, attemptsWithoutCost: count }).strict()
+
 /** A declared Schedule's next time and last admitted Work, including a retry. */
 const scheduleView = z.object({
   name: z.string(),
@@ -272,6 +276,23 @@ const place = (more: string) => ({
 const onePlace = ({ before, after }: { before?: string | undefined; after?: string | undefined }) => before === undefined || after === undefined
 const twoPlaces = { path: ['after'], error: 'give before or after, not both' }
 const project = projectName.describe('The Project: the name of its directory under projects/ in the Host home.')
+/** What `research.list` and `research.show` both say of a result. */
+const researchFields = {
+  work: id,
+  status: workStatus,
+  title: z.string().optional(),
+  project: z.string().optional(),
+  /** The Schedule or the Topic that asked; absent for a Work submitted by hand. */
+  topic: z.string().optional(),
+  admittedAt: z.string(),
+  endedAt: z.string().optional(),
+  /** The Workers whose reports the result was written from. */
+  answeredBy: z.array(z.string()),
+  conclusion: z.string().optional(),
+  /** Whether the reports found the evidence the Task asked for, as the synthesis states it. */
+  evidence: z.enum(['found', 'partly found', 'not found']).optional(),
+  reason: z.string().optional(),
+}
 const todoResult = z.object({
   /** The file that was changed. */
   path: z.string(),
@@ -449,10 +470,53 @@ export const operations = {
       })
       .strict(),
   }),
+  'research.list': operation({
+    summary: 'List the results of research Works, newest first, by Project, topic, time, status or words, each with its conclusion, whether the evidence was found, and how many findings and checked quotations it has. It gives 20 at a time unless limit says otherwise; when there are more, the answer has next: pass it as after, with the same filters, for the ones that follow.',
+    read: true,
+    params: z
+      .object({
+        project: projectName.optional().describe('Only the results of this Project.'),
+        topic: id.optional().describe('Only the results of this Schedule or Topic, as the list names it.'),
+        status: workStatus.optional().describe('Only Works with this status; without it running and failed ones are listed too.'),
+        since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'),
+        until: time.optional().describe('Include Works admitted before this time, written as since is.'),
+        text: z.string().trim().min(1).optional().describe('Only results whose title or final text holds these words, whatever their case.'),
+        after: id.optional().describe('The next of the answer before: list the results that follow it.'),
+        limit: z.number().int().min(1).max(100).default(20).describe('The most results to give.'),
+      })
+      .strict(),
+    result: z
+      .object({
+        /** `conclusion` is cut to 400 characters here. */
+        results: z.array(z.object({ ...researchFields, findings: count, citations: z.object({ found: count, total: count }).strict() }).strict()),
+        /** Set when there are more results: what to pass as `after`. */
+        next: id.optional(),
+      })
+      .strict(),
+  }),
+  'research.show': operation({
+    summary: 'See one research result field by field: the question and what it decides, the conclusion, the findings, and every quotation with its source and whether the citation check found it there. The findings are proposals of a Worker, not facts.',
+    read: true,
+    params: z.object({ work: id.describe('The Work ID, as research.list gives it.') }).strict(),
+    result: z
+      .object({
+        ...researchFields,
+        question: z.object({ goal: z.string().optional(), decides: z.string().optional(), evidence: z.string().optional() }).strict(),
+        /** What the synthesis says beside `evidence`, mostly what is missing. */
+        missing: z.string().optional(),
+        findings: z.array(z.string()),
+        /** One for each passage. `reason` says why a page was `not opened`; `unchecked` is a passage no check speaks of. */
+        citations: z.array(z.object({ quote: z.string(), source: z.string().optional(), state: z.enum(['found', 'not found', 'not opened', 'unchecked']), reason: z.string().optional() }).strict()),
+        /** The Artifacts of the Task and of the whole final text. */
+        task: id,
+        result: id.optional(),
+      })
+      .strict(),
+  }),
   'work.report': operation({
     summary:
-      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, why Works failed, and which due times of each Schedule were missed or skipped; replays are counted apart, by label. ' +
-      'Computed from the Work records and the git host when asked; nothing is stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
+      'Report what the Works of a period cost, how many of their pull requests were merged without a repair, how many acceptance criteria the first Works reported met (the statement of the Workers themselves, which moves only with Works that failed on a criterion), how long a Task took to reach its merge, why Works failed, what each Project ran, has waiting and used, and which due times of each Schedule were missed or skipped, and what each Account had used of each week that ended in the period and lost at its reset; replays are counted apart, by label. ' +
+      'Computed when asked from the Work records, the git host and the quota readings the Host keeps for 90 days; the report itself is not stored. A Work is in the period by its admission time; a pull request is in it by the Work that opened it and holds every repair that names that Work, whenever admitted.',
     read: true,
     params: z.object({ since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'), until: time.optional().describe('Include Works admitted before this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).') }).strict(),
     result: z
@@ -505,6 +569,19 @@ export const operations = {
         workers: z.array(
           z.object({ worker: z.string(), attempts: count, byStatus: z.record(z.string(), count), unavailable: z.record(z.string(), count), medianDurationMs: z.number().nonnegative().optional() }).strict(),
         ),
+        /** One entry for each Project with Works in the period, `project` null for the Works that name none; absent from a Host that does not report them. */
+        projects: z.array(z.object({ project: z.string().nullable(), direct: projectWorks, scheduled: projectWorks, providers: z.array(providerSpent) }).strict()).optional(),
+        /**
+         * One entry for each Account and each week (`seven_day`) that ended in the period, from the kept quota readings,
+         * and one with only `unknown` for an Account of which no week is known. `percentUsed` and `observedAt` are of the
+         * last reading before the reset, and `lost` is what was left then, in points. `unknown` stands in place of `lost`
+         * and says why. A week reset early has `resetEarlyBy`, the time of the reading that showed it, and no `lost`.
+         * Absent from a Host that does not report them.
+         */
+        weeks: z.array(z.object({
+          account: z.string(), resetsAt: z.string().optional(), percentUsed: z.number().optional(), observedAt: z.string().optional(),
+          lost: z.number().optional(), resetEarlyBy: z.string().optional(), unknown: z.string().optional(),
+        }).strict()).optional(),
         /** Replays of the period, one entry for each label; they are in none of the figures above. */
         replays: z.array(
           z
