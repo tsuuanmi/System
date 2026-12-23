@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
-import { bootTree, fakeCodex, git, listening, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
+import { bootTree, fakeCodex, git, interpose, listening, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 
@@ -27,6 +27,9 @@ async function setup(t: TestContext, config: CodexConfig = {}, signedIn = true) 
 
 /** The `-c` overrides of a command line. */
 const overrides = (argv: string[]) => argv.flatMap((arg, at) => (arg === '-c' ? [argv[at + 1]!] : []))
+
+/** The paths a permission profile names, with the access of each. */
+const access = (argv: string[]): Record<string, string> => Object.fromEntries([...overrides(argv).find((value) => value.startsWith('permissions.system='))!.matchAll(/"([^"]+)"="(deny|write)"/g)].map(([, path, is]) => [path!, is!]))
 
 test('a successful Attempt is one commit by System with the edits, the usage, the log and the prompt, and the CLI is run as the Account', BOUND, async (t) => {
   const saved = process.env.SYSTEM_TEST_CANARY
@@ -212,12 +215,22 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
 test("with the sandbox on, allowLocalSockets runs commands under a permission profile that hides the Host homes and the machine's sockets", BOUND, async (t) => {
   const program = await listening(t)
   const opened = await listening(t)
+  const gone = await listening(t)
   const store = join(scratch(t), 'store')
   symlinkSync(opened, store)
   const commandHome = scratch(t)
-  const { home, run, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowWrite: [store, '/absent'], commandHome })
+  const home = scratch(t, undefined, '/var/tmp')
+  writeFileSync(join(home, 'auth.json'), '{"stand-in":true}')
+  const { run, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowWrite: [store, '/absent'], commandHome, accounts: [{ ref: 'codex/1', home }] })
   const homes = quietHostHomes(t)
+  // Its program removes this one as soon as the row has found it.
+  interpose(t, 'realpathSync', (real) => (path, ...rest) => {
+    const found = real(path, ...rest)
+    if (path.startsWith(`${gone}/`)) rmSync(gone, { recursive: true })
+    return found
+  })
   await run({ mode: 'noop' })
+  assert.equal(existsSync(gone), false, 'the row found the directory before it went')
   const { argv, cwd, env } = seen()
   assert.equal(argv.includes('-s'), false, 'a sandbox mode would win over the profile')
   const tmp = cwd.replace(/work$/, 'tmp')
@@ -226,6 +239,50 @@ test("with the sandbox on, allowLocalSockets runs commands under a permission pr
   assert.deepEqual([selected, proxy, rest], ['default_permissions="system"', 'features.network_proxy=true', [`shell_environment_policy.set={HOME="${commandHome}"}`]])
   for (const part of ['extends=":workspace"', '"/run"="deny"', '":slash_tmp"="deny"', ...homes.map((path) => `"${path}"="deny"`), `"${home}"="deny"`, `"${program}"="deny"`, `"${opened}"="write"`, `"${commandHome}"="write"`, '"/absent"="write"', 'network={enabled=true,dangerously_allow_all_unix_sockets=true}']) assert.ok(profile!.includes(part), part)
   assert.equal(profile!.includes(`"${opened}"="deny"`), false, 'a socket in a directory that commands may write, here named through a symlink, does not hide it from them')
+  assert.equal(profile!.includes(gone), false, 'a directory that is gone before the CLI starts is not named')
+})
+
+test('the permission profile names a denied path inside another only where a writable path between them opens it again', BOUND, async (t) => {
+  const repo = makeRepo(t)
+  const hostHome = scratch(t, undefined, '/var/tmp')
+  const { subprocess } = await bootTree(t, 'subprocess.yml', hostHome)
+  quietHostHomes(t)
+  // The same home by another name: the CLI cannot start a command with a denied symlink.
+  const alias = (process.env.SYSTEM_HOME = join(scratch(t, undefined, '/var/tmp'), 'alias'))
+  symlinkSync(hostHome, alias)
+  const accounts = join(hostHome, 'accounts')
+  const login = join(accounts, 'codex/2')
+  const inTmp = scratch(t, undefined, '/tmp')
+  const program = await listening(t)
+  /** What the profile says of the paths in `under`, for an Account with its login in `home`. */
+  const named = async (under: string, allowWrite: string[], home?: string) => {
+    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: true, allowWrite, accounts: [{ ref: 'codex/2', home }] }, { subprocess })
+    writeFileSync(join(worker!.login!, 'auth.json'), '{"stand-in":true}')
+    const out = join(scratch(t), 'seen.json')
+    const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
+    assert.equal(result.status, 'succeeded', result.reason)
+    const paths = access(JSON.parse(readFileSync(out, 'utf8')).argv)
+    return Object.fromEntries(Object.entries(paths).filter(([path]) => path === ':slash_tmp' || path === alias || path.startsWith(under)))
+  }
+  const tmp = { ':slash_tmp': 'deny' }
+  const found = {
+    'the standard layout': await named(hostHome, []),
+    'in the directory of a socket': await named(program, [], join(program, 'login')),
+    'in /tmp': await named('/tmp', [], join(inTmp, 'login')),
+    'opened again between the two': await named(hostHome, [accounts]),
+    'opened again in /tmp': await named('/tmp', [inTmp], join(inTmp, 'login')),
+    'the outer one also named writable, by its other name': await named(hostHome, [alias]),
+    'the inner one also named writable': await named(hostHome, [login]),
+  }
+  assert.deepEqual(found, {
+    'the standard layout': { ...tmp, [hostHome]: 'deny' },
+    'in the directory of a socket': { ...tmp, [program]: 'deny' },
+    'in /tmp': tmp,
+    'opened again between the two': { ...tmp, [hostHome]: 'deny', [accounts]: 'write', [login]: 'deny' },
+    'opened again in /tmp': { ...tmp, [inTmp]: 'write', [join(inTmp, 'login')]: 'deny' },
+    'the outer one also named writable, by its other name': { ...tmp, [hostHome]: 'deny' },
+    'the inner one also named writable': { ...tmp, [hostHome]: 'deny' },
+  })
 })
 
 /** What `quota` reads: the stand-in answers `app-server` from `app-server.json` in the Account's home. */

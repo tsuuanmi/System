@@ -20,7 +20,7 @@ service, which holds the token of each Account; and on
 | `src/codex.ts` | The row `codex`: one Worker for each Account, the command line of `codex exec`, and the reading of its `--json` stream. |
 | `src/prompt.ts` | The pure prompt of the CLI Workers, re-exported by `index.ts`. The text of the step in a text prompt is [`@system/work/step-text`](../work/src/step-text.ts), which every Worker's text prompt shares. |
 | `src/vendor-text.ts` | The one place the CLI's own wording is read, to tell a quota, a sign-out or a Codex overload from any other failure. |
-| `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real CLI, only when asked. |
+| `tests/` | `claude-code.test.ts` and `codex.test.ts` run the Worker on real git and the real subprocess service against `fixtures/fake-claude.mjs` and `fixtures/fake-codex.mjs`, stand-ins that print the CLI's stream. `real-cli.test.ts` runs the real `claude`, only when asked, and the sandbox of the real `codex`, without a login, where it is installed. |
 
 ## The Attempt
 
@@ -280,6 +280,18 @@ the session bus, `tmux`, an editor or an ssh agent run commands or sign for the 
   daemon keeps its socket there, and `git` in the worktree needs that directory. Stop the daemon
   (`git fsmonitor--daemon stop`) in a repository whose Works run with `allowLocalSockets`. A socket
   directly in the home, or in a directory above it, fails the Attempt instead.
+- The directories of these other sockets are listed once, when the turn starts. One that is already gone then is not named, and
+  one made later is not hidden.
+- **Known limit of Codex: a listed directory that goes during the turn can fail a command.** For each command the CLI looks
+  which denied directories exist, and bubblewrap then covers those. One that goes between the two cannot be covered, because
+  the place above it is read-only, so that command does not start. A command that starts after the directory is gone does
+  ([seen](#seen-with-the-real-cli-1)). The operator sees `bwrap: Can't mkdir <path>: Read-only file system` as the output of the
+  command, not a failure of the row; the Worker may run the command again, or end blocked or with a criterion unmet. The row
+  does not open the directory instead.
+- The Codex row names a hidden directory by its resolved path, and leaves out one that lies inside another hidden one,
+  such as a login inside the Host home, because Codex starts no command with both
+  ([seen](#seen-with-the-real-cli-1)). Where `allowWrite` or `commandHome` opens a directory between the two, the inner
+  one is named and stays hidden. A path that is itself hidden stays hidden when `allowWrite` or `commandHome` names it too.
 - `allowNestedNamespaces` does not uncover what is hidden: in a user namespace of its own a command
   could not unmount, rebind or remount any of it (tried as below). Claude Code's documentation
   still says to rely on no restriction against a malicious command once it is on.
@@ -426,8 +438,8 @@ not say where it is, or one with a line break in its path, which the scan cannot
 escape that scan. The CLI itself
 and its Read and Edit tools are not in the sandbox.
 
-**Not tried with a real CLI**: Codex's permission profile
-selected by `allowLocalSockets`, `commandHome` and this repository's tests. Qualify them on a Host of its own before relying on them.
+**Not tried with a real CLI**: a Codex turn under the permission profile that `allowLocalSockets` selects (its sandbox alone
+[was](#seen-with-the-real-cli-1)), `commandHome` and this repository's tests. Qualify them on a Host of its own before relying on them.
 
 ### Seen with the real CLI
 
@@ -564,7 +576,7 @@ reads as signed out or out of quota is that `unavailable`; anything else it cann
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. |
 | `sandbox` | `false` | Off in the Development phase: `-s danger-full-access`, so a command has the operator's own access. `true`: `-s workspace-write` without network access, which also refuses every socket. |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. |
-| `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. A permission profile takes the place of `-s`: it extends `:workspace` and denies the [directories of the machine's sockets](#sockets-in-the-sandbox), the Account's `home` and `/tmp`. |
+| `allowLocalSockets` | `false` | With the sandbox on: its commands may use Unix sockets, and loopback ports in a network of their own that reaches no domain. A permission profile takes the place of `-s`: it extends `:workspace` and denies the [directories of the machine's sockets](#sockets-in-the-sandbox), the Account's `home` and `/tmp`, naming only the outermost of them. |
 | `commandHome` | the operator's home, read-only | With the sandbox on: an absolute path that is the `HOME` of its commands and that they may write. The operator makes the directory: without it the Attempt fails and names `commandHome`. |
 | `maxConcurrentAttempts` | `1` | Default concurrent Attempts per Account, a whole number of at least 1. |
 | `accounts` | `[]` | The logins, one Worker each. |
@@ -648,6 +660,25 @@ name.
   files, a model cache and a few directories, 3 MB after that one run. Nothing of it
   is read by System, and nothing but `auth.json` is needed to move an Account.
 
+The sandbox alone, `codex sandbox` of `codex-cli 0.171.0` with an empty `CODEX_HOME`, no login and the permission
+profile of `allowLocalSockets`, bubblewrap messages as printed, 2026-12-23:
+
+- A denied directory inside a denied one starts no command: `bwrap: Can't mkdir parents for <path>: Read-only file
+  system`, or `Can't mkdir <path>` directly inside, also in `/tmp` beside `:slash_tmp`. So does a denied symlink: `Can't mount tmpfs on <path>`. A denied path
+  that does not exist when the command starts is no obstacle.
+- A denied directory in `/var/tmp` that goes while a command starts: `bwrap: Can't mkdir <path>: Read-only file system`, and
+  that command does not start. Seen in three runs of three beside a program that kept 200 socket directories there and replaced
+  one every 50 ms. That the CLI looks again for each command is read in the source of the installed version (`bwrap.rs`,
+  `append_unreadable_root_args`), not tried in a turn of `codex exec`.
+- With the arguments the row builds for a login inside the Host home, a command starts, reads neither
+  `.credentials.yaml` of that home nor `auth.json` of the login, cannot list `/tmp` or write the home, and writes its working
+  directory.
+- A denied directory inside a writable one inside a denied one: the command starts, the writable one is open and the inner
+  denied one is not. `/tmp` named writable beside a denied `:slash_tmp` stays denied.
+
+`real-cli.test.ts` repeats the third and the first half of the fourth. It shows the row only the socket the test itself holds, not
+those of the machine's other programs, so the limit in the second cannot decide its result.
+
 What a Worker starts with, `codex-cli 0.171.0`, `--model gpt-6-luna`, the sandbox off,
 the same Task on a scratch Host, 2026-12-20:
 
@@ -671,7 +702,7 @@ Attempt on the same Account.
 ## Tests
 
 ```sh
-node --test "packages/runtime/tests/*.test.ts"                           # about 15 s
+node --test "packages/runtime/tests/*.test.ts"                           # about 90 s at low priority; runs `codex sandbox` where codex is installed
 SYSTEM_REAL_CLAUDE=1 node --test packages/runtime/tests/real-cli.test.ts # the real CLI: a few cents, needs the login
 ```
 

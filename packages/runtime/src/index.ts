@@ -4,7 +4,7 @@ import { ATTEMPT_ENV, inNamespace } from '@system/work/processes'
  * the change captured as one exact commit or the text returned, and the cleanup. Also the process helper, over DSH's
  * subprocess service, and the environment every Worker is started with.
  */
-import { accessSync, constants, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
+import { accessSync, constants, existsSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
@@ -200,7 +200,7 @@ export const SOCKET_DIRECTORIES = ['/run', join(homedir(), '.docker', 'run'), jo
 export const within = (path: string, directory: string) => path === directory || path.startsWith(directory === '/' ? directory : `${directory}/`)
 
 /** The path without symlinks; as written where nothing can be resolved, such as a directory that does not exist. */
-function resolved(path: string): string {
+export function resolved(path: string): string {
   try {
     return realpathSync(path)
   } catch {
@@ -224,7 +224,7 @@ export function resolveWritable<C extends { sandbox: boolean; allowWrite: string
  * `writable`: an editor or a daemon keeps one anywhere in the home. A datagram socket counts too: it never listens, yet takes
  * messages. A socket whose directory holds the home itself cannot be hidden, so it throws. A socket's path is compared
  * resolved, so `writable` holds resolved paths (`resolveWritable`). A hidden one need not be: where it is a symlink, the
- * directory it leads to is returned and hidden by its own name.
+ * directory it leads to is returned and hidden by its own name. One that went while the sockets were read is left out.
  */
 export function listeningDirectories(hidden: readonly string[], writable: readonly string[]): string[] {
   const covered = [...hidden, ...writable]
@@ -244,7 +244,7 @@ export function listeningDirectories(hidden: readonly string[], writable: readon
     if (within(resolved(homedir()), dirname(path))) throw new Error(`the socket ${path} cannot be hidden from a sandboxed command without hiding the home: move it, or turn allowLocalSockets off`)
     found.add(dirname(path))
   }
-  return [...found]
+  return [...found].filter((directory) => existsSync(directory))
 }
 
 const MAX_STDOUT_BYTES = 64 * 1024 * 1024
