@@ -3501,6 +3501,10 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   assert.equal(result.works.total, 3)
   assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.timeToMerge.count], [1, 7, 1])
+  const ledger = ctx.storageDomain.get('system_work')!.table('work')
+  // From the ledger: each Work dispatched its Worker step first and its Check later.
+  const waits = [first, second, repair].map(one => Date.parse((ledger.get(one.id) as import('../src/record.ts').WorkRecord).events.filter(event => event.type === 'dispatched')[0]!.at) - Date.parse(one.admittedAt)).sort((a, b) => a - b)
+  assert.deepEqual(result.projects?.map((one) => [one.direct.works, one.direct.toFirstDispatch, one.providers.map((spent) => spent.inputTokens)]), [[3, { count: 3, medianMs: waits[1], p95Ms: waits[2], longestMs: waits[2] }, [21]]], 'the Host gives the report the time of each first dispatch')
   assert.deepEqual(result.criteria, { declared: 2, met: 2, worksWithoutReport: 0 }, 'the two first Works; the repair is no first Work')
   assert.equal(result.timeToMerge.longestMs, Date.parse('2026-12-05T00:00:00Z') - Date.parse(second.admittedAt))
   // Bounds: a Work is in the period by its admission time.
@@ -3561,7 +3565,6 @@ test('the report asks the git host once for a repository, stores nothing, and gi
   const unread = await work.report(period)
   assert.deepEqual([unread.pullRequests.recorded, unread.pullRequests.merged, unread.acceptedOutcomes.count, unread.pullRequests.unknown.map(one => one.work).sort()], [2, 0, 0, [first.id, second.id].sort()])
   assert.match(unread.pullRequests.unknown[0]!.reason, /gh auth login/)
-  const ledger = ctx.storageDomain.get('system_work')!.table('work')
   const record = ledger.get(first.id)! as import('../src/record.ts').WorkRecord
   const terminal = record.events.findLast(event => event.type === 'terminal')!
   await ledger.put(first.id, { ...record, events: [
