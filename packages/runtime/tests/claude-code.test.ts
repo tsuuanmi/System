@@ -396,7 +396,8 @@ process.exit(child.status ?? 1)
   assert.match(refused.reason!, /exited with status 1: Error: --json-schema is not a valid JSON Schema: no schema with key or ref "https:\/\/json-schema.org\/draft\/2020-12\/schema"/)
   const absent = await claudeCodeWorkers({ command: '/nonexistent/claude', root }, { subprocess })[0]!.run(await makeRequest(repo))
   assert.deepEqual([absent.status, absent.change], ['failed', undefined])
-  assert.match(absent.reason!, /exited with status 127: .*\/nonexistent\/claude: not found/)
+  // The shell of macOS words a missing command differently.
+  assert.match(absent.reason!, process.platform === 'darwin' ? /exited with status 127: .*\/nonexistent\/claude: No such file or directory/ : /exited with status 127: .*\/nonexistent\/claude: not found/)
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'nothing is left of any of them')
 })
 
@@ -492,6 +493,13 @@ test('a mistake in the config of the row is refused with the name of the field',
   }
   assert.throws(make({ accounts: [{ ...account, ref: 'codex/1' }] }), /claude-code\/<number>/)
   assert.throws(make({ accounts: [account, account] }), /lists the Account claude-code\/1 twice/)
+  const standing = { ...account, configDir, capabilities: ['review.finding'], standby: ['develop.implement'] }
+  const [stand, plain] = claudeCodeWorkers({ accounts: [standing, { ...account, ref: 'claude-code/2', configDir }] }, deps)
+  assert.deepEqual([stand!.capabilities, stand!.standby], [['review.finding'], ['develop.implement']])
+  assert.equal(Object.hasOwn(plain!, 'standby'), false)
+  assert.throws(make({ accounts: [{ ...standing, capabilities: ['develop.implement'] }] }), /claude-code\/1 names develop\.implement in both/)
+  assert.throws(make({ accounts: [{ ...account, configDir, standby: ['develop.implement'] }] }), /claude-code\/1 names develop\.implement in both/)
+  assert.throws(make({ accounts: [{ ...standing, standby: [] }] }), /standby/)
 })
 
 test('a text step runs in an empty directory, reads its inputs, returns its text and cleans up', BOUND, async (t) => {

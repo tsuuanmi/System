@@ -940,13 +940,15 @@ test('a backup taken while the Host serves and admits a Work holds no login, lea
 })
 
 test('a Host opens the store of the previous release: its Works, Attempts, Verdicts and Artifacts read as that release answered, and the Work it left running goes on', { timeout: 300_000 }, async (t) => {
-  const { home } = site(t, [{ ref: 'claude-code/3', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }])
+  const { home } = site(t, [{ ref: 'claude-code/3', tokenRef: 'TOKEN', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'] }], 1, true)
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   // Made by `make.ts` beside it, which also wrote down what the release answers on it.
   const store = resolve(import.meta.dirname, 'fixtures', 'previous-release')
   for (const name of ['state.sqlite', 'attachments']) cpSync(join(store, name), join(home, name), { recursive: true })
   type View = Result<'work.show'>
-  const { ended, running, key, artifacts } = JSON.parse(readFileSync(join(store, 'expected.json'), 'utf8')) as { ended: View[]; running: View; key: string; artifacts: Record<string, { kind: string; text: string }> }
+  const { ended, running, key, pullRequests, artifacts } = JSON.parse(readFileSync(join(store, 'expected.json'), 'utf8')) as { ended: View[]; running: View; key: string; pullRequests: object[]; artifacts: Record<string, { kind: string; text: string }> }
+  // The stand-in `gh` holds the pull requests the release left, so that a view reads their state from it.
+  updateState(join(home, 'github.json'), (state) => void (state.prs = pullRequests))
   await serve(t, home)
 
   const listed = await everyWork((params) => call(socketPath(home), 'work.list', params))

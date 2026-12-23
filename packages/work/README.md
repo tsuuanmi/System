@@ -625,7 +625,8 @@ one registered first. A reading with no `seven_day` window, or whose `seven_day`
 window has no reset time or one that has passed, gives no preference for its week.
 
 A Worker may offer a capability only as a **stand-by** (`standby` on the Worker port, beside
-`capabilities`; the [website rows](../website/README.md#the-rows) have the setting). A
+`capabilities`; the Accounts of the [Runtime rows](../runtime/README.md#accounts), `claude-code` and `codex`, and of the
+[website rows](../website/README.md#the-rows) have the setting). A
 stand-by Worker takes a step only when every regular Worker for it has been tried in this
 step or is `over`, `signed-out` or `resting`. A regular Worker that is merely busy is waited
 for, and once it can work again it is chosen again. A regular Worker the step may not go to (its login

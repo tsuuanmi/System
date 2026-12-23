@@ -73,8 +73,8 @@ function secretDir(t: TestContext): string {
   return dir
 }
 
-/** A sleep no other process has: its length carries a number of this run. A process ID would repeat in another namespace. */
-const RUN = randomInt(1e8, 1e9)
+/** A sleep no other process has: its length carries a number of this run. A process ID would repeat in another namespace. macOS's sleep takes at most 2147483647 s. */
+const RUN = randomInt(1e7, 1e8)
 const nap = (seconds: number) => `sleep ${seconds}${RUN}`
 const spawnPgrep = (pattern: string): string => {
   try {

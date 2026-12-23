@@ -7,6 +7,7 @@ import { delimiter, join } from 'node:path'
 import { describe, test, type TestContext } from 'node:test'
 import { ApiError, perform, type Handlers, type Params, type WorkView } from '@system/api'
 import { serve, socketPath } from '@system/api/socket'
+import { createSchedules } from '../../schedule/src/index.ts'
 import { commitTree, git, tipOf, treeOn } from './support/remote.ts'
 
 const ENTRY = join(import.meta.dirname, '..', 'bin', 'reports.ts')
@@ -141,6 +142,42 @@ test('a Question never asked is submitted once with its Project, and again when 
   const lines = second.stderr.trim().split('\n')
   assert.equal(lines.length, 5, second.stderr)
   for (const file of ['..--water.yml', 'beans.yml', 'beans--soil.yml', 'beans--none.yml', 'beans--refused.yml']) assert.ok(lines.some(line => line.includes(` ${file}: `)), `${file} is not named in ${second.stderr}`)
+})
+
+test('a Schedule asks the same Questions of a directory, in the same order, as the command knows', async t => {
+  const s = await site(t)
+  // Written out of order. `a-1` is after `a` by code units, and before it where a locale passes over hyphens.
+  for (const name of ['peas--climb', 'a-1--soil', 'beans--water', 'a--soil']) s.ask(`${name}.yml`, question(name))
+  // None of these is a Question.
+  s.ask('beans--draft.yaml', question('A .yaml file'))
+  s.ask('.beans--water.yml.swp', question('A hidden file'))
+  const directory = join(s.home, 'projects', 'garden', 'schedules', 'weekly')
+  mkdirSync(join(directory, 'old'))
+  writeFileSync(join(directory, 'old', 'beans--old.yml'), JSON.stringify(question('A file of a subdirectory')))
+
+  const run = await s.run()
+  assert.deepEqual([run.status, run.stderr], [0, ''])
+  const known = s.submitted.map(one => one.task.title)
+  assert.deepEqual(known, ['a--soil', 'a-1--soil', 'beans--water', 'peas--climb'])
+
+  // The Schedule asks one Question a Firing: one Firing more than there are Questions shows that it starts over.
+  let now = Date.parse('2026-12-01T00:00:00.000Z')
+  const asked: unknown[] = []
+  const schedules = createSchedules({ schedules: [{ name: 'weekly', project: 'garden', workflow: 'research', at: 'hourly' }] }, {
+    home: s.home,
+    now: () => now,
+    calendar: async () => `Next elapse: Day ${new Date(now + 3_600_000).toISOString().slice(0, 19).replace('T', ' ')} UTC`,
+    work: {
+      submit: async ({ task, key }) => { asked.push(task.title); return { work: key!, status: 'running', key: key!, duplicate: false } },
+      show: () => (asked.length ? { status: 'succeeded' } as WorkView : undefined),
+    },
+  })
+  await schedules.tick()
+  for (let firing = 0; firing <= known.length; firing++) {
+    now += 3_600_000
+    await schedules.tick()
+  }
+  assert.deepEqual(asked, [...known, known[0]], schedules.status()[0]!.reason)
 })
 
 test('the results of a Topic are commits on one branch with one pull request, and a run with nothing new writes nothing', async t => {
