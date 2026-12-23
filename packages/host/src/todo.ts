@@ -68,8 +68,9 @@ export const nameOf = ({ repository, number }: Pull) => `${repository}#${number}
 /** A Work whose result is still being published runs, as `host.status` counts it. */
 export const runs = ({ view, publishing }: Work) => view.status === 'running' || publishing
 
-/** The pull request a Work published. A review and a research round post a comment on one that is not theirs. */
-function pullOf({ view: { repository, publication } }: Work): Pull[] {
+/** The pull request a Work published, or repairs. A review and a research round post a comment on one that is not theirs. */
+function pullOf({ view: { repository, publication }, events: [first] }: Work): Pull[] {
+  if (first?.type === 'admitted' && first.repair) return [{ repository: first.repair.repository, number: first.repair.number }]
   if (repository === undefined || publication?.repository === undefined || publication.number === undefined) return []
   return [{ repository: publication.repository, number: publication.number }]
 }
@@ -116,8 +117,9 @@ export function stateOf(item: Item, { works, pulls }: Linked, repository: string
   const merged = seen.flatMap((one) => ('unknown' in one ? [{ repository: one.repository }] : one.state === 'merged' ? [one] : []))
   const running = works.filter(runs).map(({ view }) => view.id)
   const ids = new Set(works.map(({ view }) => view.id))
-  /** A review of a Work of the item carries nothing further, so it is not the last one. */
-  const last = works.findLast(({ view }) => view.reviews === undefined || !ids.has(view.reviews.work))
+  const changes = new Set([...ids, ...works.flatMap(({ view }) => view.repairs ?? [])])
+  /** A review of a Work of the item, or of one that a Work of the item repairs, carries nothing further, so it is not the last one. */
+  const last = works.findLast(({ view }) => view.reviews === undefined || !changes.has(view.reviews.work))
   const stopped = last && stopOf(last)
   const missing = (item.works ?? []).filter((id) => !ids.has(id))
   // Told in every state, and first: the end of a long text is cut.
@@ -129,7 +131,8 @@ export function stateOf(item: Item, { works, pulls }: Linked, repository: string
     if (unknown.length > 0) return { state: 'unknown', because: because(unknown[0]!, ...(item.waiting === undefined ? [] : [`else waiting: ${item.waiting}`])) }
     // A date sorts before every time of its day.
     const doneAt = [item.done ?? '', ...known.map(({ mergedAt }) => mergedAt ?? '')].sort().at(-1)!
-    if (item.done !== undefined) return { state: 'done', because: [`done on ${item.done}, says the list`, ...told].join('; '), doneAt, merged }
+    // What stopped later than that is shown, and does not only count.
+    if (item.done !== undefined) return { state: 'done', because: [`done on ${item.done}, says the list`, ...told].join('; '), doneAt: [doneAt, stopped?.at ?? ''].sort().at(-1)!, merged }
     // What stopped after the last merge is in no pull request.
     if (!stopped || Date.parse(stopped.at) <= Date.parse(doneAt)) return { state: 'done', because: [`${say(of('merged'), 'is', 'are')[0]} merged, the last on ${doneAt.slice(0, 10)}`, ...told.slice(stopped ? 1 : 0)].join('; '), doneAt, merged }
   }

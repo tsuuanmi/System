@@ -85,7 +85,9 @@ that begins with a mark such as `[` or `@`.
 **What belongs to an item.** A Work, when it was submitted for the same Project with
 the key `<item id>/<n>`, where `<n>` is a number (`--key status/1`), when it is in
 `works`, or when it repairs or reviews a Work of the item. A pull request, when a
-Work of the item other than a review published it, or when it is in `pulls`.
+Work of the item other than a review published or repairs it, or when it is in
+`pulls`. An item with a repair has also the later repairs and the reviews of the
+same change.
 
 **The states**, the first that fits:
 
@@ -96,9 +98,9 @@ Work of the item other than a review published it, or when it is in `pulls`.
 | in progress | One of its Works runs, one of its pull requests is open, or `doing` is set. Or its last Work succeeded without a pull request, or `more` is set and a pull request is merged: `status` then says that nothing further is linked. |
 | to do | Everything else. |
 
-In every state `status` names the last Work when it failed or its result was not
-published (once all is merged, only when that came after the last merge), and a Work
-ID of `works` that the Host does not hold.
+`status` names the last Work when it failed or its result was not published, except
+where pull requests merged after that make the item done, and always a Work ID of
+`works` that the Host does not hold.
 
 A pull request closed without a merge keeps its item from being done: set `done`,
 or take its number out of `pulls`. A review of a Work of the item is not its last
@@ -106,7 +108,8 @@ Work. Where the git host does not answer and the state needs it, the state is
 `unknown`.
 
 An item is shown for 7 days after its last merge or the start (UTC) of its `done`
-date, whichever is later, and then only counted. Remove it from the file when you no longer want
+date, whichever is later (with a `done` date, also after its last Work failed or was
+not published), and then only counted. Remove it from the file when you no longer want
 it counted.
 
 ## Which directory

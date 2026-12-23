@@ -272,21 +272,24 @@ test('the state of each item follows from its Works, its pull requests and the l
 test('a Work submitted with the key of an item moves it, as do its repair and its review; what belongs to no item is named', async (t) => {
   const keyed = (n: number, key: string, project: string, more: object = {}) => record(n, undefined, { admitted: { ...change, project, key, ...more } })
   const target = { number: 7, url: 'https://github.com/test/project/pull/7', repository: 'test/project' }
+  const ninth = { work: record(14).view.id, branch: 'b', number: 9, url: 'https://github.com/test/project/pull/9', repository: 'test/project' }
+  const review = { ...target, head: change.base, mergeBase: commit, evidence: 'e', writers: [] }
   const works = [
     keyed(9, 'mine/1', 'repo'), keyed(8, 'theirs/1', 'other'), keyed(7, 'mine/x', 'repo'), keyed(6, 'schedule/watch/1', 'repo'), keyed(5, 'closed/1', 'bad'),
-    // The item has a repair and not the Work it repairs: the next repair of that one is of the item too.
-    record(12, { status: 'failed', reason: 'x' }), keyed(11, 'again/1', 'repo', { repair: { work: record(12).view.id, branch: 'b', ...target } }), keyed(10, 'k10', 'repo', { repair: { work: record(12).view.id, branch: 'b', ...target } }),
+    // The item has a repair and not the Work it repairs: the next repair of that one, a review of it and its pull request are of the item too.
+    record(14, { status: 'succeeded' }, { admitted: { ...change, key: 'k14' }, later: [{ ...published(9), at: at(HOUR) }] }), keyed(13, 'again/1', 'repo', { repair: ninth }), record(12, { status: 'failed', reason: 'x' }, { admitted: { ...change, key: 'k12', repair: ninth } }),
+    record(11, { status: 'succeeded' }, { admitted: { review: { ...review, work: record(14).view.id, number: 9, url: ninth.url } } }),
     record(4, { status: 'succeeded' }, { admitted: { ...change, key: 'repaired/1' }, later: [published(7)] }),
     keyed(3, 'k3', 'repo', { repair: { work: record(4).view.id, branch: 'b', ...target } }),
-    record(2, undefined, { admitted: { review: { work: record(3).view.id, ...target, head: change.base, mergeBase: commit, evidence: 'e', writers: [] } } }),
+    record(2, undefined, { admitted: { review: { work: record(3).view.id, ...review } } }),
   ]
   const id = (n: number) => `w-${String(n).padStart(16, '0')}`
-  const { sources, github } = board(t, works, [{ number: 7, state: 'OPEN' }, { number: 8, state: 'OPEN' }], ['other', 'bad'])
+  const { sources, github } = board(t, works, [{ number: 7, state: 'OPEN' }, { number: 8, state: 'OPEN' }, { number: 9, state: 'OPEN' }], ['other', 'bad'])
   todo(sources.home, 'repo', 'items:\n' + ['idle', 'theirs', 'repaired', 'mine', 'again'].map((one) => `  - { id: ${one}, title: T, when: soon }\n`).join(''))
   todo(sources.home, 'bad', 'items: none\n')
   const answer = await answerOf(sources)
   assert.deepEqual(listOf(answer).list!.items.map(({ id, state, because }) => [id, state, because]), [
-    ['repaired', 'in progress', `${id(3)}, ${id(2)} run; #7 is open`], ['mine', 'in progress', `${id(9)} runs`], ['again', 'in progress', `${id(11)}, ${id(10)} run`], ['idle', 'to do', 'nothing is linked'], ['theirs', 'to do', 'nothing is linked'],
+    ['repaired', 'in progress', `${id(3)}, ${id(2)} run; #7 is open`], ['mine', 'in progress', `${id(9)} runs`], ['again', 'in progress', `its last Work ${id(12)} failed; ${id(13)} runs; #9 is open`], ['idle', 'to do', 'nothing is linked'], ['theirs', 'to do', 'nothing is linked'],
   ], 'what is in progress first, each part in the order of the file')
   // The Work of a Schedule was submitted by no Coordinator, and what the list of `bad` names is not known.
   assert.deepEqual(answer.todo.unlisted, { works: { items: [id(8), id(7)], omitted: 0 }, pullRequests: { items: ['test/project#8'], omitted: 0 } })
@@ -302,7 +305,8 @@ test('a Work submitted with the key of an item moves it, as do its repair and it
 test('a done item says whether the Host runs what was merged, and leaves the answer 7 days after the last merge or the done date', async (t) => {
   const DAY = 24 * HOUR
   const day = (ago: number) => at(ago).slice(0, 10)
-  const { sources } = board(t, [], [])
+  const failed = record(1, { status: 'failed', reason: 'x' })
+  const { sources } = board(t, [failed], [])
   const { home, root } = sources
   repositoryAt(root, 'test/project')
   const git = (...args: string[]) => {
@@ -320,19 +324,19 @@ test('a done item says whether the Host runs what was merged, and leaves the ans
     // The Host's clone holds nothing of a commit merged after its last fetch.
     state.prs = [merged(1, inside), merged(2, ahead), merged(3, commit), merged(4, inside, 7 * DAY - HOUR), merged(5, inside, 7 * DAY + HOUR), { ...merged(6, ''), mergeCommit: null }]
   })
-  const items = ['has, pulls: [1]', 'ahead, pulls: [1, 2]', 'ahead-at-least, pulls: [2, 6]', 'not-known, pulls: [6]', 'unfetched, pulls: [3]', 'recent, pulls: [5, 4]', 'old, pulls: [5]', `by-date, done: ${day(6 * DAY)}`, `by-old-date, done: ${day(8 * DAY)}`, `merged-later, done: ${day(8 * DAY)}, pulls: [1]`]
+  const items = ['has, pulls: [1]', 'ahead, pulls: [1, 2]', 'ahead-at-least, pulls: [2, 6]', 'not-known, pulls: [6]', 'unfetched, pulls: [3]', 'recent, pulls: [5, 4]', 'old, pulls: [5]', `by-date, done: ${day(6 * DAY)}`, `by-old-date, done: ${day(8 * DAY)}`, `merged-later, done: ${day(8 * DAY)}, pulls: [1]`, `failed-later, done: ${day(8 * DAY)}, works: [${failed.view.id}]`]
   todo(home, 'repo', `items:\n${items.map((one) => `  - { title: T, when: soon, id: ${one} }\n`).join('')}`)
   const seen = async () => {
     const list = listOf(await answerOf(sources)).list!
     return [list.items.map(({ id, state, released }) => [id, state, released]), list.doneEarlier]
   }
-  assert.deepEqual(await seen(), [[['has', 'done', 'yes'], ['ahead', 'done', 'no'], ['ahead-at-least', 'done', 'no'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'no'], ['recent', 'done', 'yes'], ['by-date', 'done', undefined], ['merged-later', 'done', 'yes']], 2])
+  assert.deepEqual(await seen(), [[['has', 'done', 'yes'], ['ahead', 'done', 'no'], ['ahead-at-least', 'done', 'no'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'no'], ['recent', 'done', 'yes'], ['by-date', 'done', undefined], ['merged-later', 'done', 'yes'], ['failed-later', 'done', undefined]], 2])
   // A shallow clone does not hold every commit it contains.
   writeFileSync(join(root, '.git', 'shallow'), `${inside}\n`)
-  assert.deepEqual((await seen())[0], [['has', 'done', 'yes'], ['ahead', 'done', 'unknown'], ['ahead-at-least', 'done', 'unknown'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['recent', 'done', 'yes'], ['by-date', 'done', undefined], ['merged-later', 'done', 'yes']])
+  assert.deepEqual((await seen())[0], [['has', 'done', 'yes'], ['ahead', 'done', 'unknown'], ['ahead-at-least', 'done', 'unknown'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['recent', 'done', 'yes'], ['by-date', 'done', undefined], ['merged-later', 'done', 'yes'], ['failed-later', 'done', undefined]])
   // The Host does not run the code of another repository.
   git('remote', 'set-url', 'origin', 'https://github.com/test/other.git')
-  assert.deepEqual((await seen())[0], [['has', 'done', 'unknown'], ['ahead', 'done', 'unknown'], ['ahead-at-least', 'done', 'unknown'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['recent', 'done', 'unknown'], ['by-date', 'done', undefined], ['merged-later', 'done', 'unknown']])
+  assert.deepEqual((await seen())[0], [['has', 'done', 'unknown'], ['ahead', 'done', 'unknown'], ['ahead-at-least', 'done', 'unknown'], ['not-known', 'done', 'unknown'], ['unfetched', 'done', 'unknown'], ['recent', 'done', 'unknown'], ['by-date', 'done', undefined], ['merged-later', 'done', 'unknown'], ['failed-later', 'done', undefined]])
 })
 
 test('a TODO.yml that cannot be used is unknown with the path of what is wrong, a Project without one has none, and every other part stands', async (t) => {
