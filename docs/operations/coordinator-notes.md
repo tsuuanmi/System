@@ -61,24 +61,46 @@ The rules for all of them:
 
 ## Which directory
 
-The Host home is `~/.system`. On a machine that keeps
-[another](../../packages/host/README.md#the-host-home), it is the directory whose
-`releases/` holds the `root` that `system host status` shows.
+The Host home ([what it is](../../packages/host/README.md#the-host-home)) is the
+first of these:
 
-`<name>` is the one the repository's `AGENTS.md` gives. Where it gives none:
+1. `SYSTEM_HOME`, when it is set;
+2. the home that the `root` of `system host status` names, when `root` is
+   `<home>/releases/<commit>`;
+3. when `root` is a checkout, or no Host answers, the `SYSTEM_HOME` that the
+   configuration of the client's MCP server or of the Host's service sets, and
+   `~/.system` where neither sets one.
+
+`<name>` depends on whether the repository is approved:
 
 - **An approved repository** is a Project of the Host and takes the Project's
-  name. No operation lists the Projects: read the rows under `workspaces` of the
-  `work` row in `cordis.patch.yml` of the Host home. A row's name is its `name`, or
-  without one the last segment of its `path`
+  name, also where its `AGENTS.md` gives another: the Host reads
+  `projects/<name>/memory.md` by that name. No operation lists the Projects: read
+  the rows under `workspaces` of the `work` row in `cordis.patch.yml` of the Host
+  home. A row's name is its `name`, or without one the last segment of its `path`
   ([Add a Project](setup.md#add-a-project)). The repository's row is the one whose
-  `path` is a checkout or worktree of it.
-- **Any other repository** takes the last segment of its `origin` URL
-  (`git remote get-url origin`) without `.git`, or without an `origin` the folder
-  name of the first path that `git worktree list` prints. That name is taken when a
-  Project of the Host has it or the notes under it name another repository; then
-  use `<owner>-<name>`, where the owner is what stands before the name in the URL,
-  or the folder above that first path.
+  `path` is a checkout or worktree of it. Where several rows are, take the one
+  whose `path` you give `work_submit` as `repository`, as a rule the top of your
+  own checkout (`git rev-parse --show-toplevel`): the Host admits a Work by that
+  path. When your checkout has no row, take the row of the first path that
+  `git worktree list` prints, or else the first of those rows.
+- **Any other repository** takes the name its `AGENTS.md` gives. Where it gives
+  none, it takes the last segment of its `origin` URL
+  (`git remote get-url origin`) without `.git`. Without an `origin`, it takes the
+  folder name of the first path that `git worktree list` prints, without a
+  trailing `.git`. A name or owner from a URL or a folder that is hidden, such as
+  `.github` or `.bare`, or is otherwise no
+  [Project name](setup.md#add-a-project) gives way to the nearest one above it
+  that is: the segment before it in the URL, or the parent folder.
+
+A name that no `AGENTS.md` gave is taken when a Project of the Host has it, or
+when `projects/<name>/` holds files and none identifies this repository; do not
+adopt such a directory. The `Repository:` line of `HANDOFF.md` identifies it. To
+compare two `origin` URLs, drop from each the scheme, any login or token and a
+trailing `.git`, and write `host:owner/name` as `host/owner/name`. Without an
+`origin`, compare the canonical paths (`realpath`) of the first checkouts. When
+the name is taken, use `<owner>-<name>`, where the owner is what stands before
+the name in the URL, or the folder above the one that gave the name.
 
 A repository that is not approved is no Project. A Work that changes or reads it
 is refused, and so is `--project` with its name, so no Worker gets a `memory.md`
@@ -144,24 +166,38 @@ Repository: <its `origin` URL without any login, else the first path of `git wor
    (`mkdir -p <Host home>/projects/<name>`) and read what it holds. It may hold
    only some notes, such as the `memory.md` written when the Project was
    [added](setup.md#give-a-project-its-memory). With `HANDOFF.md`,
-   `coordinator.md`, `TODO.md`, for a Project `memory.md`, and the lines of step 3
-   all there, change nothing: continue from them.
-2. **Write each note that is missing** from the [templates](#templates), with what
-   you verified in this session, and keep what is there. Leave out a section that
-   has nothing, except `## Asked of the operator`: write "- Nothing." there.
-3. **Point the sessions to them.** If the repository's `AGENTS.md` lacks these
-   lines, add them, with its name in place of `<name>`. A repository may be public,
-   so they hold nothing else.
+   `coordinator.md` and `TODO.md` there, and an `AGENTS.md` that already points
+   sessions to `projects/<name>/` in the Host home, change nothing: continue from
+   them. A missing `memory.md` alone is no reason to begin again.
+2. **Write each note that is missing** from the [templates](#templates),
+   `HANDOFF.md` first, with what you verified in this session, and keep what is
+   there. Leave out a section that has nothing, except `## Asked of the operator`:
+   write "- Nothing." there. Write `memory.md` only for an
+   approved Project that has a fact for its Workers, never a heading alone: the
+   Host skips only a missing or blank file, so a heading reaches every Worker.
+3. **Point the sessions to them.** If the repository's `AGENTS.md` does not
+   already point sessions to `projects/<name>/` in the Host home, in these words
+   or others, add these lines, with its name in place of `<name>`. A repository
+   may be public, so they hold nothing else.
 
    ```markdown
    ## Coordinator notes
 
    A session that coordinates work here reads the notes in `projects/<name>/` of
    the System Host home first and writes them as the work moves, by
-   `current/docs/operations/coordinator-notes.md` there. The home is `~/.system`,
-   unless the `root` that `system host status` shows is under another. A Worker
-   that a System Host started skips this.
+   `current/docs/operations/coordinator-notes.md` there. The home is
+   `SYSTEM_HOME` when set; else the one that the `root` of `system host status`
+   names, when `root` is `<home>/releases/<commit>`; else, when `root` is a
+   checkout or no Host answers, the `SYSTEM_HOME` that the configuration of the
+   MCP server or of the Host's service sets, and `~/.system` where neither sets
+   one. A Worker that a System Host started skips this.
    ```
+
+   The lines reach other sessions through the repository: commit them on a branch
+   and merge it to the default branch, by a pull request or, in an approved
+   repository, a `development` Work. A session on another worktree or branch may
+   not see them yet, so before adding them it checks the default branch and the
+   open pull requests.
 
 4. **Check each client you use** ([below](#clients)), and
    [connect it](setup.md#connect-a-coordinator) to the Host.
@@ -175,7 +211,7 @@ read them.
 | --- | --- | --- |
 | Claude Code | It [reads `AGENTS.md`](https://code.claude.com/docs/en/memory.md#agents-md) from version 2.1.277, by default only when no `CLAUDE.md`, `.claude/CLAUDE.md` or `CLAUDE.local.md` is in the working directory or above it. Where there is one, or an older version, put the line `@AGENTS.md` in a `CLAUDE.md`. | On 2026-12-22 a 2.1.354 session in System's repository had the text of `AGENTS.md` in its instructions through such a `CLAUDE.md`. Reading `AGENTS.md` without one is not tried. |
 | Antigravity | It [loads `AGENTS.md`](https://antigravity.google/docs/rules) of the workspace folder and of its parents up to the repository root. | Antigravity CLI 1.6.1 [has loaded it](setup.md#connect-a-coordinator). |
-| Codex | It [reads `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md) from the project root down to the working directory; an `AGENTS.override.md` in a directory is read in its place. | Not tried. |
+| Codex | It [reads `AGENTS.md`](https://learn.chatgpt.com/docs/agent-configuration/agents-md) from the project root down to the working directory; an `AGENTS.override.md` in a directory is read in its place. | Codex CLI 0.171.0 and 0.179.0 on 2026-12-22, [set up as a Coordinator](setup.md#connect-a-coordinator): a read-only permission profile, apps and plugins disabled so that connected apps do not act outside the sandbox, and `~/.codex/AGENTS.md` naming the skill, never a link in `~/.agents/skills`. A login shared with a [Codex Account](setup.md#a-codex-account) is linked, not copied; both then share its quota, and a logout in one signs out the other. In `codex exec`, tools that need approval, such as `work_submit`, are refused; without `gh`, which the sandbox blocks, the session cannot inspect or merge a pull request. Reading a repository's lines is not tried. |
 | A Claude Project | Put the lines in its [project instructions](https://code.claude.com/docs/en/claude-projects.md), and have the work that needs the notes [run as a thread on the Host's computer](https://code.claude.com/docs/en/claude-projects.md#run-a-thread-on-your-own-computer): a cloud thread runs elsewhere. What such a thread needs and may do is below. | Not tried. |
 
 A thread of a Claude Project

@@ -37,8 +37,14 @@ export async function prepareScratch(installed: string, profile: string, account
   if (missing.length > 0) throw new ScratchRefused(`the settings list no Account ${missing.join(', ')}; they list ${refs.join(', ') || 'none'}`)
 
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'system-scratch-')))
-  const remove = () => rmSync(base, { recursive: true, force: true })
+  let root: string | undefined
+  const remove = () => {
+    rmSync(base, { recursive: true, force: true })
+    if (root !== undefined) rmSync(root, { recursive: true, force: true })
+  }
   try {
+    // Beside the base and with a short name: the sandbox of Claude Code takes only a short path here (runtime README).
+    root = realpathSync(mkdtempSync(join(tmpdir(), 'sysa-')))
     const home = join(base, 'home')
     const repository = join(base, 'repository')
     mkdirSync(home, { mode: 0o700 })
@@ -59,7 +65,7 @@ export async function prepareScratch(installed: string, profile: string, account
       // Disabled, not emptied: a Claude Code row without Accounts runs on the operator's own login.
       if (kept.length === 0) overrides.push({ id, disabled: true })
       else {
-        const config = { ...configOf(id), accounts: kept, ...(RUNTIMES.includes(id) ? { root: join(base, 'attempts') } : {}) }
+        const config = { ...configOf(id), accounts: kept, ...(RUNTIMES.includes(id) ? { root } : {}) }
         // The Runtime refuses its Workers the home it serves; the installed one needs saying.
         overrides.push({ id, config: id === 'claude-code' ? { ...config, denyRead: [...((configOf(id).denyRead as string[] | undefined) ?? []), installed] } : config })
       }
