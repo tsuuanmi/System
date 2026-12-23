@@ -346,7 +346,7 @@ and never more than `checks` of them run on the Host's own machine.
 ### Set up a machine
 
 1. [Add the machine](../../docs/operations/add-a-machine.md): an account of its own, its key, the pinned host key and the test
-   of the connection. `checks@builder.example` below stands for that account. Keep every login out of it: a Check runs
+   of the connection. Below, `checks@builder.example` stands for the name it has in `~/.ssh/config`, `system-builder` there. Keep every login out of it: a Check runs
    without containment and can read that user's home.
 2. It runs Linux on the same processor architecture as the Host, which then runs Linux too, with `git`, `bwrap`, coreutils and what the Check itself needs.
    Its git has the major and minor version of the Host's, and its Node the major version; with another one no Check runs there.
@@ -389,7 +389,7 @@ Two things are left to you there:
   temporary directory of that machine (`/tmp`, unless the row's `env` sets `TMPDIR`) stays there, from every Check.
   Watch its size, and clean it by the machine's own means, such as an age for `/tmp` in `tmpfiles.d`.
 
-To go back, remove `machines` and restart the Host; `~/.system-checks` on the other machine can then be deleted.
+To go back, remove the machine's entry, or `machines` with the last one, and restart the Host; `~/.system-checks` on the other machine can then be deleted.
 A record that names a machine, or leads to output from one, is not read by a release that does not know the field
 ([Update and go back](../../docs/operations/setup.md#update-and-go-back)).
 

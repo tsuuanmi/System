@@ -17,7 +17,7 @@ Host's machine.
    anything is made: some purposes are not possible yet.
 2. [Before you start](../../../docs/operations/add-a-machine.md#before-you-start): is the
    account's name free? For a Mac, is FileVault on, and may the machine stay away after a
-   power cut?
+   power cut? Is Remote Login on already, and for whom?
 3. Make the [key](../../../docs/operations/add-a-machine.md#1-make-the-key) if there is
    none, then ask for the [account](../../../docs/operations/add-a-machine.md#2-make-the-account).
    Send the public key only, and ask for no password.
@@ -27,11 +27,14 @@ Host's machine.
 
 ## 2. Check yourself
 
-1. Compare the fingerprint with the one offered to the Host's machine, then pin the key.
-2. Run the whole [connection test](../../../docs/operations/add-a-machine.md#5-test-the-connection).
+1. [Name the machine](../../../docs/operations/add-a-machine.md#3-name-the-machine) in the ssh
+   configuration of the Host's user.
+2. Compare the fingerprint with the one offered to the Host's machine and with one pinned
+   before, then pin the key.
+3. Run the whole [connection test](../../../docs/operations/add-a-machine.md#5-test-the-connection).
    "It connects" is not enough: the account must also have no administrator rights.
-3. Go on with the purpose the operator named, and nothing else.
-4. Write the machine, its purpose and the operator's answers in the
+4. Go on with the purpose the operator named, and nothing else.
+5. Write the machine, its purpose and the operator's answers in the
    [project's notes](../../../docs/operations/coordinator-notes.md), never in the repository.
 
 ## Stop and tell the operator when

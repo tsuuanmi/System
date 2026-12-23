@@ -31,13 +31,16 @@ In the commands, `<public key>` is the one line of `~/.ssh/system-machine.pub`,
   launchd job. After a power cut it stays away until then. The operator decides whether
   that is acceptable; do not advise turning FileVault off. Whether the newest macOS
   offers another way was not looked up.
+- **A Mac whose Remote Login is already on** serves somebody. The operator says who, so
+  that step 2 takes nobody's way in.
 - **A Mac that sleeps** is away too. The operator sets it not to sleep; a serving Host
   [holds off idle sleep only](../../packages/host/README.md#a-mac-stays-awake).
 
 ## 1. Make the key
 
-Once, for all machines, on the Host's machine. The key is for this use alone and
-opens only the accounts it is added to:
+Once, for all machines, on the Host's machine. If `~/.ssh/system-machine` is there, use
+it: a new one would shut out every machine that trusts it. The key is for this use alone
+and opens only the accounts it is added to:
 
 ```sh
 ssh-keygen -t ed25519 -N '' -C system-machine -f ~/.ssh/system-machine
@@ -71,9 +74,13 @@ sudo chmod 700 /Users/system/.ssh
 sudo chmod 600 /Users/system/.ssh/authorized_keys
 ```
 
-Then, in System Settings > General > Sharing, turn Remote Login on. Under its (i),
-choose "Only these users" with only this account, and leave "Allow full disk access for
-remote users" off.
+Then open System Settings > General > Sharing and the (i) of Remote Login:
+
+- **It was off:** turn it on, choose "Only these users" with only this account, and leave
+  "Allow full disk access for remote users" off.
+- **It was on:** with "Only these users", add this account and remove nobody. With "All
+  users" change nothing. Both settings are for every remote user, so the operator decides
+  about any other change.
 
 ## 3. Name the machine
 
@@ -122,7 +129,18 @@ Tailscale in userspace mode (without root), add a line that goes through it, wit
    ssh-keygen -lf "$offered"
    ```
 
-3. Only when both `SHA256:` values are equal, pin the key. Otherwise stop: something
+3. Look for a key that is pinned for that address already:
+
+   ```sh
+   ssh-keygen -lF <address>
+   ```
+
+   No output: go on. The same `SHA256:` value: it is pinned, go to step 5. Another value:
+   stop and ask the operator whether the machine was installed anew or the address was
+   another machine's. Only then remove the old key (`ssh-keygen -R <address>`), since
+   appending would leave both trusted.
+
+4. Only when the values of 1 and 2 are equal, pin the key. Otherwise stop: something
    else answers at that address.
 
    ```sh
@@ -171,13 +189,16 @@ needs the operator's own word, for that one Account.
 
 ## Undo
 
-1. On the Host's machine, take the machine out of System's settings
-   ([Checks](../../packages/verification/README.md#set-up-a-machine): the end of that
-   section). Stop a Host that runs there.
+1. On the Host's machine, take this machine's entry out of System's settings, and only
+   this one ([Checks](../../packages/verification/README.md#set-up-a-machine): the end of
+   that section). Stop a Host that runs there.
 2. **Operator:** remove the account, with its home and the key in it. On a Mac first turn
-   Remote Login off, unless somebody else uses it.
+   Remote Login off, unless somebody else uses it. On Linux end what the account still
+   runs, or `deluser` can refuse:
 
    ```sh
+   sudo loginctl disable-linger system          # Linux
+   sudo loginctl terminate-user system          # Linux; an error when nothing runs is fine
    sudo deluser --remove-home system            # Linux
    sudo sysadminctl -deleteUser system          # Mac
    ```
@@ -197,5 +218,6 @@ On 2026-12-23, from a Linux Host's machine with Tailscale in userspace mode:
 A Host was started by hand on that Mac with a scratch home and became ready. The tests
 passed there but for those of `install.sh`, which refuses macOS. Not tried: a Host as a
 launchd job on a real Mac, and a restart with FileVault on. Making and deleting the
-account ran on macOS 15 and 26 of GitHub's machines; no other step of [Undo](#undo) is on record.
-Steps 4 and 5 ran against both machines as they stand here, over Tailscale.
+account with these commands ran on a macOS 15 machine of GitHub; the Linux commands to end what an account
+runs were not tried.
+Steps 4 and 5 ran against both machines, over Tailscale.
