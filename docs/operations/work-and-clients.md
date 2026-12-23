@@ -451,8 +451,8 @@ not its own commit reached the pull request: a repair that failed is still a rep
 - `scheduleDuration`: the same duration statistics pooled over all Schedule Works in the period,
   rather than a percentile of per-Schedule percentiles. The [Schedule case](../../packages/schedule/README.md#the-schedule-case)
   uses this part of the report for its measurements.
-- `dueTimes`: one entry for each Schedule the Host has or had, from its state file and systemd's
-  calendar: `due`, the due times in the period up to now; `unreported`, those with neither a Work nor a record,
+- `dueTimes`: one entry for each Schedule the Host has or had, from its state file and the
+  [calendar](../../packages/schedule/README.md#time-and-state), which is systemd's on Linux only: `due`, the due times in the period up to now; `unreported`, those with neither a Work nor a record,
   with the first twenty in `unreportedAt`; and `gaps`, the due times that were missed or skipped (the newest 100;
   `gapsOmitted` counts the rest), each with
   its `kind`, `since`, `until`, a `message` and, for an overrun, its `count` and `work`. `unknown` stands in place of the counts

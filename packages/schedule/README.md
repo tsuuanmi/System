@@ -47,7 +47,9 @@ with English output, `SYSTEMD_LOG_COLOR=0`, a 10-second limit and bounded output
 creates no units.
 
 On macOS, which has no systemd, the row computes the times itself
-([`calendar.ts`](src/calendar.ts)) and answers in the words of `systemd-analyze`. It reads only
+([`calendar.ts`](src/calendar.ts)) and answers in the words of `systemd-analyze`. The zone rules there
+are those of Node's own data. Each calculation reads the machine's time zone again, so a Host that runs
+on after the zone changed gives the next time in the new one. It reads only
 `[weekdays] year-month-day hour:minute:second`:
 
 - each of the six fields is `*`, or a list with commas of numbers, ranges `a..b` and steps `a/n`;
@@ -318,7 +320,8 @@ holds an admission receipt across a cadence edit to check the Work and position.
 
 `tests/calendar.test.ts` compares the calculation with the real `systemd-analyze` where the machine
 has it, at daylight saving changes only with systemd 245, and holds it everywhere to values of 245.
-It shows the row choosing by platform.
+It shows the row choosing by platform. It changes the machine's time zone under a running process in a
+mount namespace of its own, and skips that where the system allows no such namespace without root.
 
 `tests/faults.test.ts` runs the faults command whole, stops it with each signal, and
 runs the exercise on Hosts made wrong as they load: they lose running Works, leave a

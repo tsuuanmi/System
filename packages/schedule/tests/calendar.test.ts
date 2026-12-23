@@ -71,6 +71,48 @@ test('a local time that does not exist or exists twice is read as systemd 245 re
     ['*-*-* *:30:00', '10-25T00:30', ['10-25T02:30', '10-25T03:30']],
     ['*-*-* *:30:00', '10-25T01:00', ['10-25T01:30', '10-25T02:30']],
   ] as const) assert.deepEqual(await times(expression, at(after), expected.length), expected.map(at), `${expression} after ${after}`)
+  // Asked from winter, the repeated time is the first one: the offset is that of the last time read.
+  assert.deepEqual(await times('*-10-25 2:30:00', at('01-15T00:00'), 1), [at('10-25T00:30')])
+  // A second past 59 at the end of the first of the repeated hours goes on to the next hour, not back.
+  assert.deepEqual(await times('*-*-* *:*:2/46', '2026-10-25T00:59:50.000Z', 2), ['2026-10-25T02:00:02.000Z', '2026-10-25T02:00:48.000Z'])
+})
+
+test('a year of two digits is of 1970 to 2069, and no step leads past 2199', async t => {
+  zone(t, 'UTC')
+  assert.deepEqual(await times('69-01-01 00:00:00', '1969-06-01T00:00:00.000Z', 1), ['2069-01-01T00:00:00.000Z'])
+  assert.deepEqual(await times('70-01-01 00:00:00', '1969-06-01T00:00:00.000Z', 1), ['1970-01-01T00:00:00.000Z'])
+  assert.deepEqual(await times('2190/5-01-01 00:00:00', '2190-06-01T00:00:00.000Z', 3), ['2195-01-01T00:00:00.000Z'])
+})
+
+// A user namespace lets a process without root put its own /etc/localtime in place.
+const noOwnEtc = (() => {
+  try { execFileSync('unshare', ['-rm', 'mount', '-t', 'tmpfs', 'none', '/etc'], { stdio: 'ignore' }); return false } catch { return 'needs Linux with unprivileged mount namespaces' }
+})()
+
+test('a change of the machine\'s time zone moves the next time of a running process', { skip: noOwnEtc }, () => {
+  const script = `
+    import { symlinkSync, unlinkSync } from 'node:fs'
+    import { localCalendar } from ${JSON.stringify(new URL('../src/calendar.ts', import.meta.url).href)}
+    const next = () => localCalendar(() => Date.parse('2026-06-01T00:00:00Z'))('*-*-* 09:00:00')
+    const before = await next()
+    unlinkSync('/etc/localtime')
+    symlinkSync('/usr/share/zoneinfo/Asia/Ho_Chi_Minh', '/etc/localtime')
+    process.stdout.write(before + await next())`
+  const env = { ...process.env }
+  delete env.TZ
+  const output = execFileSync('unshare', ['-rm', 'sh', '-c', 'mount -t tmpfs none /etc && ln -s /usr/share/zoneinfo/Europe/Berlin /etc/localtime && exec "$0" "$@"',
+    process.execPath, '--input-type=module', '-e', script], { env, encoding: 'utf8' })
+  assert.deepEqual(parseTimes(output), ['2026-06-01T07:00:00.000Z', '2026-06-01T02:00:00.000Z'])
+})
+
+test('the calculation leaves TZ as it was', async t => {
+  zone(t, '')
+  for (const set of ['Europe/Berlin', '', undefined]) {
+    if (set === undefined) delete process.env.TZ
+    else process.env.TZ = set
+    await local('*-*-* 09:00:00')
+    assert.equal(process.env.TZ, set)
+  }
 })
 
 test('the next time is strictly after the clock, to the second', async t => {

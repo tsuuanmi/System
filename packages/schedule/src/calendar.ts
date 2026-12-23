@@ -19,6 +19,7 @@ export const systemdCalendar: Calendar = async (at, list) => {
 /** The calculation for a machine without systemd, answering as `systemd-analyze calendar` does. */
 export function localCalendar(now: () => number): Calendar {
   return async (at, list) => {
+    readZoneAgain()
     const expression = read(at)
     // Whole seconds, as the base time handed to systemd is.
     let after = Math.floor((list ? Date.parse(list.after) : now()) / 1000) * 1000
@@ -32,6 +33,17 @@ export function localCalendar(now: () => number): Calendar {
     }
     return found.join('') || 'Next elapse: never\n'
   }
+}
+
+/**
+ * Node reads the machine's time zone once and keeps it. Setting `TZ` and taking it back makes Node read it again.
+ * Nothing may await in between, so that nothing else sees the `TZ` set here.
+ */
+function readZoneAgain(): void {
+  const set = process.env.TZ
+  process.env.TZ = 'UTC'
+  if (set === undefined) delete process.env.TZ
+  else process.env.TZ = set
 }
 
 /** systemd is Linux's. macOS has none, so the row computes there. */
