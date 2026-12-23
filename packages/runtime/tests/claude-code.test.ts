@@ -844,6 +844,11 @@ test('a cancelled Attempt is captured only once no process of it is left, and a 
   assert.ok(kept.change, `a change is kept: ${kept.reason}`)
   assert.equal(git(repo, 'show', `${kept.change.commit}:last.txt`), 'last\n')
 
+  // The base as its change would say that the Attempt is known to have left nothing, and let its login review the Work.
+  const controller = new AbortController()
+  const untouched = await runAttempt({ root, request: await makeRequest(repo, { attempt: 'w-1.implement.3', signal: controller.signal }), turn: async () => { controller.abort(); return {} } })
+  assert.deepEqual([untouched.status, untouched.change, untouched.reason], ['cancelled', undefined, 'cancelled; the Worker was stopped'])
+
   // Git asks this filter for the content of every file it captures.
   git(repo, 'config', 'filter.slow.clean', 'sleep 20; cat')
   writeFileSync(join(repo, '.git', 'info', 'attributes'), '*.txt filter=slow\n')
@@ -903,7 +908,7 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   })
   assert.equal(linked.change, undefined)
   assert.match(linked.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'a link out of the directory of the Attempt is not followed')
-  assert.ok(existsSync(join(outside, 'turn')), 'nor is a file removed through it')
+  assert.deepEqual([existsSync(join(outside, 'turn')), existsSync(join(outside, 'work', 'half.txt'))], [true, true], 'nor is a file removed through it')
   clean('the link itself is removed')
 
   // The files are checked out one by one: a tree of half of them would read as a change that deletes the others.

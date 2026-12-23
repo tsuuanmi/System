@@ -125,7 +125,7 @@ earlier Attempt that kept a change, whatever its provider, and from the Work's
 base when none did. The kept commit goes to the Runtime as `kept` beside the
 unchanged `base`, and the result is one commit on that base, whoever wrote which
 part. Every one of these Attempts counts its login as a writer of the change, so none
-of them [reviews it](#review). `work.show` names the commit as `startedFrom` on the
+of them [reviews it](#review); only one that undid all the files, and so left the base, does not. `work.show` names the commit as `startedFrom` on the
 Attempt that was given it, read off the earlier Attempts and not stored. When that
 commit can no longer be checked out, the
 [Runtime](../runtime/README.md#the-attempt) starts from the base instead: the record
@@ -366,9 +366,9 @@ The controller asks the
 Worker with the recorded `ref` to `settle(attempt, ended)`, with the Work, the step and the commit the
 Attempt was made on, or the Check runner to `settle(attempt, repository)`, with the repository its
 record names as the one the Work changes, or else as the one its text steps read, if any. A missing
-port or method, `false`, or an exception leaves it unconfirmed. It asks at startup,
+port or method, `false` or any other answer not named below, or an exception leaves it unconfirmed. It asks at startup,
 port registration, and every `SETTLE_INTERVAL_MS` (one second) while an unconfirmed
-Attempt remains. There is no manual release. Any other answer records it lost and releases
+Attempt remains. There is no manual release. Only two answers record it lost and release
 its resources: `true`, or what the Attempt left, which a Worker captures and removes once
 no process remains. Its `change` is recorded on `attempt-lost`, for a change step only; its `reason` says
 why nothing could be kept and follows the reason of the Attempt. The controller touches no worktree itself.

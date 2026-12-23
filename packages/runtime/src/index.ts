@@ -225,11 +225,15 @@ async function captureStopped(attempt: string, ended: EndedAttempt, { dir, workt
 
 /** Remove what an Attempt left: its worktree, the registration of it in the repository, and its directory. It never throws. */
 async function clear({ dir, worktree, turn, env }: Place, attempt: string, base: GitTree | undefined): Promise<void> {
+  // Nothing is removed through a link: the link itself goes with the directory.
+  const linked = [dir, worktree].some(path => {
+    try { return lstatSync(path).isSymbolicLink() } catch { return false }
+  })
   try {
-    // First: from here on the worktree is not whole. Nothing is removed through a link.
-    if (!lstatSync(dir).isSymbolicLink()) rmSync(turn, { force: true })
+    // First: from here on the worktree is not whole.
+    if (!linked) rmSync(turn, { force: true })
   } catch { /* A command took the write access to its directory; the removal below gives it back. */ }
-  if (base) await removeWorktree(base.repository, worktree, env)
+  if (base && !linked) await removeWorktree(base.repository, worktree, env)
   await removeDirectory(dir, attempt, 'runtime', 'directory')
   // git keeps the registration of a worktree it may not look into or that lost its `.git` file; with the directory gone it takes it out.
   if (base) await removeWorktree(base.repository, worktree, env)
