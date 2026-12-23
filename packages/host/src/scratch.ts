@@ -15,8 +15,10 @@ export class ScratchRefused extends Error {}
 export interface Scratch {
   home: string
   repository: string
+  /** The root of the Attempts, beside the home: the one thing that ties it to this Host once the Host is gone. */
+  attempts: string
   patches: Patches
-  /** Deletes the home, the repository and the Attempts' worktrees. The link to the logins goes, the logins stay. */
+  /** Deletes the home, the repository and the Attempts' worktrees. The link to the logins goes, the logins stay. It never throws: stderr names what stays. */
   remove(): void
 }
 
@@ -39,8 +41,13 @@ export async function prepareScratch(installed: string, profile: string, account
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'system-scratch-')))
   let root: string | undefined
   const remove = () => {
-    rmSync(base, { recursive: true, force: true })
-    if (root !== undefined) rmSync(root, { recursive: true, force: true })
+    for (const directory of root === undefined ? [base] : [base, root]) {
+      try {
+        rmSync(directory, { recursive: true, force: true })
+      } catch (error) {
+        process.stderr.write(`host scratch: removing ${directory}: ${error instanceof Error ? error.message : String(error)}\n`)
+      }
+    }
   }
   try {
     // Beside the base and with a short name: the sandbox of Claude Code takes only a short path here (runtime README).
@@ -70,7 +77,7 @@ export async function prepareScratch(installed: string, profile: string, account
         overrides.push({ id, config: id === 'claude-code' ? { ...config, denyRead: [...((configOf(id).denyRead as string[] | undefined) ?? []), installed] } : config })
       }
     }
-    return { home, repository, patches: [...settings, ...overrides], remove }
+    return { home, repository, attempts: root, patches: [...settings, ...overrides], remove }
   } catch (error) {
     remove()
     throw error
