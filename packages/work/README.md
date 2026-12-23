@@ -767,19 +767,24 @@ minutes. The reasons count together. A success starts the rule again at 10 minut
 - **What says nothing of the Account changes nothing.** An Attempt that ended `too-long`, was cancelled or failed for the
   Task's own reason neither lengthens nor ends a rest.
 - **A reading ends a rest after `quota`.** A Worker that can be asked is asked during that rest too, as any `over` one,
-  and a reading then says its state. An answer that it is still out of quota is a further failure.
+  and a reading then says its state. So does the reading an Attempt brings, when it was taken after the failure. An answer that
+  it is still out of quota is a further failure.
 - **Another login ends a rest after `signed-out`**, and so does an Attempt that ended well after it. Before each pass of the lane the login values of such a Worker
   (`secrets` on the Worker port) are compared with those the refused Attempt began with, by a digest kept in memory only.
-  Values that cannot be read are no other login. The reading of the refused login is dropped, so the Account is `blind` until it is read again.
+  Values that cannot be read are no other login; when those the Attempt began with could not be read, any that can be are another.
+  A login that changes again without a success since is tried after 10 minutes: a command can change its login each time it is
+  refused. A Worker that shows no values, Claude Code on the operator's own login, ends its rest only by its end or a success. The reading of the refused login is dropped, so the Account is `blind` until it is read again: one that can be asked is asked
+  before it gets a step.
 
-Neither a reading nor another login ends the row: only a success does.
+Neither a reading nor another login ends the row: only a success does. Of Attempts that ran at once, a named end shortens only
+an unnamed rest after `quota`: an Account that rests after an overloaded answer or a refused login goes on resting.
 
 ### Waiting for a Worker to be back
 
 When no Worker a step may go to can take it now, regular or stand-by, and one of them is known to be back within
 60 minutes of the time the step became ready, the Work stays `running` and waits for the first one back. An `over`
-Worker is back when its windows have reset, a `resting` one when its rest has ended, and one that is both when both
-have. The Work holds no Slot and no Account meanwhile, and `waiting` names the Worker, the step and the
+Worker is back when its windows have reset or, when no reset is known, when its rest has ended; a `resting` one when its
+rest has ended, and one that is both when both have. The Work holds no Slot and no Account meanwhile, and `waiting` names the Worker, the step and the
 time, also while every Slot is taken. A timer
 wakes the controller then. A Worker that can take the step sooner, a stand-by included, gets it at the controller's next pass.
 
@@ -805,7 +810,7 @@ Worker on the operator's own login and the website Workers cannot. After the sta
   Over the ceiling with the same reset, it is waited for to the same time; under the ceiling, it gets the step at once.
   `quota` with no window at the ceiling [rests](#how-long-an-account-rests) it. With no answer it is
   `blind` and gets the step like a Worker that cannot be asked.
-- A Worker that cannot be asked and was `over`, or rested after an Attempt out of quota, is `blind`, and gets the step at once, or when its rest ends. If its
+- A Worker that cannot be asked and was `over`, or rested after an Attempt out of quota, is `blind`, and gets the step at once. If its
   Account is still out of quota, the Attempt ends `quota` and counts like any other. When the step already had a
   `quota` or `overloaded` Attempt of that Worker, this was its second try: the Worker is not asked again, and the Work
   can fail before the time it waited for.

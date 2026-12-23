@@ -16,7 +16,7 @@ only the plugins the Profile names are installed.
 | --- | --- |
 | `cordis.yml` | The Profile: the rows a Host mounts and which are enabled. A plain Cordis configuration file, read as it is. |
 | `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit`, `update`, `backup` and `scratch`. |
-| `src/index.ts` | The readiness report: the state of every row the Loader mounted. |
+| `src/index.ts` | The readiness report: the state of every row the Loader mounted; and which rows run with their sandbox on. |
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
 | `src/status.ts` | The answer of [`status`](../api/README.md#the-status): from the rows' services, the notes in the Host home and the git host. |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
@@ -229,13 +229,14 @@ token stored while the Host serves is used by the next Attempt of an Account tha
 takes steps.
 
 A login renewed under the same credential name ends a `signed-out` mark at the next step
-routed, without an edit and without a restart. The Host goes on believing the other
+routed, without an edit and without a restart. The exception is Claude Code on your own login, whose login the Host does
+not read: its mark ends with its rest or at a restart of the Host. The Host goes on believing the other
 marks it [learned of the Account](../work/README.md#how-long-an-account-rests), and an
 edit of another Account keeps them.
 
 | Mark | Believed | The Account is asked or tried again |
 | --- | --- | --- |
-| `signed-out` | Until its login changes, or its [rest](../work/README.md#how-long-an-account-rests) ends if that is sooner | By the first step routed to it after that. |
+| `signed-out` | Until its login changes (not seen for Claude Code on your own login), or its [rest](../work/README.md#how-long-an-account-rests) ends if that is sooner | By the first step routed to it after that. |
 | `resting` (an overloaded answer) | Until its rest ends | By the first step routed to it after that. |
 | `over` (out of quota) | 30 minutes, or until its window resets or its rest ends if that is sooner | By the first step routed to it after that. |
 | `over`, of a Worker that cannot say its quota (the website rows, and Claude Code on your own login) | Until its window resets, or its rest ends when the service gave no reset | By the first step routed to it after that. |
