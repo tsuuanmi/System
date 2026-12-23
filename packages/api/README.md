@@ -121,8 +121,8 @@ doing. Every list in it is `items` and `omitted`, the number left out.
   `failures` has the longer one. An email in one is shown as `[email]`, and a busy
   Account by its name, not its login.
 - **The size.** These bounds keep the answer, as the command line prints it, under
-  40 KB with every list full of long Vietnamese texts, one reason for each Schedule
-  and 14 Accounts signed out (`packages/host/tests/status.test.ts`).
+  48 KB with every list full of long Vietnamese texts and every field filled
+  (`packages/host/tests/status.test.ts`).
 - It stores nothing, and asks no Account and no website.
 
 ## What is here

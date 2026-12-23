@@ -61,7 +61,8 @@ async function describe({ view, title }: Work) {
 
 /** Why a Work failed, with what differs between two Works that failed for one reason taken out. */
 const sameReason = (reason: string) =>
-  reason
+  // Before a number in one is taken out, which would hide it from the pattern.
+  withoutEmails(reason)
     .replace(/\bw-[0-9a-f]{16}\b/g, '<work>')
     .replace(/\b(?:[0-9a-f]{40}|[0-9a-f]{12})\b/g, '<commit>')
     .replace(/\b\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z/g, '<time>')
