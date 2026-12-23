@@ -146,7 +146,8 @@ It reads the settings of the Host home and boots with these differences:
 
 | Part | On the scratch Host |
 | --- | --- |
-| Home and store | A new directory under the system temp directory, with an empty store. |
+| Home and store | A new directory under the system temp directory, `system-scratch-*`, with an empty store. |
+| Attempts | In a directory of their own beside it, `sysa-*`, for this user alone. The name is short because the [sandbox of Claude Code](../runtime/README.md#temporary-directories) takes no long path: under `/tmp` it fits any user ID. With a longer `TMPDIR` and `sandbox: true`, an Attempt can fail and ask for a shorter `root`: start the command with `TMPDIR=/tmp`. |
 | Accounts | Only those named by `--accounts`, with their settings. A Runtime or website with none of them is disabled. |
 | Logins and tokens | The installed ones, used in place: `accounts` is a link, and the `credentials` row reads the installed `.credentials.yaml`. |
 | Workspace | One new git repository, whose Check is `node --test`. It publishes nothing. |
@@ -155,7 +156,8 @@ It reads the settings of the Host home and boots with these differences:
 
 Its one line of output adds `home` and `repository` to that of `serve`. Ask it with
 `SYSTEM_HOME=<home> pnpm --silent system ...`. When it stops, it removes the home,
-the repository and the worktrees; the installed logins stay. A SIGKILL leaves them.
+the repository and the worktrees; the installed logins stay. A SIGKILL leaves them:
+[what to delete then](../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine).
 
 ## The Host home
 
