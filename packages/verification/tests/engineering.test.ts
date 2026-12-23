@@ -264,11 +264,12 @@ test('a command and what it started end before the step answers, also when the A
 test('the settlement of an Attempt that an earlier Host left removes its scratch directory, and its registration in the repository it is given', async t => {
   const { repository, trees } = await repoWith(t, JSON.stringify(caseOf()))
   for (const worker of engineeringWorkers(tree.subprocess).filter(({ ref }) => ref !== 'engineering/verdict')) {
-    const attempt = `w-${RUN}.left.${++attempts}`
+    const [work, step] = [`w-${RUN}`, 'left']
+    const attempt = `${work}.${step}.${++attempts}`
     const scratch = join(tmp, `system-case-${attempt}`)
     mkdirSync(scratch)
     await addWorktree(repository, join(scratch, 'work'), trees[0]!.commit)
-    assert.equal(await worker.settle!(attempt, repository), true)
+    assert.equal(await worker.settle!(attempt, { work, step, produces: 'text', base: trees[0]! }), true)
     await assertCleaned(repository)
   }
 })

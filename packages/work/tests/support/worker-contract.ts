@@ -162,7 +162,7 @@ export function workerContract(row: string, contract: Contract): void {
     assertNoProcess(subject)
   })
 
-  test(`${row}: settle answers true only when no process of an Attempt is left, also of one a dead Host left`, BOUND, async t => {
+  test(`${row}: settle confirms only when no process of an Attempt is left, also of one a dead Host left`, BOUND, async t => {
     const subject = await contract.make(t, 'hangs', first)
     const { worker, request, host } = subject
     assert.ok(worker.settle, 'without settle, an Attempt an earlier Host left is never confirmed stopped')
@@ -179,7 +179,9 @@ export function workerContract(row: string, contract: Contract): void {
       earlier.kill('SIGKILL')
       await exited
     }
-    assert.equal(await worker.settle(request.attempt), true)
+    // `true`, or what a change step had written: both say that no process is left.
+    const left: unknown = await worker.settle(request.attempt, request)
+    assert.ok(left === true || (typeof left === 'object' && left !== null), `settle answered ${String(left)}`)
     assertNoProcess(subject)
   })
 }

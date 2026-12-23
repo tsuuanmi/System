@@ -29,6 +29,8 @@ export interface WorkerRequest {
   memory?: string
   /** The pinned commit the change is made on; for a text step, the commit its Worker reads in a worktree that is thrown away. */
   base?: GitTree
+  /** For a change step: the commit on `base` with the files of an earlier Attempt of this step that was stopped midway. The Worker starts from it when it can be checked out. */
+  kept?: string
   /** The evidence a text step reads besides the Task: what the Host pinned for it. */
   evidence?: string
   /** The Check the result will have to pass, so the Worker can be told what to run before it finishes. */
@@ -53,7 +55,7 @@ export interface WorkerResult {
   report?: WorkerReport
   /**
    * The captured change: one commit on `base` holding the worktree as the Worker left it. Required when a change step succeeds.
-   * A Worker that changed nothing returns `base` itself here, also when it failed; the controller decides what that means.
+   * A Worker that left the files of `base` returns `base` itself here, also when it failed; the controller decides what that means.
    * A failed result without it does not say whether anything was changed.
    */
   change?: GitTree
@@ -76,6 +78,17 @@ export interface WorkerResult {
   model?: string
 }
 
+/** What the Runtime is told of an Attempt that ended with its Host, as its `WorkerRequest` said it. */
+export type EndedAttempt = Pick<WorkerRequest, 'work' | 'step' | 'produces' | 'base'>
+
+/** What an ended Attempt left. A text step leaves nothing. */
+export interface Left {
+  /** The files its Worker had written, as one commit on `base`; absent when it had changed nothing. */
+  change?: GitTree
+  /** Why nothing could be kept, in one line. */
+  reason?: string
+}
+
 /**
  * The cases of `tests/support/worker-contract.ts` hold the following rules, which the types cannot state, for the Claude
  * Code and Codex Workers and the five website Workers, on stand-ins of their commands and websites:
@@ -86,8 +99,8 @@ export interface WorkerResult {
  * - A signal aborted before `run`, or while the command or website is answering, gives `cancelled`. After a complete answer,
  *   `run` may return that answer. The cases allow 30 s either way.
  * - No process of the Attempt is alive when `run` answers, after success, failure or cancel.
- * - The Worker has `settle`. It answers `true` with no process of the Attempt alive, also for the Attempt of a Host that
- *   died, where the Worker starts processes.
+ * - The Worker has `settle`. It answers `true`, or what the Attempt left, with no process of the Attempt alive, also
+ *   for the Attempt of a Host that died, where the Worker starts processes.
  * The citation and engineering Workers of `packages/verification` run under none of these cases, and the cases hold
  * nothing of `secrets`, `quota` or `account`.
  */
@@ -106,10 +119,10 @@ export interface Worker {
   /** Maximum simultaneous Attempts for this login; absent means one. Shared logins use the smallest limit. */
   concurrency?: number
   /**
-   * End processes left by an earlier Host; true only when none remain. `repository` is the one the Work records, for a
-   * port that also removes a checkout.
+   * End processes left by an earlier Host; false while one may remain. Once none does, `true` or what the Attempt left:
+   * the Worker then also removes its files. That takes a bounded time and never makes the answer false.
    */
-  settle?(attempt: string, repository?: string): Promise<boolean>
+  settle?(attempt: string, ended: EndedAttempt): Promise<boolean | Left>
   /** Current login values, read when asked. Never throws; unreadable values are omitted. */
   secrets?(): Promise<readonly string[]>
   capabilities: readonly string[]
@@ -167,7 +180,7 @@ export interface CheckResult {
 export interface Checker {
   /** How many Checks it runs at once on other machines, besides those of the Host's own. Absent, none. */
   elsewhere?: number
-  /** As a Worker's. */
+  /** End processes left by an earlier Host; true only when none remain. `repository` is the one the Work records, for a port that also removes a checkout. */
   settle?(attempt: string, repository?: string): Promise<boolean>
   run(request: CheckRequest): Promise<CheckResult>
 }
