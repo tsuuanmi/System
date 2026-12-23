@@ -2,7 +2,7 @@
 id: ADR-0009
 type: decision
 status: accepted
-date: 2026-12-20
+date: 2026-12-23
 summary: "Use one exact-candidate integration Check during Development; enable the `verifiers` row for citation checks and the limits of a case; turn off operator Approval, the sandbox of the Worker and of the Check, and the dedicated DSH Sandbox row until each is needed."
 related: [architecture/component-boundaries, requirements/philosophy, requirements/stability, ADR-0001, ADR-0004, ADR-0005, ADR-0008]
 ---
@@ -107,4 +107,8 @@ for qualification order.
 - 2026-12-23: by the operator's decision, the full set of Checks comes after the sandbox and
   its verification; the earlier event, concurrent Workers on one integration branch, had
   already happened, with Works running side by side, each with one pull request to `dev`.
-- 2026-12-23: the documentation check joins the Check, and the full set of Checks has named members.
+- 2026-12-23: the documentation check joins the Check, because it reads only the candidate's
+  files, answers the same each time and takes under a second. The full set of Checks has five
+  named members. The upgrade rehearsal left its list, because quota and logins change its
+  answer: it stays a step of a release. Gate paths and the citation ratio left it, because no
+  document defines them.

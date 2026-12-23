@@ -2,7 +2,7 @@
 id: ADR-0007
 type: decision
 status: superseded-in-part
-date: 2026-12-20
+date: 2026-12-23
 summary: "Use pinned, immutable Item and repo-config versions with guarded current pointers."
 related: [architecture/system-architecture, ADR-0009, ADR-0010, RES-0003]
 ---
@@ -73,4 +73,4 @@ configuration metadata.
 - 2026-12-19: the Item part is superseded by [ADR-0010](ADR-0010-task-and-pull-request.md).
   No Work needed a planning layer, and a pull request already records what a Work did.
 - 2026-12-20: aligned role and client wording with the glossary; no decision changed.
-- 2026-12-23: corrected what the Consequences say of the anchor check and of the files the operator is asked about; no decision changed.
+- 2026-12-23: corrected what the Consequences say of the anchor check and of the files the operator is asked about, because they tied both to the full set of Checks, which has neither as a member; no decision changed.

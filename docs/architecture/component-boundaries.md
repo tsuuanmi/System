@@ -83,7 +83,7 @@ gives the rationale. Three separate rows, and one separation no row turns off, d
 
 | Row | Development phase | Enabled when |
 | --- | --- | --- |
-| `checks` | Enabled with one Check, the workspace's own, blocking the merge; this repository's is `pnpm check` in [`package.json`](../../package.json), with [these members](#full-set-of-checks) | The full set of Checks: when its [condition](#full-checks-condition) holds; branch updates remain serialized |
+| `checks` | Enabled with one Check, the workspace's own, blocking the merge; this repository's is `pnpm check` in [`package.json`](../../package.json), with [these members](#full-set-of-checks) | The full set of Checks: when it [counts as on](#full-set-of-checks); branch updates remain serialized |
 | `verifiers` | Enabled for citation checks through `citations.note`, `citations.gate` and `citations.quote`, and for the limits of a case through `engineering.measure`, `engineering.faults` and `engineering.verdict`; no configuration | On since the first Verifier, of [Plan step 15](../../PLAN.md); entailment is not judged |
 | `sandbox` | Disabled, and the `sandbox` setting of the `claude-code`, `codex` and `checks` rows is off | After `verifiers`, before the full set of Checks; qualify isolation in the target environment before admitting sensitive Work |
 | No row: the [process namespace](../../packages/runtime/README.md#the-process-namespace) of each Attempt, each Check and each command of a case | Always on, with no setting: a command sees and signals only the processes of its own. It is no file or network containment | From the start; a Host that cannot make one does not start |
@@ -114,19 +114,20 @@ Checks.
 
 <a id="full-set-of-checks"></a>The full set of Checks is these five, all in the one command `pnpm check`:
 
-| Member | In the Check today |
-| --- | --- |
-| The documentation check: `docs.py check` and `docs.py sync --check` | Yes |
-| The typecheck | Yes |
-| Every test | Yes |
-| The package-layer test | Not yet: it is written in its own pull request |
-| The test that opens the store of the previous release | Not yet: it is written in its own pull request |
+- the documentation check: `docs.py check` and `docs.py sync --check`;
+- the typecheck;
+- every test;
+- the package-layer test;
+- the test that opens the store of the previous release.
+
+A member joins the Check, and blocks a merge, as soon as it is ready; the full set counts as on
+only when all five are in the Check and the [condition](#full-checks-condition) holds.
 
 Two things stay outside it, because their answer for one commit can change: `docs.py impact`, a CI
 job that reads the pull request's body and base, and the upgrade rehearsal with real Accounts, a
 [step of a release](../../.agents/skills/release/SKILL.md#3-rehearse-that-commit).
 
-<a id="full-checks-condition"></a>The full set of Checks is turned on once all three hold:
+<a id="full-checks-condition"></a>The condition of the full set of Checks is that all three hold:
 
 1. The `verifiers` row is enabled.
 2. The sandbox is on for the commands of the Claude Code and Codex Workers, which change
