@@ -3,6 +3,8 @@
 # in the home. Only `print` answers: asking the system domain to change a job needs root. The job's process is the pid in
 # `host.pid`; when it has ended, the next `print` starts the release `current` names and, as for a job launchd has not
 # started yet, shows no pid line. While the file `no-pid` is in the home, the job is loaded and never runs.
+# The process of a release with `fail-serve` has ended before the print that started it answers, and only the prints with an even n name it:
+# what an update is told does not depend on how fast the machine is, and the last print of its wait names no process.
 # The file `silent-prints` holds patterns of the prints that fail, each print being `<switch>.<n>`: the n-th one since `current`
 # last changed, after that many changes, counted in `prints`. The job is kept during those too.
 # An update polls it some hundred times, so it is a shell script that starts no other program to answer.
@@ -26,7 +28,13 @@ pid=
 if [ -f host.pid ]; then read -r pid < host.pid; fi
 if [ -f no-pid ] || ! kill -0 "$pid" 2>/dev/null; then pid=; fi
 if [ -z "$pid" ] && [ ! -f no-pid ]; then
-  node "$SYSTEM_HOME/current/packages/host/bin/host.ts" serve < /dev/null > /dev/null 2>&1 &
+  if [ -f current/fail-serve ]; then
+    (exit 1) &
+    wait "$!"
+    if [ $((n % 2)) = 0 ]; then pid=$!; fi
+  else
+    node "$SYSTEM_HOME/current/packages/host/bin/host.ts" serve < /dev/null > /dev/null 2>&1 &
+  fi
   printf %s "$!" > host.pid
 fi
 

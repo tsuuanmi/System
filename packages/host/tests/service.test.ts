@@ -33,8 +33,8 @@ function launchd(said: Partial<Answer>, endsAt: NodeJS.Signals | 'never' = 'SIGT
 test('launchd names the main process by the pid line alone, and is unknown, never none, without it', async () => {
   const main = (said: Partial<Answer>) => launchd(said).service.main()
   assert.deepEqual(await main({ stdout: 'system/system-host = {\n\tlast exit code = 1\n\tpid = 4321\n}\n' }), { pid: 4321 })
-  assert.deepEqual(await main({ stdout: 'state = not running\n' }), { unknown: 'it printed no pid line: "state = not running"' })
-  assert.deepEqual(await main({ stdout: '\tpid = 0\n' }), { unknown: 'it printed no pid line: "pid = 0"' })
+  assert.deepEqual(await main({ stdout: 'state = not running\n' }), { unknown: 'it printed no pid line: "state = not running"', unnamed: true })
+  assert.deepEqual(await main({ stdout: '\tpid = 0\n' }), { unknown: 'it printed no pid line: "pid = 0"', unnamed: true })
   assert.deepEqual(await main({ code: 113, stdout: '\tpid = 4321\n', stderr: 'Could not find service\n' }), { unknown: 'Could not find service' })
   assert.deepEqual(await main({ code: 1 }), { unknown: 'it exited 1' })
   assert.deepEqual(await main({ code: null, missing: true, stderr: 'spawn launchctl ENOENT' }), { unknown: 'spawn launchctl ENOENT' })
@@ -59,7 +59,7 @@ test('a restart under launchd ends the process and returns once it is gone, kill
   assert.deepEqual(late.signals, ['SIGTERM'])
 
   const none = launchd({ stdout: 'state = not running\n' })
-  assert.deepEqual(await none.service.restart(), { unknown: 'it printed no pid line: "state = not running"' }, 'no restart was made, and none is claimed')
+  assert.deepEqual(await none.service.restart(), { unknown: 'it printed no pid line: "state = not running"', unnamed: true }, 'no restart was made, and none is claimed')
   assert.deepEqual(none.signals, [])
   assert.equal(none.slept(), 30_000)
 })

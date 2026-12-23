@@ -3,8 +3,8 @@
  * and a restart. systemd's user manager on Linux, launchd on macOS.
  */
 
-/** A pid, none (0), or unknown with what was said. */
-export type Main = { pid: number } | { unknown: string }
+/** A pid, none (0), or unknown with what was said; `unnamed` when the service did answer, and its answer names no process. */
+export type Main = { pid: number } | { unknown: string; unnamed?: true }
 
 /** Whether something is so, or unknown with what was said. */
 export type Known = boolean | { unknown: string }
@@ -63,13 +63,13 @@ const PID_LIMIT_MS = 30_000
  */
 function launchd({ capture, signal, sleep }: Given): Service {
   const unnamed = (said: string) => `launchd named no process of the job system-host (launchctl said: ${said})`
-  // `launchctl print` is not an interface Apple promises: only its pid line is read, and no answer is never "no process".
+  // `launchctl print` is not an interface Apple promises: only its pid line is read, and its absence alone is never "no process".
   async function main(): Promise<Main> {
     const print = await capture('launchctl', ['print', 'system/system-host'])
     if (print.code !== 0) return { unknown: print.stderr.trim() || print.stdout.trim().slice(0, 300) || `it exited ${print.code}` }
     const pid = Number(/^\s*pid = (\d+)\s*$/m.exec(print.stdout)?.[1])
     if (Number.isSafeInteger(pid) && pid > 0) return { pid }
-    return { unknown: `it printed no pid line: ${JSON.stringify(print.stdout.trim().slice(0, 300))}` }
+    return { unknown: `it printed no pid line: ${JSON.stringify(print.stdout.trim().slice(0, 300))}`, unnamed: true }
   }
 
   /** Send `name` to `pid` and wait for it to end: true once no process has the pid. */

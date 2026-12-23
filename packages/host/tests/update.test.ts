@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { test, type TestContext } from 'node:test'
 import { call, socketPath } from '@system/api/socket'
-import { inRelease, launcherText, notUp, unitLauncher } from '../src/release.ts'
+import { inRelease, launcherText, notUp, ready, unitLauncher } from '../src/release.ts'
 import { serviceFor, type Known } from '../src/service.ts'
 import { unitText } from '../src/unit.ts'
 
@@ -423,7 +423,7 @@ test('under launchd an update ends the Host for launchd to start the new release
   const broken = commit(s.origin, 'fail-serve')
   const failed = await launchdUpdate(s)
   assert.equal(failed.status, 1, failed.stderr)
-  assert.match(failed.stderr, new RegExp(`${broken}.*${second}.*current names ${second}.*answers`))
+  assert.match(failed.stderr, new RegExp(`did not come up on ${broken}; the update is back on ${second}, and current names ${second} and the Host answers on it`))
   assert.equal(current(s.home), `releases/${second}`)
   assert.equal((await ask(s.home)).root, join(s.home, 'releases', second), 'the Host answers from the previous release')
 
@@ -507,6 +507,37 @@ test('an update that could not restart the Host going back names the release tha
   assert.equal(hangs.status, 1, hangs.stderr)
   assert.match(hangs.stderr, new RegExp(`could not be confirmed on ${hung}; current names ${second} and the Host does not answer on it; .*launchctl said: Could not find`))
   assert.equal(current(s.home), `releases/${second}`)
+})
+
+test('under launchd a release that exits at start did not come up whatever the last print of the wait names; it is unconfirmed when that print fails or none names a process', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'system-ready-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const prints = {
+    pid: { code: 0, stdout: '\tpid = 4321\n', stderr: '', missing: false },
+    none: { code: 0, stdout: 'state = not running\n', stderr: '', missing: false },
+    fails: { code: 113, stdout: '', stderr: 'E1', missing: false },
+  }
+  type Print = keyof typeof prints
+  /** The message when the wait's prints begin with `begins`, go on with `none` and end with `last`; no Host answers in `home`. */
+  const says = async (begins: Print[], last: Print) => {
+    let waited = 0
+    const service = serviceFor('darwin', {
+      capture: async () => prints[waited === 59_500 ? last : (begins[waited / 500] ?? 'none')],
+      run: () => assert.fail(),
+      signal: () => assert.fail(),
+      sleep: () => assert.fail(),
+    })
+    const came = await ready(service, home, '/h/releases/new', async (ms) => void (waited += ms))
+    assert.equal(waited, 60_000, 'the print at 59.5 s was the last')
+    return notUp({ service, commit: 'new', to: '/h/releases/old', came, back: true, status: undefined })
+  }
+  const failed = 'the Host did not come up on new; the update is back on old, and current names old and the Host answers on it'
+  const unsure = (said: string) => `the Host could not be confirmed on new; current names old and the Host answers on it; launchd named no process of the job system-host (launchctl said: ${said})`
+  assert.equal(await says(['pid'], 'pid'), failed)
+  assert.equal(await says(['pid'], 'none'), failed)
+  assert.equal(await says(['pid', 'fails'], 'none'), failed, 'a print that failed in between does not make the output unreadable')
+  assert.equal(await says(['pid'], 'fails'), unsure('E1'))
+  assert.equal(await says(['fails'], 'none'), unsure('it printed no pid line: "state = not running"'))
 })
 
 test('a failed update says what is known of its two restarts, and which release answers', () => {
