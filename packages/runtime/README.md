@@ -107,7 +107,7 @@ row should have.
 | `model` | the CLI's default | `--model`, where an Account maps no model. |
 | `timeoutMinutes` | `60` | A backstop for a hung run, not a budget. |
 | `root` | `<tmpdir>/system-attempts` | Where Attempt directories go. Outside the Host home, so the Host home can be denied whole. With the sandbox on its path must be short: [Temporary directories](#temporary-directories). |
-| `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement). |
+| `sandbox` | `false` | The CLI's own sandbox for the Worker's commands: [Confinement](#confinement). `true` is [refused on macOS](#in-place-of-the-namespace-on-macos). |
 | `denyRead` | `[]` | Absolute paths the Worker may not read, besides the Host home. |
 | `allowWrite` | `[]` | With the sandbox on: absolute paths its commands may write, besides the worktree. A symlink is resolved; the CLI skips a path that does not exist, without a word. |
 | `allowedDomains` | `[]` | With the sandbox on: domains its commands may reach. None: no network. |
@@ -258,6 +258,60 @@ The commands an operator runs, such as `system update` with its `git`, `pnpm` an
 `systemctl`, are outside too.
 
 Each start costs about 60 ms (bubblewrap 0.4.0, Linux 5.4).
+
+### In place of the namespace on macOS
+
+macOS has no process namespace. There `inNamespace` runs each command in a launchd
+job of its own (`work/src/macos.ts`, `work/bin/macos-namespace.ts`). The kernel puts
+all that a job starts in one coalition, which a process cannot leave by a fork, a
+session or an emptied environment.
+
+- The caller starts the outside part. It makes a private directory in `/tmp`, starts
+  the job in the domain `user/<uid>`, and hands the inside part the command, its
+  directory and its environment over a Unix socket. The environment is in no file, no
+  property list and no argument list. The streams have a socket each.
+- The inside part runs the command under `sandbox-exec`, with a profile that lets it
+  signal its own children and nothing else. **A command sees every process of the machine**,
+  so process IDs do not repeat there.
+- **A command can read the environment of the Host user's other processes** (`ps -E`):
+  the Host's, and those of other Attempts and Checks, with any login or token in them. On
+  Linux it sees only the processes of its own namespace.
+- When the command ends, the inside part kills what is left in the coalition and looks
+  again until only itself is there. Then the exit status goes out, with the same numbers
+  as on Linux. The outside part removes the job and the directory. When a look at the
+  coalition fails, the run ends at once with 125, without the rest of the output, which a
+  process that is left may hold open.
+- TERM, INT and HUP to the outside part reach the command's process group, which has its
+  grace. When either part is killed, the other ends the command and removes the job.
+  After a KILL of the outside part that takes a moment longer than the end of its group.
+  The directory and the job are made and removed by a shell in a session of its own, which
+  goes on when the outside part is killed meanwhile.
+  The [settlement](#settlement-after-a-restart) sends TERM to all of the coalition: the
+  inside part then waits for the command, which has the same grace as on Linux.
+- With `--die-with-parent` the outside part gets the process ID of its caller, and ends
+  the command without a grace when its parent is another process, from its start on.
+- A signal that comes before the command has started ends the run with 128 and its number,
+  and the command does not run.
+- `namespaces/` in the Host home holds a record of each running job of an Attempt: its
+  label, its directory, its coalition and the boot session. The
+  [settlement](#settlement-after-a-restart) ends the coalitions recorded for the
+  Attempt and what still has its mark, removes the jobs, and answers false when `ps`,
+  `perl`, `sysctl` or `launchctl` fails. A record from before a restart of the machine
+  is dropped, because the number of its coalition means nothing any more.
+- `sandbox: true` is refused on the `claude-code` and `codex` rows: macOS allows no
+  `sandbox-exec` inside another.
+
+Known limits there:
+
+- The coalition of a process is read with a system call Apple does not document, by
+  `/usr/bin/perl`. Where it fails, the answer is that the processes cannot be listed,
+  never that there are none, and a Host that cannot use it does not start.
+- System Integrity Protection hides the environment of Apple's own programs, so the mark
+  of a `/bin/sleep` is not found. Its coalition is.
+- What another service starts for a command, such as a launchd job the command itself
+  makes, is in another coalition and does not end with it.
+- A website turn has no mark and no record. When both parts of its job are killed at
+  once, no later Host finds what `muse-cli` left.
 
 ### Sockets in the sandbox
 
@@ -490,8 +544,8 @@ tools it was given at its start, on a scratch Host, 2026-12-20:
 ### Known limits
 
 - A process that clears its environment is invisible to the Attempt mark; it ends with
-  the [process namespace](#the-process-namespace) it is in. Settlement
-  requires Linux `/proc`; without it the answer is false. A process that hides its
+  the [process namespace](#the-process-namespace) it is in. Settlement on Linux
+  requires `/proc`; without it the answer is false. A process that hides its
   environment from its own user is not seen. The mark is cleanup identity, not
   containment against a hostile process.
 
