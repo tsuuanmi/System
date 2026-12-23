@@ -66,11 +66,12 @@ function todo(home: string, project: string, text: string | Buffer): void {
 }
 const answerOf = async (sources: Sources, hours = 24) => operations.status.result.parse(await status(sources, hours))
 
-test('with 300 ended Works, 40 failed for different reasons and the others not published, 14 Accounts signed out, 5 repositories with 100 pull requests, and more of everything than is shown, all in Vietnamese, the answer stays under 60 KB and each list says how many it left out', async (t) => {
+test('with 300 ended Works, 120 failed for 40 different reasons and the others not published, 14 Accounts signed out, 5 repositories with 100 pull requests, and more of everything than is shown, all in Vietnamese, the answer stays under 68 KB and each list says how many it left out', async (t) => {
   const long = 'Những việc cần người vận hành quyết định '.repeat(100)
   // Each names its Project and, as a review does, a pull request.
   const admitted = { project: 'mot-du-an-co-ten-dai', review: { work: 'w-1', number: 1000, url: 'https://github.com/test/project-0/pull/1000', repository: 'test/project-0', head: { repository: '/r', commit, tree: commit }, mergeBase: commit, evidence: 'e', writers: [] } }
-  const ended = Array.from({ length: 300 }, (_, n) => record(n, n < 40 ? { status: 'failed', reason: `${String.fromCharCode(0x4e00 + n)} ${long}` } : { status: 'succeeded' }, { title: long, admitted, later: n < 40 ? [] : [{ type: 'published', at: at(0), outcome: 'failed', reason: long }] }))
+  const ended = Array.from({ length: 300 }, (_, n) => record(n, n < 120 ? { status: 'failed', reason: `${String.fromCharCode(0x4e00 + n % 40)} ${long}` } : { status: 'succeeded' }, { title: long, admitted, later: n < 120 ? [] : [{ type: 'published', at: at(0), outcome: 'failed', reason: long }] }))
+    .map((one) => ({ ...one, view: { ...one.view, result: `sha256:${'0'.repeat(64)}` } }))
   const running = Array.from({ length: 40 }, (_, n) => record(1000 + n, undefined, { title: long, admitted }))
   const refs = Array.from({ length: 45 }, (_, n) => `codex/${n + 1}`)
   const repositories = Array.from({ length: 5 }, (_, n) => `test/project-${n}`)
@@ -81,13 +82,13 @@ test('with 300 ended Works, 40 failed for different reasons and the others not p
         projects: repositories.map((_, n) => ({ name: `p${n}`, path: join(sources.home, 'repositories', `${n}`), pullRequest: { remote: 'origin', base: 'dev' } })),
       }),
       // The last one is over, with a window that has reset since it was read.
-      workers: () => refs.map((ref, n) => ({ ref, runtime: 'codex', capabilities: [], state: n === 44 ? 'over' as const : 'headroom' as const, quota: { observedAt: at(0), windows: { five_hour: { percentUsed: n === 44 ? 90 : 10, resetsAt: at(-HOUR) }, seven_day: { percentUsed: 99, resetsAt: at(HOUR) } } } })),
+      workers: () => refs.map((ref, n) => ({ ref, runtime: 'codex', capabilities: [], state: n === 44 ? 'over' as const : 'headroom' as const, ...(n === 44 ? {} : { until: at(-HOUR) }), quota: { observedAt: at(0), windows: { five_hour: { percentUsed: n === 44 ? 90 : 10, resetsAt: at(-HOUR) }, seven_day: { percentUsed: 99, resetsAt: at(HOUR) } } } })),
       capacity: () => ({ slots: 3, unconfirmed: Array.from({ length: 11 }, (_, n) => `attempt-${n}-${'0'.repeat(36)}`) }),
       show: (id) => ({ ...running.find(({ view }) => view.id === id)!.view, waiting: long }),
     }),
     readiness: { ready: true, rows: Array.from({ length: 11 }, (_, n) => ({ id: `row-${n}`, name: 'x', state: 'not mounted' as const })) },
-    settings: { pendingRestart: ['sandbox'], reason: 'cordis.patch.yml: settings refused: a typo' },
-    schedules: Array.from({ length: 12 }, (_, n) => ({ name: `watch-${n}`, ...(n === 0 ? {} : n === 1 ? { trouble: [{ kind: 'failing' as const, since: at(HOUR), message: 'three Firings failed' }] } : { reason: long }) })),
+    settings: { pendingRestart: Array.from({ length: 11 }, (_, n) => `row-${n}`), reason: 'cordis.patch.yml: settings refused: a typo' },
+    schedules: Array.from({ length: 12 }, (_, n) => ({ name: `watch-${n}`, nextAt: at(-HOUR), ...(n === 0 ? {} : { trouble: (['failing', 'overrun', 'missed'] as const).map((kind) => ({ kind, since: at(HOUR), message: long })) }), ...(n < 2 ? {} : { reason: long }) })),
   }
   const { home } = sources
   for (let n = 0; n < 10; n++) {
@@ -101,20 +102,20 @@ test('with 300 ended Works, 40 failed for different reasons and the others not p
 
   const answer = await answerOf(sources)
   const bytes = Buffer.byteLength(JSON.stringify(answer, null, 2))
-  assert.ok(bytes < 60 * 1024, `the answer has ${bytes} bytes as the command line prints it`)
+  assert.ok(bytes < 68 * 1024, `the answer has ${bytes} bytes as the command line prints it`)
   const shown = (list: { items: unknown[]; omitted: number }) => [list.items.length, list.omitted]
   assert.deepEqual(
     {
       running: shown(answer.running), failures: shown(answer.ended.failures), latest: shown(answer.ended.latest), accounts: shown(answer.accounts), signedOut: shown(answer.operator.signedOut),
-      schedules: [answer.schedules.total, ...shown(answer.schedules.troubled)], unconfirmed: shown(answer.host.unconfirmed), notMounted: shown(answer.host.notMounted), notPublished: shown(answer.ended.failures.items[0]!.works), asked: shown(answer.operator.asked),
+      schedules: [answer.schedules.total, ...shown(answer.schedules.troubled)], unconfirmed: shown(answer.host.unconfirmed), notMounted: shown(answer.host.notMounted), pendingRestart: shown(answer.host.settings.pendingRestart), notPublished: shown(answer.ended.failures.items[0]!.works), asked: shown(answer.operator.asked),
       todo: shown(answer.todo), items: answer.todo.items.map(({ list }) => shown(list!)), unlisted: [shown(answer.todo.unlisted.works), shown(answer.todo.unlisted.pullRequests)],
     },
-    { running: [30, 10], failures: [10, 31], latest: [10, 290], accounts: [15, 30], signedOut: [14, 0], schedules: [12, 10, 1], unconfirmed: [10, 1], notMounted: [10, 1], notPublished: [3, 257], asked: [8, 2], todo: [8, 2], items: Array(8).fill([2, 28]), unlisted: [[30, 10], [15, 485]] },
+    { running: [30, 10], failures: [10, 31], latest: [10, 290], accounts: [15, 30], signedOut: [14, 0], schedules: [12, 10, 1], unconfirmed: [10, 1], notMounted: [10, 1], pendingRestart: [10, 1], notPublished: [3, 177], asked: [8, 2], todo: [8, 2], items: Array(8).fill([2, 28]), unlisted: [[30, 10], [15, 485]] },
   )
   assert.deepEqual(answer.todo.items[0]!.list!.items.map(({ id, state }) => [id.slice(0, 3), state]), [['20-', 'waiting'], ['21-', 'waiting']], 'what waits is not what the cut leaves out')
   assert.equal(answer.ended.latest.items[0]!.id, ended[0]!.view.id, 'the newest first')
   assert.deepEqual(answer.accounts.items[14], { account: 'codex/45', state: 'over', used: { five_hour: 90 } }, 'an Account that needs attention is not the one left out')
-  assert.deepEqual(answer.schedules.troubled.items[0], { name: 'watch-1', trouble: ['three Firings failed'] })
+  assert.deepEqual([answer.schedules.troubled.items[0]!.name, answer.schedules.troubled.items[0]!.trouble.length], ['watch-1', 3], 'in trouble without a reason')
   assert.equal(answer.host.release, commit)
   assert.equal(answer.operator.settings, 'cordis.patch.yml: settings refused: a typo')
   assert.deepEqual(answer.pullRequests.items.map(({ open }) => [open?.items.length, open?.omitted, open?.atLeast]), repositories.map(() => [3, 97, undefined]))
@@ -129,7 +130,7 @@ test('with 300 ended Works, 40 failed for different reasons and the others not p
 test('a publication that failed or goes on is not read as fine, failures that differ in numbers or in the Workers left are one group, and no text shows an email', async (t) => {
   const review = { review: { work: 'w-1', number: 7, url: 'https://github.com/test/project/pull/7', repository: 'test/project', head: { repository: '/r', commit, tree: commit }, mergeBase: commit, evidence: 'e', writers: [] } }
   const failedPost = (ago: number) => ({ type: 'published', at: at(ago), outcome: 'failed', reason: 'gh said ops@example.com is signed out' })
-  const none = (list: string) => ({ status: 'failed' as const, reason: `step idea failed: no Worker is left for x, tier.economy: ${list}` })
+  const none = (list: string) => ({ status: 'failed' as const, reason: `step idea failed: no Worker is left for x, tier.economy: ${list}; the pool ideas needs 2 reports and has 1` })
   const kept = (n: number) => ({ status: 'failed' as const, reason: `the text keeps no passage by its label, although the citation checks given to step 2 found ${n}` })
   const publishing = { ...record(8, { status: 'succeeded' }), publishing: true }
   const works = [
@@ -139,18 +140,20 @@ test('a publication that failed or goes on is not read as fine, failures that di
     record(3, { status: 'succeeded' }, { admitted: review, later: [failedPost(0), { type: 'published', at: at(0), outcome: 'opened', number: 7, url: review.review.url }] }),
     record(4, none('codex/1 (failed)')), record(5, none('codex/1 (out of quota), codex/2 (signed out)')),
     record(6, kept(46)), record(7, kept(1)),
+    record(10, { status: 'failed', reason: 'ops1@example.com was refused' }), record(11, { status: 'failed', reason: 'ops2@example.com was refused' }),
     publishing,
     record(9, { status: 'failed', reason: 'long ago' }, { ago: 25 * HOUR }),
   ]
   const sources = sourcesOf(t, works)
   const { ended, running } = await answerOf(sources)
-  assert.deepEqual(ended.submitted, { succeeded: 1, failed: 4, notPublished: 2 }, 'a Work that ended before the period is not counted')
-  assert.equal((await answerOf(sources, 48)).ended.submitted.failed, 5)
+  assert.deepEqual(ended.submitted, { succeeded: 1, failed: 6, notPublished: 2 }, 'a Work that ended before the period is not counted')
+  assert.equal((await answerOf(sources, 48)).ended.submitted.failed, 7)
   const id = (n: number) => works[n - 1]!.view.id
   assert.deepEqual(ended.failures.items.map(({ class: kind, reason, works }) => [kind, reason, works.items]), [
     ['not-published', 'gh said [email] is signed out', [id(1), id(2)]],
-    ['no-worker', 'step idea failed: no Worker is left for x, tier.economy: <Workers>', [id(4), id(5)]],
+    ['no-worker', 'step idea failed: no Worker is left for x, tier.economy: <Workers>; the pool ideas needs 2 reports and has 1', [id(4), id(5)]],
     ['no-worker', 'the text keeps no passage by its label, although the citation checks given to step 2 found <number>', [id(6), id(7)]],
+    ['no-worker', '[email] was refused', [id(8), id(9)]],
   ])
   assert.deepEqual(ended.latest.items.slice(0, 3).map(({ id, title, status, reason }) => [id, title, status, reason]), [
     [id(1), 'Ask [email]', 'not-published', 'gh said [email] is signed out'], [id(2), 'A title', 'not-published', 'gh said [email] is signed out'], [id(3), 'A title', 'succeeded', undefined],
@@ -322,6 +325,7 @@ test('a TODO.yml that cannot be used is unknown with the path of what is wrong, 
   const item = 'title: T, when: soon'
   for (const [text, unknown] of [
     ['items: "kept back" x', /^TODO\.yml is not YAML: [A-Z_]+ at line 1, column \d+$/],
+    ['items: *none', /^TODO\.yml is not YAML: ReferenceError$/],
     ['', /^TODO\.yml: .*expected object/],
     [`items: [{ id: a, ${item} }, { id: Not A Slug, ${item} }]`, /^TODO\.yml: items\[1\]\.id: not a slug$/],
     [`items: [{ id: a, ${item}, state: done }]`, /^TODO\.yml: items\[0\]: .*"state"/],
