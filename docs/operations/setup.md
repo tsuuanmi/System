@@ -541,7 +541,9 @@ that website. Then [submit a Work](work-and-clients.md#ask-for-research).
 A Host that carries Works runs from an **install** in the Host home, not from a
 checkout. `releases/<commit>` holds one release of the code, `current` names the
 release a start runs, and only an update moves it, so a checkout can be on any
-branch without changing what the Host runs. Linux with systemd only.
+branch without changing what the Host runs. Linux with systemd only. To bring an
+existing Host's store to this machine, follow
+[Move the Host to another machine](recovery-and-releases.md#move-the-host-to-another-machine).
 
 1. **Make the install.** Run the first update from a checkout whose `origin` is
    the repository to follow. It clones `origin` into the Host home, installs the
