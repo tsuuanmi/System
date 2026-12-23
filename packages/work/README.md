@@ -739,6 +739,8 @@ Admission asks only whether a Worker with the capabilities, regular or stand-by,
 learned is kept in memory, and a Host that restarts asks idle Workers afresh; only the row of failures and a rest after an
 overloaded answer are read back, from the Attempts in the records, by the Worker's `ref`. A signed-out Worker is tried
 once after a restart, because its login may be new.
+The records do not say whether a failure after `quota` had a named end, so after a restart it rests nobody, and an overloaded
+answer of an Attempt that ran beside it rests the Account.
 `worker.list` shows the capabilities, those offered only as a stand-by under `standby`, the state, the last reading and, when `over`, `resting` or `signed-out`, `until` if the end is known.
 `account.list` says which login each website Account holds; routing does not use it.
 
