@@ -246,8 +246,10 @@ the `schedule` row. The Workers of a Worker row are
 
 ### The install
 
-`host update` keeps four paths in the Host home. They follow `origin/main` of the
-repository the running code is in, and only `host update` changes them.
+The install is these paths in the Host home. `host update` keeps the first four:
+they follow `origin/main` of the repository the running code is in, and only
+`host update` changes them. `node/` is written by
+[`install.sh`](../../docs/operations/setup.md#install-with-one-command) alone.
 
 | Path | What it is |
 | --- | --- |
@@ -255,6 +257,7 @@ repository the running code is in, and only `host update` changes them.
 | `releases/<commit>/` | One release: a detached worktree of `source/` at that commit (the full 40-character id), with its production dependencies installed. |
 | `current` | A relative symlink to `releases/<commit>`: the release a Host start runs. `host unit` run from a release names `current`, so a restart runs whatever `current` names. |
 | `bin/system` | The launcher, a small `sh` script that an update takes from the release `current` names: `system mcp` runs the MCP server, `system update`, `system unit` and `system backup` run `host`, and any other command runs the command line, each from that release, with `SYSTEM_HOME` set to this home. |
+| `node/v<version>/` | The Node an install made by `install.sh` runs on: the official build of nodejs.org. |
 
 `host update [--to <rev>]` does these in order, and writes to the Host home nothing
 else but, on macOS, its [lock file](#locks) (the store, the attachments and `accounts/` are never read or changed):
