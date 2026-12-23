@@ -24,7 +24,8 @@ repository the Project's, before any name in `AGENTS.md`. The home (`packages/ho
 is `SYSTEM_HOME` when set; else the one that the `root` of `system host status` names, when `root` is
 `<home>/releases/<commit>`; else, when `root` is a checkout or no Host answers, the `SYSTEM_HOME` that the
 configuration of the MCP server or of the Host's service sets, and `~/.system` where neither sets one.
-Check what they say is in flight against `work_list` and the pull requests.
+Check what they say is in flight against `status`, one call that gives the running Works, the last ended ones and
+the open pull requests.
 
 Write them as the work moves: after each submitted Work, merge, release and answer of the operator, and before
 you stop. A session can end without warning.
@@ -35,6 +36,24 @@ keeps the rest. `memory.md` is optional, and its absence alone is no reason: wri
 Project with a fact for its Workers, never a heading alone.
 
 Owner: `docs/operations/coordinator-notes.md`.
+
+## When the operator asks how System is doing
+
+Call `status` first (`system status`): one answer has the Host and its release, what runs and what it waits for,
+what ended and why Works failed, the Accounts, the open pull requests and what waits for the operator. Tell them
+what needs them first. Four things to read right:
+
+- `not-published` means the Work succeeded and its pull request or comment was not posted: `reason` says why.
+- `omitted` above 0 means a list was cut. The rest: `work_list` and `work_show`, `worker_list` for Accounts,
+  `host_status` for Schedules, the git host for pull requests, `HANDOFF.md` for what was asked.
+- `unknown` means System cannot tell. Say that, not that nothing is open or waits.
+- `signedOutSince` is what the last Attempts and quota probes showed: an Account signed in again keeps it until one
+  succeeds.
+
+`operator.asked` is the text under `## Asked of the operator` in each `HANDOFF.md`, so keep that heading there,
+also when nothing is asked.
+
+Owner: `packages/api/README.md`, "The status".
 
 ## Look something up
 

@@ -12,8 +12,9 @@ disagrees.
 ## 1. Take over
 
 Read the [project's notes](../../../docs/operations/coordinator-notes.md), then
-the live state, which wins over the notes: `system host status`, `system work list`,
-the open pull requests. The list of Works
+the live state, which wins over the notes: `system status` has the Host, the Works and
+the open pull requests in [one answer](../../../packages/api/README.md#the-status).
+The whole list of Works, `system work list`,
 [comes in pages](../../../packages/api/README.md#lists-in-pages). The [MCP tools](../../../packages/mcp/README.md) offer the
 same operations. **Not connected** means no Host answers: say so, and never submit a
 Work again to find out.
@@ -127,7 +128,10 @@ Always asked, whatever the size:
 - CI, the Check, or the code that runs or contains the Check;
 - a new dependency, a raised version, or an install script allowed to run;
 - a test deleted, skipped, loosened, or isolated so that it hides the machine;
-- every release and every step on the installed Host.
+- every release and every step on the installed Host;
+- a pull request of the
+  [findings loop](../../../docs/decisions/ADR-0003-host-and-caller.md#the-findings-loop)
+  while that grant says it waits for the operator.
 
 In doubt, ask. Without a recorded standing yes, every merge is asked. Ask once for
 the batch. When the batch goes to the Host, use [`release`](../release/SKILL.md)

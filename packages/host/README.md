@@ -18,6 +18,7 @@ only the plugins the Profile names are installed.
 | `bin/host.ts` | The launcher behind `pnpm host`: `check`, `serve`, `unit`, `update`, `backup` and `scratch`. |
 | `src/index.ts` | The readiness report: the state of every row the Loader mounted. |
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
+| `src/status.ts` | The answer of [`status`](../api/README.md#the-status): from the rows' services, the notes in the Host home and the git host. |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
 | `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
 | `src/lock.ts` | The [locks](#locks) of a home: `Host`, `Host update` and `Host backup`. |
@@ -25,7 +26,7 @@ only the plugins the Profile names are installed.
 | `src/release.ts` | The install and `host update`: the release, the switch, the launcher, and whether a root is a release of the home. |
 | `src/backup.ts` | [`host backup`](#backup): the checked copy of the store, the attachments and the settings. |
 | `src/scratch.ts` | What [`host scratch`](#a-scratch-host) serves on: the temporary home and repository, and the limit on Works. |
-| `tests/` | `awake.test.ts` runs `serve` as if on macOS, with a stand-in for `caffeinate`; `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `lock.test.ts` holds a lock against a second process; `service.test.ts` drives launchd's side of an update through stand-in commands and a clock; `readiness.test.ts` covers the report alone; `layers.test.ts` holds the imports of every package to the [table of layers](../README.md#layers); `work.test.ts` is the whole path of a Work through a real `host serve`, `host backup` on its home, and a Host on the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release), and `store.test.ts` holds that store to every kind of record. |
+| `tests/` | `awake.test.ts` runs `serve` as if on macOS, with a stand-in for `caffeinate`; `update.test.ts` runs `host update` against a scratch origin of fake releases (`fixtures/`); `boot.test.ts` boots a real Host in a temporary home; `lock.test.ts` holds a lock against a second process; `service.test.ts` drives launchd's side of an update through stand-in commands and a clock; `readiness.test.ts` covers the report alone; `status.test.ts` the bounds of `status`, and what it must not hide; `layers.test.ts` holds the imports of every package to the [table of layers](../README.md#layers); `work.test.ts` is the whole path of a Work through a real `host serve`, `host backup` on its home, and a Host on the [store of the previous release](../../docs/operations/recovery-and-releases.md#remake-the-store-of-the-previous-release), and `store.test.ts` holds that store to every kind of record. |
 
 ## Locks
 
@@ -155,9 +156,12 @@ It reads the settings of the Host home and boots with these differences:
 | Schedules, Memory | None. |
 | Works | At most `--works`; a Work beyond that is refused. No limit without it. |
 
-Its one line of output adds `home` and `repository` to that of `serve`. Ask it with
+Its one line of output adds `home`, `repository` and `attempts`, the directory of its
+Attempts, to that of `serve`. Ask it with
 `SYSTEM_HOME=<home> pnpm --silent system ...`. When it stops, it removes the home,
-the repository and the worktrees; the installed logins stay. A SIGKILL leaves them:
+the repository and the worktrees; the installed logins stay. It tries both directories,
+and names each that it cannot remove on stderr, `host scratch: removing <path>: <error>`,
+with the exit status unchanged. A SIGKILL leaves them:
 [what to delete then](../../docs/operations/recovery-and-releases.md#rehearse-a-release-on-a-machine).
 
 ## The Host home
@@ -173,7 +177,7 @@ the home alone. `projects/<name>/` is where the people and sessions that work on
 project keep its `memory.md` (facts that stay true), which the Host reads at
 admission and gives to every Worker of a Work on that Project. The
 [other notes](../../docs/operations/coordinator-notes.md) a coordinator keeps beside
-it, the Host does not read. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. A Host never writes under
+it, the Host does not read, except what [`status`](../api/README.md#the-status) shows of `HANDOFF.md`. Questions are `.yml` Task files under `projects/<project>/schedules/<name>/`, read afresh at each Firing. A Host never writes under
 `projects/`.
 
 An operator's own settings go in `cordis.patch.yml` in the Host home, a list of
@@ -234,11 +238,12 @@ another Account keeps it.
 | `over` (out of quota) | 30 minutes, or until its window resets if that is sooner | By the first step routed to it after that. |
 | `over`, of a Worker that cannot say its quota (the website rows, and Claude Code on your own login) | Until its window resets: 5 hours when the service gave none | By the first step routed to it after that. |
 
-Meanwhile a step goes to another capable Account, or waits while one is busy. With
+Meanwhile a step goes to another capable Account, or waits while one is busy or
+[back within the hour](../work/README.md#waiting-for-a-worker-to-be-back). With
 none left the step fails, and a failed step ends its Work unless a pool can go on
 without it. To clear the mark sooner, remove the Account from its row and add it
 back, as two edits: save the removal, see that `system worker list` no longer names
-the Account, then save it again. A Host restart clears every mark too.
+the Account, then save it again. A Host restart clears these marks too.
 
 The Host stops the Schedules and waits for their pending admissions before it replaces
 the `schedule` row. The Workers of a Worker row are
@@ -246,8 +251,10 @@ the `schedule` row. The Workers of a Worker row are
 
 ### The install
 
-`host update` keeps four paths in the Host home. They follow `origin/main` of the
-repository the running code is in, and only `host update` changes them.
+The install is these paths in the Host home. `host update` keeps the first four:
+they follow `origin/main` of the repository the running code is in, and only
+`host update` changes them. `node/` is written by
+[`install.sh`](../../docs/operations/setup.md#install-with-one-command) alone.
 
 | Path | What it is |
 | --- | --- |
@@ -255,6 +262,7 @@ repository the running code is in, and only `host update` changes them.
 | `releases/<commit>/` | One release: a detached worktree of `source/` at that commit (the full 40-character id), with its production dependencies installed. |
 | `current` | A relative symlink to `releases/<commit>`: the release a Host start runs. `host unit` run from a release names `current`, so a restart runs whatever `current` names. |
 | `bin/system` | The launcher, a small `sh` script that an update takes from the release `current` names: `system mcp` runs the MCP server, `system update`, `system unit` and `system backup` run `host`, and any other command runs the command line, each from that release, with `SYSTEM_HOME` set to this home. |
+| `node/v<version>/` | The Node an install made by `install.sh` runs on: the official build of nodejs.org. |
 
 `host update [--to <rev>]` does these in order, and writes to the Host home nothing
 else but, on macOS, its [lock file](#locks) (the store, the attachments and `accounts/` are never read or changed):

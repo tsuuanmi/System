@@ -169,7 +169,8 @@ if (!report.ready) {
   await ctx.fiber.dispose()
   process.exit(1)
 }
-// Every Worker is mounted before an overdue Schedule asks admission.
+// Every Worker is mounted before a step fails for want of one, and before an overdue Schedule asks admission.
+ctx.work.rowsMounted()
 ctx.schedule.start()
 // A scratch Host has no settings file to follow: it keeps what it booted with.
 const settings = scratch ? undefined : followSettings(ctx, PROFILE, join(home, 'cordis.patch.yml'), overrides)
@@ -198,4 +199,4 @@ process.on('SIGINT', () => void stop())
 process.off('SIGTERM', interrupted)
 process.off('SIGINT', interrupted)
 // Only now, with the handlers in place: a program that waits for this line may end the Host at once.
-process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository } : {}) })}\n`)
+process.stdout.write(`${JSON.stringify({ listening: path, pid: process.pid, ...(scratch ? { home, repository: scratch.repository, attempts: scratch.attempts } : {}) })}\n`)

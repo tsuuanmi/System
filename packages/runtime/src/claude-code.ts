@@ -3,7 +3,6 @@ import { ATTEMPT_ENV, settleAttempt } from '@system/work/processes'
  * The Profile row `claude-code`: a Worker that runs the Claude Code CLI in the Attempt's worktree, confined by the CLI's own
  * sandbox, and returns what it changed as one commit.
  */
-import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { homedir, tmpdir } from 'node:os'
@@ -14,7 +13,7 @@ import type { SubprocessRuntime } from '@deepseek-ai/dsh-subprocess'
 import { git } from '@system/git'
 import type { WorkerReport } from '@system/api'
 import type { Worker, WorkerRequest, WorkerResult } from '@system/work'
-import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, resolveWritable, runAttempt, sandboxSetting, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
+import { clip, finalResult, FINAL_RESULT_SCHEMA, TEXT_FINAL_RESULT_SCHEMA, hostHome, hostHomes, listeningDirectories, prompt, removeDirectory, resolveWritable, runAttempt, sandboxSetting, SOCKET_DIRECTORIES, spawn, within, workerEnv, type Spawned, type TurnContext, type TurnOutcome } from './index.ts'
 import { vendorFailure, vendorPhrase } from './vendor-text.ts'
 import { z } from 'zod'
 
@@ -141,23 +140,6 @@ const NAME_CHARS = 9
  * beside the Attempt's directory, named by a hash of the ID: who finds an Attempt that a Host left behind finds this too.
  */
 const temporaryDirectory = (root: string, attempt: string) => join(root, createHash('sha256').update(attempt).digest('hex').slice(0, NAME_CHARS))
-
-/**
- * Removes the temporary directory of an Attempt, also where a command left a directory that its owner may not write. It never
- * throws, because the turn has its result by then: what cannot be removed stays in the root, and the Host's stderr names it.
- */
-function removeTemporary(path: string, attempt: string): void {
-  try {
-    rmSync(path, { recursive: true, force: true })
-  } catch {
-    spawnSync('chmod', ['-R', 'u+rwX', path], { stdio: 'ignore' })
-    try {
-      rmSync(path, { recursive: true, force: true })
-    } catch (error) {
-      process.stderr.write(`claude-code: removing ${path}, the temporary directory of Attempt ${attempt}: ${error instanceof Error ? error.message : String(error)}\n`)
-    }
-  }
-}
 
 /** The Host's own homes and the CLI's login file, which a Worker never reads. */
 const hostPaths = () => [...hostHomes(), join(homedir(), '.claude', '.credentials.json')]
@@ -512,7 +494,7 @@ async function turnOf(
   } catch (error) {
     throw new Error(`could not ${handle ? 'run' : 'start'} ${config.command}: ${error instanceof Error ? error.message : String(error)}`)
   } finally {
-    if (temporary !== undefined) removeTemporary(temporary, request.attempt)
+    if (temporary !== undefined) await removeDirectory(temporary, request.attempt, 'claude-code', 'temporary directory')
   }
   const log = handle.stdout()
   const durationMs = Date.now() - started

@@ -7,8 +7,8 @@ run it, and `sandbox: true` on the row turns the containment on.
 
 ## Built on
 
-Built on [bubblewrap](https://github.com/containers/bubblewrap) for the containment, `timeout` of coreutils for the limit,
-the DSH subprocess service for the process and [`git`](../git/README.md) for the checkout.
+Built on [bubblewrap](https://github.com/containers/bubblewrap) for the containment, `timeout` of coreutils for the limit
+(on macOS, which has none, [a `perl` script](#the-limit-on-macos)), the DSH subprocess service for the process and [`git`](../git/README.md) for the checkout.
 Citation fetching reuses `undici` with a pinned lookup, and Node's `net.BlockList` for address ranges.
 Page text uses MIT [html-to-text](https://github.com/html-to-text/node-html-to-text), version 10.0.1,
 with inline formatting so headings, links and lists do not change the words or punctuation.
@@ -290,7 +290,8 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    containment. The commands of a case (`measure`, `faults`) run in one too; `measure` still reads the serving Host over its socket. The environment is nothing of the Host's, then
    `PATH` (the Host's), `HOME` (`<scratch>/home` with the sandbox on, the operator's otherwise), `LANG`, `CI=1`, `SYSTEM_CHECK_NAME` and the config `env`.
 4. Keeps the last 16 KiB of each stream. `timedOut` is true when the backstop (limit + 20 s) fired or the status is 124.
-   A command that ignores the interrupt is killed after 10 s with status 137 and is not `timedOut`.
+   A command that ignores the interrupt is killed after 10 s with status 137 and is not `timedOut`
+   ([on macOS](#the-limit-on-macos) it is).
    A command ended by its own signal gives the exit status 128 and the signal's number, and no `signal`, as a shell does:
    the reason of the Attempt reads `exit status 137, as of a command ended by SIGKILL`. A command that exits with such a
    status by itself reads the same. `signal` is set only when the signal reached bubblewrap itself.
@@ -301,6 +302,24 @@ Every field is optional; a mistake in one stops the row from mounting and names 
    nothing of its own in the operator's `HOME`, however it ends. An abort of
    `request.signal` stops the command and rejects with the signal's reason. A checkout that fails or a containment that
    cannot be established rejects too: that is no result.
+
+### The limit on macOS
+
+The runner chooses by platform how a Check is held to its limit (`Platform` in `src/checks.ts`). On macOS the script
+uses `perl` in place of `timeout`, besides `sh`, `cat`, `rm`, `kill`, `mkfifo` and `mktemp`. As on Linux, the Check's
+process group gets an interrupt at the limit, what still holds the output 10 s after the command ended is killed, the
+output and a status the command gave by itself are kept, and an abort is passed on as an interrupt. It differs in three
+points:
+
+- A command that ignores the interrupt is killed after 10 s and has status 124: it is `timedOut`.
+- A signal the Check sends to its own process group starts no clock. On Linux `timeout` takes a HUP, INT or TERM for its
+  own end, passes it on and kills the command 10 s later.
+- After an abort, what ignores the interrupt is killed after 4 s, within the 5 s the subprocess service gives the script,
+  because no namespace is counted on to end it.
+
+`sandbox: true` is refused: the run rejects with `containment is not available`, naming bubblewrap and macOS. The process
+namespace of step 3 is bubblewrap's on every platform, so with the sandbox off a run on a machine without bubblewrap
+rejects too.
 
 ## What the containment enforces
 
@@ -399,6 +418,9 @@ node --test packages/verification/tests/*.test.ts     # about 10 s
 node --run typecheck
 ```
 
+The tests of the macOS script run on Linux too: they give the runner the platform and stand in for bubblewrap with a
+command that makes no namespace. Tests that need the containment, `/proc` or `timeout` are skipped elsewhere.
+
 The tests use `/var/tmp` for directories that must lie outside the Check's private `/tmp`, a `TMPDIR` of
 their own, and `python3` for a socket whose name is not UTF-8. They connect to `/run/docker.sock` where it exists, and send nothing.
 
@@ -419,6 +441,8 @@ On bubblewrap 0.4.0 (`/usr/bin/bwrap`, unprivileged user namespaces), Linux 5.4,
 - Bubblewrap inside bubblewrap works here: the tests that start `bwrap` themselves passed in that Check.
 
 Not verified: other bubblewrap versions, other kernels, a setuid bubblewrap, a Check that uses a display server or Docker.
+The macOS script was run on Linux only, with `dash` and `bash --posix` 5.0 as the shell: not on macOS, its bash 3.2,
+its `perl` or its signals.
 
 ## Settlement after a restart
 
