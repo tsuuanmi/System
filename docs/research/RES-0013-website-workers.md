@@ -4,7 +4,7 @@ type: research
 status: active
 date: 2026-12-20
 summary: Qualify Gemini's direct web protocol first for subscription website Workers.
-related: [ADR-0001, ADR-0006, RES-0007, architecture/component-boundaries]
+related: [ADR-0001, ADR-0006, architecture/component-boundaries]
 ---
 
 # Website Workers
