@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict'
 import { spawn as startProcess, spawnSync } from 'node:child_process'
 import { createHash, randomInt } from 'node:crypto'
-import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { chmodSync, existsSync, linkSync, lstatSync, mkdirSync, promises, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { homedir } from 'node:os'
 import { basename, join } from 'node:path'
@@ -863,7 +863,17 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   }
   const clean = (what: string) => assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], what)
 
+  // Records whether the Attempt is still marked whole when git is asked to remove its worktree.
+  const bin = scratch(t)
+  const marked = join(bin, 'marked')
+  const path = process.env.PATH
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim()
+  writeFileSync(join(bin, 'git'), `#!/bin/sh\ncase " $* " in *" worktree remove "*) for last; do :; done; test -e "\${last%/*}/turn"; echo $? >> '${marked}';; esac\nexec '${real}' "$@"\n`, { mode: 0o755 })
+  process.env.PATH = `${bin}:${path}`
+  t.after(() => { process.env.PATH = path })
   const lost = await settle('w.implement.1')
+  process.env.PATH = path
+  assert.equal(readFileSync(marked, 'utf8'), '1\n1\n', 'the mark goes before the first file of the worktree does')
   assert.equal(git(repo, 'show', `${lost.change?.commit}:half.txt`), 'interrupted edit\n')
   assert.deepEqual([lost.change!.parent, lost.reason], [lost.request.base.commit, undefined])
   clean('the worktree, its registration and the directory are gone')
@@ -886,11 +896,21 @@ test('settling an Attempt of a killed Host keeps its change and removes what it 
   assert.match(broken.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'the repository around it is not captured')
   clean('a worktree that cannot be captured is removed')
 
+  const outside = join(scratch(t), 'outside')
+  const linked = await settle('w.implement.7', ({ dir }) => {
+    renameSync(dir, outside)
+    symlinkSync(outside, dir)
+  })
+  assert.equal(linked.change, undefined)
+  assert.match(linked.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'a link out of the directory of the Attempt is not followed')
+  assert.ok(existsSync(join(outside, 'turn')), 'nor is a file removed through it')
+  clean('the link itself is removed')
+
   // The files are checked out one by one: a tree of half of them would read as a change that deletes the others.
   const half = await makeRequest(repo, { attempt: 'w.implement.4' })
   await addWorktree(repo, join(root, half.attempt, 'work'), half.base.commit)
   rmSync(join(root, half.attempt, 'work', 'README.md'))
-  assert.deepEqual(await worker.settle!(half.attempt, half), { reason: 'nothing was kept: its Worker had not started, or its files were being removed' })
+  assert.deepEqual(await worker.settle!(half.attempt, half), { reason: 'nothing was kept: its worktree was not marked whole: its checkout or removal was under way, or an older release made it' })
   clean('a worktree still being made is removed')
 
   // The limit is 30 seconds; here it comes after one.

@@ -214,9 +214,9 @@ async function keptChange(attempt: string, { repository, commit: base }: GitTree
 async function captureStopped(attempt: string, ended: EndedAttempt, { dir, worktree, turn, env }: Place, signal: AbortSignal): Promise<GitTree | undefined> {
   const { repository, commit: base } = ended.base!
   if (!existsSync(dir)) throw new Error('its directory was gone')
-  if (!existsSync(turn)) throw new Error('its Worker had not started, or its files were being removed')
-  // Without its own `.git`, git would capture a repository around the worktree.
-  if ((await toplevel(worktree)) !== realpathSync(worktree)) throw new Error(`${worktree} is not a git repository of its own`)
+  if (!existsSync(turn)) throw new Error('its worktree was not marked whole: its checkout or removal was under way, or an older release made it')
+  // Without its own `.git`, git would capture a repository around the worktree, and through a link one somewhere else.
+  if ((await toplevel(worktree)) !== worktree) throw new Error(`${worktree} is not a git repository of its own`)
   const change = await captureTree(repository, worktree, base, commitMessage(ended, attempt), env, signal)
   if (change.commit === base) return undefined
   await git(repository, ['update-ref', stoppedRef(attempt), change.commit], env, { signal })
@@ -226,8 +226,8 @@ async function captureStopped(attempt: string, ended: EndedAttempt, { dir, workt
 /** Remove what an Attempt left: its worktree, the registration of it in the repository, and its directory. It never throws. */
 async function clear({ dir, worktree, turn, env }: Place, attempt: string, base: GitTree | undefined): Promise<void> {
   try {
-    // First: from here on the worktree is not whole.
-    rmSync(turn, { force: true })
+    // First: from here on the worktree is not whole. Nothing is removed through a link.
+    if (!lstatSync(dir).isSymbolicLink()) rmSync(turn, { force: true })
   } catch { /* A command took the write access to its directory; the removal below gives it back. */ }
   if (base) await removeWorktree(base.repository, worktree, env)
   await removeDirectory(dir, attempt, 'runtime', 'directory')

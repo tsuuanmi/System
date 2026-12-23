@@ -769,7 +769,9 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       settling.add(attempt.id)
       void Promise.resolve().then<boolean | Left>(ask).then(answer => {
         // An answer that comes as the Host stops is not recorded: the next Host asks again.
-        if (answer !== false && !stopping.signal.aborted) outcomes.push(async () => {
+        // Only `true` and an object confirm that no process is left; anything else a port answers does not.
+        const confirmed = answer === true || (typeof answer === 'object' && answer !== null)
+        if (confirmed && !stopping.signal.aborted) outcomes.push(async () => {
           const { change, reason } = answer === true ? {} as Left : fitLeft(answer)
           await append(work.view.id, { type: 'attempt-lost', at: now(), step: step.id, attempt: attempt.id, ...(text || change === undefined ? {} : { change }), ...(reason === undefined ? {} : { reason }) })
         })

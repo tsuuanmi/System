@@ -173,8 +173,9 @@ export function workerContract(row: string, contract: Contract): void {
       earlier.kill('SIGKILL')
       await exited
     }
-    // `true`, or what a change step had written: anything but `false` says that no process is left.
-    assert.notEqual(await worker.settle(request.attempt, request), false)
+    // `true`, or what a change step had written: both say that no process is left.
+    const left: unknown = await worker.settle(request.attempt, request)
+    assert.ok(left === true || (typeof left === 'object' && left !== null), `settle answered ${String(left)}`)
     assertNoProcess(subject)
   })
 }
