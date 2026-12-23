@@ -290,7 +290,11 @@ test('a text is sent up to the limit and refused beyond it before muse-cli is st
 })
 
 /** Every command line of the machine, as any of its users reads it, from outside the namespace. */
-const commandLines = () => spawnSync('ps', ['-axww', '-o', 'command='], { encoding: 'utf8', maxBuffer: Infinity }).stdout.split('\n')
+const commandLines = () => {
+  const { status, stdout } = spawnSync('ps', ['-axww', '-o', 'command='], { encoding: 'utf8', maxBuffer: Infinity })
+  assert.equal(status, 0, 'ps lists the processes')
+  return stdout.split('\n')
+}
 
 test('a text of several lines, quotes, non-ASCII characters and a leading dash reaches muse-cli unchanged, whether its first line names Python by its path or through env', async t => {
   const { worker, calls, command, dir } = setup(t, 'ok')

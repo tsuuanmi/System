@@ -208,13 +208,11 @@ test('a file of the checkout that cannot be deleted is reported, and the registr
 })
 
 test('settlement follows no link in the place of the scratch directory, runs git in the repository it is given and in none a file there names, and does not wait for one that never answers', async (t) => {
-  // In a process group of its own, with a limit from outside: git that waits for ever would keep this process too, and is ended with its group.
+  // In a process group of its own, which it ends itself after a minute, also when this process is gone: git may wait for ever.
   const settling = async (module: string, call: string) => {
-    const code = `const { checkRunner, settleScratch } = await import(${JSON.stringify(new URL(`../src/${module}.ts`, import.meta.url).href)}); console.log(await ${call})`
+    const code = `setTimeout(() => process.kill(-process.pid, 'SIGKILL'), 60_000).unref(); const { checkRunner, settleScratch } = await import(${JSON.stringify(new URL(`../src/${module}.ts`, import.meta.url).href)}); console.log(await ${call})`
     const child = spawn(process.execPath, ['--input-type=module', '-e', code], { detached: true, stdio: ['ignore', 'pipe', 'pipe'] })
-    const limit = setTimeout(() => process.kill(-child.pid!, 'SIGKILL'), 60_000)
     const [stdout, stderr, [status]] = await Promise.all([text(child.stdout), text(child.stderr), once(child, 'close')])
-    clearTimeout(limit)
     return { status, stdout, stderr }
   }
   const settle = (...given: string[]) => settling('checks', `checkRunner({}, {}).settle(...${JSON.stringify(given)})`)
