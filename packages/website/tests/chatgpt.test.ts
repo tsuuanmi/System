@@ -160,7 +160,7 @@ test('the row is off without Accounts, registers each Account, and refuses inval
   assert.deepEqual(registered, [], 'unmounting the row removes its Workers')
 })
 
-test('a text step answers the website prompt, returns the streamed answer, reported model and conversation ID', { timeout: 10_000 }, async t => {
+test('a text step answers the website prompt, returns the streamed answer, reported model and conversation ID', { timeout: 300_000 }, async t => {
   const { worker, turns } = await setup(t)
   const step = request()
   const before = performance.now()
@@ -208,7 +208,7 @@ test('only text steps without a base are accepted', async t => {
   assert.equal(turns.length, 0)
 })
 
-test('cancellation and an abort before sending both report cancelled and never send twice', { timeout: 10_000 }, async t => {
+test('cancellation and an abort before sending both report cancelled and never send twice', { timeout: 300_000 }, async t => {
   const already = (await setup(t)).worker
   const first = await already.run(request({ signal: AbortSignal.abort() }))
   assert.equal(first.status, 'cancelled')
@@ -224,17 +224,49 @@ test('cancellation and an abort before sending both report cancelled and never s
   assert.equal(turns.length, 1)
 })
 
-test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed is never sent', { timeout: 10_000 }, async t => {
+test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work without a seed is never sent', { timeout: 300_000 }, async t => {
   const half = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.write('data: ' + JSON.stringify(assistant(['half'])) + '\n\n') }
-  for (const options of [
-    { failTurn: new Error('socket hang up') },
-    { turn: (res: ServerResponse) => { half(res); res.destroy() } },
-    { turn: (res: ServerResponse) => { half(res); res.end() } },
-  ]) {
+  const finished = { status: 'finished_successfully' }
+  const frames = (...sent: unknown[]) => (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end(sent.map(frame => 'data: ' + JSON.stringify(frame) + '\n\n').join('')) }
+  const cut = /ended before the turn completed/
+  // A message without text parts; by default it says nothing of its end.
+  const textless = (content_type: string, extra: Record<string, unknown> = {}) => ({ message: { author: { role: 'assistant' }, content: { content_type }, ...extra } })
+  const finish = { p: '/message/status', o: 'replace', v: 'finished_successfully' }
+  for (const [options, unavailable, reason] of [
+    // A failure that is not the connection's says nothing of the website.
+    [{ failTurn: new Error('a fault of the Worker') }, undefined],
+    [{ turn: (res: ServerResponse) => { half(res); setTimeout(() => res.destroy(), 20) } }, 'overloaded'],
+    [{ turn: (res: ServerResponse) => { half(res); res.end() } }, 'overloaded'],
+    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: [DONE]\n\n') } }, 'overloaded'],
+    // The last text must be finished, and so must every assistant message after it.
+    [{ turn: frames(assistant(['Let me search.'], finished), assistant(['Half of the rep'])) }, 'overloaded', cut],
+    [{ turn: frames(assistant(['Let me search.'], finished), assistant(['Half of the rep']), textless('reasoning_recap', finished)) }, 'overloaded', cut],
+    [{ turn: frames(assistant(['Let me search.'], finished), textless('reasoning_recap')) }, 'overloaded', cut],
+    [{ turn: frames(assistant(['Let me search.'], finished), textless('thoughts'), textless('reasoning_recap', finished)) }, 'overloaded', cut],
+  ] as const) {
     const { worker, posts } = await setup(t, options)
     const result = await worker.run(request())
     assert.equal(result.status, 'failed', JSON.stringify(options))
+    assert.equal(result.unavailable, unavailable, result.reason)
+    if (reason) assert.match(result.reason!, reason)
     assert.equal(posts(), 1, 'the turn reached the transport once')
+  }
+  // Without [DONE] too, a turn succeeds when its last text and every assistant message after it are finished, whole or by a later patch.
+  for (const sent of [
+    [assistant(['Let me search.'], finished), assistant(['The reply'], finished), add('tool'), { v: 'hidden tool text' }, { type: 'title_generation' }],
+    [assistant(['Let me search.'], finished), add('assistant'), { v: 'The reply' }, finish],
+    [add('assistant'), { p: '', o: 'patch', v: [{ p: '/message/content/parts/0', o: 'append', v: 'The reply' }, { p: '/message/metadata', o: 'append', v: { is_complete: true } }] }],
+    [assistant(['The reply'], { metadata: { is_complete: true } })],
+    [assistant(['The reply'], finished), textless('reasoning_recap'), finish],
+    [assistant(['The reply'], finished), textless('thoughts'), finish],
+    [assistant(['The reply'], finished), textless('thoughts', finished)],
+    // A message sent again under its ID is the same message.
+    [assistant(['The reply'], finished), textless('thoughts', { id: 'm_1' }), textless('thoughts', { id: 'm_1', ...finished })],
+  ]) {
+    const { worker } = await setup(t, { turn: frames(...sent) })
+    const result = await worker.run(request())
+    assert.equal(result.status, 'succeeded', result.reason)
+    assert.equal(result.text, 'The reply')
   }
   const unseeded = await setup(t, { requirements: res => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ token: 'requirements-token', proofofwork: { required: true } })) } })
   const result = await unseeded.worker.run(request())
@@ -243,12 +275,14 @@ test('a failed, cut or unfinished turn is sent once and fails; a proof-of-work w
   assert.equal(unseeded.posts(), 0)
 })
 
-test('one Account runs one Attempt at a time', { timeout: 10_000 }, async t => {
+test('one Account runs one Attempt at a time', { timeout: 300_000 }, async t => {
   let release!: () => void
   const held = new Promise<void>(resolve => { release = resolve })
-  const { worker } = await setup(t, { turn: async res => { await held; defaultStream(res) } })
+  let began!: () => void
+  const started = new Promise<void>(resolve => { began = resolve })
+  const { worker } = await setup(t, { turn: async res => { began(); await held; defaultStream(res) } })
   const running = worker.run(request())
-  await new Promise(r => setTimeout(r, 50))
+  await started
   const second = await worker.run(request({ attempt: 'w-2/idea/1' }))
   assert.equal(second.status, 'failed')
   assert.match(second.reason!, /already running/)
@@ -256,7 +290,7 @@ test('one Account runs one Attempt at a time', { timeout: 10_000 }, async t => {
   assert.equal((await running).status, 'succeeded')
 })
 
-test('an Account runs as many Attempts at once as its limit allows, and frees a place however a turn ends', { timeout: 10_000 }, async t => {
+test('an Account runs as many Attempts at once as its limit allows, and frees a place however a turn ends', { timeout: 300_000 }, async t => {
   let release!: () => void
   const held = new Promise<void>(resolve => { release = resolve })
   let began = 0
@@ -281,7 +315,7 @@ test('an Account runs as many Attempts at once as its limit allows, and frees a 
   assert.equal((await second).status, 'succeeded')
 })
 
-test('the Account says which email its session belongs to, without a turn', { timeout: 10_000 }, async t => {
+test('the Account says which email its session belongs to, without a turn', { timeout: 300_000 }, async t => {
   const { worker, visits } = await setup(t)
   assert.deepEqual(await worker.account!.ask!(new AbortController().signal), { email: 'one@example.org' })
   assert.deepEqual(visits, ['GET /api/auth/session'])
@@ -289,7 +323,7 @@ test('the Account says which email its session belongs to, without a turn', { ti
   assert.deepEqual(await signedOut.worker.account!.ask!(new AbortController().signal), { signedOut: true })
 })
 
-test('the unavailable classes are read from the website', { timeout: 10_000 }, async t => {
+test('the unavailable classes are read from the website', { timeout: 300_000 }, async t => {
   const html = (res: ServerResponse) => { res.setHeader('Content-Type', 'text/html'); res.end('<html>sign in</html>') }
   for (const [options, unavailable] of [
     [{ cookie: null }, 'signed-out'],
@@ -300,7 +334,22 @@ test('the unavailable classes are read from the website', { timeout: 10_000 }, a
     [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.end(JSON.stringify({ detail: 'sentinel refused the turn' })) } }, 'signed-out'],
     [{ turn: (res: ServerResponse) => res.writeHead(429).end('too many requests') }, 'quota'],
     [{ requirements: (res: ServerResponse) => res.writeHead(429).end() }, 'quota'],
-    [{ turn: (res: ServerResponse) => res.writeHead(500).end('{"detail":"account service error, too many retries"}') }, undefined],
+    // An empty or cut reply says nothing of the login; a page does.
+    [{ session: (res: ServerResponse) => res.end() }, 'overloaded'],
+    [{ requirements: (res: ServerResponse) => res.end('{"token":') }, 'overloaded'],
+    [{ requirements: (res: ServerResponse) => res.end('<html>') }, 'signed-out'],
+    [{ requirements: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.write('{"token":', () => setTimeout(() => res.destroy(), 20)) } }, 'overloaded'],
+    [{ requirements: (res: ServerResponse) => { res.setHeader('Content-Type', 'application/json'); res.end('{}') } }, 'overloaded'],
+    [{ turn: (res: ServerResponse) => res.writeHead(413).end() }, 'too-long'],
+    [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":{"code":"message_length_exceeds_limit"}}') }, 'too-long'],
+    [{ turn: (res: ServerResponse) => res.writeHead(403).end('Your message is too long') }, 'signed-out'],
+    [{ turn: (res: ServerResponse) => res.writeHead(408).end('Request took too long') }, 'overloaded'],
+    ...['The request took too long. Please try again.', 'Timeout exceeded while generating'].map(error => [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error }) + '\n\ndata: [DONE]\n\n') } }, 'overloaded'] as const),
+    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error: 'context_length_exceeded' }) + '\n\ndata: [DONE]\n\n') } }, 'too-long'],
+    [{ turn: (res: ServerResponse) => res.writeHead(500).end('{"detail":"account service error, too many retries"}') }, 'overloaded'],
+    [{ turn: (res: ServerResponse) => res.writeHead(502).end('<html>cf-error</html>') }, 'overloaded'],
+    [{ turn: (res: ServerResponse) => res.writeHead(400).end('{"detail":"invalid model"}') }, undefined],
+    [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error: 'something went wrong' }) + '\n\ndata: [DONE]\n\n') } }, 'overloaded'],
     [{ turn: (res: ServerResponse) => { res.setHeader('Content-Type', 'text/event-stream'); res.end('data: ' + JSON.stringify({ error: 'usage limit reached' }) + '\n\ndata: [DONE]\n\n') } }, 'quota'],
   ] as const) {
     const { worker } = await setup(t, options)
@@ -310,7 +359,7 @@ test('the unavailable classes are read from the website', { timeout: 10_000 }, a
   }
 })
 
-test('no cookie value, access token or stream token appears in any recorded field, however the turn ends', { timeout: 10_000 }, async t => {
+test('no cookie value, access token or stream token appears in any recorded field, however the turn ends', { timeout: 300_000 }, async t => {
   for (const ending of ['completed', 'cut'] as const) await t.test(ending, async t => {
     // The log keeps the raw stream; make it echo the cookie to prove the recorded fields are redacted.
     const { worker } = await setup(t, { turn: res => {

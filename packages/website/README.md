@@ -24,9 +24,9 @@ record; a provider supplies only its turn. Each Account implements
 each cookie value of 20 characters or more, so the Host can withhold them from
 anything it publishes; an unreadable credential gives none, and the call never
 throws).
-This is layer 2: it imports `work` for that port and the pure shared
-[`runtime/prompt`](../runtime/src/prompt.ts) for text-step content. The Host loads
-the rows through its Profile; this package imports no Host code.
+This is layer 2: it imports `work` for that port, and for text-step content
+[`work/step-text`](../work/src/step-text.ts). The Host loads the rows through its
+Profile; this package imports no Host code.
 
 [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md#website-workers)
 governs Account isolation, send-once and unavailability.
@@ -188,7 +188,7 @@ than the one on screen.
 
 Only `produces: text` without a `base` is accepted. Other requests fail before
 any website access. The Worker builds a [website prompt](src/prompt.ts) from the
-shared [text-step content](../runtime/src/prompt.ts): the step and its instructions,
+shared [text-step content](../work/src/step-text.ts): the step and its instructions,
 Memory, Task, earlier texts and evidence, followed by a request for Markdown text.
 It includes no working directory, command rules or structured-result instructions.
 The Worker sends it as one BG3 GraphQL HTTP subscription in a new temporary
@@ -204,24 +204,35 @@ stream text, including a partial answer on failure, within the Host's
 [bound on a stored log](../work/README.md#repairs-and-publication-safety): its start and its end. In both rows `usage` holds only
 `durationMs`, the time from the Attempt's start to its answer or failure, so
 modes can be compared by latency; the website reports no token count or cost,
-and none is guessed. Quota readings are unknown and omitted; there is no
-`quota()` operation. `settle()` returns
+and none is guessed. There is no `quota()` operation: the only Quota reading is the
+one a [DeepSeek limit](#deepseek) names. `settle()` returns
 true because no local process outlives an Attempt.
 
 Every row keeps [ADR-0006](../../docs/decisions/ADR-0006-replaceable-worker-runtimes.md):
 Accounts are explicit, each has at most `maxConcurrentAttempts` active requests,
-one by default, and an uncertain send is never repeated. A 5xx, broken stream, timeout or network failure fails
-the Attempt. Non-website errors include the error class, message and cause code
+one by default, and an uncertain send is never repeated. Non-website errors include the error class, message and cause code
 when present, with credential redaction. Requests use a package-local Undici
 dispatcher accepting up to 128 KiB of response headers, without a Node flag.
 Cancellation aborts the in-flight HTTP request and returns `cancelled`; the
 Attempt time limit aborts it and returns `failed`. Neither repeats the turn.
-Missing cookies, 401/403, a Gemini token answer that is no XSRF token (empty, beginning with `<`, holding a line break or longer than 512 characters) and an HTML or Cloudflare (`cf-mitigated`) challenge
-report `signed-out`; a person must sign in again. HTTP 429 and a usage-limit
-error report `quota`. A 5xx from the website (Gemini, ChatGPT, Kimi), the Attempt time limit and a connection that failed (Node's `fetch failed`)
-report `overloaded`, as do the [Muse](#muse) failures that say the service did not answer: the Worker does not repeat the turn, and the controller may give the
-step to another Worker while this one rests. A broken stream does not. The Worker neither solves a challenge nor selects another
-Account; the controller owns routing.
+A failed turn ends the Attempt, and why it failed says what happens to the step, in every row:
+
+- **`signed-out`**: missing cookies, 401/403, a redirect, a Gemini token answer that is no XSRF token (empty, beginning with `<`,
+  holding a line break or longer than 512 characters) and an HTML or Cloudflare (`cf-mitigated`) challenge. A person
+  must sign in again.
+- **`quota`**: HTTP 429 (but for a connection [Muse](#muse) refuses) and a usage-limit error.
+- **`too-long`**: HTTP 413 and an error that says the text is longer than the website takes. Another provider may take the step.
+- **`overloaded`**: nothing says the Account is at fault or the request is wrong. A 5xx or 408 from the website, the Attempt
+  time limit, a connection that failed or broke off (Node's `fetch failed` and `terminated`), a stream that ends before
+  the turn completed, an error the website reports on the turn (a content filter included, since another provider may
+  answer), a completed turn without text, a refused fresh XSRF token, and the
+  [Muse](#muse) failures that say the service did not answer. The Worker does not repeat the turn; the controller may
+  give the step to another Worker while this one rests. That is safe even when the website may have accepted the turn,
+  since a website step only writes a text.
+- **A plain failure**, which ends the Work: the request itself is refused as wrong (another 4xx, or an error code that
+  says the same), a proof-of-work or a WAF challenge the Worker does not answer, and Muse output that cannot be read.
+
+The Worker neither solves a challenge of the last kind nor selects another Account; the controller owns routing.
 
 The paragraph above is common to every row. The Gemini row additionally retries
 once on an explicit HTTP 400 XSRF rejection, after refreshing the XSRF token,
@@ -261,9 +272,11 @@ The `chatgpt-website` row replays the ChatGPT web client's own request flow on
    each marker as its address in parentheses, without `utm_source`, and drops
    a marker whose address the stream did not give.
 
-The turn is complete when the stream ends with `[DONE]` or a finished assistant
-message. A stream that ends otherwise fails, even with partial text, and is not
-sent again. A proof-of-work challenge without a seed or a hex difficulty fails
+The turn is complete when the stream ends with `[DONE]`. Without it, the last
+assistant message with text parts must be finished and no assistant message after
+it unfinished, whether the stream says so in the message or by a later patch. A
+stream that ends otherwise fails, even with partial text.
+A proof-of-work challenge without a seed or a hex difficulty fails
 before the turn is sent. An HTTP 5xx is a server fault: its body is not read for
 a sign-in or usage-limit state. The access token is redacted from every recorded
 field, like the cookie values. Each turn is a temporary chat
@@ -329,10 +342,18 @@ signed in.
 
 The stream must end with the status `FINISHED`. A WAF challenge
 (`x-amzn-waf-action`) fails the Attempt without solving it, 401, 403 and the
-codes 40002 and 40003 report `signed-out`, and 429 reports `quota`. A turn sent too
-soon after others gets a stream that holds only the hint "Messages too frequent"
-(`rate_limit_reached`, seen 2026-12-22): it reports `overloaded`, so the Account rests
-for 10 minutes and another Worker may take the step. The model the
+codes 40002 and 40003 report `signed-out`, and 429 reports `quota`. A code from 40000
+to 49999, such as 40301 for a proof-of-work, names the request as wrong, even under
+HTTP 200.
+
+A used-up limit is refused inside the stream as "Usage limit reached. Your limit will
+reset on Dec 24, 2026 at 01:00." It reports `quota` with a Quota reading whose window is
+full and ends at that time. The website names no time zone; Attempts of 2026-12-22
+showed it is UTC+8. A time written another way, past or more than 31 days away gives
+`quota` without a reading. A turn sent too soon after others gets a stream that holds
+only the hint "Messages too frequent", with the same `rate_limit_reached` (seen
+2026-12-22) and no reset: it reports `overloaded`, so the Account rests for 10 minutes.
+The model the
 stream reports is recorded (`default` in every mode on 2026-12-21). The web
 client's `expert` model is not a mode here: a turn that asked for it was answered
 as `default` on 2026-12-21.
@@ -362,11 +383,12 @@ Deep Research is a separate assistant, not a model, and this row does not call i
 the reply, without the thinking blocks; each `<REF>…</REF>` citation is written
 as the addresses of its search results in parentheses, or dropped when the
 stream gave none. The turn is complete when the message reports
-`MESSAGE_STATUS_COMPLETED`; a stream that ends otherwise fails. After the turn
+`MESSAGE_STATUS_COMPLETED`. After the turn
 the Worker deletes the chat it created (`DeleteChat`), whatever the end.
 
 `unauthenticated` reports `signed-out`; `resource_exhausted` and a usage or rate
-limit reason report `quota`; another error fails the Attempt with its message.
+limit reason report `quota`; `invalid_argument`, `out_of_range` and `unimplemented` name the request as wrong;
+another error reports `overloaded`, with its code in the reason.
 The message and envelope shapes agree with
 [kimi-chat's protocol notes](https://github.com/paceyw/kimi-chat) (MIT); no code was taken from it.
 
@@ -383,10 +405,13 @@ A turn makes a home of its own in the system's temporary directory, writes the
 credential there as `~/.config/muse-cli/cookies.txt` (mode 600), and runs
 `muse-cli`, in a [process namespace](../runtime/README.md#the-process-namespace) that ends with the turn or the Host, with that `HOME`, `PATH`, `LANG` and the `MUSE_*` variables only:
 `session-start` opens a side chat, `send <text> --thread <id> --wait <waitSeconds>`
-sends the step's text once and returns the first finished reply,
-`history --thread <id> --limit 20 --raw` is then read until the side chat has stayed quiet for
+sends the step's text once ([not on a command line](#the-text-is-not-on-a-command-line)) and returns the first finished reply,
+`history --thread <id> --limit 20 --raw` is then read, every 5 seconds (or every `settleSeconds`
+when that is shorter, at least 1), until it has stayed quiet for
 `settleSeconds` with no reply still being written, and `session-delete <id>` deletes
-that side chat whatever the end; the home is then removed. The main chat and the
+that side chat whatever the end; the home is then removed. The wait for the answer ends at the
+last read from which the next pause would pass `waitSeconds` after the send, so up to one pause
+earlier than `waitSeconds`; a finished reply that is still settling is then the answer. The main chat and the
 other side chats are never read or touched. The only mode is `auto`: muse.ai picks
 the model.
 
@@ -394,18 +419,50 @@ Muse is an agent: its first reply may only announce the work ("Synthesizing the 
 investigation reports…") and the answer come in a later message, which `send` does not wait
 for. The answer is the side chat's last finished reply after the send, leaving out a message
 the agent pushes of its own (one that names itself as the message it answers). A reply still
-being written when `waitSeconds` ends fails the Attempt as `overloaded`.
+being written when that wait ends fails the Attempt as `overloaded`, and the reason gives the time waited since the send. An assistant event without
+text is not a reply: it is never the answer, and it does not hold the turn, whether it has a status or not.
+
+Each new event of the side chat restarts the quiet; more text in a reply still being written, and its
+end, do not. So a reply written for longer than `settleSeconds` is taken at the first read after its end.
+
+In a step that [asks for a report](#when-an-answer-is-no-answer) the answer is the last finished reply that is a report, so a
+closing message after it ("That is the full report.") does not replace it. While every reply is
+[no report](#when-an-answer-is-no-answer), the side chat is read on until a report comes, the side
+chat has been quiet for 5 minutes with no reply still being written, or the wait for
+the answer ends, whichever is first. Without a report the Attempt fails as `overloaded`, and the reason gives the time
+waited since the send.
+
+Two rules act only while a report is waited for, that is in a step that asks for one as long as
+no finished reply is a report: the first text of a reply and a change of its status, such as its end,
+restart the quiet too, and once the side chat has been quiet for `settleSeconds` it is read every 30
+seconds, or as often as before once 30 seconds no longer fit before `waitSeconds`. A report that ends then is therefore seen up to 30 seconds later, and is taken at that read
+when no newer event restarted the quiet and no other reply is still being written.
 
 A refused login (`auth error`, gateway status 401 or 403) reports `signed-out`.
-A gateway status 429 reports the Account's limit as `quota`. A failure that says the service did
-not answer reports `overloaded`: no reply in time, a reply still being written at the
-deadline, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
+A gateway status 429 reports the Account's limit as `quota`, except the one `muse-cli` makes when the
+gateway refuses its connection ("Muse's gateway refused the WebSocket connection (HTTP 429)."): that
+is no limit, and reports `overloaded`, so the Account rests 10 minutes. A failure that says the service did
+not answer reports `overloaded`: no reply in time, a reply still being written when the
+wait ends, no report, or a `muse-cli` command that failed, at a gateway fault (including status 408 or 409) or because it could not be
 run. Each hands the step to another Worker that offers it, such as a
 [stand-by](../work/README.md#routing); the text is never sent to Muse again. A request
 refused for itself is a plain failure and ends the Work: arguments the command does not take (`usage:`) and a
 gateway 4xx other than 401, 403, 408, 409 and 429. So is output that cannot be read.
 Cancelling the Attempt stops the command. Muse acts on whatever apps
 the Account has connected, so an Account for System has none.
+
+### The text is not on a command line
+
+Every user of the machine can read the command line of a process, and `muse-cli` takes
+the text only as an argument of `send`. So `send` is started as the interpreter that the
+command's first line names, with `-c` and a launcher of a few lines: the launcher reads
+the text from stdin, puts it among the arguments inside the process and runs the script
+as `__main__`, with the script's directory on the module path. The command must therefore
+be a readable Python script whose first line is `#!<path to python>` or
+`#!/usr/bin/env python3`. Another command, such as a shell wrapper or a compiled program,
+fails the Attempt as `overloaded` before anything is started; the text is never put on a
+command line instead. `session-start`, `history` and `session-delete` carry no text and
+start the command itself.
 
 muse-cli sends a text as one encrypted message of at most 65,535 bytes, its envelope
 included, and does not split it. It writes the text into JSON with every character
@@ -414,6 +471,32 @@ a newline or a quote takes 2 bytes, `é` or `中` 6, an emoji 12. A text over 64
 such bytes is refused before `muse-cli` is started, as `too-long`: the step goes to
 a Worker of another provider that offers it, a stand-by included, and the Account
 neither rests nor changes state. The reason gives the size of the text and the limit.
+
+## When an answer is no answer
+
+A website agent may end its turn with a text that only says what it is about to do, asks
+whether it may, or refuses. Such a text is not a report. The Attempt fails as `overloaded`, with the text in
+its reason: the Account rests and another may take the step. The text is not sent again.
+
+[`isNoReport`](src/answer.ts) tells it by its form alone, whatever its words: at most 300 characters,
+no quotation line (`>`) and no `http://` or `https://` address. Of the 1716 succeeded research reports
+on the operator's Host, read on 2026-12-22, 47 had that form (12 of 375 from Gemini, 35 of 758 from Muse) and
+none was a report: the longest had 212 characters, and the next shortest text without a quotation and
+an address had 1798. A report that found or could open nothing is told the same way, so one of that
+form is handed on too. The form is judged in two places:
+
+- **Gemini**, in every step: the answer holds the address of a card with a button
+  (`http://googleusercontent.com/action_card_content/<number>`), and what is left without that
+  address has the form. The reason says only that the answer was a card with a button and a short text.
+- **Muse**, in a step that asks for a report: every finished reply has the form when the
+  [wait for a report](#muse) ends. A step asks for a report when its Workflow instructions
+  ask for `Source:` addresses and it reads no earlier text, such as `report` of `research` and the first
+  step of `attest`, or when it reads earlier texts and its instructions tell it to keep passages "by its
+  label", as `synthesis` of `research` does. Any other step (a check of a report, a sort, a brainstorm and
+  its synthesis) may be answered in a line, so its reply is taken as it is.
+
+An announcement that holds a source's address is taken as an answer.
+The other rows do not judge the form.
 
 ## Seen on the live website
 
@@ -450,7 +533,7 @@ temporary ChatGPT turn cannot be read again by its ID. Gemini turns are temporar
 too; whether one can be read again was not checked. DeepSeek and Kimi have no
 temporary chat: their Workers delete the chat after the turn, so a turn cut before
 the deletion leaves its chat on the Account. There is no provider-native
-Deep Research mode, attachment, browser transport, WebChannel, quota reading or
+Deep Research mode, attachment, browser transport, WebChannel, quota query or
 remote-job recovery in these adapters.
 
 The `research` Workflow does exist and is owned by [`work`](../work/README.md#investigate-and-research).

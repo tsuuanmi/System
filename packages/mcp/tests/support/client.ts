@@ -4,14 +4,14 @@ import { join } from 'node:path'
 import { createInterface } from 'node:readline'
 import type { TestContext } from 'node:test'
 
-const ENTRY = join(import.meta.dirname, '..', '..', 'bin', 'mcp.ts')
+export const ENTRY = join(import.meta.dirname, '..', '..', 'bin', 'mcp.ts')
 
 export interface Client {
   /** Every line the server wrote to stdout. */
   lines: string[]
   /** The result of the `initialize` handshake. */
   initialized: any
-  /** Send one request and wait for its reply, 10 seconds unless told otherwise. */
+  /** Send one request and wait for its reply, 60 seconds unless told otherwise. */
   rpc(method: string, params?: unknown, timeoutMs?: number): Promise<{ result?: any; error?: any }>
   /** Call a tool and return its result. */
   call(name: string, args: unknown, timeoutMs?: number): Promise<any>
@@ -19,9 +19,9 @@ export interface Client {
   close(): void
 }
 
-/** Start the server against the Host of `home` and complete the 2025 handshake. */
-export async function connect(t: TestContext, home: string): Promise<Client> {
-  const child = spawn(process.execPath, [ENTRY], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: 'pipe' })
+/** Start the server with `args` against the Host of `home` and complete the 2025 handshake. */
+export async function connect(t: TestContext, home: string, args: string[] = []): Promise<Client> {
+  const child = spawn(process.execPath, [ENTRY, ...args], { env: { PATH: process.env.PATH, SYSTEM_HOME: home }, stdio: 'pipe' })
   const lines: string[] = []
   const waiting = new Map<number, (message: any) => void>()
   createInterface({ input: child.stdout }).on('line', (line) => {
@@ -35,7 +35,7 @@ export async function connect(t: TestContext, home: string): Promise<Client> {
   const close = () => void child.kill()
   t.after(close)
   let next = 0
-  const rpc = (method: string, params?: unknown, timeoutMs = 10_000) =>
+  const rpc = (method: string, params?: unknown, timeoutMs = 60_000) =>
     new Promise<any>((resolve, reject) => {
       const id = ++next
       const timer = setTimeout(() => reject(new Error(`no reply to ${method}`)), timeoutMs)

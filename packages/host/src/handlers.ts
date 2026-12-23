@@ -1,15 +1,18 @@
 /** The client contract carried out by a booted Host: each operation of `@system/api` answered from the rows' services. */
 import type { Context } from '@deepseek-ai/cordis'
 import { ApiError, type Handlers, type Result } from '@system/api'
+import { hostHome } from '@system/api/socket'
 import type {} from '@system/artifacts'
 import type {} from '@system/work'
 import type {} from '@system/schedule'
 import { readiness, type LoaderView } from './index.ts'
+import { status } from './status.ts'
 
 /** `root` is the directory the Host's code runs from: a checkout, or a release of the install. */
 export function handlers(ctx: Context, root: string, settings: () => NonNullable<Result<'host.status'>['settings']>): Handlers {
   const { work, artifacts } = ctx
   return {
+    status: ({ hours }) => status({ home: hostHome(), root, readiness: readiness(ctx.get('loader') as LoaderView | undefined), settings: settings(), schedules: ctx.get('schedule')?.status() ?? [], work }, hours),
     'host.status': () => ({ ...readiness(ctx.get('loader') as LoaderView | undefined), root, pid: process.pid, works: work.counts(), schedules: ctx.get('schedule')?.status() ?? [], settings: settings(), ...work.capacity() }),
     'work.submit': (params) => work.submit(params),
     'work.publish': ({ work: id }) => work.publish(id),

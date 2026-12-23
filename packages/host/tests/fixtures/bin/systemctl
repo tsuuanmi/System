@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // Stands in for the systemd user manager. Every call is recorded in `systemctl.log` in the home. `show` prints the main
 // process of the unit: the pid in `host.pid` while that process is alive, else 0. `restart` stops that process and starts
-// the release `current` names, or the one in the file `start-root` when the home holds it. While the file `no-bus` is in
+// the release `current` names, or the one in the file `start-root` when the home holds it. `daemon-reload` does nothing,
+// and `enable --now` starts the release `current` names unless the unit's process is alive. While the file `no-bus` is in
 // the home, `show` fails as it does when the user manager cannot be reached.
 import { spawn } from 'node:child_process'
 import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs'
@@ -24,11 +25,13 @@ if (call === '--user show system-host --property MainPID --value') {
   console.log(pid > 0 && alive(pid) ? pid : 0)
   process.exit(0)
 }
-if (call !== '--user restart system-host') process.exit(2)
+if (call === '--user daemon-reload') process.exit(0)
 const pid = recorded()
+if (call === '--user enable --now system-host' && pid > 0 && alive(pid)) process.exit(0)
+if (call !== '--user restart system-host' && call !== '--user enable --now system-host') process.exit(2)
 if (pid > 0) {
   try { process.kill(pid, 'SIGTERM') } catch {}
-  for (let i = 0; i < 100 && alive(pid); i++) await new Promise((done) => setTimeout(done, 50))
+  for (let i = 0; i < 1200 && alive(pid); i++) await new Promise((done) => setTimeout(done, 50))
 }
 const root = existsSync(`${home}/start-root`) ? readFileSync(`${home}/start-root`, 'utf8').trim() : `${home}/current`
 const child = spawn(process.execPath, [`${root}/packages/host/bin/host.ts`, 'serve'], { detached: true, stdio: 'ignore' })

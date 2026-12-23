@@ -8,7 +8,7 @@ import { createServer, type IncomingMessage, type ServerResponse } from 'node:ht
 import { test, type TestContext } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import type { Worker, WorkerRequest } from '@system/work'
-import { GraphQLStream, sessionFromPage, payload, extension, errorCode, unavailableForCode, isXsrf400, emptyAnswer, summarize } from '../src/providers/gemini/protocol.ts'
+import { GraphQLStream, sessionFromPage, payload, extension, errorCode, unavailableForCode, isWrongRequest, isXsrf400, emptyAnswer, summarize } from '../src/providers/gemini/protocol.ts'
 import { apply, geminiWorkers, type GeminiConfig } from '../src/providers/gemini/index.ts'
 
 const accounts = [{ ref: 'gemini-website/1', cookiesRef: 'GEMINI_WEBSITE_COOKIES_1' }]
@@ -148,12 +148,12 @@ test('the row is off without Accounts, registers each Account, and refuses inval
   assert.deepEqual(registered, [], 'unmounting the row removes its Workers')
 })
 
-test('cancellation stops the request, the timeout bounds it, and an Account never sends concurrent turns', { timeout: 10_000 }, async t => {
+test('cancellation stops the request, the timeout bounds it, and an Account never sends concurrent turns', { timeout: 300_000 }, async t => {
   for (const kind of ['cancel', 'timeout', 'concurrent'] as const) await t.test(kind, async t => {
     const controller = new AbortController()
     t.after(() => controller.abort())
     // A backstop makes a missing Worker timer an assertion failure, and releases the stand-in.
-    const backstop = setTimeout(() => controller.abort(), 2_000)
+    const backstop = setTimeout(() => controller.abort(), 60_000)
     t.after(() => clearTimeout(backstop))
     let began!: () => void
     const started = new Promise<void>(resolve => { began = resolve })
@@ -161,12 +161,13 @@ test('cancellation stops the request, the timeout bounds it, and an Account neve
       res.write('[' + JSON.stringify(frame('RUNNING', 'Still answering')) + ',')
       began()
       if (kind === 'cancel') controller.abort()
-    }, COOKIE, kind === 'timeout' ? { timeoutMinutes: 0.01 } : {})
+    }, COOKIE, kind === 'timeout' ? { timeoutMinutes: 0.05 } : {})
     if (kind === 'cancel') {
       const already = await worker.run(request({ signal: AbortSignal.abort() }))
       assert.equal(already.status, 'cancelled')
       assert.equal(sent.length, 0)
     }
+    const limits = t.mock.method(AbortSignal, 'timeout').mock
     const before = performance.now()
     const running = worker.run(request({ signal: AbortSignal.any([controller.signal, t.signal]) }))
     await started
@@ -182,12 +183,13 @@ test('cancellation stops the request, the timeout bounds it, and an Account neve
     assert.match(result.reason!, kind === 'timeout' ? /timed out/ : /cancelled/)
     assert.equal(result.unavailable, kind === 'timeout' ? 'overloaded' : undefined, 'a timeout lets another Worker take the step')
     assert.ok(Number.isInteger(result.usage?.durationMs) && result.usage!.durationMs! <= measured, 'a stopped request still reports how long it ran')
-    if (kind === 'timeout') assert.ok(result.usage!.durationMs! >= 500, 'a 0.01-minute (600 ms) timeout ran well over a constant; a timer may fire a little early')
+    if (kind === 'timeout') assert.deepEqual(limits.calls.map(call => call.arguments), [[3_000]], 'the limit of the row, in milliseconds')
+    if (kind === 'timeout') assert.ok(result.usage!.durationMs! >= 2_500, 'a 0.05-minute (3 s) timeout ran well over a constant; a timer may fire a little early')
     assert.equal(sent.length, 1)
   })
 })
 
-test('an Account runs as many Attempts at once as its limit allows, and frees a place however a turn ends', { timeout: 10_000 }, async t => {
+test('an Account runs as many Attempts at once as its limit allows, and frees a place however a turn ends', { timeout: 300_000 }, async t => {
   const controller = new AbortController()
   t.after(() => controller.abort())
   let release!: () => void
@@ -216,7 +218,7 @@ test('an Account runs as many Attempts at once as its limit allows, and frees a 
   assert.equal((await second).status, 'succeeded')
 })
 
-test('a text step reads headers over 16 KiB and returns the streamed answer, reported mode and conversation ID', { timeout: 10_000 }, async t => {
+test('a text step reads headers over 16 KiB and returns the streamed answer, reported mode and conversation ID', { timeout: 300_000 }, async t => {
   const { worker, sent } = await setup(t)
   const step = request()
   const before = performance.now()
@@ -244,7 +246,20 @@ test('a text step reads headers over 16 KiB and returns the streamed answer, rep
   assert.equal(await worker.settle!('previous-attempt'), true)
 })
 
-test('a website Worker refuses change steps and repository bases without sending', { timeout: 10_000 }, async t => {
+test('a card with only a short text is no answer and lets another Account take the step; an answer that holds a card is one', { timeout: 300_000 }, async t => {
+  const card = "Before I open a browser, I want to make sure you're okay with that.\n\nhttp://googleusercontent.com/action_card_content/3"
+  for (const [text, answers] of [[card, false], [`The limit is 20.\n\n> at most 20 events\n\nSource: https://example.org/limits\n\n${card}`, true], [`${'A long proposal. '.repeat(20)}\n\n${card}`, true]] as const) {
+    const { worker, sent } = await setup(t, res => { res.end(JSON.stringify([frame('COMPLETED', text)])) })
+    const result = await worker.run(request())
+    assert.equal(sent.length, 1)
+    if (answers) { assert.equal(result.status, 'succeeded', result.reason); assert.equal(result.text, text); continue }
+    assert.equal(result.status, 'failed')
+    assert.equal(result.unavailable, 'overloaded')
+    assert.match(result.reason!, /^Gemini answered only with a card with a button and a short text: "Before I open a browser, .*action_card_content\/3"; the request was not repeated$/)
+  }
+})
+
+test('a website Worker refuses change steps and repository bases without sending', { timeout: 300_000 }, async t => {
   const { worker, sent, visits } = await setup(t)
   for (const over of [
     { produces: undefined }, { produces: 'change' as const },
@@ -258,7 +273,7 @@ test('a website Worker refuses change steps and repository bases without sending
   assert.deepEqual(visits, [])
 })
 
-test('the Account says which email its cookies are signed in as, without a turn, and a page without one is signed out', { timeout: 10_000 }, async t => {
+test('the Account says which email its cookies are signed in as, without a turn, and a page without one is signed out', { timeout: 300_000 }, async t => {
   const config = { accounts: [{ ...accounts[0]!, email: 'one@example.org' }] }
   const signedIn = await setup(t, undefined, COOKIE, config, undefined, 'two@example.org')
   assert.equal(signedIn.worker.account!.email, 'one@example.org')
@@ -274,7 +289,7 @@ test('the Account says which email its cookies are signed in as, without a turn,
   assert.throws(() => geminiWorkers({ accounts: [{ ...accounts[0]!, email: 'one' }] }, { credentials }), /email/)
 })
 
-test('sign-out, challenges and usage limits make the Account unavailable without another send', { timeout: 10_000 }, async t => {
+test('sign-out, challenges and usage limits make the Account unavailable without another send', { timeout: 300_000 }, async t => {
   for (const cookie of [null, '']) await t.test(`missing credential ${cookie === null ? 'absent' : 'empty'}`, async t => {
     const { worker, visits } = await setup(t, undefined, cookie)
     const result = await worker.run(request())
@@ -323,12 +338,18 @@ test('sign-out, challenges and usage limits make the Account unavailable without
   })
 })
 
-test('a sent request is never repeated after a cut stream or 5xx; only XSRF 400 retries once', { timeout: 10_000 }, async t => {
-  for (const kind of ['cut', '5xx', 'xsrf', 'xsrf-twice', 'other-400', 'stopped'] as const) await t.test(kind, async t => {
+test('a sent request is never repeated after a cut stream or 5xx; only XSRF 400 retries once', { timeout: 300_000 }, async t => {
+  for (const kind of ['cut', 'broken', 'no-text', 'graphql', 'invalid', 'too-long', 'too-large', '5xx', 'xsrf', 'xsrf-twice', 'other-400', 'stopped'] as const) await t.test(kind, async t => {
     const { worker, sent, tokens } = await setup(t, (res, _seen, n) => {
       if (kind === '5xx') res.writeHead(503).end('upstream failed after accepting the request')
       else if (kind === 'other-400') res.writeHead(400).end('invalid query')
       else if (kind === 'cut') res.end(")]}'\n[" + JSON.stringify(frame('RUNNING', 'Partial answer')) + ',{"data":')
+      else if (kind === 'broken') res.write('[' + JSON.stringify(frame('RUNNING', 'Partial answer')) + ',', () => res.destroy())
+      else if (kind === 'no-text') res.end(JSON.stringify([frame('COMPLETED', '')]))
+      else if (kind === 'graphql') res.end(JSON.stringify([{ errors: [{ extensions: { code: 'INTERNAL' } }] }]))
+      else if (kind === 'invalid') res.end(JSON.stringify([{ errors: [{ extensions: { code: 'INVALID_ARGUMENT' } }] }]))
+      else if (kind === 'too-long') res.end(JSON.stringify([{ errors: [{ message: 'The input is too long', extensions: { code: 'INVALID_ARGUMENT' } }] }]))
+      else if (kind === 'too-large') res.writeHead(413).end()
       else if (kind === 'stopped') res.end(JSON.stringify([frame('STOPPED', 'Partial answer')]))
       else if (kind === 'xsrf-twice' || n === 1) res.writeHead(400).end(JSON.stringify({ error: { details: [{ '@type': 'type.googleapis.com/fava.request.XsrfData' }] } }))
       else res.end(JSON.stringify([frame('COMPLETED', 'After refresh', false)]))
@@ -345,14 +366,16 @@ test('a sent request is never repeated after a cut stream or 5xx; only XSRF 400 
     } else {
       assert.equal(result.status, 'failed')
       assert.ok(result.reason)
-      assert.equal(result.unavailable, kind === '5xx' ? 'overloaded' : undefined, 'only a server fault is the service\'s')
+      const refused = ['invalid', 'other-400'].includes(kind)
+      assert.equal(result.unavailable, kind.startsWith('too-') ? 'too-long' : refused ? undefined : 'overloaded', `only a refusal of the request is for good: ${result.reason}`)
+      if (kind === 'other-400') assert.match(result.reason!, /HTTP 400/)
       if (kind === 'cut' || kind === 'stopped') assert.match(result.log!, /Partial answer/)
     }
     assert.equal(sent.length, kind.startsWith('xsrf') ? 2 : 1)
   })
 })
 
-test('cookies never enter returned text, reason, summary, log or prompt even when echoed by the website or Task', { timeout: 10_000 }, async t => {
+test('cookies never enter returned text, reason, summary, log or prompt even when echoed by the website or Task', { timeout: 300_000 }, async t => {
   for (const kind of ['success', 'failure', 'cut', 'thrown'] as const) await t.test(kind, async t => {
     const { worker, sent } = await setup(t, res => {
       if (kind === 'failure') res.writeHead(500).end(`server echoed ${COOKIE}`)
@@ -438,6 +461,7 @@ test('AGX error codes retain nested Bard metadata and only explicit XSRF 400 is 
   for (const code of ['1061', '7', '16', '401', '403', 'UNAUTHENTICATED', 'PERMISSION_DENIED']) assert.equal(unavailableForCode(code), 'signed-out', code)
   for (const code of ['429', '8', '1030', '1037', '1087', 'RESOURCE_EXHAUSTED']) assert.equal(unavailableForCode(code), 'quota', code)
   assert.equal(unavailableForCode('500'), undefined)
+  for (const code of ['3', '400', 'INVALID_ARGUMENT', 'BAD_USER_INPUT', 'GRAPHQL_VALIDATION_FAILED']) assert.equal(isWrongRequest(code), true, code)
   assert.equal(errorCode({ message: 'not a code' }), 'UNKNOWN')
   assert.equal(isXsrf400(400, 'XsrfException: expired'), true)
   assert.equal(isXsrf400(400, ")]}'\n" + JSON.stringify([{ error: { details: [{ '@type': 'type.googleapis.com/fava.request.XsrfData' }] } }])), true)

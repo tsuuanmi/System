@@ -86,8 +86,11 @@ export interface Worker {
   account?: { email?: string; ask?(signal: AbortSignal): Promise<{ email?: string; signedOut?: boolean }> }
   /** Maximum simultaneous Attempts for this login; absent means one. Shared logins use the smallest limit. */
   concurrency?: number
-  /** End processes left by an earlier Host; true only when none remain. */
-  settle?(attempt: string): Promise<boolean>
+  /**
+   * End processes left by an earlier Host; true only when none remain. `repository` is the one the Work records, for a
+   * port that also removes a checkout.
+   */
+  settle?(attempt: string, repository?: string): Promise<boolean>
   /** Current login values, read when asked. Never throws; unreadable values are omitted. */
   secrets?(): Promise<readonly string[]>
   capabilities: readonly string[]
@@ -130,7 +133,8 @@ export interface CheckResult {
  * for example when the containment is not available: that is no Verdict, and the controller fails the Attempt.
  */
 export interface Checker {
-  settle?(attempt: string): Promise<boolean>
+  /** As a Worker's. */
+  settle?(attempt: string, repository?: string): Promise<boolean>
   run(request: CheckRequest): Promise<CheckResult>
 }
 

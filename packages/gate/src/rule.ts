@@ -1,0 +1,243 @@
+/** What of the merge rule is read from the change itself and from a review's fixed line. It reads nothing and asks nobody. */
+import { isDeepStrictEqual } from 'node:util'
+import { parse, parseAllDocuments } from 'yaml'
+import { z } from 'zod'
+
+/** One changed file. A binary one has no counts. `before` and `after` are its text where `isRead`, absent where the file is not there. */
+export interface Change {
+  path: string
+  added?: number
+  deleted?: number
+  before?: string
+  after?: string
+}
+
+/** The last line a `review` Worker writes; its form is in the instructions of the Workflow. */
+const KIND = '(?:credentials|permissions|check|dependency)'
+const LINE = new RegExp(`^(\`?)Merge evidence: important=(\\d+); tests-weakened=(\\d+); always-asked=(none|${KIND}(?:, ${KIND})*)\\1$`)
+
+export interface Evidence { important: number; weakened: number; kinds: string }
+
+export function evidenceOf(text: string): Evidence | undefined {
+  const found = LINE.exec(text.trimEnd().split('\n').at(-1)!)
+  return found ? { important: Number(found[2]), weakened: Number(found[3]), kinds: found[4]! } : undefined
+}
+
+export const isTest = (path: string): boolean => /^packages\/[^/]+\/tests\/|\.test\.ts$/.test(path)
+
+/** The lines added or deleted outside tests and documents. */
+export const size = (changes: Change[]): number =>
+  changes.filter(({ path }) => !isTest(path) && !path.endsWith('.md')).reduce((sum, { added = 0, deleted = 0 }) => sum + added + deleted, 0)
+
+const CHECK = 'CI, the Check or the code that runs or contains it'
+const LOGINS = 'logins or credentials'
+const PERMISSIONS = 'permissions'
+const RULE = 'the merge rule'
+
+/** The files the operator is asked about whenever they change, by what they hold. */
+const FILES: [string, RegExp][] = [
+  [CHECK, /^(?:\.github\/|scripts\/|packages\/verification\/(?:src\/(?:checks|contain)\.ts|package\.json)$|packages\/work\/(?:src\/processes\.ts|workflows\/development\.yml)$|packages\/git\/src\/|package\.json$|tsconfig\.json$|\.nvmrc$)/],
+  [LOGINS, /^packages\/(?:runtime\/src\/(?:claude-code|codex)\.ts|website\/src\/(?:row|secrets|providers\/[^/]+\/(?:http|index))\.ts|work\/src\/accounts\.ts|host\/src\/(?:backup|release|scratch|settings)\.ts)$/],
+  [PERMISSIONS, /^(?:\.claude\/|packages\/host\/cordis\.yml$)/],
+  [RULE, /^(?:CLAUDE\.md$|packages\/gate\/(?:src\/|bin\/|package\.json$|README\.md$)|packages\/reports\/src\/github\.ts$|packages\/work\/workflows\/review\.yml$)/],
+  ['how packages are installed', /(?:^|\/)(?:\.npmrc|\.pnpmfile\.[cm]?js)$/],
+]
+
+/** The parts of other files the operator is asked about: a section of a document by its heading, a declaration of a source by its name. */
+const PARTS: [string, string, string[]][] = [
+  [CHECK, '.agents/project.md', ['Commands']],
+  [CHECK, 'packages/work/src/index.ts', ['runCheck', 'integrate', 'advance']],
+  // What records a Verdict and the logins that may not review, reads them back, and decides what a failed Check blocks.
+  [CHECK, 'packages/work/src/record.ts', ['checkSchema', 'admitted', 'laterEvent', 'recordSchema', 'fold', 'dropped', 'nextMoves', 'nextMove']],
+  [LOGINS, 'packages/runtime/src/index.ts', ['spawn', 'KEEP', 'workerEnv']],
+  // Where the cookie of the Account is sent.
+  [LOGINS, 'packages/website/src/providers/gemini/protocol.ts', ['ORIGIN', 'endpoints']],
+  [LOGINS, 'packages/work/src/publish.ts', ['publicationGuard']],
+  [PERMISSIONS, 'docs/decisions/ADR-0009-development-phase.md', ['Decision']],
+  // With the refusal to push, what the sandbox of a Worker hides and lets it write.
+  [PERMISSIONS, 'packages/runtime/src/index.ts', ['GIT_SSH_REFUSAL', 'hostHomes', 'SOCKET_DIRECTORIES', 'within', 'resolved', 'resolveWritable', 'listeningDirectories']],
+  [RULE, '.agents/project.md', ['Rules']],
+  [RULE, '.agents/skills/orchestration/SKILL.md', ['5. Prove the result', '6. Merge']],
+  [RULE, '.agents/skills/release/SKILL.md', ['1. Ask once', '2. Merge into `dev`', '4. Move `main`, update the Host']],
+  [RULE, 'AGENTS.md', ['Work in the workspace', 'Boundaries']],
+  [RULE, 'docs/decisions/ADR-0010-task-and-pull-request.md', ['Review and merge', 'Who acts']],
+  [RULE, 'docs/operations/work-and-clients.md', ["Record an operator's answer", 'From a Work to `dev`', 'Ask for a review']],
+  [RULE, 'packages/mcp/skills/system/SKILL.md', ['5. Prove the result', '7. When to ask the operator']],
+  // What keeps a login that wrote the change from reviewing it.
+  [RULE, 'packages/work/src/index.ts', ['capable', 'candidates', 'barredFor', 'login', 'loginOf', 'writersOf', 'admitReview']],
+]
+
+/** A file whose text before and after the change is compared. */
+export const isRead = (path: string): boolean =>
+  isTest(path) || PARTS.some(([, file]) => file === path) || /(?:^|\/)(?:package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$/.test(path)
+
+/** The section under a heading of a document, up to the next heading of its level or above. A heading in a code block is text. */
+function section(text: string, heading: string): string | undefined {
+  const found: string[] = []
+  let level = 0
+  let fence = ''
+  for (const line of text.split('\n')) {
+    const mark = /^ {0,3}(`{3,}|~{3,})/.exec(line)?.[1]
+    if (fence) {
+      if (mark?.startsWith(fence) && line.trim() === mark) fence = ''
+    } else if (mark) fence = mark
+    else {
+      const [, marks, title] = /^ {0,3}(#{1,6})\s+(.*?)\s*$/.exec(line) ?? []
+      if (marks && marks.length <= level) level = 0
+      if (marks && !level && title === heading) level = marks.length
+    }
+    if (level) found.push(line)
+  }
+  return found.length ? found.join('\n').trimEnd() : undefined
+}
+
+const DECLARES = /^( *)(?:export )?(?:default )?(?:async )?(?:function|const|let|var|class|interface|type|enum)\b\*?\s*([\w$]*)/
+/** The blank lines and whole comments at the end of a text. A line with anything behind the end of a comment is code, and stays with what is before it. */
+const TRAILING = /(?:\n[^\S\n]*(?:\/\/.*\r?|\/\*(?:(?!\*\/)[\s\S])*\*\/[^\S\n]*)?)+$/
+
+/**
+ * Every declaration of a name in a source, each up to the next declaration that is not deeper, so that a statement between
+ * them counts with the first. The comment above a declaration is not part of it, nor of the one before, and a line inside a
+ * comment declares nothing.
+ */
+function declaration(text: string, name: string): string | undefined {
+  const found: string[][] = []
+  let depth: number | undefined
+  let inside = false
+  for (const line of text.split('\n')) {
+    const [opens, indent, declared] = (inside ? undefined : DECLARES.exec(line)) ?? []
+    inside = inside ? !line.includes('*/') : /^\s*\/\*(?!.*\*\/)/.test(line)
+    if (opens !== undefined && depth !== undefined && indent!.length <= depth) depth = undefined
+    if (depth === undefined && declared === name) {
+      depth = indent!.length
+      found.push([])
+    }
+    if (depth !== undefined) found.at(-1)!.push(line)
+  }
+  return found.length ? found.map(lines => lines.join('\n').replace(TRAILING, '')).join('\n') : undefined
+}
+
+/** The named parts of a file whose text the change alters. One that only one side has was removed, renamed or added. */
+function parts({ path, before, after }: Change, names: string[]): string[] {
+  const read = path.endsWith('.md') ? section : declaration
+  return names.flatMap(name => {
+    const [was, is] = [before, after].map(text => text === undefined ? undefined : read(text, name))
+    if (was === is) return []
+    return [`${path} (${name}${was === undefined || is === undefined ? ', on one side only' : ''})`]
+  })
+}
+
+/** Comments that begin a line. One behind code is left, since what looks like it can be part of a string. */
+const COMMENTS = /^[ \t]*(?:\/\/.*|\/\*[\s\S]*?\*\/)/gm
+const TESTS = /(?<![\w.$])(?:(?:test|it)(?:\.\w+)?|(?:await\s+[\w$]+|t|context)\.test)\s*\(/g
+const ASSERTIONS = /\bassert(?:\.\w+)*\s*\(/g
+/** `test.skip` and `context.skip()`, and the option as `skip: ...`, `'skip': ...` or `skip` alone. */
+const SKIPS = /\.(?:skip|only|todo)\b|(?<=[{,]\s*|^[ \t]*)(?:(?:skip|only|todo)\s*(?=[,:}])|(['"])(?:skip|only|todo)\1\s*:)/gm
+
+const count = (text: string, what: RegExp): number => text.replace(COMMENTS, '').match(what)?.length ?? 0
+
+/** The lines of a test file that skip or isolate a test. */
+function skips(text: string): string[] {
+  const lines = text.split('\n')
+  return [...text.matchAll(SKIPS)].map(({ index }) => lines[text.slice(0, index).split('\n').length - 1]!.trim())
+}
+
+/** What of one test file asks the operator. An edited assertion gives nothing: whether it is looser is for the review to say. */
+function weakened({ path, before = '', after }: Change): string[] {
+  if (after === undefined && path.endsWith('.test.ts')) return [`a test file is removed: ${path}`]
+  const now = after ?? ''
+  const kept = skips(before)
+  const added = skips(now).filter(line => {
+    const at = kept.indexOf(line)
+    if (at >= 0) kept.splice(at, 1)
+    return at < 0
+  })
+  return [
+    ...(count(now, TESTS) < count(before, TESTS) ? [`fewer tests are in ${path}`] : []),
+    ...(count(now, ASSERTIONS) < count(before, ASSERTIONS) ? [`fewer assertions are in ${path}`] : []),
+    ...(added.length ? [`a test may be skipped or isolated: ${path}`] : []),
+  ]
+}
+
+const map = z.record(z.string(), z.unknown())
+type Mapping = z.infer<typeof map>
+const mapOf = (value: unknown): Mapping => map.parse(value ?? {})
+/** The keys of `after` whose value `before` does not have. */
+const altered = (before: Mapping, after: Mapping): string[] => Object.keys(after).filter(key => !isDeepStrictEqual(before[key], after[key]))
+const either = (before: Mapping, after: Mapping): string[] => [...new Set([...Object.keys(before), ...Object.keys(after)])]
+
+/** What `pnpm-workspace.yaml` adds or changes. An entry that only left the catalog asks for nothing. */
+function workspace(before: string, after: string): string[] {
+  const [old, now] = [mapOf(parse(before)), mapOf(parse(after))]
+  return either(old, now).flatMap(key => {
+    if (isDeepStrictEqual(old[key], now[key])) return []
+    if (key === 'catalog' || key === 'catalogs') return altered(mapOf(old[key]), mapOf(now[key])).map(name => `the ${key} adds or changes ${name}`)
+    return [`${key} changes`]
+  })
+}
+
+/** The documents of a lock file: pnpm writes one for itself and one for the project. */
+function documents(text: string): Mapping[] {
+  return parseAllDocuments(text).map(document => {
+    if (document.errors.length) throw document.errors[0]!
+    const value = mapOf(document.toJS())
+    if (value.lockfileVersion === undefined) throw new Error('not a lock file')
+    return value
+  })
+}
+
+/** The version each dependency of one importer resolves to, without the peers pnpm writes after it. */
+function resolved(importer: unknown): Map<string, string> {
+  const found = new Map<string, string>()
+  for (const section of Object.values(mapOf(importer))) for (const [name, value] of Object.entries(mapOf(section))) found.set(name, z.object({ version: z.string() }).parse(value).version.replace(/\(.*$/, ''))
+  return found
+}
+
+/** What the lock file holds that it did not: a package, another content of one, or another version for a package that had one. */
+function lock(before: string, after: string): string[] {
+  const [old, now] = [documents(before), documents(after)]
+  if (old.length !== now.length) return ['the number of its documents changes']
+  return now.flatMap((document, at) => either(old[at]!, document).flatMap(key => {
+    const [was, is] = [old[at]![key], document[key]]
+    if (isDeepStrictEqual(was, is)) return []
+    if (key === 'packages') return altered(mapOf(was), mapOf(is)).map(name => `adds or changes ${name}`)
+    if (key === 'snapshots') return altered(mapOf(was), mapOf(is)).filter(name => name in mapOf(was)).map(name => `changes what ${name} takes`)
+    if (key === 'catalogs') return altered(mapOf(was), mapOf(is)).filter(name => name in mapOf(was)).map(name => `changes the catalog ${name}`)
+    if (key === 'importers') return Object.entries(mapOf(is)).flatMap(([path, importer]) => {
+      const had = resolved(mapOf(was)[path])
+      return [...resolved(importer)].filter(([name, version]) => had.has(name) && had.get(name) !== version).map(([name, version]) => `moves ${name} of ${path} from ${had.get(name)} to ${version}`)
+    })
+    return [`${key} changes`]
+  }))
+}
+
+const scripts = (text: string | undefined): unknown => mapOf(JSON.parse(text ?? '{}')).scripts
+
+/** What of one file asks the operator about dependencies and install scripts. */
+function dependencies({ path, before, after }: Change): string[] {
+  const whole = path === 'pnpm-workspace.yaml' ? workspace : path === 'pnpm-lock.yaml' ? lock : undefined
+  try {
+    if (whole) return before === undefined || after === undefined ? [`${path} is added or removed`] : whole(before, after).map(what => `${path}: ${what}`)
+    // The root package's file is asked about whole.
+    if (path.endsWith('/package.json') && !isDeepStrictEqual(scripts(before), scripts(after))) return [`${path} changes its scripts, and an install script may run`]
+    return []
+  } catch (error) {
+    return [`${path} cannot be read: ${(error as Error).message.split('\n')[0]}`]
+  }
+}
+
+/** Every reason the change itself gives to ask the operator. */
+export function asks(changes: Change[]): string[] {
+  const touched = new Map<string, string[]>()
+  const touch = (kind: string, what: string[]) => void (what.length && touched.set(kind, [...touched.get(kind) ?? [], ...what]))
+  for (const change of changes) {
+    for (const [kind, files] of FILES) if (files.test(change.path)) touch(kind, [change.path])
+    for (const [kind, path, names] of PARTS) if (path === change.path) touch(kind, parts(change, names))
+  }
+  return [
+    ...[...touched].map(([kind, what]) => `the change touches ${kind}: ${what.join('; ')}`),
+    ...changes.flatMap(dependencies),
+    ...changes.filter(({ added }) => added === undefined).map(({ path }) => `${path} is binary, so what changed in it cannot be read`),
+    ...changes.filter(({ path }) => isTest(path)).flatMap(weakened),
+  ]
+}

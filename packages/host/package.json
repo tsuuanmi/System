@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "@deepseek-ai/cordis": "catalog:",
+    "@deepseek-ai/cordis-plugin-include": "catalog:",
     "@deepseek-ai/cordis-plugin-loader": "catalog:",
     "@deepseek-ai/dsh-app-boot": "catalog:",
     "@deepseek-ai/dsh-attachment-local": "catalog:",
@@ -17,6 +18,7 @@
     "@deepseek-ai/dsh-storage-domain": "catalog:",
     "@deepseek-ai/dsh-storage-sqlite": "catalog:",
     "@deepseek-ai/dsh-subprocess-local": "catalog:",
+    "@deepseek-ai/node-addon-system": "catalog:",
     "@system/api": "workspace:*",
     "@system/artifacts": "workspace:*",
     "@system/git": "workspace:*",

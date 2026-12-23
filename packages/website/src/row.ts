@@ -1,9 +1,11 @@
 /** What every website row shares: its config, and one text Worker per listed Account that answers a step with one website turn. */
 import type { Context } from '@deepseek-ai/cordis'
 import { credentialRef, type CredentialRef } from '@deepseek-ai/dsh-credentials'
+import type { Tier } from '@system/api'
 import type { Worker, WorkerResult } from '@system/work'
+import { asksReport } from './answer.ts'
 import { websitePrompt } from './prompt.ts'
-import { WebsiteError } from './errors.ts'
+import { WebsiteError, noAnswer } from './errors.ts'
 import { accountSecrets, cookieSecrets, redact as redactSecrets } from './secrets.ts'
 import { z } from 'zod'
 
@@ -30,6 +32,8 @@ export interface Turn<Account> {
   account: Account
   mode: string
   text: string
+  /** The step asks for a report, so a short text without a quotation or an address is none. */
+  asksReport: boolean
   signal: AbortSignal
 }
 
@@ -51,7 +55,6 @@ export interface RowSpec<Shape extends z.ZodRawShape> {
   email?(login: Pick<Turn<z.infer<z.ZodObject<Shape>>>, 'http' | 'credential' | 'account' | 'signal'>): Promise<string | undefined>
 }
 
-type Tier = 'economy' | 'standard' | 'frontier'
 const ASK_TIMEOUT_MS = 20_000
 interface Account { ref: string; email?: string; capabilities: string[]; standby?: string[]; maxConcurrentAttempts?: number; models: Partial<Record<Tier, string>>; [field: string]: unknown }
 interface Config { maxConcurrentAttempts: number; accounts: Account[]; timeoutMinutes: number }
@@ -124,14 +127,16 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
             if (!value) return { status: 'failed', reason: `the Account has no website ${credentialKind} credential; a person must sign in again`, unavailable: 'signed-out' }
             credential = value
             text = redact(text)
-            await spec.turn({ http: deps.fetch ?? fetch, credential, account: account as never, mode, text, signal }, kept)
+            await spec.turn({ http: deps.fetch ?? fetch, credential, account: account as never, mode, text, asksReport: asksReport(request), signal }, kept)
+            if (!kept.text.trim()) throw noAnswer('the website completed the turn without text')
             return { ...record(), status: 'succeeded', text: redact(kept.text) }
           } catch (error) {
             if (request.signal.aborted) return { ...record(), status: 'cancelled', reason: 'cancelled; the website request was stopped' }
             // A timeout or a connection that failed is the service's, not the Task's: another Worker may take the step.
             if (timeout.aborted) return { ...record(), status: 'failed', reason: 'the website request timed out; the request was not repeated', unavailable: 'overloaded' }
             if (!(error instanceof WebsiteError)) return { ...record(), status: 'failed', reason: redact(requestFailure(error)), ...(connectionFailed(error) ? { unavailable: 'overloaded' as const } : {}) }
-            return { ...record(), status: 'failed', reason: redact(error.message), ...(error.unavailable ? { unavailable: error.unavailable } : {}) }
+            // Cut after the redaction: a cut before it could leave a part of a credential.
+            return { ...record(), status: 'failed', reason: redact(error.message).slice(0, 1_000), ...(error.unavailable ? { unavailable: error.unavailable } : {}), ...(error.quota ? { quota: error.quota } : {}) }
           } finally {
             running--
           }
@@ -171,9 +176,12 @@ export function websiteRow<Shape extends z.ZodRawShape>(spec: RowSpec<Shape>) {
   }
 }
 
-/** Node's fetch reports a connection that failed (refused, reset, DNS, TLS) as a TypeError whose cause names it. */
+/**
+ * Node's fetch reports a connection that failed (refused, reset, DNS, TLS) as a TypeError whose cause names it,
+ * `fetch failed` before the response and `terminated` while its body is read.
+ */
 function connectionFailed(error: unknown): boolean {
-  return error instanceof TypeError && /^fetch failed\b/.test(error.message)
+  return error instanceof TypeError && /^(fetch failed|terminated)\b/.test(error.message)
 }
 
 function requestFailure(error: unknown): string {

@@ -58,6 +58,9 @@ const workOf = (schedule: string, firing: number, retry = false) => workIdOf(`sc
 /** The waiting for a condition ended, on a Host that still ran. */
 class NotSeen extends Error {}
 
+/** Why the exercise does not run on this platform; false where it does. */
+export const unsupported = process.platform !== 'linux' && 'the faults command needs Linux: it finds the processes of its scratch Hosts in /proc'
+
 /** The environment of a process; empty for another user's, or one that is gone. */
 function environmentOf(pid: number): string {
   try {
@@ -385,7 +388,7 @@ async function starved(host: ScratchHost): Promise<Observed> {
   const failed = observed.works.filter((work) => work.status === 'failed')
   say(`no quota: every Account was out of quota after Firing ${before}; ${failed.length === 0
     ? `the Work of Firing ${after} waited and went on when quota returned`
-    : `${failed.length} Works, retries included, did not wait and failed ("${failed.at(-1)!.reason}"); Firing ${after} was the first answered when quota returned`}`)
+    : `${failed.length} Works, retries included, failed ("${failed.at(-1)!.reason}"); Firing ${after} was the first answered when quota returned`}`)
   return observed
 }
 
@@ -482,8 +485,8 @@ export async function exercise({ under = tmpdir(), signal = new AbortController(
 if (import.meta.main && process.argv[2] === 'guard') {
   await guard(process.argv[3]!)
 } else if (import.meta.main) {
-  if (process.env.SYSTEM_HOME) {
-    const unknown = 'SYSTEM_HOME is set: the faults command boots and kills Hosts of its own, and refuses to run beside a named Host home'
+  const unknown = unsupported || (process.env.SYSTEM_HOME && 'SYSTEM_HOME is set: the faults command boots and kills Hosts of its own, and refuses to run beside a named Host home')
+  if (unknown) {
     say(unknown)
     console.log(JSON.stringify({ recovery: { unknown }, 'lost-or-twice': { unknown } }))
     process.exitCode = 2

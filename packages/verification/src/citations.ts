@@ -2,13 +2,15 @@ import { createHash } from 'node:crypto'
 import dns from 'node:dns/promises'
 import { Agent, request } from 'undici'
 import { BlockList, isIP } from 'node:net'
+import { MIMEType } from 'node:util'
 import { convert } from 'html-to-text'
 
 interface Quotation { passages: string[]; plainPassages?: string[]; address?: string }
-interface Written extends Quotation { runs: string[][] }
+/** `start` is its first line, `end` the line after its last one or after its `Source:` line. */
+interface Written extends Quotation { runs: string[][]; start: number; end: number }
 
 export function readQuotations(text: string): Quotation[] {
-  return parseQuotations(text).map(({ runs: _runs, ...quotation }) => quotation)
+  return parseQuotations(text).map(({ runs: _runs, start: _start, end: _end, ...quotation }) => quotation)
 }
 
 function parseQuotations(text: string): Written[] {
@@ -17,6 +19,7 @@ function parseQuotations(text: string): Written[] {
   let runStart = 0
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i]!.startsWith('>')) continue
+    const start = i
     const passages: string[] = ['']
     const plainPassages: string[] = ['']
     const runs: string[][] = [[]]
@@ -46,7 +49,7 @@ function parseQuotations(text: string): Written[] {
       }
       break
     }
-    quotations.push({ passages, runs, ...(plainPassages.some((plain, i) => plain !== passages[i]) ? { plainPassages } : {}), ...(address ? { address } : {}) })
+    quotations.push({ passages, runs, start, end: line?.startsWith('Source:') ? source + 1 : i, ...(plainPassages.some((plain, i) => plain !== passages[i]) ? { plainPassages } : {}), ...(address ? { address } : {}) })
     if (address) for (const quotation of quotations.slice(runStart)) quotation.address = address
     if (!lines[source]?.startsWith('>')) runStart = quotations.length
     i--
@@ -103,8 +106,47 @@ function pageText(body: string): string {
     limits: { maxInputLength: pageSizeLimit },
   }).replace(/\s+/g, ' ').trim()
 }
+function charsetOf(type: string): string {
+  try { return new MIMEType(type).params.get('charset') ?? '' } catch { return '' }
+}
+/** The labels the `meta` elements of the HTML declare, in order. */
+function metaCharsets(html: string): string[] {
+  const labels: string[] = []
+  convert(html, {
+    baseElements: { selectors: ['meta'], returnDomByDefault: false },
+    selectors: [{ selector: 'meta', format: 'charset' }],
+    formatters: { charset: ({ attribs }) => {
+      labels.push(attribs.charset ?? (attribs['http-equiv']?.toLowerCase() === 'content-type' ? charsetOf(attribs.content ?? '') : ''))
+    } },
+  })
+  return labels
+}
+function decoderFor(labels: string[]): TextDecoder | undefined {
+  for (const label of labels) try { return new TextDecoder(label, { ignoreBOM: true }) } catch { /* A label nobody knows. */ }
+  return undefined
+}
+function decodePage(bytes: Buffer, contentType: string, html: boolean): string {
+  // A declaration can only help: it is not asked about a page that reads as UTF-8.
+  const utf8 = new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes)
+  // A U+FFFD that is in the bytes is no error.
+  let balance = bytes.toString('latin1').split('\xef\xbf\xbd').length - 1
+  for (const [character] of utf8.matchAll(/[^\x00-\x7f]/g)) balance += character === '\ufffd' ? -1 : 1
+  if (balance >= 0) return utf8
+  let decoder = decoderFor([charsetOf(contentType)])
+  if (!decoder && html) {
+    decoder = decoderFor(metaCharsets(bytes.subarray(0, 1024).toString('latin1')))
+    // Bytes that spell out a `meta` element are not UTF-16.
+    if (decoder?.encoding.startsWith('utf-16')) return utf8
+  }
+  return decoder ? decoder.decode(bytes) : utf8
+}
 function normalize(text: string): string {
   return text.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[\s`*|[\]]/g, '')
+}
+
+/** The forms a passage matches in, normalised. */
+function formsOf({ passages, plainPassages }: Quotation, i: number): string[] {
+  return [passages[i], plainPassages?.[i]].flatMap(form => form === undefined ? [] : normalize(form) || [])
 }
 
 export async function openPage(address: string, attempt: AbortSignal, resolve: ResolveAddress = publicAddress): Promise<Page> {
@@ -140,7 +182,9 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           response.body.destroy()
           return { reason: `HTTP ${response.statusCode}` }
         }
-        const type = String(response.headers['content-type'] ?? '').split(';')[0]!.trim().toLowerCase()
+        // A repeated header arrives as one value, its values joined by commas; the first governs.
+        const contentType = String(response.headers['content-type'] ?? '').match(/^(?:"(?:\\.|[^"\\])*"?|[^,"])*/)![0]
+        const type = contentType.split(';')[0]!.trim().toLowerCase()
         if (!(type.startsWith('text/') || type === 'application/json' || /^application\/[\w.+-]+\+json$/.test(type))) {
           response.body.destroy()
           return { reason: 'not text' }
@@ -154,7 +198,7 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
           if (size > pageSizeLimit) { response.body.destroy(); return { reason: 'page too large' } }
           chunks.push(Buffer.from(chunk))
         }
-        const body = Buffer.concat(chunks).toString('utf8')
+        const body = decodePage(Buffer.concat(chunks), contentType, type === 'text/html')
         const text = type === 'text/html' ? pageText(body) : body.replace(/\s+/g, ' ').trim()
         // The length is tested first: a pattern never runs on a long string.
         if (type === 'text/html' && text.length <= 300 && (
@@ -170,12 +214,22 @@ export async function openPage(address: string, attempt: AbortSignal, resolve: R
   }
 }
 
-/** One run has one page map; no page or failure survives into the next Attempt. */
-export async function checkCitations(input: { step: string; text: string }, signal: AbortSignal, resolve?: ResolveAddress) {
+/**
+ * One run has one page map; no page or failure survives into the next Attempt. `earlier` are texts of the same Work
+ * with their checks: when those found all that is missing now, the block says so.
+ */
+export async function checkCitations(input: { step: string; text: string }, signal: AbortSignal, resolve?: ResolveAddress, earlier: { text: string }[] = []) {
   const quotations = readQuotations(input.text)
   const pages = new Map<string, Page>()
   const counts = { found: 0, notFound: 0, notOpened: 0, withoutSource: 0 }
   const details: string[] = []
+  const foundEarlier = foundPassages(checkedSources(earlier))
+  let missing = 0
+  let known = 0
+  const miss = (quotation: Quotation, i: number) => {
+    missing++
+    if (foundEarlier(quotation, i)) known++
+  }
   let first: string | undefined
   const excerpt = (words: string) => words.replace(/\s+/g, ' ').trim().slice(0, 200)
   let number = 0
@@ -197,23 +251,21 @@ export async function checkCitations(input: { step: string; text: string }, sign
     signal.throwIfAborted()
     if ('reason' in page) {
       counts.notOpened++
+      passages.forEach((_, i) => miss(quotation, i))
       details.push(`- not opened: ${address} (${page.reason})`)
     } else {
       const { text, body } = page
       let missed = 0
       for (const [i, passage] of passages.entries()) {
         const label = `[${input.step}:${start + i}]`
-        const candidates = [passage, quotation.plainPassages?.[i]].filter(p => p !== undefined)
-        const present = candidates.some(candidate => {
-          const want = normalize(candidate)
-          return want && (text.includes(want) || body.includes(want))
-        })
+        const present = formsOf(quotation, i).some(want => text.includes(want) || body.includes(want))
         if (present) details.push(`- found: ${label} "${excerpt(passage).slice(0, 80)}"`)
         else {
           missed++
-          const missing = `${label} "${excerpt(passage)}" at ${address}`
-          first ??= missing
-          details.push(`- not found: ${missing}`)
+          miss(quotation, i)
+          const absent = `${label} "${excerpt(passage)}" at ${address}`
+          first ??= absent
+          details.push(`- not found: ${absent}`)
         }
       }
       if (missed) counts.notFound++
@@ -224,6 +276,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
   const summary = `${quotations.length} quotations: ${counts.found} found, ${counts.notFound} not found, ${counts.notOpened} not opened, ${counts.withoutSource} without a source.`
   const hash = createHash('sha256').update(input.text).digest('hex')
   const block = [`Citation check (citations, version 5) of step ${input.step}, sha256 ${hash}: ${verdict}`, summary, ...details,
+    ...(missing && missing === known ? ['The passages not found or not opened here were found by an earlier citation check of this Work.'] : []),
     "This check shows the words are on the page, not that the report's claim follows from them."].join('\n')
   return { verdict, text: `${input.text}\n\n---\n${block}`, reason: first ? `${summary} First not found: ${first}` : undefined }
 }
@@ -239,70 +292,186 @@ function checkedText(text: string): { checked: string; found: Map<string, Set<nu
   let step: string | undefined
   for (const line of text.slice(at < 0 ? text.length : at).split(/\r?\n/)) {
     const header = line.match(blockHeader)
-    if (header) { step = header[1]; continue }
+    if (header) { step = header[1]!; found.set(step, new Set()); continue }
     const listed = line.match(/^- found: \[([^\s\[\]:]+):([0-9]+)\]/)
-    if (step !== undefined && listed?.[1] === step) found.set(step, (found.get(step) ?? new Set<number>()).add(Number(listed[2])))
+    if (step !== undefined && listed?.[1] === step) found.get(step)!.add(Number(listed[2]))
   }
   return { checked: at < 0 ? text : text.slice(0, at), found }
 }
 
-/** Replaces each quotation line that holds only labels by the labelled passages and their addresses. */
-export function writeQuotations(input: { text: string }, checkedTexts: { text: string }[]): { text: string } | { reason: string } {
-  const sources = new Map<string, { passages: { lines: string[]; address?: string }[]; found: Set<number> }>()
+const beforeLastDot = (name: string) => name.includes('.') ? name.slice(0, name.lastIndexOf('.')) : undefined
+
+/**
+ * The checked text a label's name means: the one of that name, or else the only one whose name is the same before its
+ * last dot, or is the label's name before its own last dot.
+ */
+function meant<T>(sources: Map<string, T>, name: string): T | undefined {
+  if (sources.has(name)) return sources.get(name)
+  const stem = beforeLastDot(name)
+  const fits = [...sources.keys()].filter(step => {
+    const own = beforeLastDot(step)
+    return own !== undefined && (own === name || own === stem)
+  })
+  return fits.length === 1 ? sources.get(fits[0]!) : undefined
+}
+
+const listItem = /^\s*(?:[-*+]|[0-9]+[.)])\s+/
+/** A heading, a table row, a quotation or its source, a code fence, or a rule or heading's underline. */
+const notAStatement = /^\s*(?:#{1,6}\s|\||>|Source:|```|~~~|([-=*_])(?:\s*\1){2,}\s*$)/
+
+interface Passage { lines: string[]; address: string; forms: string[] }
+
+/** By step, the passages its last check lists as found, by number. */
+function checkedSources(checkedTexts: { text: string }[]): Map<string, Map<number, Passage>> {
+  const sources = new Map<string, Map<number, Passage>>()
   for (const { text } of checkedTexts) {
     const { checked, found } = checkedText(text)
-    for (const [step, numbers] of found) {
-      const passages = parseQuotations(checked).flatMap(({ runs, address }) =>
-        runs.map(lines => ({ lines, ...(address ? { address } : {}) })))
-      sources.set(step, { passages, found: numbers })
-    }
+    const passages = parseQuotations(checked).flatMap(quotation =>
+      quotation.runs.map((lines, i) => quotation.address ? { lines, address: quotation.address, forms: formsOf(quotation, i) } : undefined))
+    for (const [step, numbers] of found) sources.set(step, new Map([...numbers].flatMap(number => {
+      const passage = passages[number - 1]
+      return passage ? [[number, passage] as const] : []
+    })))
   }
-  const lines = input.text.split(/\r?\n/)
-  const labelsOf = (line: string) => {
-    const trimmed = line.trimStart()
-    const labels = trimmed.startsWith('>') ? [...trimmed.slice(1).matchAll(labelPattern)] : []
-    return labels.length && !trimmed.slice(1).replace(labelPattern, '').trim() ? labels as unknown as [string, string, string][] : undefined
+  return sources
+}
+
+/** Finds the passage with the words and the address of one that a check found. */
+function foundPassages(sources: Map<string, Map<number, Passage>>): (quotation: Quotation, i: number) => Passage | undefined {
+  const byWords = new Map<string, Passage>()
+  for (const source of sources.values()) for (const passage of source.values())
+    for (const form of passage.forms) byWords.set(`${passage.address} ${form}`, passage)
+  return (quotation, i) => formsOf(quotation, i).map(form => byWords.get(`${quotation.address} ${form}`)).find(Boolean)
+}
+
+const ownWords = 'a quotation no citation check found'
+
+/**
+ * The lines, with `>` first on two more that belong to a quotation: one that opens in a list item, unless it is a
+ * statement over a label line, and one without `>` that continues the paragraph of the quotation line above, down to
+ * a `Source:` line directly under it or after one blank line. Every other line without `>` is prose.
+ */
+function withAllQuotationLines(lines: string[]): string[] {
+  const isSource = (line = '') => line.trimStart().startsWith('Source:')
+  const isLabelled = (line: string) => line.search(labelPattern) >= 0
+  const out = [...lines]
+  const reachesSource: boolean[] = []
+  // From the last line up, so that each line knows what is below it without a scan.
+  let overLabels = false
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const line = lines[i]!
+    if (!line.trim()) { reachesSource[i] = isSource(lines[i + 1]); continue }
+    const labelled = isLabelled(line)
+    const opened = line.replace(/^\s*(?:(?:[-*+]|[0-9]+[.)])\s+)+(?=>\s*\S)/, '')
+    if (labelled || !overLabels) out[i] = opened
+    overLabels = labelled && opened.trimStart().startsWith('>')
+    reachesSource[i] = isSource(line) || !!reachesSource[i + 1] && !labelled && !listItem.test(line) && !notAStatement.test(line)
   }
+  let continues = false
+  return out.map((line, i) => {
+    if (continues && reachesSource[i] && line.trim() && !isSource(line)) return `> ${line}`
+    const words = line.match(/^\s*>[\s>]*(.*)/)?.[1]
+    continues = !!words && !notAStatement.test(words) && !isLabelled(line)
+    return line
+  })
+}
+
+/**
+ * Replaces the quotations of the text by the passages their labels name, with their addresses. What
+ * stands beside a label on its line is dropped. The words of a quotation line without a label are the text's own: they
+ * count as a wrong label, unless a check found them at their address. When none of the labels is of a passage listed as
+ * found, the lines of the statement above give way to a line that names them; where what is above is no statement or
+ * ends in a colon, it stays and the line stands in place of the labels.
+ */
+export function writeQuotations(input: { text: string }, checkedTexts: { text: string }[]): { text: string } | { reason: string } {
+  const sources = checkedSources(checkedTexts)
+  const foundAs = foundPassages(sources)
+  const lines = withAllQuotationLines(input.text.split(/\r?\n/))
   const empty = (line: string) => line.trimStart().startsWith('>') && !line.trimStart().slice(1).trim()
+  /** What the lines of a quotation name, in order: each label, and each passage in words of the text's own. */
+  const itemsOf = ({ start, end, address }: Written) => {
+    const items: { name: string; passage?: Passage }[] = []
+    let words: string[] = []
+    const close = () => {
+      if (words.length) items.push({ name: ownWords, passage: foundAs({ ...parseQuotations(words.join('\n'))[0]!, address }, 0) })
+      words = []
+    }
+    for (const line of lines.slice(start, end).filter(line => line.trimStart().startsWith('>'))) {
+      const labels = [...line.matchAll(labelPattern)] as unknown as [string, string, string][]
+      if (!labels.length && !empty(line)) { words.push(line); continue }
+      close()
+      for (const [name, step, n] of labels) items.push({ name, passage: meant(sources, step)?.get(Number(n)) })
+    }
+    close()
+    return items
+  }
+  const quotations = new Map(parseQuotations(lines.join('\n')).map(quotation => [quotation.start, quotation]))
   const out: string[] = []
   let kept = 0
-  for (let i = 0; i < lines.length; i++) {
-    if (empty(lines[i]!)) {
-      let end = i
-      while (end < lines.length && empty(lines[end]!)) end++
-      const edge = (i > 0 && labelsOf(lines[i - 1]!)) || (end < lines.length && labelsOf(lines[end]!))
-      if (!edge) out.push(...lines.slice(i, end))
-      i = end - 1
+  const leftOut = new Set<string>()
+  // A line that stands for a statement is not part of a later one.
+  let floor = 0
+  const paragraph = (...block: string[]) => {
+    if (out.length && out.at(-1) !== '') out.push('')
+    out.push(...block)
+  }
+  const leaveOut = (names: string[]) => {
+    const own = names.every(name => name === ownWords)
+    const named = [...new Set(names)].join(', ')
+    let end = out.length
+    while (end > floor && (!out[end - 1]!.trim() || empty(out[end - 1]!))) end--
+    let start = end
+    while (start > floor && out[start - 1]!.trim() && !notAStatement.test(out[start - 1]!)) start--
+    if (start === end || /:[*_]*\s*$/.test(out[end - 1]!)) paragraph(own ? `Left out: ${ownWords}.` : `Left out: a passage, as no citation check lists it as found (${named}).`)
+    else {
+      const prefix = out[start]!.match(listItem)?.[0] ?? out[start]!.match(/^\s*/)![0]
+      out.splice(start, Infinity, `${prefix}Left out: a statement, as ${own ? `it rests on ${ownWords}` : `no citation check lists its passage as found (${named})`}.`)
+    }
+    floor = out.length
+  }
+  for (let i = 0; i < lines.length;) {
+    // The quotations from here on that only blank lines part, each a group; one of empty quotation lines names nothing.
+    const groups: ReturnType<typeof itemsOf>[] = []
+    let end = i
+    let k = i
+    while (k < lines.length) {
+      const quotation = quotations.get(k)
+      if (!quotation && (k === i || lines[k]!.trim())) break
+      const items = quotation ? itemsOf(quotation) : []
+      k = quotation?.end ?? k + 1
+      if (items.length) { groups.push(items); end = k }
+    }
+    if (!groups.length) {
+      if (floor && out.length === floor && lines[i]!.trim() && !listItem.test(lines[i]!)) out.push('') // Else it renders as part of the "Left out" line.
+      // All that was scanned goes at once: to scan it again from each of its lines takes quadratic time.
+      do out.push(lines[i++]!); while (i < k)
       continue
     }
-    const first = labelsOf(lines[i]!)
-    if (!first) { out.push(lines[i]!); continue }
-    const group = [...first]
-    for (let j = i + 1; j < lines.length; j++) {
-      let k = j
-      while (k < lines.length && empty(lines[k]!)) k++
-      const next = k < lines.length ? labelsOf(lines[k]!) : undefined
-      if (!next) break
-      group.push(...next)
-      i = j = k
-    }
-    const quotations: { lines: string[]; address: string }[] = []
-    kept += group.length
-    for (const [label, step, n] of group) {
-      const source = sources.get(step)
-      const passage = source?.found.has(Number(n)) ? source.passages[Number(n) - 1] : undefined
-      if (!passage?.address) return { reason: `label ${label} is not listed as found in a citation check given to this step` }
-      const last = quotations.at(-1)
-      if (last?.address === passage.address) last.lines.push('>', ...passage.lines)
-      else quotations.push({ lines: [...passage.lines], address: passage.address })
-    }
-    for (const { lines: words, address } of quotations) {
-      if (out.length && out.at(-1) !== '') out.push('')
-      out.push(...words, '', `Source: ${address}`)
+    i = end
+    const all = groups.flat()
+    for (const { name, passage } of all) if (!passage) leftOut.add(name)
+    if (!all.some(({ passage }) => passage)) leaveOut(all.map(({ name }) => name))
+    for (const items of groups) {
+      const passages = items.flatMap(({ passage }) => passage ?? [])
+      if (!passages.length) continue
+      let quotation: { lines: string[]; address: string } | undefined
+      const write = () => { if (quotation) paragraph(...quotation.lines, '', `Source: ${quotation.address}`) }
+      for (const passage of passages) {
+        kept++
+        if (quotation?.address === passage.address) quotation.lines.push('>', ...passage.lines)
+        else {
+          write()
+          quotation = { lines: [...passage.lines], address: passage.address }
+        }
+      }
+      write()
     }
   }
   // A text that keeps none of the passages the checks found rests on nothing they checked: a preamble, or claims without evidence.
-  const found = [...sources.values()].reduce((sum, source) => sum + source.found.size, 0)
-  if (kept === 0 && found > 0) return { reason: `the text keeps no passage by its label, although the citation checks given to this step found ${found}` }
+  const found = [...sources.values()].reduce((sum, source) => sum + source.size, 0)
+  if (kept === 0 && found > 0) {
+    const named = leftOut.size ? `; left out as not listed as found: ${[...leftOut].join(', ')}` : ''
+    return { reason: `the text keeps no passage by its label, although the citation checks given to this step found ${found}${named}` }
+  }
   return { text: out.join('\n') }
 }

@@ -1,16 +1,22 @@
 /**
  * THE VENDOR-TEXT EXCEPTION. Where a vendor CLI (Claude Code, Codex) offers no machine-readable error (a code, an HTTP status, a typed
  * event) its message is read here, and nowhere else; a reword by the vendor is fixed in this one file. The result is a
- * phrase for the Attempt's reason and, for a quota or a sign-out, the `unavailable` of the `WorkerResult`.
+ * phrase for the Attempt's reason and, for a quota, a sign-out or an overload, the `unavailable` of the `WorkerResult`.
  */
 
-/** The messages that mean the login is out of quota or credits, or rate limited. */
+/**
+ * The messages that mean the login is out of quota or credits, or rate limited. Claude Code's are listed at
+ * https://code.claude.com/docs/en/errors; its spend limits are matched whole, so a Task that only names one does not count.
+ */
 const QUOTA_LIMITED =
-  /rate.?limit|too many requests|\b429\b|usage limit|out of credits|quota exceeded|hit your (?:[\w-]+ )?limit|RESOURCE_EXHAUSTED|exhausted your capacity/i
+  /rate.?limit|too many requests|\b429\b|usage limit|out of credits|quota exceeded|hit your (?:[\w-]+ )?limit|RESOURCE_EXHAUSTED|exhausted your capacity|you['’]ve hit your (?:(?:(?:org|channel)['’]s )?monthly spend limit|individual spend limit|team['’]s shared budget)|credit balance (?:is )?too low|usage credits ran out|out of usage credits|(?:^|API Error: )spend limit reached|request exceeds your group['’]s budget|usage is paused for your organization/i
 
-/** What Claude Code prints when it is signed out: "Invalid API key · Please run /login", "OAuth token has expired". */
+/**
+ * What Claude Code prints when its login cannot be used: signed out, revoked or expired, or an account or organization that
+ * is refused ("Invalid API key · Please run /login", "Failed to authenticate: OAuth token revoked").
+ */
 const SIGNED_OUT =
-  /authentication (?:failed|required)|not (?:logged|signed) in|please run \/login|invalid api key|oauth token (?:has )?expired|authentication_error|\b401 unauthori[sz]ed|log out and sign in again|refresh token (?:was|has been) (?:already used|revoked|expired)/i
+  /authentication (?:failed|required)|not (?:logged|signed) in|please run \/login|invalid api key|oauth (?:access )?token (?:has )?(?:expired|revoked)|oauth session expired and could not be refreshed|this login reached its time limit|claude\.ai login expired|profile login expired|login expired · (?:run \/login to )?sign in again|your account does not have access to claude|your account is on hold|belongs to a disabled organization|this organization has been disabled|your organization has disabled (?:api key authentication|claude subscription access)|could not resolve authentication method|authentication_error|\b401 unauthori[sz]ed|log out and sign in again|refresh token (?:was|has been) (?:already used|revoked|expired)/i
 
 /** The sandbox lacked the toolchain the repository asks for (printed by the CLI's own shell, so only its words say so). */
 const TOOLCHAIN =
@@ -19,20 +25,28 @@ const TOOLCHAIN =
 /** The CLI refused the model name it was given. */
 const ADAPTER = /invalid model selection/i
 
-export type VendorFailure = 'quota' | 'signed-out' | 'toolchain' | 'adapter'
+/**
+ * Codex's words for a service that is overloaded, down or cut the connection: it reports no HTTP status of its own. An
+ * incomplete response (a content filter, an output limit) is about the Task. Claude Code is not read for these: its row has the status of a 5xx.
+ */
+const CODEX_OVERLOADED =
+  /selected model is at capacity|we['’]re currently experiencing high demand|stream disconnected before completion(?!.*incomplete response returned)|(?:exceeded retry limit, last status:?|unexpected status) 5\d\d\b|^connection failed:|^request timed out$|^error while reading the server response:/is
+
+export type VendorFailure = 'quota' | 'signed-out' | 'overloaded' | 'toolchain' | 'adapter'
+
+/** The CLIs whose failures are read here. */
+export type Cli = 'claude' | 'codex'
 
 /** The kind of failure a CLI message states, or undefined when it names none of them. */
-export function vendorFailure(text: string | undefined): VendorFailure | undefined {
+export function vendorFailure(text: string | undefined, cli?: Cli): VendorFailure | undefined {
   const message = text ?? ''
   if (QUOTA_LIMITED.test(message)) return 'quota'
   if (SIGNED_OUT.test(message)) return 'signed-out'
+  if (cli === 'codex' && CODEX_OVERLOADED.test(message)) return 'overloaded'
   if (TOOLCHAIN.test(message)) return 'toolchain'
   if (ADAPTER.test(message)) return 'adapter'
   return undefined
 }
-
-/** The CLIs whose failures are read here. */
-export type Cli = 'claude' | 'codex'
 
 const CLI_NAME: Record<Cli, string> = { claude: 'Claude Code', codex: 'Codex' }
 const SIGN_IN: Record<Cli, string> = { claude: 'run `claude` and log in', codex: 'run `codex login --device-auth` with the Account\'s CODEX_HOME' }
@@ -42,6 +56,7 @@ export function vendorPhrase(kind: VendorFailure, cli: Cli): string {
   const name = CLI_NAME[cli]
   if (kind === 'quota') return `${name} is out of quota or rate limited`
   if (kind === 'signed-out') return `${name} is signed out (${SIGN_IN[cli]})`
+  if (kind === 'overloaded') return `${name} is overloaded or down`
   if (kind === 'toolchain') return 'the sandbox lacks a toolchain the repository needs'
   return `${name} refused the model name`
 }

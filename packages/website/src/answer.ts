@@ -1,0 +1,20 @@
+/** Which answers of a website are no report: a short text without a quotation or an address, whatever it says. */
+import type { WorkerRequest } from '@system/work'
+
+/** The texts seen that were no report had at most 212 characters; the shortest report without a quotation or an address had 1798. */
+const NO_REPORT_LIMIT = 300
+
+/** Whether a text has the form of no report: short, without a quotation line or an address. */
+export const isNoReport = (text: string): boolean =>
+  text.trim().length <= NO_REPORT_LIMIT && !/^\s*>|https?:\/\//im.test(text)
+
+/**
+ * Whether a step asks for a report, so a short answer is none: it asks for quotations with their `Source:` addresses
+ * and reads no earlier text, or it is told to keep passages by their labels, as the synthesis of a research is.
+ * Any other step that reads earlier texts writes from those, and may answer in a line.
+ */
+export const asksReport = ({ inputs, stepInstructions = '' }: WorkerRequest): boolean =>
+  inputs?.length ? /\bby its label\b/.test(stepInstructions) : /\bSource:/.test(stepInstructions)
+
+/** A text on one line, for a reason. */
+export const oneLine = (text: string): string => text.trim().replace(/\s+/g, ' ')

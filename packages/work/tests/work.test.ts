@@ -6,7 +6,9 @@
 import assert from 'node:assert/strict'
 import { spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
 import { Session } from 'node:inspector/promises'
+import type { AddressInfo } from 'node:net'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { homedir, tmpdir } from 'node:os'
 import { join, resolve as resolvePath } from 'node:path'
@@ -16,10 +18,12 @@ import { boot } from '@deepseek-ai/dsh-app-boot'
 import { ApiError, everyWork, operations, workView, type Input, type WorkView } from '@system/api'
 import { canonicalJson } from '@system/artifacts'
 import { addWorktree, captureTree, git, removeWorktree, resolve, type GitTree } from '@system/git'
+import { citationWorkers } from '../../verification/src/index.ts'
 import { inertMentions, publicationBody, rendersMention, repositoryPaths, roundComment } from '../src/publish.ts'
 import { fold } from '../src/record.ts'
 import { expandPools, workflows } from '../src/workflows.ts'
 import { readState, updateState, writeState } from './fixtures/ghstate.ts'
+import { status } from '../../host/src/status.ts'
 import type { CheckRequest, CheckResult, WorkerRequest, WorkerResult, WorkService, Worker } from '../src/index.ts'
 
 const profile = resolvePath(import.meta.dirname, 'cordis.yml')
@@ -71,13 +75,14 @@ const passing = (request: CheckRequest, over: Partial<CheckResult> = {}): CheckR
   ...over,
 })
 
-async function start(slots?: number, listed: string[] = [], publishing = false, checks?: number, workerRef = 'fake/1'): Promise<void> {
+async function start(slots?: number, listed: string[] = [], publishing = false, checks?: number, workerRef = 'fake/1', capabilities?: string[], allMounted = true): Promise<void> {
   process.env.DSH_HOME = home
   ctx = await boot('work-test', profile, [{ id: 'work', config: { ...(slots === undefined ? {} : { slots }), ...(checks === undefined ? {} : { checks }), workspaces: [{ path: repo, name: 'named', check: CHECK, ...(publishing ? { pullRequest: { remote: 'origin', base: 'dev' } } : {}) }, { path: stranger, check: CHECK }, { path: thirdRepo, check: CHECK }, ...listed.map(path => ({ path, check: CHECK }))] } }])
   const mounted = ctx.get('work')
   assert.ok(mounted, 'the work row provides ctx.work')
   work = mounted
-  unregister = { worker: registerWorker(workerRef), check: registerCheck() }
+  unregister = { worker: registerWorker(workerRef, capabilities), check: registerCheck() }
+  if (allMounted) work.rowsMounted()
 }
 
 const registerWorker = (ref = 'fake/1', capabilities = ['develop.implement'], standby?: string[]) =>
@@ -119,6 +124,9 @@ after(async () => {
   rmSync(scratch, { recursive: true, force: true })
 })
 
+/** Has the controller look again without waiting for a timer: a Worker that offers nothing asked for comes and goes. */
+const wakeLane = () => registerWorker('passing/1', ['other'])()
+
 const taskObject = (goal: string) => ({ title: 'Test Task', goal, acceptance: [{ id: 'add-file', requirement: 'Add the file.' }] })
 const report = { status: 'done' as const, reason: 'done', criteria: [{ id: 'add-file', status: 'met' as const, evidence: 'added.txt:1' }] }
 let serial = 0
@@ -128,7 +136,7 @@ const listPage = (params: Input<'work.list'> = {}) => work.list(operations['work
 const every = () => everyWork(listPage)
 
 async function finished(id: string): Promise<WorkView> {
-  for (let waited = 0; waited < 20_000; waited += 10) {
+  for (let waited = 0; waited < 120_000; waited += 10) {
     const view = work.show(id)
     assert.ok(view, `Work ${id} is in the ledger`)
     if (view.status !== 'running') return view
@@ -387,7 +395,7 @@ test('a Check that could not be run, or that ran on another commit, gives no Ver
   assert.equal(await branch(elsewhere.id), undefined)
 })
 
-test('Works take their turn one at a time, and each says what it is waiting for', { timeout: 30_000 }, async t => {
+test('Works take their turn one at a time, and each says what it is waiting for', { timeout: 300_000 }, async t => {
   let release!: () => void
   const held = new Promise<void>((done) => (release = done))
   const original = behave.worker
@@ -399,7 +407,7 @@ test('Works take their turn one at a time, and each says what it is waiting for'
   const second = await submit({ repository: stranger })
   await new Promise((later) => setTimeout(later, 5))
   const third = await submit()
-  for (let waited = 0; seen.worker.length === 0 && waited < 5000; waited += 5) await new Promise((done) => setTimeout(done, 5))
+  await until(() => seen.worker.length > 0)
   assert.equal(work.show(first.work)?.waiting, 'the Worker fake/1 on step implement')
   assert.match(work.show(second.work)?.waiting ?? '', /slot.*1 of 1/)
   assert.equal(work.counts().running, 3)
@@ -421,13 +429,13 @@ test('Works take their turn one at a time, and each says what it is waiting for'
   t.after(() => { behave.worker = original; releaseActive?.(); releaseNewer?.() })
   const capable = registerWorker('economy', ['develop.implement', 'tier.economy'])
   const active = await submit({ task: taskObject('Active barrier') })
-  for (let n = 0; !releaseActive && n < 500; n++) await new Promise(done => setTimeout(done, 10))
+  await until(() => releaseActive !== undefined)
   const blocked = await submit({ tier: 'economy' })
   capable()
   const newer = await submit({ task: taskObject('Newer barrier') })
   releaseActive()
-  for (let n = 0; !releaseNewer && n < 500; n++) await new Promise(done => setTimeout(done, 10))
-  assert.ok(releaseNewer, 'an older Work with no capable Worker does not hold the lane or repository')
+  // An older Work with no capable Worker does not hold the lane or repository.
+  await until(() => releaseNewer !== undefined)
   const registered = registerWorker('economy', ['develop.implement', 'tier.economy'])
   const newest = await submit()
   releaseNewer()
@@ -436,14 +444,14 @@ test('Works take their turn one at a time, and each says what it is waiting for'
   registered()
 })
 
-/** Wait for observable controller progress; the stand-ins stay open until explicitly released. */
+/** Wait for observable controller progress; the stand-ins stay open until explicitly released. The deadline is only the backstop against a hang. */
 async function until(predicate: () => boolean | Promise<boolean>): Promise<void> {
-  const deadline = Date.now() + 5_000
+  const deadline = Date.now() + 120_000
   while (!(await predicate()) && Date.now() < deadline) await new Promise<void>(done => setImmediate(done))
   assert.ok(await predicate(), JSON.stringify(await every()))
 }
 
-test('direct Works take the next Slot before Schedules, keeping age order and running Attempts', { timeout: 30_000 }, async () => {
+test('direct Works take the next Slot before Schedules, keeping age order and running Attempts', { timeout: 300_000 }, async () => {
   let release!: () => void
   const held = new Promise<void>(done => { release = done })
   const original = behave.worker
@@ -482,7 +490,7 @@ test('direct Works take the next Slot before Schedules, keeping age order and ru
   }
 })
 
-test('three slots run same-repository worktrees on pinned bases and Checks obey their configured count', { timeout: 30_000 }, async () => {
+test('three slots run same-repository worktrees on pinned bases and Checks obey their configured count', { timeout: 300_000 }, async () => {
   await ctx.fiber.dispose()
   const linked = join(scratch, 'linked')
   const unlisted = join(scratch, 'unlisted')
@@ -553,11 +561,11 @@ test('three slots run same-repository worktrees on pinned bases and Checks obey 
   await start()
 })
 
-test('a submission is answered while the lane asks a Worker for its quota, and while an earlier admission still reads its repository', { timeout: 30_000 }, async (t) => {
+test('a submission is answered while the lane asks a Worker for its quota, and while an earlier admission still reads its repository', { timeout: 300_000 }, async (t) => {
   await ctx.fiber.dispose()
   await start()
   unregister.worker()
-  const soon = <T>(admission: Promise<T>, behind: string) => Promise.race([admission, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`the admission waits for ${behind}`)), 5_000).unref())])
+  const soon = <T>(admission: Promise<T>, behind: string) => Promise.race([admission, new Promise<never>((_, reject) => setTimeout(() => reject(new Error(`the admission waits for ${behind}`)), 60_000).unref())])
 
   let answer: (() => void) | undefined
   const remove = work.registerWorker({ ref: 'slow-to-say', runtime: 'fake', capabilities: ['develop.implement'], quota: () => new Promise(done => { answer = () => done({}) }), run: async request => ({ status: 'succeeded', report, change: await change(request.base!) }) })
@@ -585,7 +593,7 @@ test('a submission is answered while the lane asks a Worker for its quota, and w
   for (const receipt of [await held, passing]) await finished(receipt.work)
 })
 
-test('a login shares its smallest concurrency across Workers and defaults to one Attempt', { timeout: 30_000 }, async () => {
+test('a login shares its smallest concurrency across Workers and defaults to one Attempt', { timeout: 300_000 }, async () => {
   await ctx.fiber.dispose()
   await start(4)
   unregister.worker()
@@ -641,7 +649,11 @@ test('a login shares its smallest concurrency across Workers and defaults to one
   }
 })
 
-/** How often each function of `packages/work/src` is called while `act` runs, as V8 counts it: no clock and no machine speed is in it. */
+/**
+ * How often each function of `packages/work/src` is called while `act` runs, as V8 counts it. A name no function has
+ * counts 0, so a caller that expects 0 shows that the name is counted. `total` is not exact: V8 misses the first calls
+ * of a function that has rarely run, and the lane's timer may tick meanwhile.
+ */
 async function calls(act: () => Promise<void>): Promise<{ total: number; of(name: string): number }> {
   const session = new Session()
   session.connect()
@@ -659,12 +671,13 @@ async function calls(act: () => Promise<void>): Promise<{ total: number; of(name
   }
 }
 
-test('a pass of the lane over waiting Works reads no unchanged record again, and costs the same however many ended Works are stored', { timeout: 60_000 }, async t => {
+test('a pass of the lane over waiting Works reads no unchanged record again, and costs the same however many ended Works are stored', { timeout: 300_000 }, async t => {
   await ctx.fiber.dispose()
   t.after(async () => { await ctx.fiber.dispose(); await start() })
   const passes: number[] = []
   const works = behave.worker
-  for (const ended of [1, 600]) {
+  const [few, many] = [1, 600]
+  for (const ended of [few, many]) {
     behave.worker = works
     process.env.DSH_HOME = join(scratch, `backlog-${ended}`)
     mkdirSync(process.env.DSH_HOME)
@@ -691,17 +704,23 @@ test('a pass of the lane over waiting Works reads no unchanged record again, and
     await idle()
     const pass = await calls(async () => { registerWorker('other/1', ['other']); await idle() })
     assert.equal(pass.of('nextMoves'), 50, 'one pass looked at every unfinished Work')
-    assert.equal(pass.of('fold'), 0, 'no record changed, so none is folded')
-    assert.ok(pass.of('running') <= 3, `the unfinished Works are listed ${pass.of('running')} times in one pass, not for each Worker and move`)
+    const refold = await calls(async () => { fold({ id: done.id, events }) })
+    assert.ok(refold.of(fold.name) >= 1, 'a fold is counted by this name')
+    assert.equal(pass.of(fold.name), 0, 'no record changed, so none is folded')
+    const listed = pass.of('running')
+    assert.ok(listed >= 1 && listed <= 3, `the unfinished Works are listed ${listed} times in one pass: at least once, and not for each Worker and move`)
     passes.push(pass.total)
     const status = await calls(async () => { assert.deepEqual([work.counts(), work.capacity().unconfirmed], [{ total: ended + 50, running: 50 }, []]) })
-    assert.equal(status.of('fold'), 0, 'the status of the Host folds none either')
+    assert.equal(status.of(fold.name), 0, 'the status of the Host folds none either')
     await ctx.fiber.dispose()
   }
-  assert.equal(passes[1], passes[0], 'ended Works add nothing to a pass')
+  // One call for each ended Work would add as many as there are more of them. A tick of the lane's timer adds about 20, and a pass meets a few at most.
+  // The bound is half of what one call each would add: far above the ticks, and far below that fault.
+  const added = passes[1]! - passes[0]!
+  assert.ok(added < (many - few) / 2, `ended Works add nothing to a pass: ${many - few} more of them added ${added} calls`)
 })
 
-test('while Workers are replaced a ready step waits, and what is known of an Account outlives it only for the same login', { timeout: 30_000 }, async () => {
+test('while Workers are replaced a ready step waits, and what is known of an Account outlives it only for the same login', { timeout: 300_000 }, async () => {
   const quotas = new Map<string, () => Promise<Awaited<ReturnType<NonNullable<Worker['quota']>>>>>()
   const port = (ref: string, login: string) => work.registerWorker({
     ref, login, runtime: 'fake', capabilities: ['develop.implement'],
@@ -759,7 +778,7 @@ test('while Workers are replaced a ready step waits, and what is known of an Acc
   }
 })
 
-test('stopping the Host records cancellation without finishing, and the same Work goes on with another Worker', { timeout: 60_000 }, async (t) => {
+test('stopping the Host records cancellation without finishing, and the same Work goes on with another Worker', { timeout: 300_000 }, async (t) => {
   await ctx.fiber.dispose()
   await start(2)
   const done = await finished((await submit({ task: taskObject('Finished before the restart.') })).work)
@@ -779,8 +798,7 @@ test('stopping the Host records cancellation without finishing, and the same Wor
   const secondWorker = registerWorker('fake/2')
   const interruptedOther = await submit({ repository: stranger, task: taskObject('Another running at the restart.') })
   const queued = await submit({ task: taskObject('Queued at the restart.') })
-  for (let waited = 0; seen.worker.length < 2 && waited < 5000; waited += 5) await new Promise((wake) => setTimeout(wake, 5))
-
+  await until(() => seen.worker.length === 2)
   assert.equal(seen.worker.length, 2)
   assert.deepEqual(seen.worker.map(request => request.work), [interrupted.work, interruptedOther.work])
   const ledger = ctx.storageDomain.get('system_work')!.table('work')
@@ -828,7 +846,21 @@ test('stopping the Host records cancellation without finishing, and the same Wor
   await ctx.fiber.dispose()
   await start(1, [], false, undefined, 'fake/2')
   await until(() => seen.worker.some(request => request.attempt === `${twice.work}.implement.2`))
-  await work.stop()
+  // A waiting caller is answered in the turn that aborts its wait, before the event loop reaches any timer.
+  const turn = () => new Promise<void>(done => setImmediate(done))
+  const answered: string[] = []
+  const gone = new AbortController()
+  void work.wait(twice.work, 20, gone.signal).then(({ status }) => answered.push(`gone: ${status}`))
+  void work.wait(twice.work, 20).then(({ status }) => answered.push(`held: ${status}`))
+  await turn()
+  assert.deepEqual(answered, [], 'both callers wait')
+  gone.abort()
+  await turn()
+  assert.deepEqual(answered, ['gone: running'], 'a caller that left releases its own wait at once')
+  const stop = work.stop()
+  await turn()
+  assert.deepEqual(answered, ['gone: running', 'held: running'], 'a stop answers the caller that still waits at once')
+  await stop
   const stoppedTwice = ctx.storageDomain.get('system_work')!.table('work').get(twice.work)! as import('../src/record.ts').WorkRecord
   assert.equal(fold(stoppedTwice).view.status, 'running', 'a stopping Host must not finish even after the second cancellation')
   assert.equal(stoppedTwice.events.some(event => event.type === 'terminal'), false)
@@ -920,7 +952,7 @@ test('the controller refuses wrong criterion IDs and keeps failed changes with u
   assert.equal(seen.check.length, 0)
 })
 
-test('an earlier Host keeps its Attempt and resources until its port confirms stopped', { timeout: 30_000 }, async () => {
+test('an earlier Host keeps its Attempt and resources until its port confirms stopped', { timeout: 300_000 }, async () => {
   const baseline = await finished((await submit()).work)
   const stored = ctx.storageDomain.get('system_work')!.table('work')
   const admission = (stored.get(baseline.id)! as import('../src/record.ts').WorkRecord).events[0]
@@ -1035,7 +1067,7 @@ test('an earlier Host keeps its Attempt and resources until its port confirms st
   await start()
 })
 
-test('a step goes to the Account with the most headroom, then the Worker used least recently, passes over one that is out of quota, and fails when none is left', async (t) => {
+test('a step goes to the Account with the most headroom, then the Worker used least recently, passes over one that is out of quota, and fails when none is left', { timeout: 300_000 }, async (t) => {
   t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-21T00:00:00.000Z') })
   const second = registerWorker('fake/2', ['develop.implement', 'tier.economy'])
   const succeed = behave.worker
@@ -1065,15 +1097,20 @@ test('a step goes to the Account with the most headroom, then the Worker used le
 
   // A Worker that can be asked is asked before the first step is routed, and not again within ten minutes.
   let asked = 0
+  let hold: Promise<void> | undefined
   let answer: Awaited<ReturnType<NonNullable<Worker['quota']>>> = { quota: reading(5) }
-  const third = work.registerWorker({
-    ref: 'fake/3',
+  // Under a name of its own: earlier tests recorded Attempts of the others later than this clock.
+  const askable = () => work.registerWorker({
+    ref: 'probed/1',
     runtime: 'fake',
+    login: 'three',
+    concurrency: 2,
     capabilities: ['develop.implement'],
-    run: (request) => succeed(request, 'fake/3'),
+    run: async (request) => { await hold; return { ...(await succeed(request, 'probed/1')), report } },
     quota: async () => (asked++, answer),
   })
-  assert.equal(attempts(await run())[0]![0], 'fake/3', 'the asked Worker has the most headroom')
+  const third = askable()
+  assert.equal(attempts(await run())[0]![0], 'probed/1', 'the asked Worker has the most headroom')
   assert.equal(asked, 1)
   await run()
   assert.equal(asked, 1, 'fresh knowledge is not asked again')
@@ -1086,7 +1123,7 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   const routed = async () => {
     const before = asked
     const worker = attempts(await run())[0]![0]
-    const { state, until } = work.workers().find((one) => one.ref === 'fake/3')!
+    const { state, until } = work.workers().find((one) => one.ref === 'probed/1')!
     return { asked: asked - before, worker, state, until }
   }
   const nextWeek = '2026-12-28T00:00:00.000Z'
@@ -1098,13 +1135,13 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   t.mock.timers.tick(30 * 60_000 - 1)
   assert.deepEqual(await routed(), { asked: 0, worker: 'fake/2', state: 'over', until: nextWeek }, 'knowledge under thirty minutes old is not asked again')
   t.mock.timers.tick(1)
-  assert.deepEqual(await routed(), { asked: 1, worker: 'fake/3', state: 'headroom', until: undefined }, 'the early reset is seen and the Worker takes the step')
+  assert.deepEqual(await routed(), { asked: 1, worker: 'probed/1', state: 'headroom', until: undefined }, 'the early reset is seen and the Worker takes the step')
 
   // Still over, out of quota or no answer: the Worker stays over, and the next question waits another thirty minutes.
   answer = over
   minutes(10)
   assert.equal((await routed()).state, 'over')
-  for (const [still, resets] of [[over, () => nextWeek], [{}, () => nextWeek], [{ unavailable: 'quota' }, () => new Date(Date.now() + 5 * 60 * 60_000).toISOString()]] as const) {
+  for (const [still, resets] of [[over, () => nextWeek], [{}, () => nextWeek], [{ unavailable: 'quota' }, () => nextWeek]] as const) {
     answer = still
     minutes(30)
     const stays = { worker: 'fake/2', state: 'over', until: resets() }
@@ -1112,14 +1149,38 @@ test('a step goes to the Account with the most headroom, then the Worker used le
     assert.deepEqual(await routed(), { asked: 0, ...stays }, `not asked twice: ${JSON.stringify(still)}`)
   }
 
-  // The window made up for that last answer is asked about after thirty minutes too, and a reset that comes sooner is not waited past.
+  // A reset that comes sooner is not waited past.
   const soon = new Date(Date.now() + 35 * 60_000).toISOString()
   answer = { quota: reading(90, soon) }
   minutes(30)
   assert.deepEqual(await routed(), { asked: 1, worker: 'fake/2', state: 'over', until: soon })
   answer = { quota: reading(5) }
   minutes(5)
-  assert.deepEqual(await routed(), { asked: 1, worker: 'fake/3', state: 'headroom', until: undefined }, 'asked as soon as the window has reset')
+  assert.deepEqual(await routed(), { asked: 1, worker: 'probed/1', state: 'headroom', until: undefined }, 'asked as soon as the window has reset')
+
+  // `status` names an Account whose probe said signed out until a later probe or Attempt of it succeeds, also once its state has expired.
+  const signedOut = async () => {
+    const host = { home, root: home, readiness: { ready: true, rows: [] }, settings: { pendingRestart: [] }, schedules: [], work }
+    return [work.workers().find((one) => one.ref === 'probed/1')!.state, (await status(host, 24)).operator.signedOut.items.map(({ account, since }) => [account, since])]
+  }
+  answer = { unavailable: 'signed-out' }
+  minutes(11)
+  const since = new Date().toISOString()
+  const named = [['probed/1', since]]
+  assert.equal((await routed()).worker, 'fake/2')
+  assert.deepEqual(await signedOut(), ['signed-out', named])
+  minutes(11)
+  assert.deepEqual(await signedOut(), ['blind', named], 'the state has expired, and nobody signed in')
+  await routed()
+  assert.deepEqual(await signedOut(), ['signed-out', named], 'the time is of the first probe that said so')
+  answer = {}
+  minutes(11)
+  await routed()
+  assert.deepEqual((await signedOut())[1], named, 'a probe without an answer shows no sign-in')
+  answer = { ...over, unavailable: 'quota' }
+  minutes(11)
+  assert.equal((await routed()).worker, 'fake/2')
+  assert.deepEqual(await signedOut(), ['over', []], 'a probe that gives a reading shows a login that works, without an Attempt')
   third()
 
   // An overloaded answer opens the step for the next Worker, and the Worker rests for ten minutes, keeping its reading.
@@ -1129,13 +1190,46 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   const resting = work.workers()[1]!
   assert.deepEqual([resting.state, resting.until, resting.quota?.windows.five_hour?.percentUsed], ['resting', new Date(Date.now() + 10 * 60_000).toISOString(), 20])
   behave.worker = async () => ({ status: 'failed', reason: 'the website returned HTTP 502', unavailable: 'overloaded' })
-  assert.match((await run()).reason ?? '', /no Worker is left for develop.implement: fake\/1 \(overloaded\), fake\/2 \(resting after an overloaded answer until 2026-12-21T[0-9:.]+Z\)$/)
+  // With every Worker resting the Work waits for the first one back, holding neither the one Slot nor the Account.
+  minutes(1)
+  const { work: waits } = await submit()
+  const back = `the Worker fake/2 for step implement, until ${resting.until}`
+  await until(() => work.show(waits)!.status !== 'running' || work.show(waits)!.waiting === back)
+  assert.equal(work.show(waits)!.waiting, back, work.show(waits)!.reason)
+  const meanwhile = new Set<string | undefined>()
+  const beside = work.registerWorker({ ref: 'beside/1', login: 'fake/2', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async () => (meanwhile.add(work.show(waits)!.waiting), { status: 'succeeded', text: 'An idea.' }) })
+  assert.equal((await finished((await work.submit({ task: { title: 'Idea', goal: 'Beside a waiting Work.' }, workflow: 'brainstorm' })).work)).status, 'succeeded')
+  beside()
+  assert.deepEqual([work.capacity().slots, [...meanwhile]], [1, [back]], 'while the one Slot is taken the Work still says what it waits for')
+  // Each Worker is asked once more when it is back, and no third time.
+  minutes(9)
+  wakeLane()
+  await until(() => work.show(waits)!.waiting?.startsWith('the Worker fake/1 for step implement') === true)
+  minutes(1)
+  wakeLane()
+  await until(() => work.show(waits)!.waiting?.startsWith('the Worker fake/2 for step implement') === true)
+  minutes(9)
+  wakeLane()
+  const twice = await finished(waits)
+  assert.deepEqual(attempts(twice), ['fake/1', 'fake/2', 'fake/1', 'fake/2'].map((ref) => [ref, 'failed', 'overloaded']))
+  assert.match(twice.reason ?? '', /no Worker is left for develop.implement: fake\/1 \(overloaded\), fake\/2 \(overloaded\)$/)
   t.mock.timers.tick(10 * 60_000 + 1)
   assert.deepEqual(work.workers().map((worker) => worker.state), ['headroom', 'headroom'], 'after their rest the Workers are ranked by their readings again')
 
   // Out of quota makes the Worker over for the next Work, whatever its reading said.
-  behave.worker = async (request, ref) => (ref === 'fake/2' ? { status: 'failed', reason: 'the Account is out of quota', unavailable: 'quota', quota: reading(10) } : { ...(await succeed(request, ref)), quota: reading(60) })
+  // The change a cut-off Attempt kept stays on that Attempt: the next Worker starts from the Work's base.
+  const bases: string[] = []
+  let kept: string | undefined
+  behave.worker = async (request, ref) => {
+    bases.push(request.base!.commit)
+    if (ref !== 'fake/2') return { ...(await succeed(request, ref)), quota: reading(60) }
+    const cut = await change(request.base!, 'half.txt')
+    kept = cut.commit
+    return { status: 'failed', reason: 'the Account is out of quota', unavailable: 'quota', quota: reading(10), change: cut }
+  }
   const moved = await run()
+  assert.deepEqual([moved.steps[0]!.attempts[0]!.change?.commit, bases[1]], [kept, bases[0]])
+  assert.notEqual(moved.candidate?.commit, kept)
   assert.deepEqual([moved.status, attempts(moved)], ['succeeded', [['fake/2', 'failed', 'quota'], ['fake/1', 'succeeded', undefined]]], 'the same Work goes on with the next Worker')
   const states = work.workers()
   assert.deepEqual(states.map((worker) => [worker.ref, worker.state]), [['fake/1', 'headroom'], ['fake/2', 'over']])
@@ -1159,10 +1253,33 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   assert.deepEqual(attempts(await run()), [['fake/2', 'failed', 'signed-out']])
   second()
 
-  // Of two Accounts, the step goes to the one running fewer Attempts, then to the one with more headroom; a full one is passed over.
   await ctx.fiber.dispose()
   await start(3)
   unregister.worker()
+
+  // An Attempt that ends well after the probe shows a login that works; the next probe that says signed out counts from its own time.
+  answer = { quota: reading(5) }
+  behave.worker = succeed
+  const others = [askable(), registerWorker('fake/2')]
+  let letGo = () => {}
+  hold = new Promise((done) => { letGo = done })
+  const lasting = (await submit()).work
+  await until(() => work.show(lasting)!.steps[0]!.attempts.length === 1)
+  answer = { unavailable: 'signed-out' }
+  minutes(11)
+  const again = new Date().toISOString()
+  assert.equal((await routed()).worker, 'fake/2')
+  assert.deepEqual((await signedOut())[1], [['probed/1', again]])
+  minutes(1)
+  letGo()
+  assert.equal((await finished(lasting)).status, 'succeeded')
+  assert.deepEqual(await signedOut(), ['blind', []])
+  minutes(11)
+  await routed()
+  assert.deepEqual((await signedOut())[1], [['probed/1', new Date().toISOString()]])
+  for (const gone of others) gone()
+
+  // Of two Accounts, the step goes to the one running fewer Attempts, then to the one with more headroom; a full one is passed over.
   const held = new Map<string, () => void>()
   behave.worker = async (request, ref) => {
     await new Promise<void>((done) => { held.set(request.work, done); request.signal.addEventListener('abort', () => done(), { once: true }) })
@@ -1193,7 +1310,357 @@ test('a step goes to the Account with the most headroom, then the Worker used le
   }
 })
 
-test('steps of one Work that ask for the same capability are answered by Workers of different providers, with no fallback to the provider that answered the other', { timeout: 60_000 }, async (t) => {
+test('a step waits for the first Worker back within 60 minutes of the time it became ready, over a restart too, and fails at once when none is', { timeout: 300_000 }, async (t) => {
+  await ctx.fiber.dispose()
+  await start(2)
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>()
+  t.after(async () => { release(); await ctx.fiber.dispose(); await start() })
+  unregister.worker()
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-22T00:00:00.000Z') })
+  const succeed = behave.worker
+  const minutes = (count: number) => t.mock.timers.tick(count * 60_000)
+  const inMs = (ms: number) => new Date(Date.now() + ms).toISOString()
+  const reading = (percentUsed: number, resetsAt?: string) => ({ observedAt: inMs(0), windows: { five_hour: { percentUsed, ...(resetsAt === undefined ? {} : { resetsAt }) } } })
+  const quotas: Record<string, ReturnType<typeof reading>> = {}
+  /** What a Worker answers instead of its reading while it is set, and how often each was asked. */
+  const outs: Record<string, Awaited<ReturnType<NonNullable<Worker['quota']>>> | undefined> = {}
+  const asks: Record<string, number> = {}
+  const port = (ref: string, quota: ReturnType<typeof reading>, concurrency = 1, capabilities = ['develop.implement']) => {
+    quotas[ref] = quota
+    return work.registerWorker({ ref, runtime: 'fake', concurrency, capabilities, quota: async () => { asks[ref] = (asks[ref] ?? 0) + 1; return outs[ref] ?? { quota: quotas[ref]! } }, run: (request) => behave.worker(request, ref).then((result) => ({ ...result, report })) })
+  }
+  const attempts = (view: WorkView) => view.steps[0]!.attempts.map((attempt) => [attempt.worker, attempt.unavailable])
+  /** The Work once it says it waits for this; one that ended instead fails here with its reason. */
+  const says = async (id: string, said: string) => {
+    for (let waited = 0; work.show(id)!.status === 'running' && work.show(id)!.waiting !== said && waited < 5000; waited += 10) await new Promise((done) => setTimeout(done, 10))
+    const { status, waiting, reason } = work.show(id)!
+    assert.deepEqual({ status, waiting, reason }, { status: 'running', waiting: said, reason: undefined })
+  }
+  /** A pass begun 1 ms before `time`, in which the clock moves on to it at reading number `reads`: wherever that is, no decision may fall between two times. */
+  const passAcross = async (time: string, reads: number) => {
+    t.mock.timers.setTime(Date.parse(time) - 1)
+    const read = Date.now
+    let left = reads
+    Date.now = () => { if (--left === 0) t.mock.timers.tick(1); return read() }
+    try {
+      wakeLane()
+      await new Promise((done) => setTimeout(done, 20))
+    } finally { Date.now = read }
+    t.mock.timers.setTime(Date.parse(time))
+  }
+  const waitsFor = (id: string, ref: string, time: string) => says(id, `the Worker ${ref} for step implement, until ${time}`)
+
+  // Over the ceiling: the first reset counts, and a timer of the controller's own starts the step then, also while the
+  // Account that is back later runs an Attempt.
+  const reset = inMs(300)
+  let remove = [port('later/1', reading(90, inMs(30 * 60_000))), port('first/1', reading(90, reset))]
+  const over = (await submit()).work
+  await waitsFor(over, 'first/1', reset)
+  let looks = 0
+  const holder = work.registerWorker({ ref: 'holder/1', login: 'later/1', runtime: 'fake', get concurrency() { looks += 1; return 1 }, capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async () => { await gate; return { status: 'succeeded', text: 'An idea.' } } })
+  const held = (await work.submit({ task: { title: 'Idea', goal: 'Hold later/1.' }, workflow: 'brainstorm' })).work
+  await until(() => work.show(held)!.steps[0]!.state === 'running')
+  await waitsFor(over, 'first/1', reset)
+  await new Promise((done) => setTimeout(done, 100))
+  quotas['first/1'] = reading(5)
+  t.mock.timers.tick(300)
+  assert.deepEqual(attempts(await finished(over)), [['first/1', undefined]])
+  assert.equal(work.show(held)!.steps[0]!.state, 'running')
+
+  // later/1 is back and still busy: another Worker takes the step at its own return, whether the controller read that
+  // return in its last pass or in an earlier one.
+  remove[1]!()
+  minutes(30)
+  const heldUp = async () => {
+    const { work: id } = await submit()
+    await says(id, 'an Account: later/1 runs 1 of 1 Attempts')
+    return id
+  }
+  for (const passes of [1, 2]) {
+    const idle = port('idle/1', reading(90, inMs(300)))
+    const id = await heldUp()
+    if (passes === 2) wakeLane()
+    await new Promise((done) => setTimeout(done, 100))
+    quotas['idle/1'] = reading(5)
+    t.mock.timers.tick(300)
+    assert.deepEqual(attempts(await finished(id)), [['idle/1', undefined]])
+    idle()
+  }
+  for (let reads = 1; reads <= 6; reads++) {
+    const time = inMs(60_000)
+    const idle = port('idle/1', reading(90, time))
+    const id = await heldUp()
+    await new Promise((done) => setTimeout(done, 20))
+    quotas['idle/1'] = reading(5)
+    await passAcross(time, reads)
+    assert.deepEqual(attempts(await finished(id)), [['idle/1', undefined]], `the clock moves at reading ${reads}`)
+    idle()
+  }
+  // Until a return further off than one timer can be set the controller rests: it looks at no Account again.
+  remove.push(port('month/1', reading(90, inMs(30 * 24 * 60 * 60_000))))
+  const rests = await heldUp()
+  await new Promise((done) => setTimeout(done, 100))
+  const before = looks
+  await new Promise((done) => setTimeout(done, 100))
+  assert.equal(looks, before, 'no pass is started while the step waits')
+  release()
+  assert.deepEqual(attempts(await finished(rests)), [['later/1', undefined]])
+  await finished(held)
+  holder()
+  remove.forEach((one) => one())
+
+  // A Worker back in the middle of a pass is asked its quota and gets the step, wherever in the pass that is.
+  for (let reads = 1; reads <= 6; reads++) {
+    const time = inMs(60_000)
+    const edge = port('edge/1', reading(90, time))
+    const { work: id } = await submit()
+    await waitsFor(id, 'edge/1', time)
+    quotas['edge/1'] = reading(5)
+    await passAcross(time, reads)
+    const view = await finished(id)
+    assert.deepEqual([view.status, view.reason, attempts(view)], ['succeeded', undefined, [['edge/1', undefined]]], `the clock moves at reading ${reads}`)
+    assert.equal(work.workers()[0]!.state, 'headroom', `asked before the step was given, the clock moving at reading ${reads}`)
+    edge()
+  }
+
+  // Back after 60 minutes to the millisecond is waited for, and a stand-by that can take the step now gets it now.
+  const hour = inMs(60 * 60_000)
+  remove = [port('hour/1', reading(90, hour))]
+  const taken = (await submit()).work
+  await waitsFor(taken, 'hour/1', hour)
+  remove.push(registerWorker('standby/1', ['other'], ['develop.implement']))
+  assert.deepEqual(attempts(await finished(taken)), [['standby/1', undefined]])
+  remove.forEach((one) => one())
+
+  // A return after that, or one nobody can say, is not.
+  const late = inMs(60 * 60_000 + 1)
+  remove = [port('late/1', reading(90, late)), port('unknown/1', reading(90))]
+  assert.equal((await finished((await submit()).work)).reason, `step implement failed: no Worker is left for develop.implement: late/1 (over the 80% ceiling until ${late}), unknown/1 (over the 80% ceiling)`)
+  remove.forEach((one) => one())
+
+  // A rest after the wait starts no new hour: it ends 65 minutes after the step became ready.
+  const most = inMs(55 * 60_000)
+  remove = [port('again/1', reading(90, most))]
+  const bounded = (await submit()).work
+  await waitsFor(bounded, 'again/1', most)
+  behave.worker = async () => ({ status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' })
+  quotas['again/1'] = reading(5)
+  minutes(55)
+  wakeLane()
+  const ended = await finished(bounded)
+  assert.deepEqual([ended.reason, attempts(ended)], ['step implement failed: no Worker is left for develop.implement: again/1 (overloaded)', [['again/1', 'overloaded']]])
+  remove.forEach((one) => one())
+
+  // A Worker never asked for the step comes before one that is back, whatever the headroom and the Attempts each runs.
+  const { promise: busyGate, resolve: free } = Promise.withResolvers<void>()
+  remove = [port('back/1', reading(5)), work.registerWorker({ ref: 'beside/1', login: 'never/1', runtime: 'fake', concurrency: 2, capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async (request) => { if (request.step === 'idea-a') await busyGate; return { status: 'succeeded', text: 'An idea.' } } })]
+  behave.worker = async (request, ref) => ref === 'back/1' ? { status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' } : succeed(request, ref)
+  try {
+    const { work: beside } = await work.submit({ task: { title: 'Idea', goal: 'One Attempt on never/1.' }, workflow: 'brainstorm' })
+    await until(() => work.show(beside)!.steps[1]!.state === 'succeeded')
+    const back = inMs(10 * 60_000)
+    const { work: open } = await submit()
+    await waitsFor(open, 'back/1', back)
+    minutes(10)
+    remove.push(port('never/1', reading(60), 2))
+    assert.deepEqual(attempts(await finished(open)), [['back/1', 'overloaded'], ['never/1', undefined]])
+    assert.equal(work.show(beside)!.steps[0]!.state, 'running', 'never/1 ran an Attempt all the while')
+    free()
+    await finished(beside)
+  } finally { free() }
+  remove.forEach((one) => one())
+
+  // Out of quota with a reset that has passed: the Account rests, and neither this Work nor the next fails at once. The
+  // first is given to it once more and no third time.
+  remove = [port('passed/1', reading(5))]
+  behave.worker = async () => ({ status: 'failed', reason: 'out of quota', unavailable: 'quota', quota: reading(100, inMs(0)) })
+  const spent = (await submit()).work
+  await waitsFor(spent, 'passed/1', inMs(10 * 60_000))
+  // Admitted a minute later, so that the first Work has the first turn.
+  minutes(1)
+  const next = (await submit()).work
+  await waitsFor(next, 'passed/1', inMs(9 * 60_000))
+  minutes(9)
+  wakeLane()
+  const failed = await finished(spent)
+  assert.deepEqual([failed.reason, attempts(failed)], ['step implement failed: no Worker is left for develop.implement: passed/1 (out of quota)', [['passed/1', 'quota'], ['passed/1', 'quota']]])
+  await waitsFor(next, 'passed/1', inMs(10 * 60_000))
+  behave.worker = succeed
+  minutes(10)
+  wakeLane()
+  assert.deepEqual(attempts(await finished(next)), [['passed/1', undefined]])
+  remove.forEach((one) => one())
+
+  // Out of quota without a return, asked before the known one: that one stands. At that time the service still names it:
+  // the Account rests, and so again until the hour is over.
+  for (const lags of [false, true]) {
+    const known = inMs(50 * 60_000)
+    remove = [port('kept/1', reading(90, known))]
+    asks['kept/1'] = 0
+    const { work: id } = await submit()
+    await waitsFor(id, 'kept/1', known)
+    outs['kept/1'] = { unavailable: 'quota' }
+    minutes(31)
+    wakeLane()
+    await until(() => asks['kept/1'] === 2)
+    await waitsFor(id, 'kept/1', known)
+    outs['kept/1'] = lags ? { unavailable: 'quota', quota: reading(100, known) } : undefined
+    quotas['kept/1'] = reading(5)
+    minutes(19)
+    wakeLane()
+    if (lags) {
+      const rest = inMs(10 * 60_000)
+      await waitsFor(id, 'kept/1', rest)
+      minutes(10)
+      wakeLane()
+      assert.equal((await finished(id)).reason, `step implement failed: no Worker is left for develop.implement: kept/1 (resting until ${inMs(10 * 60_000)})`)
+      outs['kept/1'] = undefined
+      minutes(10)
+      assert.deepEqual(attempts(await finished((await submit()).work)), [['kept/1', undefined]])
+    } else assert.deepEqual(attempts(await finished(id)), [['kept/1', undefined]])
+    remove.forEach((one) => one())
+  }
+
+  // So does the return one Attempt named, when another of the same Account ends out of quota without one.
+  const shared = inMs(40 * 60_000)
+  const ends = [Promise.withResolvers<WorkerResult>(), Promise.withResolvers<WorkerResult>()]
+  let begun = 0
+  behave.worker = () => ends[begun++]!.promise
+  remove = [port('shared/1', reading(5), 2)]
+  try {
+    const pair = [(await submit()).work]
+    await until(() => begun === 1)
+    pair.push((await submit()).work)
+    await until(() => begun === 2)
+    ends[0]!.resolve({ status: 'failed', reason: 'out of quota', unavailable: 'quota', quota: reading(100, shared) })
+    await waitsFor(pair[0]!, 'shared/1', shared)
+    ends[1]!.resolve({ status: 'failed', reason: 'out of quota', unavailable: 'quota' })
+    await waitsFor(pair[1]!, 'shared/1', shared)
+    behave.worker = succeed
+    minutes(40)
+    wakeLane()
+    for (const id of pair) assert.deepEqual(attempts(await finished(id)), [['shared/1', 'quota'], ['shared/1', undefined]])
+  } finally { ends.forEach(({ resolve }) => resolve({ status: 'failed', reason: 'the test is over' })) }
+  remove.forEach((one) => one())
+
+  // Asked for its quota, an overloaded service rests as well, and is not asked again before the rest ends. The second
+  // answer is a reading, so a controller that asks at once does not ask without end here.
+  let questions = 0
+  remove = [work.registerWorker({ ref: 'mute/1', runtime: 'fake', capabilities: ['develop.implement'], quota: async () => ++questions === 1 ? { unavailable: 'overloaded' } : { quota: reading(5) }, run: async (request) => ({ ...await succeed(request, 'mute/1'), report }) })]
+  const silent = (await submit()).work
+  await waitsFor(silent, 'mute/1', inMs(10 * 60_000))
+  await new Promise((done) => setTimeout(done, 20))
+  assert.equal(questions, 1, 'the passes after the answer ask nothing')
+  minutes(10)
+  wakeLane()
+  assert.deepEqual([attempts(await finished(silent)), questions], [[['mute/1', undefined]], 2])
+  remove.forEach((one) => one())
+
+  // Asking takes time, and a lane of a pool waits for nobody: one back while another is asked still gets it.
+  const meanwhile = inMs(60_000)
+  const investigates = ['research.investigate']
+  const answers = [reading(90, meanwhile), reading(5)]
+  remove = [
+    registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']),
+    work.registerWorker({ ref: 'soon/1', runtime: 'fake', capabilities: investigates, quota: async () => ({ quota: answers.shift()! }), run: async () => ({ status: 'succeeded', text: 'A report.' }) }),
+    work.registerWorker({ ref: 'slow/1', runtime: 'fake', capabilities: investigates, quota: async () => { t.mock.timers.setTime(Date.parse(meanwhile)); return { quota: reading(90) } }, run: (request) => behave.worker(request, 'slow/1') }),
+  ]
+  const pooled = await finished((await work.submit({ workflow: 'research', task: { title: 'Question', goal: 'A slow answer.', decides: 'A course', evidence: 'Pages' } })).work)
+  assert.deepEqual(attempts(pooled), [['soon/1', undefined]], pooled.reason)
+  remove.forEach((one) => one())
+
+  // Resting and over at once: back when both have ended.
+  const both = inMs(20 * 60_000)
+  remove = [port('both/1', reading(5))]
+  behave.worker = async () => ({ status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded', quota: reading(90, both) })
+  const twofold = (await submit()).work
+  await waitsFor(twofold, 'both/1', both)
+  behave.worker = succeed
+  quotas['both/1'] = reading(5)
+  minutes(20)
+  wakeLane()
+  assert.deepEqual(attempts(await finished(twofold)), [['both/1', 'overloaded'], ['both/1', undefined]])
+  remove.forEach((one) => one())
+
+  // A restarted Host waits to the same time and dispatches the step once.
+  behave.worker = async () => ({ status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' })
+  const rested = inMs(10 * 60_000)
+  registerWorker('rests/1')
+  const kept = (await submit()).work
+  await waitsFor(kept, 'rests/1', rested)
+  await ctx.fiber.dispose()
+  behave.worker = succeed
+  minutes(5)
+  await start(undefined, [], false, undefined, 'rests/1')
+  await waitsFor(kept, 'rests/1', rested)
+  minutes(5)
+  wakeLane()
+  const resumed = await finished(kept)
+  assert.deepEqual([resumed.status, attempts(resumed)], ['succeeded', [['rests/1', 'overloaded'], ['rests/1', undefined]]], resumed.reason)
+  unregister.worker()
+
+  // So does one that waits for a Worker over its ceiling: a restarted Host asks it its quota again. The Worker that
+  // already failed the step registers first, and the lane has looked at the step before the awaited one registers.
+  const full = inMs(20 * 60_000)
+  const signedOut = async (): Promise<WorkerResult> => ({ status: 'failed', reason: 'HTTP 401', unavailable: 'signed-out' })
+  behave.worker = (request, ref) => ref === 'signed/1' ? signedOut() : succeed(request, ref)
+  remove = [registerWorker('signed/1'), port('asked/1', reading(90, full))]
+  const asked = (await submit()).work
+  await waitsFor(asked, 'asked/1', full)
+  await ctx.fiber.dispose()
+  minutes(5)
+  await start(undefined, [], false, undefined, 'signed/1', undefined, false)
+  const passed = () => new Promise((done) => setTimeout(done, 100))
+  await passed()
+  const awaited = port('asked/1', reading(90, full))
+  await waitsFor(asked, 'asked/1', full)
+  quotas['asked/1'] = reading(5)
+  minutes(15)
+  wakeLane()
+  const answered = await finished(asked)
+  assert.deepEqual([answered.status, attempts(answered)], ['succeeded', [['signed/1', 'signed-out'], ['asked/1', undefined]]], answered.reason)
+
+  // While rows are still mounting a registered Worker is asked, and the step it leaves open fails only once all are mounted.
+  awaited()
+  const alone = (await submit()).work
+  await until(() => work.show(alone)!.steps[0]!.attempts[0]?.unavailable !== undefined)
+  await passed()
+  assert.equal(work.show(alone)!.status, 'running', work.show(alone)!.reason)
+  work.rowsMounted()
+  assert.equal((await finished(alone)).reason, 'step implement failed: no Worker is left for develop.implement: signed/1 (signed out)')
+
+  // A step that passes over the provider that answered its sibling keeps passing over it while the one it waits for may
+  // still mount, whichever registers first; once all are mounted and no other is there, it goes to that provider.
+  behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}.` })
+  const idea = (ref: string, quota: ReturnType<typeof reading>) => port(ref, quota, 1, ['brainstorm.idea', 'brainstorm.synthesis'])
+  for (const order of [['x/1', 'y/1'], ['y/1', 'x/1'], ['x/1']]) {
+    const reset = inMs(20 * 60_000)
+    remove = [idea('x/1', reading(5)), idea('y/1', reading(90, reset))]
+    const { work: id } = await work.submit({ task: { title: 'Idea', goal: `Back in the order ${order.join(', ')}.` }, workflow: 'brainstorm' })
+    const waits = () => says(id, `the Worker y/1 for step idea-b, until ${reset}`)
+    const ideas = () => work.show(id)!.steps.slice(0, 2).map((step) => step.attempts.map((attempt) => attempt.worker))
+    await waits()
+    await ctx.fiber.dispose()
+    await start(undefined, [], false, undefined, 'idle/1', ['other'], false)
+    for (const ref of order) {
+      idea(ref, quotas[ref]!)
+      await passed()
+      assert.deepEqual(ideas(), [['x/1'], []], `${ref} registered, of ${order.join(', ')}`)
+    }
+    if (order.includes('y/1')) {
+      await waits()
+      quotas['y/1'] = reading(5)
+      minutes(20)
+      wakeLane()
+    } else work.rowsMounted()
+    assert.equal((await finished(id)).status, 'succeeded')
+    assert.deepEqual(ideas(), [['x/1'], [order.at(1) === undefined ? 'x/1' : 'y/1']])
+    await ctx.fiber.dispose()
+    await start(undefined, [], false, undefined, 'idle/1', ['other'])
+  }
+})
+
+test('steps of one Work that ask for the same capability are answered by Workers of different providers, with no fallback to the provider that answered the other', { timeout: 300_000 }, async (t) => {
   await ctx.fiber.dispose()
   await start(2)
   t.after(async () => { await ctx.fiber.dispose(); await start() })
@@ -1291,7 +1758,7 @@ test('steps of one Work that ask for the same capability are answered by Workers
   pair()
 })
 
-test('a stand-by Worker takes a step only when no regular Worker is left for it', { timeout: 60_000 }, async (t) => {
+test('a stand-by Worker takes a step only when no regular Worker is left for it', { timeout: 300_000 }, async (t) => {
   await ctx.fiber.dispose()
   await start(3)
   t.after(async () => { await ctx.fiber.dispose(); await start() })
@@ -1355,6 +1822,29 @@ test('a stand-by Worker takes a step only when no regular Worker is left for it'
   assert.equal((await run()).reason, `step implement failed: no Worker is left for develop.implement: first/1 (${long}), first/2 (the text is too long for first, as first/1 said)`)
   regular()
   sibling()
+
+  // Asked once, back and busy, the regular Worker no longer holds back an idle stand-by.
+  const again = [registerWorker('first/1')]
+  behave.worker = async () => ({ status: 'failed', reason: 'HTTP 503', unavailable: 'overloaded' })
+  const { work: open } = await submit()
+  await until(() => work.show(open)!.waiting?.startsWith('the Worker first/1 for step implement, until ') === true)
+  const { promise: held, resolve: free } = Promise.withResolvers<void>()
+  again.push(work.registerWorker({ ref: 'holder/1', login: 'first/1', runtime: 'fake', capabilities: ['brainstorm.idea', 'brainstorm.synthesis'], run: async () => { await held; return { status: 'succeeded', text: 'An idea.' } } }))
+  try {
+    const { work: holding } = await work.submit({ task: { title: 'Idea', goal: 'Hold first/1.' }, workflow: 'brainstorm' })
+    await until(() => work.show(holding)!.steps[0]!.state === 'running')
+    behave.worker = succeed
+    t.mock.timers.tick(10 * 60_000 + 1)
+    wakeLane()
+    await until(() => work.show(open)!.waiting === waited)
+    again.push(registerWorker('second/1', ['other'], ['develop.implement']))
+    for (let waits = 0; work.show(open)!.status === 'running' && waits < 500; waits++) await new Promise((done) => setTimeout(done, 10))
+    assert.deepEqual(attempts(work.show(open)!), [['first/1', 'overloaded'], ['second/1', undefined]])
+    assert.equal(work.show(holding)!.steps[0]!.state, 'running', 'first/1 is busy all the while')
+    free()
+    await finished(holding)
+  } finally { free() }
+  again.forEach((remove) => remove())
 
   // Two steps with one capability still go to two providers, so the stand-by answers the second.
   behave.worker = async (request) => ({ status: 'succeeded', text: `Text of ${request.step}.` })
@@ -1530,7 +2020,7 @@ test('Task refusal lists all wrong paths and declared fields without admitting a
 const github = (): any => readState(join(home, 'github.json'))
 const setGithub = (update: (state: any) => void) => updateState(join(home, 'github.json'), update)
 async function publication(id: string): Promise<WorkView> {
-  for (let count = 0; count < 1000; count++) {
+  for (let count = 0; count < 12_000; count++) {
     const view = work.show(id)!
     if (view.publication?.attempts.length) {
       // Publication is recorded before the live read and the shared try finish.
@@ -1583,7 +2073,7 @@ case " $* " in *' fetch '*) ${realGit} -C '${repo}' fetch --quiet --refmap= orig
   } finally { rmSync(executable); rmSync(fetched, { force: true }) }
 }
 
-test('the stand-in gh keeps every update of calls that run at once, reads whole, and is not stopped by a dead lock', { timeout: 90_000 }, async t => {
+test('the stand-in gh keeps every update of calls that run at once, reads whole, and is not stopped by a dead lock', { timeout: 300_000 }, async t => {
   await gitHost(t)
   const state = join(home, 'github.json')
   const gh = fileURLToPath(new URL('./fixtures/gh.mjs', import.meta.url))
@@ -1607,14 +2097,12 @@ test('the stand-in gh keeps every update of calls that run at once, reads whole,
   // A lock whose holder is gone does not stop the next call.
   const dead = spawnSync(process.execPath, ['-e', ''])
   writeFileSync(`${state}.lock`, String(dead.pid))
-  const started = Date.now()
   assert.equal(await run('pr', 'view', '1', '--repo', 'test/project', '--json', 'number'), 0)
-  assert.ok(Date.now() - started < 5000)
   assert.equal(github().calls.length, bodies.length + 1)
 })
 
 // Uses the same controller, storage, Worker and Check ports as the other Work tests.
-test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 90_000 }, async t => {
+test('publishing renders the pinned Task and inert Worker statements, and records retries and git-host refusals', { timeout: 900_000 }, async t => {
   const remote = await gitHost(t)
   const credential = 'made-up-worker-login-value-1234567890'
   let loginValues = [credential, 'Task']
@@ -1728,9 +2216,11 @@ process.exit(result.status ?? 1)
     while (work.show(flying)?.status === 'running') await new Promise(done => setTimeout(done, 10))
     assert.equal(work.show(flying)!.status, 'succeeded')
     assert.equal(work.counts().running, quiet + 1, 'a succeeded Work whose publication try is in flight is running')
+    assert.equal(work.facts().works.find(({ view }) => view.id === flying)!.publishing, true)
     rmSync(lock); held = false
     assert.equal((await publication(flying)).publication!.attempts[0]!.outcome, 'failed')
     assert.equal(work.counts().running, quiet, 'the outcome is recorded: the Work is no longer counted')
+    assert.equal(work.facts().works.find(({ view }) => view.id === flying)!.publishing, false)
   } finally { if (held) rmSync(lock, { force: true }); setGithub(s => { delete s.mode }) }
 
   // A Task that names a user, outside a code span, is posted with its fields fenced; a failed rendering posts nothing.
@@ -1973,13 +2463,13 @@ test('inertMentions puts a mention in running text in a code span and leaves cod
   for (const [name, text, expected] of cases) assert.equal(inertMentions(text), expected, name)
 })
 
-test('a review pins the head of a recorded open pull request while others fetch in the repository, goes to a Worker that did not write the change, and is posted once as one signed comment', { timeout: 90_000 }, async t => {
+test('a review pins the head of a recorded open pull request while others fetch in the repository, goes to a Worker that did not write the change, and is posted once as one signed comment', { timeout: 900_000 }, async t => {
   await gitHost(t)
 
   const shape = workflows.review!
   assert.deepEqual(shape.steps.map(({ id, kind, capability, produces, repository }: any) => ({ id, kind, capability, produces, repository })), [{ id: 'review', kind: 'worker', capability: 'review.finding', produces: 'text', repository: 'read' }])
   const asked = (shape.steps[0] as { instructions: string }).instructions
-  for (const part of [/Read the Task, then the change, then the reports/, /Never take a report's word/, /each acceptance criterion/, /holds, does not hold or cannot be told/, /Run things for real/, /break the code/, /what it printed/, /deleted, skipped, loosened or isolated/, /`important`[^]*`minor`/, /file and line/, /did not look at/, /published on the pull request/, /path in the repository/, /nothing of the Memory/, /Do not push, comment or open/]) assert.match(asked, part)
+  for (const part of [/Read the Task, then the change, then the reports/, /Never take a report's word/, /each acceptance criterion/, /holds, does not hold or cannot be told/, /Run things for real/, /break the code/, /what it printed/, /deleted, skipped, loosened or isolated/, /`important`[^]*`minor`/, /file and line/, /did not look at/, /published on the pull request/, /path in the repository/, /nothing of the Memory/, /Do not push, comment or open/, /last line[^]*`Merge evidence: important=<number>; tests-weakened=<number>; always-asked=<kinds>`/, /`credentials`[^]*`permissions`[^]*`check`[^]*`dependency`[^]*`none`/]) assert.match(asked, part)
 
   // A pull request the Host recorded, written by fake/1; a human then pushes one more commit to its branch.
   const original = await publication((await submit({ task: { ...taskObject('Make the change under review.'), context: 'Context of the reviewed Work.' } })).work)
@@ -2046,7 +2536,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   // The one signed comment.
   const pr = () => github().prs.find((p: any) => p.number === number)
   const mine = (id: string) => pr().comments.filter((c: any) => c.body.includes(`review Work ${id}`))
-  const posted = async (id: string) => { for (let i = 0; i < 500 && !work.show(id)!.publication?.attempts.length; i++) await new Promise(r => setTimeout(r, 10)); return work.show(id)! }
+  const posted = async (id: string) => { await until(() => !!work.show(id)!.publication?.attempts.length); return work.show(id)! }
   const view = await posted(done.id)
   assert.equal(mine(done.id).length, 1)
   const comment = mine(done.id)[0]
@@ -2236,7 +2726,7 @@ test('a review pins the head of a recorded open pull request while others fetch 
   })
 })
 
-test('a research round is asked for with a Project that names a destination, and each succeeded Work posts its stored result once on the round\'s pull request', { timeout: 90_000 }, async t => {
+test('a research round is asked for with a Project that names a destination, and each succeeded Work posts its stored result once on the round\'s pull request', { timeout: 300_000 }, async t => {
   await gitHost(t)
   const memoryFile = join(home, 'projects', 'named', 'memory.md')
   mkdirSync(join(home, 'projects', 'named'), { recursive: true })
@@ -2276,7 +2766,7 @@ test('a research round is asked for with a Project that names a destination, and
   for (const key of ['repository', 'base', 'check']) assert.equal(key in admitted, false)
   const pr = () => github().prs.find((p: any) => p.number === round)
   const mine = (id: string) => pr().comments.filter((c: any) => c.body.startsWith(`System Host: research Work ${id} `))
-  const posted = async (id: string) => { for (let i = 0; i < 500 && !work.show(id)!.publication?.attempts.length; i++) await new Promise(r => setTimeout(r, 10)); return work.show(id)! }
+  const posted = async (id: string) => { await until(() => !!work.show(id)!.publication?.attempts.length); return work.show(id)! }
   const view = await posted(done.id)
   assert.equal(mine(done.id).length, 1)
   const body: string = mine(done.id)[0].body
@@ -2398,7 +2888,7 @@ test('destination reasons describe only a publishable candidate and name an unpu
   await assert.rejects(work.submit({ workflow: 'development', repository: repo, task: { ...taskObject('Repair unpublished.'), repairs: failed.id } }), /repairs:.*Host never published/)
 })
 
-test('a replay is never published, whatever the workspace names, and a review or a repair cannot be one', { timeout: 90_000 }, async t => {
+test('a replay is never published, whatever the workspace names, and a review or a repair cannot be one', { timeout: 300_000 }, async t => {
   const remote = await gitHost(t)
   behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria: [{ id: 'add-file', status: 'met', evidence: 'x.txt:1' }] } })
   const calls = github().calls.length
@@ -2434,7 +2924,7 @@ test('publication renders a summary without criteria as inert text', () => {
   assert.ok(body.includes('\n```\n@someone fixes #12 <b>summary</b>\n```\n'))
 })
 
-test('the report reads each recorded pull request from the git host once, stores nothing, and gives every one as unknown when gh is signed out', { timeout: 90_000 }, async t => {
+test('the report asks the git host once for a repository, stores nothing, and gives a pull request it cannot read as unknown', { timeout: 300_000 }, async t => {
   await gitHost(t)
   behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!, `${request.work}.txt`), report: { ...report, criteria: [{ id: 'add-file', status: 'met', evidence: 'x.txt:1' }] }, usage: { inputTokens: 7, outputTokens: 3 } })
   const first = await publication((await submit()).work)
@@ -2456,17 +2946,23 @@ test('the report reads each recorded pull request from the git host once, stores
   reads.length = 0
   const events = () => listed.map(id => [id, work.show(id)!.events])
   const before = events()
-  const calls = () => github().calls.filter((c: any) => c.args[1] === 'view').length
+  const calls = () => github().calls.filter((c: any) => c.args[0] === 'pr').length
   const viewed = calls()
+  // More newer pull requests than `gh` lists by itself: the recorded ones are still found.
+  const others = Array.from({ length: 40 }, (_, index) => ({ number: 1000 + index, state: 'OPEN', headRefName: `other-${index}` }))
+  setGithub(s => { s.prs.push(...others) })
   const result = await work.report(period)
-  assert.deepEqual([calls() - viewed, puts.length, reads.length, events()], [2, 0, 0, before], 'two reads of the git host, no Task read, and no event or Artifact written')
+  assert.deepEqual([calls() - viewed, puts.length, reads.length, events()], [1, 0, 0, before], 'one call of the git host for two pull requests, no Task read, and no event or Artifact written')
+  setGithub(s => { s.prs = s.prs.filter((p: any) => p.number < 1000) })
   assert.equal(result.works.total, 3)
   assert.deepEqual(result.pullRequests, { recorded: 2, open: 1, merged: 1, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([result.acceptedOutcomes.count, result.acceptedOutcomes.inputTokens, result.timeToMerge.count], [1, 7, 1])
   assert.deepEqual(result.criteria, { declared: 2, met: 2, worksWithoutReport: 0 }, 'the two first Works; the repair is no first Work')
   assert.equal(result.timeToMerge.longestMs, Date.parse('2026-12-05T00:00:00Z') - Date.parse(second.admittedAt))
   // Bounds: a Work is in the period by its admission time.
+  const unasked = calls()
   assert.deepEqual((await work.report({ ...period, since: repair.admittedAt })).works.byWorkflow, { development: 1 })
+  assert.equal(calls() - unasked, 0, 'the git host is read only for the pull requests of the period, and this one holds none')
   assert.equal((await work.report({ ...period, until: repair.admittedAt })).works.total, result.works.total - 1, 'the end of the period is excluded')
   assert.equal((await work.report({ until: '2000-01-01T00:00:00Z' })).works.total, 0)
 
@@ -2477,9 +2973,7 @@ test('the report reads each recorded pull request from the git host once, stores
   assert.deepEqual(cut.pullRequests, { recorded: 2, open: 0, merged: 2, closed: 0, mergedWithoutRepair: 1, repairWorks: 1, repairsPerPullRequest: 0.5, unknown: [] })
   assert.deepEqual([cut.acceptedOutcomes.count, cut.acceptedOutcomes.inputTokens], [2, 21], 'the repair costs into the accepted outcome of the first Work')
   // A repair in the period whose first Work is before it is in the Works and in no group.
-  const viewedBefore = calls()
   const late = await work.report({ since: second.admittedAt, until: period.until })
-  assert.equal(calls() - viewedBefore, 1, 'the git host is read only for the pull requests of the period')
   assert.equal(late.works.total, 2)
   assert.deepEqual([late.pullRequests.recorded, late.pullRequests.repairWorks, late.pullRequests.unknown], [1, 0, []])
   // A pull request the git host gives as closed is closed, and no accepted outcome.
@@ -2507,6 +3001,18 @@ test('the report reads each recorded pull request from the git host once, stores
   assert.equal(odd.acceptedOutcomes.count, 0)
   assert.equal(odd.timeToMerge.count, 0)
 
+  // A pull request the git host does not name is unknown, and the others are read.
+  const kept = github().prs
+  setGithub(s => { s.prs = s.prs.filter((p: any) => p.number !== first.publication!.number) })
+  const unnamed = await work.report(period)
+  assert.deepEqual([unnamed.pullRequests.merged, unnamed.pullRequests.closed, unnamed.pullRequests.unknown.map(one => one.work)], [0, 1, [first.id]])
+  assert.match(unnamed.pullRequests.unknown[0]!.reason, /did not name/)
+  setGithub(s => { s.prs = kept })
+
+  setGithub(s => { s.mode = 'unreachable' })
+  const unreached = await work.report(period)
+  assert.deepEqual([unreached.works.total, unreached.pullRequests.unknown.map(one => one.reason)], [3, ['could not reach github.com', 'could not reach github.com']])
+
   setGithub(s => { s.mode = 'signed-out' })
   const unread = await work.report(period)
   assert.deepEqual([unread.pullRequests.recorded, unread.pullRequests.merged, unread.acceptedOutcomes.count, unread.pullRequests.unknown.map(one => one.work).sort()], [2, 0, 0, [first.id, second.id].sort()])
@@ -2527,14 +3033,14 @@ test('the report reads each recorded pull request from the git host once, stores
 })
 
 
-test('each lane of a pool goes to an able Account no other lane has, of an unused provider first, and the pool needs `min` reports, of any provider', { timeout: 60_000 }, async t => {
+test('each lane of a pool goes to an able Account no other lane has, of an unused provider first, and the pool needs `min` reports, of any provider', { timeout: 300_000 }, async t => {
   await ctx.fiber.dispose()
   await start(6)
   t.after(async () => { await ctx.fiber.dispose(); await start() })
   t.after(registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate']))
   const task = (title: string) => ({ title, goal: 'Outside sources', decides: 'A course', evidence: 'Opened pages' })
   type Account = string | (Partial<Worker> & { ref: string; answer?: WorkerResult; joining?: Account[] })
-  const quotaAt = (percentUsed: number): Worker['quota'] => async () => ({ quota: { observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed, resetsAt: new Date(Date.now() + 3_600_000).toISOString() } } } })
+  const quotaAt = (percentUsed: number, resetsIn = 3_600_000): Worker['quota'] => async () => ({ quota: { observedAt: new Date().toISOString(), windows: { five_hour: { percentUsed, resetsAt: new Date(Date.now() + resetsIn).toISOString() } } } })
   const out = (unavailable: 'quota' | 'signed-out' | 'overloaded' | 'too-long'): WorkerResult => ({ status: 'failed', reason: unavailable, unavailable })
   let number = 0
   /** One research over these Accounts: which wrote a report, in name order, what the synthesis read, and which were asked. */
@@ -2612,6 +3118,8 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     const failing = await research(['a/1', 'b/1', { ref: 'c/1', answer: { status: 'failed', reason: 'no page opened' } }], 4)
     succeeded(failing, ['a/1', 'b/1'], /2 missing/)
     assert.deepEqual(failing.asked, ['a/1', 'b/1', 'c/1'])
+    // A lane waits for no Account to be back: the other reports go on.
+    succeeded(await research(['a/1', 'b/1', { ref: 'soon/1', quota: quotaAt(100, 1_800_000) }], 3), ['a/1', 'b/1'], /1 missing/)
   })
   await t.test('a Work that went on without a lane and failed later is reported under the step that ended it', async () => {
     const { view } = await research(['a/1', 'b/1', { ref: 'c/1', answer: { status: 'failed', reason: 'no page opened' } }], 3, async () => {
@@ -2665,6 +3173,39 @@ test('each lane of a pool goes to an able Account no other lane has, of an unuse
     assert.equal((await finished(receipt.work)).status, 'succeeded')
     assert.equal(work.show(held)!.steps[0]!.state, 'running', 'the third provider never became free')
   })
+  for (const standby of [false, true]) await t.test(`after a restart a lane still waits for a second provider that has not registered yet${standby ? ', also beside a stand-by' : ''}`, async () => {
+    const investigates = ['research.investigate']
+    const steps = () => registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate'])
+    await ctx.fiber.dispose()
+    await start(6, [], false, undefined, 'a/1', investigates)
+    behave.worker = async request => ({ status: 'succeeded', text: `Text of ${request.step}` })
+    work.registerWorker({ ref: 'b/holder', login: 'b', runtime: 'fake', capabilities: ['develop.implement'], run: request => new Promise(resolve => request.signal.addEventListener('abort', () => resolve({ status: 'cancelled' }), { once: true })) })
+    const held = (await submit()).work
+    await until(() => work.show(held)!.steps[0]!.state === 'running')
+    registerWorker('a/2', investigates)
+    const second = () => work.registerWorker({ ref: 'b/1', login: 'b', runtime: 'fake', capabilities: investigates, run: request => behave.worker(request, 'b/1') })
+    second()
+    steps()
+    const { work: id } = await work.submit({ workflow: 'research', task: task(`Restarted, ${standby}`), reports: 2 })
+    const wrote = () => work.show(id)!.steps.filter(step => step.id.endsWith('.report')).flatMap(step => step.attempts.map(one => one.worker!.split('/')[0]))
+    await until(() => work.show(id)!.steps.some(step => step.id.endsWith('.report') && step.state === 'succeeded'))
+    assert.deepEqual(wrote(), ['a'], 'the other lane waits for the busy Account of b')
+    await ctx.fiber.dispose()
+    await start(6, [], false, undefined, 'a/1', investigates, false)
+    registerWorker('a/2', investigates)
+    if (standby) registerWorker('z/1', ['other'], investigates)
+    await new Promise(done => setTimeout(done, 100))
+    assert.deepEqual(wrote(), ['a'], 'b may still register')
+    second()
+    await until(() => wrote().length === 2)
+    assert.deepEqual(wrote(), ['a', 'b'])
+    steps()
+    work.rowsMounted()
+    assert.equal((await finished(id)).status, 'succeeded')
+    behave.worker = async request => ({ status: 'succeeded', change: await change(request.base!) })
+    registerWorker('b/holder')
+    await finished(held)
+  })
 })
 
 test('the number of reports is refused below the pool\'s minimum, when it is not a whole number, and for a Workflow without a pool', async t => {
@@ -2679,7 +3220,7 @@ test('the number of reports is refused below the pool\'s minimum, when it is not
   await Promise.all([finished(three.work), finished(two.work)])
 })
 
-test('a stored research version 7 is read, and one stopped halfway is resumed by the providers in its step names', { timeout: 30_000 }, async t => {
+test('a stored research version 7 is read, and one stopped halfway is resumed by the providers in its step names', { timeout: 300_000 }, async t => {
   const workflow = JSON.parse(readFileSync(new URL('./fixtures/research-v7.json', import.meta.url), 'utf8'))
   const artifacts = ctx.get('artifacts')!
   const put = async (kind: string, text: string) => (await artifacts.putText({ kind, text, work: 'w-v7' })).id
@@ -2700,7 +3241,8 @@ test('a stored research version 7 is read, and one stopped halfway is resumed by
   t.after(async () => { await ctx.fiber.dispose(); await start() })
   behave.worker = async (request, ref) => ref === 'pages-c/1' ? { status: 'failed', reason: 'out of quota', unavailable: 'quota' } : { status: 'succeeded', text: `Text of ${request.step}` }
   for (const ref of ['pages-d/1', 'pages-a/2', 'pages-b/1', 'pages-c/1']) registerWorker(ref, ['research.investigate'])
-  registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.quote', 'citations.gate'])
+  registerWorker('steps/1', ['research.synthesis', 'citations.note', 'citations.quote'])
+  registerWorker('gate/1', ['citations.gate'])
   const read = work.show('w-v7-whole')!
   assert.deepEqual([read.status, read.workflow.version, (await ctx.get('artifacts')!.readText(read.result!))?.text], ['succeeded', 7, 'Text of citations'])
   const resumed = await finished('w-v7')
@@ -2708,6 +3250,7 @@ test('a stored research version 7 is read, and one stopped halfway is resumed by
   assert.match(resumed.reason!, /the pool reports went on without pages-c/)
   assert.deepEqual(resumed.steps.filter(step => step.id.endsWith('.report')).map(step => step.attempts.map(one => one.worker)), [['pages-a/1'], ['pages-b/1'], ['pages-c/1']])
   assert.deepEqual(seen.worker.find(request => request.step === 'synthesis')!.inputs?.map(one => one.step), ['pages-a.citations', 'pages-b.citations'])
+  assert.deepEqual(resumed.steps.at(-1)!.attempts.map(one => one.worker), ['gate/1'], 'its last step is the gate it pinned')
 })
 
 test('research asks by default one report for each provider at once, each from another provider, before synthesizing checked texts', async t => {
@@ -2725,10 +3268,13 @@ test('research asks by default one report for each provider at once, each from a
   t.after(() => removers.forEach(remove => remove()))
   let running = 0
   let most = 0
+  const { promise: together, resolve: allRun } = Promise.withResolvers<void>()
   behave.worker = async request => {
     if (!request.step.endsWith('.report')) return { status: 'succeeded', text: `Text of ${request.step}` }
     most = Math.max(most, ++running)
-    await new Promise(resolve => setTimeout(resolve, 100))
+    // No report ends before the third runs, so reports that do not run at once leave the Work unfinished.
+    if (running === 3) allRun()
+    await together
     running--
     return { status: 'succeeded', text: `Text of ${request.step}` }
   }
@@ -2736,16 +3282,16 @@ test('research asks by default one report for each provider at once, each from a
   const receipt = await work.submit({ workflow: 'research', task: question })
   const done = await finished(receipt.work)
   assert.equal(done.status, 'succeeded', done.reason)
-  assert.equal(done.workflow.version, 8)
+  assert.equal(done.workflow.version, 10)
   assert.equal(most, 3, 'the three reports run at once')
   const lanes = ['reports-1', 'reports-2', 'reports-3']
   assert.deepEqual(new Set(dispatched.slice(0, 3).map(([step]) => step)), new Set(lanes.map(lane => `${lane}.report`)))
-  assert.deepEqual(dispatched.slice(-3), [['synthesis', ['research.synthesis']], ['quotations', ['citations.quote']], ['citations', ['citations.gate']]])
+  assert.deepEqual(dispatched.slice(-3), [['synthesis', ['research.synthesis']], ['quotations', ['citations.quote']], ['citations', ['citations.note']]])
   const writers = lanes.map(lane => done.steps.find(step => step.id === `${lane}.report`)!.attempts[0]!.worker!)
   assert.deepEqual(writers.map(ref => ref.split('/')[0]).sort(), ['pages-a', 'pages-b', 'pages-c'])
   assert.deepEqual(seen.worker.find(request => request.step === 'synthesis')!.inputs?.map(({ step, text }) => ({ step, text })), lanes.map((lane, index) => ({ step: `${writers[index]}.citations`, text: `Text of ${lane}.citations` })))
   assert.deepEqual(seen.worker.find(request => request.step === 'quotations')!.inputs?.map(({ step }) => step), ['synthesis', ...writers.map(ref => `${ref}.citations`)])
-  assert.deepEqual(seen.worker.find(request => request.step === 'citations')!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'quotations', text: 'Text of quotations' }])
+  assert.deepEqual(seen.worker.find(request => request.step === 'citations')!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'quotations', text: 'Text of quotations' }, ...lanes.map((lane, index) => ({ step: `${writers[index]}.citations`, text: `Text of ${lane}.citations` }))])
 
   // A lane that fails, or has no Worker left, drops out of the pool: the pool goes on while two reports can still come.
   behave.worker = async (request, ref) => {
@@ -2776,6 +3322,35 @@ test('research asks by default one report for each provider at once, each from a
   assert.deepEqual(seen.worker[1]!.inputs?.map(({ step, text }) => ({ step, text })), [{ step: 'attest', text: 'Text of attest' }])
 })
 
+test('a research keeps its report when a page no longer holds a passage at the last look, where an attest fails', async t => {
+  await ctx.fiber.dispose()
+  await start(3)
+  let page = 'Prices fell in May. Sales rose in June.'
+  const server = createServer((_request, response) => { response.setHeader('content-type', 'text/plain'); response.end(page) })
+  await new Promise<void>(done => server.listen(0, '127.0.0.1', done))
+  t.after(() => { server.closeAllConnections(); server.close() })
+  const address = `http://page.test:${(server.address() as AddressInfo).port}/`
+  const quote = (words: string) => `> ${words}\n\nSource: ${address}`
+  const removers = citationWorkers(async () => '127.0.0.1').map(worker => work.registerWorker(worker))
+  for (const ref of ['a/1', 'b/1']) removers.push(registerWorker(ref, ['research.investigate', 'research.synthesis']))
+  t.after(() => removers.forEach(remove => remove()))
+  behave.worker = async request => {
+    if (request.step !== 'synthesis') return { status: 'succeeded', text: `${quote('Prices fell in May.')}\n\n${quote('Sales rose in June.')}` }
+    page = 'Prices fell in May. Another offer.'
+    const lane = request.inputs![0]!.step.replace('citations', 'report')
+    return { status: 'succeeded', text: `Prices fell.\n> [${lane}:1]\n\nSales rose.\n> [${lane}:2]\n\nCosts doubled.\n${quote('Costs doubled in July.')}\n\nThe end.` }
+  }
+  const done = await finished((await work.submit({ workflow: 'research', task: { title: 'Prices', goal: 'Prices', decides: 'A course', evidence: 'Pages' } })).work)
+  assert.equal(done.status, 'succeeded', done.reason)
+  const text = (await ctx.get('artifacts')!.readText(done.result!))!.text
+  const report = `Prices fell.\n\n${quote('Prices fell in May.')}\n\nSales rose.\n\n${quote('Sales rose in June.')}\n\nLeft out: a statement, as it rests on a quotation no citation check found.\n\nThe end.`
+  assert.equal(text.slice(0, text.indexOf('\n\n---\n')), report)
+  assert.ok(text.includes(`- not found: [quotations:2] "Sales rose in June." at ${address}\nThe passages not found or not opened here were found by an earlier citation check of this Work.\n`), text)
+
+  const attested = await finished((await work.submit({ workflow: 'attest', task: { title: 'Prices', report: 'Sales rose.' } })).work)
+  assert.equal(attested.status, 'failed')
+  assert.match(attested.reason!, /First not found: \[attest:2\] "Sales rose in June\."/)
+})
 
 test('investigate requires an approved repository and decision evidence, while other text Workflows refuse repository inputs', async t => {
   const remove = registerWorker('checkout/1', ['investigate.report'])

@@ -29,6 +29,7 @@ const view: Result<'work.show'> = {
 /** Handlers that record what they were given. */
 function handlers(seen: unknown[] = []): Handlers {
   return {
+    status: () => { throw new ApiError('refused', 'not asked here') },
     'host.status': () => ({ ready: true, root: '/r', pid: 1, rows: [], slots: 1, unconfirmed: [], schedules: [], works: { total: 0, running: 0 } }),
     'work.submit': (params) => {
       seen.push(params)
@@ -62,6 +63,24 @@ async function host(t: TestContext, table: Handlers = handlers()): Promise<strin
     rmSync(home, { recursive: true, force: true })
   })
   return path
+}
+
+/** One raw line on a connection of its own, and the reply to it. */
+function send(path: string, line: string): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const socket = connect(path)
+    let text = ''
+    socket.setEncoding('utf8')
+    socket.on('data', (chunk: string) => {
+      text += chunk
+      if (!text.includes('\n')) return
+      socket.destroy()
+      resolve(JSON.parse(text))
+    })
+    socket.on('error', reject)
+    socket.on('close', () => reject(new Error(`the connection closed with no reply to ${line}`)))
+    socket.write(`${line}\n`)
+  })
 }
 
 const code = (expected: string) => (error: unknown) => error instanceof ApiError && error.code === expected
@@ -120,6 +139,43 @@ test('parameters that do not fit the contract never reach the handler', async (t
   const bounds = ['2026-12-01', '2026-12-01T00:00:00Z', '2026-12-01T08:30:00+07:00', '2026-12-01T00:00:00.000Z']
   for (const bound of bounds) for (const key of ['since', 'until']) await call(path, 'work.report', { [key]: bound })
   assert.deepEqual(seen, bounds.flatMap((bound) => [{ since: bound }, { until: bound }]))
+
+  // A line that is JSON but no request object is an invalid request, and the Host goes on serving.
+  for (const line of ['null', '5', '"host.status"', '[]']) {
+    assert.deepEqual(await send(path, line), { jsonrpc: '2.0', id: null, error: { code: -32600, message: 'a request needs an id and a method' } }, line)
+  }
+  await call(path, 'host.status', {})
+})
+
+test('an unexpected error while a request is answered is written to stderr, closes only that connection and leaves the Host serving', async (t) => {
+  const home = mkdtempSync(join(tmpdir(), 'system-api-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const path = socketPath(home)
+  let entered!: () => void
+  let release!: () => void
+  const started = new Promise<void>((resolve) => { entered = resolve })
+  const held = new Promise<void>((resolve) => { release = resolve })
+  const served = await serve(path, async (name) => {
+    // The message cannot be read, so building the error reply fails too.
+    if (name === 'work.list') throw { get message(): string { throw new Error('the reply cannot be built') } }
+    if (name === 'work.wait') {
+      entered()
+      await held
+    }
+    return 'served'
+  })
+  t.after(() => served.close())
+  const other = request(path, 'work.wait', {})
+  await started
+  const written: string[] = []
+  const stderr = t.mock.method(process.stderr, 'write', (chunk: string) => { written.push(chunk); return true })
+  await assert.rejects(request(path, 'work.list', { secret: 'not-for-the-log' }), code('not_connected'))
+  stderr.mock.restore()
+  assert.match(written.join(''), /the reply cannot be built/)
+  assert.doesNotMatch(written.join(''), /not-for-the-log/)
+  release()
+  assert.equal(await other, 'served')
+  assert.equal(await request(path, 'host.status', {}), 'served')
 })
 
 test('an error keeps its code across the socket: unknown operation, not found, and a handler that throws', async (t) => {
@@ -127,6 +183,10 @@ test('an error keeps its code across the socket: unknown operation, not found, a
   await assert.rejects(request(path, 'work.destroy', {}), code('unknown_operation'))
   await assert.rejects(call(path, 'work.show', { work: 'work:2' }), (error: unknown) => code('not_found')(error) && /no Work work:2/.test((error as Error).message))
   await assert.rejects(call(path, 'artifact.read', { artifact: 'sha256:x' }), (error: unknown) => code('internal')(error) && /on fire/.test((error as Error).message))
+  for (const thrown of [null, undefined]) {
+    const nothing = await host(t, { ...handlers(), 'work.list': () => { throw thrown } })
+    await assert.rejects(call(nothing, 'work.list', {}), (error: unknown) => code('internal')(error) && (error as Error).message === `the request failed with ${thrown}`, String(thrown))
+  }
 })
 
 test('a result that does not fit the contract is an internal error, not a reply', async (t) => {
@@ -224,29 +284,45 @@ test('a Host home too long for a Unix socket is refused, and a regular file at t
 
 test('every operation has a summary and object parameters, so a tool and a command can be generated from it', () => {
   assert.equal(operations['work.submit'].params.shape.task.description, 'Task fields declared by the Workflow.')
-  assert.deepEqual(operationNames, ['host.status', 'work.submit', 'work.show', 'work.wait', 'work.publish', 'work.list', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
+  assert.deepEqual(operationNames, ['status', 'host.status', 'work.submit', 'work.show', 'work.wait', 'work.publish', 'work.list', 'work.report', 'worker.list', 'account.list', 'artifact.read'])
   for (const name of operationNames) {
     assert.ok(operations[name].summary.length > 20, name)
     assert.equal(operations[name].params.def.type, 'object', name)
   }
 })
 
-test('a disconnected caller releases its in-flight handler', { timeout: 5000 }, async t => {
+test('a disconnected caller and a stop each release the handler in flight, and the stop does not wait out its grace', { timeout: 300_000 }, async t => {
   const home = mkdtempSync(join(tmpdir(), 'system-api-'))
   t.after(() => rmSync(home, { recursive: true, force: true }))
   let released!: () => void
-  const gone = new Promise<void>(resolve => { released = resolve })
   let entered!: () => void
-  const started = new Promise<void>(resolve => { entered = resolve })
   const served = await serve(socketPath(home), async (_name, _params, signal) => {
     entered()
     await new Promise<void>(resolve => signal.addEventListener('abort', () => { released(); resolve() }, { once: true }))
     return null
   })
   t.after(() => served.close())
-  const socket = connect(socketPath(home))
-  socket.write(JSON.stringify({ id: 1, method: 'work.wait', params: { work: 'w-1' } }) + '\n')
-  await started
+  /** A caller whose handler runs, and the moment that handler is released. */
+  const waiting = async () => {
+    const gone = new Promise<void>(resolve => { released = resolve })
+    const started = new Promise<void>(resolve => { entered = resolve })
+    const socket = connect(socketPath(home))
+    t.after(() => socket.destroy())
+    socket.write(JSON.stringify({ id: 1, method: 'work.wait', params: { work: 'w-1' } }) + '\n')
+    await started
+    return { socket, gone }
+  }
+  const { socket, gone } = await waiting()
   socket.destroy()
-  assert.equal(await Promise.race([gone.then(() => true), new Promise(resolve => setTimeout(() => resolve(false), 500))]), true, 'disconnect aborts the handler promptly')
+  // The disconnect aborts the handler. Nothing else does before the server closes, so without it this waits until the test times out.
+  await gone
+
+  const held = await waiting()
+  // The handler answers in the turn that aborts it, so no timer of the stop can come first, however slow the machine is.
+  const fired: unknown[] = []
+  const set = globalThis.setTimeout
+  t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number) => set(() => { fired.push(ms); act() }, ms)) as typeof setTimeout)
+  await served.close()
+  await held.gone
+  assert.deepEqual(fired, [], 'the stop ended with its last request, not with a timer')
 })

@@ -30,11 +30,10 @@ the transport, durable recovery and execution isolation independently. A working
 MCP session does not qualify a managed Host or a candidate Check.
 
 When using the [Development Profile](../architecture/component-boundaries.md#profile-and-the-development-phase),
-keep both the Worker and candidate Check in an approved, non-sensitive workspace
-with enforced containment. A CLI write restriction does not hide readable
-secrets. Exclude Host and operator credentials, unrelated homes and protected
-write access. If the required boundary is not available, use an approved isolated
-fixture or do not run the Work.
+run Work only in approved workspaces that hold nothing sensitive: Workers and
+candidate Checks run without a sandbox, with the operator's own access
+([ADR-0009](../decisions/ADR-0009-development-phase.md)). Prove isolation on the
+target environment before sensitive Work.
 
 ## Admit execution resources
 

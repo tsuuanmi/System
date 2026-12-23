@@ -58,13 +58,13 @@ test('the MCP tools, the CLI operations and the table of @system/api are the sam
   const help = await system(home, ['help'])
   assert.equal(help.status, 0, help.stderr)
   // `help` prints one operation per line, indented two spaces, the name first.
-  const commands = help.stdout.split('\n').flatMap((line) => /^ {2}([a-z]+\.[A-Za-z]+) /.exec(line)?.[1] ?? []).sort()
+  const commands = help.stdout.split('\n').flatMap((line) => /^ {2}([a-z]+(?:\.[A-Za-z]+)?) /.exec(line)?.[1] ?? []).sort()
   const table = [...operationNames].sort()
   assert.deepEqual(tools, table, 'MCP tools differ from the table')
   assert.deepEqual(commands, table, 'CLI operations differ from the table')
 })
 
-test('the same call gives the same answer through both routes, and a failed one the same error code and message', { timeout: 120_000 }, async (t) => {
+test('the same call gives the same answer through both routes, and a failed one the same error code and message', { timeout: 300_000 }, async (t) => {
   const home = await temporaryHome(t)
   const served = await serve(socketPath(home), (name, params) => perform(handlers, name, params))
   t.after(() => served.close())

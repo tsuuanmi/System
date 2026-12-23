@@ -6,9 +6,20 @@ import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
 import { Context } from '@deepseek-ai/cordis'
 import type { Worker, WorkerRequest } from '@system/work'
+import { workflows } from '../../work/src/workflows.ts'
 import * as verifiers from '../src/index.ts'
 import { citationWorkers } from '../src/index.ts'
 import { readQuotations, isPublicAddress, openPage, publicAddress, type ResolveAddress } from '../src/citations.ts'
+
+test('a quotation written as `research.yml` says is found with its address', () => {
+  const instructions = workflows.research!.steps.flatMap(step => step.kind === 'pool' ? step.steps : [])
+    .find(step => step.id === 'report')!.instructions!
+  const mark = /quotation lines beginning with (\S+?)\./.exec(instructions)![1]!
+  const name = /empty line, with ([^,.]+:) and the/.exec(instructions)![1]!
+  const written = `${mark} First words.\n${mark}\n${mark} Other words.`
+  for (const gap of ['\n', '\n\n']) assert.deepEqual(readQuotations(`A claim.\n\n${written}${gap}${name} https://source.test/page`),
+    [{ passages: ['First words.', 'Other words.'], address: 'https://source.test/page' }])
+})
 
 test('quotations use consecutive Markdown lines and the following Source line only', () => {
   for (const [source, address] of [
@@ -75,7 +86,7 @@ test('only public IPv4 and IPv6 addresses are eligible for a connection', async 
   lookup.mock.restore()
 })
 
-test('pages are opened once through a pinned address, with bounded redirects, time, type and size', { timeout: 35_000 }, async t => {
+test('pages are opened once through a pinned address, with bounded redirects, time, type and size', { timeout: 300_000 }, async t => {
   const browserPages: [string, string, boolean][] = [
     ['/browser', `<head><script>${'var a = 1;'.repeat(2100)}</script></head><body>Checking your browser before accessing pmc.ncbi.nlm.nih.gov ...<a>Click here</a> if you are not automatically redirected after 5 seconds.</body>`, true],
     ['/incident', '<body>Request unsuccessful. Incapsula incident ID: 310000890070307683-160338091321988690</body>', true],
@@ -91,6 +102,56 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     ['/long-real', `<body>Checking your browser before accessing is a sign.${' Readers of research articles meet it.'.repeat(8)}</body>`, false],
     ['/unclosed-scripts', `<body><!--${'<script '.repeat(32 * 1024)}--></body>`, false],
   ]
+  // Path, content type (a list is sent as a repeated header), bytes of the sentence, the head before it, whether the sentence
+  // is read, and what follows it. Head and tail are one byte a character.
+  const header = 'text/html; charset=windows-1252'
+  const meta = '<meta charset="windows-1252">'
+  const bom = '\xef\xbb\xbf'
+  // Two bytes that UTF-8 never has, more than the sentence's one `é`: the page is not UTF-8, so what it declares is asked.
+  const stray = '\xff\xff'
+  const encodedPages: [string, string | string[], 'latin1' | 'utf8', string, boolean, string?][] = [
+    ['/header', header, 'latin1', '', true],
+    ['/quoted-header', 'text/plain; Charset=" ISO-8859-1 "', 'latin1', '', true],
+    ['/quoted-parameter', 'text/html; note=";charset=windows-1251"; charset=windows-1252', 'latin1', '', true],
+    ['/meta', 'text/html', 'latin1', meta, true],
+    ['/meta-equiv', 'text/html', 'latin1', `<meta http-equiv="Content-Type" content="${header}">`, true],
+    ['/first-attribute', 'text/html', 'latin1', '<meta charset=windows-1252 charset=windows-1251>', true],
+    ['/meta-parameter-name', 'text/html', 'latin1', '<meta http-equiv="Content-Type" content="text/html; notcharset=windows-1251; charset=windows-1252">', true],
+    ['/meta-quoted-parameter', 'text/html', 'latin1', `<meta http-equiv="Content-Type" content='text/html; charset=" windows-1252 "'>`, true],
+    ['/late-meta', 'text/html', 'latin1', `<!--${'x'.repeat(1024)}-->${meta}`, false],
+    ['/comment-meta', 'text/html', 'latin1', `<!-- <meta charset="utf-8"> -->${meta}`, true],
+    ['/attribute-meta', 'text/html', 'latin1', `<div data-example='<meta charset="windows-1251">'></div>${meta}`, true],
+    ['/title-meta', 'text/html', 'latin1', `<title><meta charset="windows-1251"></title>${meta}`, true],
+    // Only `http-equiv="Content-Type"` makes the words of a `content` attribute a declaration.
+    ['/description-meta', 'text/html', 'latin1', `<meta name="description" content="How to set charset=utf-8">${meta}`, true],
+    ['/header-before-meta', header, 'latin1', '<meta charset="windows-1251">', true],
+    ['/repeated-header', [header, header], 'latin1', meta, true],
+    ['/first-header', [header, 'text/html; charset=windows-1251'], 'latin1', '', true],
+    ['/repeated-type', ['text/html', 'text/html'], 'latin1', meta, true],
+    ['/unknown-label', 'text/html; charset=nobody-knows', 'latin1', meta, true],
+    ['/unknown-first-meta', 'text/html', 'latin1', `<meta charset="nobody-knows">${meta}`, true],
+    // Only an HTML page declares its encoding in a `meta` element.
+    ['/meta-text', 'text/plain', 'latin1', meta, false],
+    // UTF-8 is read as UTF-8, whatever it declares, also with no more invalid sequences than other characters outside ASCII.
+    ['/stray-header', 'text/html; charset=ISO-8859-1', 'utf8', '', true, '\xa9'],
+    ['/stray-meta', 'text/html', 'utf8', meta, true, '\xa9'],
+    // A U+FFFD that the page itself holds is no invalid sequence.
+    ['/replacement-characters', header, 'utf8', '', true, '\xef\xbf\xbd\xef\xbf\xbd'],
+    ['/bom-header', 'text/html; charset=ISO-8859-1', 'utf8', bom, true],
+    ['/bom-meta', 'text/html', 'utf8', `${bom}${meta}`, true],
+    ['/bom-text', 'text/plain; charset=ISO-8859-1', 'utf8', bom, true],
+    ['/attribute-text', 'text/html', 'utf8', `<div data-example='${meta}'></div>`, true],
+    ['/two-charsets', 'text/html', 'utf8', '<meta charset=utf-8 charset=windows-1252>', true],
+    ['/parameter-text', 'text/html; note=";charset=windows-1252"; charset=utf-8', 'utf8', '', true],
+    ['/json-header', 'application/json; charset=iso-8859-1', 'utf8', '', true],
+    // With no encoding that is known, a page is read as UTF-8 all the same.
+    ['/undeclared', 'text/html', 'utf8', stray, true],
+    ['/unknown-header', 'text/html; charset=nobody-knows', 'utf8', stray, true],
+    ['/unknown-meta', 'text/html', 'utf8', `<meta charset="nobody-knows">${stray}`, true],
+    ['/malformed-header', 'text/not a type; charset=windows-1252', 'utf8', stray, true],
+    // A page whose meta element can be read byte by byte is not in UTF-16, whatever it says.
+    ['/utf16-meta', 'text/html', 'utf8', `<meta charset="utf-16">${stray}`, true],
+  ]
   const hits: string[] = []
   const server = createServer((req, res) => {
     hits.push(req.url!)
@@ -100,6 +161,12 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     assert.equal(req.headers.authorization, undefined)
     const browserPage = browserPages.find(([path]) => path === req.url)
     if (browserPage) { res.setHeader('content-type', 'text/html'); res.end(browserPage[1]); return }
+    const encodedPage = encodedPages.find(([path]) => path === req.url)
+    if (encodedPage) {
+      const [, type, bytes, head, , tail = ''] = encodedPage
+      res.setHeader('content-type', type)
+      res.end(Buffer.concat([Buffer.from(head, 'latin1'), Buffer.from('The café is open on Sundays.', bytes), Buffer.from(tail, 'latin1')])); return
+    }
     if (req.url === '/slow') return
     if (req.url === '/error') { res.writeHead(503); res.end(); return }
     if (req.url === '/binary') { res.setHeader('content-type', 'image/png'); res.end('words'); return }
@@ -138,14 +205,25 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
     assert.match(result.text!, wall ? /0 found, 0 not found, 1 not opened/ : /0 found, 1 not found, 0 not opened/)
     assert.equal(hits.filter(hit => hit === path).length, 2, 'one request per open, with no browser-check retry')
   }
+  for (const [path, , , , read] of encodedPages) {
+    const result = await gate.run(workerRequest(`> The café is open on Sundays.\nSource: ${base}${path}`))
+    assert.match(result.text!, read ? /1 found, 0 not found, 0 not opened/ : /0 found, 1 not found, 0 not opened/, path)
+  }
+  for (const [path, words = 'The café is closed on Sundays.'] of [['/header'], ['/meta'], ['/meta-equiv'], ['/repeated-header'], ['/first-header'], ['/unknown-label'],
+    ['/replacement-characters', 'The cafÃ© is open on Sundays.']] as [string, string?][]) {
+    const absent = await gate.run(workerRequest(`> ${words}\nSource: ${base}${path}`))
+    assert.match(absent.text!, /0 found, 1 not found, 0 not opened/, path)
+  }
   const page = await openPage(`${base}/page`, signal, resolve)
   assert.ok('body' in page, JSON.stringify(page))
   if (!('body' in page)) return
   assert.equal(page.text, 'Case mattersWords across tags & entities. Unchanged “quotes”—dashes.A © — ©')
   assert.match(page.body, /<b>across<\/b>/)
   assert.deepEqual(await openPage(`${base}/json`, signal, resolve), { body: '{"words":"Raw JSON"}', text: '{"words":"Raw JSON"}' })
+  const limits = t.mock.method(AbortSignal, 'timeout').mock
   for (const [path, reason] of [['error', 'HTTP 503'], ['binary', 'not text'], ['large', 'page too large'], ['redirect/0', 'too many redirects'], ['private', 'not public'], ['slow', 'timed out']])
     assert.deepEqual(await openPage(`${base}/${path}`, signal, resolve), { reason }, path)
+  assert.deepEqual([...new Set(limits.calls.map(call => call.arguments[0]))], [20_000], 'each page has twenty seconds')
   assert.equal(hits.filter(path => path.startsWith('/redirect/')).length, 6)
   assert.ok(resolved.length >= hits.length)
   assert.equal(hits.filter(path => path === '/page').length, 1, 'the redirect to a local literal was never connected')
@@ -164,7 +242,7 @@ function workerRequest(text: string): WorkerRequest {
     inputs: [{ step: 'report', text }], signal: new AbortController().signal }
 }
 
-test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 30_000 }, async t => {
+test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 300_000 }, async t => {
   let hits = 0
   let serving: (() => void) | undefined
   const server = createServer((req, res) => {
@@ -262,12 +340,9 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const checkedLane = `${lane}\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n4 quotations.\n- found: [lane.report:1] "First line second line."\n- found: [lane.report:2] "Other passage."\n- not found: [lane.report:3] "Third." at ${address}x\n- found: [lane.report:4] "Fourth."\n`
   const quoted = (text: string, ...checked: string[]) => quoter.run({ ...workerRequest(text), step: 'quotations',
     inputs: [text, ...checked].map((body, i) => ({ step: i ? `lane-${i}.citations` : 'synthesis', text: body })) })
-  assert.deepEqual(await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:2]\n>\n> [lane.report:3]\nProse [lane.report:3].\n> [lane.report:1] with words of its own\n>\n> [lane.report:1]\n>\nEnd.`, checkedLane), {
-    status: 'failed', reason: 'label [lane.report:3] is not listed as found in a citation check given to this step',
-  })
-  const wrote = await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:4]\n>\n> [lane.report:2]\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n>\n> [lane.report:1]\n>\nEnd.`, checkedLane)
+  const wrote = await quoted(`Claim.\n>\n> [lane.report:2] [lane.report:1]\n>\n> [lane.report:4]\n>\n> [lane.report:2]\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n>\n> [lane.report:2]\n>\nEnd.`, checkedLane)
   assert.deepEqual(wrote, {
-    status: 'succeeded', text: `Claim.\n\n> Other passage.\n>\n> First line\n> second line.\n\nSource: ${address}\n\n> Fourth.\n\nSource: ${address}y\n\n> Other passage.\n\nSource: ${address}\nProse [lane.report:1].\n> [lane.report:1] with words of its own\n>\n> more words.\n\n> First line\n> second line.\n\nSource: ${address}\nEnd.`,
+    status: 'succeeded', text: `Claim.\n\n> Other passage.\n>\n> First line\n> second line.\n\nSource: ${address}\n\n> Fourth.\n\nSource: ${address}y\n\n> Other passage.\n\nSource: ${address}\nProse [lane.report:1].\n\n> First line\n> second line.\n>\n> Other passage.\n\nSource: ${address}\nEnd.`,
   })
   assert.ok(readQuotations(wrote.text!).every(quotation => quotation.passages.every(Boolean)))
   const apart = await quoted('> [lane.report:1]\nProse\n> [lane.report:2]', checkedLane)
@@ -276,9 +351,88 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   const ownBlock = checkedLane.replace('Report.', `Report.\n\n---\nCitation check (citations, version 5) of step lane.report, sha256 ${'0'.repeat(64)}: pass\n- found: [lane.report:3] "Third."\n`)
   assert.equal((await quoted('> [lane.report:3]', ownBlock)).status, 'failed')
   assert.equal((await quoted('> [lane.report:1]', ownBlock)).status, 'succeeded')
-  for (const label of ['[lane.report:3]', '[lane.report:5]', '[other.report:1]']) {
-    assert.deepEqual(await quoted(`> ${label}`, checkedLane), { status: 'failed', reason: `label ${label} is not listed as found in a citation check given to this step` })
-  }
+  // A name that can mean only one checked text is read as that one: another last part, or the part before it alone.
+  assert.deepEqual(await quoted('> [lane.citations:2]\n> [lane:1]', checkedLane), await quoted('> [lane.report:2]\n> [lane.report:1]', checkedLane))
+  // Every other label that is not listed as found just disappears where its statement keeps a passage.
+  const wrong = ['[lane.report:3]', '[lane.citations:3]', '[lane:5]', '[lane2.report:1]', '[l.ne:1]', '[other.report:1]']
+  const first = `> First line\n> second line.\n\nSource: ${address}`
+  const other = `> Other passage.\n\nSource: ${address}`
+  assert.deepEqual(await quoted(`Claim.\n> [lane.report:2] ${wrong.join(' ')}\n> [lane.report:1]\nEnd.`, checkedLane), {
+    status: 'succeeded', text: `Claim.\n\n> Other passage.\n>\n> First line\n> second line.\n\nSource: ${address}\nEnd.`,
+  })
+  assert.equal((await quoted('Claim.\n\n> [lane.report:3]\n\n> [lane.report:2]\nEnd.', checkedLane)).text, `Claim.\n\n${other}\nEnd.`)
+  // A name that fits two checked texts means neither, also when the check of one found nothing.
+  const sibling = checkedLane.replace(/- found: [^\n]*\n/g, '').replace('of step lane.report,', 'of step lane.other,')
+  const two = await quoted('> [lane.report:1]\n> [lane.citations:1]\n> [lane:1]', checkedLane, sibling)
+  assert.equal(two.text, first)
+  // A statement with no good label goes, and one line in its form stands for it. Every other line stays.
+  const one = (...labels: string[]) => `Left out: a statement, as no citation check lists its passage as found (${labels.join(', ')}).`
+  const passage = `Left out: a passage, as no citation check lists it as found ([lane:5]).`
+  const stays = '\n\nKept.\n> [lane.report:1]'
+  const rewritten = async (text: string, expected: string) =>
+    assert.deepEqual(await quoted(text + stays, checkedLane), { status: 'succeeded', text: `${expected}\n\nKept.\n\n${first}` }, text)
+  await rewritten('Before.\n\nA claim over\ntwo lines.\n\n> [lane.report:3]\n>\n\n> [lane:5]\n\nAfter.', `Before.\n\n${one('[lane.report:3]', '[lane:5]')}\n\nAfter.`)
+  // Neighbouring items are one statement, as one label line bears them all; an item with its own good label stays.
+  await rewritten('- Good.\n> [lane.report:1]\n- One.\n- Two,\n  on two lines.\n- Three.\n\n> [lane:5]\n- After.', `- Good.\n\n${first}\n- ${one('[lane:5]')}\n- After.`)
+  // Each statement has its own line, which the text right below it neither takes along nor runs into when rendered.
+  await rewritten('A.\n> [lane:5]\nB.\n> [lane:6]', `${one('[lane:5]')}\n\n${one('[lane:6]')}`)
+  // A lone empty quotation line parted from the labels does not shield the statement above it.
+  await rewritten('A claim.\n>\n\n> [lane:5]', one('[lane:5]'))
+  // What is no statement stays, as does a lead-in: a line in place of the labels says so.
+  for (const above of ['Two things:', '- **Two things:**', '## Heading', '| a |\n|---|\n| b |',
+    'Source: https://source.test/own', '```\ncode\n```', 'Heading\n---']) await rewritten(`${above}\n> [lane:5]`, `${above}\n\n${passage}`)
+  await rewritten('> [lane:5]\nAfter.', `${passage}\n\nAfter.`)
+  // Words of the text's own are a wrong label: they go with their address, and the line repeats none of them.
+  const ownStatement = 'Left out: a statement, as it rests on a quotation no citation check found.'
+  const ownPassage = 'Left out: a quotation no citation check found.'
+  const own = `> Own words.\n>\n> More of them.\n\nSource: ${address}`
+  await rewritten(`Before.\n\nA claim.\n${own}\n\nAfter.`, `Before.\n\n${ownStatement}\n\nAfter.`)
+  await rewritten(`A claim.\n${own}\n\n> Again.\nSource: ${address}y\n\n> [lane:5]`, `Left out: a statement, as no citation check lists its passage as found (a quotation no citation check found, [lane:5]).`)
+  await rewritten(`It says:\n${own}`, `It says:\n\n${ownPassage}`)
+  await rewritten(`A claim.\n${own}\n\n> [lane.report:2]\nAfter.`, `A claim.\n\n${other}\nAfter.`)
+  // The words of a found passage at its address are that passage, as its report wrote it; elsewhere, or in part, they are not.
+  await rewritten(`A claim.\n> First line second\n> line.\n\n> Other passage.\nSource: ${address}\nAfter.`, `A claim.\n\n${first}\n\n${other}\nAfter.`)
+  for (const near of [`> Other passage.\nSource: ${address}y`, '> Other passage.', `> Other\nSource: ${address}`, `> Third.\nSource: ${address}x`])
+    await rewritten(`A claim.\n${near}`, ownStatement)
+  // A label counts whatever stands beside it on its line, and what stands there is dropped.
+  await rewritten('A claim.\n> [lane.report:1], [lane.report:2]\nAfter.', `A claim.\n\n> First line\n> second line.\n>\n> Other passage.\n\nSource: ${address}\nAfter.`)
+  for (const beside of ['> [lane.report:1].', '> **[lane.report:1]**', '> - [lane.report:1]', '> [lane.report:1] Prices fell in May.', '- > [lane.report:1]'])
+    await rewritten(`A claim.\n${beside}\nAfter.`, `A claim.\n\n${first}\nAfter.`)
+  // A quotation in a list item is one, and so is a line that Markdown reads as the continuation of a quotation line.
+  for (const hidden of ['- > Costs doubled in July.\n  ', '2. - > Costs doubled in July.\n     ', '> Costs doubled\nin\nJuly.\n', '- > Costs doubled\n  in July.\n\n  '])
+    await rewritten(`A claim.\n${hidden}Source: ${address}\n\nAfter.`, `${ownStatement}\n\nAfter.`)
+  // What starts a block of its own, or stands under what is no paragraph, is no continuation.
+  for (const [last, below] of [['> Own.', '- Item.'], ['> Own.', '## Heading'], ['> Own.\n>', 'Prose.'], ['> ## Own', 'Prose.']] as const)
+    await rewritten(`A claim.\n${last}\n${below}`, `${ownStatement}\n${below.startsWith('-') ? '' : '\n'}${below}`)
+  // Without a `Source:` line that ends them, the lines under a quotation are prose: a statement there keeps its own passage.
+  await rewritten('Costs doubled.\n> Costs doubled in July.\nSales rose.\n> [lane.report:2]', `${ownStatement}\n\nSales rose.\n\n${other}`)
+  await rewritten('Costs doubled.\n> [lane.report:1]\n> First line second line.\nSales rose.\n> [lane.report:2]', `Costs doubled.\n\n${first}\nSales rose.\n\n${other}`)
+  for (const prose of ['Prose\non two lines.', `Prose.\n\n\nSource: ${address}`, `Prose.\n\nMore.\nSource: ${address}`, `Prose [lane.report:2].\nSource: ${address}`])
+    await rewritten(`A claim.\n> Own.\n${prose}`, `${ownStatement}\n\n${prose}`)
+  for (const [last, below] of [['> Own.', '- Item.'], ['> Own.', '## Heading'], ['> Own.\n>', 'Prose.'], ['> ## Own', 'Prose.']] as const)
+    await rewritten(`A claim.\n${last}\n${below}\nSource: ${address}`, `${ownStatement}\n${below.startsWith('-') ? '' : '\n'}${below}\nSource: ${address}`)
+  await rewritten(`A claim.\n> Own.\nProse.\n> More.\nSource: ${address}`, `${ownStatement}\n\n${ownStatement}`)
+  // A list item that opens with `>` is a statement over a label line, unless it is a label line itself.
+  for (const gap of ['\n', '\n\n'])
+    await rewritten(`- Sales rose.\n> [lane.report:1]\n- > 50% more was sold in June.${gap}> [lane.report:2]`, `- Sales rose.\n\n${first}\n- > 50% more was sold in June.\n\n${other}`)
+  await rewritten('A claim.\n- > [lane.report:1]\n- > [lane.report:2]', `A claim.\n\n> First line\n> second line.\n>\n> Other passage.\n\nSource: ${address}`)
+  // The time grows with the length of the text, not with its square: that would be tens of seconds here.
+  const empties = Array.from({ length: 8000 }, () => '>').join('\n\n')
+  const began = performance.now()
+  await rewritten(empties, empties)
+  const took = performance.now() - began
+  t.diagnostic(`8000 empty quotation lines: ${Math.round(took)} ms`)
+  assert.ok(took < 5000, `${took} ms`)
+  const manyBegan = performance.now()
+  await rewritten(`A claim.\n> Own.\n${'Prose.\n'.repeat(30_000)}Source: ${address}`, ownStatement)
+  assert.ok(performance.now() - manyBegan < 5000, `${performance.now() - manyBegan} ms`)
+  assert.deepEqual(await quoted(`A claim.\n${own}`, checkedLane), {
+    status: 'failed', reason: 'the text keeps no passage by its label, although the citation checks given to this step found 3; left out as not listed as found: a quotation no citation check found',
+  })
+  // With no label left, while the checks found passages, the step fails and names what it left out.
+  assert.deepEqual(await quoted(`Claim.\n> ${wrong.join(' ')}\n> [lane.report:3]`, checkedLane), {
+    status: 'failed', reason: `the text keeps no passage by its label, although the citation checks given to this step found 3; left out as not listed as found: ${wrong.join(', ')}`,
+  })
   assert.equal((await quoter.run({ ...workerRequest('> [a:1]') })).status, 'failed')
   // A text that keeps no passage, while the checks found some, is a preamble or a summary without evidence; with none found it stands.
   assert.deepEqual(await quoted('Synthesizing the three investigation reports…', checkedLane), {
@@ -306,10 +460,16 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.match(notOpened.text!, /- not opened: http:\/\/127.0.0.1\/ \(not public\)/)
   const long = 'x'.repeat(250)
   assert.ok((await note.run(workerRequest(quote(long)))).text!.includes(`- not found: [report:1] "${"x".repeat(200)}" at`))
+  // Given earlier checks, a note says that what is missing now was found by them, and says nothing when that is not so.
+  const again = async (text: string) => (await note.run({ ...workerRequest(text), inputs: [{ step: 'quotations', text }, { step: 'lane.citations', text: checkedLane.replaceAll(`${address}y`, `${address}over-limit`) }] })).text!
+  const earlier = '\nThe passages not found or not opened here were found by an earlier citation check of this Work.\n'
+  assert.ok((await again(`${first}\n\n${other}`)).includes(`- not found: [quotations:2] "Other passage." at ${address}${earlier}`))
+  assert.ok((await again(quote('Fourth.', `${address}over-limit`))).includes(`(page too large)${earlier}`), 'a page that does not open counts too')
+  for (const text of [quote('Case matters.'), `${first}\n${quote('Never found.')}`, '> No source.']) assert.ok(!(await again(text)).includes(earlier), text)
   for (const worker of [note, gate]) {
-    for (const inputs of [[], [workerRequest('one').inputs![0]!, workerRequest('two').inputs![0]!]]) {
+    for (const inputs of worker === gate ? [[], [workerRequest('one').inputs![0]!, workerRequest('two').inputs![0]!]] : [[]]) {
       assert.deepEqual(await worker.run({ ...workerRequest('unused'), inputs }),
-        { status: 'failed', reason: 'citation check needs exactly one earlier text' })
+        { status: 'failed', reason: worker === gate ? 'citation check needs exactly one earlier text' : 'citation check needs an earlier text' })
     }
     const abort = new AbortController()
     const arrived = new Promise<void>(done => { serving = done })

@@ -1,7 +1,7 @@
 /** The kimi-website Profile row: one text Worker per explicitly listed website Account. */
 import { Agent } from 'undici'
 import { z } from 'zod'
-import { WebsiteError, serverFault } from '../../errors.ts'
+import { WebsiteError, guardAccount, noAnswer, outOfQuota, saysTooLong, serverFault, signedOut, tooLong } from '../../errors.ts'
 import { websiteRow, type Kept } from '../../row.ts'
 import { KimiStream, answerText, emptyKimiAnswer, envelope, unavailableFor } from './protocol.ts'
 
@@ -16,8 +16,6 @@ const transport = { dispatcher: new Agent({ maxHeaderSize: 128 * 1024 }) }
 const EFFORTS = ['none', 'low', 'high', 'max']
 const mode = z.string().regex(new RegExp(`^(?![a-z0-9.-]*agent)[a-z0-9][a-z0-9.-]*(:(${EFFORTS.join('|')}))?$`),
   `a mode is a Chat model ID, not an agent one, with an optional :effort (${EFFORTS.join(', ')})`)
-
-const signedOut = () => new WebsiteError('the Account is signed out; a person must sign in again', 'signed-out')
 
 const row = websiteRow({
   name, provider: 'Kimi', credential: 'tokenRef', reports: 'model',
@@ -47,16 +45,17 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
   const unary = async (url: string, body: unknown, signal: AbortSignal, token?: string) => {
     const response = await o.http(url, { ...transport, method: 'POST', body: JSON.stringify(body), signal, redirect: 'manual',
       headers: headers({ 'Content-Type': 'application/json', ...(token ? { Authorization: `Bearer ${token}` } : {}) }) })
+    await guardAccount(response)
     const raw = await response.text()
-    if (response.status === 401) throw signedOut()
     if (response.status !== 200) {
       let error: any
       try { error = JSON.parse(raw) } catch {}
       const unavailable = unavailableFor(String(error?.code ?? ''), String(error?.message ?? ''))
-      if (unavailable) throw unavailable === 'quota' ? new WebsiteError('the Account has reached a website usage limit', 'quota') : signedOut()
+      if (unavailable) throw unavailable === 'quota' ? outOfQuota() : signedOut()
       throw new WebsiteError(`the website returned HTTP ${response.status}`, serverFault(response.status))
     }
-    return JSON.parse(raw)
+    if (raw.trimStart().startsWith('<')) throw signedOut()
+    try { return JSON.parse(raw) } catch { throw noAnswer('the website returned HTTP 200 without JSON') }
   }
 
   // The stored refresh token lasts 90 days and stays valid after use; each turn gets a fresh access token.
@@ -80,12 +79,14 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
         options: { model, thinking: !!effort && effort !== 'none', ...(effort ? { reasoningEffort: `REASONING_EFFORT_${effort.toUpperCase()}` } : {}) },
       }),
     })
-    if (response.status === 401) throw signedOut()
+    await guardAccount(response)
     if (response.status !== 200 || !/connect\+json/i.test(response.headers.get('content-type') ?? '')) {
-      kept.raw += await response.text()
-      throw new WebsiteError(`the website refused the turn with HTTP ${response.status}`)
+      const raw = await response.text()
+      kept.raw += raw
+      if (response.status === 200) throw raw.trimStart().startsWith('<') ? signedOut() : noAnswer('the website returned no answer stream')
+      throw new WebsiteError(`the website refused the turn with HTTP ${response.status}`, serverFault(response.status))
     }
-    if (!response.body) throw new WebsiteError('the website returned no answer stream')
+    if (!response.body) throw noAnswer('the website returned no answer stream')
     const stream = new KimiStream(answer)
     const decoder = new TextDecoder()
     for await (const chunk of response.body) {
@@ -94,12 +95,16 @@ async function kimiTurn(o: { http: typeof fetch; credential: string; mode: strin
       Object.assign(kept, { conversation: answer.chatId, model: answer.model, text: answerText(answer) })
     }
     for (const error of answer.errors) {
+      if (saysTooLong(`${error.code} ${error.message}`)) throw tooLong()
       const unavailable = unavailableFor(error.code, error.message)
-      if (unavailable) throw unavailable === 'quota' ? new WebsiteError('the Account has reached a website usage limit', 'quota') : signedOut()
+      if (unavailable) throw unavailable === 'quota' ? outOfQuota() : signedOut()
     }
-    if (answer.errors.length) throw new WebsiteError(`the website reported an error on the turn: ${answer.errors.map(e => e.code).join(', ')}`)
-    if (!answer.completed) throw new WebsiteError('the answer stream ended before the turn completed; the request was not repeated')
-    if (!kept.text.trim()) throw new WebsiteError('the website completed the turn without text')
+    if (answer.errors.length) {
+      const reason = `the website reported an error on the turn: ${answer.errors.map(e => e.code).join(', ')}`
+      // Connect's codes for a request that is wrong in itself.
+      throw answer.errors.some(e => /^(invalid_argument|out_of_range|unimplemented)$/.test(e.code)) ? new WebsiteError(reason) : noAnswer(reason)
+    }
+    if (!answer.completed) throw noAnswer('the answer stream ended before the turn completed; the request was not repeated')
   } finally {
     // The website keeps every chat; the Worker removes the one it made, and only that one, whatever the outcome.
     if (answer.chatId) {

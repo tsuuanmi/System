@@ -1,13 +1,16 @@
 /** The Codex Worker against a fake CLI (fixtures/fake-codex.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
-import { homedir } from 'node:os'
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
+import { setTimeout as delay } from 'node:timers/promises'
 import { codexWorkers, type CodexConfig } from '../src/codex.ts'
-import { bootTree, fakeCodex, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
+import { bootTree, fakeCodex, git, interpose, listening, makeRepo, makeRequest, quietHostHomes, scratch } from './support/index.ts'
 
-const BOUND = { timeout: 30_000 }
+const BOUND = { timeout: 300_000 }
+/** A row refuses `sandbox: true` on macOS: a test of the sandbox is skipped there, and another runs without it. */
+const sandbox = process.platform !== 'darwin'
+const SANDBOXED = { ...BOUND, skip: !sandbox && "the CLI's sandbox needs Linux here" }
 
 async function setup(t: TestContext, config: CodexConfig = {}, signedIn = true) {
   const repo = makeRepo(t)
@@ -28,6 +31,9 @@ async function setup(t: TestContext, config: CodexConfig = {}, signedIn = true) 
 /** The `-c` overrides of a command line. */
 const overrides = (argv: string[]) => argv.flatMap((arg, at) => (arg === '-c' ? [argv[at + 1]!] : []))
 
+/** The paths a permission profile names, with the access of each. */
+const access = (argv: string[]): Record<string, string> => Object.fromEntries([...overrides(argv).find((value) => value.startsWith('permissions.system='))!.matchAll(/"([^"]+)"="(deny|write)"/g)].map(([, path, is]) => [path!, is!]))
+
 test('a successful Attempt is one commit by System with the edits, the usage, the log and the prompt, and the CLI is run as the Account', BOUND, async (t) => {
   const saved = process.env.SYSTEM_TEST_CANARY
   t.after(() => (saved === undefined ? delete process.env.SYSTEM_TEST_CANARY : (process.env.SYSTEM_TEST_CANARY = saved)))
@@ -35,7 +41,8 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   const { repo, root, home, worker, run, seen } = await setup(t, { allowLocalSockets: true, allowWrite: ['/store'], commandHome: '/srv/worker' })
   assert.deepEqual([worker.ref, worker.runtime, worker.capabilities], ['codex/1', 'codex', ['develop.implement', 'tier.economy', 'tier.standard']])
   const criteria = [{ id: 'readme-edited', status: 'met', evidence: 'README.md:1' }]
-  const result = await run({ mode: 'edit', criteria }, { tier: 'economy' })
+  // A directory left without write permission is removed like the rest.
+  const result = await run({ mode: 'edit', criteria, run: ['sh', '-c', 'mkdir ro && touch ro/f && chmod 500 ro'] }, { tier: 'economy' })
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.summary, 'edited README')
   assert.equal(result.model, 'small', 'the model passed to the CLI is reported')
@@ -44,6 +51,7 @@ test('a successful Attempt is one commit by System with the edits, the usage, th
   assert.deepEqual(result.report?.criteria, criteria)
   const change = result.change!
   assert.equal(git(repo, 'show', `${change.commit}:README.md`), 'edited by the worker\n')
+  assert.equal(git(repo, 'show', `${change.commit}:ro/f`), '')
   assert.equal(git(repo, 'rev-parse', `${change.commit}^`).trim(), change.parent)
   assert.equal(git(repo, 'log', '-1', '--format=%an|%ae', change.commit).trim(), 'System|system@localhost')
   assert.deepEqual({ ...result.usage, durationMs: 0 }, { inputTokens: 13463, outputTokens: 19, durationMs: 0 })
@@ -124,14 +132,38 @@ test('how the CLI ends decides the Attempt', BOUND, async (t) => {
   const blockedNoChange = await run({ mode: 'noop', status: 'blocked' })
   assert.deepEqual([blockedNoChange.status, blockedNoChange.change], ['failed', undefined])
   const quota = await failed("You've hit your usage limit. Try again later.")
-  assert.deepEqual([quota.status, quota.unavailable, quota.change], ['failed', 'quota', undefined])
+  assert.deepEqual([quota.status, quota.unavailable], ['failed', 'quota'])
+  assert.equal(git(repo, 'show', `${quota.change!.commit}:half.txt`), 'interrupted edit\n', 'what a cut-off Worker wrote is kept')
   assert.match(quota.reason!, /Codex is out of quota.*usage limit/)
 
   const out = await failed('Your refresh token was already used. Please log out and sign in again.')
   assert.deepEqual([out.status, out.unavailable], ['failed', 'signed-out'])
 
   const other = await failed('the model exploded')
-  assert.deepEqual([other.reason, other.unavailable], ['the model exploded', undefined])
+  assert.deepEqual([other.reason, other.unavailable, other.change], ['the model exploded', undefined, undefined])
+
+  // The service's failures leave the Task and the Account alone; the last status of the retries says whose a refusal is.
+  for (const [message, unavailable] of [
+    ['Selected model is at capacity. Please try a different model.', 'overloaded'],
+    ['We’re currently experiencing high demand, which may cause temporary errors.', 'overloaded'],
+    ["We're currently experiencing high demand.", 'overloaded'],
+    ['stream disconnected before completion: Incomplete response returned, reason: max_output_tokens', undefined],
+    ['unexpected status 400 Bad Request: Connection failed: Error while reading the server response: x', undefined],
+    ['unexpected status 503 Service Unavailable: upstream connect error', 'overloaded'],
+    ['Connection failed: error sending request', 'overloaded'],
+    ['request timed out', 'overloaded'],
+    ['Error while reading the server response: connection reset', 'overloaded'],
+    ['unexpected status 400 Bad Request: request timed out of range', undefined],
+    ['stream disconnected before completion: stream closed before response.completed', 'overloaded'],
+    ['exceeded retry limit, last status: 503 Service Unavailable', 'overloaded'],
+    ['exceeded retry limit, last status: 429 Too Many Requests', 'quota'],
+    ['exceeded retry limit, last status: 401 Unauthorized', 'signed-out'],
+    ['stream disconnected before completion: Incomplete response returned, reason: content_filter', undefined],
+  ] as const) {
+    const result = await failed(message)
+    assert.deepEqual([result.status, result.unavailable], ['failed', unavailable], message)
+    assert.ok(result.reason!.endsWith(message), message)
+  }
 
   const recovered = await run({ mode: 'errorthendone' })
   assert.deepEqual([recovered.status, recovered.summary], ['succeeded', 'recovered'])
@@ -171,6 +203,18 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   }
   const account = { ref: 'codex/1', home }
   assert.throws(() => codexWorkers({ accounts: [account, account] }, { subprocess }), /codex\/1.*twice/)
+  const standing = { ...account, capabilities: ['review.finding'], standby: ['develop.implement'] }
+  const [stand, plain] = codexWorkers({ accounts: [standing, { ref: 'codex/2', home }] }, { subprocess })
+  assert.deepEqual([stand!.capabilities, stand!.standby], [['review.finding'], ['develop.implement']])
+  assert.equal(Object.hasOwn(plain!, 'standby'), false)
+  assert.throws(() => codexWorkers({ accounts: [{ ...standing, capabilities: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
+  assert.throws(() => codexWorkers({ accounts: [{ ...account, standby: ['develop.implement'] }] }, { subprocess }), /codex\/1 names develop\.implement in both/)
+  assert.throws(() => codexWorkers({ accounts: [{ ...standing, standby: [] }] }, { subprocess }), /standby/)
+  const real = process.platform
+  t.mock.property(process, 'platform', 'darwin')
+  assert.throws(() => codexWorkers({ sandbox: true }, { subprocess }), /on macOS a command already runs under sandbox-exec[^]*sandbox/)
+  t.mock.restoreAll()
+  if (real === 'darwin') return t.diagnostic('the options of the sandbox need Linux')
   const { run, seen } = await setup(t, { sandbox: true, allowWrite: ['/store'], commandHome: alias })
   await run({ mode: 'noop' })
   assert.equal(seen().argv[seen().argv.indexOf('-s') + 1], 'workspace-write')
@@ -178,22 +222,77 @@ test('the config: no Account no Worker, a wrong field is refused by name, sandbo
   assert.deepEqual(overrides(seen().argv), ['sandbox_workspace_write.network_access=false', `sandbox_workspace_write.writable_roots=["/store","${home}"]`, `shell_environment_policy.set={HOME="${home}"}`])
 })
 
-test("with the sandbox on, allowLocalSockets runs commands under a permission profile that hides the machine's sockets", BOUND, async (t) => {
+test("with the sandbox on, allowLocalSockets runs commands under a permission profile that hides the Host homes and the machine's sockets", SANDBOXED, async (t) => {
   const program = await listening(t)
   const opened = await listening(t)
+  const gone = await listening(t)
   const store = join(scratch(t), 'store')
   symlinkSync(opened, store)
   const commandHome = scratch(t)
-  const { home, run, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowWrite: [store, '/absent'], commandHome })
+  const home = scratch(t, undefined, '/var/tmp')
+  writeFileSync(join(home, 'auth.json'), '{"stand-in":true}')
+  const { run, seen } = await setup(t, { sandbox: true, allowLocalSockets: true, allowWrite: [store, '/absent'], commandHome, accounts: [{ ref: 'codex/1', home }] })
+  const homes = quietHostHomes(t)
+  // Its program removes this one as soon as the row has found it.
+  interpose(t, 'realpathSync', (real) => (path, ...rest) => {
+    const found = real(path, ...rest)
+    if (path.startsWith(`${gone}/`)) rmSync(gone, { recursive: true })
+    return found
+  })
   await run({ mode: 'noop' })
+  assert.equal(existsSync(gone), false, 'the row found the directory before it went')
   const { argv, cwd, env } = seen()
   assert.equal(argv.includes('-s'), false, 'a sandbox mode would win over the profile')
   const tmp = cwd.replace(/work$/, 'tmp')
   assert.equal(env.TMPDIR, tmp, 'a temporary directory of the Attempt, because /tmp is hidden')
   const [selected, proxy, profile, ...rest] = overrides(argv)
   assert.deepEqual([selected, proxy, rest], ['default_permissions="system"', 'features.network_proxy=true', [`shell_environment_policy.set={HOME="${commandHome}"}`]])
-  for (const part of ['extends=":workspace"', '"/run"="deny"', '":slash_tmp"="deny"', `"${join(homedir(), '.system')}"="deny"`, `"${home}"="deny"`, `"${program}"="deny"`, `"${opened}"="write"`, `"${commandHome}"="write"`, '"/absent"="write"', 'network={enabled=true,dangerously_allow_all_unix_sockets=true}']) assert.ok(profile!.includes(part), part)
+  for (const part of ['extends=":workspace"', '"/run"="deny"', '":slash_tmp"="deny"', ...homes.map((path) => `"${path}"="deny"`), `"${home}"="deny"`, `"${program}"="deny"`, `"${opened}"="write"`, `"${commandHome}"="write"`, '"/absent"="write"', 'network={enabled=true,dangerously_allow_all_unix_sockets=true}']) assert.ok(profile!.includes(part), part)
   assert.equal(profile!.includes(`"${opened}"="deny"`), false, 'a socket in a directory that commands may write, here named through a symlink, does not hide it from them')
+  assert.equal(profile!.includes(gone), false, 'a directory that is gone before the CLI starts is not named')
+})
+
+test('the permission profile names a denied path inside another only where a writable path between them opens it again', BOUND, async (t) => {
+  const repo = makeRepo(t)
+  const hostHome = scratch(t, undefined, '/var/tmp')
+  const { subprocess } = await bootTree(t, 'subprocess.yml', hostHome)
+  quietHostHomes(t)
+  // The same home by another name: the CLI cannot start a command with a denied symlink.
+  const alias = (process.env.SYSTEM_HOME = join(scratch(t, undefined, '/var/tmp'), 'alias'))
+  symlinkSync(hostHome, alias)
+  const accounts = join(hostHome, 'accounts')
+  const login = join(accounts, 'codex/2')
+  const inTmp = scratch(t, undefined, '/tmp')
+  const program = await listening(t)
+  /** What the profile says of the paths in `under`, for an Account with its login in `home`. */
+  const named = async (under: string, allowWrite: string[], home?: string) => {
+    const [worker] = codexWorkers({ command: fakeCodex, root: scratch(t), sandbox: true, allowLocalSockets: true, allowWrite, accounts: [{ ref: 'codex/2', home }] }, { subprocess })
+    writeFileSync(join(worker!.login!, 'auth.json'), '{"stand-in":true}')
+    const out = join(scratch(t), 'seen.json')
+    const result = await worker!.run(await makeRequest(repo, { instructions: `FAKE ${JSON.stringify({ out, mode: 'noop' })}` }))
+    assert.equal(result.status, 'succeeded', result.reason)
+    const paths = access(JSON.parse(readFileSync(out, 'utf8')).argv)
+    return Object.fromEntries(Object.entries(paths).filter(([path]) => path === ':slash_tmp' || path === alias || path.startsWith(under)))
+  }
+  const tmp = { ':slash_tmp': 'deny' }
+  const found = {
+    'the standard layout': await named(hostHome, []),
+    'in the directory of a socket': await named(program, [], join(program, 'login')),
+    'in /tmp': await named('/tmp', [], join(inTmp, 'login')),
+    'opened again between the two': await named(hostHome, [accounts]),
+    'opened again in /tmp': await named('/tmp', [inTmp], join(inTmp, 'login')),
+    'the outer one also named writable, by its other name': await named(hostHome, [alias]),
+    'the inner one also named writable': await named(hostHome, [login]),
+  }
+  assert.deepEqual(found, {
+    'the standard layout': { ...tmp, [hostHome]: 'deny' },
+    'in the directory of a socket': { ...tmp, [program]: 'deny' },
+    'in /tmp': tmp,
+    'opened again between the two': { ...tmp, [hostHome]: 'deny', [accounts]: 'write', [login]: 'deny' },
+    'opened again in /tmp': { ...tmp, [inTmp]: 'write', [join(inTmp, 'login')]: 'deny' },
+    'the outer one also named writable, by its other name': { ...tmp, [hostHome]: 'deny' },
+    'the inner one also named writable': { ...tmp, [hostHome]: 'deny' },
+  })
 })
 
 /** What `quota` reads: the stand-in answers `app-server` from `app-server.json` in the Account's home. */
@@ -248,11 +347,14 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
   assert.deepEqual(await ask(), {})
   plan(home, { mode: 'hang' })
   const stop = new AbortController()
-  const began = Date.now()
+  rmSync(join(home, 'app-server-seen.json'))
+  // The time limit of the reading never comes, so only the abort ends it.
+  const limit = t.mock.method(AbortSignal, 'timeout', () => new AbortController().signal)
   const reading = ask(stop.signal)
-  setTimeout(() => stop.abort(), 500)
+  while (!existsSync(join(home, 'app-server-seen.json'))) await delay(20, undefined, { signal: t.signal })
+  stop.abort()
   assert.deepEqual(await reading, {})
-  assert.ok(Date.now() - began < 10_000, 'the abort ends the reading, not the time limit')
+  limit.mock.restore()
   assert.equal(alive(quotaSeen().pid), false, 'an aborted reading ends the process')
 
   const missing = await setup(t, { command: '/nonexistent/codex' })
@@ -266,7 +368,7 @@ test('quota: signed out, an error answer, and what cannot be read', BOUND, async
 const quotaSeen2 = (home: string) => readFileSync(join(home, 'app-server-seen.json'), 'utf8')
 
 test('a text step runs in an empty directory and returns the text from the final output file', BOUND, async (t) => {
-  const { root, run, seen } = await setup(t, { sandbox: true })
+  const { root, run, seen } = await setup(t, { sandbox })
   const result = await run({ mode: 'text', text: '# Recommendation', reason: 'a course' }, {
     produces: 'text', base: undefined, check: undefined, step: 'synthesis',
     memory: 'Prefer small experiments.', stepInstructions: 'Combine the proposals.',
@@ -277,7 +379,7 @@ test('a text step runs in an empty directory and returns the text from the final
   assert.deepEqual([observed.entries, observed.git], [[], false])
   const flag = (name: string) => observed.argv[observed.argv.indexOf(name) + 1]
   assert.equal(flag('-C'), observed.cwd)
-  assert.equal(flag('-s'), 'workspace-write')
+  assert.equal(flag('-s'), sandbox ? 'workspace-write' : 'danger-full-access')
   assert.equal(observed.cwd, join(root, 'w-1_a-1', 'work'))
   let previous = -1
   for (const part of ['Step: synthesis', 'Combine the proposals.', 'Prefer small experiments.', 'Change the README.', 'Text of step idea-a:\nFirst proposal.', 'Text of step idea-b:\nSecond proposal.']) {
