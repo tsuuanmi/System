@@ -17,6 +17,7 @@ Work reads or produces, and on [`git`](../git/README.md) for exact commits.
 | `src/publish.ts` | GitHub CLI lookup, draft publishing and repair comments, and the body made from Task and evidence. |
 | `src/record.ts` | The Work record: its events, `fold` (events to the view a client sees) and `nextMove` (events to what happens next). Both are pure. |
 | `src/report.ts` | `report`: the statistics of a period, a pure function of the views of the Works and the state of each recorded pull request. `ctx.work.report` reads the records and the git host (`gh pr view`, once for each recorded pull request, one after another) and gives them to it; nothing is stored; each Worker's Attempts are in `workers`; replays are counted apart by label in `replays`, and the git host is read only for the pull requests of the period. How to read it: [the report](../../docs/operations/work-and-clients.md#read-the-report). |
+| `src/fit.ts` | Whether what a Worker or the Check runner returned [fits the ledger](#what-a-port-returns-is-checked). |
 | `src/accounts.ts` | `account.list`: which login each website Account holds, and its warnings. |
 | `src/task.ts` | Shared Task validation and presentation, and criterion report matching. |
 | `src/workflows.ts` | Reads the Workflows distributed with the Host. |
@@ -361,6 +362,22 @@ The bound is one reopening per step, read from its recorded Attempts. A second
 reason (no Verdict for a Check). Other failures still end the Work. A stored
 terminal event stays terminal. Publishing follows only a successful Work's final
 candidate, once, as described above.
+
+#### What a port returns is checked
+
+A stored record that does not fit its schema stops the `work` row from starting, so what a
+Worker or the Check runner returns is checked before its outcome is queued.
+
+- A `usage` or `quota` that does not fit is left out whole, also a `quota` asked of the Worker
+  between Attempts. One line on stderr names the Attempt (or the Worker) and the field, and the
+  Attempt keeps its outcome.
+- Any other part that does not fit fails the Attempt with a reason that names the field. Its
+  change, report and text are not kept; its log and prompt are.
+- A Check result that does not fit gives no Verdict, with a reason that names the field. A
+  duration in fractions of a millisecond fits and is rounded.
+
+The ledger checks each new event and each admission again as it writes it, and refuses one that
+does not fit; the events already stored are not checked again.
 
 #### Replacing Workers
 

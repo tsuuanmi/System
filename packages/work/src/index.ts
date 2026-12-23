@@ -15,9 +15,10 @@ import { canonicalJson, hashDomain, type Artifacts } from '@system/artifacts'
 import { createBranch, git, resolve, snapshot, toplevel, type GitTree } from '@system/git'
 import { z } from 'zod'
 import { listAccounts } from './accounts.ts'
+import { checkMisfit, fitFigures, fitWorkerResult, mustFit } from './fit.ts'
 import { rankByHeadroom } from './headroom.ts'
 import type { Checker, Registry, Worker, WorkerResult } from './ports.ts'
-import { checkSchema, endingStep, fold, lanesOf, nextMove, nextMoves, providerOf, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
+import { checkSchema, endingStep, fold, lanesOf, laterEvent, nextMove, nextMoves, providerOf, recordSchema, type Admitted, type Move, type WorkEvent, type WorkRecord, type WorkState } from './record.ts'
 import { expandPools, reportsRefusal, shapeOf, workflows } from './workflows.ts'
 import { destinationRepository, roundComment, findPullRequest, postReview, readPullRequest, publishCandidate, publicationBody, publicationGuard, repairHead, repositoryPaths, reviewHead, reviewLine, withoutMemory } from './publish.ts'
 import { report as buildReport, opensPullRequest, type PullRequestState } from './report.ts'
@@ -217,11 +218,13 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
   /** Who waits for the end of a Work: `append` wakes them once that end is recorded. */
   const waiters = new Map<string, Set<() => void>>()
   const append = async (id: string, event: Exclude<WorkEvent, Admitted>): Promise<void> => {
+    mustFit(laterEvent, event)
     await table.update(id, (record) => ({ ...record, events: [...record.events, event] }))
     active = undefined
     if (event.type === 'terminal') for (const wake of waiters.get(id) ?? []) wake()
   }
   const add = async (record: WorkRecord): Promise<void> => {
+    mustFit(recordSchema, record)
     await table.put(record.id, record)
     open.add(record.id)
     active = undefined
@@ -381,7 +384,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
       stale.map(async (worker) => {
         let found: Awaited<ReturnType<NonNullable<Worker['quota']>>>
         try {
-          found = await worker.quota!(stopping.signal)
+          found = fitFigures(await worker.quota!(stopping.signal), `the Worker ${worker.ref}`)
         } catch {
           found = {}
         }
@@ -438,7 +441,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         if (!artifact) throw new Error(`the output ${output} of step ${step} is missing from the Artifact store`)
         return { step, text: artifact.text }
       }))
-      result = await worker.run({
+      result = fitWorkerResult(await worker.run({
         work: id,
         attempt: move.attempt,
         step: move.step,
@@ -449,7 +452,7 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
         ...(move.produces === 'text' ? { produces: 'text' as const, inputs, ...(move.repository === 'read' ? { base: work.admitted.source ?? review?.head, ...(evidence === undefined ? {} : { evidence }) } : {}) } : { base: work.admitted.base, check: work.admitted.check }),
         ...(move.tier === undefined ? {} : { tier: move.tier }),
         signal: stopping.signal,
-      })
+      }), move.attempt)
       if (move.produces === 'text') {
         if (result.status === 'succeeded') {
           if (result.text === undefined || result.text.trim() === '') result = { ...result, status: 'failed', reason: 'the Worker finished without writing anything' }
@@ -505,6 +508,8 @@ export async function apply(ctx: Context, raw: Config | undefined): Promise<void
     } catch (error) {
       return failed(`the Check could not be run: ${message(error)}`)
     }
+    const misfit = checkMisfit(result)
+    if (misfit !== undefined) return failed(misfit)
     // A result for another commit says nothing about this candidate.
     if (result.commit !== move.subject.commit) {
       return failed(`the Check ran on ${result.commit}, not on the candidate ${move.subject.commit}`)
