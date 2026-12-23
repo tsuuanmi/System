@@ -1,9 +1,9 @@
-/** The fields `research.list` and `research.show` read off the records and the final texts, over Works made here. */
+/** The fields `research.list` and `research.show` read off the records and the final texts, over Works made here, and what the store keeps of them. */
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { operations } from '@system/api'
 import type { Facts } from '@system/work'
-import { listResearch, showResearch } from '../src/research.ts'
+import { listResearch, showResearch, type Fields, type Handled, type Store } from '../src/results.ts'
 
 type Work = Facts['works'][number]
 
@@ -87,11 +87,19 @@ const works = [
   work('w-4', 4, { status: 'failed', project: 'other' }),
   work('w-5', 5),
 ]
-const list = async (params: object) => operations['research.list'].result.parse(await listResearch(works, artifacts, operations['research.list'].params.parse(params)))
+const DAY = 86_400_000
+/** Two days after the Work of minute 2 ended, to the millisecond. */
+const NOW = Date.parse('2026-12-03T10:02:00.000Z')
+function keeping(marks: Record<string, Handled> = {}): Store & { kept: Map<string, Fields> } {
+  const kept = new Map<string, Fields>()
+  return { kept, fields: (id) => kept.get(id), keep: async (fields) => void kept.set(fields.work, fields), handled: (id) => marks[id], overdueMs: 2 * DAY }
+}
+const store = keeping()
+const list = async (params: object) => operations['research.list'].result.parse(await listResearch(works, artifacts, store, operations['research.list'].params.parse(params), NOW))
 const ids = async (params: object) => { const { results, next } = await list(params); return [results.map(({ work }) => work), next] }
 
 test('research.show gives each field of a result, and each passage with its source and what the citation check said of it', async () => {
-  const shown = operations['research.show'].result.parse(await showResearch(works, artifacts, 'w-2'))
+  const shown = operations['research.show'].result.parse(await showResearch(works, artifacts, store, 'w-2', NOW))
   const latency = { source: 'https://example.org/wiki/A_(b)', state: 'found' }
   assert.deepEqual(shown, {
     work: 'w-2', status: 'succeeded', project: 'garden', topic: 'soil', title: 'Title of w-2', admittedAt: works[1]!.view.admittedAt, endedAt: works[1]!.view.admittedAt,
@@ -109,11 +117,11 @@ test('research.show gives each field of a result, and each passage with its sour
     ],
     task: 'task', result: 'full',
   })
-  const failed = await showResearch(works, artifacts, 'w-4')
+  const failed = await showResearch(works, artifacts, store, 'w-4')
   assert.deepEqual([failed.reason, failed.conclusion, failed.findings, failed.citations], ['no Worker is left', undefined, [], []])
-  assert.equal((await showResearch([work('w-6', 6, { result: 'short' })], artifacts, 'w-6')).conclusion, 'Yes.', 'without a line of evidence the first section ends it')
-  await assert.rejects(showResearch(works, artifacts, 'w-3'), /refused|not research/)
-  await assert.rejects(showResearch(works, artifacts, 'w-9'), /holds no Work w-9/)
+  assert.equal((await showResearch([work('w-6', 6, { result: 'short' })], artifacts, store, 'w-6')).conclusion, 'Yes.', 'without a line of evidence the first section ends it')
+  await assert.rejects(showResearch(works, artifacts, store, 'w-3'), /refused|not research/)
+  await assert.rejects(showResearch(works, artifacts, store, 'w-9'), /holds no Work w-9/)
 })
 
 test('research.list gives the research Works alone, newest first, by every filter and in pages', async () => {
@@ -134,5 +142,24 @@ test('research.list gives the research Works alone, newest first, by every filte
   assert.deepEqual([full!.findings, full!.citations, full!.evidence, plain!.findings], [2, { found: 3, total: 6 }, 'partly found', 1])
   // As many as the page holds are read at once: that another follows is still seen.
   const many = Array.from({ length: 33 }, (_, i) => work(`m-${i}`, i))
-  assert.equal((await listResearch(many, artifacts, operations['research.list'].params.parse({ limit: 32 }))).next, 'm-1')
+  assert.equal((await listResearch(many, artifacts, keeping(), operations['research.list'].params.parse({ limit: 32 }))).next, 'm-1')
+})
+
+test('a result waits until it is marked, is overdue once it waited longer than the days allow, and an ended one is read once', async () => {
+  const mark = { at: '2026-12-02T00:00:00.000Z', to: 'findings' as const }
+  const own = keeping({ 'w-5': mark })
+  const running = work('w-7', 0, { status: 'running' })
+  running.events = running.events.slice(0, 1)
+  const all = [...works, running, work('w-8', 0, { status: 'failed' })]
+  let read = 0
+  const counting = { readText: (id: string) => { read++; return artifacts.readText(id) } }
+  const by = async (handled?: string) => (await listResearch(all, counting, own, operations['research.list'].params.parse({ handled }), NOW)).results
+  assert.deepEqual((await by('yes')).map(({ work, handled }) => [work, handled]), [['w-5', mark]])
+  assert.deepEqual((await by('no')).map(({ work }) => work), ['w-2', 'w-1'], 'a failed or running Work has nothing to handle')
+  assert.deepEqual((await by('overdue')).map(({ work, overdue }) => [work, overdue]), [['w-1', true]], 'exactly two days are not yet too long')
+  await by()
+  read = 0
+  await by()
+  assert.deepEqual([...own.kept.keys()].sort(), ['w-1', 'w-2', 'w-4', 'w-5', 'w-8'], 'a running Work is not kept')
+  assert.equal(read, 1, 'only the Task of the running Work is read again')
 })

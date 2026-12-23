@@ -48,6 +48,7 @@ holds the target package layout; rows marked deferred are not part of it.
 | Repository tools | `git` | A library for refs, worktrees and exact capture. No extension loading or publication credentials required. |
 | Effect adapters | Deferred `effects`, separately enabled | Optional implementations behind the Effect port. Each execution needs independent approval, exact destination and subject, and reconciliation of uncertain outcomes. |
 | Workflow definitions | Versioned YAML files, validated before `work` pins them; eight bundled: `development`, `brainstorm`, `review`, `investigate`, `research`, `attest`, `sort`, `engineering` | Data, not a package requirement or plugin loader. A Workflow requests capabilities; it does not activate or authorize them. |
+| Research results and cleaning | [`research`](../../packages/research/README.md), the `research` row | Keeps the fields and marks of research results beside the Works, and removes raw text by the operator's limits. The Work Ledger and the final texts stay the evidence. |
 | Scheduled submission | [`schedule`](../../packages/schedule/README.md), the `schedule` row | The Host fires declared Schedules through Work admission, asks systemd for the next calendar elapse, catches up once and retries a failed Question once. No planner, queue or ledger is added. |
 
 ## Composition and lifecycle

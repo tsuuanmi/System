@@ -40,6 +40,7 @@ test('a Host boots the Profile: its rows are mounted, the Sandbox row is disable
       { id: 'credentials', name: '@deepseek-ai/dsh-credentials-local', state: 'mounted' },
       { id: 'artifacts', name: '@system/artifacts', state: 'mounted' },
       { id: 'work', name: '@system/work', state: 'mounted' },
+      { id: 'research', name: '@system/research', state: 'mounted' },
       { id: 'claude-code', name: '@system/runtime/claude-code', state: 'mounted' },
       { id: 'codex', name: '@system/runtime/codex', state: 'mounted' },
       { id: 'gemini-website', name: '@system/website/gemini', state: 'mounted' },

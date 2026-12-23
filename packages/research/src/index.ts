@@ -1,0 +1,109 @@
+/**
+ * The `research` row: provides `ctx.research`, the stored results of `research` Works, the mark of what became of each,
+ * and the cleaning of raw text. What a result says is read off the Work once and kept in the storage domain
+ * `system_research`; the Work and its final text stay the evidence. The row starts no Work and publishes nothing.
+ */
+import type { Context } from '@deepseek-ai/cordis'
+import { defineDomain, domainTable } from '@deepseek-ai/dsh-storage-domain'
+import { ApiError, operations, type Params, type Result } from '@system/api'
+import { recordedPullRequestStates } from '@system/work'
+import { z } from 'zod'
+import { choose, type Chosen } from './clean.ts'
+import { listResearch, researchWork, showResearch, type Fields, type Handled, type Store } from './results.ts'
+
+export const name = 'research'
+export const inject = ['storageDomain', 'artifacts', 'work']
+
+const days = (value: number) => z.number().min(0).default(value)
+const configSchema = z.object({
+  /** A result that succeeded should be handled within this many days. */
+  overdueDays: days(2),
+  /** How long raw text is kept, in days; `clean.ts` says what each counts from. */
+  keepDays: z.object({ websiteLogs: days(7), logs: days(30), reports: days(30) }).strict().prefault({}),
+  /** Whether `research.clean` may remove anything. The operator says so here. */
+  delete: z.boolean().default(false),
+}).strict()
+
+/** Raised when `readResult` reads a text differently, so that what an earlier reader kept is read again. */
+const READER = 1
+const { handled, overdue: _overdue, ...said } = operations['research.show'].result.shape
+const domainSpec = defineDomain({
+  name: 'system_research',
+  version: 1,
+  tables: {
+    results: domainTable<string, { reader: number; fields: Fields }>(z.object({ reader: z.number().int(), fields: z.object(said).strict() }).strict()),
+    handled: domainTable<string, Handled>(handled.unwrap()),
+  },
+})
+
+export interface ResearchService {
+  list(params: Params<'research.list'>): Promise<Result<'research.list'>>
+  show(work: string): Promise<Result<'research.show'>>
+  change(params: Params<'research.change'>): Promise<Result<'research.change'>>
+  clean(params: Params<'research.clean'>): Promise<Result<'research.clean'>>
+}
+
+declare module '@deepseek-ai/cordis' {
+  interface Context { research: ResearchService }
+}
+
+/** The choice, counted by rule. */
+function counted(chosen: readonly Chosen[], endedAt: (work: string) => string): Result<'research.clean'>['rules'] {
+  return [...Map.groupBy(chosen, ({ rule }) => rule)].map(([rule, all]) => {
+    const works = [...new Set(all.flatMap((one) => one.works))].sort((a, b) => (endedAt(a) < endedAt(b) ? -1 : 1))
+    return { rule, days: all[0]!.days, artifacts: all.length, works: works.length, bytes: all.reduce((sum, { artifact }) => sum + artifact.bytes, 0), oldest: works[0]! }
+  })
+}
+
+export async function apply(ctx: Context, raw: unknown): Promise<void> {
+  const config = configSchema.parse(raw ?? {})
+  const { artifacts, work } = ctx
+  const domain = await ctx.storageDomain.open(domainSpec)
+  const close = () =>
+    domain.close().catch((error: unknown) => {
+      process.stderr.write(`research: closing the store failed: ${error instanceof Error ? error.message : String(error)}\n`)
+    })
+  // A dispose requested during the open has already disabled new effects on this fiber.
+  if (ctx.fiber.uid === null) return close()
+  ctx.effect(() => close, 'system_research domain')
+  const results = domain.table('results')
+  const marks = domain.table('handled')
+  const store: Store = {
+    fields: (id) => { const kept = results.get(id); return kept?.reader === READER ? kept.fields : undefined },
+    keep: (fields) => results.put(fields.work, { reader: READER, fields }),
+    handled: (id) => marks.get(id),
+    overdueMs: config.overdueDays * 86_400_000,
+  }
+
+  ctx.provide('research', {
+    list: (params) => listResearch(work.facts().works, artifacts, store, params),
+    show: (id) => showResearch(work.facts().works, artifacts, store, id),
+    async change({ works: ids, handled: to, note }) {
+      const { works } = work.facts()
+      // All are looked at before one is marked.
+      for (const id of ids) {
+        if (researchWork(works, id).view.status === 'running') throw new ApiError('refused', `Work ${id} is still running`)
+      }
+      const at = new Date().toISOString()
+      for (const id of ids) await (to === 'no' ? marks.delete(id) : marks.put(id, { at, to, ...(note === undefined ? {} : { note }) }))
+      return { changed: ids }
+    },
+    async clean({ delete: remove, limit }) {
+      if (remove && !config.delete) throw new ApiError('refused', 'this Host may not remove anything: the operator sets delete: true on the row research first')
+      const { works } = work.facts()
+      const chosen = choose(works, artifacts.list(), (id) => marks.get(id)?.at, config.keepDays, Date.now())
+      const views = new Map(works.map(({ view }) => [view.id, view]))
+      // The git host is asked only about the Works something would be removed of.
+      const published = [...new Set(chosen.flatMap((one) => one.works))].map((id) => views.get(id)!).filter(({ publication }) => publication?.number !== undefined)
+      const states = await recordedPullRequestStates(published.filter(({ publication }) => publication!.repository !== undefined))
+      const waiting = new Set(published.filter(({ id }) => !['closed', 'merged'].includes(states.get(id)?.state ?? 'unknown')).map(({ id }) => id))
+      const free = chosen.filter((one) => !one.works.some((id) => waiting.has(id)))
+      const now = remove ? free.slice(0, limit) : free
+      if (remove) for (const [rule, all] of Map.groupBy(now, ({ rule, days }) => `${rule}, kept ${days} days`)) await artifacts.remove(all.map(({ artifact }) => artifact.id), rule)
+      return {
+        allowed: config.delete, removed: remove, rules: counted(now, (id) => views.get(id)!.updatedAt), waiting: waiting.size,
+        ...(free.length > now.length ? { left: free.length - now.length } : {}),
+      }
+    },
+  } satisfies ResearchService)
+}

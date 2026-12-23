@@ -1,6 +1,6 @@
 /** The Artifact store on real DSH storage and attachments, booted in this process on a temporary home. */
 import assert from 'node:assert/strict'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { after, before, test } from 'node:test'
@@ -88,4 +88,32 @@ test('an unknown Artifact is absent, an empty one is stored, and both survive a 
   assert.equal((await artifacts.readText(empty.id))?.text, '')
   assert.equal((await artifacts.readText(kept.id))?.text, 'kept across a restart')
   assert.deepEqual(artifacts.get(kept.id), kept)
+})
+
+test('a removed Artifact keeps its record and says why it cannot be read, its bytes are gone unless another has them, and the same text put again is back', async () => {
+  const files = () => readdirSync(join(home, 'attachments', 'v1'), { recursive: true, withFileTypes: true }).filter((entry) => entry.isFile()).length
+  const before = files()
+  const log = await artifacts.putText({ kind: 'worker-log', text: 'raw log', work: 'w-1' })
+  const shared = await artifacts.putText({ kind: 'worker-log', text: 'shared text', work: 'w-1' })
+  const twin = await artifacts.putText({ kind: 'worker-output', text: 'shared text', work: 'w-1' })
+  const full = files()
+  // A put that starts beside the removal keeps its bytes, whichever comes first.
+  const [freed, beside] = await Promise.all([artifacts.remove([log.id, shared.id, 'sha256:unknown'], 'too old'), artifacts.putText({ kind: 'worker-prompt', text: 'raw log' })])
+  assert.equal(freed, 7)
+  assert.equal((await artifacts.readText(beside.id))?.text, 'raw log')
+  assert.equal(await artifacts.remove([beside.id], 'too old'), 7)
+  const old = await artifacts.putText({ kind: 'worker-log', text: 'met halfway' })
+  const [halfway] = await Promise.all([artifacts.putText({ kind: 'worker-output', text: 'met halfway' }), artifacts.remove([old.id], 'too old')])
+  assert.equal((await artifacts.readText(halfway.id))?.text, 'met halfway')
+  await artifacts.remove([halfway.id], 'too old')
+  assert.equal(files(), full - (full - before) / 2, 'both files of the one text that nothing holds any more are gone')
+  assert.deepEqual(artifacts.get(log.id), log)
+  assert.equal((await artifacts.readText(twin.id))?.text, 'shared text')
+  await ctx.fiber.dispose()
+  await start()
+  await assert.rejects(artifacts.readText(log.id), /were removed at 2.*: too old/)
+  assert.deepEqual([artifacts.removed(log.id)?.rule, artifacts.removed(twin.id), artifacts.list().some(({ id }) => id === log.id)], ['too old', undefined, false])
+  await artifacts.putText({ kind: 'worker-log', text: 'raw log', work: 'w-2' })
+  assert.equal((await artifacts.readText(log.id))?.text, 'raw log')
+  assert.equal(artifacts.removed(log.id), undefined)
 })

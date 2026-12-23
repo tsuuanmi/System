@@ -265,6 +265,8 @@ const place = (more: string) => ({
 const onePlace = ({ before, after }: { before?: string | undefined; after?: string | undefined }) => before === undefined || after === undefined
 const twoPlaces = { path: ['after'], error: 'give before or after, not both' }
 const project = projectName.describe('The Project: the name of its directory under projects/ in the Host home.')
+/** Where a result went: into the findings, into a repository by a change, or nowhere because nothing in it is of use. */
+const handledTo = z.enum(['findings', 'repository', 'dropped'])
 /** What `research.list` and `research.show` both say of a result. */
 const researchFields = {
   work: id,
@@ -281,7 +283,27 @@ const researchFields = {
   /** Whether the reports found the evidence the Task asked for, as the synthesis states it. */
   evidence: z.enum(['found', 'partly found', 'not found']).optional(),
   reason: z.string().optional(),
+  /** What became of the result, as `research.change` recorded it. */
+  handled: z.object({ at: z.string(), to: handledTo, note: z.string().optional() }).strict().optional(),
+  /** It succeeded, has no such mark, and ended longer ago than the `overdueDays` of the `research` row. */
+  overdue: z.literal(true).optional(),
 }
+/** What cleaning removes or would remove, by rule. */
+const cleaning = z.object({
+  /** Whether the settings of the Host let `research.clean` remove anything. */
+  allowed: z.boolean(),
+  /** True when the bytes were removed; false when this only says what would be. */
+  removed: z.boolean(),
+  rules: z.array(z.object({
+    rule: z.string(), days: z.number().nonnegative(), artifacts: count, works: count, bytes: count,
+    /** The Work of the rule that ended first. */
+    oldest: id.optional(),
+  }).strict()),
+  /** Ended Works whose pull request is open, or could not be read, and of which nothing is removed for that. */
+  waiting: count,
+  /** Set after a removal that reached its limit: how many Artifacts are left for the next. */
+  left: count.optional(),
+}).strict()
 const todoResult = z.object({
   /** The file that was changed. */
   path: z.string(),
@@ -466,6 +488,7 @@ export const operations = {
         project: projectName.optional().describe('Only the results of this Project.'),
         topic: id.optional().describe('Only the results of this Schedule or Topic, as the list names it.'),
         status: workStatus.optional().describe('Only Works with this status; without it running and failed ones are listed too.'),
+        handled: z.enum(['yes', 'no', 'overdue']).optional().describe('yes: only results marked as handled. no: only those that succeeded and are not marked. overdue: of these, the ones that have waited too long.'),
         since: time.optional().describe('Include Works admitted at or after this time: a date alone (2026-12-01) is the start of that day in UTC; a time ends with Z or an offset (2026-12-01T08:30:00+07:00).'),
         until: time.optional().describe('Include Works admitted before this time, written as since is.'),
         text: z.string().trim().min(1).optional().describe('Only results whose title or final text holds these words, whatever their case.'),
@@ -500,6 +523,31 @@ export const operations = {
         result: id.optional(),
       })
       .strict(),
+  }),
+  'research.change': operation({
+    summary: 'Mark research results as handled, once what they say was read and used or set aside. The mark says where it went; the time a website report is kept starts at it. A later mark replaces it.',
+    read: false,
+    params: z.object({
+      works: z.array(id).min(1).describe('The Work IDs, as research.list gives them. On the command line, with commas between them.'),
+      handled: z.enum([...handledTo.options, 'no']).describe('findings: its findings are in the list of the Topic. repository: a change to a repository came of it. dropped: nothing in it is of use. no: take the mark away.'),
+      note: z.string().trim().min(1).optional().describe('One line on what was done with it, such as the pull request.'),
+    }).strict(),
+    result: z.object({ changed: z.array(id) }).strict(),
+  }),
+  'research.cleanable': operation({
+    summary: 'Say what research.clean would remove now, by rule, and remove nothing. Only raw text is ever named: the logs and prompts of Attempts, and the separate reports of websites once their result was handled. Works that run or have an open pull request are left out.',
+    read: true,
+    params: z.object({}).strict(),
+    result: cleaning,
+  }),
+  'research.clean': operation({
+    summary: 'Remove the raw text that research.cleanable names. Without delete it removes nothing and gives the same answer. The removal cannot be undone, and is refused until the settings of the Host allow it. Tasks, final results, findings, quotations, reviews, Check outputs and Work records are never removed.',
+    read: false,
+    params: z.object({
+      delete: z.boolean().default(false).describe('true to remove for good what the answer names; only when the operator asked for it.'),
+      limit: z.number().int().min(1).max(5000).default(1000).describe('The most Artifacts to remove in one call.'),
+    }).strict(),
+    result: cleaning,
   }),
   'work.report': operation({
     summary:

@@ -11,7 +11,7 @@ content-addressed already, and one record per Artifact goes to the storage domai
 
 | File | What it is |
 | --- | --- |
-| `src/index.ts` | The row and the service: `putText({ kind, text, work?, attempt? })`, `get(id)`, `readText(id, { offset?, maxBytes? })`. |
+| `src/index.ts` | The row and the service: `putText({ kind, text, work?, attempt? })`, `get(id)`, `readText(id, { offset?, maxBytes? })`, `list()`, `remove(ids, rule)`, `removed(id)`. |
 | `src/canonical.ts` | Canonical JSON and the SHA-256 content address an ID is made of. |
 
 - **Identity.** An ID is the hash of the kind and the content. Storing equal content
@@ -19,6 +19,13 @@ content-addressed already, and one record per Artifact goes to the storage domai
   instead of making a second Artifact.
 - **Reading.** `readText` returns a part of the text and `next`, the offset of the
   following part, when there is more. A part never cuts a UTF-8 character.
+- **Removal.** `remove` deletes the bytes for good and keeps the record; reading it is
+  then an error that says when and by which rule. Bytes that another kept Artifact has
+  stay, and the same text put again is back. DSH's store has no removal, so the two files
+  it keeps of a text are deleted directly. The marks are in a storage domain of their
+  own, `system_artifacts_removed`, which an earlier release does not read: there a
+  removed text counts as missing, so that release cannot make a backup.
+  [`research`](../research/README.md#what-cleaning-removes) says what is removed.
 - An ID grants no permission: who may read is the client route's question.
 
 The Work Controller stores a Work's Task, the prompt and log of each Attempt and

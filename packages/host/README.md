@@ -20,7 +20,6 @@ only the plugins the Profile names are installed.
 | `src/handlers.ts` | The operations of the [client contract](../api/README.md), answered from the mounted services. |
 | `src/status.ts` | The answer of [`status`](../api/README.md#the-status): from the rows' services, the notes in the Host home and the git host. |
 | `src/todo.ts` | Reads the [`TODO.yml`](../../docs/operations/coordinator-notes.md#the-list-of-the-work) of a Project for `status`, and gives each item its state. |
-| `src/research.ts` | The answers of [`research.list` and `research.show`](../api/README.md#a-research-result): the fields read off the records and the final texts. |
 | `src/todo-edit.ts` | Changes that file for [`todo.add` and `todo.change`](../api/README.md#the-operations-of-the-work-list). |
 | `src/unit.ts` | What `host unit` prints: the systemd user unit, or on macOS the [launchd property list](#under-launchd-on-macos). |
 | `src/service.ts` | What `host update` asks of whatever keeps the Host, its main process and a restart: of systemd on Linux, of [launchd](#under-launchd-on-macos) on macOS. |
@@ -56,6 +55,7 @@ removed, and a new one arrives with the package that needs it.
 | `credentials` | DSH local credentials | The tokens of the Accounts, by name: `.credentials.yaml` in the Host home. |
 | `artifacts` | [`@system/artifacts`](../artifacts/README.md) | The Artifact store. |
 | `work` | [`@system/work`](../work/README.md) | The Work Controller and its ledger. |
+| `research` | [`@system/research`](../research/README.md) | Keeps the fields of each research result and its mark, and removes raw text once the operator allows it. |
 | `claude-code` | [`@system/runtime/claude-code`](../runtime/README.md) | The Claude Code Worker. |
 | `codex` | [`@system/runtime/codex`](../runtime/README.md) | One Codex Worker for each Account the row lists; none without. |
 | `gemini-website`, `chatgpt-website`, `deepseek-website`, `kimi-website`, `muse-website` | [`@system/website/<site>`](../website/README.md) | Text steps through that website, one Worker per listed Account; none without. |

@@ -543,7 +543,7 @@ test('brainstorm and research Works store their final texts and supply the earli
   writeFileSync(join(home, '.credentials.yaml'), 'version: 1\nrefs:\n  TOKEN: stand-in\n', { mode: 0o600 })
   // A second Account, so the research pool has the two it needs.
   const settings = JSON.parse(readFileSync(join(home, 'cordis.patch.yml'), 'utf8'))
-  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, root: join(dir, 'attempts'), accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }] } }]))
+  writeFileSync(join(home, 'cordis.patch.yml'), JSON.stringify([...settings, { id: 'codex', config: { command: fakeCodex, root: join(dir, 'attempts'), accounts: [{ ref: 'codex/1', capabilities: ['research.investigate'] }] } }, { id: 'research', config: { delete: true, keepDays: { logs: 0 } } }]))
   mkdirSync(join(home, 'accounts', 'codex', '1'), { recursive: true })
   writeFileSync(join(home, 'accounts', 'codex', '1', 'auth.json'), '{}')
   await serve(t, home)
@@ -671,6 +671,23 @@ test('brainstorm and research Works store their final texts and supply the earli
     const { results } = JSON.parse(system(home, 'research', 'list', '--text', 'left out').stdout)
     assert.deepEqual(results.map(({ work }: { work: string }) => work), [done.id])
     assert.deepEqual((await client.call('research_list', { text: 'left out' })).structuredContent, { results })
+    // Marked and cleaned: only the raw logs go, for good, and a backup taken afterwards is whole.
+    assert.deepEqual(JSON.parse(system(home, 'research', 'change', '--works', done.id, '--handled', 'findings').stdout), { changed: [done.id] })
+    assert.equal(JSON.parse(system(home, 'research', 'list', '--handled', 'yes').stdout).results[0].handled.to, 'findings')
+    const logs = done.steps.flatMap(({ attempts }) => attempts).flatMap(({ log }) => log ?? [])
+    const cleanable = (await client.call('research_cleanable', {})).structuredContent
+    assert.deepEqual([cleanable.removed, cleanable.rules.length], [false, 1])
+    assert.deepEqual((await client.call('research_clean', {})).structuredContent, cleanable, 'without delete it only says')
+    assert.ok((await call(socketPath(home), 'artifact.read', { artifact: logs[0]! })).text)
+    const lock = await acquireLock(home, 'Host backup')
+    assert.match(system(home, 'research', 'clean', '--delete', 'true').stderr, /a backup of this Host is running/)
+    await lock.release()
+    assert.deepEqual(JSON.parse(system(home, 'research', 'clean', '--delete', 'true').stdout), { ...cleanable, removed: true })
+    for (const artifact of logs) await assert.rejects(call(socketPath(home), 'artifact.read', { artifact }), /was removed at .*: log of any other Attempt, kept 0 days/)
+    assert.equal((await call(socketPath(home), 'artifact.read', { artifact: done.result! })).text, finalText)
+    assert.equal(JSON.parse(system(home, 'research', 'show', '--work', done.id).stdout).conclusion, shown.conclusion)
+    const copy = host(home, 'backup')
+    assert.equal(copy.status, 0, copy.stderr)
   }
   assert.equal(fetched, 0, 'a real Host never connects to the local page')
 })

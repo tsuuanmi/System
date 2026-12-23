@@ -1,0 +1,65 @@
+# research
+
+The `research` row keeps what each `research` Work found, field by field, with the mark
+of what became of it, and removes raw text that is no longer needed. It provides
+`ctx.research` to the Host, which answers the
+[`research` operations](../api/README.md#a-research-result) with it. It starts no Work.
+
+## What is here
+
+| File | What it is |
+| --- | --- |
+| `src/index.ts` | The row: its settings, its store and the five operations. |
+| `src/results.ts` | Reads the fields off a Work's record, its Task and its final text. |
+| `src/clean.ts` | Chooses the raw text that may go. |
+
+- **The store.** The storage domain `system_research` has two tables, each by Work ID.
+  `results` holds the fields of a Work that has ended, written the first time they are
+  asked for; the final text stays the evidence. When the reader changes, raise `READER`
+  and each text is read again. `handled` holds the marks, which nothing else has.
+- **Handled.** A result is handled once its findings are in the list of the Topic, a
+  change to a repository came of it, or it was dropped. `research.change` records which.
+  One that succeeded and has no mark after `overdueDays` is overdue, and
+  `research.list` with `handled: overdue` names those.
+
+## Settings
+
+```yaml
+- id: research
+  config:
+    overdueDays: 2
+    keepDays: { websiteLogs: 7, logs: 30, reports: 30 }
+    delete: false
+```
+
+These are the defaults. An edit of them applies when the Host starts again.
+
+## What cleaning removes
+
+| Raw text | Kept for | Counted from |
+| --- | --- | --- |
+| Log and prompt of a website turn that succeeded | `websiteLogs` | The end of the Work |
+| Log of any other Attempt | `logs` | The end of the Work |
+| The separate report of a website in a `research` Work | `reports` | The mark that the result was handled |
+
+Everything else is kept: Tasks, final results, reviews, the reports of code Attempts, the
+output of Checks, and every record. A result that was never marked keeps its reports.
+
+- A Work that runs or is being published lets nothing go, and neither does one whose
+  pull request is open or cannot be read; `waiting` counts the latter.
+- A text that several Works share goes only when each of them lets it go.
+- `research.cleanable` only says what would go. `research.clean` does the same until it
+  is given `delete: true`, and refuses that until the operator sets `delete: true` here.
+- The record of a removed text stays, and reading it says when it went and by which rule
+  ([artifacts](../artifacts/README.md)). A removal is not undone by going back to an
+  earlier release; until the backups that hold the text are themselves removed, it can be
+  copied from one.
+
+It does not touch the session files that a Worker's own CLI writes in its Account
+directory.
+
+## Tests
+
+`node --test packages/research/tests/*.test.ts` reads made-up records and runs the row on
+tables in memory. The test of `research` in `packages/host/tests/work.test.ts` marks,
+cleans and backs up on a real Host.

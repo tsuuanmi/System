@@ -215,7 +215,10 @@ function check(directory: string): { works: number; artifacts: number } {
         ? store.prepare(`SELECT value FROM "${table}"`).all().map((row) => JSON.parse(String(row.value)) as unknown)
         : []
     const artifacts = records('u_system_artifacts_artifacts') as { id: string; content: string; bytes: number }[]
+    // Cleaning took the bytes of these away; another record may still hold the same ones.
+    const removed = new Set((records('u_system_artifacts_removed_removed') as { id: string }[]).map(({ id }) => id))
     const damaged = artifacts.flatMap(({ id, content, bytes }) => {
+      if (removed.has(id)) return []
       const hex = content.slice('sha256:'.length)
       const file = join(directory, 'attachments', 'v1', 'files', hex.slice(0, 2), hex, 'artifact')
       if (!existsSync(file)) return [`Artifact ${id}: its attachment is missing`]

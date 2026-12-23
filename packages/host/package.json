@@ -22,6 +22,7 @@
     "@system/api": "workspace:*",
     "@system/artifacts": "workspace:*",
     "@system/git": "workspace:*",
+    "@system/research": "workspace:*",
     "@system/runtime": "workspace:*",
     "@system/schedule": "workspace:*",
     "@system/verification": "workspace:*",

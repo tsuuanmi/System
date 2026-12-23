@@ -4,9 +4,10 @@ import { ApiError, type Handlers, type Result } from '@system/api'
 import { hostHome } from '@system/api/socket'
 import type {} from '@system/artifacts'
 import type {} from '@system/work'
+import type {} from '@system/research'
 import type {} from '@system/schedule'
 import { readiness, sandboxes, type LoaderView } from './index.ts'
-import { listResearch, showResearch } from './research.ts'
+import { acquireLock, LockHeld } from './lock.ts'
 import { itemState, status } from './status.ts'
 import { addItem, changeItem, type Edited } from './todo-edit.ts'
 
@@ -14,6 +15,11 @@ import { addItem, changeItem, type Edited } from './todo-edit.ts'
 export function handlers(ctx: Context, root: string, settings: () => NonNullable<Result<'host.status'>['settings']>): Handlers {
   const { work, artifacts } = ctx
   const loader = () => ctx.get('loader') as LoaderView | undefined
+  const research = () => {
+    const service = ctx.get('research')
+    if (!service) throw new ApiError('refused', 'the row research is not mounted; see host.status')
+    return service
+  }
   const stated = async (project: string, { item, ...edited }: Edited) => ({ ...edited, item: { ...item, ...(await itemState(work.facts(), project, item)) } })
   return {
     status: ({ hours }) => status({ home: hostHome(), root, readiness: readiness(loader()), sandbox: sandboxes(loader()), settings: settings(), schedules: ctx.get('schedule')?.status() ?? [], work }, hours),
@@ -29,8 +35,22 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     },
     'work.wait': ({ work: id, limit }, signal) => work.wait(id, limit, signal),
     'work.list': (params) => work.list(params),
-    'research.list': (params) => listResearch(work.facts().works, artifacts, params),
-    'research.show': ({ work: id }) => showResearch(work.facts().works, artifacts, id),
+    'research.list': (params) => research().list(params),
+    'research.show': ({ work: id }) => research().show(id),
+    'research.change': (params) => research().change(params),
+    'research.cleanable': () => research().clean({ delete: false, limit: 0 }),
+    'research.clean': async (params) => {
+      if (!params.delete) return research().clean(params)
+      // A backup copies the records first and the bytes after, so it fails when bytes go in between.
+      const lock = await acquireLock(hostHome(), 'Host backup').catch((error: unknown) => {
+        throw error instanceof LockHeld ? new ApiError('refused', 'a backup of this Host is running; clean when it has ended') : error
+      })
+      try {
+        return await research().clean(params)
+      } finally {
+        await lock.release()
+      }
+    },
     'work.report': async (params) => {
       const [report, dueTimes] = await Promise.all([work.report(params), ctx.get('schedule')?.history(params)])
       return { ...report, ...(dueTimes === undefined ? {} : { dueTimes }) }
@@ -38,6 +58,8 @@ export function handlers(ctx: Context, root: string, settings: () => NonNullable
     'worker.list': () => ({ workers: work.workers() }),
     'account.list': async () => ({ accounts: await work.accounts() }),
     'artifact.read': async ({ artifact, offset, maxBytes }) => {
+      const gone = artifacts.removed(artifact)
+      if (gone) throw new ApiError('not_found', `the text of Artifact ${artifact} was removed at ${gone.at}: ${gone.rule}`)
       const part = await artifacts.readText(artifact, { offset, maxBytes })
       if (!part) throw new ApiError('not_found', `this Host holds no Artifact ${artifact}`)
       return part

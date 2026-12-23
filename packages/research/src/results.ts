@@ -1,7 +1,7 @@
 /**
  * The answers of `research.list` and `research.show`: the fields of each `research` Work, read off its record, its Task and
- * its final text when asked. The form of that text is what the Workflow `research` asks of its synthesis and what the
- * citation Workers write; a part that a text does not have is absent. Nothing is stored.
+ * its final text. The form of that text is what the Workflow `research` asks of its synthesis and what the citation
+ * Workers write; a part that a text does not have is absent. What an ended Work gave is stored, and read once.
  */
 import { ApiError, type Params, type Result } from '@system/api'
 import type { Artifacts } from '@system/artifacts'
@@ -10,6 +10,18 @@ import type { Facts } from '@system/work'
 type Work = Facts['works'][number]
 type Shown = Result<'research.show'>
 type Texts = Pick<Artifacts, 'readText'>
+/** What a result says, without what became of it. */
+export type Fields = Omit<Shown, 'handled' | 'overdue'>
+export type Handled = NonNullable<Shown['handled']>
+
+/** What is kept of the results, by Work. */
+export interface Store {
+  fields(work: string): Fields | undefined
+  keep(fields: Fields): Promise<void>
+  handled(work: string): Handled | undefined
+  /** A result that succeeded and has no mark this long after its end is overdue. */
+  overdueMs: number
+}
 
 /** The most characters of a conclusion in the list. */
 const CONCLUSION = 400
@@ -115,55 +127,80 @@ function recorded(work: Work) {
   }
 }
 
-const isResearch = ({ view }: Work) => view.workflow.id === 'research'
+export const isResearch = ({ view }: Work) => view.workflow.id === 'research'
 
-export async function listResearch(works: readonly Work[], artifacts: Texts, { project, topic, status, since, until, text, after, limit }: Params<'research.list'>): Promise<Result<'research.list'>> {
+/** What a Work gave, from the store once it has ended. */
+async function fieldsOf(work: Work, artifacts: Texts, store: Store): Promise<Fields> {
+  const known = store.fields(work.view.id)
+  if (known) return known
+  const { task, result } = work.view
+  // The Task of a Work admitted before Tasks had fields is plain text.
+  const asked = admission(work)?.workflow.task === undefined ? {} : JSON.parse((await artifacts.readText(task))?.text ?? '{}') as Record<string, unknown>
+  const field = (name: string) => (typeof asked[name] === 'string' ? { [name]: asked[name] } : {})
+  const title = await work.title()
+  const fields: Fields = {
+    ...recorded(work), ...(title === undefined ? {} : { title }),
+    question: { ...field('goal'), ...field('decides'), ...field('evidence') },
+    ...readResult(result === undefined ? '' : (await artifacts.readText(result))?.text ?? ''),
+    task, ...(result === undefined ? {} : { result }),
+  }
+  if (fields.endedAt !== undefined) await store.keep(fields)
+  return fields
+}
+
+/** What became of a result: its mark, or that it has waited too long for one. */
+function became(work: Work, store: Store, now: number): Pick<Shown, 'handled' | 'overdue'> {
+  const handled = store.handled(work.view.id)
+  if (handled) return { handled }
+  const { endedAt, status } = recorded(work)
+  return status === 'succeeded' && endedAt !== undefined && now - Date.parse(endedAt) > store.overdueMs ? { overdue: true } : {}
+}
+
+export async function listResearch(works: readonly Work[], artifacts: Texts, store: Store, { project, topic, status, handled, since, until, text, after, limit }: Params<'research.list'>, now = Date.now()): Promise<Result<'research.list'>> {
   const from = since === undefined ? -Infinity : Date.parse(since)
   const to = until === undefined ? Infinity : Date.parse(until)
   const asked = works
     .filter((work) => {
       const admitted = Date.parse(work.view.admittedAt)
-      return isResearch(work) && admitted >= from && admitted < to && (project === undefined || work.view.project === project)
-        && (status === undefined || work.view.status === status) && (topic === undefined || topicOf(work) === topic)
+      if (!isResearch(work) || admitted < from || admitted >= to || (project !== undefined && work.view.project !== project)
+        || (status !== undefined && work.view.status !== status) || (topic !== undefined && topicOf(work) !== topic)) return false
+      const is = became(work, store, now)
+      return handled === undefined || (handled === 'yes' ? is.handled !== undefined : handled === 'overdue' ? is.overdue === true : is.handled === undefined && work.view.status === 'succeeded')
     })
     .sort(({ view: a }, { view: b }) => (a.admittedAt < b.admittedAt ? 1 : a.admittedAt > b.admittedAt ? -1 : a.id < b.id ? -1 : 1))
   const start = after === undefined ? 0 : asked.findIndex(({ view }) => view.id === after) + 1
   if (after !== undefined && start === 0) throw new ApiError('not_found', `no result that fits these filters has the ID ${after}`)
   const words = text?.toLowerCase()
-  const fits: { work: Work; title: string | undefined; result: string | undefined }[] = []
+  const fits: { work: Work; fields: Fields }[] = []
   // One more than the page tells whether another follows.
   for (let i = start; i < asked.length && fits.length <= limit; i += AT_ONCE) {
-    const read = await Promise.all(asked.slice(i, i + AT_ONCE).map(async (work) => ({
-      work, title: await work.title(), result: work.view.result === undefined ? undefined : (await artifacts.readText(work.view.result))?.text,
-    })))
-    fits.push(...read.filter(({ title, result }) => words === undefined || `${title ?? ''}\n${result ?? ''}`.toLowerCase().includes(words)))
+    const read = await Promise.all(asked.slice(i, i + AT_ONCE).map(async (work) => {
+      const fields = await fieldsOf(work, artifacts, store)
+      const whole = words === undefined || fields.result === undefined ? '' : (await artifacts.readText(fields.result))?.text ?? ''
+      return { work, fields, fits: words === undefined || `${fields.title ?? ''}\n${whole}`.toLowerCase().includes(words) }
+    }))
+    fits.push(...read.filter(({ fits }) => fits))
   }
-  const results = fits.slice(0, limit).map(({ work, title, result }) => {
-    const { conclusion, evidence, findings, citations } = readResult(result ?? '')
+  const results = fits.slice(0, limit).map(({ work, fields: { question: _question, missing: _missing, task: _task, result: _result, conclusion, findings, citations, ...fields } }) => {
     const characters = [...(conclusion ?? '')]
     return {
-      ...recorded(work), ...(title === undefined ? {} : { title }),
+      ...fields, ...became(work, store, now),
       ...(conclusion === undefined ? {} : { conclusion: characters.length > CONCLUSION ? `${characters.slice(0, CONCLUSION - 1).join('')}…` : conclusion }),
-      ...(evidence === undefined ? {} : { evidence }),
       findings: findings.length, citations: { found: citations.filter(({ state }) => state === 'found').length, total: citations.length },
     }
   })
   return { results, ...(fits.length > limit ? { next: results.at(-1)!.work } : {}) }
 }
 
-export async function showResearch(works: readonly Work[], artifacts: Texts, id: string): Promise<Shown> {
+/** The research Work `id`, or the refusal that says what it is instead. */
+export function researchWork(works: readonly Work[], id: string): Work {
   const work = works.find(({ view }) => view.id === id)
   if (!work) throw new ApiError('not_found', `this Host holds no Work ${id}`)
   if (!isResearch(work)) throw new ApiError('refused', `Work ${id} is of the Workflow ${work.view.workflow.id}, not research; see it with work.show`)
-  const { task, result } = work.view
-  // The Task of a Work admitted before Tasks had fields is plain text.
-  const asked = admission(work)?.workflow.task === undefined ? {} : JSON.parse((await artifacts.readText(task))?.text ?? '{}') as Record<string, unknown>
-  const field = (name: string) => (typeof asked[name] === 'string' ? { [name]: asked[name] } : {})
-  const title = await work.title()
-  return {
-    ...recorded(work), ...(title === undefined ? {} : { title }),
-    question: { ...field('goal'), ...field('decides'), ...field('evidence') },
-    ...readResult(result === undefined ? '' : (await artifacts.readText(result))?.text ?? ''),
-    task, ...(result === undefined ? {} : { result }),
-  }
+  return work
+}
+
+export async function showResearch(works: readonly Work[], artifacts: Texts, store: Store, id: string, now = Date.now()): Promise<Shown> {
+  const work = researchWork(works, id)
+  return { ...(await fieldsOf(work, artifacts, store)), ...became(work, store, now) }
 }
