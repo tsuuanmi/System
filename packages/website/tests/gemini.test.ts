@@ -246,6 +246,19 @@ test('a text step reads headers over 16 KiB and returns the streamed answer, rep
   assert.equal(await worker.settle!('previous-attempt'), true)
 })
 
+test('a card with only a short text is no answer and lets another Account take the step; an answer that holds a card is one', { timeout: 300_000 }, async t => {
+  const card = "Before I open a browser, I want to make sure you're okay with that.\n\nhttp://googleusercontent.com/action_card_content/3"
+  for (const [text, answers] of [[card, false], [`The limit is 20.\n\n> at most 20 events\n\nSource: https://example.org/limits\n\n${card}`, true], [`${'A long proposal. '.repeat(20)}\n\n${card}`, true]] as const) {
+    const { worker, sent } = await setup(t, res => { res.end(JSON.stringify([frame('COMPLETED', text)])) })
+    const result = await worker.run(request())
+    assert.equal(sent.length, 1)
+    if (answers) { assert.equal(result.status, 'succeeded', result.reason); assert.equal(result.text, text); continue }
+    assert.equal(result.status, 'failed')
+    assert.equal(result.unavailable, 'overloaded')
+    assert.match(result.reason!, /^Gemini answered only with a card with a button and a short text: "Before I open a browser, .*action_card_content\/3"; the request was not repeated$/)
+  }
+})
+
 test('a website Worker refuses change steps and repository bases without sending', { timeout: 300_000 }, async t => {
   const { worker, sent, visits } = await setup(t)
   for (const over of [
