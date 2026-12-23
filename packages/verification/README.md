@@ -177,7 +177,7 @@ The output Artifact appends this block, using the earlier step's ID and SHA-256 
 Citation check (citations, version 5) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
 <n> quotations: <a> found, <b> not found, <c> not opened, <d> without a source.
 - found: [<step id>:<n>] "<first words, at most 80 characters>"
-- not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>[; nearest on the page: "<words of the page, at most 200 characters>"]
+- not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>[; nearest on the page: "<words of the page, at most 200 characters>"[ (the same words so far; what else differs comes later)]]
 - not opened: <address> (<reason>)
 The passages not found or not opened here were found by an earlier citation check of this Work.
 This check shows the words are on the page, not that the report's claim follows from them.
@@ -187,8 +187,10 @@ A passage's label is `[<step id>:<n>]`: `n` counts passages from 1 over all quot
 checked text in reading order. Every passage found on an opened page has a `found` line, including
 those of a quotation with another passage absent; every absent one has a `not found` line.
 For the first 40 absent passages of a check, that line also shows the nearest words of the page text when a place there
-has at least 70% of the passage's words (of a longer passage, its first 200) in the same order, marks and case aside,
-with `"` written as `'`; without them, no such place was found, and the Verdict is the same either way. Version 5
+has at least 70% of the passage's words (of a longer passage, its first 200) in the same order, marks and case aside.
+Spaces and dashes part words; `"` is written as `'`, and control and format characters are taken out. When the line cuts
+the passage or the page's words before any word differs, the note in parentheses says so. No nearest words does not prove a
+quotation invented, and the Verdict is the same either way. Version 5
 adds these labels and the per-passage lines. Version 4 adds quoted-line markers and Markdown links as matching alternatives, omits
 MathML annotations from page text, raises the shared fetch/parser limit to 8 MiB, and
 prepares each page once per run.

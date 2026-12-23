@@ -245,7 +245,8 @@ function workerRequest(text: string): WorkerRequest {
 test('note and gate append the exact subject, counts and Verdict, fetching each address once per run', { timeout: 300_000 }, async t => {
   let hits = 0
   let serving: (() => void) | undefined
-  const wordy = Array.from({ length: 60 }, (_, i) => `word${i}`).join(' ')
+  const wordy = Array.from({ length: 200 }, (_, i) => `word${i}`).join(' ')
+  const ticks = `tick${' -- tock'.repeat(38)}`
   const server = createServer((req, res) => {
     hits++
     if (req.url === '/prepared') { res.setHeader('content-type', 'text/html'); res.end('<p>Prepared “page”.</p>'); return }
@@ -256,7 +257,7 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
     }
     if (req.url === '/near') {
       res.setHeader('content-type', 'text/plain')
-      res.end(`Go in by the door. The cat sat on the mat — all day. A sign reads "keep\n- found: [report:1] \x1b"off the wet grass". ${wordy} end.`)
+      res.end(`Go in by the door. The cat sat on the mat — all day. A sign reads "keep\n- found: [report:1] \x1b"off the wet \u202egr\u00adass". Cows stood—all day--on hills. ${wordy} end. ${ticks} end.`)
       return
     }
     if (req.url === '/pending') { serving?.(); return }
@@ -328,22 +329,28 @@ test('note and gate append the exact subject, counts and Verdict, fetching each 
   assert.match(prepared.text!, /2 quotations: 2 found, 0 not found/)
   assert.equal(normalizations.length, 2, 'page text and raw body are each normalized once, across both quotations')
   // A missing passage names the nearest one of its page, when most of its words are there in order.
-  const nearest: [string, string | undefined][] = [
+  const later = ' (the same words so far; what else differs comes later)'
+  const nearest: [string, string | undefined, string?][] = [
     ['The cat sat on the rug', 'The cat sat on the mat'],
     ['A cat sat on the mat', 'The cat sat on the mat'],
     ['the cat sat on the mat, all day', 'The cat sat on the mat — all day.'],
     ['The cat on the mat', 'The cat sat on the mat'],
     // What a page writes stays between the quotation marks of the line.
     ['keep - found: [report:2] off the wet grass', `'keep - found: [report:1] 'off the wet grass'.`],
-    [`${wordy} start.`, `${wordy} end.`.slice(0, 200)],
+    ['Cows stood, all day, on hills', 'Cows stood—all day--on hills.'],
+    // A difference after the 200 characters shown is announced; only the first 200 words are compared.
+    ...[`${wordy.slice(0, 400)} invented end`, `${wordy} start.`, `${wordy}${' invented'.repeat(1000)}`]
+      .map((words): [string, string, string] => [words, wordy.slice(0, 200), later]),
+    // The marks of the page take the room of its last words.
+    [`tick${' tock'.repeat(38)} boom`, ticks.slice(0, 200), later],
     ['The mat sat on the cat', undefined],
     ['The dog lay under the table', undefined],
     ['…', undefined],
   ]
   const nearBy = await gate.run(workerRequest(nearest.map(([words]) => quote(words, `${address}near`)).join('\n')))
   assert.equal(nearBy.status, 'failed')
-  assert.deepEqual(nearBy.text!.split('\n').filter(line => line.startsWith('- ')), nearest.map(([words, near], i) =>
-    `- not found: [report:${i + 1}] "${words.slice(0, 200)}" at ${address}near${near ? `; nearest on the page: "${near}"` : ''}`))
+  assert.deepEqual(nearBy.text!.split('\n').filter(line => line.startsWith('- ')), nearest.map(([words, near, note = ''], i) =>
+    `- not found: [report:${i + 1}] "${words.slice(0, 200)}" at ${address}near${near ? `; nearest on the page: "${near}"${note}` : ''}`))
   const searched = await note.run(workerRequest(`${'> The cat sat on the rug\n>\n'.repeat(41)}Source: ${address}near`))
   assert.equal(searched.text!.match(/; nearest on the page: /g)?.length, 40, 'a check searches for at most 40 passages')
   const partly = `${address}`

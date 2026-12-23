@@ -149,25 +149,28 @@ function formsOf({ passages, plainPassages }: Quotation, i: number): string[] {
   return [passages[i], plainPassages?.[i]].flatMap(form => form === undefined ? [] : normalize(form) || [])
 }
 
+/** Where a word ends: after a space or a dash, which stays with the word before it. */
+const wordEnd = /(?<=\s)|(?<=[‒-―]|--)(?![\s‒-―-])/
 const wordKey = (word: string) => word.replace(/[^\p{L}\p{M}\p{N}]+/gu, '').toLowerCase()
 const excerpt = (words: string) => words.replace(/\s+/g, ' ').trim().slice(0, 200)
 
 /**
- * For each passage, the words of the page nearest to it, or '' when no place has at least 70% of its words in order.
+ * For each passage, the words of the page nearest to it, in quotation marks, or '' when no place has at least 70% of
+ * its words in order. When what the line shows of both is the same words, a note says that the rest differs later.
  * Marks and case do not count. The bound: the page is split once, each passage walks its words once at a constant cost
  * a word, and only 3n page words around the best window are aligned with the first n <= 200 words of the passage.
  */
 function nearestPassages(text: string, passages: string[]): string[] {
   const ids = new Map<string, number>()
-  const wanted = passages.map(passage => passage.split(/\s+/).map(wordKey).filter(Boolean).slice(0, 200).map(key => {
+  const wanted = passages.map(passage => passage.split(wordEnd).map(wordKey).filter(Boolean).slice(0, 200).map(key => {
     if (!ids.has(key)) ids.set(key, ids.size + 1)
     return ids.get(key)!
   }))
-  const words = text.split(' ')
+  const words = text.split(wordEnd)
   // 0 is a word of no passage.
   const page = new Int32Array(words.length)
   for (let i = 0; i < words.length; i++) page[i] = ids.get(wordKey(words[i]!)) ?? 0
-  return wanted.map(passage => {
+  return wanted.map((passage, p) => {
     const n = passage.length
     // The window of n page words that shares most words with the passage, in any order.
     const left = new Int32Array(ids.size + 1)
@@ -207,8 +210,12 @@ function nearestPassages(text: string, passages: string[]): string[] {
       }
     }
     if (best * 10 < 7 * n) return ''
-    // Without a quotation mark or a control character, the words cannot end the quoted part of their line.
-    return excerpt(words.slice(Math.max(0, start), end).map(word => word.slice(0, 200)).join(' ').replace(/"/g, "'").replace(/\p{Cc}/gu, ' '))
+    // Without a quotation mark, a control or a format character, the words cannot end or disguise the quoted part of their line.
+    const near = excerpt(words.slice(Math.max(0, start), end).map(word => word.slice(0, 200)).join('').replace(/"/g, "'").replace(/\p{Cf}/gu, '').replace(/\p{Cc}/gu, ' '))
+    const [shown, other] = [wordKey(excerpt(passages[p]!)), wordKey(near)]
+    const cut = passages[p]!.length > 200
+    const same = (cut || near.length === 200) && shown.startsWith(other) || cut && other.startsWith(shown)
+    return `"${near}"${same ? ' (the same words so far; what else differs comes later)' : ''}`
   })
 }
 
@@ -345,7 +352,7 @@ export async function checkCitations(input: { step: string; text: string }, sign
           miss(quotation, i)
           const absent = `${label} "${excerpt(passage)}" at ${address}`
           first ??= absent
-          details.push(`- not found: ${absent}${nearest && `; nearest on the page: "${nearest}"`}`)
+          details.push(`- not found: ${absent}${nearest && `; nearest on the page: ${nearest}`}`)
         }
       }
       if (absences.size) counts.notFound++
