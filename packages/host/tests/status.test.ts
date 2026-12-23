@@ -74,9 +74,9 @@ test('with 300 ended Works, 40 failed for different reasons and the others not p
   }
   mkdirSync(join(home, 'bin'))
   symlinkSync(resolve(import.meta.dirname, '../../work/tests/fixtures/gh.mjs'), join(home, 'bin', 'gh'))
-  const pull = (n: number) => ({ number: 1000 + n, title: long, url: `https://github.com/test/project/pull/${1000 + n}`, state: 'OPEN', isDraft: false })
+  const pulls = (from: number, to: number) => repositories.flatMap((repository) => Array.from({ length: to - from }, (_, n) => ({ repository, number: 1000 + from + n, title: long, url: `https://github.com/${repository}/pull/${1000 + from + n}`, state: 'OPEN', isDraft: false })))
   const github = join(home, 'github.json')
-  writeState(github, { repositories, prs: Array.from({ length: 100 }, (_, n) => pull(n)), calls: [] })
+  writeState(github, { repositories, prs: pulls(0, 100), calls: [] })
   const path = process.env.PATH
   t.after(() => { process.env.PATH = path; delete process.env.FAKE_GH_STATE })
   process.env.PATH = `${join(home, 'bin')}:${path}`
@@ -101,7 +101,7 @@ test('with 300 ended Works, 40 failed for different reasons and the others not p
   for (const { text, omitted } of answer.operator.asked.items) assert.equal([...text!].length + omitted!, long.trim().length)
 
   // More are open than the call reads.
-  updateState(github, (state) => { for (let n = 100; n < 150; n++) state.prs.push(pull(n)) })
+  updateState(github, (state) => { state.prs.push(...pulls(100, 150)) })
   const { items: [first] } = (await answerOf(sources)).pullRequests
   assert.deepEqual([first!.open!.omitted, first!.open!.atLeast], [98, true], 'the number left out is a lower bound')
 })

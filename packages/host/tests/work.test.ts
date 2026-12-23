@@ -831,8 +831,8 @@ test('status tells in one answer, alike through both routes, what runs and waits
     [opened.id, 'Publish sum.', 'succeeded', opened.publication!.url], [failed[1], 'Add sum again.', 'failed', undefined], [failed[0], 'Add sum.', 'failed', undefined],
   ])
   assert.deepEqual(status.accounts.items, [{ account: 'claude-code/1', state: 'blind', used: {} }], 'a built-in program is no Account')
-  assert.deepEqual(status.pullRequests.items.map(({ repository, open }) => [repository, open?.items.map(({ number, draft, checks }) => [number, draft, checks])]), [['test/project', [[1, true, 'passed'], [2, false, 'pending'], [3, false, 'failing'], [4, false, 'pending'], [5, false, 'pending']]]])
-  assert.equal(status.pullRequests.items[0]!.open!.items[0]!.title, 'Publish sum.')
+  assert.deepEqual(status.pullRequests.items.map(({ repository, open }) => [repository, open?.items.map(({ number, draft, checks }) => [number, draft, checks])]), [['test/project', [[5, false, 'pending'], [4, false, 'pending'], [3, false, 'failing'], [2, false, 'pending'], [1, true, 'passed']]]])
+  assert.equal(status.pullRequests.items[0]!.open!.items.at(-1)!.title, 'Publish sum.')
 
   const asked = new Map(status.operator.asked.items.map((one) => [one.project, one]))
   assert.ok(asked.get('repo')!.text!.startsWith(`- Merge #1? [email] asked - no answer yet\n${fenced}xxx`), asked.get('repo')!.text)
