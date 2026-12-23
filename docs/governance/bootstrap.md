@@ -21,6 +21,8 @@ python3 scripts/docs.py trace governance/documentation-architecture
 python3 scripts/docs.py impact "$BASE_REF"
 ```
 
+`pnpm check` runs the first and the second too; `impact` it leaves to you and to CI.
+
 The checker exercises the Level 1 profile and some higher-level rules. Its
 relative-link check covers inline paths in `docs/`, `README.md` and `AGENTS.md`.
 Review heading anchors and links in other Markdown files separately. A passing
