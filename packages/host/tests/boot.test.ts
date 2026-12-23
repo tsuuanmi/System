@@ -211,7 +211,7 @@ test('overrides that cannot be read as a list of patches stop the boot', (t) => 
   assert.match(run.stderr, /cordis\.patch\.yml/)
 })
 
-test('the work row refuses slots and checks that are not positive whole numbers when the Profile is read', t => {
+test('the work row refuses slots and checks that are not positive whole numbers, and floors that cannot hold, when the Profile is read', t => {
   for (const field of ['slots', 'checks']) {
     for (const value of [0, -1, 1.5, '2', null]) {
       const home = scratch(t)
@@ -220,5 +220,16 @@ test('the work row refuses slots and checks that are not positive whole numbers 
       assert.equal(run.status, 1)
       assert.match(run.stderr, new RegExp(field))
     }
+  }
+  for (const [shares, why] of [
+    [[{ floor: 2, cap: 1 }], /the floor 2 of the Project P0 is above its cap 1/],
+    [[{ floor: 1 }, { floor: 2 }], /the floors of the Projects take 3 Slots and the Host has 2/],
+  ] as const) {
+    const home = scratch(t)
+    const workspaces = shares.map((slots, n) => ({ path: join(home, `P${n}`), check: { name: 'tests', run: 'true' }, slots }))
+    overrides(home, JSON.stringify([{ id: 'work', config: { slots: 2, workspaces } }]))
+    const run = host(['check'], { SYSTEM_HOME: home })
+    assert.equal(run.status, 1)
+    assert.match(run.stderr, why)
   }
 })
