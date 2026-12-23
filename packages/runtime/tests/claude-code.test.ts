@@ -1,16 +1,17 @@
 /** The Claude Code Worker against a fake CLI (fixtures/fake-claude.mjs) on real git and the real `ctx.subprocess`. */
 import assert from 'node:assert/strict'
-import { spawnSync } from 'node:child_process'
+import { spawn as startProcess, spawnSync } from 'node:child_process'
 import { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { test, type TestContext } from 'node:test'
 import { setTimeout as delay } from 'node:timers/promises'
+import { addWorktree } from '@system/git'
 import type { Worker } from '@system/work'
 import { runAttempt, spawn } from '../src/index.ts'
 import { claudeCodeWorkers, type ClaudeCodeConfig } from '../src/claude-code.ts'
 import { vendorFailure } from '../src/vendor-text.ts'
-import { bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
+import { abandoned, bootTree, datagram, fakeClaude, git, listening, makeRepo, makeRequest, scratch } from './support/index.ts'
 
 const BOUND = { timeout: 300_000 }
 
@@ -400,7 +401,7 @@ process.exit(child.status ?? 1)
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], 'nothing is left of any of them')
 })
 
-test('aborting the request while the CLI runs is cancelled promptly, kills its whole process group and cleans up', BOUND, async (t) => {
+test('aborting the request while the CLI runs is cancelled promptly, kills its whole process group, keeps what it wrote and cleans up', BOUND, async (t) => {
   const { repo, root, worker, instructions } = await setup(t)
   const pids = join(scratch(t), 'pids.json')
   const controller = new AbortController()
@@ -410,10 +411,100 @@ test('aborting the request while the CLI runs is cancelled promptly, kills its w
   const aborted = Date.now()
   controller.abort()
   const result = await running
-  assert.deepEqual([result.status, result.change], ['cancelled', undefined])
+  assert.deepEqual([result.status, result.reason], ['cancelled', 'cancelled; the Worker was stopped'])
+  assert.equal(git(repo, 'show', `${result.change?.commit}:half.txt`), 'interrupted edit\n')
   assert.ok(Date.now() - aborted < 15_000, 'stops within the grace period')
   assert.deepEqual([runs(root), runs(pids)], [false, false])
   assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+})
+
+test('a cancelled Attempt is captured only once no process of it is left, and a capture that takes too long is given up', BOUND, async (t) => {
+  const repo = makeRepo(t)
+  const root = scratch(t)
+  /** A turn that ends on the abort and leaves a process of the Attempt, which still writes when it is told to end. */
+  const cancel = async (attempt: string) => {
+    const controller = new AbortController()
+    const request = await makeRequest(repo, { attempt, signal: controller.signal })
+    return runAttempt({ root, request, turn: async ({ worktree, dir }) => {
+      const ready = join(dir, 'ready')
+      const child = startProcess('sh', ['-c', `trap 'trap "" TERM; sleep 0.3; echo last > last.txt; exit' TERM; : > "$1"; while :; do sleep 0.05; done`, 'sh', ready], { cwd: worktree, env: { ...process.env, SYSTEM_ATTEMPT: attempt }, stdio: 'ignore' })
+      t.after(() => child.kill('SIGKILL'))
+      while (!existsSync(ready)) await delay(20, undefined, { signal: t.signal })
+      controller.abort()
+      return {}
+    } })
+  }
+  const kept = await cancel('w-1.implement.1')
+  assert.ok(kept.change, `a change is kept: ${kept.reason}`)
+  assert.equal(git(repo, 'show', `${kept.change.commit}:last.txt`), 'last\n')
+
+  // Git asks this filter for the content of every file it captures.
+  git(repo, 'config', 'filter.slow.clean', 'sleep 20; cat')
+  writeFileSync(join(repo, '.git', 'info', 'attributes'), '*.txt filter=slow\n')
+  const slow = await cancel('w-1.implement.2')
+  assert.deepEqual([slow.status, slow.change, slow.reason], ['cancelled', undefined, 'cancelled; the Worker was stopped; nothing was kept: it took longer than 3 s'])
+  assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1])
+})
+
+test('settling an Attempt of a killed Host keeps its change and removes what it left, and nothing it finds keeps the Attempt', BOUND, async (t) => {
+  const { repo, root, worker } = await setup(t)
+  const settle = async (attempt: string, damage: (left: { dir: string; worktree: string }) => void = () => {}, over: { produces?: 'text' } = {}) => {
+    const request = await makeRequest(repo, { attempt, ...over })
+    damage(await abandoned(root, request, { 'half.txt': 'interrupted edit\n' }))
+    const left = await worker.settle!(attempt, request)
+    assert.ok(typeof left === 'object', `what ${attempt} left is told`)
+    return { request, ...left }
+  }
+  const clean = (what: string) => assert.deepEqual([readdirSync(root), worktrees(repo)], [[], 1], what)
+
+  const lost = await settle('w.implement.1')
+  assert.equal(git(repo, 'show', `${lost.change?.commit}:half.txt`), 'interrupted edit\n')
+  assert.deepEqual([lost.change!.parent, lost.reason], [lost.request.base.commit, undefined])
+  clean('the worktree, its registration and the directory are gone')
+  assert.deepEqual(await worker.settle!(lost.request.attempt, lost.request), { change: lost.change }, 'a Host that stopped before it recorded the answer gets it again')
+  assert.equal(git(repo, 'branch', '--format=%(refname)').trim(), 'refs/heads/main')
+
+  const text = await settle('w.review.1', undefined, { produces: 'text' })
+  assert.deepEqual([text.change, text.reason], [undefined, undefined], 'a text step keeps nothing')
+  clean('a text step leaves nothing')
+
+  const missing = await settle('w.implement.2', ({ dir }) => rmSync(dir, { recursive: true }))
+  assert.deepEqual([missing.change, missing.reason], [undefined, 'nothing was kept: its directory was gone'])
+  clean('the registration of a missing worktree is removed')
+
+  const broken = await settle('w.implement.3', ({ dir, worktree }) => {
+    rmSync(join(worktree, '.git'))
+    git(dir, 'init', '-q')
+  })
+  assert.equal(broken.change, undefined)
+  assert.match(broken.reason!, /^nothing was kept: .*work is not a git repository of its own$/, 'the repository around it is not captured')
+  clean('a worktree that cannot be captured is removed')
+
+  // The files are checked out one by one: a tree of half of them would read as a change that deletes the others.
+  const half = await makeRequest(repo, { attempt: 'w.implement.4' })
+  await addWorktree(repo, join(root, half.attempt, 'work'), half.base.commit)
+  rmSync(join(root, half.attempt, 'work', 'README.md'))
+  assert.deepEqual(await worker.settle!(half.attempt, half), { reason: 'nothing was kept: its Worker had not started, or its files were being removed' })
+  clean('a worktree still being made is removed')
+
+  // The limit is 30 seconds; here it comes after one.
+  const { setTimeout: set } = globalThis
+  const limits = t.mock.method(globalThis, 'setTimeout', ((act: () => void, ms?: number, ...rest: unknown[]) => set(act, ms === 30_000 ? 1_000 : ms, ...rest)) as typeof setTimeout)
+  git(repo, 'config', 'filter.slow.clean', 'sleep 20; cat')
+  writeFileSync(join(repo, '.git', 'info', 'attributes'), 'half.txt filter=slow\n')
+  const slow = await settle('w.implement.5')
+  assert.deepEqual([slow.change, slow.reason], [undefined, 'nothing was kept: it took longer than 30 s'])
+  limits.mock.restore()
+  clean('a worktree whose capture took too long is removed')
+
+  // Another repository under the name of the Attempt is not the Attempt's.
+  const foreign = join(root, 'w.implement.6', 'work')
+  mkdirSync(foreign, { recursive: true })
+  git(foreign, 'init', '-q')
+  writeFileSync(join(foreign, 'precious.txt'), 'not ours\n')
+  const other = await worker.settle!('w.implement.6', await makeRequest(repo, { attempt: 'w.implement.6' }))
+  assert.deepEqual(other, { reason: `nothing was kept: ${foreign} is not a worktree of ${repo}` })
+  assert.ok(existsSync(join(foreign, 'precious.txt')), 'and is left alone')
 })
 
 test('the time limit fails the Attempt with a reason that says it timed out, and kills the CLI', BOUND, async (t) => {

@@ -146,8 +146,8 @@ const laterEvent = z.discriminatedUnion('type', [
     })
     .strict(),
   z.object({ type: z.literal('integrated'), at, branch: z.string(), commit: sha }).strict(),
-  /** The Host stopped under a running Attempt: nothing is known about what it did. */
-  z.object({ type: z.literal('attempt-lost'), at, step: id, attempt: id }).strict(),
+  /** The Host stopped under a running Attempt: all that is known of it is the files it left, or why they could not be kept. */
+  z.object({ type: z.literal('attempt-lost'), at, step: id, attempt: id, change: gitTree.optional(), reason: z.string().optional() }).strict(),
   /** A step that no Attempt will do: a pool member's step with no Worker left, whose member drops out of its pool. */
   z.object({ type: z.literal('abandoned'), at, step: id, reason: z.string() }).strict(),
   z.object({ type: z.literal('terminal'), at, status: z.enum(['succeeded', 'failed']), reason: z.string().optional() }).strict(),
@@ -225,7 +225,7 @@ export function fold(record: WorkRecord): WorkState {
         // another Worker or, outside a pool, once more for one that was out of quota or overloaded, when it is back.
         const open = step.kind === 'worker' && event.status === 'failed' && event.unavailable !== undefined
         if (open) attempt.unavailable = event.unavailable
-        if (event.status === 'failed' && event.change !== undefined) attempt.change = event.change
+        if (event.status !== 'succeeded' && event.change !== undefined) attempt.change = event.change
         if (event.report !== undefined) attempt.report = event.report
         if (event.summary !== undefined) attempt.summary = event.summary
         if (event.log !== undefined) attempt.log = event.log
@@ -276,7 +276,8 @@ export function fold(record: WorkRecord): WorkState {
       case 'attempt-lost': {
         const { step, attempt } = find(event.step, event.attempt)
         attempt.status = 'lost'
-        attempt.reason = 'the Host stopped while the Attempt was running'
+        attempt.reason = `the Host stopped while the Attempt was running${event.reason === undefined ? '' : `; ${event.reason}`}`
+        if (event.change !== undefined) attempt.change = event.change
         step.state = opensAfterStop(step) ? 'pending' : 'failed'
         break
       }

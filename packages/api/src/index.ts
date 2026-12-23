@@ -65,7 +65,7 @@ export const attemptView = z
     unavailable: unavailable.optional(),
     summary: z.string().optional(),
     report: workerReport.optional(),
-    /** The change kept from a failed final result; a successful change is the Work's candidate. */
+    /** The change kept from an Attempt that failed, was cancelled or was lost; a successful change is the Work's candidate. */
     change: gitTree.optional(),
     /** Artifacts: what the Worker printed, and the prompt it was given. */
     log: id.optional(),

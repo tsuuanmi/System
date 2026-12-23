@@ -41,6 +41,8 @@ export interface GitOptions {
   timeoutMs?: number
   /** Written to git's standard input, which is then closed. */
   input?: string
+  /** Aborted, the call is killed and fails. */
+  signal?: AbortSignal
 }
 
 /** A failed git call; `exitCode` is the exit status (a number) or the system error code, `stdout` what it wrote before failing. Its message is for humans: read the fields. */
@@ -88,12 +90,14 @@ function failure(error: unknown, args: string[], dir: string, timeoutMs: number 
 export async function git(dir: string, args: string[], env: Record<string, string> = {}, options: GitOptions = {}): Promise<string> {
   // Git silently ignores -C '' and would operate on the caller's checkout instead.
   if (dir === '') throw new GitError(`git ${args[0]} failed: empty working directory`, undefined, '', '')
-  const { timeoutMs, input } = options
+  const { timeoutMs, input, signal } = options
   try {
     const call = run('git', ['-C', dir, ...SAFE, ...args], {
       env: environment(env),
       maxBuffer: Infinity,
-      ...(timeoutMs === undefined ? {} : { timeout: timeoutMs, killSignal: 'SIGKILL' as const }),
+      killSignal: 'SIGKILL',
+      ...(timeoutMs === undefined ? {} : { timeout: timeoutMs }),
+      ...(signal === undefined ? {} : { signal }),
     })
     // Always send EOF, including when no input was supplied. Git's exit, not a late EPIPE, is the call's result.
     call.child.stdin?.on('error', () => {})
@@ -144,6 +148,13 @@ export async function addWorktree(repository: string, path: string, commit: stri
   await git(repository, ['worktree', 'add', '--detach', '--quiet', '--lock', path, commit], env)
 }
 
+/** Whether `path` is registered as a linked worktree of the repository, its directory present or not. The repository's own checkout is not one. */
+export async function hasWorktree(repository: string, path: string, env: Record<string, string> = {}, signal?: AbortSignal): Promise<boolean> {
+  // The first entry is the repository itself.
+  const [, ...linked] = (await git(repository, ['worktree', 'list', '--porcelain'], env, { signal })).split('\n').filter((line) => line.startsWith('worktree '))
+  return linked.includes(`worktree ${path}`)
+}
+
 /**
  * Remove the worktree at `path` and its registration, locked or not, its directory present or not (`--force` twice). It
  * never runs a repository-wide `git worktree prune`. Cleanup is best-effort. Never unlink the path after git returns: it
@@ -156,22 +167,22 @@ export async function removeWorktree(repository: string, path: string, env: Reco
 /**
  * Capture everything in the worktree, tracked or not (ignored files excepted), as one commit on `base`; an unchanged
  * worktree is `base` itself. Commits the Worker made are flattened into it. The commit is made with a private index, so
- * the worktree's own index is neither trusted nor changed.
+ * the worktree's own index is neither trusted nor changed. An aborted `signal` kills the git call that runs and fails the capture.
  */
-export async function captureTree(repository: string, worktree: string, base: string, message: string, env: Record<string, string> = {}): Promise<GitTree> {
+export async function captureTree(repository: string, worktree: string, base: string, message: string, env: Record<string, string> = {}, signal?: AbortSignal): Promise<GitTree> {
   const scratch = mkdtempSync(join(tmpdir(), 'system-index-'))
   try {
     const index = { ...env, GIT_INDEX_FILE: join(scratch, 'index') }
-    const inside = (args: string[]) => git(worktree, args, index)
+    const inside = (args: string[]) => git(worktree, args, index, { signal })
     // Seed tracked paths from the attempt's commits: a later ignore rule must not hide a newly committed file.
     await inside(['read-tree', 'HEAD'])
     // Tracked files that an ignore rule now matches stay tracked. Pass git's quoted paths through to the scratch
     // index; add --all then captures the working copies, not the staged bytes.
-    const ignored = await git(worktree, ['-c', 'core.quotePath=true', 'ls-files', '--stage', '--cached', '--ignored', '--exclude-standard'], env)
-    if (ignored) await git(worktree, ['update-index', '--index-info'], index, { input: ignored })
+    const ignored = await git(worktree, ['-c', 'core.quotePath=true', 'ls-files', '--stage', '--cached', '--ignored', '--exclude-standard'], env, { signal })
+    if (ignored) await git(worktree, ['update-index', '--index-info'], index, { input: ignored, signal })
     await inside(['add', '--all', '--', '.'])
     const tree = (await inside(['write-tree'])).trim()
-    const baseTree = (await git(repository, ['rev-parse', `${base}^{tree}`], env)).trim()
+    const baseTree = (await git(repository, ['rev-parse', `${base}^{tree}`], env, { signal })).trim()
     if (tree === baseTree) return { repository, commit: base, tree, parent: base }
     const commit = (await inside(['commit-tree', tree, '-p', base, '-m', message])).trim()
     return { repository, commit, tree, parent: base }
