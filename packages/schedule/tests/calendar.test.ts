@@ -14,12 +14,6 @@ const systemd = (() => {
   try { return Number(/^systemd (\d+)/.exec(execFileSync('systemd-analyze', ['--version'], { encoding: 'utf8' }))?.[1]) } catch { return undefined }
 })()
 const noOracle = systemd === undefined && 'needs Linux with systemd-analyze'
-/**
- * Where a step or a listed day runs past the end of its field, systemd can leave out the first value that follows. These
- * forms show it before 251. Up to 262 it still does where the end is also a month's or a year's, at the bases named.
- */
-const FAULTY_BEFORE_251 = ['*-*-* 0/5:00:00', '*-*-* *:*:2/46', '*-*-4/12 21:50:13', '26..28-6..8-1/10 23:59:59', '*-*-2,31 12:00:00']
-const FAULTY_IN_RELEASES = ['UTC *-*-* 0/5:00:00 2026-12-31T16:59:59.000Z', 'UTC *-*-* 0/5:00:00 2027-02-28T23:40:00.000Z', 'UTC *-*-4/12 21:50:13 2026-12-31T16:59:59.000Z']
 // At a daylight saving change systemd releases differ, and the calculation follows 245.
 const notOracleForChanges = systemd !== 245 && 'needs Linux with systemd 245, whose daylight saving behaviour is followed'
 
@@ -32,17 +26,19 @@ function zone(t: TestContext, name: string): void {
 const local = localCalendar(Date.now)
 const times = async (at: string, after: string, count: number) => parseTimes(await local(at, { after, count }))
 
+/**
+ * Without a step or a listed day that runs past the end of its field: up to 262 systemd can leave out the first value that
+ * follows one, and which it leaves out differs between releases. The test of a step's end has the values of those.
+ */
 const FORMS = [
-  '*-*-* 0/3:00:00', '*-*-* 00..08:20:00', '*-*-* *:03/15:00', '*-*-* 08/2:40:00', '*-*-* *:*:0/2', '*-*-* 0/5:00:00', '*-*-* *:*:2/46', '*-*-4/12 21:50:13', '*-*-* 2:30:00', '*-*-* *:30:00',
-  '*-*-* 2,3:00,30:00', 'Mon..Fri *-*-* 09:00:00', 'sat,Sunday, *-*-* 6,18:15:30', '*-*-1,15 12:00:00', '*-*-2,31 12:00:00', '*-1/3-31 0:0:0',
-  'Mon *-02-29 00:00:00', '26..28-6..8-1/10 23:59:59', '2027-01-01 00:00:00', '*-02-30 00:00:00', '2020-*-* 0:0:0',
+  '*-*-* 0/3:00:00', '*-*-* 00..08:20:00', '*-*-* *:03/15:00', '*-*-* 08/2:40:00', '*-*-* *:*:0/2', '*-*-* 2:30:00', '*-*-* *:30:00',
+  '*-*-* 2,3:00,30:00', 'Mon..Fri *-*-* 09:00:00', 'sat,Sunday, *-*-* 6,18:15:30', '*-*-1,15 12:00:00', '*-1/3-31 0:0:0',
+  'Mon *-02-29 00:00:00', '2027-01-01 00:00:00', '*-02-30 00:00:00', '2020-*-* 0:0:0',
 ]
 
 async function same(forms: string[], bases: string[], count = 12): Promise<void> {
   for (const at of forms) {
-    if (systemd! < 251 && FAULTY_BEFORE_251.includes(at)) continue
     for (const after of bases) {
-      if (FAULTY_IN_RELEASES.includes(`${process.env.TZ} ${at} ${after}`)) continue
       const expected = parseTimes(await systemdCalendar(at, { after, count }))
       assert.deepEqual(await times(at, after, count), expected, `${at} after ${after} in ${process.env.TZ}`)
     }
