@@ -4,20 +4,28 @@
  * the side chat deleted whatever the end, the login in a private home that is removed, and the error classes.
  */
 import assert from 'node:assert/strict'
-import { spawn, spawnSync } from 'node:child_process'
-import { randomUUID } from 'node:crypto'
-import { once } from 'node:events'
-import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { spawnSync } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { test, type TestContext } from 'node:test'
+import { delimiter, join } from 'node:path'
+import { after, test, type TestContext } from 'node:test'
 import type { WorkerRequest } from '@system/work'
 import { workflows } from '../../work/src/workflows.ts'
+import { spawn } from 'node:child_process'
+import { randomUUID } from 'node:crypto'
+import { once } from 'node:events'
 import { asksReport, isNoReport } from '../src/answer.ts'
 import { museWorkers } from '../src/providers/muse/index.ts'
 
 const COOKIES = 'hatch_sess=muse-session-0123456789abcdef; datr=device-0123456789abcdef'
 const FAKE = join(import.meta.dirname, 'fixtures', 'fake-muse-cli.mjs')
+/** The home of whoever runs these tests is a throwaway one with a made-up login, which no call of the stand-in may read. */
+const RUNNERS_LOGIN = 'hatch_sess=made-up-login-of-the-runner'
+process.env.HOME = mkdtempSync(join(tmpdir(), 'muse-runner-'))
+mkdirSync(join(process.env.HOME, '.config', 'muse-cli'), { recursive: true })
+writeFileSync(join(process.env.HOME, '.config', 'muse-cli', 'cookies.txt'), RUNNERS_LOGIN)
+const runnersHome = process.env.HOME
+after(() => rmSync(runnersHome, { recursive: true, force: true }))
 const request = (over: Partial<WorkerRequest> = {}): WorkerRequest => ({
   work: 'w-1', attempt: 'w-1/idea-a/1', step: 'idea-a', produces: 'text', instructions: 'Name one idea.', signal: new AbortController().signal, ...over,
 })
@@ -41,8 +49,12 @@ function setup(t: TestContext, behave: string, account: { waitSeconds?: number; 
   writeFileSync(join(dir, 'behave.json'), JSON.stringify({ mode: behave, ...says }))
   const [worker] = museWorkers({ accounts: [{ ref: 'muse-website/1', cookiesRef: 'MUSE_WEBSITE_COOKIES_1', command, settleSeconds: 0, ...account }] },
     { credentials: { async resolve(ref) { assert.equal(ref, 'MUSE_WEBSITE_COOKIES_1'); return { value: COOKIES } } } })
-  const calls = () => existsSync(log) ? readFileSync(log, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : []
-  return { worker: worker!, calls }
+  const calls = () => {
+    const logged = existsSync(log) ? readFileSync(log, 'utf8') : ''
+    assert.equal(logged.includes(RUNNERS_LOGIN), false, 'no call read the login of the runner')
+    return logged.trim().split('\n').filter(Boolean).map(line => JSON.parse(line))
+  }
+  return { worker: worker!, calls, command, dir }
 }
 
 /** Starts the cases of `t` one by one, and none once `t` was cancelled: it would run, and replace the clock, beside the next test. */
@@ -62,7 +74,7 @@ function clock(t: TestContext, back = 0): number[] {
 test('a turn sends once in a side chat of its own, deletes it, sees no process of the machine, and keeps the login in a private home that is removed', async t => {
   process.env.MUSE_OF_THE_HOST = 'passed on'
   t.after(() => { delete process.env.MUSE_OF_THE_HOST })
-  const { worker, calls } = setup(t, 'ok')
+  const { worker, calls, dir } = setup(t, 'ok')
   const result = await worker.run(request())
   assert.equal(result.status, 'succeeded', result.reason)
   assert.equal(result.text, 'One idea from Muse; cookie [redacted] stays out.')
@@ -79,7 +91,7 @@ test('a turn sends once in a side chat of its own, deletes it, sees no process o
   // On macOS the shell and the system add their own, none of them from the Host.
   const added = process.platform === 'darwin' ? ['SHLVL', '_', '__CF_USER_TEXT_ENCODING'] : []
   assert.deepEqual(send.env.filter((name: string) => !['HOME', 'PATH', 'LANG', 'PWD', 'SYSTEM_ATTEMPT', ...added].includes(name) && !name.startsWith('MUSE_')), [], 'muse-cli gets no other variable of the Host')
-  assert.equal(send.mark, request().attempt, 'muse-cli carries the mark of its Attempt')
+  assert.equal(readFileSync(join(dir, 'mark'), 'utf8'), request().attempt, 'muse-cli carries the mark of its Attempt')
   assert.ok(send.env.includes('MUSE_OF_THE_HOST'), 'a MUSE_ variable of the Host reaches muse-cli')
   assert.deepEqual(seen.map(call => call.processes), [2, 2, 2, 2], 'muse-cli sees itself and the first process of its namespace')
   assert.equal(existsSync(send.home), false, 'the private home is removed after the turn')

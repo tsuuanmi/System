@@ -153,7 +153,18 @@ async function muse(t: TestContext, answer: Answer): Promise<Subject> {
     rmSync(dir, { recursive: true, force: true })
   })
   const command = join(dir, 'muse-cli')
-  if (answer !== 'absent') symlinkSync(fakeMuse, command)
+  // muse-cli is a Python script. It hands its arguments to the stand-in on the command line and, after an empty command
+  // line of its own, as JSON on stdin.
+  symlinkSync(fakeMuse, join(dir, 'stand-in'))
+  if (answer !== 'absent') writeFileSync(command, [
+    '#!/usr/bin/env python3',
+    'import json, os, sys, tempfile',
+    'given = tempfile.TemporaryFile()',
+    "given.write(json.dumps(['', *sys.argv[1:]]).encode())",
+    'given.seek(0)',
+    'os.dup2(given.fileno(), 0)',
+    `os.execv(${JSON.stringify(process.execPath)}, ['node', ${JSON.stringify(join(dir, 'stand-in'))}, *sys.argv[1:]])`,
+  ].join('\n'), { mode: 0o755 })
   writeFileSync(join(dir, 'behave.json'), JSON.stringify({ mode: museModes[answer] }))
   const account = { ref: 'muse-website/1', cookiesRef: 'COOKIES', command, settleSeconds: 0 }
   const credential = 'hatch_sess=contract-muse-session-0123456789'
@@ -162,7 +173,8 @@ async function muse(t: TestContext, answer: Answer): Promise<Subject> {
   return {
     worker: worker!,
     request: asked,
-    command,
+    // The directory is on the command line of the script and of the stand-in it becomes.
+    command: dir,
     answering: async () => { while (!calls().some(call => call.command === 'send') && !t.signal.aborted) await delay(20) },
     host: [join(import.meta.dirname, 'support', 'earlier-host.ts'), JSON.stringify({ account, credential, request: asked })],
   }

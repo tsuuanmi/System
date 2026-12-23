@@ -19,9 +19,11 @@ const { mode, remove, text, later: messages = [] } = JSON.parse(readFileSync(joi
 const cookies = `${process.env.HOME}/.config/muse-cli/cookies.txt`
 let cookie = null
 try { cookie = { text: readFileSync(cookies, 'utf8'), mode: (statSync(cookies).mode & 0o777).toString(8) } } catch {}
-appendFileSync(log, JSON.stringify({ command, rest, home: process.env.HOME, cookie, mark: process.env.SYSTEM_ATTEMPT, processes: readdirSync('/proc').filter(name => /^\d+$/.test(name)).length, env: Object.keys(process.env).sort() }) + '\n')
+appendFileSync(log, JSON.stringify({ command, rest, home: process.env.HOME, cookie, processes: readdirSync('/proc').filter(name => /^\d+$/.test(name)).length, env: Object.keys(process.env).sort() }) + '\n')
 if (mode === 'auth') { process.stderr.write('auth error: hatch_sess refused\n'); process.exit(2) }
 if (['401', '403'].includes(mode)) { process.stderr.write(`gateway error: gateway status=${mode} payload='{"error":{"code":"unauthorized"}}'\n`); process.exit(3) }
+// The mark of the Attempt, as `send` got it.
+if (command === 'send') appendFileSync(join(directory, 'mark'), process.env.SYSTEM_ATTEMPT ?? '')
 if (command === 'session-start') { console.log(JSON.stringify({ session_id: 'side-7', title: 'System' }, null, 2)); process.exit(0) }
 const conflict = `gateway error: gateway status=409 payload='{"error":{"code":"conflict","message":"session has an active message and cannot be deleted"}}'\n`
 if (command === 'session-delete' && mode === 'busy' && readFileSync(log, 'utf8').split('\n').filter(line => line.includes('"session-delete"')).length === 1) {
