@@ -129,6 +129,19 @@ refs:
   CHATGPT_WEBSITE_COOKIES_1: '<the Cookie header value copied from the browser>'
 ```
 
+For Gemini, take the header from a session that no browser goes on using:
+
+1. Open a new private window and sign in there with one Google Account only. A Google
+   login is the browser's default Account, so with a second one signed in the header
+   can hold another Account than the one on screen.
+2. Copy the complete Cookie header of a request to `gemini.google.com`.
+3. Close the window at once, without signing out. Signing out there ends the session the
+   Host was given.
+
+Google replaces the cookie `__Secure-1PSIDTS` of a session while a browser has it
+open, and the copy the Host holds then stops working. A login copied this way can
+still end within hours; replace the credential then by the same steps.
+
 For ChatGPT, copy the User-Agent the same browser sent and set it as the Account's
 `userAgent`; Cloudflare's `cf_clearance` cookie is bound to it. DeepSeek and Kimi
 take one token each, under names such as `DEEPSEEK_WEBSITE_TOKEN_1` and
@@ -141,7 +154,7 @@ Turnstile, `so`, WAF, JavaScript or attestation challenge is answered. Two thing
 a web client does are done: the ChatGPT and DeepSeek rows compute the
 proof-of-work their website sets, and the Kimi row exchanges its token for a
 short-lived access token at every turn.
-When an Attempt reports `signed-out`, sign in again in the browser with the email
+When an Attempt reports `signed-out`, sign in again as described above with the email
 [`account list`](#which-login-an-account-holds) names and replace
 that Account’s credential with the fresh complete Cookie header. Keep the same
 Account reference; the credentials service reloads the file for later Attempts.
@@ -180,9 +193,8 @@ A website that does not answer within 20 seconds leaves the state `unknown`. An
 email is a personal detail: it is in the settings and in this answer only, never in
 an Attempt's reason or log, which can be published.
 
-A Google login is the browser's default Account. Copy Gemini cookies from a private
-window with one Google Account signed in, or the header can hold another Account
-than the one on screen.
+How to sign in so that the Cookie header holds the Google Account you mean is under
+[Website credential](#website-credential).
 
 ## One Attempt
 
