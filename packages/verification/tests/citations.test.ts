@@ -4,6 +4,7 @@ import dns from 'node:dns/promises'
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { test } from 'node:test'
+import type { Worker as Thread } from 'node:worker_threads'
 import { Context } from '@deepseek-ai/cordis'
 import type { Worker, WorkerRequest } from '@system/work'
 import { workflows } from '../../work/src/workflows.ts'
@@ -225,20 +226,32 @@ test('pages are opened once through a pinned address, with bounded redirects, ti
   assert.equal(page.text, 'Case mattersWords across tags & entities. Unchanged “quotes”—dashes.A © — ©')
   assert.match(page.body, /<b>across<\/b>/)
   assert.deepEqual(await openPage(`${base}/json`, signal, resolve), { body: '{"words":"Raw JSON"}', text: '{"words":"Raw JSON"}' })
-  const unclosed = await openPage(`${base}/unclosed`, signal, resolve)
-  assert.ok('text' in unclosed, JSON.stringify(unclosed))
-  assert.ok(unclosed.text === `${'Item '.repeat(20_000)}${'Word'.repeat(20_000)}End.`, `${unclosed.text.slice(0, 40)} … ${unclosed.text.slice(-40)}`)
-  // The time of the page, or the Attempt, ends when its HTML goes to a thread: the process is free to see it, and the thread is stopped.
-  for (const reason of ['page too complex', 'cancelled']) {
-    const time = new AbortController()
-    const attempt = new AbortController()
-    const timed = t.mock.method(AbortSignal, 'timeout', () => time.signal)
-    const end = () => (reason === 'cancelled' ? attempt : time).abort()
-    process.once('worker', end)
-    const stopped = await openPage(`${base}/unclosed`, attempt.signal, resolve)
-    process.off('worker', end)
+  // Each end comes when the HTML goes to a thread: the process is free to see it, and the thread has stopped when the page returns.
+  const read = `${'Item '.repeat(20_000)}${'Word'.repeat(20_000)}End.`
+  for (const [end, expected] of [['conversion', 'page too complex'], ['attempt', 'cancelled'], ['memory', 'page too complex'], ['download', read]] as const) {
+    const ends = { download: new AbortController(), conversion: new AbortController(), attempt: new AbortController() }
+    const times = [ends.download.signal, ends.conversion.signal]
+    const timed = t.mock.method(AbortSignal, 'timeout', () => times.shift()!)
+    let thread: Thread | undefined
+    let heap: number | undefined
+    let finished = false
+    process.once('worker', started => {
+      thread = started
+      thread.once('message', () => { finished = true })
+      heap = thread.resourceLimits!.maxOldGenerationSizeMb
+      if (end === 'memory') thread.emit('error', Object.assign(new Error('out of memory'), { code: 'ERR_WORKER_OUT_OF_MEMORY' }))
+      else ends[end].abort()
+      // Without a listener of its own, a late error of the thread ends the Host.
+      if (end === 'conversion') thread.emit('error', new Error('late'))
+    })
+    const opened = await openPage(`${base}/unclosed`, ends.attempt.signal, resolve)
     timed.mock.restore()
-    assert.deepEqual(stopped, { reason })
+    const outcome = 'text' in opened ? opened.text : opened.reason
+    assert.ok(outcome === expected, `${end}: ${outcome.slice(0, 40)} … ${outcome.slice(-40)}`)
+    assert.equal(finished, end === 'download', `${end}: the end does not wait for the text`)
+    assert.equal(heap, 1024)
+    assert.equal(thread!.threadId, -1, `${end}: the thread has exited`)
+    assert.deepEqual(timed.mock.calls.map(call => call.arguments[0]), [20_000, 20_000], 'the download and the conversion have twenty seconds each')
   }
   const limits = t.mock.method(AbortSignal, 'timeout').mock
   for (const [path, reason] of [['error', 'HTTP 503'], ['binary', 'not text'], ['large', 'page too large'], ['redirect/0', 'too many redirects'], ['private', 'not public'], ['slow', 'timed out']])

@@ -128,17 +128,24 @@ Source: https://example.org/page
 
 Each run makes one GET per distinct address, including failed opens, with no retry or cache between
 runs. It reads at most 40 quotations and 20 addresses; further sourced quotations are not opened.
-Each page, including its redirects, has 20 seconds and an 8 MiB body limit. The page-text
-parser uses the same 8 MiB input limit. This admits the 6.0 MB changelog pages cited by research
-reports with room for growth, while bounding fetch and parsing cost; larger pages are refused
-rather than increasing that cost further.
+The download of a page, including its redirects, has 20 seconds and an 8 MiB body limit; one that
+takes longer is not opened, with reason `timed out`. The page-text parser uses the same 8 MiB input
+limit. This admits the 6.0 MB changelog pages cited by research reports with room for growth, while
+bounding fetch and parsing cost; larger pages are refused rather than increasing that cost further.
 
 HTML of more than 65,536 characters is turned into text in a thread of its own, so the Host goes on
-with its other work meanwhile. The thread is stopped when the 20 seconds of the page end, and has 4 MiB
-of stack; a shorter page is read on the Host's own stack. A page that needs more time, stack or memory
-than that is not opened, with reason `page too complex`: one nested tens of thousands of levels deep, or
-some thousands when it is short. The parser's time is quadratic in the nesting. No number of levels is
-fixed, because `<li>` and `<p>` without end tags can nest in the parser on an ordinary long page.
+with its other work meanwhile. The thread has 20 seconds of its own, however long the download took,
+4 MiB of stack and 1,024 MiB of heap (V8's old generation), and is stopped when its time or the Attempt
+ends. A shorter page is read in the Host's process and on its stack, and can hold the Host for up to half
+a second on a loaded machine. A page that needs more time, stack or memory than that is not opened, with
+reason `page too complex`: one nested tens of thousands of levels deep, or some thousands when it is
+short. The parser's time is quadratic in the nesting. No number of levels is fixed, because `<li>` and
+`<p>` without end tags can nest in the parser on an ordinary long page.
+
+Measured on Node 24, a changelog page of 8 MiB fits into 256 MiB of heap; `x<br>` repeated to 8 MiB, among
+the hungriest pages tried, needs more than 768 and fits into 1,024. A lower limit is not a safer one:
+V8 can end the whole process when a thread runs out, as it did in 1 of 5 runs of that page with 512 MiB.
+A V8 heap flag on the Host's command, such as `--max-old-space-size`, replaces the limit of the thread.
 
 Each opened page's text and body are normalised once
 per run; only those matching forms are retained in the run's page map. Only HTTP(S), text and
