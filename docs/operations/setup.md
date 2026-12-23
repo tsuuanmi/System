@@ -1120,10 +1120,12 @@ or in place of it. The steps there hold here, with these differences:
    - **Claude Code:** name each private file and directory in
      [`denyRead`](../../packages/runtime/README.md#the-row) of the `claude-code` row.
      Most of the disk stays readable without that.
-   - **Codex:** the [`codex` row](../../packages/runtime/README.md#the-codex-row) has no
-     `denyRead`, so its Workers can read what you did not move away. While private files
-     are on the machine, disable that row (`disabled: true`, at the next restart) for as
-     long as the key is live.
+   - **Codex:** name the same paths in
+     [`denyRead`](../../packages/runtime/README.md#paths-of-your-own-denyread) of the
+     `codex` row. It hides them from commands only with `sandbox: true` and
+     `allowLocalSockets: true`, and with the sandbox on it refuses some entries: read
+     there which. If you cannot set the row so, disable it (`disabled: true`, at the
+     next restart) for as long as the key is live.
 
 2. **Make a key** for this use alone: `~/.ssh/system_submit`.
 
