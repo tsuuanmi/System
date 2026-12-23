@@ -127,7 +127,7 @@ Each page, including its redirects, has 20 seconds and an 8 MiB body limit. The 
 parser uses the same 8 MiB input limit. This admits the 6.0 MB changelog pages cited by research
 reports with room for growth, while bounding fetch and parsing cost; larger pages are refused
 rather than increasing that cost further. Each opened page's text and body are normalised once
-per run; only those matching forms are retained in the run's page map. Only HTTP(S), text and
+per run and compared with all its quotations at once; the run's page map retains only the passages it does not hold. Only HTTP(S), text and
 JSON content types are accepted. Encoded bodies are not opened; the request asks for identity
 encoding. The request uses `System-citations/1`, with no cookie or credentials; addresses containing
 credentials are refused. Before each connection, including up to five redirects, all resolved
@@ -177,7 +177,7 @@ The output Artifact appends this block, using the earlier step's ID and SHA-256 
 Citation check (citations, version 5) of step <step id>, sha256 <hash>: <pass | fail | no verdict>
 <n> quotations: <a> found, <b> not found, <c> not opened, <d> without a source.
 - found: [<step id>:<n>] "<first words, at most 80 characters>"
-- not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>
+- not found: [<step id>:<n>] "<words, at most 200 characters>" at <address>[; nearest on the page: "<words of the page, at most 200 characters>"]
 - not opened: <address> (<reason>)
 The passages not found or not opened here were found by an earlier citation check of this Work.
 This check shows the words are on the page, not that the report's claim follows from them.
@@ -185,7 +185,10 @@ This check shows the words are on the page, not that the report's claim follows 
 
 A passage's label is `[<step id>:<n>]`: `n` counts passages from 1 over all quotations of the
 checked text in reading order. Every passage found on an opened page has a `found` line, including
-those of a quotation with another passage absent; every absent one has a `not found` line. Version 5
+those of a quotation with another passage absent; every absent one has a `not found` line.
+For the first 40 absent passages of a check, that line also shows the nearest words of the page text when a place there
+has at least 70% of the passage's words (of a longer passage, its first 200) in the same order, marks and case aside,
+with `"` written as `'`; without them, no such place was found, and the Verdict is the same either way. Version 5
 adds these labels and the per-passage lines. Version 4 adds quoted-line markers and Markdown links as matching alternatives, omits
 MathML annotations from page text, raises the shared fetch/parser limit to 8 MiB, and
 prepares each page once per run.
